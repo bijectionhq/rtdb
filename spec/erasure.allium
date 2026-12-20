@@ -1214,6 +1214,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An independent registered pass can use a generation above the floor.
 -- When a swap is refused because a target keyring's closed floor already covers its generation without write doubt, the rebuild settles any landed rings, discards unsent uploads, and retries with a fresh leased attempt strictly above the observed closed floor.
 -- The refusal is a decided conflict carrying its floor (`rtdb.storage/swap-generation-closed`), never contention (`Busy`) or a provider failure (`Remote`).
+-- At retry or timestamp exhaustion the refusal names the object witnessing the highest observed closure.
+-- An unanswered peer probe supplies no floor and can never authorize a swap past that peer's own admission.
 -- The floor holds for the whole erase job: every later erase of the job leases strictly above it, and a closed floor and a lost successor race each have their own retry bound.
 -- An erase keyring whose retirement the recovery region has not settled is key-home contention (`rtdb.storage/key-home-busy`), and one that became live is a key-home conflict; neither is a provider failure or a write in doubt.
 -- Audit and retry follow the previous data identity through each metadata replacement and preserve outside-subtree readers.

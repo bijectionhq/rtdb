@@ -704,7 +704,7 @@ impl Collector {
     ) -> Result<BTreeMap<u64, EraseOutcome>> {
         let plan = ErasePlan::over(&self.storage);
         let auditor = ErasureAudit::over(&self.storage);
-        let swap = EraseSwap::over(&self.storage, &self.time);
+        let mut swap = EraseSwap::over(&self.storage, &self.time);
         let domain = self.storage.domain_name().to_owned();
         let mut outcomes = BTreeMap::new();
         // The successors record it as provenance; it fences nothing, since collection spares the uploads until named.

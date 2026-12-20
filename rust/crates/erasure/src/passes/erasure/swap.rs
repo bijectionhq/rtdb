@@ -99,7 +99,44 @@ enum SwapAttempt {
     /// Definite pre-commit refusal (`!sends.preserves_doubt()`) because a target ring's closed swap floor
     /// already covers this attempt's generation. Carry the maximum closed floor observed across target rings
     /// so the next attempt picks a generation strictly above it.
-    Closed { closed_through: u64, error: rtdb_blob::error::Error },
+    Closed(ClosedSwap),
+}
+
+/// Keep the object and its observed floor together, including on exhaustion.
+struct ClosedSwap {
+    key: String,
+    closed_through: u64,
+}
+
+impl ClosedSwap {
+    fn observe(&mut self, closed_through: u64, key: impl FnOnce() -> String) {
+        if closed_through > self.closed_through {
+            *self = Self { key: key(), closed_through };
+        }
+    }
+
+    fn refusal(self) -> Anomaly {
+        rtdb_blob::error::Error::SwapGenerationClosed { key: self.key, closed_through: self.closed_through }.into()
+    }
+}
+
+/// One job visits erase positions sequentially. Only the retry counters
+/// reset between positions, never the minimum lease generation.
+#[derive(Default)]
+struct SwapFloor(u64);
+
+impl SwapFloor {
+    fn lease(&self, natural: u64) -> u64 {
+        natural.max(self.0)
+    }
+
+    fn advance(&mut self, closed: ClosedSwap, retries: usize) -> Result<()> {
+        if retries >= MOVED_REBUILDS || closed.closed_through >= i64::MAX as u64 {
+            return Err(closed.refusal());
+        }
+        self.0 = self.0.max(closed.closed_through + 1);
+        Ok(())
+    }
 }
 
 pub(super) struct EraseSwap<'a> {
@@ -108,23 +145,22 @@ pub(super) struct EraseSwap<'a> {
     /// The lowest swap generation this job may still use: one above the highest closed floor any target keyring
     /// refused under ([`rtdb_blob::error::Error::SwapGenerationClosed`]). A floor only rises, so it holds for every later
     /// erase of the job: a consecutive erase starts above it instead of spending a refused attempt to learn it again.
-    above_closed: std::sync::atomic::AtomicU64,
+    above_closed: SwapFloor,
 }
 
 impl<'a> EraseSwap<'a> {
     pub(super) fn over(storage: &'a ErasureStorage, time: &'a KeeperTime) -> Self {
-        Self { storage, time, above_closed: std::sync::atomic::AtomicU64::new(0) }
+        Self { storage, time, above_closed: SwapFloor::default() }
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn rebuild(
-        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        &mut self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
         erase_by: Timestamp, content: &mut ContentAudit<'_>, intent: &PunctureIntent<'_>,
     ) -> Result<EraseOutcome> {
         let mut rebuilds = 0;
         let mut closed_retries = 0;
         Ok(loop {
-            let min_generation = self.above_closed.load(std::sync::atomic::Ordering::Acquire);
             let now = self.time.witness_scope().await?;
             let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
                 (SWAP_LEASE_MARGIN + std::time::Duration::from_secs(30)).min(ERASE_ATTEMPT_LEASE)
@@ -134,7 +170,7 @@ impl<'a> EraseSwap<'a> {
             let natural_lease = u64::try_from(WitnessedDeadline::after(now, lease_duration)?.as_micros())
                 .ok().filter(|deadline| *deadline > 0)
                 .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Invalid erase lease deadline"))?;
-            let lease_until = natural_lease.max(min_generation);
+            let lease_until = self.above_closed.lease(natural_lease);
             let uploads = UploadTag::erase_job_leased(Arc::clone(self.storage.store()), erased.issuer, erased.position, lease_until);
             let mut attempt = Attempt { uploads, swapped: false };
             let done = self.erase(erased, family, writer_epoch, members, covered, erase_by, content, intent, &mut attempt).await;
@@ -148,14 +184,8 @@ impl<'a> EraseSwap<'a> {
                 // A decided refusal with a typed floor, not contention: the same generation is refused again, so the
                 // next attempt leases strictly above the floor. Its own retry budget, so a lost successor race and a
                 // closed floor never starve each other.
-                Ok(SwapAttempt::Closed { closed_through, error }) => {
-                    let Some(next_generation) = closed_through.checked_add(1).filter(|g| i64::try_from(*g).is_ok()) else {
-                        return Err(error.into());
-                    };
-                    if closed_retries >= MOVED_REBUILDS {
-                        return Err(error.into());
-                    }
-                    self.above_closed.fetch_max(next_generation, std::sync::atomic::Ordering::AcqRel);
+                Ok(SwapAttempt::Closed(closed)) => {
+                    self.above_closed.advance(closed, closed_retries)?;
                     closed_retries += 1;
                 }
                 Err(moved) if moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && rebuilds < MOVED_REBUILDS => rebuilds += 1,
@@ -534,17 +564,20 @@ impl<'a> EraseSwap<'a> {
                     // claim until collection can close and follow before probing reach.
                     ambiguous.insert(*ring);
                 }
-                Err(error @ rtdb_blob::error::Error::SwapGenerationClosed { closed_through, .. }) => {
-                    let mut max_floor = closed_through;
-                    for (other, _) in &ring_edits {
-                        if other != ring && !landed.contains(other) {
-                            if let Ok(floor) = self.storage.units().keys().swap_closed_through(*other).await {
-                                max_floor = max_floor.max(floor);
-                            }
+                Err(rtdb_blob::error::Error::SwapGenerationClosed { key, closed_through }) => {
+                    let mut closed = ClosedSwap { key, closed_through };
+                    for (other, targets) in &ring_edits {
+                        if other != ring && !landed.contains(other)
+                            && let Some(target) = targets.first()
+                            && let Ok(floor) = self.storage.units().keys().swap_closed_through(*other).await
+                        {
+                            // A failed probe contributes no witness. Each later send
+                            // still faces the authoritative floor at its own ring.
+                            closed.observe(floor, || target.object.to_string());
                         }
                     }
                     self.settle_partial_swap(issuer, erased.position, &attempt.uploads, &ring_edits, &landed, &ambiguous).await;
-                    return Ok(SwapAttempt::Closed { closed_through: max_floor, error });
+                    return Ok(SwapAttempt::Closed(closed));
                 }
                 Err(error) => {
                     if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
@@ -764,4 +797,30 @@ fn swap_needs_a_strict_remaining_upload_margin() {
     assert!(admit_swap(100, 100).is_err());
     assert!(admit_swap(99, 100).is_err());
     assert!(admit_swap(u64::MAX, 100).is_err());
+}
+
+#[test]
+fn consecutive_erases_keep_the_highest_witness_and_reset_only_the_retry_count() {
+    let mut job = SwapFloor::default();
+    let mut first = ClosedSwap { key: "a".into(), closed_through: 15 };
+    first.observe(19, || "b".into());
+    first.observe(16, || "c".into());
+    job.advance(first, MOVED_REBUILDS - 1).unwrap();
+    assert_eq!(job.lease(12), 20);
+    assert_eq!(job.lease(14), 20);
+    job.advance(ClosedSwap { key: "d".into(), closed_through: 21 }, 0).unwrap();
+    assert_eq!(job.lease(15), 22);
+    assert_eq!(job.lease(24), 24);
+}
+
+#[test]
+fn exhausted_swap_returns_the_object_that_witnessed_the_maximum() {
+    for (floor, used) in [(25, MOVED_REBUILDS), (i64::MAX as u64, 0), (u64::MAX, 0)] {
+        let mut closed = ClosedSwap { key: "a".into(), closed_through: 15 };
+        closed.observe(floor, || "b".into());
+        let error = SwapFloor::default().advance(closed, used).unwrap_err();
+        assert_eq!(error.kind, Kind::Conflict(ConflictKind::GenerationBelowFloor));
+        assert_eq!(error.context["key"], "b");
+        assert_eq!(error.context["closed_through"], floor);
+    }
 }
