@@ -16,6 +16,9 @@ The client checks the selected identity and the earlier of the lease expiry and 
 The idle requester shares its deadline across the Home route and head reads, membership, the owner opening, and all Mark attempts and retry waits.
 An adapter handoff uses the same membership evidence for its ranked successor and excludes the source node.
 A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the same private `SealHandoff` as the adapter.
+For a pre-warmed seat, the installed Hot genesis must continue the staged segment through its applied prefix.
+The predecessor end fixes the handoff delta even when the source committed again after staging or the successor appended its own boundary during open.
+That delta measures the source interval, while a failed branch comparison can require a longer replay.
 The source waits for the database turn under the caller deadline it used to select the successor.
 A fence that already started can settle under the turn, and the same cutoff governs releasing the successor frame.
 The frame carries the database, checked head revision and source writer key.

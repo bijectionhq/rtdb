@@ -4,7 +4,7 @@
 
 use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
-use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, SegmentId};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Predecessor, SegmentId};
 use parking_lot::Mutex;
 use rtdb_cell_records::standing::Standing;
 use logkeeper_contract::effects::WallClock;
@@ -210,13 +210,12 @@ impl PreWarmedSeat {
     }
 
     /// Phase 2 activation: verifies that `won` carries a strictly newer fenced writer epoch than the Phase-1
-    /// predecessor, promotes the pre-warmed handle in place (skipping cold root hydration and replaying ONLY
-    /// `(prewarmed_through..=parked_cut]`), and returns the active writer handle with a [`CutoverReport`].
+    /// predecessor and promotes the handle. The reported delta is the fenced interval above the staged
+    /// cut. Branch verification can require rehydrating a larger prefix.
     pub async fn activate_after_fence(
         self,
         won: Won,
         grant: SeatGrant,
-        parked_cut: Lsn,
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
         let clock = Arc::clone(won.log.monotonic());
         let cutover_started = clock.now();
@@ -230,12 +229,11 @@ impl PreWarmedSeat {
                 ),
             ));
         }
-        let installed_mismatch = {
-            let installed = won.writer.installed_head();
-            installed.pool != won.log.db.pool
-                || won.version != installed.version
-                || !installed.value.segment().is_some_and(|segment| segment.id == won.segment().id)
-        };
+        let installed = won.writer.installed_head();
+        let installed_mismatch = installed.pool != won.log.db.pool
+            || won.version != installed.version
+            || !won.segment().consistent()
+            || installed.value != Head::hot(won.segment().genesis.clone());
         if installed_mismatch
             || won.version.0 <= self.ready.head_version.0
             || won.version.0 <= self.predecessor_epoch
@@ -249,6 +247,18 @@ impl PreWarmedSeat {
                 ),
             ));
         }
+        // The successor can append its own boundary during open. Only its installed
+        // predecessor fence measures the interval attributable to the source.
+        let parked_cut = match &won.segment().genesis.predecessor {
+            Predecessor::Segment { id, end, .. } if *id == self.ready.segment && *end >= self.ready.through => *end,
+            _ => {
+                let _ = self.handle.shutdown().await;
+                return Err(Anomaly::from_code(
+                    rtdb_cell_records::errors::TAKEOVER,
+                    "The installed predecessor does not fence the staged segment through its applied prefix",
+                ));
+            }
+        };
         // Verify the observed head carries a strictly newer writer epoch on this segment BEFORE calling
         // `open_writer_with_grant` so a same-epoch roll cannot open or mutate state on the target handle.
         let observed = match won.log.observe_head().await {
@@ -272,25 +282,39 @@ impl PreWarmedSeat {
             ));
         }
         let successor_epoch = WriterEpoch(observed.writer_epoch);
+        let log = won.log.clone();
         if let Err(error) = self.handle.open_writer_with_grant(won, grant).await {
             let _ = self.handle.shutdown().await;
             return Err(error);
         }
-        match self.handle.status().role {
-            Role::Writer(epoch) if epoch == successor_epoch && epoch.0 > self.predecessor_epoch => {}
-            other => {
+        let current = match log.observe_head().await {
+            Ok(current) => current,
+            Err(error) => {
                 let _ = self.handle.shutdown().await;
-                return Err(Anomaly::from_code(
-                    rtdb_cell_records::errors::TAKEOVER,
-                    format!("Pre-warmed activation did not seat expected epoch {}: {other:?}", successor_epoch.0),
-                ));
+                return Err(log_error(error));
             }
+        };
+        if let Err(error) = rtdb_log::checked_head(&log, &current.head.value) {
+            let _ = self.handle.shutdown().await;
+            return Err(error);
+        }
+        let status = self.handle.status();
+        if status.role != Role::Writer(successor_epoch)
+            || !status.occupancy.holds(successor_epoch.0)
+            || !self.handle.matches_observed_head(&current, successor_epoch.0)
+            || self.handle.watch_applied().position() < parked_cut
+        {
+            let _ = self.handle.shutdown().await;
+            return Err(Anomaly::from_code(
+                rtdb_cell_records::errors::TAKEOVER,
+                format!("Pre-warmed activation did not retain epoch {} through the fenced cut", successor_epoch.0),
+            ));
         }
         let report = CutoverReport {
             db_id: self.ready.db_id,
             prewarmed_through: self.ready.through,
             parked_cut,
-            delta_batches: parked_cut.0.saturating_sub(self.ready.through.0),
+            delta_batches: parked_cut.0 - self.ready.through.0,
             predecessor_version: self.ready.head_version,
             successor_epoch,
             phase1_duration: self.ready.elapsed,
@@ -777,9 +801,11 @@ mod tests {
                     };
                     let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await?;
                     let (writer_b, report) = staged
-                        .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+                        .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 })
                         .await?;
 
+                    assert_eq!(report.parked_cut, parked_cut);
+                    assert_eq!(report.delta_batches, delta);
                     // Node B now owns the successor epoch (at parked_cut + optional claim boundary cut)
                     // and serves new writes immediately.
                     let head_after_open = writer_b.watch_applied().position();
@@ -865,6 +891,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn prewarmed_seat_refuses_activation_above_the_installed_predecessor_end() {
+        use logkeeper_contract::{Next, SealEnvelope, Sealed};
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x711);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+
+        let target = LocalPreWarmTarget::new(cell.logs().observer_pool(), cell.storage().clone());
+        let mut seat = target
+            .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        let fenced = writer_a.fence_for_move().await.unwrap();
+        let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
+        let sealed = log_b
+            .heads
+            .seal(SealEnvelope::new(
+                &log_b.db,
+                fenced.version(),
+                Next::Hot { checkpoint: None, last_allowed: None },
+            ))
+            .await
+            .unwrap();
+        let Sealed::Hot { head, writer } = sealed else { panic!("expected Hot seal") };
+        let won = Won::failover(log_b, writer, cell.store().as_ref(), head).await.unwrap();
+
+        seat.ready.through = Lsn(won.writer.installed_head().value.recorded().0 + 1);
+        let err = seat
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 })
+            .await
+            .err()
+            .expect("a regressed cut cannot be reported as zero lag");
+        assert_eq!(err.code, rtdb_cell_records::errors::TAKEOVER);
+    }
+
+    #[tokio::test]
     async fn prewarmed_seat_refuses_activation_without_strictly_newer_fenced_epoch() {
         use logkeeper_contract::{Next, SealEnvelope, Sealed};
         use rtdb_value::timestamp::Timestamp;
@@ -883,7 +951,6 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let parked_cut = writer_a.watch_applied().position();
         let fenced = writer_a.fence_for_move().await.unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
@@ -901,7 +968,7 @@ mod tests {
         // Simulate a stale/non-advancing epoch by pinning ready.head_version >= won.version.
         seat.ready.head_version = won.version;
         let err = seat
-            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 })
             .await
             .err()
             .expect("activation must fail without strictly newer fenced epoch");
@@ -931,7 +998,6 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let parked_cut = other_writer.watch_applied().position();
         let fenced = other_writer.fence_for_move().await.unwrap();
         let log_other = cell.logs().database_log(Arc::new(cell.logs().handle(2)), other);
         let sealed = log_other
@@ -947,7 +1013,7 @@ mod tests {
         let won = Won::failover(log_other, writer, cell.store().as_ref(), head).await.unwrap();
 
         let err = seat
-            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 })
             .await
             .err()
             .expect("activation must refuse a Won head belonging to another database");
@@ -1013,7 +1079,6 @@ mod tests {
             .pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new())
             .await
             .unwrap();
-        let parked_cut = writer_a.watch_applied().position();
         let fenced = writer_a.fence_for_move().await.unwrap();
         let log_b = cell.logs().database_log(Arc::new(cell.logs().handle(2)), id);
         let sealed = log_b
@@ -1033,7 +1098,7 @@ mod tests {
         let handle_probe = Arc::clone(seat.handle());
         seat.predecessor_epoch = won.version.0;
         let err = seat
-            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 }, parked_cut)
+            .activate_after_fence(won, SeatGrant::Serving { retired_through: 0 })
             .await
             .err()
             .expect("same-epoch activation must be refused before opening writer");

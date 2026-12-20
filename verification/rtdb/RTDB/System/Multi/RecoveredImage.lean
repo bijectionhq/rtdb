@@ -1371,6 +1371,281 @@ theorem three_positions {j k u v : Nat} {middle tail : List (Chunk V A)}
     before.journal.serialized, after.journal.serialized, ordered_application run.journal.ordered slot⟩
   simpa only [List.append_assoc] using replay_eq early.toProtected binding read₁ h₁ (middle ++ tail)
 
+/-- A suffix starts at the selected historical run. Each page starts at the
+previous physical end, including pages that project to no receipt events. -/
+inductive Suffix (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
+    (i n : Nat) (xs : List (Chunk V A)) : Nat → Nat → List (Chunk V A) → Prop where
+  | start : Suffix line src i n xs i n []
+  | next {j k u v : Nat} {ys : List (Chunk V A)} {chunk : Chunk V A}
+      (prior : Suffix line src i n xs j k ys)
+      (page : Page line src (xs ++ ys) j k u v chunk) :
+      Suffix line src i n xs u v (ys ++ [chunk])
+
+variable {j k : Nat} {ys : List (Chunk V A)} {m : Material}
+
+theorem Suffix.run (tail : Suffix line src i n xs j k ys) (prior : Run line src i n xs) :
+    Run line src j k (xs ++ ys) := by
+  induction tail with
+  | start => simpa using prior
+  | next _ page ih => simpa only [List.append_assoc] using Run.next ih page
+
+private theorem advance_failed (source : Source B V A) (chunk : Chunk V A) :
+    advance source none chunk = none := by
+  unfold advance applyChunk
+  induction chunk with
+  | nil => rfl
+  | cons _ _ ih => exact ih
+
+/-- Derive the placement only on the successful arm of the material fold.
+A later page cannot repair a refused command. -/
+theorem Suffix.place (tail : Suffix line src i n xs j k ys)
+    (root : Placement line src store i n xs s) (binding : Binding store)
+    (ok : materialize src (xs ++ ys) = some m) :
+    Placement line src store j k (xs ++ ys) ⟨m, Retained.project (events (xs ++ ys))⟩ := by
+  induction tail generalizing m with
+  | start =>
+    rw [List.append_nil] at ok ⊢
+    obtain ⟨_, mat, rows⟩ := root.sound binding
+    rw [Option.some.inj (ok.symm.trans mat), ← rows]
+    exact root
+  | @next j k u v zs chunk prev page ih =>
+    rw [← List.append_assoc] at ok ⊢
+    have step : advance src (materialize src (xs ++ zs)) chunk = some m := by
+      simpa only [materialize, List.foldl_append, List.foldl_cons, List.foldl_nil] using ok
+    cases h : materialize src (xs ++ zs) with
+    | none => rw [h, advance_failed] at step; contradiction
+    | some before =>
+      rw [h] at step
+      have placed := Placement.next (m := m) (ih h) page step
+      simpa [events, List.flatten_append, Retained.project] using placed
+
+/-- The actual read and the decoded suffix determine the installed output,
+including the refusal arm. Publication authority is unnecessary for replay. -/
+theorem Suffix.installed (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m) :
+    Run line src j k (xs ++ ys) ∧
+    replay src read.view ys = (materialize src (xs ++ ys)).map
+      (fun result => (result, directory (Retained.project (events (xs ++ ys))))) ∧
+    (events ys).foldl Directory.step read.view.2 = directory (Retained.project (events (xs ++ ys))) := by
+  refine ⟨tail.run prior, ?_, ?_⟩
+  · rw [replay_eq pub binding read folded]
+    unfold full replay
+    rw [directory_suffix _ (coherent [])] <;> rfl
+  · rw [pub.opened binding read]
+    change (events ys).foldl Directory.step (directory (Retained.project (events xs))) = _
+    rw [directory_suffix _ (coherent _), ← Retained.checkpoint]
+    simp [events, List.flatten_append]
+
+/-- The caller gets no observation on material failure. An unavailable
+lookup or a redacted hit is an observation of a successfully opened image. -/
+theorem Suffix.observe (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :
+    (replay src read.view ys).map (fun p => p.2.observe q duration available caughtUp) =
+      (materialize src (xs ++ ys)).map (fun _ =>
+        Retained.observe (Retained.project (events (xs ++ ys))) q duration available caughtUp) := by
+  rw [(tail.installed pub binding read prior folded).2.1]
+  cases materialize src (xs ++ ys) with
+  | none => rfl
+  | some _ => exact congrArg some (observe_directory _ (coherent _) q duration available caughtUp)
+
+theorem Suffix.miss (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool) :
+    (replay src read.view ys).map (fun p => p.2.observe (.retry request) duration available caughtUp) =
+        some .miss ↔
+      (materialize src (xs ++ ys)).isSome = true ∧ available = true ∧ caughtUp = true ∧
+      Retained.admissible (Retained.project (events (xs ++ ys))) request.slot ∧
+      ∀ tx, Retained.Event.tx tx ∈ events (xs ++ ys) → request.slot ≠ tx.request.slot := by
+  rw [tail.observe pub binding read prior folded]
+  cases materialize src (xs ++ ys) with
+  | none => simp
+  | some _ =>
+    simpa using retry_miss_iff _ (tail.run prior).journal.ordered request duration available caughtUp
+
+/-- A hot-to-hot CAS on this timeline. The end, certificate and successor
+genesis are outputs of the transition. A roll alone confers no new tenure. -/
+structure Election (line : Log.Logkeeper.Timeline H d0 key states) (t old new : Nat) : Prop where
+  install : HistoryStep H d0 (states t) (line.prefixAt t).tenure (line.prefixAt t).sync
+    (states (t+1)) (line.prefixAt (t+1)).tenure (line.prefixAt (t+1)).sync
+  before : (states t).head = .hot old
+  fresh : (states t).installed new = none
+  after : (states (t+1)).head = .hot new
+
+theorem Election.cut {t old new : Nat} (e : Election line t old new) (inj : ChainInjective H) :
+    ∃ (sr : SealRec Nat) (g : Genesis Nat W),
+      (states (t+1)).sealed old = some sr ∧ (states (t+1)).gen new = some g ∧
+      Cert (states t) old sr.F sr.E ∧ Replicated (states t) old sr.E ∧
+      g.base = sr.E + 1 ∧ sr.E = (states (t+1)).frontier ∧
+      ∀ p, Committed (states t) old p → p ≤ sr.E := by
+  obtain ⟨_, sr, g, hs, hg, cert, rep, base, _, bound, _⟩ :=
+    HistoryStep.recovered_history inj (line.prefixAt t).rooted e.install
+      (line.interval (Nat.le_refl (t+1))) e.before e.fresh e.after
+  have head := (reachable_inv inj (line.prefixAt (t+1)).rooted.syncTrace.reachable).head_ok
+  unfold HeadOk at head
+  rw [e.after] at head
+  obtain ⟨other, found, start⟩ := head.2.2.1
+  have same := Option.some.inj (hg.symm.trans found)
+  subst other
+  exact ⟨sr, g, hs, hg, cert, rep, base, Nat.succ.inj (base.symm.trans start), bound⟩
+
+private theorem join_slots (state : Sys Nat W B X) {a b : Nat} (le : a ≤ b) :
+    historySlots state 0 a ++ historySlots state a b = historySlots state 0 b := by
+  unfold historySlots
+  apply Logkeeper.Catalog.Factors.coverage_resume (history state) 0 b
+  · simp <;> omega
+  · intro i hi
+    simp [List.getElem_range', Nat.add_comm]
+  · intro i hi
+    simp [List.getElem_range', Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+
+private theorem mapped_append {α β : Type} (f : α → Option β) (front back : List α)
+    {out : List β} (ok : front.mapM f = some out) :
+    (front ++ back).mapM f = (back.mapM f).map (fun rest => out ++ rest) := by
+  induction front generalizing out with
+  | nil => simp at ok; subst out; simp
+  | cons x xs ih =>
+    cases a : f x with
+    | none => simp [List.mapM_cons, a] at ok
+    | some y =>
+      cases b : xs.mapM f with
+      | none => simp [List.mapM_cons, a, b] at ok
+      | some zs =>
+        simp [List.mapM_cons, a, b] at ok
+        subst out
+        cases c : back.mapM f <;> simp [List.mapM_cons, a, ih b, c]
+
+/-- The historical fold can be identified at a common later cut without
+assuming identical chunk boundaries or fetching any trimmed bytes again. -/
+theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
+    {t seg : Nat} (hot : (states t).head = .hot seg) (later : i ≤ t) :
+    ∃ frames, (historySlots (states t) 0 n).mapM (openSlot src.basis src.openFrame) = some frames ∧
+      frames.mapM (src.codec.read src.basis) = some xs.flatten := by
+  induction run with
+  | birth => exact ⟨[], rfl, rfl⟩
+  | next prior page ih =>
+    cases page with
+    | @checked j response le frames items read decoded legal =>
+      obtain ⟨front, opened, parsed⟩ := ih (le.trans later)
+      have slots := ReadPages.occurrences (first := j) (last := j) (.last response) line inj later
+        (target := response.after + response.records.length) rfl (by
+          intro S loss lost
+          have done := ((reachable_inv inj (line.prefixAt t).rooted.syncTrace.reachable).lost_ok S loss lost).1
+          rw [hot] at done
+          contradiction)
+      unfold pageFrames at read
+      rw [slots] at read
+      refine ⟨front ++ frames, ?_, ?_⟩
+      · rw [← join_slots (states t) (Nat.le_add_right response.after response.records.length),
+          mapped_append _ _ _ opened, read] <;> rfl
+      · rw [mapped_append _ _ _ parsed, decoded]
+        simp [List.flatten_append]
+
+theorem Run.extension (first : Run line src i n xs) (second : Run line src j k ys)
+    (inj : ChainInjective H) {t seg : Nat} (hot : (states t).head = .hot seg)
+    (left : i ≤ t) (right : j ≤ t) (le : n ≤ k) :
+    ∃ frames extra, (historySlots (states t) n k).mapM (openSlot src.basis src.openFrame) = some frames ∧
+      frames.mapM (src.codec.read src.basis) = some extra ∧ ys.flatten = xs.flatten ++ extra := by
+  obtain ⟨front, opened, parsed⟩ := first.physical inj hot left
+  obtain ⟨all, read, decoded⟩ := second.physical inj hot right
+  rw [← join_slots (states t) le, mapped_append _ _ _ opened] at read
+  cases h : (historySlots (states t) n k).mapM (openSlot src.basis src.openFrame) with
+  | none => simp [h] at read
+  | some frames =>
+    rw [h] at read
+    have eq : front ++ frames = all := Option.some.inj read
+    rw [← eq, mapped_append _ _ _ parsed] at decoded
+    cases d : frames.mapM (src.codec.read src.basis) with
+    | none => simp [d] at decoded
+    | some extra =>
+      rw [d] at decoded
+      exact ⟨frames, extra, h, d, (Option.some.inj decoded).symm⟩
+
+private theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)) :
+    materialize source chunks = advance source (some source.birth) chunks.flatten := by
+  unfold materialize advance applyChunk
+  rw [List.foldl_flatten]
+
+/-- Two independent openings, possibly from different stores and with
+different flush and read boundaries. The sealed ends determine the delta.
+The first directory may be replaced by any jointly equivalent representation.
+The guard is run on the decoded delta before comparing all future probes. -/
+theorem Suffix.second_election
+    {t u old next old' next' stop current : Nat}
+    (first : Election line t old next) (second : Election line u old' next')
+    (later : t < u) (inj : ChainInjective H)
+    (hot : (states stop).head = .hot current) (seen : u + 1 ≤ stop)
+    {i' n' j' : Nat} {xs' ys' : List (Chunk V A)} {m' : Material}
+    {store' : Store A D} {ref' : RootRef Nat D}
+    (tail : Suffix line src i n xs j (states (t+1)).frontier ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (tail' : Suffix line src i' n' xs' j' (states (u+1)).frontier ys')
+    (pub' : Protected line src store' i' n' ⟨m', Retained.project (events xs')⟩ ref')
+    (binding' : Binding store') (read' : Opened store' ref')
+    (prior' : Run line src i' n' xs') (folded' : materialize src xs' = some m')
+    (left : j ≤ stop) (right : j' ≤ stop) :
+    ∃ frames extra,
+      (historySlots (states stop) (states (t+1)).frontier (states (u+1)).frontier).mapM
+        (openSlot src.basis src.openFrame) = some frames ∧
+      frames.mapM (src.codec.read src.basis) = some extra ∧
+      (states (u+1)).frontier ≤ (states stop).frontier ∧
+      materialize src (xs' ++ ys') = advance src (materialize src (xs ++ ys)) extra ∧
+      events (xs' ++ ys') = events (xs ++ ys) ++ events [extra] ∧
+      replay src read'.view ys' = (replay src read.view ys).bind (fun base => replay src base [extra]) ∧
+      ∀ replacement : Directory A,
+        ((events ys).foldl Directory.step read.view.2).joint = replacement.joint →
+        ∃ reached, (events [extra]).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+          replacement = some reached ∧
+          ((events ys').foldl Directory.step read'.view.2).joint = reached.joint := by
+  obtain ⟨sr, _, sealed, _, _, _, _, cut, _⟩ := first.cut inj
+  obtain ⟨sr', _, sealed', _, _, _, _, cut', _⟩ := second.cut inj
+  have kept := _root_.Logkeeper.Ideal.Export.steps_keeps_seal inj
+    (line.prefixAt (t+1)).rooted.syncTrace.reachable
+    (line.interval (show t+1 ≤ u+1 by omega)).steps sealed
+  have bounds := ((reachable_inv inj (line.prefixAt (u+1)).rooted.syncTrace.reachable).history_agree kept).2
+  have le : (states (t+1)).frontier ≤ (states (u+1)).frontier := by omega
+  obtain ⟨run, replay₁, rows⟩ := tail.installed pub binding read prior folded
+  obtain ⟨run', replay₂, rows'⟩ := tail'.installed pub' binding' read' prior' folded'
+  obtain ⟨frames, extra, opened, decoded, split⟩ := run.extension run' inj hot left right le
+  have eq : events (xs' ++ ys') = events (xs ++ ys) ++ events [extra] := by
+    unfold events
+    rw [split]
+    simp [List.flatten_append]
+  have mat : materialize src (xs' ++ ys') = advance src (materialize src (xs ++ ys)) extra := by
+    rw [material_flat, material_flat, split]
+    unfold advance applyChunk
+    rw [List.foldl_append]
+  have lastSeal := _root_.Logkeeper.Ideal.Export.steps_keeps_seal inj
+    (line.prefixAt (u+1)).rooted.syncTrace.reachable (line.interval seen).steps sealed'
+  have bound := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).history_agree lastSeal).2
+  refine ⟨frames, extra, opened, decoded, cut'.symm.le.trans bound, mat, eq, ?_, ?_⟩
+  · rw [replay₁, replay₂, mat, eq, Retained.checkpoint]
+    cases materialize src (xs ++ ys) with
+    | none => rw [advance_failed] <;> rfl
+    | some result =>
+      change (advance src (some result) extra).map (fun m =>
+          (m, directory ((events [extra]).foldl Retained.step (Retained.project (events (xs ++ ys)))))) =
+        replay src (result, directory (Retained.project (events (xs ++ ys)))) [extra]
+      unfold replay
+      rw [directory_suffix _ (coherent _)] <;> rfl
+  intro replacement same
+  have legal := run'.journal.ordered
+  rw [eq] at legal
+  have delta : orderedEvents (Retained.project (events (xs ++ ys))) (events [extra]) :=
+    ((ordered_append _ _ _).mp legal).2
+  have ran := (directory_realization _ (coherent _) _ delta).1
+  rw [rows] at same
+  rw [rows', eq, Retained.checkpoint]
+  exact Directory.follow_joint same ran
+
 end General
 
 section AfterTrim
@@ -1397,16 +1672,16 @@ def linkedA (after : Nat) (frames : List (Core.Framed V)) : Bool :=
 
 /-- Operational input after checking the reference and the page. No writer
     inputs, historical state, covered frames or chain preimages are arguments. -/
-def resumeA (basis : StreamBasis)
-    (openFrame : Nat → Packet V → Option (FrameCoordinates × Core.Framed V))
-    (codec : Multi.Record.Codec V A Command)
-    (advanceChunk : Option Material → Chunk V A → Option Material) (base : Material × Directory A)
-    (bytes : List (Packet V)) : Option (Material × Directory A) :=
-  if 3 + bytes.length = 6 then
-    match pageFrames basis openFrame 3 bytes with
+def resumePage (basis : StreamBasis)
+    (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V))
+    (codec : Multi.Record.Codec V A Command) (advanceChunk : Option Material → Chunk V A → Option Material)
+    (linked : Nat → List (Core.Framed V) → Bool) (after target : Nat)
+    (base : Material × Directory A) (bytes : List B) : Option (Material × Directory A) :=
+  if after + bytes.length = target then
+    match pageFrames basis openFrame after bytes with
     | none => none
     | some frames =>
-      if linkedA 3 frames then
+      if linked after frames then
         match frames.mapM (codec.read basis) with
         | none => none
         | some items =>
@@ -1415,10 +1690,21 @@ def resumeA (basis : StreamBasis)
       else none
   else none
 
-theorem interrupted_suffix (source : Source (Packet V) V A) (base : Material × Directory A)
-    (bytes : List (Packet V)) (short : 3 + bytes.length < 6) :
-    resumeA source.basis source.openFrame source.codec (advance source) base bytes = none := by
-  simp only [resumeA, if_neg (Nat.ne_of_lt short)]
+theorem resumePage_replay (source : Source B V A) (linked : Nat → List (Core.Framed V) → Bool)
+    (after target : Nat) (base : Material × Directory A) (bytes : List B)
+    {frames : List (Core.Framed V)} {items : Chunk V A}
+    (terminal : after + bytes.length = target)
+    (opened : pageFrames source.basis source.openFrame after bytes = some frames)
+    (links : linked after frames = true) (decoded : frames.mapM (source.codec.read source.basis) = some items) :
+    resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes =
+      replay source base [items] := by
+  simp only [resumePage, if_pos terminal, opened, links, ite_true, decoded] <;> rfl
+
+theorem interrupted_suffix (source : Source B V A) (linked : Nat → List (Core.Framed V) → Bool)
+    (after target : Nat) (base : Material × Directory A)
+    (bytes : List B) (wrong : after + bytes.length ≠ target) :
+    resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes = none := by
+  simp only [resumePage, if_neg wrong]
 
 def initialA (xs : Chunk V A) : Image A :=
   ⟨emptyMaterial, Retained.project (events [xs])⟩
@@ -1590,14 +1876,6 @@ structure Surviving (src : Source (Packet V) V A) (xs ys : Chunk V A) where
 
 structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop where
   surviving : Nonempty (Surviving row src xs ys)
-  rooted : ∃ (store : Store A (Token V)) (s : Image A), Binding store ∧
-    Placement (HistoryA.line row) src store 0 3 [xs] s ∧ s.material = emptyMaterial ∧
-    s.receipts = Retained.project (events [xs])
-  placed : ∃ (store : Store A (Token V)) (s : Image A), Binding store ∧
-    Placement (HistoryA.line row) src store 15 6 [xs,ys] s ∧ s.material = emptyMaterial ∧
-    s.receipts = Retained.project (events [xs,ys])
-  journal : JournalPrefix (HistoryA.line row) src.basis src.openFrame src.codec.events
-    src.producer.orders 15 6 (events [xs,ys])
 
 variable {row} {codec : Multi.Record.Codec V A Command} {producer : Multi.Record.Producer V A}
     {xs ys : Chunk V A}
@@ -1622,6 +1900,27 @@ theorem Surviving.page {source : Source (Packet V) V A}
   obtain ⟨back, opened, _, decoded⟩ := w.interpreted
   exact .checked (j := 15) (HistoryA.suffix row) (Nat.zero_le _) opened decoded w.legal
 
+theorem Surviving.suffix {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    Suffix (HistoryA.line row) source 0 3 [xs] 15 6 [ys] :=
+  .next (ys := []) .start w.page
+
+theorem Surviving.placements {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    Placement (HistoryA.line row) source w.store 0 3 [xs]
+      ⟨w.read.view.1, annotate w.read.view.2 (Retained.project (events [xs]))⟩ ∧
+    Placement (HistoryA.line row) source w.store 15 6 [xs,ys]
+      ⟨emptyMaterial, Retained.project (events [xs,ys])⟩ ∧
+    JournalPrefix (HistoryA.line row) source.basis source.openFrame source.codec.events
+      source.producer.orders 15 6 (events [xs,ys]) := by
+  have root := Placement.root w.prior w.folded w.publication w.read
+  refine ⟨root, w.suffix.place root w.binding ?_, (w.suffix.run w.prior).journal⟩
+  have applied := w.applied
+  rw [w.publication.opened w.binding w.read] at applied
+  unfold materialize
+  rw [List.foldl_append]
+  exact (congrArg (fun prior => advance source prior ys) w.folded).trans applied
+
 theorem Surviving.resumed {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :
     replay source w.read.view [ys] = some (emptyMaterial, w.rows) :=
@@ -1629,11 +1928,11 @@ theorem Surviving.resumed {source : Source (Packet V) V A}
 
 theorem Surviving.live {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :
-    resumeA source.basis source.openFrame source.codec (advance source) w.read.view
+    resumePage source.basis source.openFrame source.codec (advance source) linkedA 3 6 w.read.view
       (HistoryA.suffix row).records = some (emptyMaterial, w.rows) := by
   obtain ⟨back, opened, links, decoded⟩ := w.interpreted
   have terminal : 3 + (HistoryA.suffix row).records.length = 6 := rfl
-  simp only [resumeA, if_pos terminal, opened, links, ite_true, decoded]
+  rw [resumePage_replay source linkedA 3 6 w.read.view _ terminal opened links decoded]
   exact w.resumed
 
 /-- The selected publication and the actual suffix read determine both the winning
@@ -1642,19 +1941,8 @@ theorem Surviving.installed {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :
     (w.store.register source.db 3).winner = some w.read.fetched.bytes.catalog ∧
     w.rows = directory (Retained.project (events [xs,ys])) := by
-  obtain ⟨won, _, agrees⟩ := Published.replay_from (xs := [xs]) w.publication
-    w.binding w.read w.prior w.folded w.page
-  refine ⟨won, ?_⟩
-  have result : full source [xs,ys] = some (emptyMaterial, w.rows) := agrees.symm.trans w.resumed
-  change ([xs,ys].foldl (advance source) (some source.birth)).map
-    (fun m => (m, (events [xs,ys]).foldl Directory.step (directory (Retained.project [])))) =
-      some (emptyMaterial, w.rows) at result
-  rw [directory_suffix _ (coherent [])] at result
-  cases h : [xs,ys].foldl (advance source) (some source.birth) with
-  | none => simp [h] at result
-  | some m =>
-    rw [h] at result
-    exact (congrArg Prod.snd (Option.some.inj result)).symm
+  exact ⟨w.publication.winner w.binding w.read,
+    (w.suffix.installed w.publication.toProtected w.binding w.read w.prior w.folded).2.2⟩
 
 /-- After a second restart the next observation can have entirely different
     availability and catch-up inputs. Rejection remains observable. -/
@@ -1677,11 +1965,12 @@ theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
     (atSlot : retry.slot = first.request.slot) (ordered : .tx first ∈ events [xs,ys])
     (duration : Nat) (available caughtUp : Bool) :
     w.rows.observe (.retry retry) duration available caughtUp ≠ .miss := by
-  have run : Run (HistoryA.line row) source 15 6 [xs,ys] := .next (xs := [xs]) w.prior w.page
-  rw [w.installed.2, observe_directory _ (coherent _)]
   intro miss
-  have excluded := (retry_miss_iff _ run.journal.ordered retry duration available caughtUp).mp miss
-  exact excluded.2.2.2 first ordered atSlot
+  have excluded := (w.suffix.miss w.publication.toProtected w.binding w.read w.prior w.folded
+    retry duration available caughtUp).mp (by
+      rw [w.resumed]
+      exact congrArg some miss)
+  exact excluded.2.2.2.2 first ordered atSlot
 
 theorem RecoveredA.recovered {source : Source (Packet V) V A}
     (h : RecoveredA row source xs ys) :
@@ -1690,7 +1979,7 @@ theorem RecoveredA.recovered {source : Source (Packet V) V A}
       (∀ p, 3 < p → p ≤ 6 → SegmentOpenable (HistoryA.states row 15) 1 p) ∧
       (∃ back, (historySlots (HistoryA.states row 15) 3 6).mapM (openSlot source.basis source.openFrame) =
         some back ∧ linkedA 3 back = true ∧ back.mapM (source.codec.read source.basis) = some ys) ∧
-      resumeA source.basis source.openFrame source.codec (advance source) base
+      resumePage source.basis source.openFrame source.codec (advance source) linkedA 3 6 base
         (HistoryA.suffix row).records = some (emptyMaterial, rows) ∧
       replay source base [ys] = some (emptyMaterial, rows) ∧
       ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
@@ -1721,8 +2010,6 @@ theorem recoverA {front back : List (Core.Framed V)}
   have binding := bindingA row registration.observed xs
   have first : Page (HistoryA.line row) src [] 0 0 0 3 xs :=
     .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decode₁ valid₁
-  have second : Page (HistoryA.line row) src [xs] 0 3 15 6 ys :=
-    .checked (j := 15) (HistoryA.suffix row) (Nat.zero_le _) late decode₂ valid₂
   have prior : Run (HistoryA.line row) src 0 3 [xs] := .next (xs := []) .birth first
   have folded : materialize src [xs] = some emptyMaterial :=
     plainA codec producer xs (plainThree plain₁)
@@ -1732,17 +2019,8 @@ theorem recoverA {front back : List (Core.Framed V)}
   have applied : advance src (some read.view.1) ys = some emptyMaterial := by
     rw [opened]
     exact tail
-  let before := Image.mk read.view.1 (annotate read.view.2 (Retained.project (events [xs])))
-  have root : Placement (HistoryA.line row) src store 0 3 [xs] before :=
-    .root prior folded pub read
-  let after := Image.mk emptyMaterial ((ys.map Multi.Record.Item.events).flatten.foldl Retained.step before.receipts)
-  have placed : Placement (HistoryA.line row) src store 15 6 [xs,ys] after :=
-    .next (xs := [xs]) root second applied
-  have run := Run.next prior second
-  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, valid₂,
-    ⟨back, late, links₂, decode₂⟩, applied⟩⟩, ?_, ?_, run.journal⟩
-  · exact ⟨store, before, binding, root, congrArg Prod.fst opened, (root.sound binding).2.2⟩
-  · exact ⟨store, after, binding, placed, rfl, (placed.sound binding).2.2⟩
+  exact ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, valid₂,
+    ⟨back, late, links₂, decode₂⟩, applied⟩⟩⟩
 
 open Multi.Record.ExampleA in
 theorem recovered_example :
@@ -2030,11 +2308,23 @@ theorem equal_guards_lose_debt :
 
 end Witnesses
 
+#print axioms Election.cut
+#print axioms Suffix.run
+#print axioms Suffix.place
+#print axioms Suffix.installed
+#print axioms Suffix.observe
+#print axioms Suffix.miss
+#print axioms Run.physical
+#print axioms Run.extension
+#print axioms Suffix.second_election
+#print axioms Surviving.suffix
+#print axioms Surviving.placements
 #print axioms Published.opened
 #print axioms Published.resume
 #print axioms Placement.sound
 #print axioms three_positions
 #print axioms recoverA
+#print axioms resumePage_replay
 #print axioms interrupted_suffix
 #print axioms ReadPages.occurrences
 #print axioms resumed_sources

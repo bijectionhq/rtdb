@@ -2904,6 +2904,44 @@ async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
 }
 
 #[tokio::test]
+async fn two_elections_read_the_original_before_retry_across_a_flush() {
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let changed = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"two")]);
+    let missing = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
+    let absent = GuardedWrite::adapter(PRINCIPAL, missing.clone()).key;
+    let wanted = |submit| ReceiptMatch::AdapterFingerprint(
+        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None, None).unwrap(),
+    );
+    let original = submit(&mut writer, epoch, first.clone()).await;
+    assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
+
+    for node in [2, 1] {
+        writer = cell.writer(DATABASE, node).await;
+        let before = writer.head().cut();
+        let recovered = writer.writes().anchored_receipt(&original.key, None, Place::Home, wanted(&first)).await.unwrap();
+        assert_eq!(recovered.basis, original.basis);
+        assert_eq!(recovered.adapter, original.adapter);
+        let conflict = writer.writes().anchored_receipt(&original.key, None, Place::Home, wanted(&changed)).await.unwrap_err();
+        assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+        let miss = writer.writes().anchored_receipt(&absent, None, Place::Home, wanted(&missing)).await.unwrap_err();
+        assert_eq!(miss.code, rtdb_tx::errors::UNKNOWN_TRANSACTION);
+        assert_eq!(writer.head().cut(), before);
+        if node == 2 {
+            writer.seat_lifecycle().adapter_handoff(None).await.unwrap();
+        }
+    }
+    let before = writer.head().cut();
+    assert_eq!(submit(&mut writer, epoch, first).await, Receipt { replayed: true, ..original });
+    assert_eq!(writer.head().cut(), before);
+}
+
+#[tokio::test]
 async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

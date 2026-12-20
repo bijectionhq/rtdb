@@ -9,6 +9,10 @@
 -- At promotion a matching opening root covers its own cut only.
 -- Above that cut an empty retained record set supplies no branch evidence.
 -- Recovery folds each subsequent physical position through the independently sampled end before answering retries from the installed directory.
+-- Each elected successor takes its predecessor cut from the installed seal and checks its own later replay end separately.
+-- Intermediate flushes can change the opening root and page boundaries without changing the ordered receipt events at the same physical cut.
+-- A successful directory read requires a complete material fold and matching opening evidence.
+-- A hidden receipt retains its occupied slot even after a second election.
 -- A pending or unreadable frame is not a negative receipt observation.
 -- Changing flush age or inflight erase policy shares the same immutable cache inputs and budgets.
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.

@@ -743,15 +743,19 @@ rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
     -- Reuse across different roots requires an applied journal record for the full selected publication, matching depth and physical cut, and no carried erase debt in either opening.
     -- A synthetic publication at the opening cut supplies no journal evidence.
     -- A changed branch discards the pre-warmed prefix and rehydrates from the new branch's cold root.
-    when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, parked_cut, target)
+    -- The exact installed Hot genesis supplies the predecessor segment and end before the successor appends its own boundary.
+    -- After opening, reobserve the checked head and require the active segment, occupancy, successor role and applied progress through the predecessor end.
+    -- The delta measures that interval even when branch verification requires a longer replay.
+    when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, target)
     requires: prewarm.prewarm_ready
         and fenced_predecessor.confirmed
         and successor_epoch > fenced_predecessor.version
-        and parked_cut >= prewarm.through
+        and fenced_predecessor.segment = prewarm.segment
+        and fenced_predecessor.end >= prewarm.through
 
     ensures:
         target.writer_epoch = successor_epoch
-        target.replayed_delta = parked_cut - prewarm.through
+        target.replayed_delta = fenced_predecessor.end - prewarm.through
 }
 
 rule AwakeRedirectsToLiveWriter {

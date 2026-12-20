@@ -2210,11 +2210,19 @@ class WriterShellTests(ShellCase):
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
-        segment = "observed.head.version < installed_version"
-        epoch = "!observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false)"
+        segment = "observed.head.version < installed.version"
+        epoch = "!observed.matches_segment_tenure(writer.segment(), observed.writer_epoch, false)"
         self.check_rejected_replacements(
             shell, "a writer observes its exact won head before opening", f"{segment}\n            || {epoch}", (segment, epoch),
         )
+        law = "promotion derives the staged interval and reobserves authority after opening"
+        for original, mutant in (
+            ("*id == self.ready.segment && *end >= self.ready.through", "*end >= self.ready.through"),
+            ("*end >= self.ready.through => *end", "true => *end"),
+            ("!self.handle.matches_observed_head(&current, successor_epoch.0)", "false"),
+            ("self.handle.watch_applied().position() < parked_cut", "false"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
         settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0"
         self.check_rejected_replacements(
             shell, "a root cut waits for the acknowledged fold with no queued work", settled,

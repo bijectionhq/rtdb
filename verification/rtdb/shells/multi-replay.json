@@ -88,11 +88,21 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/writer/src/pipeline/seat.rs"
-      ],
+      "paths": ["rust/crates/writer/src/pipeline/seat.rs"],
       "require": {
-        "a writer observes its exact won head before opening": "let installed_version = \\{\\s+let installed = won\\.writer\\.installed_head\\(\\);\\s+if !installed\\.value\\.segment\\(\\)\\.is_some_and\\(\\|segment\\| segment\\.id == won\\.segment\\(\\)\\.id\\) \\{\\s+return Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+installed\\.version\\s+\\};\\s+let observed = won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+if observed\\.head\\.version < installed_version\\s+\\|\\| !observed\\.matches_segment_tenure\\(won\\.segment\\(\\), observed\\.writer_epoch, false\\)\\s+\\{\\s+return Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}"
+        "opening leases the capability against the observed head": "(?s)let observed = won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;.*?let writer = Seat::leased\\(&log, &observed, writer, tail,.*?\\.map_err\\(\\|_\\| rtdb_log::no_writer\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/log/src/seat.rs"],
+      "require": {
+        "a writer observes its exact won head before opening": "(?s)pub fn leased\\(.*?let installed = writer\\.installed_head\\(\\);\\s*if writer\\.segment\\(\\)\\.db\\(\\) != &log\\.db \\|\\| installed\\.pool != log\\.db\\.pool\\s*\\|\\| installed\\.value != Head::hot\\(writer\\.segment\\(\\)\\.genesis\\.clone\\(\\)\\)\\s*\\|\\| observed\\.head\\.version < installed\\.version\\s*\\|\\| !observed\\.matches_segment_tenure\\(writer\\.segment\\(\\), observed\\.writer_epoch, false\\)\\s*\\{\\s*return Err\\(Refusal::Fenced\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/handoff.rs"],
+      "require": {
+        "promotion derives the staged interval and reobserves authority after opening": "(?s)let installed = won\\.writer\\.installed_head\\(\\);.*?installed\\.value != Head::hot\\(won\\.segment\\(\\)\\.genesis\\.clone\\(\\)\\).*?let parked_cut = match &won\\.segment\\(\\)\\.genesis\\.predecessor.*?if \\*id == self\\.ready\\.segment && \\*end >= self\\.ready\\.through => \\*end,.*?self\\.handle\\.open_writer_with_grant\\(won, grant\\)\\.await.*?let current = match log\\.observe_head\\(\\)\\.await.*?checked_head\\(&log, &current\\.head\\.value\\).*?status\\.role != Role::Writer\\(successor_epoch\\)\\s*\\|\\| !status\\.occupancy\\.holds\\(successor_epoch\\.0\\)\\s*\\|\\| !self\\.handle\\.matches_observed_head\\(&current, successor_epoch\\.0\\)\\s*\\|\\| self\\.handle\\.watch_applied\\(\\)\\.position\\(\\) < parked_cut.*?delta_batches: parked_cut\\.0 - self\\.ready\\.through\\.0"
       }
     },
     {
