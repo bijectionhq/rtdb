@@ -2295,7 +2295,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2415,7 +2415,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "bytes",
  "futures",
@@ -2433,7 +2433,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2450,7 +2450,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "crc32fast",
  "libc",
@@ -2464,12 +2464,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2491,7 +2491,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=329fac5a372fc373ce958a75698a1cb18c6d9723#329fac5a372fc373ce958a75698a1cb18c6d9723"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=6b9a6c38da4aa2c8c52e446b066670cfcbba0416#6b9a6c38da4aa2c8c52e446b066670cfcbba0416"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -3636,6 +3636,7 @@ dependencies = [
  "aes-siv",
  "aws-lc-rs",
  "minicbor",
+ "rtdb-effects",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -3783,6 +3784,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "rtdb-blob",
+ "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-index",
  "rtdb-keys",
@@ -4250,6 +4252,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "imbl",
+ "rtdb-effects",
  "rtdb-geometry",
  "rtdb-seal",
  "rtdb-text",
@@ -4694,6 +4697,7 @@ dependencies = [
  "rtdb-catalog",
  "rtdb-columnar",
  "rtdb-domain",
+ "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
  "rtdb-format",
@@ -4731,6 +4735,7 @@ name = "rtdb-reclaim"
 version = "0.1.0"
 dependencies = [
  "rtdb-blob",
+ "rtdb-effects",
  "rtdb-value",
  "uuid",
 ]
@@ -4744,6 +4749,7 @@ dependencies = [
  "futures",
  "logkeeper-contract",
  "rtdb-blob",
+ "rtdb-effects",
  "rtdb-history",
  "rtdb-index",
  "rtdb-keys",
@@ -4793,6 +4799,7 @@ dependencies = [
  "bytes",
  "rtdb-budget",
  "rtdb-cow-tree",
+ "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-format",
  "rtdb-history",
@@ -4912,6 +4919,7 @@ version = "0.1.0"
 dependencies = [
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-effects",
  "rtdb-format",
  "rtdb-lang",
  "rtdb-plan",
@@ -4965,6 +4973,7 @@ dependencies = [
  "logkeeper-law",
  "parking_lot",
  "rtdb-blob",
+ "rtdb-effects",
  "rtdb-value",
  "serde",
  "serde_json",
