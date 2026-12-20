@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+pub use rtdb_maintenance::jobs::SuccessorSource;
+
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::read_cold_manifest;
@@ -55,7 +57,7 @@ pub trait WriterReclaim: Send + Sync {
 /// through. Each call supplies a standalone [`crate::parked_floor::ParkedFloor`] reader so
 /// collection reads a parked database's floor independently of the writer opener.
 #[async_trait::async_trait]
-pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
+pub trait DomainReclaim: SuccessorSource {
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.

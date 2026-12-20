@@ -157,6 +157,19 @@ pub fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> BlobResult<Arc<UnitKeyring
 
 /// Explicit simulation ports for a memory key home.
 pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Effects) -> BlobResult<Arc<UnitKeyrings>> {
+    let (home, kms) = memory_home("memory", effects)?;
+    let lineages = Arc::new(LineageSecrets::with_clock(home, kms, Arc::clone(&clock)));
+    Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
+}
+
+/// Open the keeper segment key service over a fresh pair of memory buckets.
+#[cfg(feature = "test-support")]
+pub fn memory_segment_keys(domain: &str) -> BlobResult<Arc<dyn logkeeper_contract::SegmentKeys>> {
+    let (home, kms) = memory_home(domain, &rtdb_effects::system::effects())?;
+    Ok(Arc::new(keyhome::SegmentKeys::new(home.storage().clone(), kms)))
+}
+
+fn memory_home(domain: &str, effects: &rtdb_effects::Effects) -> BlobResult<(Arc<PublicationKeyHome>, Arc<MemoryKms>)> {
     let (primary, secondary): (Arc<dyn Bucket>, Arc<dyn Bucket>) = (
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
@@ -164,18 +177,13 @@ pub fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effects::Ef
     // MemoryKeyBucket::versioning is an immediate read. Poll the ordinary
     // validated open once, including inside a driven task, without starting
     // another executor or silently accepting a pending validation.
-    let home = PublicationKeyHome::open("memory", primary, secondary, crate::keyrings::key_runtime(effects))
+    let home = PublicationKeyHome::open(domain, primary, secondary, crate::keyrings::key_runtime(effects))
         .now_or_never()
         .ok_or_else(|| Error::Task("Memory key home validation unexpectedly suspended".into()))?
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
     let key = Key32::draw(effects.entropy().as_ref()).map_err(|error| Error::Task(error.to_string()))?;
     let kms = Arc::new(MemoryKms::new(key, effects.entropy().clone()));
-    let lineages = Arc::new(LineageSecrets::with_clock(
-        Arc::new(home),
-        kms,
-        Arc::clone(&clock),
-    ));
-    Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
+    Ok((Arc::new(home), kms))
 }
 
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.
