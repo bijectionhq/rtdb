@@ -394,6 +394,19 @@ impl AppliedHead {
     }
 }
 
+async fn wait_for_cut(
+    applied: &watch::Receiver<AppliedHead>, min_cut: u64, clock: &dyn Monotonic, until: Tick,
+) -> Result<AppliedHead> {
+    let mut progress = applied.clone();
+    tokio::select! {
+        biased;
+        reached = progress.wait_for(|state| state.fault.is_some() || state.ended || state.admits(min_cut)) => {
+            reached.map(|state| state.clone()).map_err(|_| replica_closed())
+        }
+        () = clock.sleep_until(until) => Ok(applied.borrow().clone()),
+    }
+}
+
 enum ReplicaCommand {
     Progress(oneshot::Sender<Result<(Basis, u64)>>),
     CutEvidence {
@@ -722,16 +735,7 @@ impl ReplicaHandle {
     /// once when it ended below `min_cut`, and with the replica's sticky fault once it latched one; never a head below
     /// `min_cut`.
     pub async fn admitted(&self, min_cut: u64, until: Tick) -> Result<HeadState> {
-        let mut applied = self.applied.clone();
-        let reached = async move {
-            applied.wait_for(|state| state.fault.is_some() || state.ended || state.admits(min_cut)).await
-                .map(|state| state.clone()).map_err(|_| replica_closed())
-        };
-        let state = tokio::select! {
-            biased;
-            state = reached => state?,
-            () = self.monotonic.sleep_until(until) => self.applied(),
-        };
+        let state = wait_for_cut(&self.applied, min_cut, self.monotonic.as_ref(), until).await?;
         if let Some(fault) = state.fault {
             return Err(fault);
         }
@@ -825,6 +829,19 @@ mod tests {
             opening: None,
             ended,
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_closed_replica_wins_over_a_simultaneously_elapsed_cut_deadline() {
+        let clock = rtdb_effects::system::monotonic();
+        let (head, watch) = watch::channel(applied(0, false));
+        let until = clock.now() + READ_CUT_WAIT;
+        let mut waiting = Box::pin(wait_for_cut(&watch, 1, clock.as_ref(), until));
+        assert!(futures::poll!(&mut waiting).is_pending());
+        tokio::time::advance(READ_CUT_WAIT).await;
+        drop(head);
+        let error = waiting.await.err().expect("a closed watch must refuse the read");
+        assert_eq!(error.code, replica_closed().code);
     }
 
     #[tokio::test(start_paused = true)]
