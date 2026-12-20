@@ -13,7 +13,7 @@ A root is one identity (`RootId`: the position it covers and its top page digest
   evidence, `proof id` (the position it covers), so a re-publication is the same observation again.
 * `covered` (line 1): its erase jobs ran or are armed.
 
-"Withheld" (Rust `WriterRoot::Withheld`) is the record unwritten with the `covered` line pending: the
+"Withheld" (Rust `WriterCore::withheld_root`) is the record unwritten with the `covered` line pending: the
 reason is the line, not a state beside the record. Retirement is not a verdict: it is the CutView floor
 passing the root's position (`retired`), a reading of the live, monotone `readable_from`. The image a
 root names is the Fold read at its cut (`CutView.read_admitted`), which no admitting floor changes.
@@ -35,6 +35,142 @@ structure RootId where
   through : Nat
   digest : Nat
   deriving DecidableEq, Repr
+
+/-- Physical publication order. The logical frontier can have an offset. -/
+def precedes (through publishedAt : Nat) : Bool := decide (through < publishedAt)
+
+def acceptsCoverage (id : RootId) (publishedAt coveredAt : Nat) (target : RootId)
+    (reference : Nat) : Bool :=
+  precedes id.through publishedAt && decide (id = target ∧ publishedAt = reference ∧ reference < coveredAt)
+
+/-- Projection for one identity. The latest publication is the only one a new
+coverage may reference. Re-publication preserves an already closed line. -/
+structure Positioned where
+  publishedAt : Option Nat := none
+  coveredAt : Option Nat := none
+  deriving DecidableEq, Repr
+
+def project (s : Positioned) : Bool := s.coveredAt.isSome
+
+inductive Observation where
+  | publish (target : RootId) (position : Nat)
+  | cover (target : RootId) (reference position : Nat)
+  | seal (target : RootId)
+  | other
+  deriving DecidableEq, Repr
+
+/-- Input is ordered by the committed log. A seal comes from the checked
+predecessor. An invalid observation supplies no evidence (Rust refuses the frame). -/
+def observe (id : RootId) (s : Positioned) : Observation → Positioned
+  | .publish target pos =>
+      { s with publishedAt := if id = target ∧ id.through < pos then some pos else none }
+  | .cover target ref pos =>
+      match s.publishedAt with
+      | none => s
+      | some p =>
+          if acceptsCoverage id p pos target ref then
+            { s with coveredAt := s.coveredAt.orElse (fun _ => some pos) }
+          else s
+  | .seal target =>
+      if id = target then { s with coveredAt := s.coveredAt.orElse (fun _ => some id.through) } else s
+  | .other => s
+
+def replay (id : RootId) (start : Positioned) (log : List Observation) : Positioned :=
+  log.foldl (observe id) start
+
+theorem positioned_checkpoint (id : RootId) (start : Positioned) (p q : List Observation) :
+    replay id start (p ++ q) = replay id (replay id start p) q :=
+  Logkeeper.Fold.machine_checkpoint (observe id) start p q
+
+/-- The register and the reader both project the resumed fold. Staging and
+scan holds enter the physical union but cannot supply coverage. -/
+def retained (s : Positioned) (required stagedOrHeld : Bool) : Bool × Bool :=
+  (project s && required, (project s && required) || stagedOrHeld)
+
+theorem projection_checkpoint (id : RootId) (start : Positioned) (p q : List Observation)
+    (required held : Bool) :
+    retained (replay id start (p ++ q)) required held =
+      retained (replay id (replay id start p) q) required held := by
+  rw [positioned_checkpoint]
+
+theorem coverage_exact (id target : RootId) (p ref pos : Nat) :
+    project (observe id ⟨some p, none⟩ (.cover target ref pos)) = true ↔
+      id.through < p ∧ id = target ∧ p = ref ∧ ref < pos := by
+  have exactRef : acceptsCoverage id p pos target ref = true ↔
+      id.through < p ∧ id = target ∧ p = ref ∧ ref < pos := by
+    simp [acceptsCoverage, precedes]
+  rw [← exactRef]
+  cases h : acceptsCoverage id p pos target ref <;> simp [observe, h, project]
+
+theorem coverage_absorbed (id target : RootId) (s : Positioned) (ref pos : Nat) :
+    observe id (observe id s (.cover target ref pos)) (.cover target ref pos) =
+      observe id s (.cover target ref pos) := by
+  rcases s with ⟨p, c⟩
+  cases p with
+  | none => rfl
+  | some p =>
+    cases h : acceptsCoverage id p pos target ref <;> cases c <;> simp [observe, h]
+
+theorem republish_projection (id target : RootId) (s : Positioned) (pos : Nat) :
+    project (observe id s (.publish target pos)) = project s := rfl
+
+/-- Once required evidence is fixed, changing a physical hold cannot authorize a fork. -/
+theorem hold_independent (s : Positioned) (required a b : Bool) :
+    (retained s required a).1 = (retained s required b).1 := rfl
+
+/-- The certified image stores the latest publication and retains coverage
+for required bases. The required set can shrink after a segment drop.
+The suffix still sees an outstanding publication across the cut. -/
+def compact (s : Positioned) (keep : Bool) : Positioned :=
+  { s with coveredAt := if keep then s.coveredAt else none }
+
+theorem compact_projection (id : RootId) (s : Positioned) (p q : List Observation)
+    (keep required held : Bool) (basis : required = true → keep = true) :
+    retained (replay id (compact (replay id s p) keep) q) required held =
+      retained (replay id s (p ++ q)) required held := by
+  rw [positioned_checkpoint]
+  cases required with
+  | false => simp [retained]
+  | true => simp [compact, basis rfl]
+
+/-- A lost reply leaves no observation of its own. The first landed control
+after an arbitrary suffix of ordinary writes closes precisely the matching line. -/
+theorem resumed_after_writes (id : RootId) (p pos : Nat) (writes : List Observation)
+    (hp : id.through < p) (hc : p < pos) (ordinary : ∀ e ∈ writes, e = .other) :
+    project (replay id {} ([.publish id p] ++ writes ++ [.cover id p pos])) = true := by
+  have unchanged : ∀ s, replay id s writes = s := by
+    induction writes with
+    | nil => intro s; rfl
+    | cons e es ih =>
+      have he := ordinary e (by simp)
+      subst e
+      intro s
+      exact ih (fun x hx => ordinary x (by simp [hx])) s
+  rw [positioned_checkpoint, positioned_checkpoint, unchanged]
+  have opened : replay id {} [.publish id p] = ⟨some p, none⟩ := by
+    simp [replay, observe, hp]
+  rw [opened]
+  exact (coverage_exact id id p p pos).mpr ⟨hp, rfl, rfl, hc⟩
+
+/-- The checkpoint must retain the publication reference, even though its
+visible answer is identical to that of an empty history. -/
+theorem pending_projection_insufficient :
+    let id : RootId := ⟨7, 42⟩
+    let pending := replay id {} [.publish id 10, .other]
+    project pending = project {} ∧
+      project (observe id pending (.cover id 10 12)) ≠ project (observe id {} (.cover id 10 12)) := by
+  decide
+
+theorem lost_reply_and_wrong_reference :
+    let id : RootId := ⟨7, 42⟩
+    let p : List Observation := [.publish id 10, .other]
+    let tail : List Observation := [.cover id 10 12, .cover id 10 13, .publish id 14]
+    (replay id {} (p ++ tail)).coveredAt = some 12 ∧
+      project (replay id {} (p ++ [.cover id 9 12])) = false ∧
+      project (replay id {} (p ++ [.cover ⟨7, 43⟩ 10 12])) = false ∧
+      project (replay id {} (p ++ [.cover id 10 10])) = false ∧
+      retained (replay id {} p) true true = (false, true) := by
+  decide
 
 /-- The evidence a root's line is decided by: the position the root covers. -/
 structure Proof where
