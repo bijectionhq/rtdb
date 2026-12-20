@@ -2176,6 +2176,9 @@ entity DueShardTenure {
     -- No credit crosses from directory to scanner or from scanner to standby.
     -- A promoted nonreturn needs a reserved standby unit or direct reuse on join, independently of local room.
     -- For Collect, compare the actual fire_work poll prefix with take_ready in order before counting an attempt.
+    -- A first release must belong to an inherited key or follow its unique offer in this batch.
+    -- Observe iterator exhaustion or both pending select arms, including the actual promotion wait or the distinct still-held standby.
+    -- A cut before the first poll, during split or timer service, on lost rank or without further executor service can remain interrupted.
     -- Relocation, failed current checks, move holds, lost claims and lease expiry can still prevent a collector call.
     -- Recheck rank after popping and before spawning.
     -- One runner keeps one worker indexed per exact shard until join, closing grants on shutdown.

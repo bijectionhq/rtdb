@@ -922,6 +922,33 @@ theorem scanner_boundary :
     ¬ [1,1].Pairwise (· < ·) ∧ ¬ [2,1].Pairwise (· < ·) := by
   simp [servicedReviews, nominations]
 
+/-- The order actually polled by run_bucket, independent of take_ready.
+Cut before reuse in the next batch. A permission event is not a poll. -/
+def offeredKeys (batch : List BucketEvent) : List Nat :=
+  batch.filterMap fun
+    | .offer k => some k
+    | _ => none
+
+/-- The selected population is independent of the call log. Fresh keys
+cannot use a release before their own offer. An inherited call was
+already outstanding at selection and cannot be offered again here. -/
+def freshOffers (batch : List BucketEvent) (inherited : List Nat) : Prop :=
+  (offeredKeys batch ++ inherited).Nodup ∧
+  ∀ k i, releasedAt batch k = some i → k ∈ inherited ∨ k ∈ offeredKeys (batch.take i)
+
+theorem release_reuse :
+    ¬ freshOffers [.release 3, .offer 3] [] ∧
+    ¬ freshOffers [.offer 3, .release 3, .offer 3] [] ∧
+    ¬ freshOffers [.release 3, .offer 3] [3] ∧
+    offeredKeys ([BucketEvent.offer 3, .release 3].take 1) = [3] := by
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_, rfl⟩
+  · have := h.2 3 0 rfl
+    simp [offeredKeys] at this
+  · have := h.1
+    simp [offeredKeys] at this
+  · have := h.1
+    simp [offeredKeys] at this
+
 /-- Count distinct matching releases against the independently selected
 ready prefix and inherited slots. An unrelated or repeated release cannot
 buy a second slot. This supplies reachability to the same collection law,
@@ -930,13 +957,16 @@ theorem collection_release_budget (history batch : List BucketEvent)
     (earlier rest wrapped : List Nat) (target : Nat) (head : Head)
     (room : earlier.length < 64)
     (promotion : Nat → Option (List Nat × List Nat × List Nat))
-    (reserve : ∀ k ∈ earlier, releasedAt batch k = none →
+    (fresh : freshOffers batch (history.foldl bucketStep []))
+    (reserve : ∀ k ∈ earlier, k ∈ offeredKeys batch → releasedAt batch k = none →
       ∃ cut, promotion k = some cut ∧ fifoBudget cut)
     (_unique : (earlier ++ history.foldl bucketStep []).Nodup)
     (free : target ∉ earlier ++ history.foldl bucketStep [])
     (paid : (earlier ++ history.foldl bucketStep []).length ≤
       (((earlier ++ history.foldl bucketStep []).map (releasedAt batch)).filter Option.isSome).length + 1) :
-    (∀ k ∈ earlier, releasedAt batch k = none → promotionRoom (promotion k) = true) ∧
+    (∀ k i, releasedAt batch k = some i →
+      batch[i]? = some (.release k) ∧ (k ∈ history.foldl bucketStep [] ∨ k ∈ offeredKeys (batch.take i))) ∧
+    (∀ k ∈ earlier, k ∈ offeredKeys batch → releasedAt batch k = none → promotionRoom (promotion k) = true) ∧
     target ∉ history.foldl bucketStep [] ∧
     target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
     reachesNext (decide (0 < (((history.foldl bucketStep []).map (releasedAt batch)).filter Option.isNone).length))
@@ -947,9 +977,10 @@ theorem collection_release_budget (history batch : List BucketEvent)
   rw [List.map_append, List.filter_append, List.length_append] at one
   obtain ⟨_, _, offer⟩ :=
     collection_after_churn history earlier rest wrapped target head room (releasedAt batch) one
-  refine ⟨?_, fun h => free (List.mem_append_right _ h), offer⟩
-  intro k hk stalled
-  obtain ⟨cut, observed, budget⟩ := reserve k hk stalled
+  refine ⟨fun k i h => ⟨releasedAt_source batch k i h, fresh.2 k i h⟩,
+    ?_, fun h => free (List.mem_append_right _ h), offer⟩
+  intro k hk offered stalled
+  obtain ⟨cut, observed, budget⟩ := reserve k hk offered stalled
   simp [observed, promotionRoom, fifo_room cut budget]
 
 theorem release_boundary :
@@ -1388,46 +1419,89 @@ example : asksWriter .cold true [7] (fun _ => some .absent) = false ∧
     asksWriter .cold true [4, 7] (fun id => if id = 7 then some (.present ⟨0, [], []⟩) else none) = true := by
   decide
 
-/-- The order actually polled by run_bucket, independent of take_ready.
-Cut before reuse in the next batch. A permission event is not a poll. -/
-def offeredKeys (batch : List BucketEvent) : List Nat :=
-  batch.filterMap fun
-    | .offer k => some k
-    | _ => none
+/-- Observation at the end of the ready-loop interval, independent of
+the desired key. Interrupted includes split still pending, rank loss,
+shutdown, crash, a pending review timer and a runnable but unpolled task.
+Only a cut after polling both select arms can report acquire or join. -/
+inductive BatchStop where
+  | interrupted
+  | exhausted
+  | acquire (foreground : Nat)
+  | join (foreground standby : Nat)
 
-/-- After split, with rank, timer and executor service through this loop,
-an unfinished prefix needs an obstructed foreground. Either it cannot
-reserve a promotion unit, or it is still contending with a second
-unreleased key. A crash or rank loss need not have either explanation. -/
+def stopMatches (batch : List BucketEvent) (ready inherited : List Nat)
+    (promotion : Nat → Option (List Nat × List Nat × List Nat)) : BatchStop → Prop
+  | .interrupted => True
+  | .exhausted => offeredKeys batch = ready.take 64
+  | .acquire k => k ∈ offeredKeys batch ∧ releasedAt batch k = none ∧
+      ∃ cut, promotion k = some cut ∧ 64 ≤ cut.2.2.length
+  | .join k old => k ∈ offeredKeys batch ∧ old ∈ offeredKeys batch ++ inherited ∧
+      k ≠ old ∧ releasedAt batch k = none ∧ releasedAt batch old = none
+
+/-- An empty or partial poll trace can always be interrupted. For a
+surviving interval, inspect the actual iterator exit or blocked select
+arms. The local branches do not inspect the target's position. -/
 theorem serial_offer (batch : List BucketEvent) (earlier rest wrapped inherited : List Nat)
     (target : Nat) (promotion : Nat → Option (List Nat × List Nat × List Nat))
+    (stop : BatchStop) (room : earlier.length < 64)
     (prefixOrder : offeredKeys batch =
       ((earlier ++ target :: rest) ++ wrapped).take (offeredKeys batch).length)
-    (blocked : (offeredKeys batch).length ≤ earlier.length →
-      ∃ k ∈ earlier, k ∈ offeredKeys batch ∧ releasedAt batch k = none ∧
-        (promotionRoom (promotion k) = false ∨
-          2 ≤ (((earlier ++ inherited).map (releasedAt batch)).filter Option.isNone).length))
+    (observed : stopMatches batch ((earlier ++ target :: rest) ++ wrapped) inherited promotion stop)
     (paid : (earlier ++ inherited).length ≤
       (((earlier ++ inherited).map (releasedAt batch)).filter Option.isSome).length + 1)
-    (reserve : ∀ k ∈ earlier, releasedAt batch k = none → promotionRoom (promotion k) = true) :
-    target ∈ offeredKeys batch := by
-  have room : earlier.length < (offeredKeys batch).length := by
-    apply Nat.lt_of_not_ge
-    intro short
-    obtain ⟨k, member, _, held, cause⟩ := blocked short
-    rcases cause with denied | two
-    · rw [reserve k member held] at denied
-      contradiction
-    · have := slot_partition (earlier ++ inherited) (releasedAt batch)
-      omega
-  rw [prefixOrder]
-  exact suffix_before_reinsertions earlier rest wrapped target _ room
+    (reserve : ∀ k ∈ earlier, k ∈ offeredKeys batch → releasedAt batch k = none →
+      promotionRoom (promotion k) = true) :
+    stop = .interrupted ∨ target ∈ offeredKeys batch := by
+  by_cases reached : earlier.length < (offeredKeys batch).length
+  · right
+    rw [prefixOrder]
+    exact suffix_before_reinsertions earlier rest wrapped target _ reached
+  have short := Nat.le_of_not_gt reached
+  have subset : offeredKeys batch ⊆ earlier := by
+    intro k hk
+    rw [prefixOrder, List.append_assoc, List.take_append_of_le_length short] at hk
+    have mem := List.mem_append_left (earlier.drop (offeredKeys batch).length) hk
+    rw [List.take_append_drop] at mem
+    exact mem
+  cases stop with
+  | interrupted => exact Or.inl rfl
+  | exhausted =>
+    right
+    change offeredKeys batch = ((earlier ++ target :: rest) ++ wrapped).take 64 at observed
+    rw [observed]
+    exact suffix_before_reinsertions earlier rest wrapped target _ room
+  | acquire k =>
+    obtain ⟨offered, held, cut, registered, full⟩ := observed
+    have allowed := reserve k (subset offered) offered held
+    simp [registered, promotionRoom, Nat.not_lt.mpr full] at allowed
+  | join k old =>
+    obtain ⟨offered, prior, different, held, stalled⟩ := observed
+    have first : k ∈ earlier ++ inherited := List.mem_append_left _ (subset offered)
+    have second : old ∈ earlier ++ inherited := by
+      rcases List.mem_append.mp prior with localKey | carried
+      · exact List.mem_append_left _ (subset localKey)
+      · exact List.mem_append_right _ carried
+    have pair : [k, old] ⊆ (earlier ++ inherited).filter (Option.isNone ∘ releasedAt batch) := by
+      intro x hx
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact List.mem_filter.mpr ⟨first, by simp [held]⟩
+      · exact List.mem_filter.mpr ⟨second, by simp [stalled]⟩
+    have unique : [k, old].Nodup := by simp [different]
+    have two := unique.length_le_of_subset pair
+    have parts := slot_partition (earlier ++ inherited) (releasedAt batch)
+    rw [List.filter_map, List.length_map] at parts
+    simp only [List.length_cons, List.length_nil] at two
+    omega
 
 theorem serial_cuts :
+    stopMatches [] [9] [] (fun _ => none) .interrupted ∧
+    ¬ stopMatches [] [9] [] (fun _ => none) .exhausted ∧
     offeredKeys [.permission, .release 7, .promote] = [] ∧
     offeredKeys [.offer 3, .promote, .offer 9] = [3,9] ∧
     offeredKeys [.offer 9, .offer 3] ≠ [3,9] ∧
-    offeredKeys [.offer 3, .offer 3] ≠ [3,9] := by decide
+    offeredKeys [.offer 3, .offer 3] ≠ [3,9] := by
+  exact ⟨trivial, by simp [stopMatches, offeredKeys], by decide⟩
 
 /-- One observed exact-prefix worker, one ready batch and one interrupted
 collector invocation. The prefix queue is sampled before refresh, the
@@ -1449,7 +1523,7 @@ def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (events batch : Nat → List BucketEvent) (director : Nat → List Nat × List Nat)
     (scanner : Nat → List Nat × List Nat × List Nat) (review : Nat → (Nat → Bool) × List Nat)
     (promotion : Nat → Nat → Option (List Nat × List Nat × List Nat))
-    (fired : Nat → Option (Nat × Nat × Nat)) (start finish : Nat) : Prop :=
+    (stop : Nat → BatchStop) (fired : Nat → Option (Nat × Nat × Nat)) (start finish : Nat) : Prop :=
   ∃ (turn shard : Nat) (prior tail polls earlier rest wrapped : List Nat) (read : Nat),
     start ≤ turn ∧ turn ≤ read ∧
     ((∀ u, start ≤ u → u ≤ turn → armed db u) ∨ ∃ (sweep opened : Nat) (ids : List Nat),
@@ -1468,16 +1542,14 @@ def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     db ∉ earlier ++ (events turn).foldl bucketStep [] ∧
     (earlier ++ (events turn).foldl bucketStep []).length ≤
       (((earlier ++ (events turn).foldl bucketStep []).map (releasedAt (batch turn))).filter Option.isSome).length + 1 ∧
-    (∀ k ∈ earlier, releasedAt (batch turn) k = none →
+    freshOffers (batch turn) ((events turn).foldl bucketStep []) ∧
+    (∀ k ∈ earlier, k ∈ offeredKeys (batch turn) → releasedAt (batch turn) k = none →
       ∃ cut, promotion turn k = some cut ∧ fifoBudget cut) ∧
     (shard ∈ nominations (director turn).1 (servicedReviews scanner review (director turn).2) →
       db ∈ (ready turn).take 64 → db ∉ (events turn).foldl bucketStep [] →
       offeredKeys (batch turn) = (ready turn).take (offeredKeys (batch turn)).length ∧
-      ((offeredKeys (batch turn)).length ≤ earlier.length →
-        ∃ k ∈ earlier, k ∈ offeredKeys (batch turn) ∧ releasedAt (batch turn) k = none ∧
-          (promotionRoom (promotion turn k) = false ∨
-            2 ≤ (((earlier ++ (events turn).foldl bucketStep []).map
-              (releasedAt (batch turn))).filter Option.isNone).length))) ∧
+      stopMatches (batch turn) (ready turn) ((events turn).foldl bucketStep []) (promotion turn) (stop turn)) ∧
+    stop turn ≠ .interrupted ∧
     (db ∈ offeredKeys (batch turn) → (fire (.collect none) (head turn)).wakes = false →
       fired turn = some (shard, db, read)) ∧
     LeaseRead runs db key row samples calls read finish ∧
@@ -1492,12 +1564,12 @@ theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish 
     {events batch : Nat → List BucketEvent} {director : Nat → List Nat × List Nat}
     {scanner : Nat → List Nat × List Nat × List Nat} {review : Nat → (Nat → Bool) × List Nat}
     {promotion : Nat → Nat → Option (List Nat × List Nat × List Nat)}
-    {fired : Nat → Option (Nat × Nat × Nat)}
+    {stop : Nat → BatchStop} {fired : Nat → Option (Nat × Nat × Nat)}
     (window : CollectionWindow runs db key row samples calls polled history listed ready armed head events batch
-      director scanner review promotion fired start finish) :
+      director scanner review promotion stop fired start finish) :
     LeaseScan runs db key row samples calls polled start finish := by
   obtain ⟨turn, shard, prior, tail, polls, earlier, rest, wrapped, read,
-    later, opened, wake, queue, _, _, enough, survives, budgets, rank, room, unique, free, paid, reserve, service, claim,
+    later, opened, wake, queue, _, _, enough, survives, budgets, rank, room, unique, free, paid, fresh, reserve, service, survived, claim,
     evidence, port⟩ := window
   have standing : armed db turn := by
     rcases wake with held | ⟨sweep, atRead, ids, _, _, _, registered, faithful,
@@ -1508,14 +1580,14 @@ theorem CollectionWindow.scan {runs : Nat → Address → Run} {db start finish 
         registered faithful width returned member
     exact arm page (by rw [chain]; simp) nominated
   have grant := scanner_opportunity shard prior tail polls scanner review enough survives budgets
-  obtain ⟨promote, available, offer, _, quiet⟩ :=
+  obtain ⟨_, promote, available, offer, _, quiet⟩ :=
     collection_release_budget (events turn) (batch turn) earlier rest wrapped db (head turn)
-      room (promotion turn) reserve unique free paid
+      room (promotion turn) fresh reserve unique free paid
   rw [queue, rank standing] at service
-  obtain ⟨ordered, blocked⟩ := service grant offer available
+  obtain ⟨ordered, observed⟩ := service grant offer available
   have polledKey := serial_offer (batch turn) earlier rest wrapped ((events turn).foldl bucketStep [])
-    db (promotion turn) ordered blocked paid promote
-  have started := claim polledKey quiet
+    db (promotion turn) (stop turn) room ordered observed paid promote
+  have started := claim (polledKey.resolve_left survived) quiet
   exact ⟨read, Nat.le_trans later opened, evidence, port db started⟩
 
 end Repair
