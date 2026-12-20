@@ -575,8 +575,15 @@ impl Linearized<'_> {
                 );
             }
             let expected = self.value_at(receipt.key, last.cut_version);
-            if last.rows.get(&receipt.key).map(String::as_str) != expected {
-                return violated(Clause::FinalReadComplete, format!("final quiescent read lost or diverged key {}", receipt.key));
+            let observed = last.rows.get(&receipt.key).map(String::as_str);
+            if observed != expected {
+                return violated(
+                    Clause::FinalReadComplete,
+                    format!(
+                        "final quiescent read lost or diverged key {}: expected={expected:?}, observed={observed:?}",
+                        receipt.key
+                    ),
+                );
             }
         }
         Ok(())

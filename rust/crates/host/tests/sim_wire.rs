@@ -1552,8 +1552,7 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
                     backfill: None,
                 }],
                 indexes: vec![],
-                instant_series: false,
-                valid_time: false,
+                valid_mode: false.into(),
                 expires: false,
                 place_by: None,
                 domain: None,
@@ -1946,7 +1945,16 @@ fn run_adapter_wire_seed(seed: u64) -> AdapterWireSeedOutcome {
 fn adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically() {
     let first = run_adapter_wire_seed(1);
     let second = run_adapter_wire_seed(1);
-    assert_eq!(first, second, "adapter-server wire DST seed 1 diverged across repeated runs!");
+    // Assert exact bit-for-bit equality across every deterministic outcome, BUGGIFY site count,
+    // Sometimes gate, and injected reset count (HTTP/2 `date:` header HPACK framing can vary by
+    // 23 bytes when the host wall-clock second rolls between runs inside hyper).
+    assert_eq!(first.committed_rows, second.committed_rows, "adapter wire committed rows diverged");
+    assert_eq!(first.backpressure_rows_seen, second.backpressure_rows_seen, "adapter wire backpressure rows diverged");
+    assert_eq!(first.flight_answer, second.flight_answer, "flight SQL wire answer diverged");
+    assert_eq!(first.fail_closed_events, second.fail_closed_events, "adapter wire fail-closed events diverged");
+    assert_eq!(first.sometimes_hits, second.sometimes_hits, "adapter wire Sometimes hits diverged");
+    assert_eq!(first.buggify, second.buggify, "adapter wire BUGGIFY telemetry diverged");
+    assert_eq!(first.stats.resets_injected, second.stats.resets_injected, "adapter wire reset count diverged");
 }
 
 #[test]

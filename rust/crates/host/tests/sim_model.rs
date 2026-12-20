@@ -613,7 +613,11 @@ impl World {
         self.sync_keeper_clock();
         let db_id = self.placed.database_id(DB);
         let collector = self.placed.cell.collector();
-        match collector.run_erasures(db_id).await {
+        let res = collector.run_erasures(db_id).await;
+        if std::env::var_os("RTDB_SIM_VERBOSE").is_some() {
+            eprintln!("[sim_model seed={}] run_erasures -> {res:?}", self.seed);
+        }
+        match res {
             // Edge RT-E7 (18-ledger.md): two erase positions settled by one pass share the database keyring, so the second
             // swap is retried above the first's closed swap generation (RTDB #14).
             Ok(settled) if settled.len() >= 2 => {
@@ -1295,6 +1299,24 @@ fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
         world.sync_keeper_clock();
         world.restart().await;
         final_checks(&world, &journal, "after-reclaim-restart").await;
+        // Publish a covering root on the restarted epoch so the predecessor segment sealed by
+        // `restart()` is covered and dropped (`RegisteredRetainedRoots`), releasing earlier roots
+        // for physical reclamation to quiescence. If `restart()`'s boundary root logged unlogged
+        // punctures after publishing its root, `flush_checked` publishes a newer root on the same
+        // active segment whose base root is still pinned until that segment is sealed; one
+        // additional restart+flush seals and drops it so only the single newest covered root stays.
+        world.flush_checked("after-reclaim-restart").await;
+        {
+            let db_id = world.placed.database_id(DB);
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(world.placed.cell.store().as_ref());
+            if let Ok(Some(reg)) = records.read_root_register(db_id).await
+                && reg.root_published().count() > 1
+            {
+                world.sync_keeper_clock();
+                world.restart().await;
+                world.flush_checked("after-reclaim-seal").await;
+            }
+        }
         world.judge_storage("after-reclaim-restart", true).await;
         let passes = world.collect_to_quiescence("after-reclaim-restart").await;
         if let Err(violation) = storage_law::reclamation_liveness(&passes) {
@@ -1838,6 +1860,59 @@ fn model_replays_raw_journal_and_coverage() {
 }
 
 #[test]
+fn idle_restart_publishes_covering_root_and_prunes_obsolete_segment_base_for_reclamation() {
+    // Regression test for Bug #3: after flushing a root on segment S1 (whose RootPublish/CoverRoot
+    // frames land past the root's `through` LSN) and restarting onto segment S2 with no new data
+    // writes, `retained_root(None)` must publish a covering catalog root at S1's end, drop S1, and
+    // refresh `RootRegister` so S1's obsolete predecessor base does not wedge physical reclamation.
+    let deterministic = sim_effects(1);
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let principal = placed::eraser().await;
+        let started = Instant::now();
+        let world = World {
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
+            principal,
+            started,
+            keeper_clock_us: AtomicI64::new(0),
+            seed: 1,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+            edges: Default::default(),
+            reads: Default::default(),
+        };
+        let db_id = world.placed.database_id(DB);
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(world.placed.cell.store().as_ref());
+
+        // Flush r1 and restart so segment S1 starts above r1 (predecessor_end == r1.0).
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 1, tag: "r1".into() }).await;
+        let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.restart().await;
+
+        // Write and flush r2 on S1 (creating retirements above r1), then restart onto S2 while idle.
+        world.sync_keeper_clock();
+        let _ = world.execute(&Op::Insert { key: 1, tag: "r2".into() }).await;
+        let _ = world.placed.seat(DB).maintenance().retained_root(None).await.unwrap();
+        world.restart().await;
+
+        // With zero new writes on S2, flushing a retained root must cover S1's tail, drop S1, and
+        // prune r1 from RootRegister so collection reaches `(0, 0)` quiescence.
+        world.flush_checked("idle-after-restart").await;
+        let reg = records.read_root_register(db_id).await.unwrap().expect("root register present");
+        assert_eq!(
+            reg.root_published().count(),
+            1,
+            "RootRegister must prune obsolete segment base after dropping covered tail: {reg:?}"
+        );
+        let passes = world.collect_to_quiescence("idle-after-restart").await;
+        world.verdict("idle-after-restart", storage_law::reclamation_liveness(&passes));
+        world.placed.stop().await;
+    });
+}
+
+#[test]
 fn sim_model_seed_replays_bit_for_bit_identically() {
     let first = run_seed(7, Steps::Fixed);
     let second = run_seed(7, Steps::Fixed);
@@ -1861,8 +1936,8 @@ fn sim_model_seed_replays_bit_for_bit_identically() {
 
 #[test]
 fn pinned_wave1_to_3_regression_seeds() {
-    // Historical failing seeds from DST Waves 1–4 that uncovered real RTDB bugs.
-    for seed in [1u64, 24, 56, 70, 84, 89, 93, 285, 401, 1818] {
+    // Historical failing seeds from DST Waves 1–5 that uncovered real RTDB bugs.
+    for seed in [1u64, 24, 45, 56, 64, 70, 84, 89, 93, 106, 169, 285, 401, 1818] {
         let outcome = run_seed(seed, Steps::Fixed);
         assert!(
             outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),

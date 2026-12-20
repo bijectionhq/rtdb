@@ -115,8 +115,10 @@ def run_regression_corpus(binaries: dict[str, Path]) -> list[dict[str, Any]]:
     checks = [
         ("sim", "full_cluster_chaos_seed_replays_bit_for_bit_identically"),
         ("sim", "full_cluster_boundary_cut_fault_and_double_failover_dst"),
+        ("sim", "full_cluster_pinned_wave1_to_3_regression_seeds"),
         ("sim_model", "sim_model_seed_replays_bit_for_bit_identically"),
         ("sim_model", "pinned_wave1_to_3_regression_seeds"),
+        ("sim_model", "idle_restart_publishes_covering_root_and_prunes_obsolete_segment_base_for_reclamation"),
         ("sim_wire", "wire_framing_and_backpressure_replays_bit_for_bit_identically"),
         ("sim_wire", "adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically"),
         ("sim_wire", "sim_wire_pinned_regression_corpus"),
@@ -179,7 +181,7 @@ def main() -> int:
         (
             "sim",
             "sim",
-            "full_cluster_chaos_seeded_dst_sweep",
+            "full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity",
             args.sim_seeds,
             {
                 "RTDB_SIM_SEEDS": str(args.sim_seeds),

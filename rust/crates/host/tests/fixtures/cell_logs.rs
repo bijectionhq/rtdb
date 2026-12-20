@@ -33,6 +33,7 @@ const QUIET: Duration = Duration::from_millis(100);
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     capacity: Option<Arc<rtdb_log::append_capacity::AppendCapacity>>,
     limits: CellLimits,
     storage: DatabaseOpener,
@@ -58,7 +59,7 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self { keepers, monotonic: rtdb_effects::system::monotonic(), capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
     /// Virtual-clock deterministic keepers driven by `monotonic`: zero OS threads, zero `spawn_blocking`,
@@ -70,10 +71,10 @@ impl CellLogs {
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Self {
         let keepers = KeeperCell::simulated(
-            QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), monotonic, store.keys().entropy().clone(),
+            QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::clone(&monotonic), store.keys().entropy().clone(),
         )
             .expect("simulated in-process keepers start");
-        Self { keepers, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
+        Self { keepers, monotonic, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -134,7 +135,7 @@ impl CellLogs {
     where
         L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        let mut pool = rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
+        let mut pool = rtdb_log::PoolLog::over(Arc::clone(&self.monotonic), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
         pool.database(db_id)
     }
