@@ -536,6 +536,13 @@ The authorized route applies the existing continuation digest to the decoded sel
 The due time-index selector classifies recognized retired erase and scope keys separately from live invitations and malformed keys.
 On acquisition the shard runner enters its ordinary selection loop immediately with a rebuild page due.
 Each turn repairs up to 128 announcements and scans up to 128 time-index keys, yielding to ready batches of at most 64 between pages.
+An already due page wins after at most one competing batch, revision or notice, then yields to ready dispatch.
+The tenure keeps separate exclusive time-index keys for announcement repair and ready dispatch.
+Each scans the suffix then wraps, so rediscovered failures cannot continually take the same first slots.
+A subject fence conflict leaves the announcement durable and yields to later names.
+A failed announcement or retired-key cleanup retries after the scan with review backoff.
+Stale notifications may be skipped under load because the durable index supplies discovery and the subject register decides each claim.
+Restart loses the positions and starts a fresh acquisition.
 Discovery takes one unordered provider page directly, tracking opaque continuations until the provider ends the scan.
 A page can add cached nominations, while removal for absence waits for the full unchanged pass.
 A change during a scan requests a new pass after the current one so a revision stream cannot repeatedly reset the cursor before later work.
@@ -774,7 +781,7 @@ The matcher sweeps sorted changed hashes and enrolled range starts, visiting eac
 
 Each node's `DueRunner` fires only the due-queue shards it ranks first for, and fires each invitation under a claim: one CAS of the item's subject index retires the fired generation and indexes a successor one escalation ceiling ahead (`ClaimDueInvitation`).
 Acquiring a due range reconciles that range alone.
-When the pool directory reports a changed revision for that range, the tenure clears its repair cursor and schedules immediate repair.
+When the pool directory reports a changed revision for that range, the tenure preserves its current continuation and requests a fresh pass.
 The firing module renews and settles the claim, while the due-report register applies the ordered per-database report after its invitations are armed.
 The source checks the move fence before claiming, before dispatch, and before settlement so staging can still find the invitation when a move overtakes a fire.
 An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).

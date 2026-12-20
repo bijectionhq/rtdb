@@ -1068,7 +1068,7 @@ verification/rtdb/RTDB/Core/Temporal/Segments.lean	-	lean	keep	r-w4-temporal	RTD
 verification/rtdb/RTDB/Core/Temporal/Span.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Span (mem_inter, half_open) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal import composition [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Values.lean	-	lean	keep	r-w1-core	RTDB.Core.Values (unsigned_word_fits_in_its_bytes, first_different_byte_orders_equal_width_words) [spec/transaction.allium; rtdb-fold-core]	design	active
-verification/rtdb/RTDB/Due/Report.lean	-	lean	keep	pass-C	RTDB.Due.Report (joinSets_left, joinSets_right, Repair.scavenged_cannot_win, Repair.page_progress, Repair.dispatch_preserves_scan, Repair.two_batches_cover_a_ready_page) [spec/control-plane.allium; rtdb-writer]	design	active
+verification/rtdb/RTDB/Due/Report.lean	-	lean	keep	pass-C	RTDB.Due.Report (joinSets_left, joinSets_right, Repair.scavenged_cannot_win, Repair.page_progress, Repair.dispatch_preserves_scan, Repair.two_batches_cover_a_ready_page, Repair.repair_within_two, Repair.suffix_before_reinsertions, Repair.refill_without_rotation) [spec/control-plane.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Erase/Controls.lean	-	lean	keep	r-w7-erase	RTDB.Erase.Controls (gate_ignores_unapplied_violates_ER7, backup_ignores_erase_bound_violates_G8_5) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/CustodyDestroy.lean	-	lean	keep	r-w7-erase	RTDB.Erase.CustodyDestroy (erase_excludes_burst, primary_only_misses_an_alternative, a_nonfinal_disposal_waits_exactly_on_its_origin, a_final_disposal_waits_on_the_whole_family) [spec/erasure.allium; rtdb-erasure]	design	active
 verification/rtdb/RTDB/Erase/DerivedCoverage.lean	-	lean	keep	r-w7-erase	RTDB.Erase.DerivedCoverage (outstanding_exact, interrupted_prefix, overlapping_holds_page_one_slot, unread_failure_pages, a_publish_overtaken_at_its_final_check_is_refused, an_erase_after_the_final_check_still_requires_a_patch) [spec/erasure.allium; rtdb-erasure]	design	active
@@ -1517,7 +1517,7 @@ verification/rtdb/shells/dprime-cut-keeps-copy-above-cut.json	-	shell	retire	s3e
 verification/rtdb/shells/drop-deadline.json	-	shell	keep	eg-multi-route	the drop plan records drop evidence and seals via SealPlan::for_drop [rtdb-cell, rtdb-host, rtdb-adapter-server, rtdb-erasure, rtdb-deploy, rtdb-writer, rtdb-tx, rtdb-maintenance, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/due-coordinates.json	-	shell	keep	eg-multi-route	pending dues retain the source index owner and the captured home lineage (R82) [rtdb-cell, rtdb-adapter-server]	design	active
 verification/rtdb/shells/due-inventory.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/due-report.json	-	shell	keep	eg-multi-route	the exact reporting port accepts a typed physical LSN [rtdb-cell, rtdb-writer]	design	active
+verification/rtdb/shells/due-report.json	-	shell	keep	eg-multi-route	the exact reporting port accepts a typed physical LSN and repair alternates with due dispatch [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/e11-budget-counts-voids.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/edep-birth-stamp.json	-	shell	keep	r-shard-xact	R123 a fork or a successor joins the client cover at the new stream's first version [rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/edep-carried-on-place.json	-	shell	keep	r-w2-fold	R103 the receiver joins the giver register as of the handoff version [rtdb-fold-persisted]	design	active
@@ -1837,7 +1837,7 @@ verification/rtdb/shells/row-deadline-move.json	-	shell	keep	eg-multi-route	a pa
 verification/rtdb/shells/row-expiry.json	-	shell	keep	r-shard-xact	an arm with no writes or results validates at the predecessor [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-database]	design	active
 verification/rtdb/shells/row-lifetime.json	-	shell	keep	r-shard-xact	a deadline is armed only on a row live at the commit in the batch's own overlay [rtdb-typed, rtdb-adapter-api]	design	active
 verification/rtdb/shells/row-settle.json	-	shell	keep	r-shard-xact	a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12) [rtdb-tx, rtdb-writer]	design	active
-verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals before runtime use, log replay, due claims and public wire decode	S3-R9	active
+verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals before runtime use, log replay, rotating due repair, claims and public wire decode	S3-R9	active
 verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	keep	r-w2-fold	E.9 only the same coordinator may replace its old attempt [rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
 verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active

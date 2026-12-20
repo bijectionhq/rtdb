@@ -394,6 +394,34 @@ theorem dispatch_preserves_scan (remaining batches : Nat) (dirty changed : Bool)
 theorem two_batches_cover_a_ready_page (ready : Nat) (page : ready ≤ 128) :
     ready - 64 - 64 = 0 := by omega
 
+/-- In a live tenure, with repair due, a competing ready branch can win
+    only on a turn following repair. Stop dominates both in production. -/
+def repairWins (preferred competing : Bool) : Bool := preferred || !competing
+
+theorem repair_within_two (preferred first second : Bool) :
+    repairWins preferred first = true ∨
+    (repairWins preferred first = false ∧ repairWins true second = true) := by
+  cases preferred <;> cases first <;> simp [repairWins]
+
+/-- Before wrap, start after the last selected key. Failed nominations may
+    all reappear in the wrapped prefix without moving ahead of this suffix. -/
+theorem suffix_before_reinsertions {α : Type} (before rest wrapped : List α)
+    (target : α) (budget : Nat) (room : before.length < budget) :
+    target ∈ ((before ++ target :: rest) ++ wrapped).take budget := by
+  induction before generalizing budget with
+  | nil =>
+    cases budget with
+    | zero => simp at room
+    | succ n => simp
+  | cons first tail ih =>
+    cases budget with
+    | zero => simp at room
+    | succ n =>
+      exact List.mem_cons_of_mem first (ih n (Nat.lt_of_succ_lt_succ room))
+
+theorem refill_without_rotation :
+    64 ∉ (List.range 64 ++ [64]).take 64 := by decide
+
 end Repair
 
 /-! ## Controls

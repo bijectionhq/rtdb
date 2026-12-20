@@ -354,6 +354,21 @@ pub const BUCKET_REVIEW_EVERY: Duration = Duration::from_secs(5);
 /// The most invitations one owned shard fires in one batch before it asks to split.
 const FIRE_BATCH: usize = 64;
 
+/// The time-index key orders by due time, then identity and generation.
+/// Reinserted early failures wrap behind the remaining ready suffix.
+pub(crate) fn take_ready(
+    deadlines: &mut BTreeMap<String, DueWork>, after: &mut String, now: Millis,
+) -> Vec<DueWork> {
+    use std::ops::Bound::{Excluded, Included, Unbounded};
+    let suffix = deadlines.range::<String, _>((Excluded(&*after), Unbounded));
+    let prefix = deadlines.range::<String, _>((Unbounded, Included(&*after)));
+    let keys: Vec<_> = suffix.take_while(|(_, work)| work.marker.at <= now)
+        .chain(prefix.take_while(|(_, work)| work.marker.at <= now))
+        .take(FIRE_BATCH).map(|(key, _)| key.clone()).collect();
+    if let Some(last) = keys.last() { after.clone_from(last); }
+    keys.into_iter().map(|key| deadlines.remove(&key).expect("selected deadline")).collect()
+}
+
 /// Applies one whole-set report (T11a-I): every invitation the set calls for is armed in the time index before the
 /// report record's CAS, so the record never names an item the index lacks. An invitation armed for a CAS that is then
 /// lost stays: it may be shared with the winner's set, and its fire re-checks what is owed, so it is spurious only.
@@ -645,7 +660,7 @@ impl DueRunner {
     async fn until_wall(&self, at: Option<Millis>) {
         let Some(at) = at else { return std::future::pending().await };
         let remaining = u64::try_from(at.saturating_sub(rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))).unwrap_or(0);
-        self.monotonic.sleep(Duration::from_millis(remaining)).await
+        if remaining > 0 { self.monotonic.sleep(Duration::from_millis(remaining)).await; }
     }
 }
 

@@ -2172,7 +2172,7 @@ entity DueShardTenure {
 
     invariant FiresOnlyWhileRankingFirst {
         -- A tenure asks whether its node still ranks first before every batch and again before every fire in it, and ends when it does not; a fire already claimed runs to its end under its claim.
-        -- Acquisition reconciles the owned range alone, and a change to that range's durable directory revision schedules its repair from the beginning.
+        -- Acquisition reconciles the owned range alone, and a change to that range's durable directory revision schedules a fresh pass after any current continuation.
         firing implies (ranks_first and reconciled)
     }
 }
@@ -3027,6 +3027,11 @@ entity ScopeDueAdvance {
 -- A batch never postpones an already scheduled page.
 -- A page containing only retired keys still advances within the same bucket summary revision.
 -- Acquisition and repair each process up to 128 announced publications and 128 queue keys per turn, returning to dispatch between pages.
+-- A due repair takes precedence after at most one competing event, yielding again after each page.
+-- Fire selects ready generations cyclically after the last selected time-index key within this tenure.
+-- Announcement repair has its own exclusive key and wraps after the suffix, even across provider scan boundaries.
+-- A lost subject fence CAS defers that announcement without publishing it.
+-- Per-key repair errors retain the work and schedule another acquisition after the scan, while malformed queue keys still refuse.
 -- Follow the opaque provider continuation even on a short or empty page, refusing cycles.
 -- A complete pass can refresh the earliest invitation only under an unchanged summary revision with no pending announcement.
 -- Discovery order carries no authority and each fire compares the exact generation.

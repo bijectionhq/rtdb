@@ -700,6 +700,7 @@ pub(crate) enum QueueScan {
 
 #[derive(Debug)]
 pub(crate) struct DueRepairPage {
+    pub retry_repair: bool,
     pub rescan: bool,
     pub through: Option<DueRepairCursor>,
     pub work: Vec<DueWork>,
@@ -825,13 +826,11 @@ impl DueRegisters<'_> {
         if let Some(work) = DueWork::select(pool, shard, key)?.ready() {
             let subject = subject_key(pool, work.marker.subject())?;
             let item = work.marker.index_key();
-            while let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await? {
-                if index.value.get(&item).is_some_and(|entry| entry.generation == work.generation) {
-                    break;
-                }
-                if cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some() {
-                    break;
-                }
+            if let Some(index) = read_env::<MarkerIndex>(self.store, &subject, DUE_FORMAT).await?
+                && !index.value.get(&item).is_some_and(|entry| entry.generation == work.generation)
+                && cas_env(self.store, &subject, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_none()
+            {
+                return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
             }
         }
         self.publish(pool, shard, key, at).await
@@ -982,17 +981,27 @@ impl DueRegisters<'_> {
     /// One page per turn, including on acquisition. Finish the current range even
     /// under revision churn. A new publication behind the cursor needs another pass.
     pub(crate) async fn repair_page(
-        &self, pool: &Pool, shard: &DueBucket, cursor: Option<DueRepairCursor>, scan: QueueScan,
+        &self, pool: &Pool, shard: &DueBucket, cursor: Option<DueRepairCursor>, scan: QueueScan, announcement_after: &mut String,
     ) -> Result<DueRepairPage> {
         check_component(pool.as_str())?;
         let observed = self.summary(pool, shard).await?;
         let Some(value) = observed.filter(|observed| scan == QueueScan::Acquire || !observed.empty()) else {
-            return Ok(DueRepairPage { through: None, work: Vec::new(), rescan: false });
+            return Ok(DueRepairPage { through: None, work: Vec::new(), rescan: false, retry_repair: false });
         };
         let rescan = value.publishing.len() > REPAIR_PAGE
             || cursor.as_ref().is_some_and(|prior| prior.revision != value.revision || !value.publishing.is_empty());
-        for (key, at) in value.publishing.into_iter().take(REPAIR_PAGE) {
-            self.repair_announcement(pool, shard, &key, at).await?;
+        use std::ops::Bound::{Excluded, Included, Unbounded};
+        let boundary = announcement_after.clone();
+        let suffix = value.publishing.range::<String, _>((Excluded(&boundary), Unbounded));
+        let prefix = value.publishing.range::<String, _>((Unbounded, Included(&boundary)));
+        let mut retry_repair = false;
+        for (key, &at) in suffix.chain(prefix).take(REPAIR_PAGE) {
+            announcement_after.clone_from(key);
+            if let Err(error) = self.repair_announcement(pool, shard, key, at).await {
+                if error.code == rtdb_cell_records::errors::DUE_KEY { return Err(error); }
+                tracing::warn!(code = %error.code, %key, "Due announcement remains unpublished");
+                retry_repair = true;
+            }
         }
         // RegisterStore::list sorts the entire provider listing to answer an ordered
         // range. Discovery only nominates work and can take one unordered page.
@@ -1005,11 +1014,18 @@ impl DueRegisters<'_> {
             match DueWork::select(pool, shard, key)? {
                 DueSelection::Ready(ready) => work.push(ready),
                 DueSelection::Retired { .. } => {
-                    if scan == QueueScan::Acquire
-                        && let Some((_, tag)) = self.store.get_tagged(key).await?
-                        && self.store.delete_tagged(key, &tag).await?.is_deleted()
-                    {
-                        tracing::warn!(code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key, "Removed a retired due time-index entry");
+                    let cleanup: Result<()> = async {
+                        if scan == QueueScan::Acquire
+                            && let Some((_, tag)) = self.store.get_tagged(key).await?
+                            && self.store.delete_tagged(key, &tag).await?.is_deleted()
+                        {
+                            tracing::warn!(code = %rtdb_cell_records::errors::EXTENSION_UNSUPPORTED, %key, "Removed a retired due time-index entry");
+                        }
+                        Ok(())
+                    }.await;
+                    if let Err(error) = cleanup {
+                        tracing::warn!(code = %error.code, %key, "Retired due entry cleanup will retry");
+                        retry_repair = true;
                     }
                 }
             }
@@ -1018,13 +1034,16 @@ impl DueRegisters<'_> {
         let earliest = cursor.and_then(|prior| prior.earliest).into_iter().chain(work.iter().map(|w| w.marker.at)).min();
         let through = next.map(|continuation| DueRepairCursor { continuation, revision, earliest });
         if through.is_none() && revision == value.revision && earliest != value.next_due {
-            self.change_summary(pool, shard, |summary| {
+            if let Err(error) = self.change_summary(pool, shard, |summary| {
                 if summary.revision != revision || !summary.publishing.is_empty() { return false; }
                 summary.next_due = earliest;
                 true
-            }).await?;
+            }).await {
+                tracing::warn!(code = %error.code, "Could not refresh the due minimum");
+                retry_repair = true;
+            }
         }
-        Ok(DueRepairPage { through, work, rescan })
+        Ok(DueRepairPage { through, work, rescan, retry_repair })
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueBucket) -> Result<bool> {
@@ -1565,8 +1584,53 @@ mod tests {
         let key = format!("{}00000000000000000000/scope_job/{}/malformed", queue_prefix(&pool, &bucket), marker.id);
         let value = encode_envelope(DUE_FORMAT, &()).unwrap();
         timers.store.create(&key, value.clone()).await.unwrap();
-        assert_eq!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
+        assert_eq!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
         assert_eq!(timers.store.get_tagged(&key).await.unwrap().unwrap().0.as_ref(), value.as_slice());
+    }
+
+    #[tokio::test]
+    async fn a_reinserted_early_batch_wraps_after_the_later_ready_generation() {
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool, 20, DueKind::Collect, db(8));
+        let mut deadlines = BTreeMap::new();
+        for nonce in 1..=66 {
+            let work = DueWork {
+                marker: DueMarker { at: if nonce == 66 { 21 } else { 20 }, ..marker.clone() },
+                shard: marker.prefix(), generation: uuid::Uuid::from_u128(nonce),
+            };
+            deadlines.insert(work.key(), work);
+        }
+        let mut after = String::new();
+        let first = crate::due_runner::take_ready(&mut deadlines, &mut after, 20);
+        assert_eq!(first.len(), 64);
+        for work in first { deadlines.insert(work.key(), work); }
+        let second = crate::due_runner::take_ready(&mut deadlines, &mut after, 20);
+        assert_eq!(second[0].generation, uuid::Uuid::from_u128(65));
+        assert!(second.iter().all(|work| work.marker.at == 20));
+        assert_eq!(deadlines.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn replenished_announcements_cannot_hide_the_next_generation() {
+        let registers = DueStore::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Collect, db(8));
+        let bucket = marker.prefix();
+        let keys: Vec<_> = (1..=REPAIR_PAGE + 1).map(|id| DueWork {
+            marker: marker.clone(), shard: bucket.clone(), generation: uuid::Uuid::from_u128(id as u128),
+        }.key()).collect();
+        let mut after = String::new();
+        for _ in 0..2 {
+            timers.change_summary(&pool, &bucket, |summary| {
+                summary.publishing.extend(keys.iter().cloned().map(|key| (key, 20)));
+                true
+            }).await.unwrap();
+            timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut after).await.unwrap();
+        }
+        let held = timers.summary(&pool, &bucket).await.unwrap().unwrap();
+        assert_eq!(held.publishing.len(), 1);
+        assert!(!held.publishing.contains_key(keys.last().unwrap()));
     }
 
     #[tokio::test]
@@ -1584,16 +1648,16 @@ mod tests {
             };
             timers.store.create(&work.key(), encode_envelope(DUE_FORMAT, &()).unwrap()).await.unwrap();
         }
-        let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
+        let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(page.work.len(), REPAIR_PAGE);
         assert!(timers.current(&page.work[0]).await.unwrap());
         let earlier = (9..).map(|id| DueMarker::of_db(pool.clone(), 10, DueKind::Collect, db(id)))
             .find(|marker| marker.prefix() == bucket).unwrap();
         timers.arm(&earlier, "n").await.unwrap();
-        let last = timers.repair_page(&pool, &bucket, page.through, QueueScan::Acquire).await.unwrap();
+        let last = timers.repair_page(&pool, &bucket, page.through, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(last.work.len(), 1);
         assert!(last.through.is_none() && last.rescan);
-        let again = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
+        let again = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
         assert_eq!(again.work[0].marker, earlier);
     }
 
@@ -1610,16 +1674,16 @@ mod tests {
         {
             timers.arm(&marker, "n").await.unwrap();
         }
-        let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
+        let page = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(page.work[0].marker, first);
         let cursor = page.through.unwrap();
         let revision = cursor.revision;
         timers.settle(&page.work[0], 20).await.unwrap();
-        let tail = timers.repair_page(&pool, &bucket, Some(cursor), QueueScan::Acquire).await.unwrap();
+        let tail = timers.repair_page(&pool, &bucket, Some(cursor), QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert!(tail.through.is_none() && !tail.rescan);
         let stale = timers.summary(&pool, &bucket).await.unwrap().unwrap();
         assert_eq!((stale.revision, stale.next_due), (revision, Some(20)));
-        let fresh = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
+        let fresh = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
         assert!(fresh.through.is_none());
         assert_eq!(fresh.work.len(), REPAIR_PAGE);
         assert_eq!(timers.summary(&pool, &bucket).await.unwrap().unwrap().next_due, Some(30));
@@ -1649,20 +1713,20 @@ mod tests {
         assert_eq!(home.prefix(), bucket);
         timers.arm(&home, "n").await.unwrap();
 
-        let first = timers.repair_page(&pool, &bucket, None, QueueScan::Repair).await.unwrap();
+        let first = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
         assert!(first.work.is_empty());
         let through = first.through.unwrap();
-        let second = timers.repair_page(&pool, &bucket, Some(through.clone()), QueueScan::Repair).await.unwrap();
+        let second = timers.repair_page(&pool, &bucket, Some(through.clone()), QueueScan::Repair, &mut String::new()).await.unwrap();
         assert!(second.through.is_none());
         assert_eq!(second.work.len(), 1);
         assert_eq!(second.work[0].marker, home);
 
-        let acquired = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
+        let acquired = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert!(acquired.work.is_empty());
         assert!(acquired.through.is_some());
-        let resumed = timers.repair_page(&pool, &bucket, acquired.through, QueueScan::Acquire).await.unwrap();
+        let resumed = timers.repair_page(&pool, &bucket, acquired.through, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(resumed.work, second.work);
-        let restarted = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire).await.unwrap();
+        let restarted = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(restarted.work, second.work);
         assert!(restarted.through.is_none());
     }
@@ -2048,7 +2112,7 @@ mod tests {
         entry.shard = work.shard.clone();
         observed.value.insert(work.marker.index_key(), entry);
         assert!(timers.announce(&work).await.unwrap());
-        assert!(timers.repair_page(&pool, &work.shard, None, QueueScan::Acquire).await.unwrap().work.contains(&work));
+        assert!(timers.repair_page(&pool, &work.shard, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work.contains(&work));
         assert!(!timers.current(&work).await.unwrap());
         assert!(cas_env(timers.store, &subject, Some(&observed.tag), &observed.value, DUE_FORMAT)
             .await.unwrap().applied().is_none());
@@ -2072,7 +2136,7 @@ mod tests {
             true
         }).await.unwrap();
         timers.store.delete(&successor.key()).await.unwrap();
-        let rebuilt = timers.repair_page(&pool, successor.bucket(), None, QueueScan::Acquire).await.unwrap().work;
+        let rebuilt = timers.repair_page(&pool, successor.bucket(), None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
         assert_eq!(rebuilt, [successor.clone()], "a new shard owner publishes what the summary announced");
         assert!(timers.current(&successor).await.unwrap());
     }

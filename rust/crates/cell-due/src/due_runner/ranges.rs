@@ -75,6 +75,10 @@ impl DueRunner {
         let mut continuations = rtdb_blob::object::ListingCursors::default();
         let mut listed = BTreeSet::new();
         let mut merge = false;
+        let mut fire_after = String::new();
+        let mut announcement_after = String::new();
+        let mut prefer_repair = false;
+        let mut retry_repair = false;
         loop {
             if merge && split && cursor.is_none() && deadlines.is_empty() {
                 if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
@@ -84,20 +88,18 @@ impl DueRunner {
             }
             merge = false;
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
+            let repair_due = prefer_repair && repair_at.is_some_and(|at| at <= Instant::from_std(self.monotonic.now().into_std()));
+            prefer_repair = true;
             tokio::select! {
                 biased;
                 _ = stop.cancelled() => break,
+                () = std::future::ready(()), if repair_due => (),
                 () = self.until_wall(next) => {
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     if !self.ownership.owns(&rank_key, now) {
                         break;
                     }
-                    let mut ready = Vec::new();
-                    while ready.len() < FIRE_BATCH
-                        && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now)
-                    {
-                        ready.extend(deadlines.pop_first().map(|(_, work)| work));
-                    }
+                    let ready = take_ready(&mut deadlines, &mut fire_after, now);
                     if !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
                         split = timers.split(&self.pool, &shard).await.unwrap_or_else(|error| {
                             tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
@@ -127,7 +129,20 @@ impl DueRunner {
                     if !ranks_first {
                         break;
                     }
+                    continue;
                 }
+                changed = async {
+                    review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
+                } => {
+                    let Ok(latest) = changed else { break; };
+                    if latest.0 != seen.0 {
+                        rescan |= cursor.is_some();
+                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
+                    }
+                    merge |= latest.1 != seen.1;
+                    seen = latest;
+                    continue;
+                },
                 event = invitations.recv() => match event {
                     Ok((work, armed)) => {
                         let key = work.key();
@@ -140,70 +155,68 @@ impl DueRunner {
                             deadlines.remove(&key);
                             merge = true;
                         }
+                        continue;
                     }
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         rescan |= cursor.is_some();
                         repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
+                        continue;
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
-                },
-                changed = async {
-                    review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
-                } => {
-                    let Ok(latest) = changed else { break; };
-                    if latest.0 != seen.0 {
-                        rescan |= cursor.is_some();
-                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                    }
-                    merge |= latest.1 != seen.1;
-                    seen = latest;
                 },
                 () = async {
                     match repair_at {
                         Some(at) => tokio::time::sleep_until(at).await,
                         None => std::future::pending().await,
                     }
-                } => {
-                    match timers.repair_page(&self.pool, &shard, cursor.clone(), scan).await {
-                        Ok(page) => {
-                            if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
-                                tracing::warn!(%error, shard = shard.as_str(), "A due queue continuation repeated");
-                                cursor = None;
-                                continuations = Default::default();
-                                listed.clear();
-                                repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                                continue;
-                            }
-                            cursor = page.through;
-                            rescan |= page.rescan;
-                            for work in page.work {
-                                let key = work.key();
-                                listed.insert(key.clone());
-                                deadlines.insert(key, work);
-                            }
-                            merge = cursor.is_none();
-                            repair_at = (cursor.is_some() || rescan).then(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
-                            if cursor.is_none() {
-                                // Provider order is opaque. Only a complete, unchanged scan
-                                // can drop cached nominations missing from the listing.
-                                if !rescan {
-                                    deadlines.retain(|key, _| listed.contains(key));
-                                }
-                                listed.clear();
-                                continuations = Default::default();
-                                scan = QueueScan::Repair;
-                                rescan = false;
-                            }
-                        }
-                        Err(error) => {
-                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
-                            cursor = None;
-                            continuations = Default::default();
-                            listed.clear();
-                            repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
-                        }
+                } => (),
+            }
+            prefer_repair = false;
+            match timers.repair_page(&self.pool, &shard, cursor.clone(), scan, &mut announcement_after).await {
+                Ok(page) => {
+                    if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
+                        tracing::warn!(%error, shard = shard.as_str(), "A due queue continuation repeated");
+                        cursor = None;
+                        continuations = Default::default();
+                        listed.clear();
+                        repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
+                        continue;
                     }
-                },
+                    retry_repair |= page.retry_repair;
+                    cursor = page.through;
+                    rescan |= page.rescan;
+                    for work in page.work {
+                        let key = work.key();
+                        listed.insert(key.clone());
+                        deadlines.insert(key, work);
+                    }
+                    merge = cursor.is_none();
+                    repair_at = (cursor.is_some() || rescan).then(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()));
+                    if cursor.is_none() {
+                        // Provider order is opaque. Only a complete, unchanged scan
+                        // can drop cached nominations missing from the listing.
+                        if !rescan {
+                            deadlines.retain(|key, _| listed.contains(key));
+                        }
+                        listed.clear();
+                        continuations = Default::default();
+                        if retry_repair {
+                            scan = QueueScan::Acquire;
+                            repair_at = Some(Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
+                            retry_repair = false;
+                        } else {
+                            scan = QueueScan::Repair;
+                        }
+                        rescan = false;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                    cursor = None;
+                    continuations = Default::default();
+                    listed.clear();
+                    repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
+                }
             }
         }
         notices.unsubscribe(&self.pool, &shard, invitations);
