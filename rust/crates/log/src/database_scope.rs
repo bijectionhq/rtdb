@@ -638,7 +638,6 @@ pub struct PoolLog {
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
-    clock_bounds: ClockBounds,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
     /// What this process served from unended tails, kept in its served log, and the incidents their settlements raised:
@@ -690,26 +689,16 @@ impl PoolLog {
             append_capacity: None,
             recovery: None,
             cell_write_fence: None,
-            clock_bounds: limits.clock_bounds,
             policy_floor: Arc::new(std::sync::Mutex::new(limits.clock_bounds)),
             observed_clock_bounds: Arc::new(std::sync::Mutex::new(None)),
             revocations,
         }
     }
 
-    /// Configures the explicit X-7 clock uncertainty bounds floor applied to every
-    /// witness round and append ceiling on this pool.
-    pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
-        debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
-        self.clock_bounds = clock_bounds;
-        self.limits.clock_bounds = clock_bounds;
-        self.policy_floor = Arc::new(std::sync::Mutex::new(clock_bounds));
-        self
-    }
-
-    /// Immutable configured X-7 clock uncertainty policy floor on this pool.
+    /// Immutable configured X-7 clock uncertainty policy floor on this pool: its limits' bounds, the one copy (lane 14,
+    /// wave-4 census D3).
     pub fn configured_clock_bounds(&self) -> ClockBounds {
-        self.clock_bounds
+        self.limits.clock_bounds
     }
 
     /// Monotone required per-answer skew policy floor on this pool (`>= configured_clock_bounds()`).
@@ -823,7 +812,6 @@ impl PoolLog {
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
             restore: None,
-            clock_bounds: self.clock_bounds,
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
             revocations: Arc::clone(&self.revocations),
@@ -851,7 +839,6 @@ pub struct DatabaseLog {
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
     restore: Option<RestoreTurn>,
-    clock_bounds: ClockBounds,
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
     revocations: Arc<crate::served::Revocations>,
@@ -929,16 +916,15 @@ impl DatabaseLog {
             append_capacity: self.append_capacity.clone(),
             recovery: self.recovery.clone(),
             cell_write_fence: self.cell_write_fence.clone(),
-            clock_bounds: self.clock_bounds,
             policy_floor: Arc::clone(&self.policy_floor),
             observed_clock_bounds: Arc::clone(&self.observed_clock_bounds),
             revocations: Arc::clone(&self.revocations),
         }
     }
 
-    /// Immutable configured X-7 clock uncertainty policy floor on this handle.
+    /// Immutable configured X-7 clock uncertainty policy floor on this handle: its limits' bounds, the one copy.
     pub fn configured_clock_bounds(&self) -> ClockBounds {
-        self.clock_bounds
+        self.limits.clock_bounds
     }
 
     /// Monotone required per-answer skew policy floor on this handle (`>= configured_clock_bounds()`).
@@ -1016,15 +1002,6 @@ impl DatabaseLog {
             Some(obs) => join_clock_bounds(floor, obs),
             None => floor,
         }
-    }
-
-    /// Overrides the configured X-7 clock uncertainty envelope floor for this database log handle.
-    pub fn with_clock_bounds(mut self, clock_bounds: ClockBounds) -> Self {
-        debug_assert!(clock_bounds.is_valid(), "invalid X-7 ClockBounds");
-        self.clock_bounds = clock_bounds;
-        self.limits.clock_bounds = clock_bounds;
-        self.policy_floor = Arc::new(std::sync::Mutex::new(clock_bounds));
-        self
     }
 
     /// Another database of the same pool, through the same handle: a fork child, or a declared loss's successor.
