@@ -12,6 +12,7 @@ async-trait.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 rtdb-budget.workspace = true
+rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-value.workspace = true
 uuid.workspace = true

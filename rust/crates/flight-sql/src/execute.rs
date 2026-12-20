@@ -882,6 +882,9 @@ impl Service {
         let ticket = Ticket::decode(&encoded, &self.ticket_binding(&call)).map_err(|error| call.error(error))?;
         let work = async {
             let _decoded = decoded;
+            if rtdb_effects::buggify!("flight_sql::delay_ticket_redemption") {
+                rtdb_effects::yield_now().await;
+            }
             let redeemed = Box::pin(self.redeem(&call, ticket)).await?;
             let release = match &redeemed { Some((_, read)) => Some(read.admit(self, &call).await?), None => None };
             Ok::<_, Status>((redeemed, release))
@@ -903,6 +906,9 @@ impl Service {
             let mut encoder = match wire::Encoder::new(&schema, &stream_memory) { Ok(encoder) => encoder, Err(error) => { cursor.record_consumer_error(); Err(error)?; unreachable!() } };
             let mut row_offset: usize = 0;
             loop {
+                if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
+                    rtdb_effects::yield_now().await;
+                }
                 drop(read.admit(&service, &_call).await?);
                 let encoded = if let Some((_, slice, scan_confined)) = &read.partition {
                     let next = _call.cancellation.run_until_cancelled(within(read.deadline, async {
@@ -939,6 +945,9 @@ impl Service {
                 };
                 for data in encoded {
                     {
+                        if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
+                            rtdb_effects::yield_now().await;
+                        }
                         let release = read.admit(&service, &_call).await?;
                         let grant = cursor.delivery_grant().await.map_err(status)?;
                         _call.handoff(grant, release, cutoff.clone())?;
@@ -947,6 +956,9 @@ impl Service {
                 }
             }
             // An empty final fetch can also race revocation.
+            if rtdb_effects::buggify!("flight_sql::delay_final_admission") {
+                rtdb_effects::yield_now().await;
+            }
             drop(read.admit(&service, &_call).await?);
             drop(read.context.delivery_grant().await.map_err(status)?);
         });

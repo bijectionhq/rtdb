@@ -10,7 +10,7 @@ use tonic::transport::{Channel, Endpoint, Error};
 /// One HTTP/2 connection over `stream`, configured by `endpoint` (whose URI only names the calls' authority). The
 /// channel never redials: once the stream ends, a call fails instead of opening another connection.
 pub async fn channel(endpoint: Endpoint, stream: NetStream) -> Result<Channel, Error> {
-    let stream = Mutex::new(Some(stream));
+    let stream = Mutex::new(Some(stream).filter(|_| !rtdb_effects::buggify!("grpc::closed_channel_on_connect")));
     endpoint
         .connect_with_connector(tower::service_fn(move |_: http::Uri| {
             let stream = stream.lock().unwrap_or_else(PoisonError::into_inner).take();

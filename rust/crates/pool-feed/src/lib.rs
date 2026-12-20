@@ -626,6 +626,9 @@ impl PoolFeed {
             tokio::time::sleep(bound).await;
             return Ok(AdvanceWait::Elapsed);
         }
+        if rtdb_effects::buggify!("pool_feed::delay_advance_subscription") {
+            rtdb_effects::yield_now().await;
+        }
         let waits = position.cursors.iter().map(|cursor| self.source.await_advance(cursor, bound));
         let (waited, _, _) = futures::future::select_all(waits).await;
         match waited {
@@ -698,6 +701,9 @@ impl PoolFeed {
                 for cursor in &mut position.cursors {
                     let end = through.cursors.iter().find(|end| end.range_id == cursor.range_id)
                         .ok_or(FeedPollError::InvalidReplaySpan)?;
+                    if rtdb_effects::buggify!("pool_feed::delay_bounded_replay") {
+                        rtdb_effects::yield_now().await;
+                    }
                     while remaining > 0 && &*cursor != end {
                         let span = ReplaySpan { to: Some(end.at.clone()), limit: remaining, selection };
                         let (page, scanned) = match self.source.replay(cursor, &span).await {
@@ -786,7 +792,11 @@ impl PoolFeed {
                 break;
             };
 
-            let read_result = self.source.read(&cursor, remaining).await;
+            let read_limit = if rtdb_effects::buggify!("pool_feed::short_range_read") { 1 } else { remaining };
+            let read_result = self.source.read(&cursor, read_limit).await;
+            if rtdb_effects::buggify!("pool_feed::delay_range_reply") {
+                rtdb_effects::yield_now().await;
+            }
             let (page, examined, from_replay) = match read_result {
                 Ok(page) => {
                     let examined = page.entries.len();

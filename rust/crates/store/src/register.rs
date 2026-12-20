@@ -898,6 +898,13 @@ impl RegisterStore {
     }
 
     pub async fn read_tagged(&self, key: &str, known: &Tag) -> Result<TaggedObject> {
+        if rtdb_effects::buggify!("store::revalidate_without_conditional_get") {
+            return Ok(match self.get_tagged(key).await? {
+                Some((_, tag)) if &tag == known => TaggedObject::Unchanged,
+                Some((bytes, tag)) => TaggedObject::Changed(bytes, tag),
+                None => TaggedObject::Missing,
+            });
+        }
         self.space.get_if_changed(&register_object_key(key)?, known, &self.context.current()).await.map_err(read_error)
     }
 
@@ -923,6 +930,9 @@ impl RegisterStore {
     /// delete stands.
     pub async fn delete(&self, key: &str) -> Result<()> {
         if let Some((_, tag)) = self.get_tagged(key).await? {
+            if rtdb_effects::buggify!("store::race_tagged_delete") {
+                rtdb_effects::yield_now().await;
+            }
             self.delete_tagged(key, &tag).await?;
         }
         Ok(())
@@ -958,9 +968,14 @@ impl RegisterStore {
         let mut cursors = rtdb_blob::object::ListingCursors::default();
         let mut continuation = None;
         let context = self.context.current();
+        let page_limit = if rtdb_effects::buggify!("store::short_register_pages") {
+            1
+        } else {
+            rtdb_blob::DEFAULT_LIST_PAGE_LIMIT
+        };
         loop {
             let page = self.space.list_page(
-                directory.as_ref(), continuation.as_ref(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT, &context,
+                directory.as_ref(), continuation.as_ref(), page_limit, &context,
             ).await.map_err(read_error)?;
             for meta in page.entries {
                 let key = meta.key.as_str();
@@ -1190,6 +1205,9 @@ impl<T: DeserializeOwned> Register<T> {
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
         self.check_family(prepared.key.1)?;
+        if rtdb_effects::buggify!("store::delay_write_settlement") {
+            rtdb_effects::yield_now().await;
+        }
         let observed = match self.read_identified(&prepared.key).await {
             Ok(observed) => observed,
             Err(error) if prepared.sends.preserves_doubt() => {
@@ -1292,6 +1310,9 @@ impl<T: Serialize> Register<T> {
                 self.store.replace(prepared.key.as_str(), tag, prepared.bytes.clone()).await
             }
         };
+        if rtdb_effects::buggify!("store::delay_cas_ack") {
+            rtdb_effects::yield_now().await;
+        }
         match reply {
             Ok(CasOutcome::Applied(tag)) => {
                 let _ = pending.finish(Sent::Committed);
@@ -1352,6 +1373,9 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
                 }
                 UpdateAction::Write(next) => {
                     let mut prepared = self.prepare_cas(key, current.as_ref(), &next)?;
+                    if rtdb_effects::buggify!("store::race_prepared_cas") {
+                        rtdb_effects::yield_now().await;
+                    }
                     match self.send(&mut prepared).await? {
                         SendOutcome::Applied(tag) => {
                             return Ok(UpdateOutcome::Applied(Tagged { value: next, tag }));

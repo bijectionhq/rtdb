@@ -46,7 +46,12 @@ pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
         return Err(Status::invalid_argument("The request repeats its target pool"));
     }
     let bytes = value.to_bytes().map_err(|_| Status::invalid_argument("Invalid target pool metadata"))?;
-    let target = PoolTarget::decode(bytes).map_err(|_| Status::invalid_argument("Invalid target pool message"))?;
+    let target = if rtdb_effects::buggify!("wire::fragment_pool_target") {
+        let (first, rest) = bytes.split_at(bytes.len() / 2);
+        PoolTarget::decode(bytes::Buf::chain(first, rest))
+    } else {
+        PoolTarget::decode(bytes)
+    }.map_err(|_| Status::invalid_argument("Invalid target pool message"))?;
     let pool = PoolName::try_from(target.pool).map_err(super::anomaly)?;
     let authorized_pool = target.authorized_pool.map(PoolName::try_from).transpose().map_err(super::anomaly)?;
     metadata.remove_bin(POOL_TARGET_HEADER);

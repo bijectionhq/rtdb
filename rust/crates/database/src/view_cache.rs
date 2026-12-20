@@ -84,6 +84,9 @@ impl<T: Clone> FreshViewCoalescer<T> {
 
             let Some((my_id, mut rx)) = role else {
                 let _guard = ActiveRoundGuard(self);
+                if rtdb_effects::buggify!("database::delay_refresh_leader") {
+                    rtdb_effects::yield_now().await;
+                }
                 return refresh(extra).await;
             };
 
@@ -96,6 +99,9 @@ impl<T: Clone> FreshViewCoalescer<T> {
                     return result;
                 }
 
+                if rtdb_effects::buggify!("database::race_refresh_promotion") {
+                    rtdb_effects::yield_now().await;
+                }
                 let promoted = {
                     let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(result) = rx.borrow().clone() {
@@ -141,6 +147,20 @@ mod tests {
     use std::{sync::Arc, time::Duration};
 
     use super::*;
+
+    #[tokio::test]
+    async fn cancelling_a_delayed_refresh_leader_releases_the_next_round() {
+        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard};
+
+        let heads = FreshViewCoalescer::<bool>::default();
+        let _guard = BuggifyGuard::enter(33, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));
+        let mut first = Box::pin(heads.run(false, |_| std::future::pending()));
+        assert!(futures::poll!(&mut first).is_pending());
+        let mut next = Box::pin(heads.run(true, |extra| async move { Ok(extra) }));
+        assert!(futures::poll!(&mut next).is_pending());
+        drop(first);
+        assert!(next.await.unwrap());
+    }
 
     #[tokio::test]
     async fn concurrent_confirmations_share_only_a_round_that_has_yet_to_start() {

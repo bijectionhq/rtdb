@@ -311,6 +311,9 @@ where
         let mut inner = self.inner.clone();
         Box::pin(async move {
             let Some(route) = S::route(request.uri().path()) else { return inner.call(request).await };
+            if rtdb_effects::buggify!("grpc::delay_rpc_admission") {
+                rtdb_effects::yield_now().await;
+            }
             let admitted = layer.admission(request.headers(), request.extensions().get::<RequestOrigin>(), route).await;
             match admitted {
                 Ok(Entered::Caller(admitted)) => {

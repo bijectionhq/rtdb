@@ -257,7 +257,7 @@ pub async fn list_all(
     page_limit: usize,
     ctx: &ReadContext,
 ) -> Result<Vec<BlobMeta>> {
-    let limit = page_limit.max(1);
+    let limit = if rtdb_effects::buggify!("blob::single_entry_pages") { 1 } else { page_limit.max(1) };
     let mut entries = Vec::new();
     let mut continuation = None;
     let mut cursors = crate::object::ListingCursors::default();

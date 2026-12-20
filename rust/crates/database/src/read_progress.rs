@@ -65,6 +65,9 @@ impl ReadCutProgress {
                 }
                 Self::Fixed => false,
             };
+            if rtdb_effects::buggify!("database::stall_after_progress_mark") {
+                rtdb_effects::yield_now().await;
+            }
             let result = try_cut().await;
             match &result {
                 Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead)) && can_advance && clock.now() < deadline => {

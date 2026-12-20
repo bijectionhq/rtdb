@@ -88,7 +88,7 @@ impl SyntaxLru {
 
     fn push(&mut self, value: Arc<CachedReadSyntax>, capacity: usize) {
         if self.index.contains_key(value.source()) { return; }
-        if self.len() >= capacity {
+        if self.len() >= capacity || rtdb_effects::buggify!("session::evict_oldest_syntax") {
             self.pop_oldest();
         }
         let key: Arc<str> = Arc::from(value.source());
@@ -272,7 +272,9 @@ impl SharedPlans {
             };
             Arc::clone(&entries[index].1)
         };
-        if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog)? {
+        if !plan.lookups.replay(catalog)? || !plan.query.join_statistics_match(catalog)?
+            || rtdb_effects::buggify!("session::shared_plan_miss")
+        {
             self.plan_misses.fetch_add(1, Ordering::Relaxed);
             return Ok(None);
         }

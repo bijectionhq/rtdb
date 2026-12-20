@@ -274,7 +274,14 @@ fn write_stage(root: &Path, generation: Uuid, payload: StagePayload) -> Result<(
     let mut staged = tempfile::NamedTempFile::new_in(&directory).map_err(|error| Error::io(&directory, error))?;
     let (digest, size) = match payload {
         StagePayload::Bytes(bytes) => {
-            staged.write_all(&bytes).map_err(|error| Error::io(staged.path(), error))?;
+            if rtdb_effects::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
+                let (prefix, tail) = bytes.split_at(bytes.len() / 2);
+                staged.write_all(prefix).map_err(|error| Error::io(staged.path(), error))?;
+                staged.as_file().sync_data().map_err(|error| Error::io(staged.path(), error))?;
+                staged.write_all(tail).map_err(|error| Error::io(staged.path(), error))?;
+            } else {
+                staged.write_all(&bytes).map_err(|error| Error::io(staged.path(), error))?;
+            }
             (sha256(&bytes), bytes.len() as u64)
         }
         StagePayload::File(source) => {
@@ -514,6 +521,9 @@ impl BlobStore for FsBlobStore {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        if rtdb_effects::buggify!("store_fs::delay_replace") {
+            rtdb_effects::yield_now().await;
+        }
         let root = self.root.clone();
         let key = key.clone();
         let tag = tag.clone();
@@ -595,6 +605,9 @@ impl BlobStore for FsBlobStore {
         range: Option<Range<u64>>,
         ctx: &ReadContext,
     ) -> Result<Bytes> {
+        if rtdb_effects::buggify!("store_fs::delay_read_open") {
+            rtdb_effects::yield_now().await;
+        }
         let root = Arc::clone(&self.root);
         let key = key.clone();
         let caller = Arc::new(());
@@ -631,7 +644,13 @@ impl BlobStore for FsBlobStore {
                 file.seek(SeekFrom::Start(range.start))
                     .map_err(|error| Error::io(&path, error))?;
                 let mut buf = vec![0u8; count];
-                file.read_exact(&mut buf).map_err(|error| Error::io(&path, error))?;
+                if rtdb_effects::buggify!("store_fs::split_range_read") && count > 1 {
+                    let (first, rest) = buf.split_at_mut(count / 2);
+                    file.read_exact(first).map_err(|error| Error::io(&path, error))?;
+                    file.read_exact(rest).map_err(|error| Error::io(&path, error))?;
+                } else {
+                    file.read_exact(&mut buf).map_err(|error| Error::io(&path, error))?;
+                }
                 Ok(Bytes::from(buf))
             })
             .await
@@ -672,9 +691,15 @@ impl BlobStore for FsBlobStore {
                 };
                 let mut bytes = Vec::new();
                 let mut chunk = [0; 16 * 1024];
+                let mut interrupt = rtdb_effects::buggify!("store_fs::interrupt_tagged_read");
                 loop {
                     require_read_caller(&worker)?;
-                    match file.read(&mut chunk) {
+                    let read = if std::mem::take(&mut interrupt) {
+                        Err(std::io::ErrorKind::Interrupted.into())
+                    } else {
+                        file.read(&mut chunk)
+                    };
+                    match read {
                         Ok(0) => break,
                         Ok(size) => bytes.extend_from_slice(&chunk[..size]),
                         Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -804,6 +829,9 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
+        if rtdb_effects::buggify!("store_fs::delay_stage_flush") {
+            rtdb_effects::yield_now().await;
+        }
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
             let (staged, _, _) = prepare_stage(&root, generation, payload, apple_sync)?;
@@ -821,6 +849,9 @@ impl BlobStore for FsBlobStore {
         let key = token.key().clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
+        if rtdb_effects::buggify!("store_fs::delay_stage_link") {
+            rtdb_effects::yield_now().await;
+        }
         self.io.run(&ReadContext::foreground(), move || {
             let _guard = lock.lock()?;
             let caller = Arc::new(());
@@ -1050,6 +1081,29 @@ mod tests {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, ProcessIdentity, Seed};
 
     use super::*;
+
+    #[test]
+    fn partial_stage_flush_and_interrupted_reads_preserve_payload_and_tag() {
+        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
+
+        let directory = tempfile::tempdir().unwrap();
+        let effects = DeterministicEffects::new(Seed(33), FaultPlan::empty()).unwrap();
+        let io = IoRegion::new(Arc::clone(effects.effects().monotonic()));
+        effects.block_on(async {
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), io).await.unwrap();
+            let key = ObjectKey::new("objects/split").unwrap();
+            let ctx = ReadContext::foreground();
+            let bytes = Bytes::from_static(b"012345678");
+            let guard = BuggifyGuard::enter(33, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));
+            let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!() };
+            assert_eq!(store.read(&key, Some(1..8), &ctx).await.unwrap(), bytes.slice(1..8));
+            assert_eq!(store.get_tagged(&key, &ctx).await.unwrap(), Some((bytes, tag)));
+            let report = guard.finish();
+            for site in ["store_fs::flush_stage_prefix", "store_fs::split_range_read", "store_fs::interrupt_tagged_read"] {
+                assert_eq!(report.sites.get(site).map(|stats| stats.fires), is_compiled().then_some(1));
+            }
+        });
+    }
 
     #[test]
     fn cancellation_retry_needs_the_stage_directory_even_after_unlink() {

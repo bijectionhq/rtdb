@@ -40,6 +40,9 @@ impl Upload {
             let UploadFrame { data, _transport } = match self.first.take() {
                 Some(frame) => frame,
                 None => {
+                    if rtdb_effects::buggify!("flight_sql::upload_backpressure") {
+                        rtdb_effects::yield_now().await;
+                    }
                     let Some(data) = self.input.message().await? else { return Ok(None); };
                     UploadFrame::admit(data, self.service.memory())?
                 }
@@ -122,6 +125,9 @@ impl Service {
                     while let Some(batch) = upload.next().await? {
                         let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
                         let operation = PutDocuments::arrow(table.clone(), documents);
+                        if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
+                            rtdb_effects::yield_now().await;
+                        }
                         if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)?
                             && let Some(error) = result.error()
                         {

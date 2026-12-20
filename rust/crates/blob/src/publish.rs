@@ -43,6 +43,9 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
     let mut unknown_error: Option<Error> = None;
     loop {
         let pending = sends.begin();
+        if rtdb_effects::buggify!("blob::race_content_create") {
+            rtdb_effects::yield_now().await;
+        }
         match store.create(key, bytes.clone()).await {
             Ok(CreateOutcome::Created(tag)) => {
                 pending.finish(Sent::Committed);
@@ -50,6 +53,9 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
             }
             Ok(CreateOutcome::Occupied) => {
                 let attempt = pending.finish(Sent::Refused);
+                if rtdb_effects::buggify!("blob::delay_occupied_check") {
+                    rtdb_effects::yield_now().await;
+                }
                 return match verify_occupied(store, key, digest, size).await {
                     Ok(published) => Ok(published),
                     Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
@@ -61,6 +67,9 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
                 pending.finish(Sent::Unknown);
                 if attempts < sends_limit {
                     unknown_error = Some(error);
+                    if rtdb_effects::buggify!("blob::delay_resend") {
+                        rtdb_effects::yield_now().await;
+                    }
                     tokio::time::sleep(pause).await;
                     pause *= 4;
                     attempts += 1;
@@ -178,6 +187,9 @@ pub async fn publish_staged(
     expected_size: u64,
 ) -> Result<Published> {
     token.verify_namespace(store.namespace())?;
+    if rtdb_effects::buggify!("blob::race_stage_completion") {
+        rtdb_effects::yield_now().await;
+    }
     match store.complete(token).await {
         Ok(CreateOutcome::Created(tag)) => {
             Ok(Published { digest: expected_digest, size: expected_size, tag, version: None })
@@ -250,8 +262,9 @@ pub(crate) async fn verify_occupied(
                 (Some(meta), false)
             } else {
                 match meta.sha256 {
-                    Some(digest) => (Some(meta), digest == expected_digest),
-                    None => match store.get_tagged(key, &ctx).await {
+                    Some(digest) if digest != expected_digest => (Some(meta), false),
+                    Some(_) if !rtdb_effects::buggify!("blob::verify_occupied_by_read") => (Some(meta), true),
+                    _ => match store.get_tagged(key, &ctx).await {
                         Ok(Some((stored, tag))) if tag == meta.tag => {
                             let matches =
                                 stored.len() as u64 == expected_size && sha256(&stored) == expected_digest;

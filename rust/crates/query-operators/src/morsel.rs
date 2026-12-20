@@ -296,7 +296,7 @@ where
         return Ok(Vec::new());
     }
     let workers = config.max_threads.min(total).max(1);
-    if workers <= 1 {
+    if workers <= 1 || rtdb_effects::buggify!("query_operators::serialize_ordered_morsels") {
         let aborted = AtomicBool::new(false);
         let mut out = Vec::with_capacity(total);
         for (idx, item) in morsels.iter().enumerate() {

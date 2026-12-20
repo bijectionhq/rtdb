@@ -135,6 +135,9 @@ async fn decide(
         if submitting.key().resumable() {
             // Status names a slot, not the submitted intent. Only the writer's
             // comparison can attribute its outcome to this request.
+            if rtdb_effects::buggify!("session::delay_retry_status") {
+                rtdb_effects::yield_now().await;
+            }
             match writer.tx_status_at(&key, *namespace, anchor, cancellation).await {
                 Ok(receipt) if receipt.key != key => return Err(wrong_receipt()),
                 Ok(_) => submitting.observe_occupied(),
@@ -153,6 +156,9 @@ async fn decide(
             .with_visibility(resolved.visibility)
             .with_permit_provenance(admitted.cloned())?;
         let resolved_at = clocks.monotonic.now();
+        if rtdb_effects::buggify!("session::race_guarded_submit") {
+            rtdb_effects::yield_now().await;
+        }
         let outcome = submit(writer, submitting, request, clocks, cancellation).await;
         tracing::debug!(target: "rtdb::session::commit",
             resolve_us = resolved_at.saturating_duration_since(started).as_micros() as u64,
@@ -190,6 +196,9 @@ async fn submit(
             Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
             Err(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
             Err(error) if is_in_doubt(&error) => {
+                if rtdb_effects::buggify!("session::delay_uncertain_retry") {
+                    rtdb_effects::yield_now().await;
+                }
                 submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
             Err(error) if matches!(error.retry(), Retry::Later | Retry::Now) => {

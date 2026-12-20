@@ -16,7 +16,12 @@ pub fn encode_write_admission(recorded: &WriteAdmission) -> Vec<u8> {
 /// Opens the exact canonical protobuf of admission bytes from an authenticated retained event.
 pub fn decode_write_admission(bytes: &[u8]) -> Result<v1::WriteAdmission> {
     use prost::Message as _;
-    let admission = v1::WriteAdmission::decode(bytes).map_err(|_| invalid_write_admission())?;
+    let admission = if rtdb_effects::buggify!("wire::fragment_write_admission") {
+        let (tag, body) = bytes.split_at(bytes.len().min(1));
+        v1::WriteAdmission::decode(bytes::Buf::chain(tag, body))
+    } else {
+        v1::WriteAdmission::decode(bytes)
+    }.map_err(|_| invalid_write_admission())?;
     if admission.encode_to_vec() != bytes {
         return Err(invalid_write_admission());
     }

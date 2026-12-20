@@ -61,7 +61,10 @@ fn column_origin(relation: &Relation, id: ColumnId) -> Option<(&QualifiedTable, 
 /// The distinct values of column `id` of `relation`, where it is a scanned column with a sketch.
 fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
     match column_origin(relation, id) {
-        Some((table, column)) => statistics.distinct_values(table, column),
+        Some((table, column)) => {
+            let distinct = statistics.distinct_values(table, column)?;
+            Ok(distinct.filter(|_| !rtdb_effects::buggify!("plan::missing_distinct_estimate")))
+        }
         None => Ok(None),
     }
 }
@@ -69,7 +72,8 @@ fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn Table
 fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> Result<Option<u64>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
         RelationNode::Scan(scan) => {
-            let table = statistics.row_count(&scan.table.name)?;
+            let table = statistics.row_count(&scan.table.name)?
+                .filter(|_| !rtdb_effects::buggify!("plan::missing_row_estimate"));
             let mut rows = table;
             for predicate in &scan.predicates {
                 rows = smaller_estimate(rows, filtered_rows(table, predicate, &mut |id| column_distinct(relation, id, statistics))?);

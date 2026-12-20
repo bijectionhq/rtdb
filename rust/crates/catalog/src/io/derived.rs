@@ -31,6 +31,9 @@ pub async fn publish_derived_file(
     }).map(|(_, object)| Retirement::File(object.name)).collect();
     let name = store.object_allocator()?.allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
+    if rtdb_effects::buggify!("catalog::delay_derived_upload") {
+        rtdb_effects::yield_now().await;
+    }
     let stored = store.put_unit_file(&UnitName::new(key)?, &FIXED, staged.file).await?;
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
@@ -42,6 +45,9 @@ pub async fn publish_derived_file(
         planned: None,
     };
     let record = derived_retirement(entry.oid, base, retires, vec![(owner.data.name, vec![file])])?;
+    if rtdb_effects::buggify!("catalog::race_derived_publication") {
+        rtdb_effects::yield_now().await;
+    }
     publisher.publish_derived(record).await
 }
 
@@ -51,6 +57,9 @@ pub async fn publish_derived_file(
 pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry, base: Version, retirements: Vec<Retirement>)
     -> Result<Decision>
 {
+    if rtdb_effects::buggify!("catalog::race_derived_retirement") {
+        rtdb_effects::yield_now().await;
+    }
     publisher.publish_derived(derived_retirement(table.oid, base, retirements, Vec::new())?).await
 }
 

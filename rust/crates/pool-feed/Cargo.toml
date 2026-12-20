@@ -12,6 +12,7 @@ async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
+rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true

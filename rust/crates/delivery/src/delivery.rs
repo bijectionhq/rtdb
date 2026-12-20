@@ -284,6 +284,9 @@ impl DeliveryDeadline {
         handoff: &AnswerHandoff,
         work: impl Future<Output = io::Result<T>>,
     ) -> io::Result<T> {
+        if rtdb_effects::buggify!("delivery::delay_socket_write") {
+            rtdb_effects::yield_now().await;
+        }
         if !self.is_live() {
             return Err(handoff_expired());
         }
@@ -474,6 +477,9 @@ impl PlaintextView {
         let mut deadline = None;
         let mut holds = Vec::new();
         for unit in units {
+            if rtdb_effects::buggify!("delivery::delay_unit_grant") {
+                rtdb_effects::yield_now().await;
+            }
             let now = self.monotonic.now();
             let wall = self.wall.as_ref().map(|clock| (clock.now(), Arc::clone(clock)));
             let mut cutoff = now.saturating_add(GRANT_WINDOW);
@@ -492,7 +498,11 @@ impl PlaintextView {
             }
             let sampled = DeliveryDeadline::sampled(now, wall, cutoff, Arc::clone(&self.monotonic));
             if !sampled.is_live() { return Err(expired()); }
-            let cached = unit.expires.lock().clone();
+            let cached = if rtdb_effects::buggify!("delivery::renew_cached_grant") {
+                None
+            } else {
+                unit.expires.lock().clone()
+            };
             let expires = match cached
                 .filter(|expires| expires.is_live() && expires.instant > now.saturating_add(Duration::from_secs(1)))
             {
@@ -684,6 +694,9 @@ impl PlaintextDelivery {
         handoff_slot: &AnswerHandoff,
         work: impl Future<Output = rtdb_value::error::Result<T>>,
     ) -> rtdb_value::error::Result<T> {
+        if rtdb_effects::buggify!("delivery::delay_handoff") {
+            rtdb_effects::yield_now().await;
+        }
         self.check()?;
         if release.as_ref().is_some_and(|release| !release.is_live()) {
             return Err(expired());

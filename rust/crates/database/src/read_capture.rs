@@ -470,6 +470,9 @@ impl StatelessAnalyticalReader {
 
     /// Opens `tables` at this reader's pinned cut after enforcing pending-erasure checks.
     pub async fn open_tables(&self, tables: &[TableRef]) -> Result<DatabaseRead> {
+        if rtdb_effects::buggify!("database::delay_table_admission") {
+            rtdb_effects::yield_now().await;
+        }
         self.head.check_erasure_pending(self.cut, tables).await?;
         self.head.read(self.cut, tables).await
     }

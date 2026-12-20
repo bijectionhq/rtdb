@@ -75,6 +75,9 @@ impl DatabaseKeys {
                     })?;
                 }
                 GenerationState::Absent => {
+                    if rtdb_effects::buggify!("keys::race_generation_mint") {
+                        rtdb_effects::yield_now().await;
+                    }
                     self.service.create(self.name(generation)).await?;
                     return Ok(generation);
                 }
@@ -124,6 +127,9 @@ impl DatabaseKeys {
             let name = self.name(generation);
             match self.service.state(name).await? {
                 GenerationState::Live | GenerationState::Destroying => {
+                    if rtdb_effects::buggify!("keys::delay_generation_retirement") {
+                        rtdb_effects::yield_now().await;
+                    }
                     retirement.destroy_generation(name).await?;
                 }
                 GenerationState::Destroyed => {}

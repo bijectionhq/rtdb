@@ -86,6 +86,9 @@ pub(crate) async fn buffer(
     let mut estimate = 0usize;
     loop {
         work.check_cancelled()?;
+        if rtdb_effects::buggify!("query_operators::pause_hash_input") {
+            rtdb_effects::yield_now().await;
+        }
         let batch = match poll_nested_batch(input.as_mut()).await {
             Ok(Some(batch)) => batch,
             Ok(None) => break,
@@ -202,7 +205,7 @@ impl HashWriter {
                 frame.bytes = frame.bytes.saturating_add(bytes);
                 self.pending_bytes = self.pending_bytes.saturating_add(bytes);
 
-                if frame.rows == FRAME_ROWS {
+                if frame.rows == FRAME_ROWS || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
                     self.flush(index, work).await?;
                 }
                 while self.pending_bytes > self.buffer_limit {
@@ -242,6 +245,9 @@ impl HashWriter {
         let estimate = self.layout.cost(&batch, memory)?;
         let reservation = Arc::get_mut(&mut self.manifest.reservation).expect("Hash spill owns its inventory");
         reservation.grow_to(reservation.bytes().checked_add(2 * size_of::<SpillPosition>()).ok_or_else(rtdb_columnar::size_error)?)?;
+        if rtdb_effects::buggify!("query_operators::delay_partition_write") {
+            rtdb_effects::yield_now().await;
+        }
         self.writer.write_columns(batch, Arc::clone(&self.layout.schema), memory).await?;
         let inventory = &mut self.manifest.partitions[index];
         inventory.estimate = inventory.estimate.saturating_add(estimate);
@@ -294,6 +300,9 @@ struct PartitionReader {
 impl BatchCursor for PartitionReader {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let Some(at) = self.input.inventory().offsets.get(self.next).cloned() else { return Ok(None); };
+        if rtdb_effects::buggify!("query_operators::delay_partition_replay") {
+            rtdb_effects::yield_now().await;
+        }
         let reader = match &mut self.reader {
             Some(reader) => reader,
             empty => empty.insert(self.spill.reader(&self.input.file, Arc::clone(&self.memory)).await?),

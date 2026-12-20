@@ -44,6 +44,9 @@ impl<'a> TransactionReads<'a> {
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let context = self.context_with(Some(writes), time, Arc::clone(&self.context.side_indexes))?;
+        if rtdb_effects::buggify!("resolve::delay_claim_read") {
+            rtdb_effects::yield_now().await;
+        }
         open_read_query(context, sql, arguments, self.claim_reads.as_deref()).await
     }
 
@@ -70,6 +73,9 @@ impl<'a> TransactionReads<'a> {
         let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
         if let Some(reads) = &self.claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
+        }
+        if rtdb_effects::buggify!("resolve::delay_interval_scan") {
+            rtdb_effects::yield_now().await;
         }
         query.execute_columns(context, Vec::new()).await.map(Some)
     }

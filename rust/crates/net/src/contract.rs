@@ -59,6 +59,26 @@ mod tests {
     use super::*;
     use crate::{Acceptance, Hello, MemoryNetwork, faulty::Faulty, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 
+    #[tokio::test]
+    async fn short_transfers_preserve_bytes_across_repeated_writes_and_reads() {
+        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
+
+        let (left, right) = tokio::io::duplex(64);
+        let clock = rtdb_effects::system::monotonic();
+        let mut writer = crate::NetStream::plain(left, NetAddress::memory("right"), clock.clone());
+        let mut reader = crate::NetStream::plain(right, NetAddress::memory("left"), clock);
+        let guard = BuggifyGuard::enter(33, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));
+        const PAYLOAD: &[u8] = b"two frames on a single stream";
+        writer.write_all(PAYLOAD).await.unwrap();
+        let mut received = [0; PAYLOAD.len()];
+        reader.read_exact(&mut received).await.unwrap();
+        assert_eq!(received.as_slice(), PAYLOAD);
+        let report = guard.finish();
+        for site in ["net::short_read", "net::short_write"] {
+            assert_eq!(report.sites.get(site).is_some_and(|stats| stats.fires > 1), is_compiled());
+        }
+    }
+
     fn test_mtls_configs() -> (Arc<ServerConfig>, Arc<ClientConfig>, Vec<rustls_pki_types::CertificateDer<'static>>) {
         let ca_key = KeyPair::generate().unwrap();
         let mut ca_params = CertificateParams::default();

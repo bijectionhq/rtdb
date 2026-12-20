@@ -71,6 +71,9 @@ impl ResolutionBatch for WriterBatch {
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context, self.visibility.clone());
         tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
+        if rtdb_effects::buggify!("resolve::delay_batch_operation") {
+            rtdb_effects::yield_now().await;
+        }
         tx.apply(&operation).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(())
@@ -81,6 +84,9 @@ impl ResolutionBatch for WriterBatch {
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context, self.visibility.clone());
         tx.plans = Some(Arc::clone(&self.resolve.plans));
         tx.reads.claim_reads = Some(Arc::clone(&self.reads));
+        if rtdb_effects::buggify!("resolve::delay_returning") {
+            rtdb_effects::yield_now().await;
+        }
         let rows = tx.sql().execute_returning(sql, arguments).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(rows)
@@ -96,6 +102,9 @@ impl ResolutionBatch for WriterBatch {
         let (mut ids, mut localities) = (BTreeMap::new(), BTreeMap::new());
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
+            if rtdb_effects::buggify!("resolve::delay_entity_lookup") {
+                rtdb_effects::yield_now().await;
+            }
             let mut admission = Admission::read(memory)?;
             let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, &iids, &mut admission).await?;
             if let Some(column) = base.snapshot().row_iids(&table).ok().and_then(|rows| rows.locality_column().map(str::to_owned)) {

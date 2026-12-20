@@ -319,6 +319,15 @@ impl AsyncRead for NetStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if rtdb_effects::buggify!("net::short_read") && buf.remaining() > 1 {
+            let limit = buf.remaining() / 2;
+            let mut part = ReadBuf::new(buf.initialize_unfilled_to(limit));
+            self.poll_peer_expiry(cx, false)?;
+            std::task::ready!(Pin::new(&mut *self.inner).poll_read(cx, &mut part))?;
+            let read = part.filled().len();
+            buf.advance(read);
+            return Poll::Ready(Ok(()));
+        }
         self.poll_peer_expiry(cx, false)?;
         Pin::new(&mut *self.inner).poll_read(cx, buf)
     }
@@ -330,6 +339,11 @@ impl AsyncWrite for NetStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
+        let buf = if rtdb_effects::buggify!("net::short_write") && buf.len() > 1 {
+            &buf[..buf.len() / 2]
+        } else {
+            buf
+        };
         self.poll_peer_expiry(cx, true)?;
         Pin::new(&mut *self.inner).poll_write(cx, buf)
     }

@@ -914,7 +914,7 @@ async fn open_typed_sections<'a>(
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
     let defs_tries = snap.trie_entries(&defs_table);
     let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
-    let cached_defs = if memoizable_defs {
+    let cached_defs = if memoizable_defs && !rtdb_effects::buggify!("database::definitions_cache_miss") {
         let memo = snap.memo(TypedDefinitionsMemo::default);
         let hit = memo.by_cut.lock().get(&cut_key).cloned();
         hit.filter(|entry| {

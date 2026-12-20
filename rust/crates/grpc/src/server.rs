@@ -65,6 +65,9 @@ impl ServerHandle {
             move |stream| {
                 let handle = handle.clone();
                 async move {
+                    if rtdb_effects::buggify!("grpc::delay_connection_dispatch") {
+                        rtdb_effects::yield_now().await;
+                    }
                     if let Ok(proof) = stream.connection_proof() {
                         let remote = stream.peer_addr().as_tcp();
                         let _ = handle.serve_connection(stream, remote, proof);
@@ -126,7 +129,8 @@ where
     S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
 {
     fn channel(cancellation: CancellationToken) -> (ConnectionIngress<S>, Self) {
-        let (send, receive) = mpsc::channel(32);
+        let capacity = if rtdb_effects::buggify!("grpc::single_pending_connection") { 1 } else { 32 };
+        let (send, receive) = mpsc::channel(capacity);
         (
             ConnectionIngress { connections: send, cancellation: cancellation.clone() },
             Self { connections: receive, cancellation },

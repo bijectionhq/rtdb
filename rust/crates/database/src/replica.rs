@@ -433,6 +433,9 @@ struct Replica {
 
 impl Replica {
     async fn publish(&self) {
+        if rtdb_effects::buggify!("database::stall_read_progress") {
+            rtdb_effects::yield_now().await;
+        }
         let snapshot = AppliedHead::of(&self.follower, &self.services, self.ended);
         // Once ended the replica serves nothing new: its holder reopens the database, and its claim was settled. Before
         // that, the claim on the unended tail is in the node's served log before any reader can see the position; a
@@ -576,6 +579,9 @@ impl Replica {
     async fn catch_up_and_publish(&mut self, target: Option<Lsn>, retry_at: &mut Option<Tick>) {
         let caught_up = match target {
             Some(lsn) => {
+                if rtdb_effects::buggify!("database::delay_target_fetch") {
+                    rtdb_effects::yield_now().await;
+                }
                 let targeted = self.follower.catch_up_to(lsn).await.map(drop);
                 match targeted {
                     Ok(()) => Ok(()),
@@ -760,6 +766,9 @@ impl ReplicaHandle {
     /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version.
     pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
+        if rtdb_effects::buggify!("database::delay_progress_request") {
+            rtdb_effects::yield_now().await;
+        }
         self.commands.send(ReplicaCommand::Progress(tx)).await.map_err(|_| replica_closed())?;
         rx.await.map_err(|_| replica_closed())?
     }
