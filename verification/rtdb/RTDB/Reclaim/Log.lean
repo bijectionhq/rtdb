@@ -282,6 +282,8 @@ A crash before dispatch, lost CAS or unmatched stale prefix earns no turn.
 A lost reply to a landed rotation counts once at the store. -/
 inductive LeaseRounds : List Nat → List Nat → Nat → List Nat → Prop where
   | stop (ahead behind) : LeaseRounds ahead behind 0 []
+  | interrupted {ahead behind n calls}
+      (rest : LeaseRounds ahead behind n calls) : LeaseRounds ahead behind n calls
   | append {ahead behind n calls} (id : Nat)
       (rest : LeaseRounds ahead (behind ++ [id]) n calls) :
       LeaseRounds ahead behind n calls
@@ -301,6 +303,7 @@ theorem lease_bypass_cost {ahead behind n calls}
     calls = [] → 16 * n ≤ ahead.length := by
   induction steps with
   | stop => simp
+  | interrupted _ ih => exact ih
   | append _ _ ih => exact ih
   | settle keep _ ih =>
     intro missed
@@ -338,27 +341,36 @@ example (invocations : Nat) :
       decide
     · exact ih tail
 
-/-- Supply the scheduling part of fair_retry_samples from queue service.
-After healing, either a competing copy already moves the secondary or the
-store services a dispatched retry in a fresh window. Readability alone
-cannot supply this conditional-write premise. -/
+/-- The scan projections and port observations are fixed independently
+of bucket service. Correspondence with the running host remains external.
+A failed or interrupted scan cannot spend a bypass. Even a polled call
+may fail before service resumes. No successful call is assumed to exist. -/
 theorem scheduled_retry_samples {run : Run} {p s healed : Nat}
     (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
     (hp : p ≤ healed) (hs : s ≤ healed)
     (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
+    (ahead behind calls : Nat → List Nat) (polled : Nat → Prop)
+    (observed : ∀ start retry, retry ∈ calls start → start ≤ retry ∧ polled retry)
+    (scans : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
+      ∀ start, t ≤ start →
+        (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
+        ((ahead start).length + 1 + (behind start).length ≤ 64 ∧
+          LeaseRounds (ahead start) (behind start) 4 (calls start)))
     (service : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
-      (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
-      ∃ (ahead behind calls : List Nat), ahead.length + 1 + behind.length ≤ 64 ∧
-        LeaseRounds ahead behind 4 calls ∧
-        ∀ retry ∈ calls, t ≤ retry ∧
-          ∃ u, retry ≤ u ∧ Followed run retry u) :
+      ∃ start, t ≤ start ∧ ∀ retry, start ≤ retry → polled retry →
+        (∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) ∨
+        ∃ u, retry ≤ u ∧ Followed run retry u) :
     ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
   apply fair_retry_samples seen hp hs clean
   intro t ht lag
-  rcases service t ht lag with moved | ⟨ahead, behind, calls, cap, window, delivered⟩
+  obtain ⟨start, afterLag, responsive⟩ := service t ht lag
+  rcases scans t ht lag start afterLag with moved | ⟨cap, window⟩
   · exact moved
   obtain ⟨retry, called⟩ := fourth_round_attempt cap window
-  obtain ⟨later, u, landed, followed⟩ := delivered retry called
+  obtain ⟨afterStart, actual⟩ := observed start retry called
+  rcases responsive retry afterStart actual with moved | ⟨u, landed, followed⟩
+  · exact moved
+  have later := Nat.le_trans afterLag afterStart
   have terminalAt := (run.interrupted_close seen (Nat.le_trans hp (Nat.le_trans ht later))).1
   have copied := (followed.erased terminalAt (Nat.le_refl u)).2
   refine ⟨u, Nat.le_trans later landed, ?_⟩
