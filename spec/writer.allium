@@ -1164,6 +1164,8 @@ entity CensusFencedAppend {
 -- MemoryDatabase in rtdb-typed-memory advances and checks the same epochs under the same declarations, and each state it retains carries the epochs at its own cut, so a cut it answers reads at always answers its epochs.
 -- It refuses a definition that breaks a domain's shape or the 64-name limit as IncompatibleDefinition.
 -- The head keeps a bounded history of its last 128 epoch advances, so the epochs in force at an earlier applied version are known until that history no longer reaches back to it, which refuses a checked expectation CutRetired.
+-- At an applied cut at or above the retained base covering every kept advance, the captured head replaces replay for every expectation, including after reopen.
+-- Equal heads alone cannot replace histories for earlier cuts, even if the current observations and refusal reasons agree.
 -- The structural epochs are the one freshness primitive: no committed position, request header or second stamp stands in for an epoch.
 -- Freshness is a CutView whose coordinate is the epoch: an expectation's epoch is both the view's floor and its head, and the position it selects is the epoch in force at the read's cut, read through the epoch history's own CutView whose floor is the history's base (rtdb_value::cut_selection::{select_epoch, cut_retired}, Lean RTDB.Read.EpochView.fresh_iff, Link and Verus area cut_view).
 -- A cold offload claims the immutable manifest and every referenced object at the proposed version before append.

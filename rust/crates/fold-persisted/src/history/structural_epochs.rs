@@ -17,6 +17,7 @@
 //! hold it: an expectation naming one they do not hold is refused, never answered with a default.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, VecDeque},
     sync::Arc,
 };
@@ -101,24 +102,31 @@ impl StructuralEpochHistory {
     /// The epochs at the head.
     pub fn head(&self) -> &StructuralEpochs { &self.0.head }
 
-    /// The epochs in force at `version`; `None` when the history no longer reaches back to it. Folds the kept changes
-    /// up to `version` onto one copy of the base: a cut view's read whose floor is the base
-    /// ([`rtdb_value::cut_selection::cut_retired`]; Lean `RTDB.Read.EpochView.fresh`).
+    /// The owned register at an applied version, absent below the retained base.
     pub fn at(&self, version: Version) -> Option<StructuralEpochs> {
+        self.select(version).map(Cow::into_owned)
+    }
+
+    /// The captured head already folds the base and every retained change, including after decode.
+    /// Only a cut before the last change can need a different register (RTDB.Read.EpochView.head_reuse).
+    fn select(&self, version: Version) -> Option<Cow<'_, StructuralEpochs>> {
         let line = &self.0;
         if rtdb_value::cut_selection::cut_retired(line.base_version.0, version.0) {
             return None;
+        }
+        if line.changes.back().is_none_or(|(at, _)| *at <= version) {
+            return Some(Cow::Borrowed(&line.head));
         }
         let mut epochs = line.base.clone();
         for (_, mask) in line.changes.iter().take_while(|(at, _)| *at <= version) {
             epochs.advance(mask);
         }
-        Some(epochs)
+        Some(Cow::Owned(epochs))
     }
 
     /// The epochs in force at `version`, refused `CutRetired` once the history no longer reaches back to it.
-    pub(super) fn require_at(&self, version: Version) -> Result<StructuralEpochs> {
-        self.at(version).ok_or_else(|| Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_RETIRED,
+    pub(super) fn require_at(&self, version: Version) -> Result<Cow<'_, StructuralEpochs>> {
+        self.select(version).ok_or_else(|| Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_RETIRED,
             "The structural epoch history no longer reaches back to this cut"))
     }
 
@@ -302,6 +310,30 @@ mod tests {
         let reopened: StructuralEpochHistory = Framed::encode(&history)?.into_untyped().decode()?;
         assert_eq!(reopened, history);
         assert!(Framed::encode(&StructuralEpochHistory::default()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn equal_recovered_heads_separate_on_an_earlier_cut() -> Result<()> {
+        let recover = |at| -> Result<StructuralEpochHistory> {
+            let mut history = StructuralEpochHistory::default();
+            history.advance(Version(at), StructuralMask::CATALOG_ONLY);
+            history.advance(Version(at), StructuralMask::ERASURE_ONLY);
+            Framed::encode(&history)?.into_untyped().decode()
+        };
+        let early = recover(1)?;
+        let late = recover(2)?;
+        let expect = EpochExpectation::new(Some(1), Some(1), Vec::new()).unwrap();
+        for history in [&early, &late] {
+            assert!(matches!(history.require_at(Version(2))?, Cow::Borrowed(_)));
+            let view = StructuralEpochView::new(history.clone(), true);
+            let answer = view.check_at(Version(2), &expect).unwrap().unwrap();
+            assert_eq!((answer.catalog, answer.erasure), (1, Some(1)));
+        }
+        let early = StructuralEpochView::new(early, true);
+        let late = StructuralEpochView::new(late, true);
+        assert!(early.check_at(Version(1), &expect).unwrap().is_some());
+        assert!(matches!(late.check_at(Version(1), &expect), Err(EpochRefusal::Mismatch(_))));
         Ok(())
     }
 

@@ -105,6 +105,52 @@ theorem substitute_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → N
   · intro h e
     rw [h]
 
+/-- The captured register can replace replay for any subsequent check on
+that register, including refusal details. The applied cut must cover the
+entire retained suffix. The caller supplies the same base interpretation,
+ancestry and checker on both sides. -/
+theorem head_reuse {E M Q A : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat)
+    (v : Logkeeper.Catalog.CutView.View) (s : List E)
+    (lo : v.floor ≤ v.cut) (hi : v.cut ≤ v.head)
+    (covered : ∀ e ∈ s, at_ e ≤ v.cut)
+    (check : Option M → Q → Option A) :
+    Logkeeper.Catalog.Factors.Equivalent check
+      (Logkeeper.Catalog.CutView.read F at_ v s) (some (F.run s)) := by
+  have all : s.filter (fun e => decide (at_ e ≤ v.cut)) = s :=
+    List.filter_eq_self.mpr (fun e mem => by simpa using covered e mem)
+  rw [Logkeeper.Catalog.CutView.read_admitted F at_ v s lo hi, F.readCut_eq, all]
+  intro q
+  rfl
+
+/-- Visibility may shrink to a common subset, including a set with holes.
+A newly visible cut requires separate evidence. -/
+theorem restrict_visibility {E M : Type} (F : Logkeeper.Fold.Fold E M) (at_ : E → Nat)
+    {wide narrow : Nat → Bool} (sub : ∀ c, narrow c = true → wide c = true)
+    {s t : List E}
+    (same : Logkeeper.Catalog.Factors.Equivalent
+      (fun log c => Logkeeper.Catalog.CutView.readIn F at_ wide c log) s t) :
+    Logkeeper.Catalog.Factors.Equivalent
+      (fun log c => Logkeeper.Catalog.CutView.readIn F at_ narrow c log) s t := by
+  intro c
+  have eq := same c
+  cases h : narrow c with
+  | false => simp [Logkeeper.Catalog.CutView.readIn, h]
+  | true => simpa [Logkeeper.Catalog.CutView.readIn, h, sub c h] using eq
+
+theorem widening_distinguishes :
+    let F := Logkeeper.Fold.tally (fun _ : Nat => 1)
+    let read := Logkeeper.Catalog.CutView.readIn F id
+    Logkeeper.Catalog.Factors.Equivalent
+      (fun log c => read (fun k => k == 2) c log) [1] [2] ∧
+    read (fun _ => true) 1 [1] ≠ read (fun _ => true) 1 [2] := by
+  constructor
+  · intro c
+    by_cases h : c = 2
+    · subst c
+      decide
+    · simp [Logkeeper.Catalog.CutView.readIn, h]
+  · decide
+
 /-- A catalog change at version one and a history with no catalog change
 both miss epoch two. Only the former hits epoch one. Raising the floor
 past the same cut also loses the hit, even on identical events. -/

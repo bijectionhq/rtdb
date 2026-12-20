@@ -397,7 +397,7 @@ impl IndexHead {
     /// head's own version or a later control record's, and those its bounded history kept for an earlier one, refused
     /// `CutRetired` once the history no longer reaches back to it.
     pub fn structural_epochs_at(&self, version: Version) -> Result<StructuralEpochs> {
-        self.structural_epochs.require_at(version)
+        Ok(self.structural_epochs.require_at(version)?.into_owned())
     }
 
     /// The epochs this head answers a read for, at its own cut and at the earlier ones its history reaches.
