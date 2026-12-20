@@ -2,18 +2,13 @@ use rtdb_value::{error::{Anomaly, Result}, time::{Interval, TemporalBounds}, tim
 
 use crate::temporal::{basis_step, event_step};
 
+use event_step::Horizon;
 pub use event_step::Admission;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Basis {
     horizon: Horizon,
     cap: Timestamp,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Horizon {
-    Genesis { seen: Option<Timestamp> },
-    Applied { cut: Timestamp, seen: Timestamp },
 }
 
 impl Basis {
@@ -25,7 +20,7 @@ impl Basis {
             ));
         }
         Ok(Self {
-            horizon: Horizon::Applied { cut, seen },
+            horizon: Horizon::Applied { cut: cut.0, seen: seen.0 },
             cap,
         })
     }
@@ -39,7 +34,7 @@ impl Basis {
             ));
         }
         Ok(Self {
-            horizon: Horizon::Genesis { seen },
+            horizon: Horizon::Genesis { seen: seen.map(|head| head.0) },
             cap: Timestamp::MIN,
         })
     }
@@ -47,14 +42,14 @@ impl Basis {
     pub fn cut(self) -> Option<Timestamp> {
         match self.horizon {
             Horizon::Genesis { .. } => None,
-            Horizon::Applied { cut, .. } => Some(cut),
+            Horizon::Applied { cut, .. } => Some(Timestamp(cut)),
         }
     }
 
     pub fn seen(self) -> Option<Timestamp> {
         match self.horizon {
-            Horizon::Genesis { seen } => seen,
-            Horizon::Applied { seen, .. } => Some(seen),
+            Horizon::Genesis { seen } => seen.map(Timestamp),
+            Horizon::Applied { seen, .. } => Some(Timestamp(seen)),
         }
     }
 
@@ -64,14 +59,7 @@ impl Basis {
 
     /// Classifies an event for an IID in the read domain.
     pub fn admit(self, time: Timestamp, erase: bool, already_erased: bool) -> Admission {
-        match self.horizon {
-            Horizon::Genesis { seen } => {
-                event_step::admit_genesis(time.0, erase, seen.map(|head| head.0))
-            }
-            Horizon::Applied { cut, seen } => {
-                event_step::admit(time.0, erase, cut.0, seen.0, self.cap.0, already_erased)
-            }
-        }
+        event_step::admit_at(self.horizon, self.cap.0, time.0, erase, already_erased)
     }
 }
 
@@ -144,6 +132,8 @@ mod tests {
     #[test]
     fn a_basis_applies_later_erases_only_through_its_admission_head() {
         let basis = Basis::new(Timestamp(20), Timestamp(30), Timestamp(15)).unwrap();
+        assert_eq!(basis.admit(Timestamp(14), false, false), Admission::Apply);
+        assert_eq!(basis.admit(Timestamp(30), true, false), Admission::Apply);
         assert_eq!(basis.admit(Timestamp(15), false, false), Admission::Skip);
         assert_eq!(basis.admit(Timestamp(15), true, false), Admission::Apply);
         assert_eq!(basis.admit(Timestamp(20), true, false), Admission::Apply);

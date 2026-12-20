@@ -12,6 +12,13 @@ open RTDB.Core.Temporal (systemWindowCap capSystem point)
 
 abbrev EventAdmission := RTDB.Core.Temporal.EventAdmission.Admission
 
+theorem link_genesis_admits (time : Int) (erase observed : Bool) (head : Int) :
+    genesis_admits time erase observed head ↔
+      RTDB.Core.Temporal.EventAdmission.admitGenesis time erase
+        (if observed then some head else none) = .apply := by
+  rw [RTDB.Core.Temporal.EventAdmission.genesis_applies_only_an_observed_erase]
+  cases observed <;> cases erase <;> simp [genesis_admits]
+
 theorem link_admits_event (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyErased : Bool) :
     admits_event time erase cut seen cap alreadyErased ↔
       RTDB.Core.Temporal.EventAdmission.admitEvent ⟨cut, seen, cap⟩ time erase alreadyErased = .apply := by

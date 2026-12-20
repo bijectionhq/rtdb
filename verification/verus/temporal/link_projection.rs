@@ -33,10 +33,21 @@ pub open spec fn window(cut: int, lo: int, hi: int) -> int {
     else if cut + 1 < hi { cut + 1 } else { hi }
 }
 
+pub open spec fn genesis_admits(time: int, erase: bool, observed: bool, head: int) -> bool {
+    erase && observed && time <= head
+}
+
+pub fn genesis_projects_to_the_link(time: i64, erase: bool, head: i64, cap: i64, masked: bool) {
+    let present = events::admit_at(events::Horizon::Genesis { seen: Some(head) }, cap, time, erase, masked);
+    let absent = events::admit_at(events::Horizon::Genesis { seen: None }, cap, time, erase, masked);
+    assert((present is Apply) == genesis_admits(time as int, erase, true, head as int));
+    assert((absent is Apply) == genesis_admits(time as int, erase, false, head as int));
+}
+
 pub fn admission_projects_to_the_link(
     time: i64, erase: bool, cut: i64, seen: i64, cap: i64, masked: bool,
 ) {
-    let outcome = events::admit(time, erase, cut, seen, cap, masked);
+    let outcome = events::admit_at(events::Horizon::Applied { cut, seen }, cap, time, erase, masked);
     assert((outcome is Apply) == admits_event(time as int, erase, cut as int, seen as int, cap as int, masked));
     proof {
         let code: int = if outcome is Apply { 1 } else { 0 };

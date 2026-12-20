@@ -1055,7 +1055,7 @@ verification/rtdb/RTDB/Core/Resolve.lean	-	lean	keep	r-w1-core	RTDB.Core.Resolve
 verification/rtdb/RTDB/Core/Temporal/Basis.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Basis (query_clock_ge_cut, cap_le_cut_successor) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal/Ceiling.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Ceiling (overwrite_spec, overwrite_disjoint) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal/Controls.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Controls (ignoring_later_erase_changes_the_outcome, applying_the_cap_to_erase_resurrects_predecessors) [spec/history.allium; rtdb-fold-core]	design	active
-verification/rtdb/RTDB/Core/Temporal/EventAdmission.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.EventAdmission (admit_applies, genesis_applies_only_an_observed_erase) [spec/history.allium; rtdb-fold-core]	design	active
+verification/rtdb/RTDB/Core/Temporal/EventAdmission.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.EventAdmission (admit_applies, genesis_applies_only_an_observed_erase via admit_at) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal/Fold.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.Fold (unsorted_refused, dispatch_preserves_last) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal/FoldRows.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.FoldRows (notEarlierSelf, notEarlierBack) [spec/history.allium; rtdb-fold-core]	design	active
 verification/rtdb/RTDB/Core/Temporal/History.lean	-	lean	keep	r-w4-temporal	RTDB.Core.Temporal.History (timeBasis_sound, genesis_has_no_batch_time) [spec/history.allium; rtdb-fold-core]	design	active

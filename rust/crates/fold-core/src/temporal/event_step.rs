@@ -96,3 +96,27 @@ pub(crate) fn admit_genesis(time: i64, erase: bool, seen: Option<i64>) -> Admiss
         Admission::Skip
     }
 }
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Eq, PartialEq))]
+pub(super) enum Horizon {
+    Genesis { seen: Option<i64> },
+    Applied { cut: i64, seen: i64 },
+}
+
+/// Dispatch on the captured horizon itself. Genesis has no ordinary history,
+/// even if the admission head is the first representable timestamp.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Apply) == (match horizon {
+        Horizon::Genesis { seen } => erase && (seen matches Some(head) && time <= head),
+        Horizon::Applied { cut, seen } =>
+            time <= seen && !already_erased && (erase || (time <= cut && time < cap)),
+    }),
+))]
+pub(super) fn admit_at(
+    horizon: Horizon, cap: i64, time: i64, erase: bool, already_erased: bool,
+) -> Admission {
+    match horizon {
+        Horizon::Genesis { seen } => admit_genesis(time, erase, seen),
+        Horizon::Applied { cut, seen } => admit(time, erase, cut, seen, cap, already_erased),
+    }
+}

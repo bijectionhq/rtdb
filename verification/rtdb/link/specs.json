@@ -80,6 +80,7 @@
   },
   "temporal": {
     "verification/verus/temporal/link_projection.rs": {
+      "genesis_admits": "RTDB.Core.Temporal.EventAdmission.admitGenesis",
       "admits_event": "RTDB.Core.Temporal.EventAdmission.admitEvent",
       "step": "RTDB.Core.Coord.Lt",
       "window": "RTDB.Core.Temporal.systemWindowCap",

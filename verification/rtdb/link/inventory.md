@@ -90,7 +90,7 @@ These names come from the current area manifests and their matching equivalence 
 | `membership_step` | `link_renew_code` |
 | `reclaim_kernel_step` | `link_projects_known`, `link_compacts_through`, `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code` |
 | `system_time` | `link_assign` |
-| `temporal` | `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
+| `temporal` | `link_genesis_admits`, `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
 | `trie_leaf_load` | `link_ordered` |
 | `trie_leaf_merge` | `link_ordered` |
 

@@ -1,5 +1,12 @@
 [
   {
+    "name": "genesis_synthesizes_an_unobserved_head",
+    "theorem": "link_genesis_admits",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "erase && observed && time <= head",
+    "replace": "erase && time <= head"
+  },
+  {
     "name": "erase_beyond_admission_head",
     "theorem": "link_admits_event",
     "file": "verification/verus/temporal/link_projection.rs",

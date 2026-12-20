@@ -2,6 +2,9 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- At genesis only erasures at or before an observed admission head apply, even at the first representable time.
+-- With an applied cut, an unmasked erase follows that head independently of the read cut and exclusive system cap.
+-- An ordinary event must also be through the read cut and strictly below the cap.
 -- Loading catalog leaves into a scan view preserves the applied version and recorded cut.
 -- Preparing an event holds its required leaves through the synchronous fold even if the cache cannot retain a page.
 -- The resulting catalog releases these temporary references and retains changed bodies for publication.
