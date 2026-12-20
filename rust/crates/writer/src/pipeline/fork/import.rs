@@ -75,8 +75,8 @@ impl WriterCore {
 
         if let Some(birth) = birth_object(self.store.as_ref(), replacement).await? {
             return match birth.decode()? {
-                ColdRoot::Imported(imported) if imported.owner == replacement && imported.lost.is_none()
-                    && imported.binding == *binding && matches!(birth.basis, RootBasis::Empty) => Ok(birth),
+                ColdRoot::Imported(imported) if imported.matches_birth(replacement, binding, image)
+                    && matches!(birth.basis, RootBasis::Empty) => Ok(birth),
                 _ => Err(Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
                     "The replacement database already has another birth")),
             };
@@ -157,20 +157,11 @@ impl WriterCore {
             writer_history_floor: source_publish.writer_history_floor,
         };
         let imported = ImportedRoot {
-            owner: replacement, lost: None, binding: *binding, root_publish, owed: owed(image), custody_edep: None,
+            owner: replacement, lost: None, binding: *binding, root_publish, owed: image.birth_closures(), custody_edep: None,
             witnessed_floor: state.transactions.head().meta.witnessed_lo(),
         };
         ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty)
     }
-}
-
-/// The family erases the image applied above its base, ordered by issuer and position (the image applied each issuer's
-/// in advancing position): the replacement's projected catalog does not reflect them, so it owes each a resolution of
-/// its own history from its birth.
-fn owed(image: &CertifiedImage) -> Vec<rtdb_keys::family_head::recovery::image::AppliedClosure> {
-    let mut owed = image.closures().to_vec();
-    owed.sort_by_key(|closure| (closure.issuer, closure.position));
-    owed
 }
 
 /// The base publication the image's state opened from.

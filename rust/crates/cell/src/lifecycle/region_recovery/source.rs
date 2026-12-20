@@ -9,7 +9,7 @@
 use std::{num::NonZeroU64, sync::Arc};
 
 use async_trait::async_trait;
-use logkeeper_contract::Lsn;
+use logkeeper_contract::{Lsn, SegmentRef};
 use rtdb_cell_records::records::{ControlRecords, DatabaseClass};
 use rtdb_crypto::Signer;
 use rtdb_database::serving::AttachmentAccess;
@@ -107,20 +107,17 @@ impl WriterImageSource {
         }
     }
 
-    pub(super) async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<SourceCapture> {
+    pub(super) async fn capture(&self, cell: &str, at: &BarrierDatabase) -> Result<(SourceCapture, SegmentRef)> {
         if cell != self.cell.as_str() {
             return Err(fault("The image source captures only its own Cell's databases"));
         }
         let log = self.logs.database(at.database);
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let in_tenure = observed.head.pool == log.db.pool
-            && (log.scoped_heads.is_none() || observed.writer_epoch == at.writer_epoch.get())
-            && matches!(&observed.head.value, logkeeper_contract::Head::Hot { genesis, .. } if genesis.db == log.db);
-        if !in_tenure {
-            return Err(Anomaly::from_code(
-                Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
-                "The barrier database's writer tenure has been superseded",
-            ));
+        let segment = observed.head.value.segment().ok_or_else(superseded)?;
+        if segment.genesis.db != log.db
+            || !observed.matches_segment_tenure(&segment, at.writer_epoch.get(), log.scoped_heads.is_some())
+        {
+            return Err(superseded());
         }
         let head = observed.head;
         let cut = ExportCut {
@@ -129,7 +126,16 @@ impl WriterImageSource {
         let history = self.databases.opener().export_image(log, head, cut).await?;
         let authority = self.binding.bind(cell, at.database, Some(at.recorded_time)).await?;
         let writer = self.binding.tenures.signer(&authority.bucket, at.writer_epoch, at.position).await?;
-        self.assemble(at.writer_epoch, history, authority, writer).await
+        if writer.public_key().raw() != segment.genesis.segment_key.as_slice() {
+            return Err(superseded());
+        }
+        let capture = self.assemble(at.writer_epoch, history, authority, writer).await?;
+        self.confirm_capture(at, &segment).await?;
+        Ok((capture, segment))
+    }
+
+    pub(super) async fn confirm_capture(&self, at: &BarrierDatabase, segment: &SegmentRef) -> Result<()> {
+        confirm_segment(&self.logs.database(at.database), at.writer_epoch, segment).await
     }
 
     pub(super) async fn capture_park(&self, park: ParkImage<'_>, keeper: &KeeperTenures) -> Result<SourceCapture> {
@@ -249,6 +255,12 @@ impl WriterTenures for ResidentTenures {
         let (signer, evidence) = seated.seat.writer().tenure(WriterEpoch(epoch.get())).await?;
         let domain = StorageDomain::new(bucket.domain.as_str())?;
         self.keeper.record(&domain, bucket.database, epoch, through, &evidence).await?;
+        let current = self.residency.get(Db(bucket.database)).and_then(|tenancy| tenancy.held()).ok_or_else(not_held)?;
+        if !Arc::ptr_eq(&current.seat, &seated.seat) || current.writer_epoch != epoch.get()
+            || current.transient_erase() || !current.seat.writer().status().occupancy.holds(epoch.get())
+        {
+            return Err(not_held());
+        }
         Ok(Arc::new(WriterTenureSigner::new(signer)?))
     }
 }
@@ -271,6 +283,21 @@ fn covering<'a>(
         ))
 }
 
+async fn confirm_segment(log: &rtdb_log::DatabaseLog, epoch: NonZeroU64, segment: &SegmentRef) -> Result<()> {
+    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+    if !observed.matches_segment_tenure(segment, epoch.get(), log.scoped_heads.is_some()) {
+        return Err(superseded());
+    }
+    Ok(())
+}
+
+fn superseded() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code(),
+        "The barrier database's writer segment has been superseded",
+    )
+}
+
 fn fault(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, message)
 }
@@ -283,6 +310,26 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_shipment_cannot_return_the_old_cut_after_a_takeover() {
+        use logkeeper_contract::{Next, SealEnvelope};
+        let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let db = Uuid::from_u128(19);
+        cell.create(db).await;
+        let _writer = cell.writer(db, 1).await;
+        let log = cell.logs().observer(db);
+        let observed = log.observe_head().await.unwrap();
+        let segment = observed.head.value.segment().unwrap();
+        let epoch = NonZeroU64::new(observed.head.version.0).unwrap();
+        confirm_segment(&log, epoch, &segment).await.unwrap();
+        let next = cell.logs().database_log(Arc::new(cell.logs().handle(2)), db);
+        next.heads.seal(SealEnvelope::new(
+            &next.db, observed.head.version, Next::Hot { checkpoint: None, last_allowed: None },
+        )).await.unwrap();
+        let refused = confirm_segment(&log, epoch, &segment).await.unwrap_err();
+        assert!(refused.is(&Kind::Conflict(rtdb_value::error::ConflictKind::Fenced)));
+    }
 
     #[tokio::test]
     async fn a_node_lends_no_tenure_signer_for_a_database_it_does_not_hold() {

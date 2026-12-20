@@ -257,6 +257,12 @@ async fn an_exact_retry_of_a_birth_returns_the_first_digest_and_bears_once() {
     assert_eq!(first, again);
     assert_eq!(fixture.root.births(), 1);
 
+    let key = fixture.history.birth_key(REPLACEMENT).unwrap();
+    let born = fixture.history.births.read(&key).await.unwrap().unwrap().value;
+    let mut changed = born.clone();
+    changed.committed_birth_digest[0] ^= 1;
+    assert!(settled(&born, &changed).unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+
     let mut later = birth(&image);
     later.point.cut.system_time = Timestamp(14);
     assert!(fixture.bear(later, &intent()).await.is_err(), "a birth at another cut than its binding is refused");

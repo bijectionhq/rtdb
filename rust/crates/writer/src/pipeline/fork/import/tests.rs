@@ -503,7 +503,7 @@ async fn the_suffix_fold_preserves_versions_and_times() {
 
 #[tokio::test]
 async fn an_exact_retry_of_a_birth_root_is_idempotent() {
-    let (_source_cell, image, _) = source().await;
+    let (_source_cell, mut image, _) = source().await;
     let cell = partner().await;
     let binding = image.binding([9; 32]);
     let cold = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap();
@@ -513,6 +513,13 @@ async fn an_exact_retry_of_a_birth_root_is_idempotent() {
     assert_eq!(again, cold);
     let another = image.binding([8; 32]);
     let refusal = cell.storage.import_image(REPLACEMENT, &image, &another).await.unwrap_err();
+    assert_eq!(refusal.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
+    let erase = FamilyEraseEffect {
+        t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: [[0x0d; 32]].into(),
+    };
+    image.apply_closure(Uuid::from_u128(0x5eed), 7, &erase.encode().unwrap()).unwrap();
+    assert_eq!(image.binding([9; 32]), binding);
+    let refusal = cell.storage.import_image(REPLACEMENT, &image, &binding).await.unwrap_err();
     assert_eq!(refusal.code, Kind::Conflict(rtdb_value::error::ConflictKind::Fenced).code());
     assert_eq!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap(), Some(cold));
 }

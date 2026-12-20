@@ -960,7 +960,10 @@ impl RecoveryWitness {
             {
                 Err(fault("Another replacement or cut is registered for this loss and source database"))
             }
-            _ => Ok(Step::Write(record.clone(), ())),
+            Some(current) if current.observed_family.revision >= record.observed_family.revision => {
+                Err(fault("A restore exposure cannot regress or replace a committed family revision"))
+            }
+            Some(_) | None => Ok(Step::Write(record.clone(), ())),
         }).await
     }
 }

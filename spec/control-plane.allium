@@ -266,6 +266,9 @@
 -- The replacement Cell's Control registers first claim the replacement database for one source database, then record that source's import, which settles once with the signed receipt.
 -- A different fence, writer generation, replacement, covered position or certificate digest for an imported source database is refused as fenced, and starts no birth.
 -- An image whose cut disagrees with the certified database cut is refused before any claim.
+-- Settlement alone cannot make a replacement reachable.
+-- On first admission and retry, Control reopens the independent Cell view after settlement, requires the same head, latest manifest and retired writer, checks live coverage again and verifies the exact signed binding before creating the named record.
+-- Missing evidence after settlement leaves prior use unknown and preserves the receipt for retry.
 -- The replacement is born as the declared-loss successor of the source database at the certified logical cut, and serves only after its receipt is recorded.
 
 use "./history.allium" as history
@@ -2569,6 +2572,9 @@ rule ReportArmsInvitationsBeforeRecord {
     -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
     -- Before replacing a completed Resume, both the initial receipt and any finish result must match the selected request fingerprint and exact outcome to confirm retention.
     -- A conflicting record leaves Resume unsettled even when its outcome alone matches.
+    -- After opening a writer and committing its standing, wake observes the head again before publishing the local seat.
+    -- The reported standing version and occupied active segment must still match, including after a same-node return at the same recorded position.
+    -- A fenced roll reopening a writer likewise confirms the occupied active segment before installing it.
     -- The exact report of a seat or a completed Resume names the writer epoch it seated, the version of the seal that began the tenure, and not the later version of a standing written over that head.
     -- A writer-derived exact report names the same epoch across every roll and orders within it by the physical position the writer has applied on its own log.
     -- A report ranked at a version a roll or an annex write reached inside a tenure would make every later report of that tenure stale.

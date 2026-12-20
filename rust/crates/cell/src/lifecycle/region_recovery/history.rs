@@ -61,13 +61,6 @@ pub struct BornReplacement {
     pub access: Option<TenantAccess>,
 }
 
-impl BornReplacement {
-    fn same_birth(&self, other: &Self) -> bool {
-        self.source == other.source && self.version == other.version && self.time == other.time
-            && self.binding == other.binding && self.access == other.access
-    }
-}
-
 /// Passive Object over this Cell's `region-import` registers, its Control birth records and founder entries, and its
 /// designated recovery node.
 pub struct ImportedHistory {
@@ -163,7 +156,7 @@ impl ReplacementHistory for ImportedHistory {
 
 /// An exact retry returns the recorded digest; any other source, cut or birth facts are fenced.
 fn settled(born: &BornReplacement, expected: &BornReplacement) -> Result<[u8; 32]> {
-    if born.same_birth(expected) { Ok(born.committed_birth_digest) } else { Err(another_birth()) }
+    if born == expected { Ok(born.committed_birth_digest) } else { Err(another_birth()) }
 }
 
 fn another_birth() -> Anomaly {

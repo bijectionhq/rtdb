@@ -1269,6 +1269,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- E2 uses the recovery witness on a DynamoDB global table in multi-Region strong consistency across three regions.
 -- A conditional single-item put is the witness compare and a strongly consistent read is the quorum-confirmed fresh read; no read relies on a leader lease.
 -- DynamoDB owns replica membership and the recovery of a lost region, so RTDB keeps no voter identity of its own.
+-- A family tip hint must name a committed revision when nonzero.
+-- ReadIndex probes create-only successors until a strong read reports absence; an unavailable probe supplies no basis.
+-- A restore exposure advances only to a higher family revision or repeats its exact identity.
 -- That model is `RTDB.Erase.FamilyHead`: one witness journal, the shared two-unit version, quorum-confirmed reads, one-head publication with inventory, decided-epoch reclamation, the retired-through floor and source closure.
 -- Witness and recovery activation require the final owner-phase Lean results for that model and concrete faults for an isolated region and a replicated write conflict on the deployed table.
 -- VERIFY-DEBT.md records the E2 and E4 activation criteria and the implementation evidence still owed.

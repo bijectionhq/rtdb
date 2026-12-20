@@ -6,8 +6,8 @@ It replaces the retired `FamilyHead` TLA+ model with the same obligations.
 
 * One witness compare-and-swap advances the journal at the exact next revision, and a decided revision never changes.
 * A shared version attached to two units is judged through every attachment.
-* Reads are quorum-confirmed (ReadIndex): an isolated former leader serves no basis.
-* A voter that lost its disk rejoins only under a fresh identity after catching up.
+* A strong absent successor probe closes a read, while an unavailable probe gives no basis.
+* A delayed restore cannot overwrite a newer exposure or another identity at its revision.
 * A catalog root and its inventory become visible in one head.
 * Prepared material is reclaimed only after its epoch is decided and when no winner committed it.
 * The durable retired-through floor bounds admission and never regresses.
@@ -16,9 +16,9 @@ It replaces the retired `FamilyHead` TLA+ model with the same obligations.
 Each negative control in `verification/cases/lean-FamilyHead.json` comes with a reachability witness here that is independent of the mutated definition, so the controls are not vacuous.
 The model is self-contained so the case runner can check it with `lean` alone.
 
-Proof debt (recorded, not checked): the production witness is a managed DynamoDB MRSC table, so the voter, fresh-identity
-and lease premises above should become one environment premise (linearizable conditional puts per item, strong reads that
-see every acknowledged put, in any two surviving regions). The production state root (`rtdb/recovery/family-state/v1`:
+The managed witness premise is linearizable conditional writes and strong reads of each item in the surviving regions.
+RTDB controls neither voter identity nor membership.
+The production state root (`rtdb/recovery/family-state/v1`:
 issuer marks, introduced retirements, applied closures) is content-addressed regional material that the owner never
 reclaims, so the reclamation obligation holds vacuously for it; the model still abstracts the root as an opaque value.
 -/
@@ -141,96 +141,51 @@ theorem pin_on_any_attachment_survives (s : UnitState) (authorized : destroyAuth
   | mk closedA closedB pinnedA pinnedB =>
     cases closedA <;> cases closedB <;> cases pinnedA <;> cases pinnedB <;> decide
 
-/-! ## Quorum-confirmed reads -/
+/-! ## RecoveryWitness.read_index and register_exposure_record -/
 
-inductive Endpoint
-  | current
-  | formerLeader
-  deriving DecidableEq, Repr
+/-- The hint or last successful probe fixes a prefix of the create-only journal.
+    Only a successful missing successor ends the scan. A present item requires another
+    probe, and transport failure cannot supply a negative observation. -/
+def readBasis (scanned : Journal) (response : Option (Option Attempt)) : Option Journal :=
+  match response with
+  | some none => some scanned
+  | some (some _) => none
+  | none => none
 
-structure ReadState where
-  committed : List Op
-  saved : List Op
-  formerIsolated : Bool
-  deriving DecidableEq, Repr
+/-- At the final strong read the journal is the immutable prefix and any suffix
+    committed since its last observation. The hint need not have been current. -/
+theorem read_basis_keeps_every_committed_close (scanned suffix : Journal) {basis : Journal}
+    (served : readBasis scanned (some suffix.head?) = some basis) :
+    basis = scanned ++ suffix := by
+  cases suffix with
+  | nil => simpa [readBasis] using served.symm
+  | cons a rest => simp [readBasis] at served
 
-def initialRead : ReadState := ⟨[], [], false⟩
+theorem unavailable_probe_withholds_basis (scanned : Journal) :
+    readBasis scanned none = none := rfl
 
-/-- The former leader keeps its applied basis when partitioned from the other two voters. -/
-def isolate (s : ReadState) : ReadState := { s with saved := s.committed, formerIsolated := true }
+/-- For one fixed loss, source, replacement and certified cut, the conditional
+    exposure write compares the family identity against the actual held record. -/
+def registerExposure (held observed : Attempt) : Option Attempt :=
+  if held = observed ∨ held.revision < observed.revision then some observed else none
 
-/-- The remaining two voters form a majority and commit without the former leader. -/
-def commitByMajority (s : ReadState) (op : Op) : ReadState := { s with committed := s.committed ++ [op] }
+theorem exposure_cannot_regress (held observed : Attempt)
+    (settled : registerExposure held observed = some observed)
+    (delayed : observed.revision ≤ held.revision) : held = observed := by
+  unfold registerExposure at settled
+  split at settled
+  · rename_i h
+    exact h.resolve_right (Nat.not_lt.mpr delayed)
+  · cases settled
 
-/-- A basis is served only after a quorum confirms the serving leader's commit index; no lease. -/
-def readBasis (s : ReadState) : Endpoint → Option (List Op)
-  | .current => some s.committed
-  | .formerLeader => if s.formerIsolated then none else some s.committed
-
-/-- The majority commits a closure after the former leader was isolated. -/
-def leaseHazard : ReadState := commitByMajority (isolate initialRead) .close
-
-theorem lease_hazard_is_reachable :
-    Op.close ∈ leaseHazard.committed ∧ Op.close ∉ leaseHazard.saved ∧ leaseHazard.formerIsolated = true := by
-  decide
-
-theorem read_basis_keeps_every_committed_close (s : ReadState) (endpoint : Endpoint) {basis : List Op}
-    (served : readBasis s endpoint = some basis) (closed : Op.close ∈ s.committed) : Op.close ∈ basis := by
-  cases endpoint with
-  | current =>
-    simp only [readBasis, Option.some.injEq] at served
-    subst served
-    exact closed
-  | formerLeader =>
-    by_cases isolated : s.formerIsolated = true
-    · simp [readBasis, isolated] at served
-    · simp [readBasis, isolated] at served
-      subst served
-      exact closed
-
-/-! ## Voter identity after disk loss -/
-
-inductive VoterId
-  | serving
-  | recovery
-  | independent
-  | servingReplacement
-  deriving DecidableEq, Repr
-
-structure Voter where
-  id : VoterId
-  index : Nat
-  deriving DecidableEq, Repr
-
-/-- A member votes for a candidate whose log is at least as long as its own; two votes elect. -/
-def elected (members : List Voter) (candidate : Voter) : Bool :=
-  members.contains candidate &&
-    decide (2 ≤ (members.filter fun voter => decide (voter.index ≤ candidate.index)).length)
-
-def loseDisk (voter : Voter) : Voter := { voter with index := 0 }
-
-def freshIdentity : VoterId → VoterId
-  | .serving => .servingReplacement
-  | .recovery => .recovery
-  | .independent => .independent
-  | .servingReplacement => .servingReplacement
-
-/-- A voter that lost its disk rejoins under a fresh identity once it holds the committed log. -/
-def rejoin (lost : Voter) (committed : Nat) : Voter := ⟨freshIdentity lost.id, committed⟩
-
-/-- Serving and recovery committed one entry; the independent voter is still behind. -/
-def rejoinedMembers : List Voter :=
-  [rejoin (loseDisk ⟨.serving, 1⟩) 1, ⟨.recovery, 1⟩, ⟨.independent, 0⟩]
-
-theorem stale_identity_would_win :
-    elected [⟨.serving, 0⟩, ⟨.recovery, 1⟩, ⟨.independent, 0⟩] ⟨.serving, 0⟩ = true := by
-  decide
-
-theorem fresh_identity_is_not_reused : (rejoin (loseDisk ⟨.serving, 1⟩) 1).id ≠ .serving := by
-  decide
-
-theorem elected_leader_holds_every_commit :
-    ∀ candidate ∈ rejoinedMembers, elected rejoinedMembers candidate = true → 1 ≤ candidate.index := by
+theorem interrupted_tip_update :
+    let close : Attempt := ⟨.close, 2, [7]⟩
+    let first : Attempt := ⟨.pin, 1, [5]⟩
+    advance [first] close true = some [first, close] ∧
+    readBasis [first] (some (some close)) = none ∧
+    readBasis [first, close] (some none) = some [first, close] ∧
+    registerExposure first close = some close ∧
+    close ≠ { close with digests := [8] } := by
   decide
 
 /-! ## One-CAS catalog publication and inventory -/

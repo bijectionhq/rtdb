@@ -300,6 +300,15 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::HeadChanged);
     assert_eq!(authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered);
 
+    // A delayed attempt passed the tip read before the newer registration.
+    for observed_family in [first, HeadIdentity { revision: second.revision, digest: [3; 32] }] {
+        assert!(recovery.register_exposure_record(ExposureRecord {
+            cut: certified.clone(), region: region.region.clone(), fence: fence.clone(),
+            observed_family, replacement: Uuid::from_u128(40),
+        }).await.is_err());
+    }
+    assert_eq!(authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered);
+
     clock.set(100);
     at.store(500, Ordering::SeqCst);
     assert!(

@@ -41,7 +41,7 @@ use logkeeper_contract::{
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_value::schema::Schema as _;
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
-use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, ImageBinding}};
+use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
@@ -273,6 +273,12 @@ pub struct ImportedRoot {
 }
 
 impl ImportedRoot {
+    /// The family may have advanced since the first attempt at this exact certificate.
+    pub fn matches_birth(&self, owner: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> bool {
+        self.owner == owner && self.lost.is_none() && self.binding == *binding
+            && self.owed == image.birth_closures()
+    }
+
     /// The top page of the imported catalog, named for its owner at position zero.
     pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
         crate::catalog::roots::root(self.owner, &self.root_publish)

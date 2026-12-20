@@ -262,7 +262,12 @@ The verifier needs an independently authenticated replacement signer and birth d
 `OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
 It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.
-A retry returns the recorded receipt; a different fence or mapping for that source is refused as fenced.
+An exact retry reads the recorded signed binding directly.
+Before admission, Control rereads the witness, rechecks live coverage against the same loss and verifies the signed binding.
+The birth register independently supplies the expected root digest.
+A competing fence or mapping is refused.
+When reopening an unfinished birth, both the writer and the designated node compare the root’s complete ordered erase obligations with the checked image through `ImportedRoot::matches_birth`.
+An additional committed erase at the same source cut prevents reuse of an earlier projection.
 `ImportedHistory` (`region_recovery/history.rs`) is the production `ReplacementHistory`.
 It refuses a ledger and an image or point that disagrees with the source, takes the replacement's tenant access only from the checked image renamed into its own realm, and records each birth once in the `region-import` registers, so an exact retry returns the first committed digest and any other cut or birth facts are fenced.
 A replacement inherits its source's fork family, as an in-Cell loss successor or fork does: identities and credentials are the replacement Cell's own, but data keys follow the family.

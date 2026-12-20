@@ -966,16 +966,19 @@ def linkedA (after : Nat) (frames : List (Core.Framed V)) : Bool :=
 
 /-- Operational input after checking the reference and the page. No writer
     inputs, historical state, covered frames or chain preimages are arguments. -/
-def resumeA (codec : Multi.Record.Codec V A Command) (base : Material × Directory A)
+def resumeA (basis : StreamBasis)
+    (openFrame : Nat → Packet V → Option (FrameCoordinates × Core.Framed V))
+    (codec : Multi.Record.Codec V A Command)
+    (advanceChunk : Option Material → Chunk V A → Option Material) (base : Material × Directory A)
     (bytes : List (Packet V)) : Option (Material × Directory A) :=
-  match pageFrames HistoryA.basis HistoryA.openFrame 3 bytes with
+  match pageFrames basis openFrame 3 bytes with
   | none => none
   | some frames =>
     if linkedA 3 frames then
-      match frames.mapM (codec.read HistoryA.basis) with
+      match frames.mapM (codec.read basis) with
       | none => none
       | some items =>
-        (applyChunk 1 1 noLedger (some base.1) items).map fun m =>
+        (advanceChunk (some base.1) items).map fun m =>
           (m, (events [items]).foldl Directory.step base.2)
     else none
 
@@ -1140,7 +1143,6 @@ structure Surviving (src : Source (Packet V) V A) (xs ys : Chunk V A) where
   linked : ∃ front, pageFrames HistoryA.basis HistoryA.openFrame 0 (HistoryA.«prefix» row).records =
     some front ∧ linkedA 0 front = true
   read : Opened store ref
-  winner : (store.register src.db 3).winner = some read.fetched.bytes.catalog
   prior : Run (HistoryA.line row) src 0 3 [xs]
   folded : materialize src [xs] = some emptyMaterial
   page : Page (HistoryA.line row) src [xs] 0 3 15 6 ys
@@ -1149,11 +1151,8 @@ structure Surviving (src : Source (Packet V) V A) (xs ys : Chunk V A) where
   unavailable : ∀ p ≤ 3, ¬ SegmentOpenable (HistoryA.states row 15) 1 p
   available : ∀ p, 3 < p → p ≤ 6 → SegmentOpenable (HistoryA.states row 15) 1 p
   rows : Directory A
-  live : resumeA src.codec read.view (HistoryA.suffix row).records = some (emptyMaterial, rows)
-  resumed : replay src read.view [ys] = some (emptyMaterial, rows)
-  agrees : replay src read.view [ys] = full src [xs,ys]
-  observe : ∀ q duration availableNow caughtUp, rows.observe q duration availableNow caughtUp =
-    Retained.observe (Retained.project (events [xs,ys])) q duration availableNow caughtUp
+  live : resumeA src.basis src.openFrame src.codec (advance src) read.view
+    (HistoryA.suffix row).records = some (emptyMaterial, rows)
 
 structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop where
   surviving : Nonempty (Surviving row src xs ys)
@@ -1169,6 +1168,48 @@ structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop wh
 variable {row} {codec : Multi.Record.Codec V A Command} {producer : Multi.Record.Producer V A}
     {xs ys : Chunk V A}
 
+theorem Surviving.resumed {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    replay source w.read.view [ys] = some (emptyMaterial, w.rows) := by
+  obtain ⟨back, opened, linked, decoded⟩ := w.interpreted
+  have result := w.live
+  simp only [resumeA, opened, linked, ite_true, decoded] at result
+  exact result
+
+/-- The selected publication and the actual suffix read determine both the winning
+    catalog and the entire installed directory, including occupied redacted slots. -/
+theorem Surviving.installed {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    (w.store.register source.db 3).winner = some w.read.fetched.bytes.catalog ∧
+    w.rows = directory (Retained.project (events [xs,ys])) := by
+  obtain ⟨won, _, agrees⟩ := Published.replay_from (xs := [xs]) w.publication
+    w.binding w.read w.prior w.folded w.page
+  refine ⟨won, ?_⟩
+  have result : full source [xs,ys] = some (emptyMaterial, w.rows) := agrees.symm.trans w.resumed
+  change ([xs,ys].foldl (advance source) (some source.birth)).map
+    (fun m => (m, (events [xs,ys]).foldl Directory.step (directory (Retained.project [])))) =
+      some (emptyMaterial, w.rows) at result
+  rw [directory_suffix _ (coherent [])] at result
+  cases h : [xs,ys].foldl (advance source) (some source.birth) with
+  | none => simp [h] at result
+  | some m =>
+    rw [h] at result
+    exact (congrArg Prod.snd (Option.some.inj result)).symm
+
+/-- After a second restart the next observation can have entirely different
+    availability and catch-up inputs. Rejection remains observable. -/
+theorem Surviving.future {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) (warm delta : List (Retained.Event A))
+    (duration : Nat) (available caughtUp : Bool) :
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        (fun d q => some (d.observe q duration available caughtUp))
+        (some (delta.foldl Directory.step (warm.foldl Directory.step w.rows))) =
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun s q => some (Retained.observe s q duration available caughtUp))
+        (some (Retained.project (events [xs,ys] ++ warm ++ delta))) := by
+  rw [w.installed.2, directory_restart]
+  exact directory_future _ (coherent _) duration available caughtUp
+
 theorem RecoveredA.recovered {source : Source (Packet V) V A}
     (h : RecoveredA row source xs ys) :
     ∃ (base : Material × Directory A) (rows : Directory A),
@@ -1176,7 +1217,9 @@ theorem RecoveredA.recovered {source : Source (Packet V) V A}
       ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
         Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by
   obtain ⟨w⟩ := h.surviving
-  exact ⟨w.read.view, w.rows, w.resumed, w.observe⟩
+  refine ⟨w.read.view, w.rows, w.resumed, ?_⟩
+  rw [w.installed.2]
+  exact observe_directory _ (coherent _)
 
 theorem recoverA {front back : List (Core.Framed V)}
     (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
@@ -1214,22 +1257,18 @@ theorem recoverA {front back : List (Core.Framed V)}
   let after := Image.mk emptyMaterial ((ys.map Multi.Record.Item.events).flatten.foldl Retained.step before.receipts)
   have placed : Placement (HistoryA.line row) src store 15 6 [xs,ys] after :=
     .next (xs := [xs]) root second applied
-  obtain ⟨won, run, agrees⟩ := Published.replay_from (xs := [xs]) pub binding read prior folded second
+  have run := Run.next prior second
   let rows := (events [ys]).foldl Directory.step read.view.2
   have resumed : replay src read.view [ys] = some (emptyMaterial, rows) :=
     congrArg (Option.map fun m => (m, rows)) applied
-  have live : resumeA codec read.view (HistoryA.suffix row).records = some (emptyMaterial, rows) := by
-    change resumeA codec read.view [row 4,row 5,row 6] = _
+  have live : resumeA HistoryA.basis HistoryA.openFrame codec (advance src) read.view
+      (HistoryA.suffix row).records = some (emptyMaterial, rows) := by
+    change resumeA HistoryA.basis HistoryA.openFrame codec (advance src) read.view [row 4,row 5,row 6] = _
     simp only [resumeA, late, links₂, ite_true, decode₂]
     exact resumed
-  have observed : ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
-      Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by
-    intro q duration available caughtUp
-    have answer := Published.resume (xs := [xs]) pub binding read (events [ys]) q duration available caughtUp
-    simpa [rows, events, List.flatten_append] using answer
-  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, won, prior, folded, second,
+  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, second,
     ⟨back, late, links₂, decode₂⟩, fun _ hi => HistoryA.trimmed row hi, fun _ lo hi => HistoryA.survives row lo hi,
-    rows, live, resumed, agrees, observed⟩⟩, ?_, ?_, run.journal⟩
+    rows, live⟩⟩, ?_, ?_, run.journal⟩
   · exact ⟨store, before, binding, root, congrArg Prod.fst opened, (root.sound binding).2.2⟩
   · exact ⟨store, after, binding, placed, rfl, (placed.sound binding).2.2⟩
 
@@ -1325,7 +1364,8 @@ theorem inherited_substitutions :
     inheritAt { heldBirth with cut := { heldBirth.cut with parent := 3 } } 2 = none ∧
     inheritAt { heldBirth with checkpoint := { parent with lastMasking := 4 } } 2 = none ∧
     inheritAt { heldBirth with checkpoint := { parent with root := 93 } } 2 = none ∧
-    inheritAt { heldBirth with owed := [] } 2 = none := by
+    inheritAt { heldBirth with owed := [] } 2 = none ∧
+    inheritAt { heldBirth with owed := [{ debt with units := [Vector.replicate 32 8] }] } 2 = none := by
   decide
 
 private def filesAt (manifest : Option (List File)) (metadata : Option Nat) : Cold.Storage :=
@@ -1460,6 +1500,8 @@ end Witnesses
 #print axioms Placement.sound
 #print axioms three_positions
 #print axioms recoverA
+#print axioms Surviving.installed
+#print axioms Surviving.future
 #print axioms recovered_example
 #print axioms inherited_restart
 #print axioms observe_restart

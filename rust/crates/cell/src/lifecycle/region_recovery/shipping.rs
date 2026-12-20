@@ -143,14 +143,16 @@ impl HeldImages {
     }
 
     /// Capture, seal and publish one database of a witnessed barrier at exactly its barrier cut. The capture's writer
-    /// tenure signer is lent only for a seat this node holds at the barrier's writer epoch; otherwise nothing is
-    /// written and the shipment is refused.
+    /// tenure must survive capture and publication. A displaced shipment may have written regional
+    /// material, but the coordinator receives no cut from that attempt.
     pub async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
         let barrier = self.ports.journal.barrier(&self.cell, shipment.barrier).await?;
         let at = held_cut(&self.cell, shipment, &barrier)?;
-        let capture = self.ports.source.capture(&self.cell, &at).await?;
+        let (capture, segment) = self.ports.source.capture(&self.cell, &at).await?;
         check_capture(&at, &capture.image)?;
-        Ok(self.publish(capture, &barrier.shipment_prefix()).await?.into_cut())
+        let published = self.publish(capture, &barrier.shipment_prefix()).await?;
+        self.ports.source.confirm_capture(&at, &segment).await.map_err(Anomaly::with_prior_use_unknown)?;
+        Ok(published.into_cut())
     }
 
     async fn publish(

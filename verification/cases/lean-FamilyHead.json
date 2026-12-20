@@ -48,34 +48,33 @@
     },
     {
       "order": 508,
-      "name": "lean-family-head-lease-read",
+      "name": "lean-family-head-unavailable-probe",
       "expect": {
         "failed_theorems": [
-          "read_basis_keeps_every_committed_close"
+          "unavailable_probe_withholds_basis"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
-          "find": "| .formerLeader => if s.formerIsolated then none else some s.committed",
-          "replace": "| .formerLeader => if s.formerIsolated then some s.saved else some s.committed"
+          "find": "| some (some _) => none\n  | none => none",
+          "replace": "| some (some _) => none\n  | none => some scanned"
         }
       ]
     },
     {
       "order": 509,
-      "name": "lean-family-head-reuse-voter",
+      "name": "lean-family-head-delayed-exposure",
       "expect": {
         "failed_theorems": [
-          "elected_leader_holds_every_commit",
-          "fresh_identity_is_not_reused"
+          "exposure_cannot_regress"
         ]
       },
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Erase/FamilyHead.lean",
-          "find": "⟨freshIdentity lost.id, committed⟩",
-          "replace": "lost"
+          "find": "held = observed ∨ held.revision < observed.revision",
+          "replace": "held = observed ∨ held.revision ≤ observed.revision"
         }
       ]
     },

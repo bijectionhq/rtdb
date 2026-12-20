@@ -39,7 +39,7 @@ impl ImportedRoots {
         let Some(published) = birth_object(storage.store().as_ref(), birth.replacement).await? else { return Ok(None) };
         match published.decode()? {
             ColdRoot::Imported(imported)
-                if imported.owner == birth.replacement && imported.lost.is_none() && imported.binding == birth.binding
+                if imported.matches_birth(birth.replacement, &birth.binding, birth.image)
                     && matches!(published.basis, RootBasis::Empty) => Ok(Some(published)),
             _ => Err(another_birth()),
         }

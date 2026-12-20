@@ -5,7 +5,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal};
 use rtdb_blob::ObjectKey;
-use rtdb_crypto::PublicKey;
 use rtdb_keys::family_head::recovery::{
     CertificateReadRefusal, CertificateReadReport, RecoveryActivation, RecoveryAuthority, RecoveryRead,
     RegionalFamilyRead,
@@ -89,7 +88,7 @@ impl OperatorRecovery {
             view,
             writer,
             partner,
-            installer: Arc::new(installer),
+            installer,
         }))
     }
 
@@ -156,18 +155,6 @@ pub struct NodeRecoveryPorts {
     pub shipping: Option<assembly::ShippingRecoveryPorts>,
 }
 
-/// The installer owns durable replacement birth and exact retry. Each intent permanently binds the
-/// selected database to the original loss, manifest and source without assuming any source credentials.
-#[async_trait]
-pub trait ReplacementInstaller: Send + Sync {
-    fn signing_key(&self) -> &PublicKey;
-    async fn installed(&self, intent: &ImportIntent) -> Result<Option<InstalledBirth>>;
-    /// Bear the replacement from the source's checked image through the designated recovery node, consume the
-    /// registered source custody, and install the new identity and signed receipt before serving it. Retries recover
-    /// the same birth.
-    async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<InstalledBirth>;
-}
-
 pub struct ImportIntent {
     pub fence: WriterFence,
     pub source: Uuid,
@@ -191,11 +178,6 @@ impl ImportIntent {
     }
 }
 
-pub struct InstalledBirth {
-    pub committed_birth_digest: [u8; 32],
-    pub proof: DeclaredLossBirth,
-}
-
 pub struct RecoveryLifecycle {
     _active: Arc<RecoveryActivation>,
     cell: String,
@@ -203,14 +185,14 @@ pub struct RecoveryLifecycle {
     view: Arc<dyn CellRecoveryRead>,
     writer: Arc<dyn WriterAuthority>,
     partner: Arc<dyn partner::PartnerNode>,
-    installer: Arc<dyn ReplacementInstaller>,
+    installer: installer::RegionalReplacementInstaller,
 }
 
 pub struct RecoveryPorts {
     pub view: Arc<dyn CellRecoveryRead>,
     pub writer: Arc<dyn WriterAuthority>,
     pub partner: Arc<dyn partner::PartnerNode>,
-    pub installer: Arc<dyn ReplacementInstaller>,
+    pub installer: installer::RegionalReplacementInstaller,
 }
 
 impl RecoveryLifecycle {
@@ -231,26 +213,6 @@ impl RecoveryLifecycle {
             return Err(out_of_scope("Regional recovery must run on the named replacement Cell in the partner region"));
         }
         Ok(())
-    }
-
-    fn check_installation(
-        &self,
-        receipt: InstalledBirth,
-        cut: &VerifiedCellCut<'_>,
-        intent: &ImportIntent,
-    ) -> Result<DeclaredLossBirth> {
-        let binding = &receipt.proof.binding;
-        if *binding != intent.bind_birth(receipt.committed_birth_digest) {
-            return Err(out_of_scope("The installed replacement belongs to another regional import"));
-        }
-        binding.check(cut)?;
-        receipt.proof.verify_installation(
-            &self.cell,
-            intent.replacement,
-            receipt.committed_birth_digest,
-            self.installer.signing_key(),
-        )?;
-        Ok(receipt.proof)
     }
 }
 
@@ -343,9 +305,12 @@ impl RegionalRecovery for RecoveryLifecycle {
         let ImportRequest { certificate, fence, source, replacement } = request;
         self.destination(&fence.loss)?;
         let view = self.view.read_index(&certificate.manifest).await?;
-        let cut = verify_cell_cut(&certificate, &fence.loss.source_cell, &view)?;
-        fence.verify(&cut, &view)?;
-        let database = cut.database(source)?;
+        let selected = verify_fenced_database_cut(
+            &certificate, &fence.loss.source_cell, fence.loss.manifest_digest, source, &view,
+        )?;
+        let cut = selected.cell_cut();
+        fence.verify(cut, &view)?;
+        let database = selected.database();
         if replacement.is_nil() || cut.database(replacement).is_ok() {
             return Err(out_of_scope("Regional import requires a distinct replacement database"));
         }
@@ -357,13 +322,16 @@ impl RegionalRecovery for RecoveryLifecycle {
             covered_version: database.covered_version,
             database_certificate_digest: database.certificate_digest,
         };
-        if let Some(receipt) = self.installer.installed(&intent).await? {
-            return self.check_installation(receipt, &cut, &intent);
-        }
-        // Control has no keepers and judges no reader time: the designated node admits the fence's reader on a fresh
-        // keeper round before it opens, exposes or bears anything (`partner::PartnerRecovery::bear`).
-        let receipt = self.installer.install(&intent, &cut).await?;
-        self.check_installation(receipt, &cut, &intent).map_err(Anomaly::with_prior_use_unknown)
+        let proof = self.installer.install(&intent, cut).await?;
+        // Settlement may have raced a floor raise or lost its reply. Even an exact retry
+        // must re-open the witness before making this birth reachable through Control.
+        let admission = async {
+            let current = self.view.read_index(&certificate.manifest).await?;
+            require_same_loss_view(&view, &current)?;
+            let fresh = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &current)?;
+            self.installer.admit(&intent, &fresh, &current, proof).await
+        };
+        admission.await.map_err(Anomaly::with_prior_use_unknown)
     }
 }
 

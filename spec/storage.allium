@@ -490,6 +490,9 @@ entity PublicationReceipt {
 -- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
 -- An E2 barrier freezes the complete database census and a dependency-closed vector of database cuts.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.
+-- Serving capture binds the exporting segment to the tenure signer's public key and reopens that segment after assembly and after shipment publication.
+-- Losing the holding during tenure registration withholds the signer.
+-- A takeover during publication can leave regional objects without a cut the coordinator can use.
 -- The certified recovery image has one format: a base object and a contiguous suffix of log objects, each canonical CBOR tagged with its format domain and sealed under the bucket's outer AEAD.
 -- The base holds the database's plaintext catalog closure at one applied keeper position with its logical cut, its issuer marks and the retirement effects it already reflects, and every file a catalog publication of the suffix names.
 -- Each unit binds the digest of the source ciphertext from which its plaintext was opened.
@@ -526,9 +529,12 @@ entity PublicationReceipt {
 -- The checked image verifies the certified base and contiguous suffix, applies later closure effects and compares the family revision again at exposure.
 -- The reader is judged before and after each object read on a fresh keeper round, so a reply is kept only if the read ended before the grant did.
 -- The regional opening, the exposure's image and the source lineage key are likewise kept only if a keeper round begun after the act still admits the reader.
+-- A delayed registration cannot regress a recorded family revision or substitute a different digest at that revision.
 -- Exposure admits the reader on a fresh keeper round, checks the settled loss fence and records the replacement's exact custody before the image can be installed.
 -- Control has no keepers and judges no reader time: the designated recovery node admits the reader before it opens, exposes or bears anything.
 -- The replacement accepts the checked history under its fresh authority and seals it under its own keys.
+-- Reusing a published import requires the exact ordered closure obligations of the checked image, including their effects.
+-- A later family erase can change those obligations without changing the source certificate or cut.
 -- A replacement is born once per source in the replacement Cell's import registers; an exact retry returns the first committed birth digest and any other cut or birth facts are fenced.
 -- A ledger is never succeeded from regional history.
 -- A replacement inherits its source's fork family: the family's lineage key reaches the replacement Cell only behind a settled writer fence, is wrapped under that Cell's own key home, and is destroyed there with the family's last member.

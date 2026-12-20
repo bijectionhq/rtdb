@@ -61,6 +61,7 @@
       "require": {
         "an ambiguous witness put counts as applied only when the next version holds its exact bytes": "Ok\\(Some\\(current\\)\\) if current\\.version == next && current\\.value == value => Ok\\(Settled::Applied\\),\\s*_ => Err\\(error\\.with_prior_use_unknown\\(\\)\\),",
         "the lost writer fence retires only the admitted serving generation to its successor before the reader expires": "(?s)async fn compare_and_retire\\(.*?if loss\\.expected_writer_generation\\.checked_add\\(1\\) != Some\\(receipt\\.generation\\).*?WriterRecord::Serving \\{ generation, admitted: Some\\(current\\) \\}\\s*if \\*generation == loss\\.expected_writer_generation && \\*current == admitted\\s*&& now < receipt\\.reader_expires_at => \\{\\}.*?record\\.writer = WriterRecord::Retired\\(receipt\\.clone\\(\\)\\);",
+        "exact exposure retries precede refusal of stale or conflicting revisions": "(?s)async fn register_exposure_record.*?current == record => Ok\\(Step::Done.*?current\\.observed_family\\.revision >= record\\.observed_family\\.revision => \\{\\s*Err\\(fault",
         "family revisions are create-only after their committed predecessor": "(?s)async fn compare_and_advance\\(.*?self\\.read_family_revision\\(family, predecessor\\.revision\\)\\.await\\? != Some\\(predecessor\\).*?compare_and_put\\(self\\.registers\\(\\), &key, None, &record\\)",
         "coverage and its live view come from one read of the Cell record": "(?s)async fn latest\\(&self, cell: &str\\).*?let Some\\(\\(record, now\\)\\) = self\\.read_cell\\(cell\\)\\.await\\? else.*?Ok\\(Some\\(\\(certificate, record\\.view\\(now\\)\\)\\)\\)",
         "witness time never precedes the newest committed write it read": "Timestamp\\(self\\.clock\\.now\\(\\)\\.saturating_add\\(self\\.error_bound\\)\\.as_micros\\(\\)\\)\\.max\\(written\\)"
@@ -84,9 +85,26 @@
         "rust/crates/cell/src/lifecycle/region_recovery.rs"
       ],
       "require": {
+        "settled imports reopen the independent view before admission": "(?s)let proof = self\\.installer\\.install\\(&intent, cut\\)\\.await\\?;.*?let current = self\\.view\\.read_index\\(&certificate\\.manifest\\)\\.await\\?;\\s*require_same_loss_view\\(&view, &current\\)\\?;\\s*let fresh = verify_cell_cut\\(&certificate, &intent\\.fence\\.loss\\.source_cell, &current\\)\\?;\\s*self\\.installer\\.admit\\(&intent, &fresh, &current, proof\\)\\.await",
         "control surviving evidence checks the exact settled loss and reopens its Cell witness after the partner check": "(?s)let \\(certificate, first\\) = self\\.latest\\(source\\)\\.await\\?[^;]*;.*?let selected = verify_fenced_database_cut\\(&certificate, source, request\\.manifest_digest, request\\.source_database, &first\\)\\?;\\s*self\\.destination\\(&selected\\.fence\\(\\)\\.loss\\)\\?;.*?let checked = self\\.partner\\.read_certificate\\(&partner::PartnerCertificateRequest::from\\(&request\\)\\)\\.await\\?;.*?if checked\\.bucket != bucket.*?let view = self\\.view\\.read_index\\(&certificate\\.manifest\\)\\.await\\?;\\s*require_same_loss_view\\(&first, &view\\)\\?;\\s*verify_fenced_database_cut\\(&certificate, source, request\\.manifest_digest, request\\.source_database, &view\\)\\?;\\s*Ok\\(SurvivingCertificate",
         "a changed Cell head, manifest or fence withholds the surviving evidence": "if first\\.head != current\\.head \\|\\| first\\.latest != current\\.latest \\|\\| first\\.writer != current\\.writer \\{\\s*return Err\\(recovery_unavailable",
         "the scoped reader judges each read before and after it on a fresh keeper round": "(?s)self\\.check_time\\(\\)\\.await\\?;\\s*let sealed = self\\.read\\.get\\(key\\.as_str\\(\\)\\)\\.await\\?;\\s*self\\.check_time\\(\\)\\.await\\?;.*?async fn check_time\\(&self\\) -> Result<\\(\\)> \\{\\s*reader_live\\(self\\.expires_at, self\\.clock\\.round\\(\\)\\.await\\?\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/region_recovery/installer.rs"
+      ],
+      "require": {
+        "the signed import binding must verify before the named record is reachable": "(?s)if proof\\.binding != intent\\.bind_birth\\(digest\\).*?return Err\\(another_import\\(\\)\\);.*?proof\\.verify\\(cut, view, &self\\.imports\\.cell, intent\\.replacement, digest, self\\.signer\\.public_key\\(\\)\\)\\?;\\s*self\\.history\\.admit\\(intent\\.replacement, &proof\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/durable_roots.rs"
+      ],
+      "require": {
+        "reusing a birth checks the full ordered closure obligations": "(?s)pub fn matches_birth.*?self\\.owner == owner && self\\.lost\\.is_none\\(\\) && self\\.binding == \\*binding\\s*&& self\\.owed == image\\.birth_closures\\(\\)"
       }
     },
     {

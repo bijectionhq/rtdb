@@ -480,6 +480,13 @@ impl CertifiedImage {
         &self.closures
     }
 
+    /// The replacement owes every applied closure, in the birth root's canonical order.
+    pub fn birth_closures(&self) -> Vec<AppliedClosure> {
+        let mut owed = self.closures.clone();
+        owed.sort_by_key(|closure| (closure.issuer, closure.position));
+        owed
+    }
+
     /// The source database's birth facts, authenticated by the base object's digest in the signed inventory.
     pub fn birth(&self) -> &ImageBirth {
         &self.base.birth

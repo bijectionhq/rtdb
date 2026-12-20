@@ -66,7 +66,7 @@ fn view(certificate: &CellCertificate) -> CellRecoveryView {
             window: Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(30).unwrap() },
             restorable_floor: 0,
         }],
-        writer: WriterGeneration::Serving { generation: NonZeroU64::MIN, admitted_loss: None },
+        writer: WriterGeneration::Retired(fence(certificate, 12)),
     }
 }
 
@@ -125,17 +125,17 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
 
     assert!(installer.installed(&intent).await.unwrap().is_none());
     let first = installer.install(&intent, &cut).await.unwrap();
-    assert_eq!(first.proof.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
-    first.proof.verify_installation("partner", REPLACEMENT, first.committed_birth_digest, installer.signing_key()).unwrap();
+    assert_eq!(first.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
+    assert!(history.admitted.lock().is_empty());
 
     let replayed = installer.install(&intent, &cut).await.unwrap();
     let observed = installer.installed(&intent).await.unwrap().unwrap();
     assert_eq!(history.births.load(Ordering::SeqCst), 1);
-    for receipt in [&replayed, &observed] {
-        assert_eq!(receipt.committed_birth_digest, first.committed_birth_digest);
-        assert_eq!(receipt.proof, first.proof);
+    for receipt in [replayed, observed] {
+        assert_eq!(receipt, first);
+        installer.admit(&intent, &cut, &view, receipt).await.unwrap();
     }
-    assert!(history.admitted.lock().iter().all(|(replacement, proof)| *replacement == REPLACEMENT && *proof == first.proof));
+    assert_eq!(history.admitted.lock().as_slice(), &[(REPLACEMENT, first.clone()), (REPLACEMENT, first)]);
 }
 
 #[tokio::test]
@@ -180,4 +180,28 @@ async fn an_intent_that_disagrees_with_the_certificate_is_refused_before_any_cla
     assert!(installer.installed(&intent).await.unwrap().is_none());
     assert_eq!(history.births.load(Ordering::SeqCst), 0);
     installer.install(&intent, &cut).await.unwrap();
+}
+
+#[tokio::test]
+async fn settled_birth_requires_the_same_history_and_fence_before_admission() {
+    let certificate = certificate();
+    let mut view = view(&certificate);
+    let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+    let history = Arc::new(History::default());
+    let installer = installer(history.clone());
+    let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
+    let proof = installer.install(&intent, &cut).await.unwrap();
+
+    let mut corrupted = proof.clone();
+    corrupted.signature.clear();
+    assert!(installer.admit(&intent, &cut, &view, corrupted).await.is_err());
+    let other = import_intent(fence(&certificate, 13), REPLACEMENT);
+    let signed = other.bind_birth(proof.binding.replacement_birth_digest).sign(&cut, installer.signer.as_ref()).unwrap();
+    assert!(installer.admit(&intent, &cut, &view, signed).await.is_err());
+    view.writer = WriterGeneration::Retired(other.fence);
+    assert!(installer.admit(&intent, &cut, &view, proof.clone()).await.is_err());
+    view.live_buckets.clear();
+    assert!(verify_cell_cut(&certificate, "source", &view).is_err());
+    assert!(history.admitted.lock().is_empty());
+    assert_eq!(installer.installed(&intent).await.unwrap(), Some(proof));
 }
