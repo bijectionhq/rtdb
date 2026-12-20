@@ -14,7 +14,7 @@ use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
 use rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, memory::MemoryBlobStore};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
-use super::{Collected, Disposal, Reclamation, RetirementProbe, disposal};
+use super::{Collected, Disposal, Reclamation, RetirementProbe, RetirementState, disposal};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -706,11 +706,30 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     ).unwrap()));
     assert!(uncertain.retire(&store, &key).await.is_err());
     let after = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
+    let paused = root_object(CHILD, Lsn(7), 3, b"paused").unwrap().key().clone();
+    store.admit_object(&paused).await.unwrap();
+    assert!(super::RootInventory::reconcile(
+        &store, CHILD, &register, target, vec![paused.clone()], [paused.clone()].into_iter().collect(),
+    ).await.is_err());
+    let open = super::RootInventory::reconcile(
+        &store, CHILD, &register, target, vec![paused.clone()], Default::default(),
+    ).await.unwrap();
+    assert_eq!(open.missing, [paused]);
+    let stale = || [key.clone()].into_iter().collect();
+    let interrupted = super::RootInventory::reconcile(
+        &store, CHILD, &register, target, Vec::new(), stale(),
+    ).await.unwrap();
+    assert_eq!(interrupted.missing, [key.clone()]);
+    assert!(interrupted.selected().is_none());
     assert!(after.missing.contains(&key));
     assert!(after.selected().is_none());
-    assert!(RetirementProbe::begin(&store, &key).await.unwrap().owes_retirement());
-    assert!(!RetirementProbe::begin(&store, &other_key).await.unwrap().owes_retirement());
+    assert_eq!(store.retirement_state(&key).await.unwrap(), RetirementState::Owed);
+    assert_eq!(store.retirement_state(&other_key).await.unwrap(), RetirementState::Open);
     cell.erasure.object_retirement().retire(store.as_ref(), &key).await.unwrap();
+    let paid = super::RootInventory::reconcile(
+        &store, CHILD, &register, target, Vec::new(), stale(),
+    ).await.unwrap();
+    assert!(paid.missing.is_empty() && paid.selected().is_none());
     assert!(!store.unsettled_admissions(&directory).await.unwrap().contains(&key));
     assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
     records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
@@ -811,13 +830,21 @@ async fn one_lost_erase_reply_does_not_block_an_independent_closed_name() {
     let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
         Arc::new(LostEraseReply(Arc::clone(&cell.raw.0), true.into())), &StorageRoot::root(),
     ).unwrap()));
-    assert!(super::root_objects::resume_missing(&store, &uncertain, &names).await.is_err());
+    assert!(super::root_objects::resume_closed(&store, &uncertain, &names).await.is_err());
     let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
     let pending = store.unsettled_admissions(&prefix).await.unwrap();
     assert!(pending.contains(&names[0]));
     assert!(!pending.contains(&names[1]));
     assert!(pending.contains(&names[2]));
-    assert!(!RetirementProbe::begin(&store, &names[2]).await.unwrap().owes_retirement());
+    assert_eq!(store.retirement_state(&names[2]).await.unwrap(), RetirementState::Open);
+    // Reconstruct the collector without a root register or a descriptor.
+    // The unpaid name survives. The interrupted upload remains admissible.
+    let restart = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    restart.collect_db(&cell.observer(CHILD)).await.unwrap();
+    let remaining = store.unsettled_admissions(&prefix).await.unwrap();
+    assert!(!remaining.contains(&names[0]));
+    assert!(remaining.contains(&names[2]));
+    store.admit_object(&names[2]).await.unwrap();
 }
 
 struct LostEraseReply(Arc<MemoryBlobStore>, std::sync::atomic::AtomicBool);

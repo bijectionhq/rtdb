@@ -79,7 +79,12 @@ A concurrent change after that read still races the transfer admission on the ph
 
 RootInventory reads the permanent admission directory and the descriptor directory, then freshly opens their outstanding names once each.
 The position reader uses the same two directories restricted to one cut and probes additional names before returning them.
-An unlisted name with a missing body can be an open reservation or an interrupted erase.
+Before head lookup, collect_db visits the permanent root admission names and reads each state without creating a row.
+This costs one additional directory traversal and one tagged read per historical root name, with linear temporary name storage.
+Only an irreversible unpaid close can resume even when the head, root register or descriptor has gone.
+A listed miss with an open row refuses inventory. An unlisted open reservation with no body remains pending.
+A stale descriptor listing after settlement contributes neither a recovery body nor new work.
+An interrupted erase can still surface through the descriptor listing after the first traversal.
 Only a closed unpaid row authorizes resuming deletion with its original recovery target.
 A returned failure does not stop independent missing names from settling.
 The pass reports the first error before ranking any further roots.

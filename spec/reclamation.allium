@@ -422,7 +422,12 @@ rule CollectUnreachableObjects {
     -- Permanent admission paths mirror the original object components under collection/object-admission.
     -- Live root inventory and position lookup also consult the mirrored admissions of their own directory.
     -- A retained admission supplies a physical name even when the descriptor listing omits it.
-    -- A definitive miss on an unlisted admission leaves history collection pending.
+    -- Each collect_db first revisits this database's mirrored root names independently of head, register and descriptor availability.
+    -- Only a fresh Closed unpaid observation allows continuing its irreversible erase, even if the body still exists.
+    -- The retry reads the original destination and requires provider settlement, fresh absence and the final tagged write.
+    -- An open unlisted reservation with no body delays history collection.
+    -- A listed miss with an open admission refuses inventory. A stale listing of a settled erase supplies no recovery image.
+    -- An unavailable or missing permanent row supplies no authority and reports a failure.
     -- Only a closed unpaid admission can resume retirement from that miss.
     -- Report the first returned failure after visiting the other missing names under their own admissions.
     -- An open reservation cannot distinguish an interrupted create from a late arrival.

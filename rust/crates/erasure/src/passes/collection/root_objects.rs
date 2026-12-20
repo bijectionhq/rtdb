@@ -29,14 +29,14 @@ use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
 /// Each irreversible close authorizes only its own continuation. Keep the
 /// first error for the caller without blocking unrelated closed names.
-pub(super) async fn resume_missing(
-    store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, missing: &[ObjectKey],
+pub(super) async fn resume_closed(
+    store: &UnitStore, retirement: &rtdb_unit_store::retirement::ObjectRetirement, names: &[ObjectKey],
 ) -> Result<()> {
     let mut first = None;
-    for key in missing {
-        let result = match RetirementProbe::begin(store, key).await {
-            Ok(probe) if probe.owes_retirement() => retirement.retire(store, key).await,
-            Ok(_) => continue,
+    for key in names {
+        let result = match store.retirement_state(key).await {
+            Ok(RetirementState::Owed) => retirement.retire(store, key).await,
+            Ok(RetirementState::Open | RetirementState::Settled) => continue,
             Err(error) => Err(error.into()),
         };
         if let Err(error) = result {
@@ -59,7 +59,7 @@ pub(super) async fn retire_root_objects(
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let cut = retained_cut(db, Some(&registry));
     let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;
-    resume_missing(store, retirement, &inventory.missing).await?;
+    resume_closed(store, retirement, &inventory.missing).await?;
     let Some((_, newest)) = inventory.selected() else { return Ok(0) };
     let objects = &inventory.objects;
     if records.is_disposed(db).await? {

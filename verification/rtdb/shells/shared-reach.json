@@ -6,6 +6,8 @@
       ],
       "require": {
         "recovery shipping uses the selected registered body after the dependency walk": "(?s)async fn ship_recovery_checkpoint.*?RootInventory::read\\(store, db, &register\\).*?inventory\\.selected\\(\\).*?checkpoint\\.verify_evidence.*?visit_catalog_objects.*?records\\.read_root_register\\(db\\)\\.await\\?\\.as_ref\\(\\) == Some\\(&register\\).*?store\\.ship_recovery_object\\(key\\)",
+        "closed root attempts precede recovery selection": "(?s)pub async fn collect_db.*?roots_prefix_key\\(log\\.database\\(\\)\\).*?store\\.admission_names.*?root_objects::resume_closed.*?log\\.observe_head",
+        "listed misses cannot conceal an open admission": "(?s)Err\\(error @ StorageError::MissingObject.*?store\\.retirement_state.*?RetirementState::Settled => continue.*?RetirementState::Open if listed\\.contains.*?return Err.*?RetirementState::Owed \\| RetirementState::Open => inventory\\.missing",
         "root inventory opens the union and preserves unlisted misses": "(?s)store\\.unsettled_admissions\\(&directory\\).*?listed\\.union\\(&admitted\\).*?read_object\\(&key, ObjectRead::Fresh\\).*?inventory\\.missing\\.push\\(key\\).*?registered_image\\(register, root, &image\\)",
         "the retained cut alone admits a catalog transfer before claim release": "(?s)let published: BTreeSet<_> = checkpoint\\.root_published\\(\\)\\.collect\\(\\);.*?live: checkpoint\\.protected\\(\\)\\.map\\(\\|&\\(at, digest\\)\\| \\(member, at, digest\\)\\)\\.collect\\(\\),.*?async fn settle_records\\(.*?let claims = collection\\.claims\\(db\\)\\.await\\?;\\s*family\\.refresh\\(db\\)\\.await\\?;\\s*[^}]*?let mut candidates = BTreeSet::new\\(\\);\\s*let mut rooted = BTreeSet::new\\(\\);\\s*for \\(key, owners\\) in &claims \\{.*?if matches!\\(self\\.root_custody\\(family, db, key\\)\\.await\\?, RootCustody::Covered\\) \\{\\s*rooted\\.insert\\(key\\.clone\\(\\)\\);.*?for &\\(at, digest\\) in family\\.root_set\\.published\\.iter\\(\\)\\.rev\\(\\) \\{\\s*if candidates\\.is_empty\\(\\) \\{ break; \\}\\s*visit_catalog_objects\\(self\\.storage, &\\[db_root\\(db, at, digest\\)\\], false, &family\\.probes\\.cache, \\|key\\| \\{\\s*if candidates\\.remove\\(&key\\) \\{ rooted\\.insert\\(key\\); \\}.*?self\\.release_rooted\\(&collection, &batch\\)\\.await\\?;.*?async fn release_rooted\\(.*?self\\.storage\\.units\\(\\)\\.keys\\(\\)\\.cover\\(&sealed\\)\\.await\\?;\\s*\\}\\s*for \\(_, _, claims\\) in rooted \\{\\s*if !claims\\.is_empty\\(\\) \\{\\s*collection\\.release_claims\\(claims\\)\\.await\\?;",
         "retirement finishes only after settling the captured revision": "(?s)let Some\\(mut settlement\\) = collection\\.prepare_settlement\\(&record_key, &record, self\\.seals_of\\(&expanded\\)\\.await\\?\\)\\.await\\? else \\{\\s*collected\\.pending \\+= 1;\\s*continue;\\s*\\};.*?self\\.settle_retired_objects\\(\\s*family, db, record_database, Some\\(&mut settlement\\), recorded, seals, &claims, &added,\\s*\\)\\.await\\?;\\s*collected\\.deleted \\+= deleted;\\s*if left \\|\\| !settlement\\.finish\\(\\)\\.await\\? \\{\\s*collected\\.pending \\+= 1;",
@@ -16,6 +18,12 @@
       },
       "forbid": {
         "collection keeps no file reach of its own beside reachable_files (SHARD-v2 \u00a72, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/erasure/src/passes/collection/root_objects.rs"],
+      "require": {
+        "only an owed close can resume and errors are deferred": "(?s)fn resume_closed.*?for key in names.*?store\\.retirement_state\\(key\\).*?Ok\\(RetirementState::Owed\\) => retirement\\.retire\\(store, key\\).*?Ok\\(RetirementState::Open \\| RetirementState::Settled\\) => continue.*?first\\.get_or_insert\\(error\\).*?first\\.map_or"
       }
     },
     {
@@ -39,7 +47,7 @@
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
-        "only a closed unpaid name owes retirement on a miss": "(?s)pub fn owes_retirement.*?matches!\\(self\\.observed\\.0, Admission::Closed \\{ settled: false, \\.\\. \\}\\)",
+        "read-only debt comes from the permanent closed state": "(?s)pub async fn retirement_state.*?Admission::read.*?Admission::Open .*?RetirementState::Open.*?Admission::Closed \\{ settled: false, \\.\\. \\} => RetirementState::Owed.*?Admission::Closed \\{ settled: true, \\.\\. \\} => RetirementState::Settled",
         "sealed deletion requires the closed register before recovery and primary erase": "(?s)pub async fn retire\\(&self, store: &UnitStore, key: &ObjectKey\\).*?covers_registers\\(store\\.admission_mount\\(\\)\\).*?if family\\.requires_close\\(\\) \\{\\s*let Some\\(\\(Admission::Closed \\{ target, settled \\}, tag\\)\\) = Admission::read\\(store, &admission_key\\(key\\)\\?\\)\\.await\\? else \\{\\s*return Err\\(Anomaly::from_code\\(OBJECT_HELD.*?if let RecoveryTarget::Bucket\\(bucket\\) = &target \\{.*?store\\.retire_recovery_copy\\(key, bucket\\)\\.await\\?;\\s*\\}\\s*self\\.erase\\(key, family\\)\\.await\\?;.*?if family\\.requires_close\\(\\) \\{\\s*match store\\.head_fresh\\(key\\)\\.await",
         "payment follows fresh absence on the same closed name": "(?s)match store\\.head_fresh\\(key\\)\\.await.*?if let Some\\(tag\\) = unpaid.*?Admission::Closed \\{ target, settled: true \\}.*?replace\\(&register, &tag, bytes\\)",
         "only a quiescent observed revision can close": "(?s)if !store\\.shares_admission_mount\\(&self\\.mount\\).*?match self\\.observed.*?Admission::Closed \\{ \\.\\. \\}, _\\) => Ok\\(true\\).*?Admission::Open \\{ sends: 0, target, \\.\\. \\}, tag.*?Admission::Closed \\{ target, settled: false \\}\\.encode\\(&self\\.register\\)\\?;.*?mount\\.replace\\(&self\\.register, &tag, bytes\\)\\.await\\?.*?Admission::Open \\{ \\.\\. \\}, _\\) => Ok\\(false\\).*?impl PendingCreate.*?if error\\.is_some_and\\(Error::is_unknown_write\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.store\\.change_admission\\(self\\.object, Change::Answer\\)\\.await",

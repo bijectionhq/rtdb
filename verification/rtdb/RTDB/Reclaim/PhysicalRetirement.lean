@@ -1,3 +1,4 @@
+import RTDB.Writer.RootLife
 import RTDB.Reclaim.Kernel
 import RTDB.Reclaim.Provider
 import RTDB.Reclaim.RetirementIdentity
@@ -113,6 +114,64 @@ theorem same_miss_distinct_obligations :
     resumeMissing .closed false = true ∧ resumeMissing .closed true = false ∧
     recoveryBodies [8] [(7, false)] (fun k => if k = 7 then none else some 2) 1 = [] := by
   decide
+
+/-- The scan visits the permanent directory before looking for a head.
+A returned read error has no verdict and contributes no attempt. The caller
+keeps the first error separately. No completed traversal is assumed. -/
+def attempts (visited : List Nat) (read : Nat → Option (Gate × Bool)) : List Nat :=
+  visited.filter fun key =>
+    match read key with
+    | none => false
+    | some (gate, paid) => resumeMissing gate paid
+
+theorem attempted_iff (visited : List Nat) (read : Nat → Option (Gate × Bool)) (key : Nat) :
+    key ∈ attempts visited read ↔ key ∈ visited ∧ read key = some (.closed, false) := by
+  cases h : read key with
+  | none => simp [attempts, List.mem_filter, h]
+  | some row =>
+    obtain ⟨gate, paid⟩ := row
+    cases gate <;> cases paid <;> simp [attempts, List.mem_filter, h, resumeMissing]
+
+/-- At the next successful read, interruption before the final tagged
+write leaves the name due even after the primary erase. A lost CAS reply
+permits either installed value. An unavailable row supplies no grant. -/
+theorem retry_after_cut (visited : List Nat) (read : Nat → Option (Gate × Bool))
+    (key bucket : Nat) (mounted : Option Nat) (remote erased absent installed : Bool)
+    (seen : key ∈ visited)
+    (row : read key = some (.closed,
+      paidAt (.closed, some bucket) mounted remote erased absent installed)) :
+    key ∉ attempts visited read ↔
+      mounted = some bucket ∧ remote = true ∧ erased = true ∧ absent = true ∧ installed = true := by
+  rw [show key ∉ attempts visited read ↔ ¬ (key ∈ visited ∧ read key = some (.closed, false)) from
+    not_congr (attempted_iff visited read key)]
+  have unpaid (b : Bool) : (¬ (key ∈ visited ∧
+      some (Gate.closed, b) = some (.closed, false))) ↔ b = true := by
+    cases b <;> simp [seen]
+  rw [row, unpaid]
+  simp [paidAt, canRetire, and_assoc]
+
+theorem failed_prefix (earlier later : List Nat) (key : Nat)
+    (read : Nat → Option (Gate × Bool)) (due : read key = some (.closed, false)) :
+    key ∈ attempts (earlier ++ (key :: later)) read ∧
+    ∀ next, Change .closed next → next = .closed := by
+  exact ⟨(attempted_iff _ _ _).mpr ⟨by simp, due⟩,
+    (resume_requires_close (gate := .closed) (paid := false) rfl).2⟩
+
+open RTDB.Writer.RootLife in
+/-- An installed predecessor, followed by a losing seal attempt, supplies
+coverage only for its catalog. A second body at that catalog still has to
+match the installed digest. Cleanup is independent of this projection. -/
+theorem winner_after_competing_upload (winner loser : RootId) (s : Positioned)
+    (listed : List Nat) (rows : List (Nat × Bool)) (fresh : Nat → Option Nat)
+    (seal body : Nat) :
+    project (observe winner (observe winner s (.seal winner))
+      (sealAttempt (some winner) loser)) = true ∧
+    (body ∈ recoveryBodies listed rows fresh seal ↔
+      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = seal) := by
+  refine ⟨?_, recovery_body_iff _ _ _ _ _⟩
+  change project (observe winner s (.seal winner)) = true
+  rw [seal_projection winner winner s rfl]
+  simp
 
 theorem same_catalog_distinct_debt :
     let images : List (Nat × Nat) := [(7, 1), (7, 2)]

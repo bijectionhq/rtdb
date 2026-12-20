@@ -41,7 +41,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
-use rtdb_unit_store::{retirement::RetirementProbe, unit_store::UnitStore};
+use rtdb_unit_store::{retirement::{RetirementProbe, RetirementState}, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
@@ -1047,10 +1047,14 @@ impl RootInventory {
         for key in listed.union(&admitted).cloned() {
             let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
                 Ok(bytes) => bytes,
-                Err(StorageError::MissingObject(_)) if !listed.contains(&key) => {
-                    // A reservation can precede its create, or outlast an erase.
-                    // Neither outcome follows from a missing object.
-                    inventory.missing.push(key);
+                Err(error @ StorageError::MissingObject(_)) => {
+                    // A listing may predate erase. Only the permanent row can
+                    // distinguish completed cleanup from a missing live image.
+                    match store.retirement_state(&key).await? {
+                        RetirementState::Settled => continue,
+                        RetirementState::Open if listed.contains(&key) => return Err(error.into()),
+                        RetirementState::Owed | RetirementState::Open => inventory.missing.push(key),
+                    }
                     continue;
                 }
                 Err(error) => return Err(error.into()),
@@ -1210,6 +1214,14 @@ impl Reclamation<'_> {
     /// - A disposed database is collected as [`Self::collect_disposed`] does, and one whose disposal finished has nothing left.
     /// - A lost database waits for [`Self::release_lost`] to mark it released.
     pub async fn collect_db(&self, log: &DatabaseLog) -> Result<Collected> {
+        // An irreversible close survives the head, register and descriptor.
+        // Settle its original target even if recovery cannot select an image.
+        {
+            let store = self.storage.store().as_ref();
+            let directory = durable_roots::roots_prefix_key(log.database())?;
+            let names = store.admission_names(&directory).await?;
+            root_objects::resume_closed(store, self.storage.object_retirement(), &names).await?;
+        }
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(logkeeper_contract::Refusal::NotFound) => {

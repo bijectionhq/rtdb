@@ -182,10 +182,6 @@ impl RetirementProbe {
 
     pub fn object(&self) -> &ObjectKey { &self.object }
 
-    pub fn owes_retirement(&self) -> bool {
-        matches!(self.observed.0, Admission::Closed { settled: false, .. })
-    }
-
     pub fn has_pending_send(&self) -> bool {
         matches!(self.observed.0, Admission::Open { sends, .. } if sends != 0)
     }
@@ -225,21 +221,48 @@ impl PendingCreate<'_> {
     }
 }
 
+/// Read-only projection of a permanent admission. No observation here
+/// authorizes closing an open name or recreating a missing register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetirementState {
+    Open,
+    Owed,
+    Settled,
+}
+
 impl UnitStore {
-    /// Mirror the owned directory in the permanent register space. A failed
-    /// read cannot be treated as removal because these rows are never deleted.
-    pub async fn unsettled_admissions(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
+    pub async fn retirement_state(&self, object: &ObjectKey) -> StorageResult<RetirementState> {
+        let register = admission_key(object)?;
+        let (state, _) = Admission::read(self, &register).await?
+            .ok_or_else(|| Error::MissingObject(register.to_string()))?;
+        Ok(match state {
+            Admission::Open { .. } => RetirementState::Open,
+            Admission::Closed { settled: false, .. } => RetirementState::Owed,
+            Admission::Closed { settled: true, .. } => RetirementState::Settled,
+        })
+    }
+
+    /// Keep discovery separate from observation so one unavailable register
+    /// need not prevent independent closed names from being revisited.
+    pub async fn admission_names(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
         let root = ObjectKey::new("collection/object-admission")?;
-        let mut owed = Vec::new();
+        let mut names = Vec::new();
         for row in self.list(Some(&admission_key(directory)?)).await? {
             let object = row.key.strip_prefix(&root).filter(|key| key.is_under(directory))
                 .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
             if !KeyFamily::of(&object)?.requires_close() {
                 return Err(Error::InvalidKey(row.key.to_string()));
             }
-            let (state, _) = Admission::read(self, &row.key).await?
-                .ok_or_else(|| Error::MissingObject(row.key.to_string()))?;
-            if !matches!(state, Admission::Closed { settled: true, .. }) {
+            names.push(object);
+        }
+        Ok(names)
+    }
+
+    /// A failed read cannot be treated as removal because these rows are never deleted.
+    pub async fn unsettled_admissions(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
+        let mut owed = Vec::new();
+        for object in self.admission_names(directory).await? {
+            if self.retirement_state(&object).await? != RetirementState::Settled {
                 owed.push(object);
             }
         }
