@@ -3,6 +3,8 @@ import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.RetirementA
 import RTDB.Writer.Schedule
 import Logkeeper.Ideal.WriterView
+import Logkeeper.Ideal.WalRestart
+import Logkeeper.Ideal.SealedRead
 
 set_option autoImplicit false
 set_option maxRecDepth 8192
@@ -39,6 +41,42 @@ private theorem surviving_eq {K Wk R X : Type} [DecidableEq K]
       rfl
   rw [surviving, positions, ← List.map_drop, List.map_map]
   rfl
+
+open _root_.Logkeeper.Ideal.WalRestart (Scan PrefixDecoder staged seen reopened open_restart beacon_restart)
+
+/-- Local byte offsets and global record positions are distinct.
+The opened chain retains every position at the requested cut, including
+an undecodable row. Declaration of loss still blocks ideal_restart. -/
+theorem open_positions {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (k : K) (S checkpoint cut : Nat)
+    {old payload disk : Nat → UInt8} {through signed base floor : Nat}
+    {synced : List Nat} {decode : (Nat → UInt8) → Option Scan} {scan : Scan}
+    (released : signed ≤ through)
+    (power : ∀ i, disk i = old i ∨ disk i = staged old payload through i)
+    (codec : PrefixDecoder decode old through synced)
+    (read : decode disk = some scan)
+    (stamp : floor ≤ seen base synced)
+    (visible : seen base scan.notes ≤ s.cseen k S) :
+    let t := reopened s k S (seen base scan.notes)
+    _root_.Logkeeper.Ideal.Step H d0 s t ∧ signed ≤ scan.endPos ∧ floor ≤ t.cseen k S ∧
+    surviving t checkpoint cut = surviving s checkpoint cut ∧
+    (surviving t checkpoint cut).length = cut - checkpoint ∧ t.lost S = s.lost S := by
+  intro t
+  obtain ⟨bound, _, step, kept, _, _, _, same⟩ :=
+    open_restart (H := H) (d0 := d0) s k S released power codec read stamp visible
+  refine ⟨step, bound, kept, ?_, ?_, rfl⟩
+  · unfold surviving
+    unfold t
+    rw [same]
+  · rw [surviving_eq, List.length_map, List.length_drop, List.length_range]
+
+/-- A lower page head still admits the next covered record. A duplicate,
+a gap and a position above that page's own evidence are all rejected. -/
+theorem page_restart_controls :
+    let accepts := _root_.Logkeeper.Fold.Fold.admitsPagePosition 4
+    accepts 15 13 11 11 = true ∧ accepts 12 13 12 12 = true ∧
+    accepts 12 13 13 13 = false ∧ accepts 15 13 12 11 = false ∧
+    accepts 15 13 12 13 = false := by decide
 
 /-- At the committed cut, the surviving records in a later ideal state
 decode to the actual emitted frames. The writer may already have restarted.
@@ -127,7 +165,10 @@ theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
     Schedule.reachable_step (w := old) ⟨oldEvents, rfl⟩ (.claim opening 0)
   have cut := ideal_restart NativeHistory.injective (NativeHistory.reachable row)
     (S := 2) rfl (NativeHistory.live_installed row) ⟨13, 3, 15⟩
-    (NativeHistory.committed row) (NativeHistory.extension row) rfl (by decide)
+    (NativeHistory.committed row)
+    ((NativeHistory.extension row).trans
+      (beacon_restart (NativeHistory.finalState row) 1 2 NativeHistory.liveGen
+        rfl (by decide) ⟨rfl, rfl⟩ 13 [13, 14] [] rfl)) rfl (by decide)
     claimed (by decide) seated rfl restartLog submitted 40 frame (decoded row frame codec)
   rw [RetirementA.suffix_eq]
   have projected := cut.1
@@ -182,7 +223,10 @@ theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
   have seated : Schedule.Reachable fixed claimed := Schedule.reachable_step lost_runs (.claim taken 0)
   have cut := ideal_restart NativeHistory.injective (NativeHistory.Alt.reachable row)
     (S := 3) (time := NativeHistory.Alt.installedAt) rfl rfl ⟨17, 11, 19⟩
-    (NativeHistory.Alt.committed row) (NativeHistory.Alt.extension row) rfl (by decide)
+    (NativeHistory.Alt.committed row)
+    ((NativeHistory.Alt.extension row).trans
+      (beacon_restart (NativeHistory.Alt.finalState row) 1 3 NativeHistory.Alt.liveGen
+        rfl (by decide) ⟨rfl, rfl⟩ 17 [17, 18] [] rfl)) rfl (by decide)
     claimed (by decide) seated rfl restartLog submitted 40 frame (decoded row frame codec)
   rw [RetirementA.alternateSuffix_eq]
   have projected := cut.1
