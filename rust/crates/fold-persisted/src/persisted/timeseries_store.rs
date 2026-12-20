@@ -1015,6 +1015,122 @@ pub struct InstantSeriesManifest {
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
 }
 
+fn reduce_ops<'a>(ops: impl IntoIterator<Item = &'a Op>) -> Reduction {
+    let mut reduction = Reduction::default();
+    for op in ops { reduction.push(op); }
+    reduction
+}
+
+impl PersistedTimeSeriesStore {
+    /// Each live start carries the first physical mask still owed by a later edit.
+    /// The floor has already absorbed its own displacements, but its Puts still
+    /// have feed evidence and can share a block with much older starts.
+    fn require_creations(
+        &self, floor: Version, mut history: BTreeMap<Version, Vec<&Op>>,
+        outside: &impl Fn(Version) -> bool, holes: &[(u64, u64)],
+    ) -> Result<()> {
+        let mut live = BTreeMap::<i64, SlotEnd>::new();
+        let mut anchor = reduce_ops(history.remove(&floor).unwrap_or_default());
+        let mut prior = 0u64;
+        let mut blocks = self.blocks.iter().enumerate().peekable();
+        while let Some((index, block)) = blocks.next_if(|(_, b)| b.created_at <= floor) {
+            if outside(block.created_at) {
+                return Err(invalid("Settled transaction creation outside selected history"));
+            }
+            let ends = block.inline_mask_positions(floor)?;
+            let count = holes.partition_point(|&(cap, _)| cap < block.created_at.0);
+            let crossing = count > 0 && holes[count - 1].1 > prior.saturating_add(1);
+            let decoded = (crossing || block.created_at == floor).then(|| block.sample_block()).transpose()?;
+            for (slot, &start) in self.inline[index].starts.iter().enumerate() {
+                let sealed = ends[slot] == SlotEnd::Sealed;
+                if let Some(columns) = &decoded {
+                    let (origin, row) = PersistedTimeSeriesBlock::versioned_at(columns, slot, block.created_at)?;
+                    if outside(origin) {
+                        return Err(invalid("Packed transaction sample belongs to an undone version"));
+                    }
+                    if origin == floor {
+                        if sealed || anchor.append.remove(&start).as_ref() != Some(&row) {
+                            return Err(invalid("Packed floor sample differs from its creating edit"));
+                        }
+                        live.insert(start, ends[slot]);
+                        continue;
+                    }
+                }
+                if !sealed && (anchor.masks(start) || live.insert(start, ends[slot]).is_some()) {
+                    return Err(invalid("Missing sealed displacement of a retained start"));
+                }
+            }
+            prior = block.created_at.0;
+        }
+        if !anchor.append.is_empty() {
+            return Err(invalid("Missing packed floor sample"));
+        }
+        for (at, ops) in history {
+            let change = reduce_ops(ops);
+            for (lo, hi) in change.displaced() {
+                while let Some((&start, _)) = live.range(lo..=hi).next() {
+                    if live.remove(&start) != Some(SlotEnd::At(at)) {
+                        return Err(invalid("Transaction mask differs from its first displacing edit"));
+                    }
+                }
+            }
+            if change.append.is_empty() { continue; }
+            let (_, block) = blocks.next().ok_or_else(|| invalid("Missing transaction block"))?;
+            if block.created_at != at || block.row_count != change.append.len() {
+                return Err(invalid("Transaction block differs from the creation sequence"));
+            }
+            let ends = block.inline_mask_positions(floor)?;
+            let decoded = block.sample_block()?;
+            for (slot, (start, row)) in change.append.into_iter().enumerate() {
+                if PersistedTimeSeriesBlock::sample_at(&decoded, slot)? != row {
+                    return Err(invalid("Transaction sample differs from its creating edit"));
+                }
+                live.insert(start, ends[slot]);
+            }
+        }
+        if blocks.next().is_some() || live.values().any(|end| *end != SlotEnd::Live) {
+            return Err(invalid("Transaction block or mask has no retained edit"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlotEnd {
+    Sealed,
+    Live,
+    At(Version),
+}
+
+impl PersistedTimeSeriesBlock {
+    // Detached stores may receive older deltas late. Once a bit is set,
+    // a later occurrence cannot change any cut, even after rewind.
+    fn slot_ends(&self) -> Vec<SlotEnd> {
+        let mut ends = vec![SlotEnd::Live; self.row_count];
+        for slot in self.retractions.base().iter() { ends[slot as usize] = SlotEnd::Sealed; }
+        for (at, bits) in self.retractions.deltas() {
+            for slot in bits.iter() {
+                let end = &mut ends[slot as usize];
+                if *end == SlotEnd::Live { *end = SlotEnd::At(*at); }
+            }
+        }
+        ends
+    }
+
+    fn inline_mask_positions(&self, floor: Version) -> Result<Vec<SlotEnd>> {
+        if !matches!(self.source, BlockSource::Inline(_)) {
+            return Err(invalid("Expected inline transaction history"));
+        }
+        let ends = self.slot_ends();
+        for (at, bits) in self.retractions.deltas() {
+            if *at <= floor || *at <= self.created_at || bits.iter().any(|slot| ends[slot as usize] != SlotEnd::At(*at)) {
+                return Err(invalid("Expected a single first displacement after creation and floor"));
+            }
+        }
+        Ok(ends)
+    }
+}
+
 impl InstantSeriesManifest {
     /// Rewind physically discards undone starts and masks. A valid block
     /// descriptor alone cannot establish that its origins survived a restore.
@@ -1039,27 +1155,22 @@ impl InstantSeriesManifest {
         if self.events.keys().chain(self.registered_tables.values()).any(|&v| outside(v)) {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
-        for store in self.series.values() {
-            let mut prior = 0u64;
-            for block in store.blocks() {
-                if outside(block.created_at) || block.retractions.deltas().iter().any(|(at, _)| outside(*at)) {
-                    return Err(invalid("Instant series checkpoint block or retraction outside selected history"));
-                }
-                // Above the floor admission already equates every origin with creation.
-                // Only reopen packed columns whose creation interval crosses a hole.
-                let count = holes.partition_point(|&(cap, _)| cap < block.created_at.0);
-                if matches!(block.source, BlockSource::Inline(_)) && block.created_at.0 <= floor
-                    && count > 0 && holes[count - 1].1 > prior.saturating_add(1)
-                {
-                    let decoded = block.sample_block()?;
-                    let Some(TimeSeriesColumn::Int64(origins)) = decoded.column("origin") else {
-                        return Err(invalid("Missing transaction sample origins"));
-                    };
-                    if origins.iter().any(|&v| outside(Version(v as u64))) {
-                        return Err(invalid("Packed transaction sample belongs to an undone version"));
-                    }
-                }
-                prior = block.created_at.0;
+        // A series can disappear entirely after erasure, leaving point edits.
+        // Walk the union, so omitting the last block cannot hide an owed Put.
+        let mut edits = BTreeMap::<InstantSeriesKey, BTreeMap<Version, Vec<&Op>>>::new();
+        for (&version, events) in &self.events {
+            for (_, edit) in events {
+                let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+                edits.entry(key).or_default().entry(version).or_default().push(&edit.op);
+            }
+        }
+        for (key, store) in &self.series {
+            let history = edits.remove(key).unwrap_or_default();
+            store.require_creations(Version(floor), history, &outside, &holes)?;
+        }
+        for history in edits.into_values() {
+            if history.into_values().any(|ops| !reduce_ops(ops).append.is_empty()) {
+                return Err(invalid("Missing series for retained transaction starts"));
             }
         }
         Ok(())

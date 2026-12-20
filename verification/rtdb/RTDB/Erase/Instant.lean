@@ -18,6 +18,7 @@ structure Slot (α : Type) where
   born : Nat
   base : Bool
   bits : List Nat
+  deriving DecidableEq
 
 def Slot.openAt (s : Slot α) (cut : Nat) : Bool :=
   decide (s.born ≤ cut) && !s.base && !s.bits.any (fun v => decide (v ≤ cut))
@@ -497,10 +498,10 @@ def continuations (t : Int) (floor : Nat) (holes : List (Nat × Nat))
     (fun s cut => some (if admitted s.1 floor cut holes then some (scan cut s.2) else none))
     (some (head, ss))
 
-theorem repacked_future (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
-    (upper : Nat → Nat) (ss : List (Slot (Nat × α))) :
-    continuations t floor holes head (reload (ss.map (repack floor upper))) =
-      continuations t floor holes head ss := by
+private theorem same_future (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
+    (left right : List (Slot (Nat × α)))
+    (exactCuts : ∀ cut, floor ≤ cut → scan cut left = scan cut right) :
+    continuations t floor holes head left = continuations t floor holes head right := by
   let save := fun (s : Nat × List (Slot (Nat × α))) =>
     (s.1, fun cut : Nat => if floor ≤ cut then scan cut s.2 else [])
   let logical := fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) =>
@@ -528,14 +529,113 @@ theorem repacked_future (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
       by_cases h : floor ≤ cut
       · simp [observe, save, h]
       · simp [observe, save, admitted, h]
-  rw [reload_slots, ← project (ss.map (repack floor upper)), ← project ss]
-  have same : save (head, ss.map (repack floor upper)) = save (head, ss) := by
+  rw [← project left, ← project right]
+  have same : save (head, left) = save (head, right) := by
     refine Prod.ext rfl ?_
     funext cut
     by_cases h : floor ≤ cut
-    · simp [save, h, repack_scan floor cut upper h]
+    · simp [save, h, exactCuts cut h]
     · simp [save, h]
   rw [same]
+
+theorem repacked_future (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
+    (upper : Nat → Nat) (ss : List (Slot (Nat × α))) :
+    continuations t floor holes head (reload (ss.map (repack floor upper))) =
+      continuations t floor holes head ss := by
+  apply same_future
+  intro cut kept
+  rw [reload_slots, repack_scan floor cut upper kept]
+
+/-- The mask plane can forget every touch after the first displacement.
+The transaction fold prepends touches, whereas a bitmap iterator visits them in ascending order. -/
+def firstBits : List Nat → List Nat
+  | [] => []
+  | v :: vs => [vs.foldl min v]
+
+theorem firstBits_exact (cut : Nat) (bits : List Nat) :
+    (firstBits bits).any (fun v => decide (v ≤ cut)) = bits.any (fun v => decide (v ≤ cut)) := by
+  have least (vs : List Nat) (v : Nat) :
+      vs.foldl min v ≤ cut ↔ v ≤ cut ∨ vs.any (fun w => decide (w ≤ cut)) = true := by
+    induction vs generalizing v with
+    | nil => simp
+    | cons w rest ih =>
+      rw [List.foldl_cons, ih]
+      simp only [List.any_cons, Bool.or_eq_true, decide_eq_true_eq]
+      have h : min v w ≤ cut ↔ v ≤ cut ∨ w ≤ cut := by omega
+      rw [h, or_assoc]
+  cases bits with
+  | nil => rfl
+  | cons v vs =>
+    apply Bool.eq_iff_iff.mpr
+    simpa [firstBits] using least vs v
+
+/-- The output order is signed valid time, independently of creation order.
+Even masked occurrences keep their origin, native columns and visibility. -/
+theorem ordered_visibility (floor cut : Nat) (kept : floor ≤ cut) (upper : Nat → Nat)
+    (input : List (Slot (Nat × Native α))) (keep : Nat × Native α → Bool) :
+    let survivors := input.filter fun s => keep s.row
+    let run := survivors.mergeSort startLE
+    let decoded := joinSlots run (sampleColumns run)
+    let emit := fun s : Slot (Nat × Native α) =>
+      repack floor upper { s with bits := firstBits s.bits }
+    let observe := fun s : Slot (Nat × Native α) => (s.row, s.openAt cut)
+    ((decoded.map emit).map observe).Perm (survivors.map observe) := by
+  intro survivors run decoded emit observe
+  have same (s : Slot (Nat × Native α)) : observe (emit s) = observe s := by
+    have h : min floor (upper s.born) ≤ cut := by omega
+    refine Prod.ext rfl ?_
+    change (emit s).openAt cut = s.openAt cut
+    unfold emit repack
+    rw [seal_exact floor cut kept]
+    simp [Slot.openAt, Nat.max_le, h, firstBits_exact]
+  rw [List.map_map, show observe ∘ emit = observe from funext same]
+  exact (ordered_reload input keep).1.map observe
+
+/-- The comparison at one signed start retains order and multiplicity.
+A sealed start is invisible throughout the retained interval.
+Clipping physical creation leaves the independent origin in the row. -/
+def inventory (floor : Nat) (ss : List (Slot α)) : List (Slot α) :=
+  ((ss.map (seal floor)).filter fun s => !s.base).map fun s =>
+    { s with born := max floor s.born, bits := firstBits s.bits }
+
+theorem inventory_scan (floor cut : Nat) (kept : floor ≤ cut) (ss : List (Slot α)) :
+    scan cut (inventory floor ss) = scan cut ss := by
+  have visible (rows : List (Slot α)) :
+      scan cut ((rows.filter fun s => !s.base).map fun s =>
+        { s with born := max floor s.born, bits := firstBits s.bits }) = scan cut rows := by
+    induction rows with
+    | nil => rfl
+    | cons s rest ih =>
+      cases h : s.base <;> simp [h, scan, Slot.openAt, Nat.max_le, kept, firstBits_exact, ih]
+  exact (visible (ss.map (seal floor))).trans (seal_scan floor cut kept ss)
+
+/-- The selected pre-floor base is trusted. The ordered retained edits,
+including point redactions, supply the required new starts and displacements. -/
+def reopen [DecidableEq α] (t : Int) (floor : Nat) (base physical : List (Slot (Nat × α)))
+    (edits : List (Commit α)) : Option (List (Slot (Nat × α))) :=
+  if inventory floor physical = inventory floor (edits.foldl (correction t) base)
+  then some physical else none
+
+theorem reopened_future [DecidableEq α] (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
+    (base physical installed : List (Slot (Nat × α))) (edits : List (Commit α))
+    (opened : reopen t floor base physical edits = some installed) :
+    continuations t floor holes head installed =
+      continuations t floor holes head (edits.foldl (correction t) base) := by
+  unfold reopen at opened
+  split at opened
+  next equal =>
+    cases opened
+    apply same_future
+    intro cut kept
+    rw [← inventory_scan floor cut kept physical, equal, inventory_scan floor cut kept]
+  next => contradiction
+
+theorem missing_creation :
+    let edit : Commit Nat := ⟨7, [.put 20 9]⟩
+    reopen 20 7 [] [] [edit] = none ∧
+    reopen 20 7 [] [⟨(7, 9), 7, false, [8]⟩] [edit] = none ∧
+    reopen 20 7 [] [⟨(7, 9), 7, false, []⟩] [edit] ≠ none ∧
+    reopen (α := Nat) 20 7 [] [] [] ≠ none := by decide
 
 theorem purged_correction_keeps_mask :
     let old : Slot Nat := ⟨11, 1, false, []⟩

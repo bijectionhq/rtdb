@@ -6,7 +6,9 @@ Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB
 
 `rtdb-maintenance` selects jobs via `available_jobs` in priority order: erasure rewrites first, then cap rewrites of indexed tables, standard L0/L1/Ln compactions, horizon rewrites, and remaining cap rewrites.
 The history floor fold stages one replacement manifest before retiring feed edits.
-Inline runs sort distinct starts and carry each origin and mask bit through the same slot permutation.
+Inline runs join each original slot to its origin, sample and first displacement before sorting distinct starts.
+Packing and partial purge both emit through `from_slots`, assigning each bitmap index as the corresponding row is emitted.
+Repeated later touches add no visibility information because rewind discards a suffix.
 A physical creation can exceed an origin only through the retained floor, so every admitted cut sees both creations or neither.
 After purge the upper bound can outlive its newest row.
 Rewind truncates whole blocks and suffix masks, then rebuilds evidence when the latest view no longer applies.
@@ -19,7 +21,15 @@ The anchored head bounds every surviving registration, edit, creation and delta 
 A repeated physical identity within one series refuses the checkpoint before replay can combine unrelated bitmap histories.
 A missing self-consistent root cannot be discovered by checking its surviving descriptors.
 Sorted caps and prefix maxima of their markers handle nested intervals in logarithmic time per lookup.
-Only settled inline blocks whose creation interval can intersect a hole need a second decode to inspect hidden origins.
+Reopen groups retained edits by address and version in ordinal order and uses the transaction reducer on each group.
+At the floor, it inspects the mixed block for every remaining put and requires displaced older slots to be sealed.
+Below that block, admitted starts and base bits suffice unless the creation interval crosses a restore hole.
+Each later nonempty reduction consumes one block, comparing every row and carrying its first retraction until the displacing edit arrives.
+An unmatched retraction or an unconsumed block refuses the head.
+A series absent after purge may still have point edits but cannot owe a surviving put.
+This comparison requires the selected pre-floor base and retained feed, and cannot detect joint omission of both sources.
+Scratch includes one reference per retained edit, grouped keys, one series of live starts, one reduction and block decode at a time, and a slot end per decoded row.
+Tree work is logarithmic per insertion or removal, in addition to decoding, bitmap traversal and payload comparison.
 The per-store block identity index costs one entry per block and is rebuilt on rewind, replacement and reopen.
 A native seek uses the same named columns as admission and purge.
 For a fixed query and policy, compare successful reads at a budget covering the larger of the two measured workspace peaks.

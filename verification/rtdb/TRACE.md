@@ -771,7 +771,12 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.reopened_history` derives the pre-restore slots from the original commit fold and compares against logical reduction at the cap followed by the new suffix.
 `Packed.projected_bit` uses each emitted block and slot address for bitmap membership, with `crossing_mask` distinguishing equal indices in different blocks.
 `Packed.repacked_history` carries that history through a second packing at an admitted cut and `hidden_refuses` excludes every open restore interval.
-`Packed.repacked_future` applies `Logkeeper.Catalog.Factors.future_guarded` to ordered corrections and exact-cut probes at a fixed floor and restore history.
+`Packed.ordered_visibility` transports every surviving native occurrence, origin and cut visibility through signed sorting, first displacement and sealing.
+`PersistedTimeSeriesStore::require_creations` consumes the selected feed in ordinal order, with the pre-floor base as input.
+`Packed.firstBits_exact` and `Packed.inventory_scan` justify retaining only the first mask and comparing the surviving creations at one signed start.
+`Packed.missing_creation` distinguishes an omitted slot or unjustified mask from simultaneous omission of both sources.
+`Packed.reopened_future` consumes the successful comparison with the ordered commit fold.
+It shares the guarded projection with `Packed.repacked_future`, which applies `Logkeeper.Catalog.Factors.future_guarded` to ordered corrections and exact-cut probes at a fixed floor and restore history.
 The projected answer preserves explicit cut refusal, successful vacancy and unavailable out-of-order paths separately.
 `Packed.same_grant` separates joint admission from joint resource refusal at fixed complete workspace peaks.
 An authentic complete root and suffix, distinct starts within a run, faithful native byte codec and bitmap projections, common policy, clock and page binding remain premises.

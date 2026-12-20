@@ -1,7 +1,7 @@
 //! Transaction blocks live inside the sealed head. Rebuild a replacement off to the
 //! side so a failed decode or encode never installs a prefix of a rewrite.
 
-use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, invalid};
+use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
 use rtdb_typed::instant::Sample;
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
@@ -165,34 +165,14 @@ impl InstantSeriesManifest {
         for store in next.series.values_mut() {
             let mut retained = Vec::with_capacity(store.blocks.len());
             for block in std::mem::take(&mut store.blocks) {
-                let samples = block.versioned_samples()?;
-                let mut origins = Vec::new();
-                let mut slots = Vec::new();
-                let mut survivors = Vec::new();
-                for (slot, (origin, sample)) in samples.into_iter().enumerate() {
-                    if keep(&sample) {
-                        slots.push(slot as u32);
-                        origins.push(origin.0 as i64);
-                        survivors.push(sample);
-                    }
-                }
-                if survivors.is_empty() { continue; }
-                if survivors.len() == block.row_count {
-                    retained.push(block);
-                    continue;
-                }
-                let mut replacement = PersistedTimeSeriesBlock::from_versioned_samples(block.created_at, &survivors, origins)?;
-                // Deleting an earlier row moves every later bit, including sealed floor bits.
-                let project = |bits: &RoaringBitmap| -> RoaringBitmap {
-                    slots.iter().enumerate().filter_map(|(new, old)| bits.contains(*old).then_some(new as u32)).collect()
-                };
-                let mut masks = VersionedRetractions::new(project(block.retractions.base()));
-                for (version, bits) in block.retractions.deltas() {
-                    masks.record_delta(*version, project(bits));
-                }
-                replacement.retractions = masks;
-                replacement.validate()?;
-                retained.push(replacement);
+                let mut slots = block.transaction_slots()?;
+                slots.retain(|(_, row, _)| keep(row));
+                if slots.is_empty() { continue; }
+                retained.push(if slots.len() == block.row_count {
+                    block
+                } else {
+                    PersistedTimeSeriesBlock::from_slots(block.created_at, Version(store.retained_floor), slots)?
+                });
             }
             *store = super::PersistedTimeSeriesStore { retained_floor: store.retained_floor, ..Default::default() };
             for block in retained { store.append_entry(block)?; }
@@ -203,6 +183,38 @@ impl InstantSeriesManifest {
 }
 
 impl PersistedTimeSeriesBlock {
+    fn transaction_slots(&self) -> Result<Vec<(Version, Sample, SlotEnd)>> {
+        self.validate()?;
+        let decoded = self.sample_block()?;
+        self.slot_ends().into_iter().enumerate().map(|(slot, end)| {
+            let (origin, row) = Self::versioned_at(&decoded, slot, self.created_at)?;
+            Ok((origin, row, end))
+        }).collect()
+    }
+
+    // Sorting and filtering move whole slots. Emit both mask planes only
+    // after the final order is known, using the very same output index.
+    fn from_slots(created: Version, floor: Version, slots: impl IntoIterator<Item = (Version, Sample, SlotEnd)>) -> Result<Self> {
+        let mut samples = Vec::new();
+        let mut origins = Vec::new();
+        let mut base = RoaringBitmap::new();
+        let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
+        for (origin, row, end) in slots {
+            let slot = samples.len() as u32;
+            match end {
+                SlotEnd::Live => {}
+                SlotEnd::At(at) if at > floor => { suffix.entry(at).or_default().insert(slot); }
+                SlotEnd::At(_) | SlotEnd::Sealed => { base.insert(slot); }
+            }
+            samples.push(row);
+            origins.push(origin.0 as i64);
+        }
+        let mut block = Self::from_versioned_samples(created, &samples, origins)?;
+        block.retractions = VersionedRetractions::new(base);
+        for (at, bits) in suffix { block.retractions.record_delta(at, bits); }
+        Ok(block)
+    }
+
     pub(super) fn versioned_samples(&self) -> Result<Vec<(Version, Sample)>> {
         self.validate()?;
         let decoded = self.sample_block()?;
@@ -565,7 +577,10 @@ mod tests {
         block.retract_at(Version(5), [0].into_iter().collect())?;
         let detached = InstantSeriesManifest::decode_standalone(&future.encode_standalone()?)?;
         assert!(reopen(&head.with_instant_series(detached.clone())).is_err());
-        reopen(&head.advance(cut(5))?.with_instant_series(detached))?;
+        let fifth = head.advance(cut(5))?;
+        assert!(reopen(&fifth.with_instant_series(detached)).is_err());
+        let justified = fifth.apply_instant_series_delta(&tx(5, vec![Edit { op: Op::Point(-10), ..first.clone() }]))?;
+        reopen(&justified)?;
         let raised = head.fold_control(&raise(3), 5)?;
         assert!(reopen(&raised.with_instant_series(original.clone())).is_err());
         assert!(reopen(&raised.with_instant_series(InstantSeriesManifest::default())).is_err());
@@ -629,6 +644,64 @@ mod tests {
         *last = forged;
         let detached = InstantSeriesManifest::decode_standalone(&bad.encode_standalone()?)?;
         assert!(reopen(&sealed.with_instant_series(detached)).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn selected_feed_requires_every_creation_and_its_first_physical_mask() -> Result<()> {
+        use rtdb_format::timeseries::VersionedRetractions;
+        let first = put(20, 1);
+        let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
+        let point = |at| Edit { op: Op::Point(at), ..first.clone() };
+        let mut source = InstantSeriesManifest::new();
+        for (i, edits) in [
+            vec![first.clone(), put(40, 2)],
+            vec![put(10, 3), point(20), put(30, 4), point(30), put(30, 5)],
+            vec![point(40)],
+            vec![point(40), put(50, 6)],
+        ].into_iter().enumerate() {
+            source.apply_delta(&InstantSeriesDelta::Transaction {
+                version: Version(i as u64 + 1), registrations: vec![key.table.clone()], edits,
+                closed_units: Default::default(),
+            })?;
+        }
+        let head = DbHead::genesis([1; 16]).advance(TimedCut {
+            basis: Cut::new([1; 16], 4), system_time: Timestamp(4),
+        })?.with_instant_series(source.clone());
+        let raised = head.fold_control(&crate::history::control_section(
+            &crate::sections::HistoryFloorRaised { position: Version(2), time: 2 }), 5)?;
+        let reopen = |image| DbHead::restore(&raised.with_instant_series(image).snapshots()?,
+            &crate::catalog::roots::base_inventory());
+        let good = raised.instant_series();
+        let recovered = reopen(good.clone())?;
+        let blocks = recovered.instant_series().series[&key].blocks();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].retractions.base().iter().collect::<Vec<_>>(), [1]);
+        assert_eq!(blocks[0].retractions.deltas()[0].1.iter().collect::<Vec<_>>(), [3]);
+        for at in [Version(2), Version(3), Version(4)] {
+            assert_eq!(recovered.instant_series().live_samples(&key, at, |_| false)?,
+                source.live_samples(&key, at, |_| false)?);
+        }
+        for (sealed, displaced, at) in [(0, 3, 3), (1, 2, 3), (1, 3, 4)] {
+            let mut bad = good.clone();
+            let mut masks = VersionedRetractions::new([sealed].into_iter().collect());
+            masks.record_delta(Version(at), [displaced].into_iter().collect());
+            bad.series.get_mut(&key).unwrap().blocks[0].retractions = masks;
+            assert!(reopen(bad).is_err());
+        }
+        let mut missing = good.clone();
+        missing.series.get_mut(&key).unwrap().blocks.pop();
+        assert!(reopen(missing.clone()).is_err());
+        missing.series.clear();
+        assert!(reopen(missing.clone()).is_err());
+        // A self-consistent substitution of both sources needs an external root binding.
+        missing.events.clear();
+        reopen(missing)?;
+        let mut wrong_last = good.clone();
+        wrong_last.events.get_mut(&Version(2)).unwrap()[4].1 = put(30, 4);
+        assert!(reopen(wrong_last).is_err());
+        let purged = good.rewrite_excluding(&[UnitDigest::of(&[6; 8])].into())?;
+        assert_eq!(reopen(purged)?.instant_series().series[&key].blocks().len(), 1);
         Ok(())
     }
 
@@ -826,19 +899,18 @@ impl super::PersistedTimeSeriesStore {
             return Ok(store);
         }
         let mut output = Self { retained_floor: floor.0, ..Default::default() };
-        let mut run = Vec::new();
-        let mut starts = BTreeSet::new();
+        let mut run = BTreeMap::new();
         let mut bytes = 0u64;
+        let mut upper = floor;
         for (index, block) in self.blocks.iter().enumerate() {
             if block.created_at > floor {
-                output.append_run(&mut run)?;
+                output.append_run(upper, &mut run)?;
                 output.append_entry(block.clone())?;
                 continue;
             }
             let extent = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-            if starts.len() + block.row_count > 16384 || bytes.saturating_add(extent) > 8 * 1024 * 1024 {
-                output.append_run(&mut run)?;
-                starts.clear();
+            if run.len() + block.row_count > 16384 || bytes.saturating_add(extent) > 8 * 1024 * 1024 {
+                output.append_run(upper, &mut run)?;
                 bytes = 0;
             }
             if extent > 8 * 1024 * 1024 || block.row_count > 16384 {
@@ -847,52 +919,26 @@ impl super::PersistedTimeSeriesStore {
                 output.append_entry(retained)?;
                 continue;
             }
-            let rows = block.versioned_samples()?;
-            if rows.iter().any(|(_, row)| starts.contains(&row.at_micros)) {
-                output.append_run(&mut run)?;
-                starts.clear();
+            let slots = block.transaction_slots()?;
+            if slots.iter().any(|(_, row, _)| run.contains_key(&row.at_micros)) {
+                output.append_run(upper, &mut run)?;
                 bytes = 0;
             }
-            starts.extend(rows.iter().map(|(_, row)| row.at_micros));
+            upper = block.created_at;
             bytes += extent;
-            let mut masks = block.retractions.clone();
-            masks.compact_through(floor);
-            run.push((block.created_at, rows, masks));
-        }
-        output.append_run(&mut run)?;
-        Ok(output)
-    }
-
-    fn append_run(&mut self, run: &mut Vec<(Version, Vec<(Version, Sample)>, VersionedRetractions)>) -> Result<()> {
-        let Some(&(created, _, _)) = run.last() else { return Ok(()) };
-        let mut ordered = BTreeMap::new();
-        let mut positions = Vec::with_capacity(run.len());
-        for (index, (_, rows, _)) in run.iter_mut().enumerate() {
-            positions.push(vec![0u32; rows.len()]);
-            for (slot, (origin, row)) in rows.drain(..).enumerate() {
-                if ordered.insert(row.at_micros, (index, slot, origin, row)).is_some() {
+            for slot in slots {
+                if run.insert(slot.1.at_micros, slot).is_some() {
                     return Err(invalid("Repeated start in settled transaction run"));
                 }
             }
         }
-        let mut samples = Vec::with_capacity(ordered.len());
-        let mut origins = Vec::with_capacity(ordered.len());
-        for (index, slot, origin, row) in ordered.into_values() {
-            positions[index][slot] = samples.len() as u32;
-            origins.push(origin.0 as i64);
-            samples.push(row);
-        }
-        let mut base = RoaringBitmap::new();
-        let mut suffix = BTreeMap::<Version, RoaringBitmap>::new();
-        for ((_, _, masks), slots) in run.drain(..).zip(positions) {
-            base.extend(masks.base().iter().map(|i| slots[i as usize]));
-            for (at, bits) in masks.deltas() {
-                suffix.entry(*at).or_default().extend(bits.iter().map(|i| slots[i as usize]));
-            }
-        }
-        let mut block = PersistedTimeSeriesBlock::from_versioned_samples(created, &samples, origins)?;
-        block.retractions = VersionedRetractions::new(base);
-        for (at, bits) in suffix { block.retractions.record_delta(at, bits); }
-        self.append_entry(block)
+        output.append_run(upper, &mut run)?;
+        Ok(output)
+    }
+
+    fn append_run(&mut self, upper: Version, run: &mut BTreeMap<i64, (Version, Sample, SlotEnd)>) -> Result<()> {
+        if run.is_empty() { return Ok(()); }
+        let slots = std::mem::take(run).into_values();
+        self.append_entry(PersistedTimeSeriesBlock::from_slots(upper, Version(self.retained_floor), slots)?)
     }
 }
