@@ -815,9 +815,8 @@ theorem Timeline.linked_recovery (line : Timeline H d0 key states)
     exact replacement_outcome inj ack.trace.reachable installed (ack.committed inj)
       ack.pos_pos (line.interval jk).steps
 
-/-- A verified packet may be covered by a later writer fact. Use the
-fact's actual endpoint to bound the packet at the next opening. The
-packet identity check remains essential even at exactly that cover.
+/-- The writer fact ends at this packet even when a vote or takeover
+covers more. The packet identity check remains essential at that cover.
 A missing settlement read is pending, even when the end is admissible. -/
 theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
@@ -830,7 +829,7 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     (later : (line.prefixAt i).tenure.epochOf expected.segment < claim.epoch) :
     let verdict := fun own => Settle.readVerdict (some (_root_.Logkeeper.Settlement.Append.settle
       (.installed (.read claim.cover expected.atPos expected.lastPos own))))
-    expected.lastPos ≤ fact.pos ∧ fact.pos ≤ claim.cover ∧
+    expected.lastPos = fact.pos ∧ fact.pos ≤ claim.cover ∧
     verdict true = .decided .admitted ∧
     Settle.endAgrees (verdict true) none false expected.atPos expected.lastPos claim.cover = true ∧
     verdict false = .decided .corrupted ∧
@@ -846,7 +845,7 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     ((line.prefixAt j).terminal inj segOf guardAt).toFencedLog (claim := claim)
     (owner := (line.prefixAt i).tenure.writerKey ev.gen.writer)
     (epoch := (line.prefixAt i).tenure.epochOf expected.segment) won later recorded
-  have last := Nat.le_trans ev.factCovers bound
+  have last := Nat.le_trans (Nat.le_of_eq ev.factEnd) bound
   have start := Nat.le_trans first last
   have cut (own : Bool) : _root_.Logkeeper.Settlement.Append.CutEnd.read
       claim.cover expected.atPos expected.lastPos own = .covers own := by
@@ -854,7 +853,7 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
       ite_eq_right (Nat.not_lt_of_ge last)]
   dsimp only
   rw [cut true, cut false]
-  exact ⟨ev.factCovers, bound, rfl, decide_eq_true last, rfl, rfl, rfl⟩
+  exact ⟨ev.factEnd, bound, rfl, decide_eq_true last, rfl, rfl, rfl⟩
 
 /-- Classify the actual claim without a supplied epoch comparison.
 An opener already installed at send time need not be a replacement.
@@ -895,7 +894,7 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
       (line.prefixAt j).tenure sent fresh starts
     rw [epoch, (line.interval le).tenureExtends.keepsEpoch _ _ sent] at later
     obtain ⟨packet, cover, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
-    refine .inr ⟨later, Nat.le_trans packet cover, ?_⟩
+    refine .inr ⟨later, Nat.le_trans (Nat.le_of_eq packet) cover, ?_⟩
     cases ok : Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
         claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none with
     | false => rfl

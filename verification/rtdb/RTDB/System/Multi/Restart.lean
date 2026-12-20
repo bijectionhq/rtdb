@@ -2189,7 +2189,7 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
     RTDB.Writer.Outcome.installed_reply group claim.epoch applied, ?_, same, ?_⟩
   · intro later
     obtain ⟨bound, covered, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
-    refine ⟨Nat.le_trans bound covered, ?_⟩
+    refine ⟨Nat.le_trans (Nat.le_of_eq bound) covered, ?_⟩
     intro ack
     exact (Nat.ne_of_lt later) ((RTDB.Writer.Outcome.installed_reply group claim.epoch applied).mp ack).1.symm
   intro frame tx opened prior turn duration made live

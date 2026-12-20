@@ -8,7 +8,8 @@
 -- A simulated AfterSync observation attributes only the fresh Accepted suffix of this member and WAL open.
 -- The original segment and wire batch start determine the commitment offset even after an overlapping retry.
 -- A ticket alone records a decision before flush. Neither that decision nor one local sync supplies a quorum or caller delivery.
--- A takeover cover bounds the verified packet through its actual writer fact.
+-- The released writer fact ends exactly at the verified packet end.
+-- Acceptance votes and a later takeover may cover positions beyond that end.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.
 -- A declared loss below the position reports the certified frontier and cannot serve as a terminal seal.
