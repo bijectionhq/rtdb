@@ -754,7 +754,8 @@ theorem coverage_after_publish {rs : RS} {r : Root} (accepted : rs.accepts r = t
     cases h : precedes r.through (rs.lsn + 1) with
     | true => rfl
     | false => simp [RS.accepts, h] at accepted
-  simp only [acceptsCoverage, absorb, before, Bool.true_and, decide_eq_true_eq]
+  simp only [acceptsCoverage, absorb, before, Bool.true_and]
+  exact decide_eq_true_iff
 
 /-- Replay at `c6204b4056`, before `43790e6e2a`: a re-published root is compared
     modulo the live floor alone (`is_unchanged_since`), without the pruning the
@@ -1191,7 +1192,7 @@ theorem lost_projection (w : W) (republish : Bool) :
   | some c =>
     by_cases allowed : canAppend fixed w
     · simp only [ite_eq_left allowed] <;> exact ⟨rfl, rfl⟩
-    · simp only [ite_eq_right allowed] <;> exact ⟨rfl, rfl⟩
+    · simp [allowed]
 
 /-- `FlushWriter::catalog_due` with no rows waiting: the newest root is withheld
     or the head moved past it. Before `dff60dfc7d` a withheld root counted only

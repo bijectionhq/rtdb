@@ -242,9 +242,9 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
         (if Revision.fixed = .fixed ∧ k ≠ r then s.named else nameOn s.named r o) q p = true := by
       intro q p h
       by_cases hk : k = r
-      · rw [if_neg (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
+      · rw [ite_eq_right (show ¬ (Revision.fixed = .fixed ∧ k ≠ r) from fun c => c.2 hk)]
         exact nameOn_of h
-      · rw [if_pos (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
+      · rw [ite_eq_left (show Revision.fixed = .fixed ∧ k ≠ r from ⟨rfl, hk⟩)]
         exact h
     intro p k' hs
     obtain ⟨live, cov⟩ := inv p k' hs
@@ -257,7 +257,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
     have named : ∀ q p, s.named q p = true →
         (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) q p = true := by
       intro q p h
-      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
+      rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
       exact nameOn_of h
     intro p k' hs
     have hs' : s.stored p = some k' := hs
@@ -269,7 +269,7 @@ theorem step_inv {s t : State R O} (inv : Inv s) (step : Step .fixed s t) : Inv 
       rw [hp, e]
       refine Or.inl ?_
       show (if Revision.fixed = .beforeAdoptionNaming then s.named else nameOn s.named k o) k o = true
-      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
+      rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)]
       exact nameOn_self _ _ _
     · exact cov.imp (named _ _)
         (fun h => show setClaim s.claim o r .free p k' ≠ .free by rw [setClaim_ne_obj hp]; exact h)
@@ -344,7 +344,7 @@ theorem publication_names_only_what_it_sealed {s t : State R O} (step : Step .fi
   | settle o _ k _ _ sealedUnder _ =>
     have h' : nameOn s.named k o q p = true := by
       have g := h
-      rw [if_neg (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
+      rw [ite_eq_right (show ¬ (Revision.fixed = .beforeAdoptionNaming) by decide)] at g
       exact g
     obtain ⟨hq, hp⟩ := nameOn_new h' fresh
     exact (show s.stored p = some q by rw [hq, hp]; exact sealedUnder)

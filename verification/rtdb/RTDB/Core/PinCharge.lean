@@ -179,12 +179,12 @@ theorem resolved_le_charge {answer : Req → Bool} {r : Req} (yes : answer r = t
     by_cases h : p.settling = some (r, .commit)
     · have gone : keeps answer p = false := by simp [keeps, h, yes]
       have ends : releases r p = true := by simp [releases, h]
-      simp only [List.filter_cons, gone, ends, Bool.true_and, Bool.not_true, Bool.false_eq_true, if_false]
+      simp only [List.filter_cons, gone, ends, Bool.true_and, Bool.not_true, Bool.false_eq_true, ite_false]
       exact ih
     · have stays : releases r p = false := by simp [releases, h]
       cases k : keeps answer p <;>
         simp only [List.filter_cons, stays, k, Bool.true_and, Bool.not_false, Bool.false_eq_true,
-          if_true, if_false, List.length_cons] <;> omega
+          ite_true, ite_false, List.length_cons] at ih ⊢ <;> omega
 
 /-- An installation history allows arbitrarily many independent requests.
 Ordinary acquisitions pay the full live count. A placement pays its scan. -/
@@ -222,9 +222,9 @@ theorem resolved_settle (answer : Req → Bool) (r : Req) (commit : Bool) (ps : 
       obtain ⟨q, on⟩ := arm
       by_cases eq : q = r
       · subst q
-        cases on <;> cases commit <;> simp [settlePin, keeps, h, ih]
+        cases on <;> cases commit <;> simp [settlePin, keeps, List.filter_cons, h, ih]
       · cases on <;> cases a : answer q <;>
-          simp [settlePin, keeps, h, eq, a, ih, List.filter_cons]
+          simp [settlePin, keeps, h, eq, a, ih]
 
 theorem installed_fits {limit ps} (history : Installed limit ps) (answer : Req → Bool) :
     resolved answer ps ≤ limit := by
@@ -236,22 +236,23 @@ theorem installed_fits {limit ps} (history : Installed limit ps) (answer : Req �
     have head : keeps answer p = answer r := by simp [keeps, hp]
     cases yes : answer r with
     | false =>
-      simpa only [resolved, List.filter_cons, head, yes, Bool.false_eq_true, if_false] using ih answer
+      simpa only [resolved, List.filter_cons, head, yes, Bool.false_eq_true, ite_false] using ih answer
     | true =>
       have bound := Nat.lt_of_le_of_lt (resolved_le_charge yes ps) room
-      simpa only [resolved, List.filter_cons, head, yes, if_true, List.length_cons] using Nat.succ_le_of_lt bound
+      simpa only [resolved, List.filter_cons, head, yes, ite_true, List.length_cons] using Nat.succ_le_of_lt bound
   | reorder _ perm ih =>
     unfold resolved
     rw [← (perm.filter (keeps answer)).length_eq]
     exact ih answer
-  | renew untilTime _ _ ih =>
-    simpa [resolved, List.filter_cons, keeps] using ih answer
+  | @renew ps p untilTime _ _ ih =>
+    have same : keeps answer { p with expires := untilTime } = keeps answer p := rfl
+    cases k : keeps answer p <;> simpa [resolved, same, k] using ih answer
   | @release ps p _ ih =>
     have bound := ih answer
-    cases k : keeps answer p <;> simp [resolved, List.filter_cons, k] at bound ⊢ <;> omega
+    cases k : keeps answer p <;> simp [resolved, k] at bound ⊢ <;> omega
   | @arm ps p r _ hp ih =>
     have bound := ih answer
-    cases k : answer r <;> simp [resolved, List.filter_cons, keeps, hp, k] at bound ⊢ <;> omega
+    cases k : answer r <;> simp [resolved, keeps, hp, k] at bound ⊢ <;> omega
   | settle r commit _ ih =>
     rw [resolved_settle]
     exact ih _
@@ -304,15 +305,15 @@ theorem buckets (keys : List Req) (unique : keys.Nodup) (answer : Req → Bool) 
     | nil => simp [armed]
     | cons p ps ih =>
       cases h : p.settling with
-      | none => cases a : answer r <;> simp [armed, List.filter_cons, booked, keeps, h, a] at * <;> omega
+      | none => cases a : answer r <;> simp [armed, booked, keeps, h, a] at * <;> omega
       | some arm =>
         obtain ⟨q, on⟩ := arm
         by_cases eq : q = r
         · subst q
           cases on <;> cases a : answer r <;>
-            simp [armed, List.filter_cons, booked, keeps, h, a, fresh] at * <;> omega
+            simp [armed, booked, keeps, h, a, fresh] at * <;> omega
         · cases on <;> cases a : answer r <;> cases b : answer q <;> by_cases mem : q ∈ rs <;>
-            simp [armed, List.filter_cons, booked, keeps, h, a, b, eq, mem] at * <;> omega
+            simp [armed, booked, keeps, h, a, b, eq, mem] at * <;> omega
 
 theorem backstop_fits {limit ps} (history : Installed limit ps) (keys : List Req) (unique : keys.Nodup) :
     (ps.filter fun p => p.settling.isNone).length + maximum ps keys ≤ limit := by
@@ -326,7 +327,7 @@ theorem backstop_fits {limit ps} (history : Installed limit ps) (keys : List Req
     | cons p ps ih =>
       cases b : booked keys p <;> cases k : keeps answer p <;>
         simp only [List.filter_cons, b, k, Bool.true_and, Bool.false_and, Bool.false_eq_true,
-          if_true, if_false, List.length_cons] <;> omega
+          ite_true, ite_false, List.length_cons] <;> omega
   exact Nat.le_trans (subset ps) (installed_fits history answer)
 
 /-- Insert A, then B, arm A, place its replacement and expire B before receipt.
