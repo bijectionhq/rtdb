@@ -1005,15 +1005,23 @@ pub(super) async fn read_cut(store: &UnitStore, member: Uuid) -> Result<RootSet>
     Ok(retained_cut(member, checkpoint.as_ref()))
 }
 
-/// Keep the entire listing for retirement, including losing copies. Only a
-/// registered image can supply recovery evidence. A seal binds the original
-/// bytes, including outstanding erases, even when two catalogs are identical.
+/// Reconcile the object directory with permanent admission names, including
+/// losing copies. Only a registered image can supply recovery evidence.
+/// A seal binds the original bytes, including outstanding erases, even
+/// when two catalogs are identical.
 struct RootInventory {
     objects: Vec<(ObjectKey, durable_roots::ColdRoot)>,
-    selected: Option<durable_roots::RootRef>,
+    selected: Option<usize>,
+    missing: Vec<ObjectKey>,
 }
 
 impl RootInventory {
+    fn selected(&self) -> Option<(&ObjectKey, &durable_roots::RootRef)> {
+        let (key, root) = &self.objects[self.selected?];
+        let durable_roots::ColdRoot::Root(root) = root else { unreachable!("selected a publication") };
+        Some((key, root))
+    }
+
     async fn read(store: &UnitStore, member: Uuid, register: &RootRegister) -> Result<Self> {
         Self::at(store, member, register, register.root_published().max()).await
     }
@@ -1021,23 +1029,45 @@ impl RootInventory {
     async fn at(
         store: &UnitStore, member: Uuid, register: &RootRegister, target: Option<RegisteredRoot>,
     ) -> Result<Self> {
-        let mut objects = Vec::new();
-        let mut selected = None;
-        for (key, image) in durable_roots::root_images(store, member).await? {
+        let directory = durable_roots::roots_prefix_key(member)?;
+        let admitted = store.unsettled_admissions(&directory).await?;
+        let listed = store.list(Some(&directory)).await?.into_iter().map(|object| object.key)
+            .filter(|key| durable_roots::root_key_position(member, key).is_some()).collect();
+        Self::reconcile(store, member, register, target, admitted, listed).await
+    }
+
+    async fn reconcile(
+        store: &UnitStore, member: Uuid, register: &RootRegister, target: Option<RegisteredRoot>,
+        admitted: Vec<ObjectKey>, listed: BTreeSet<ObjectKey>,
+    ) -> Result<Self> {
+        let mut inventory = Self { objects: Vec::new(), selected: None, missing: Vec::new() };
+        let admitted: BTreeSet<_> = admitted.into_iter().collect();
+        for key in listed.union(&admitted).cloned() {
+            let bytes = match store.read_object(&key, ObjectRead::Fresh).await {
+                Ok(bytes) => bytes,
+                Err(StorageError::MissingObject(_)) if !listed.contains(&key) => {
+                    // A reservation can precede its create, or outlast an erase.
+                    // Neither outcome follows from a missing object.
+                    inventory.missing.push(key);
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let image = durable_roots::RootObject::stored(member, &key, &bytes)?;
             let decoded = image.decode()?;
             if let durable_roots::ColdRoot::Root(root) = &decoded
                 && Some(history_floor::root_identity(root)) == target
                 && registered_image(register, root, &image)
             {
-                if selected.as_ref().is_some_and(|held| held != root) {
+                if inventory.selected().is_some_and(|(_, held)| held != root) {
                     return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
                         "A covered catalog has competing recovery images"));
                 }
-                selected = Some(root.clone());
+                inventory.selected = Some(inventory.objects.len());
             }
-            objects.push((key, decoded));
+            inventory.objects.push((key, decoded));
         }
-        Ok(Self { objects, selected })
+        Ok(inventory)
     }
 }
 
@@ -1057,8 +1087,8 @@ pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet
         && register.epoch == cut.registered_epoch && register.root_published().max() == Some(target)
     {
         let inventory = RootInventory::read(store, member, &register).await?;
-        if let Some(root) = inventory.selected {
-            return Ok(Some(durable_roots::ColdRoot::Root(root)));
+        if let Some((_, root)) = inventory.selected() {
+            return Ok(Some(durable_roots::ColdRoot::Root(root.clone())));
         }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
@@ -1251,27 +1281,22 @@ impl Reclamation<'_> {
 
     /// Publishes a checked registered checkpoint after all the pages and files its catalog reaches.
     async fn ship_recovery_checkpoint(&self, log: &DatabaseLog) -> Result<()> {
-        use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
-
         let store = self.storage.store();
         if !store.has_recovery_history() { return Ok(()) }
         let db = log.database();
-        let published = read_cut(store, db).await?.published;
-        if published.is_empty() { return Ok(()); }
-        let mut candidate = None;
-        for (key, image) in durable_roots::root_images(store, db).await?.into_iter().rev() {
-            if let ColdRoot::Root(root) = image.decode()?
-                && published.contains(&(root.root_publish.through.0, root.root_publish.root))
-            {
-                candidate = Some((key, image, root.root_publish.through.0, root.root_publish.root));
-                break;
-            }
-        }
-        let Some((key, image, through, digest)) = candidate else { return Ok(()) };
+        let records = CollectionRecords::new(store);
+        let Some(register) = records.read_root_register(db).await? else { return Ok(()) };
+        if register.root_published().next().is_none() { return Ok(()) }
+        let inventory = RootInventory::read(store, db, &register).await?;
+        let Some((key, root)) = inventory.selected() else {
+            return Err(StorageError::MissingObject(durable_roots::roots_prefix_key(db)?.to_string()).into());
+        };
+        let (through, digest) = history_floor::root_identity(root);
+        let image = durable_roots::RootObject::stored(db, key, &store.read_object(key, ObjectRead::Fresh).await?)?;
         let invalid = || rtdb_log::log_error(logkeeper_contract::Refusal::InvalidBasis);
         let checkpoint = image.basis.checkpoint().ok_or_else(invalid)?;
         if !checkpoint.db.same_database(&log.db) || !checkpoint.names(&image.root)
-            || durable_roots::root_key_position(db, &key) != Some(checkpoint.through)
+            || durable_roots::root_key_position(db, key) != Some(checkpoint.through)
         {
             return Err(invalid());
         }
@@ -1285,7 +1310,9 @@ impl Reclamation<'_> {
                 Ok(true)
             }
         }).await?;
-        store.ship_recovery_object(&key).await?;
+        if records.read_root_register(db).await?.as_ref() == Some(&register) {
+            store.ship_recovery_object(key).await?;
+        }
         Ok(())
     }
 
@@ -2167,7 +2194,7 @@ impl Reclamation<'_> {
                     }
                     if register.sealed_object(identity).is_none() {
                         let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
-                        if inventory.selected.as_ref() != Some(&root) { return Ok(RootCustody::Held); }
+                        if inventory.selected().map(|(_, held)| held) != Some(&root) { return Ok(RootCustody::Held); }
                     }
                     RootCustody::Covered
                 } else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }

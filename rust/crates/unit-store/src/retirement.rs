@@ -182,6 +182,10 @@ impl RetirementProbe {
 
     pub fn object(&self) -> &ObjectKey { &self.object }
 
+    pub fn owes_retirement(&self) -> bool {
+        matches!(self.observed.0, Admission::Closed { settled: false, .. })
+    }
+
     pub fn has_pending_send(&self) -> bool {
         matches!(self.observed.0, Admission::Open { sends, .. } if sends != 0)
     }

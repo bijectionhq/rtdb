@@ -77,7 +77,8 @@ impl Reclamation<'_> {
         let records = CollectionRecords::new(store);
         let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
         let inventory = RootInventory::read(store, db, &register).await?;
-        let Some(newest) = inventory.selected.as_ref() else { return Ok(true) };
+        if !inventory.missing.is_empty() { return Ok(true); }
+        let Some((_, newest)) = inventory.selected() else { return Ok(true) };
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };

@@ -12,7 +12,7 @@
 //! - Which roots are published is what the registry records as published, and below the oldest of those, the root
 //!   objects that have lost their upload tag. A root object written for an `RootPublish` that never landed keeps its tag,
 //!   is never retired here, and leaves through that tag once its writer epoch has ended.
-//! - It reads only the database's own root objects, registry, tags and lineage manifest, and its fork children's root
+//! - It reads the database's root objects, mirrored admissions, registry, tags and lineage manifest, and its fork children's root
 //!   reverse birth-root references.
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
@@ -40,7 +40,14 @@ pub(super) async fn retire_root_objects(
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let cut = retained_cut(db, Some(&registry));
     let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;
-    let Some(newest) = inventory.selected.as_ref() else { return Ok(0) };
+    for key in &inventory.missing {
+        // Only a prior irreversible close authorizes completion after a lost
+        // erase reply. Never close an open reservation from a negative read.
+        if RetirementProbe::begin(store, key).await?.owes_retirement() {
+            retirement.retire(store, key).await?;
+        }
+    }
+    let Some((_, newest)) = inventory.selected() else { return Ok(0) };
     let objects = &inventory.objects;
     if records.is_disposed(db).await? {
         return Ok(0);

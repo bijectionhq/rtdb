@@ -684,10 +684,34 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let other = root_object(CHILD, Lsn(7), 2, &bytes).unwrap();
     let other_key = other.key().clone();
     other.write(store.as_ref(), bytes).await.unwrap();
+    let register = records.read_root_register(CHILD).await.unwrap().unwrap();
+    let directory = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
+    let admitted = store.unsettled_admissions(&directory).await.unwrap();
+    assert!(admitted.contains(&key) && admitted.contains(&other_key));
+    let target = register.root_published().max();
+    let inventory = super::RootInventory::reconcile(
+        &store, CHILD, &register, target, admitted, [other_key.clone()].into_iter().collect(),
+    ).await.unwrap();
+    assert_eq!(inventory.selected().unwrap().0, &key);
+    assert_eq!(inventory.objects.iter().filter(|(k, _)| k == &other_key).count(), 1);
+    let sibling_only = super::RootInventory::reconcile(
+        &store, CHILD, &register, target, Vec::new(), [other_key.clone()].into_iter().collect(),
+    ).await.unwrap();
+    assert!(sibling_only.selected().is_none());
     assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Held));
     assert_eq!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(cold));
     assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
+    let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
+        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0))), &StorageRoot::root(),
+    ).unwrap()));
+    assert!(uncertain.retire(&store, &key).await.is_err());
+    let after = super::RootInventory::read(&store, CHILD, &register).await.unwrap();
+    assert!(after.missing.contains(&key));
+    assert!(after.selected().is_none());
+    assert!(RetirementProbe::begin(&store, &key).await.unwrap().owes_retirement());
+    assert!(!RetirementProbe::begin(&store, &other_key).await.unwrap().owes_retirement());
     cell.erasure.object_retirement().retire(store.as_ref(), &key).await.unwrap();
+    assert!(!store.unsettled_admissions(&directory).await.unwrap().contains(&key));
     assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
     records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
     family.refresh(CHILD).await.unwrap();

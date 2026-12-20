@@ -406,6 +406,14 @@ rule CollectUnreachableObjects {
     -- Close precedes retirement and fresh absence of the root descriptor.
     -- A closed local admission authorizes no recovery deletion, even at an identical name on a mounted bucket.
     -- Permanent admission paths mirror the original object components under collection/object-admission.
+    -- Live root inventory and position lookup also consult the mirrored admissions of their own directory.
+    -- A retained admission supplies a physical name even when the descriptor listing omits it.
+    -- A definitive miss on an unlisted admission leaves history collection pending.
+    -- Only a closed unpaid admission can resume retirement from that miss.
+    -- An open reservation cannot distinguish an interrupted create from a late arrival.
+    -- Recovery shipping and the durable loss point select the installed seal's full root digest whenever one is recorded.
+    -- A same-catalog sibling remains visible to collection but cannot replace those bytes.
+    -- Shipping rechecks the register after copying dependencies and before dispatching the descriptor.
     -- Each disposed directory includes the union of listed objects and every open or unpaid closed name from its mirrored directory.
     -- Read failure or disappearance of a listed register refuses the observation.
     -- Only a CAS on the closed tag after required remote retirement, all-version local erase and fresh absence records settlement.

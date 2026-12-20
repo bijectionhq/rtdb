@@ -67,6 +67,29 @@ Collection reads the positioned publication fold through its checkpoint before f
 The same cut supplies the physical walk for erase planning, image review and deletion, and its covered subset supplies replay coverage and the loss successor witness.
 A pending upload keeps its claim until a covered catalog or independent admitted reader takes custody, or orphan collection removes the upload.
 A physical certification can prove a generation range without proving publication.
+
+A root upload writes its writer claim, admits the physical key and charges its strict create before dispatch.
+The claim carries the epoch or lease until a covered observation takes custody or orphan collection can close the name.
+An interrupted dispatch can leave a positive send count indefinitely, even when a later create finds equal bytes.
+A lost publication comparison leaves the object discoverable under its admission and claim.
+The registered catalog and any installed seal select recovery independently of publisher order.
+Collection and the durable loss point require that seal's root digest even when a later publisher certified the same catalog.
+Recovery shipping copies dependencies before rechecking the register and sending the selected descriptor.
+A concurrent change after that read still races the transfer admission on the physical key.
+
+RootInventory reads the permanent admission directory and the descriptor directory, then freshly opens their outstanding names once each.
+The position reader uses the same two directories restricted to one cut and probes additional names before returning them.
+An unlisted name with a missing body can be an open reservation or an interrupted erase.
+Only a closed unpaid row authorizes resuming deletion with its original recovery target.
+An unresolved name delays history certification.
+Losing bodies retain ordinary claim, pin, fork, lease, restore and revision protections.
+Their discovery needs a completed pass over at least one source containing the name, and safe removal still requires complete protection reads.
+If both sources hide the same key, that observer cannot distinguish an abandoned upload from no upload.
+A repeatedly failing scan, a permanent send debt or a continuously held reader gives no cleanup deadline.
+For A historical admission rows and N distinct listed or outstanding names in scope, a pass reads A rows and uses O(A + N log(N+1)) work plus object bytes and provider pagination.
+It retains O(A + N) transient names including listing buffers, plus decoded images.
+The permanent fence remains one row per physical name after settlement.
+
 A retirement delta can be recorded before publication or disappear before coverage, so collection starts from writer claims and tests membership in the covered catalogs.
 Claim transfer names the stored unit on its sealing ring before releasing the claim.
 Retirement reads remaining claims before names to observe either side of that transfer.

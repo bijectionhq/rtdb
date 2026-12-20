@@ -1,3 +1,4 @@
+import RTDB.Reclaim.Kernel
 import RTDB.Reclaim.Provider
 import RTDB.Reclaim.RetirementIdentity
 
@@ -64,6 +65,54 @@ theorem sealed_selection {α : Type} (digest : α → Nat) (seal : Nat)
     image ∈ images.filter (fun i => digest i == seal) ↔
       image ∈ images ∧ digest image = seal := by
   simp [List.mem_filter]
+
+open RTDB.Reclaim.Kernel.Reservation
+
+/-- RootInventory and the position reader use independent name sources.
+Only successful fresh reads enter selection. An unavailable read aborts
+the pass before this projection. A missing object has no image. -/
+def recoveryBodies (listed : List Nat) (rows : List (Nat × Bool))
+    (fresh : Nat → Option Nat) (seal : Nat) : List Nat :=
+  ((sweepNames listed rows).eraseDups.filterMap fresh).filter (fun body => body == seal)
+
+theorem recovery_body_iff (listed : List Nat) (rows : List (Nat × Bool))
+    (fresh : Nat → Option Nat) (seal body : Nat) :
+    body ∈ recoveryBodies listed rows fresh seal ↔
+      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = seal := by
+  simpa only [recoveryBodies, List.mem_filterMap, List.mem_eraseDups] using
+    (sealed_selection (fun x : Nat => x) seal ((sweepNames listed rows).eraseDups.filterMap fresh) body)
+
+/-- The admission directory can find a loser even when the object
+listing omits it. Its body cannot stand in for the installed seal. -/
+theorem named_loser (listed : List Nat) (rows : List (Nat × Bool))
+    (fresh : Nat → Option Nat) (key seal body : Nat)
+    (owed : (key, false) ∈ rows) (read : fresh key = some body) (lost : body ≠ seal) :
+    key ∈ sweepNames listed rows ∧ body ∈ (sweepNames listed rows).eraseDups.filterMap fresh ∧
+    body ∉ recoveryBodies listed rows fresh seal := by
+  have found : key ∈ sweepNames listed rows := List.mem_append.mpr (Or.inr
+    (List.mem_map.mpr ⟨(key, false), List.mem_filter.mpr ⟨owed, rfl⟩, rfl⟩))
+  exact ⟨found, List.mem_filterMap.mpr ⟨key, List.mem_eraseDups.mpr found, read⟩,
+    fun h => lost ((recovery_body_iff listed rows fresh seal body).mp h).2⟩
+
+/-- Replaying an erase needs a closed gate and an unpaid admission.
+A fresh miss alone is compatible with both a paused send and a lost
+erase reply. The permanent gate excludes a later admission only after close. -/
+def resumeMissing (gate : Gate) (paid : Bool) : Bool :=
+  decide (gate = .closed) && !paid
+
+theorem resume_requires_close {gate : Gate} {paid : Bool}
+    (retry : resumeMissing gate paid = true) :
+    paid = false ∧ ∀ next, Change gate next → next = .closed := by
+  cases gate with
+  | available => simp [resumeMissing] at retry
+  | closed => exact ⟨by simpa [resumeMissing] using retry, fun _ step => closed_stays step⟩
+
+theorem same_miss_distinct_obligations :
+    sweepNames [] [(7, false)] = [7] ∧
+    resumeMissing (.available 1 1) false = false ∧
+    resumeMissing .closed false = true ∧ resumeMissing .closed true = false ∧
+    recoveryBodies [8] [(7, false)] (fun k => if k = 7 then none else some 2) 1 = [] := by
+  decide
 
 theorem same_catalog_distinct_debt :
     let images : List (Nat × Nat) := [(7, 1), (7, 2)]
