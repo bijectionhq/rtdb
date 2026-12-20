@@ -34,7 +34,11 @@ pub use logkeeper_law::{
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.
 pub(crate) fn micros_up(duration: Duration) -> u64 {
-    u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).unwrap_or(u64::MAX)
+    checked_micros_up(duration).unwrap_or(u64::MAX)
+}
+
+fn checked_micros_up(duration: Duration) -> Option<u64> {
+    u64::try_from(duration.as_micros() + u128::from(duration.subsec_nanos() % 1_000 != 0)).ok()
 }
 
 /// `duration` in whole microseconds, rounded down; a duration past `u64::MAX` µs saturates.
@@ -148,7 +152,7 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
 ///
 /// It is the lease's first arming (`logkeeper_law::Lease::grant`, law `grant_fence_sound`); `None` is a lease never granted.
 pub fn arm(ceiling: Timestamp, duration: Duration) -> Option<Timestamp> {
-    Lease::<()>::grant(Some(ceiling.0), micros_up(duration)).map(|lease| Timestamp(lease.fence))
+    Lease::<()>::grant(Some(ceiling.0), checked_micros_up(duration)?).map(|lease| Timestamp(lease.fence))
 }
 
 pub use logkeeper_law::Stamp;
@@ -184,8 +188,8 @@ pub fn rate_inflated(duration: Duration, max_rate_ppm: u32) -> Duration {
 /// `start_upper` (`logkeeper_law::arm_deadline`, Lean `Logkeeper.WitnessedTime.Witness.arm`). `None` past the
 /// timestamp range.
 pub fn deadline_with_rate_margin(start_upper: Timestamp, duration: Duration, max_rate_ppm: u32) -> Option<Timestamp> {
-    logkeeper_law::arm_deadline(Some(start_upper.0), logkeeper_law::key_lease_wait_us(micros_up(duration), max_rate_ppm))
-        .map(Timestamp)
+    let wait = logkeeper_law::checked_key_lease_wait_us(checked_micros_up(duration)?, max_rate_ppm)?;
+    logkeeper_law::arm_deadline(Some(start_upper.0), wait).map(Timestamp)
 }
 
 /// Whether a lease holder whose confirmed lease runs for `lease` still safely excludes any successor `elapsed`
@@ -231,6 +235,18 @@ mod tests {
         assert_eq!(arm(Timestamp(5), Duration::from_nanos(3_001)), Some(Timestamp(9)));
         assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(1)), Some(Timestamp(i64::MAX)));
         assert_eq!(arm(Timestamp(i64::MAX - 1), Duration::from_micros(2)), None);
+    }
+
+    #[test]
+    fn saturation_cannot_manufacture_a_deadline_from_the_minimum_timestamp() {
+        let start = Timestamp(i64::MIN);
+        let full = Duration::from_micros(u64::MAX);
+        assert_eq!(arm(start, full), Some(Timestamp(i64::MAX)));
+        assert_eq!(arm(start, full + Duration::from_nanos(1)), None);
+        assert_eq!(deadline_with_rate_margin(start, Duration::ZERO, 1_000_000), None);
+        assert_eq!(deadline_with_rate_margin(start, full, 0), None);
+        let exact = full - Duration::from_micros(LEASE_PRECISION_US);
+        assert_eq!(deadline_with_rate_margin(start, exact, 0), Some(Timestamp(i64::MAX)));
     }
 
     #[test]

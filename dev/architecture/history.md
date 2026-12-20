@@ -223,6 +223,9 @@ It expires once the folded keeper-witnessed lower bound reaches `until`, never b
 An embedded cursor enrollment shares that register's `read` class and collection floor.
 It pins the whole commit of a partial cursor and moves the pin only on consumer acknowledgement.
 The deadline is fixed at enrollment and is capped at ten minutes.
+Enrollment and replay use the earlier of the exact lifetime and retained-cut deadlines.
+An overflowing cap loses to any finite cap, and an overflowing minimum refuses enrollment.
+The writer reuses a grant only strictly before its warning and applies the same strict comparison to a fresh grant's witnessed upper bound.
 Once the caller supplies the witnessed time at the one-minute warning, the embedded feed includes a typed notice with the pinned cursor and expiry, including on an empty read.
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
 An acknowledgement at or below the current pinned commit is already satisfied while the same enrollment holds, even if the acknowledged cut has retired.

@@ -742,6 +742,8 @@ entity ClaimEnd {
     -- The three lawful end sources: release, tombstone, epoch install or an in-place restore's end of session and hold claims; a lease bound judged by a keeper-witnessed lower bound; a declared-loss succession.
     source: ClaimEndSource
     durable_record_position: Integer?
+    -- Arming rounds the duration up to microseconds and refuses an unrepresentable duration or sum.
+    -- A rate-adjusted deadline also refuses a stopped clock or an overflowing inflated wait, even from the minimum timestamp.
     lease_deadline: Integer?
     witnessed_lower_bound: WitnessedInstant?
     loss: LossDeclaration?

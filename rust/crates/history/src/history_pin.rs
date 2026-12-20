@@ -376,11 +376,15 @@ pub struct CursorPinGrant {
 
 impl CursorPinWindow {
     pub fn starting(now: Timestamp, cut_time: Option<Timestamp>) -> Result<Self> {
-        let micros = |duration: Duration| i64::try_from(duration.as_micros()).expect("pin durations fit");
-        let maximum = now.0.saturating_add(micros(CURSOR_PIN_MAX_LIFETIME));
-        let expires = cut_time.map_or(maximum, |time| maximum.min(time.0.saturating_add(micros(MAX_HISTORY_WINDOW))));
-        let window = Self::from_expiry(Timestamp(expires));
-        if window.warn_at <= now {
+        // A cap beyond the timestamp carrier cannot win against a finite cap.
+        // Refuse only when the minimum itself is unrepresentable.
+        let lifetime = rtdb_value::lapse::arm(now, CURSOR_PIN_MAX_LIFETIME);
+        let history = cut_time.and_then(|time| rtdb_value::lapse::arm(time, MAX_HISTORY_WINDOW));
+        let expires = lifetime.into_iter().chain(history).min().ok_or_else(|| {
+            Anomaly::from_code(OUT_OF_WINDOW, "The cursor expiry exceeds the timestamp range")
+        })?;
+        let window = Self::from_expiry(expires);
+        if !rtdb_value::lapse::before(window.warn_at, now) {
             return Err(Anomaly::from_code(OUT_OF_WINDOW, "The retained cut cannot be held long enough to warn before expiry"));
         }
         Ok(window)
@@ -402,7 +406,7 @@ impl CursorPinWindow {
                 bounds.max_ahead_us,
                 Duration::ZERO,
             )
-            || window.warn_at <= witnessed_upper
+            || !rtdb_value::lapse::before(window.warn_at, witnessed_upper)
         {
             return Err(Anomaly::from_code(
                 OUT_OF_WINDOW,
@@ -1065,6 +1069,20 @@ mod tests {
             let armed = HistoryPinState { account: None, settling: Some(release), ..held };
             assert_eq!(fold_pin("held", armed, &live, DEFAULT_PIN_LIMITS, None).unwrap(), HistoryPinState { account, ..armed });
         }
+    }
+
+    #[test]
+    fn cursor_expiry_uses_the_earliest_exact_cap_and_never_clamps_it() {
+        let lifetime = i64::try_from(CURSOR_PIN_MAX_LIFETIME.as_micros()).unwrap();
+        let history = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
+        let last = Timestamp(i64::MAX);
+        let start = Timestamp(last.0 - lifetime);
+        assert_eq!(CursorPinWindow::starting(start, Some(start)).unwrap().expires, last);
+        let later = Timestamp(start.0 + 1);
+        assert_eq!(CursorPinWindow::starting(later, None).unwrap_err().code, OUT_OF_WINDOW);
+        assert_eq!(CursorPinWindow::starting(later, Some(later)).unwrap_err().code, OUT_OF_WINDOW);
+        let cut = Timestamp(last.0 - history - 1);
+        assert_eq!(CursorPinWindow::starting(later, Some(cut)).unwrap().expires, Timestamp(last.0 - 1));
     }
 
     #[test]
