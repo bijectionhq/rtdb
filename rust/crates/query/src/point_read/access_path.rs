@@ -1,17 +1,12 @@
 use std::collections::BTreeSet;
 
 use rtdb_plan::{Scan, ScanPath};
-use rtdb_query_scan::CandidateIids;
 use rtdb_value::{id::Iid, time::TemporalBounds};
 
 use crate::{CatalogSnapshot, DatabaseSnapshot};
 use crate::scan_admission::ScanAdmission;
 
 use super::gather::PointGatherer;
-
-pub(crate) struct PrimaryAccess {
-    pub(crate) candidate_iids: Option<CandidateIids>,
-}
 
 pub(crate) struct AccessPathSelection<'a> {
     pub(crate) gatherer: &'a PointGatherer<'a>,

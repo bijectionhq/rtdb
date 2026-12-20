@@ -15,33 +15,13 @@ use rtdb_query_scan::side_index::{IndexAnswer, OrderedEntry, OrderedStream, Part
 use crate::{
     point_read::{
         PointOutcome, PointRead,
-        access_path::{AccessPathSelection, PrimaryAccess},
+        access_path::AccessPathSelection,
         gather::PointGatherer,
     }, execution::Execution, invalid, scan_admission::ScanAdmission};
 
 use super::{PushdownFilters, ScanCursor, bind_partition, persisted_bytes};
 
 const ORDERED_HEAD_WINDOW: usize = 64;
-
-#[derive(Clone)]
-struct ScanProjection;
-
-impl ScanProjection {
-    fn plain(&self) -> PrimaryAccess {
-        PrimaryAccess { candidate_iids: None }
-    }
-
-    fn primary_candidates(&self, candidate_iids: Option<CandidateIids>) -> PrimaryAccess {
-        PrimaryAccess { candidate_iids }
-    }
-
-    fn open(
-        &self, read: PartitionRead<Execution>, access: PrimaryAccess,
-        observation: Arc<dyn ScanObservation>, join_filter: Option<Arc<dyn JoinFilterObservation>>,
-    ) -> PartitionScan<Execution> {
-        PartitionScan::new(read, observation).projected(access.candidate_iids, join_filter)
-    }
-}
 
 fn intersect_confined(
     share: Option<(Iid, Iid)>,
@@ -60,9 +40,9 @@ fn intersect_confined(
 
 fn partition_read(
     mut scan: Scan, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>, bounds: TemporalBounds,
-    access: &PrimaryAccess, pushdowns: Option<Arc<Pushdowns>>, canonical_entity_iids: bool,
+    candidates: Option<&CandidateIids>, pushdowns: Option<Arc<Pushdowns>>, canonical_entity_iids: bool,
 ) -> Result<PartitionRead<Execution>> {
-    if access.candidate_iids.is_some() { scan.access.clear_points(); }
+    if candidates.is_some() { scan.access.clear_points(); }
     let mut read = bind_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone(), bounds)?;
     read.pushdowns = pushdowns.map(PushdownFilters);
     read.canonical_entity_iids = canonical_entity_iids;
@@ -105,7 +85,6 @@ impl ScanCursor {
             analysis.set_pushdowns(pushdowns, &scan.columns, canonical_entity_iids, &execution.context.memory)?;
         }
         let name = scan.table.name.database.clone();
-        let projection = ScanProjection;
         let fragmenter = accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();
         let _gatherer_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
         let gatherers: Vec<_> = database.snapshots().map(|partition| PointGatherer {
@@ -165,7 +144,6 @@ impl ScanCursor {
                             execution: execution.clone(),
                             bounds,
                             confined,
-                            projection: projection.clone(),
                             observation: Arc::clone(&observation),
                             join_filter: join_filter.clone(),
                             pushdowns: pushdowns.clone(),
@@ -180,19 +158,18 @@ impl ScanCursor {
                         if candidates.is_empty() {
                             continue;
                         }
-                        let primary = projection.primary_candidates(Some(candidates));
                         let mut read = partition_read(
                             scan.clone(),
                             &execution,
                             snapshot,
                             storage,
                             bounds,
-                            &primary,
+                            Some(&candidates),
                             pushdowns.clone(),
                             canonical_entity_iids,
                         )?;
                         read.confined = confined;
-                        let part = projection.open(read, primary, Arc::clone(&observation), join_filter.clone());
+                        let part = PartitionScan::new(read, Arc::clone(&observation)).projected(Some(candidates), join_filter.clone());
                         if matches!(claim.shape, ClaimShape::Ordered { .. }) {
                             exact_scans.push_back(part);
                         } else {
@@ -207,22 +184,22 @@ impl ScanCursor {
             }
             let (path, opened) = if accelerate {
                 let selector = AccessPathSelection { gatherer, database };
-                open_point_path(&selector, &projection, bounds).await?
+                open_point_path(&selector, bounds).await?
             } else {
                 let path = AccessPathSelection::primary_path(&scan);
-                (path, OpenedPartition::Primary(projection.plain()))
+                (path, OpenedPartition::Primary)
             };
             if let Some(analysis) = &execution.analysis { analysis.record_scan_path(path)?; }
-            let primary = match opened {
+            match opened {
                 OpenedPartition::Empty => continue,
                 OpenedPartition::Rows(batch) => {
                     parts.push_back(ScanPart::Resolved(Some(batch)));
                     continue;
                 }
-                OpenedPartition::Primary(primary) => primary,
+                OpenedPartition::Primary => {},
             };
-            let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none() && context.text_bindings.is_none();
-            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, &primary,
+            let split_allowed = scan.access.points().is_none() && context.text_bindings.is_none();
+            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, None,
                 pushdowns.clone(), canonical_entity_iids)?;
             read.confined = confined;
             // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
@@ -233,12 +210,12 @@ impl ScanCursor {
             };
             match split {
                 Some((depth, basis)) => for prefix in depth.prefixes() {
-                    let fallback = projection.open(PartitionRead { confined: Some(prefix.range()), ..read.clone() }, projection.plain(), Arc::clone(&observation), join_filter.clone());
+                    let fallback = PartitionScan::new(PartitionRead { confined: Some(prefix.range()), ..read.clone() }, Arc::clone(&observation)).projected(None, join_filter.clone());
                     let origin = execution.context.catalog.fragment_origin.clone();
                     let request = Arc::new(ScanFragment::of(&scan, prefix, basis, origin, bounds, &execution.context.timezone));
                     parts.push_back(ScanPart::fragment(request, fallback));
                 },
-                None => parts.push_back(ScanPart::Local(projection.open(read, primary, Arc::clone(&observation), join_filter.clone()))),
+                None => parts.push_back(ScanPart::Local(PartitionScan::new(read, Arc::clone(&observation)).projected(None, join_filter.clone()))),
             }
         }
         if !ordered_heads.is_empty()
@@ -311,7 +288,6 @@ struct OrderedPartitionHead {
     execution: Execution,
     bounds: TemporalBounds,
     confined: Option<(Iid, Iid)>,
-    projection: ScanProjection,
     observation: Arc<dyn ScanObservation>,
     join_filter: Option<Arc<dyn JoinFilterObservation>>,
     pushdowns: Option<Arc<Pushdowns>>,
@@ -355,24 +331,19 @@ impl OrderedHeadSource for OrderedPartitionHead {
                 continue;
             }
             let candidates = CandidateIids::from_set(window, &self.execution.context.memory)?;
-            let primary = self.projection.primary_candidates(Some(candidates));
             let mut read = partition_read(
                 self.scan.clone(),
                 &self.execution,
                 &self.snapshot,
                 &self.storage,
                 self.bounds,
-                &primary,
+                Some(&candidates),
                 self.pushdowns.clone(),
                 self.canonical_entity_iids,
             )?;
             read.confined = self.confined;
-            let mut part = self.projection.open(
-                read,
-                primary,
-                Arc::clone(&self.observation),
-                self.join_filter.clone(),
-            );
+            let mut part = PartitionScan::new(read, Arc::clone(&self.observation))
+                .projected(Some(candidates), self.join_filter.clone());
             while let Some(batch) = part.next_batch().await? {
                 self.pending_batches.push_back(batch);
             }
@@ -402,11 +373,11 @@ impl OrderedHeadSource for OrderedPartitionHead {
 enum OpenedPartition {
     Empty,
     Rows(ColumnBatch),
-    Primary(PrimaryAccess),
+    Primary,
 }
 
 async fn open_point_path(
-    selector: &AccessPathSelection<'_>, projection: &ScanProjection, bounds: TemporalBounds,
+    selector: &AccessPathSelection<'_>, bounds: TemporalBounds,
 ) -> Result<(ScanPath, OpenedPartition)> {
     let gatherer = selector.gatherer;
     let scan = gatherer.scan;
@@ -419,5 +390,5 @@ async fn open_point_path(
         }
     }
     let path = AccessPathSelection::primary_path(scan);
-    Ok((path, OpenedPartition::Primary(projection.plain())))
+    Ok((path, OpenedPartition::Primary))
 }
