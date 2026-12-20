@@ -282,6 +282,71 @@ theorem coherent (es : List (Retained.Event A)) : Coherent (Retained.project es)
   | nil => exact fun _ h => h
   | cons e es ih => exact fun _ h => ih _ (coherent_step h e)
 
+/-- A surviving body came from the initial row or an actual grant.
+Restore and erasure can only remove its body, never synthesize one. -/
+private theorem body_origin (s : Retained.State A) (es : List (Retained.Event A))
+    (k : Retained.Slot) (row : Retained.Row A) (tx : Retained.Tx A)
+    (found : (es.foldl Retained.step s).rows k = some row) (body : row.body = some tx) :
+    Retained.Event.tx tx ∈ es ∨ ∃ prior, s.rows k = some prior ∧ prior.body = some tx := by
+  induction es generalizing s with
+  | nil => exact .inr ⟨row, found, body⟩
+  | cons e es ih =>
+    rcases ih (Retained.step s e) found with later | ⟨before, atStep, intact⟩
+    · exact .inl (List.mem_cons_of_mem _ later)
+    cases e with
+    | floor => exact .inr ⟨before, atStep, intact⟩
+    | tx grant =>
+      simp only [Retained.step] at atStep
+      split at atStep
+      · dsimp only at atStep
+        split at atStep
+        · cases atStep
+          cases intact
+          exact .inl (List.mem_cons_self ..)
+        · exact .inr ⟨before, atStep, intact⟩
+      · exact .inr ⟨before, atStep, intact⟩
+    | erase _ | restore _ _ =>
+      simp only [Retained.step, Retained.redact] at atStep
+      cases present : s.rows k with
+      | none => simp [present] at atStep
+      | some prior =>
+        rw [present] at atStep
+        cases atStep
+        exact .inr ⟨prior, present, kept_body intact⟩
+
+/-- No expected commit position or successful first send is an input.
+Trace an actual answer back through the ordered history of the opening. -/
+theorem retry_origin (es : List (Retained.Event A)) (request : Retained.Request)
+    (duration : Nat) (available caughtUp : Bool) {pos : Core.Pos} {decision : Retained.Decision A}
+    (hit : Retained.observe (Retained.project es) (.retry request) duration available caughtUp =
+      .original pos decision) :
+    ∃ tx, Retained.Event.tx tx ∈ es ∧ tx.request = request ∧ tx.pos = pos ∧ tx.decision = decision := by
+  simp only [Retained.observe, Retained.Query.slot] at hit
+  split at hit
+  · contradiction
+  split at hit
+  · contradiction
+  split at hit
+  · contradiction
+  cases found : (Retained.project es).rows request.slot with
+  | none => simp [found] at hit
+  | some row =>
+    rw [found] at hit
+    dsimp only at hit
+    split at hit
+    · contradiction
+    cases body : row.body with
+    | none => simp [body] at hit
+    | some tx =>
+      simp only [body, Retained.compareBody] at hit
+      split at hit
+      · rename_i same
+        cases hit
+        rcases body_origin (Retained.project []) es _ row tx found body with member | ⟨_, absent, _⟩
+        · exact ⟨tx, member, same.symm, rfl, rfl⟩
+        · cases absent
+      · contradiction
+
 theorem annotate_rows (r past : Retained.State A) (h : Coherent r) (k : Retained.Slot) :
     (annotate (directory r) past).rows k =
       (r.rows k).map (fun row => { row with body := row.body.map fun tx =>
