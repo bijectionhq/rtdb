@@ -69,51 +69,14 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
         Err(keyhome::Error::Unsupported(_))));
 }
 
-struct RecoveryKeyBucket {
-    inner: keyhome::MemoryKeyBucket,
-    refusing: std::sync::atomic::AtomicBool,
-}
-
-impl logkeeper_proto::Objects for RecoveryKeyBucket {
-    fn get<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
-        self.inner.get(path)
-    }
-
-    fn put_if<'a>(
-        &'a self, path: &'a str, bytes: Bytes, condition: logkeeper_proto::Condition,
-    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-        if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
-            return Box::pin(async { Err(logkeeper_proto::RegisterError::Busy) });
-        }
-        self.inner.put_if(path, bytes, condition)
-    }
-}
-
-impl logkeeper_proto::Bucket for RecoveryKeyBucket {
-    fn name(&self) -> &str { self.inner.name() }
-
-    fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
-        self.inner.versioning()
-    }
-
-    fn list<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
-        self.inner.list(path)
-    }
-
-    fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
-        self.inner.delete(path)
-    }
-}
-
 #[tokio::test]
 async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     use keyhome::{Change, Key32, KeyHome, MemoryKeyBucket, MemoryKms};
     use logkeeper_contract::{DbId, HeadVersion, SegmentId};
-    use std::sync::atomic::Ordering::SeqCst;
 
     let serving = Arc::new(MemoryKeyBucket::new("serving"));
     let recovery = Arc::new(RecoveryKeyBucket {
-        inner: MemoryKeyBucket::new("recovery"), refusing: std::sync::atomic::AtomicBool::new(false),
+        inner: MemoryKeyBucket::new("recovery"), refusing: Default::default(),
     });
     let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
@@ -125,14 +88,14 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let stored = format!("keys/{}/{path}", logkeeper_testkit::TEST_DOMAIN);
     let live = recovery.get(&stored).await.unwrap().unwrap().0;
 
-    recovery.refusing.store(true, SeqCst);
+    recovery.refusing.lock().insert(stored.clone());
     assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
     let port = SegmentKeyHome(home.clone());
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
-    recovery.refusing.store(false, SeqCst);
+    recovery.refusing.lock().remove(&stored);
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
@@ -140,7 +103,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     // a local puncture nor the original wrapping pool in its request.
     let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let retry = SegmentKeyHome(restarted);
-    recovery.refusing.store(true, SeqCst);
+    recovery.refusing.lock().insert(stored.clone());
     assert_eq!(retry.reconcile(DbId(99), segment).await, KeyTombstone::Pending);
     assert_eq!(retry.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
     assert_eq!(retry.reconcile(db.db, segment).await, KeyTombstone::Retired);

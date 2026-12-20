@@ -61,6 +61,15 @@ enum Schedule {
 }
 
 impl KeeperSet {
+    /// Lose data calls to every member except one, preserving time witnesses.
+    /// Already lost calls never resume. Clear after crashing the original writer
+    /// and keepers, before a successor may need to repair the predecessor.
+    pub fn isolate_writes(&self, route: Option<(SegmentId, KeeperId)>) -> bool {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return false };
+        *sim.isolated.lock() = route;
+        true
+    }
+
     /// Select one physical position. Never overwrite an unread observation.
     pub fn arm_append_cut(&self, segment: SegmentId, at: Lsn, cut: SimWalCut) -> bool {
         let KeeperBackend::Simulated(sim) = &self.backend else { return false };
@@ -135,6 +144,7 @@ pub(super) struct SimulatedKeepers {
     origin: OnceLock<Tick>,
     entropy: Arc<dyn Entropy>,
     schedule: Mutex<Schedule>,
+    isolated: Mutex<Option<(SegmentId, KeeperId)>>,
     slots: HashMap<KeeperId, Mutex<KeeperSlot>>,
 }
 
@@ -230,6 +240,7 @@ impl SimulatedKeepers {
             origin: OnceLock::new(),
             entropy,
             schedule: Mutex::new(Schedule::Idle),
+            isolated: Mutex::new(None),
             slots,
         });
         for member in shared.members() {
@@ -488,6 +499,12 @@ impl KeeperPort for SimulatedKeeperPort {
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
+            if let SegRequest::Append { segment, .. } | SegRequest::Repair { segment, .. } = &request {
+                let route = *self.shared.isolated.lock();
+                if route.is_some_and(|(target, survivor)| *segment == target && keeper != survivor) {
+                    return std::future::pending().await;
+                }
+            }
             // Admission precedes the scheduling point. Retained restarts
             // replace the process even when the store identity is unchanged.
             let process = self.shared.slots.get(&keeper).and_then(|slot| {

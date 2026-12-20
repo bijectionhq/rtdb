@@ -52,6 +52,52 @@ impl Seats {
         Ok(seat)
     }
 
+    /// The cold image actually opened by this writer, before any subsequent persistence.
+    pub async fn simulated_opened_checkpoint(&self, scope: &ServingScope) -> Result<Option<(u64, [u8; 32])>> {
+        let seat = self.physical_seat(scope).await?;
+        let root = seat.writer().status().opened_checkpoint;
+        self.observed_seat(scope, &seat).await?;
+        Ok(root)
+    }
+
+    /// The caller created a key only, with no installed extent. Check the real
+    /// journal before recording the name, just as on a residual sweep.
+    pub async fn simulated_register_orphan(&self, scope: &ServingScope, id: logkeeper_contract::SegmentId) -> Result<()> {
+        let seat = self.physical_seat(scope).await?;
+        let segment = self.observed_seat(scope, &seat).await?;
+        self.databases.collection().simulated_records().register_segment_lease(
+            scope.r#ref.database_id.0, id, segment.genesis.base, seat.writer().watch_applied().position(),
+        ).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(())
+    }
+
+    pub async fn simulated_recover_leases(&self, scope: &ServingScope) -> Result<()> {
+        let seat = self.physical_seat(scope).await?;
+        let log = self.log(scope.r#ref.database_id);
+        self.databases.collection().simulated_records().recover_segment_leases(&log).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(())
+    }
+
+    pub async fn simulated_leases(
+        &self, scope: &ServingScope, ids: &[logkeeper_contract::SegmentId],
+    ) -> Result<(Vec<(rtdb_log::SegmentKeyState, bool)>, Option<rtdb_log::WitnessedDeadline>)> {
+        use rtdb_reclaim_ledger::collection::LeaseScope;
+        let seat = self.physical_seat(scope).await?;
+        let log = self.log(scope.r#ref.database_id);
+        let leases = self.databases.collection().simulated_records().retired_key_leases(log.database()).await?;
+        let mut states = Vec::new();
+        for &id in ids {
+            let pending = leases.pending_segments.contains(&uuid::Uuid::from_u128(id.0));
+            states.push((log.segment_key_state(&log.db, id).await, pending));
+        }
+        let wait = leases.entries.iter().find(|entry| entry.scope == LeaseScope::Unbounded)
+            .map(|entry| entry.lease_deadline);
+        self.observed_seat(scope, &seat).await?;
+        Ok((states, wait))
+    }
+
     /// Read the adapter's existing Home receipt. Unknown is not proof of non-execution.
     pub async fn simulated_receipt(
         &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity, fingerprint: [u8; 32],

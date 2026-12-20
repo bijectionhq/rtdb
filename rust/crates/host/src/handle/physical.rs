@@ -4,6 +4,51 @@ use rtdb_value::error::Result;
 use super::{Attachment, HostHandle};
 
 impl HostHandle {
+    pub async fn simulated_opened_checkpoint(&self, db: &Attachment) -> Result<Option<(u64, [u8; 32])>> {
+        let root = self.simulated_seats(db)?.simulated_opened_checkpoint(db.serving_scope()).await?;
+        self.simulated_seats(db)?;
+        Ok(root)
+    }
+
+    /// Fill one follow budget plus a final candidate in both insertion and name order.
+    /// No method accepts a caller-selected key for deletion.
+    pub async fn simulated_interrupt_follows(
+        &self, db: &Attachment, media: &crate::memory::MemoryMedia,
+    ) -> Result<Vec<logkeeper_contract::SegmentId>> {
+        let scope = db.serving_scope();
+        let seats = self.simulated_seats(db)?;
+        let (active, _) = seats.simulated_writer(scope).await?;
+        let log = seats.pool_log().database(scope.r#ref.database_id.0);
+        let version = log.head().await.map_err(rtdb_log::log_error)?.version;
+        let mut ids = Vec::new();
+        for _ in 0..=rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
+            ids.push(media.create_orphan(active.db(), version).await?);
+        }
+        ids.sort_unstable();
+        for &id in &ids {
+            seats.simulated_register_orphan(scope, id).await?;
+            media.interrupt_retirement(active.db().db, id).await?;
+        }
+        self.simulated_seats(db)?;
+        Ok(ids)
+    }
+
+    pub async fn simulated_recover_leases(&self, db: &Attachment) -> Result<()> {
+        self.simulated_seats(db)?.simulated_recover_leases(db.serving_scope()).await?;
+        self.simulated_seats(db)?;
+        Ok(())
+    }
+
+    /// For each supplied name, observe regional state and journal membership,
+    /// plus the database’s retained unbounded lease deadline, if present.
+    pub async fn simulated_leases(
+        &self, db: &Attachment, ids: &[logkeeper_contract::SegmentId],
+    ) -> Result<(Vec<(rtdb_log::SegmentKeyState, bool)>, Option<rtdb_log::WitnessedDeadline>)> {
+        let result = self.simulated_seats(db)?.simulated_leases(db.serving_scope(), ids).await?;
+        self.simulated_seats(db)?;
+        Ok(result)
+    }
+
     /// Inspect a retained decision before resending the original adapter submission.
     pub async fn simulated_receipt(
         &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_value::retry_identity::RetryIdentity,

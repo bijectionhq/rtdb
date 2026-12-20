@@ -35,6 +35,46 @@ mod advance_reads;
 #[cfg(test)]
 mod tests;
 
+/// Fail only selected secondary writes. Reads and unrelated key creation remain available.
+#[cfg(any(test, feature = "sim"))]
+pub(crate) struct RecoveryKeyBucket {
+    pub(crate) inner: keyhome::MemoryKeyBucket,
+    pub(crate) refusing: parking_lot::Mutex<std::collections::BTreeSet<String>>,
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl logkeeper_proto::Objects for RecoveryKeyBucket {
+    fn get<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
+        self.inner.get(path)
+    }
+
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: logkeeper_proto::Condition,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
+        if self.refusing.lock().contains(path) {
+            return Box::pin(async { Err(logkeeper_proto::RegisterError::Busy) });
+        }
+        self.inner.put_if(path, bytes, condition)
+    }
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl logkeeper_proto::Bucket for RecoveryKeyBucket {
+    fn name(&self) -> &str { self.inner.name() }
+
+    fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
+        self.inner.versioning()
+    }
+
+    fn list<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
+        self.inner.list(path)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
+        self.inner.delete(path)
+    }
+}
+
 struct SegmentKeyHome(Arc<keyhome::KeyHome>);
 
 impl SegmentKeyReconciliation for SegmentKeyHome {

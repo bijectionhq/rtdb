@@ -71,6 +71,8 @@ pub struct MemoryMedia {
     authority: Arc<LocalAuthority>,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
+    #[cfg(feature = "sim")]
+    recovery: Arc<crate::logkeeper_logs::RecoveryKeyBucket>,
 }
 
 impl MemoryMedia {
@@ -119,9 +121,16 @@ impl MemoryMedia {
         };
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
+        #[cfg(feature = "sim")]
+        let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
+            inner: keyhome::MemoryKeyBucket::new("secondary"), refusing: Default::default(),
+        });
         let key_home = KeyHomeMedia::new(
             StorageDomain::new(MEMORY_DOMAIN)?,
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            #[cfg(feature = "sim")]
+            recovery.clone(),
+            #[cfg(not(feature = "sim"))]
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
             &effects,
@@ -138,6 +147,8 @@ impl MemoryMedia {
             network,
             authority,
             key_home,
+            #[cfg(feature = "sim")]
+            recovery,
         })
     }
 
@@ -380,3 +391,37 @@ pub mod family_ingress;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(feature = "sim")]
+impl MemoryMedia {
+    /// Create a key-only orphan. No keeper or head ever receives this name.
+    /// Only a fresh creation may proceed to the interrupted retirement below.
+    pub(crate) async fn create_orphan(
+        &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
+    ) -> Result<logkeeper_contract::SegmentId> {
+        use logkeeper_contract::SegmentKeys as _;
+        let mut name = [0; 16];
+        let mut key = [0; 32];
+        self.effects.entropy().fill_bytes(&mut name).map_err(rtdb_effects::entropy_failed)?;
+        self.effects.entropy().fill_bytes(&mut key).map_err(rtdb_effects::entropy_failed)?;
+        let segment = logkeeper_contract::SegmentId(u128::from_be_bytes(name));
+        self.key_home.segment_keys().await?.create(db, segment, version, &keyhome::Key32::new(key)).await
+            .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("Orphan creation: {error:?}")))?;
+        Ok(segment)
+    }
+
+    pub(crate) async fn interrupt_retirement(
+        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+    ) -> Result<()> {
+        self.recovery.refusing.lock().insert(format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)));
+        match self.key_home.segment_keys().await?.delete_segment_key(db.0, segment.0).await {
+            Err(keyhome::Error::Unsettled(_)) => Ok(()),
+            other => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Expected primary retirement only: {other:?}"))),
+        }
+    }
+
+    /// Restore availability only. A later follow still has to write the tombstone.
+    pub fn resume_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> bool {
+        self.recovery.refusing.lock().remove(&format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)))
+    }
+}
