@@ -615,3 +615,6 @@ mod tests {
         assert_eq!(silent.retry_after(), Some(logkeeper_contract::fence_retry_after(900)));
     }
 }
+
+#[cfg(feature = "test-support")]
+mod physical;

@@ -259,3 +259,6 @@ async fn create(node: &NodeParts, name: &str) -> Result<DatabaseId> {
 fn not_served(name: &str, why: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::NOT_SERVED, format!("This node does not serve {name}: {why}"))
 }
+
+#[cfg(feature = "sim")]
+mod physical;

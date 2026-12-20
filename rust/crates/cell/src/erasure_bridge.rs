@@ -297,3 +297,11 @@ impl ParkedFloorReader for OpenedParkedFloor {
         terminals.retains_terminal_root(database, through).await
     }
 }
+
+#[cfg(feature = "test-support")]
+impl DomainCollection {
+    pub(crate) async fn purge_simulated_answers(&self, database: Uuid) -> Result<()> {
+        let answers = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.units.ephemeral_custody(), database);
+        answers.purge_matching(&self.units, &self.objects, |_, _| Ok(true)).await
+    }
+}

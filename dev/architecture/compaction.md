@@ -110,3 +110,14 @@ Binaries from before the change reject files with those newly admitted redaction
 The E0 deployment record for this cut is zero users and a clean reinstall at cutover.
 The cut allocated no public wire numbers.
 At `da19c298e53d64e416731350fad1e01349b4d042`, readers without table-wide row authority began projecting both already persisted and newly masked redactions to ordinary delete coverage across the serving routes.
+
+## Hosted simulation observations
+
+On the attached writer, `simulated_instants` submits two interleaved batches through the typed writer, with the supplied series id in a dedicated companion table.
+`simulated_pack_through` requests an exact floor, refuses a clamp and reports the registered root after local maintenance.
+Only the applied manifest counts and `simulated_instant_rows` after opening that database can evidence the physical reduction and the surviving committed origins.
+The correction retains the bytes at 20 while changing its position, so restore must recover the earlier position as well as remove 50.
+Witness generation is sampled separately from the head.
+`simulated_purge_answers` selects every ephemeral body for the database and reports the observed fence after the walk.
+This is simulated custody loss, independent of logical erasure and payload disposal.
+A lost tenure or cancelled await can leave ordered effects without an observation.

@@ -1,0 +1,168 @@
+//! Passive simulation controls on the installed writer. Losing tenure after a
+//! command refuses the observation, without undoing any ordered effects.
+
+use std::sync::Arc;
+use rtdb_cell_records::records::ServingScope;
+use rtdb_typed::{
+    instant::{Edit, Op, Sample},
+    model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
+    submit::{Evidence, Mutation, Submit, SubmitSeal},
+};
+use rtdb_value::{
+    error::{Anomaly, Result}, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp,
+};
+
+use super::{Seat, Seats};
+
+fn history_table() -> TableName {
+    TableName::new("app", "packed_history").expect("fixed simulation table")
+}
+
+fn put(id: &[u8], at: u8) -> Mutation {
+    Mutation::InstantSeries(Edit {
+        table: history_table(), place: b"public".to_vec(), series_id: id.to_vec(),
+        key_payload: id.to_vec(), label: b"public".to_vec(),
+        op: Op::Put(Sample {
+            at_micros: i64::from(at), value: vec![at], label: b"public".to_vec(), units: Default::default(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    })
+}
+
+async fn submit(seat: &Seat, retry: u8, ops: Vec<Mutation>) -> Result<(u64, i64)> {
+    let writer = seat.writer();
+    let binding = writer.adapter_writer().await?;
+    let request = Submit {
+        fence_lineage: None, database_id: binding.db_log.bytes(),
+        retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![], ops, alternative: None, within: None,
+    };
+    let (receipt, _) = writer.adapter_submit(binding.epoch, [14; 32], request,
+        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await?;
+    if !matches!(receipt.adapter, Some(Evidence::Applied { .. })) {
+        return Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
+            format!("Expected applied instant batch {retry}, got {:?}", receipt.adapter)));
+    }
+    Ok((receipt.basis.position(), receipt.system_time.0))
+}
+
+impl Seats {
+    async fn physical_seat(&self, scope: &ServingScope) -> Result<Arc<Seat>> {
+        let seat = self.writer_for(scope.r#ref.database_id)?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(seat)
+    }
+
+    pub async fn simulated_persist(&self, scope: &ServingScope) -> Result<(u64, [u8; 32])> {
+        let seat = self.physical_seat(scope).await?;
+        let root = seat.maintenance().retained_root(None).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(root)
+    }
+
+    pub async fn simulated_pack_through(&self, scope: &ServingScope, requested: u64) -> Result<(u64, [u8; 32])> {
+        let seat = self.physical_seat(scope).await?;
+        let raised = seat.writer().raise_floor(requested).await?;
+        if raised.floor.position != requested {
+            return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_UNREAD,
+                format!("Requested floor {requested}, observed {}", raised.floor.position)));
+        }
+        let maintenance = seat.maintenance();
+        maintenance.retained_root(None).await?;
+        maintenance.compact_once(self.databases.jobs()).await?;
+        let root = maintenance.retained_root(None).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(root)
+    }
+
+    pub async fn simulated_restore(&self, scope: &ServingScope, micros: i64) -> Result<(i64, u64, [u8; 32])> {
+        let seat = self.physical_seat(scope).await?;
+        let restored = seat.maintenance().restore_to(Timestamp(micros)).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok((restored.cap.0, restored.at, restored.root))
+    }
+
+    async fn witness_generation(&self, scope: &ServingScope) -> Result<u64> {
+        let custody = self.databases.opener().buffers().object_store().ephemeral_custody();
+        Ok(custody.fence(scope.r#ref.database_id.0).await?.generation)
+    }
+
+    pub async fn simulated_physical(&self, scope: &ServingScope) -> Result<(u64, usize, usize, u64)> {
+        let seat = self.physical_seat(scope).await?;
+        let head = seat.maintenance().applied_head().await?;
+        let mut blocks = 0;
+        let mut slots = 0;
+        let table = history_table().table_ref();
+        for (key, store) in &head.instant_series().series {
+            if key.table != table { continue; }
+            blocks += store.blocks().len();
+            slots += store.blocks().iter().map(|block| block.row_count).sum::<usize>();
+        }
+        let generation = self.witness_generation(scope).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok((head.applied_version().0, blocks, slots, generation))
+    }
+
+    pub async fn simulated_purge_answers(&self, scope: &ServingScope) -> Result<u64> {
+        let seat = self.physical_seat(scope).await?;
+        self.databases.collection().purge_simulated_answers(scope.r#ref.database_id.0).await?;
+        let generation = self.witness_generation(scope).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(generation)
+    }
+
+    /// Interleave signed starts across two ordered batches on the same writer.
+    pub async fn simulated_instants(&self, scope: &ServingScope, id: &[u8]) -> Result<[(u64, i64); 2]> {
+        let seat = self.physical_seat(scope).await?;
+        let define = Mutation::Define(TableDef {
+            table: history_table(), valid_mode: ValidMode::Instant, indexes: Vec::new(),
+            expires: false, place_by: None, domain: None,
+            columns: ["value", "label"].into_iter().map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+            }).collect(),
+        });
+        submit(&seat, 1, vec![define]).await?;
+        let first = submit(&seat, 2, vec![put(id, 20), put(id, 40)]).await?;
+        let second = submit(&seat, 3, vec![put(id, 10), put(id, 30)]).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok([first, second])
+    }
+
+    pub async fn simulated_correction(&self, scope: &ServingScope, id: &[u8]) -> Result<(u64, i64)> {
+        let seat = self.physical_seat(scope).await?;
+        let stamp = submit(&seat, 4, vec![put(id, 20), put(id, 50)]).await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(stamp)
+    }
+
+    pub async fn simulated_instant_rows(&self, scope: &ServingScope, id: &[u8]) -> Result<Vec<(i64, u64)>> {
+        use rtdb_database::{feeds::AdapterReadEvidence, serving::HostedDatabase};
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
+        use rtdb_value::labels::ReaderScope;
+        use tokio_util::sync::CancellationToken;
+
+        let seat = self.physical_seat(scope).await?;
+        let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.databases.opener().settings().memory));
+        let query = Query {
+            predicate: Predicate {
+                table: history_table(), places: [b"public".to_vec()].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None,
+            },
+            shape: Shape::InstantSeries { ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let cancel = CancellationToken::new();
+        let (page, delivery) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
+            &ReaderScope::Unrestricted, &cancel, false).await?;
+        self.observed_seat(scope, &seat).await?;
+        let _grant = delivery.grant(&cancel).await?;
+        let incomplete = || Anomaly::from_code(rtdb_database::errors::ANSWER_EGRESS,
+            "Expected one complete committed instant page for the simulation series");
+        let [TypedAnswer { answer: Answer::Rows { rows, resume: None }, .. }] = page.answers.as_slice() else {
+            return Err(incomplete());
+        };
+        rows.iter().map(|(row, origin)| match origin {
+            AdapterOrigin::Committed { database: None, position } if row.id == id => Ok((row.valid.from, *position)),
+            _ => Err(incomplete()),
+        }).collect()
+    }
+}
