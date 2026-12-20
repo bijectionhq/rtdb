@@ -468,6 +468,7 @@ pub struct DueRunner {
     wake_permits: Arc<Semaphore>,
     director: Arc<Semaphore>,
     capacity: Arc<Semaphore>,
+    promotions: Arc<Semaphore>,
     in_memory: Mutex<InMemoryItems>,
     notice: Arc<Notify>,
     failures: TimerFailureCounters,
@@ -479,6 +480,38 @@ const PROCESS_LIMIT: usize = 64;
 static DIRECTORY_READS: Semaphore = Semaphore::const_new(PROCESS_LIMIT);
 static WORKERS: std::sync::LazyLock<Arc<Semaphore>> =
     std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
+
+static PROMOTIONS: std::sync::LazyLock<Arc<Semaphore>> =
+    std::sync::LazyLock::new(|| Arc::new(Semaphore::new(PROCESS_LIMIT)));
+
+// A child keeps its charge even during asynchronous abort. The handle keeps
+// the same charge through join, including a completed or panicked child.
+struct Standby {
+    key: String,
+    charge: Arc<tokio::sync::OwnedSemaphorePermit>,
+    task: JoinSet<()>,
+}
+
+impl Standby {
+    async fn joined(slot: &mut Option<Self>) {
+        match slot {
+            Some(child) => { let _ = child.task.join_next().await; }
+            None => std::future::pending().await,
+        }
+    }
+
+    async fn reap(parked: &mut BTreeMap<DueBucket, Self>) {
+        let shard = std::future::poll_fn(|cx| {
+            for (shard, child) in parked.iter_mut() {
+                if child.task.poll_join_next(cx).is_ready() {
+                    return std::task::Poll::Ready(shard.clone());
+                }
+            }
+            std::task::Poll::Pending
+        }).await;
+        parked.remove(&shard);
+    }
+}
 
 // Scheduling hints only. Acquisition always rereads the shard from page one.
 #[derive(Default)]
@@ -521,6 +554,7 @@ impl DueRunner {
             wake_permits,
             director: Arc::new(Semaphore::new(1)),
             capacity: Arc::clone(&WORKERS),
+            promotions: Arc::clone(&PROMOTIONS),
             in_memory: Mutex::new(InMemoryItems::default()),
             notice: Arc::new(Notify::new()),
             failures: TimerFailureCounters::default(),
@@ -661,7 +695,8 @@ impl DueRunner {
         let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
         let mut pending = VecDeque::new();
         let mut rotations = BTreeMap::new();
-        let mut workers = JoinSet::<(DueBucket, Rotation, Arc<WorkerLease>)>::new();
+        let mut parked = BTreeMap::new();
+        let mut workers = JoinSet::<(DueBucket, Rotation, Option<Standby>, Arc<WorkerLease>)>::new();
         // Keep both futures across unrelated events. Recreating acquire loses FIFO position.
         let mut reads = FuturesUnordered::new();
         let mut admission = FuturesUnordered::new();
@@ -692,7 +727,10 @@ impl DueRunner {
                 _ = cancellation.cancelled() => break,
                 Some(ended) = workers.join_next(), if !workers.is_empty() => {
                     match ended {
-                        Ok((shard, rotation, _lease)) => {
+                        Ok((shard, rotation, standby, _lease)) => {
+                            if let Some(child) = standby {
+                                parked.insert(shard.clone(), child);
+                            }
                             held.remove(&shard);
                             rotations.insert(shard, rotation);
                         }
@@ -702,6 +740,7 @@ impl DueRunner {
                         }
                     }
                 }
+                () = Standby::reap(&mut parked) => (),
                 Some(slot) = admission.next(), if !admission.is_empty() => {
                     let (shard, split): (DueBucket, bool) = pending.pop_front().expect("pending admission");
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
@@ -712,7 +751,7 @@ impl DueRunner {
                     let (grant, grants) = watch::channel(BucketGrant { split, stop: cancellation.child_token() });
                     let task = workers.spawn(Arc::clone(self).serve_bucket(
                         shard.clone(), grants, review_ranges.subscribe(), Arc::clone(&lease),
-                        rotations.remove(&shard).unwrap_or_default(),
+                        rotations.remove(&shard).unwrap_or_default(), parked.remove(&shard),
                     ));
                     held.insert(shard, HeldBucket { grant, task: task.id(), _lease: lease });
                 }
@@ -749,7 +788,18 @@ impl DueRunner {
         drop(rotations);
         // Keep polling a started directory read even while workers drain.
         futures::join!(
-            async { while workers.join_next().await.is_some() {} },
+            async {
+                while !workers.is_empty() || !parked.is_empty() {
+                    tokio::select! {
+                        result = workers.join_next(), if !workers.is_empty() => {
+                            if let Some(Ok((shard, _, Some(child), _))) = result {
+                                parked.insert(shard, child);
+                            }
+                        }
+                        () = Standby::reap(&mut parked) => (),
+                    }
+                }
+            },
             async { let _ = reads.next().await; },
         );
     }

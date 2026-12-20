@@ -506,7 +506,8 @@ theorem omitted_or_revoked :
     7 ∈ nominations [1, 7] [(fun _ => true, [2]), (fun _ => true, [0])] := by
   decide
 
-/-- Outstanding exact time-index keys of one worker, newest first.
+/-- Outstanding exact time-index keys of one runner prefix, newest first.
+A parked child follows the prefix through scanner replacement.
 An offer is at the rank-checked foreground branch, after selection and split.
 A lone predecessor at that branch has already moved to standby.
 Only the foreground return or joining the corresponding child releases a key.
@@ -555,7 +556,8 @@ theorem worker_capacity (events : List BucketEvent) (live : List Nat)
           | nil => by_cases same : key = old <;> simp [bucketStep, same]
           | cons => exact unique
 
-/-- Use a fresh identity per permit, across all directors. An assigned
+/-- Use a fresh identity per permit, across all directors, separately for
+scanners, promotions and directory cycles. An assigned
 acquisition has an empty history until the worker starts. Directory polls,
 revocations and promotions cannot release it. Only the last local drop can.
 The trace is local and does not include work continuing at a remote provider. -/
@@ -589,25 +591,95 @@ theorem process_capacity (events : List SlotEvent) (slots : List (Nat × List Bu
     | worker => simpa [slotStep] using bound
     | directory => exact bound
 
-theorem process_fires (events : List SlotEvent) :
-    ((events.foldl slotStep []).map (fun slot => (slot.2.foldl bucketStep []).length)).sum ≤ 128 := by
-  have localBound : ∀ ws : List (Nat × List BucketEvent),
-      (ws.map (fun slot => (slot.2.foldl bucketStep []).length)).sum ≤ 2 * ws.length := by
-    intro ws
-    induction ws with
-    | nil => simp
-    | cons slot rest ih =>
-      have single := (worker_capacity slot.2 [] (by decide) (by simp)).1
-      simp only [List.map_cons, List.sum_cons, List.length_cons]
-      omega
-  have total := localBound (events.foldl slotStep [])
-  have cap := process_capacity events [] (by decide)
+/-- Project the serial poller under a single permit. Promotion moves
+the foreground to a charged child's poller. Only the prefix projection
+retains both keys. A waiting acquisition has no fire yet. -/
+def pollerStep (key : Option Nat) : BucketEvent → Option Nat
+  | .permission => key
+  | .promote => none
+  | .release k => if key = some k then none else key
+  | .offer k => match key with | some old => some old | none => some k
+
+def polling (slot : Nat × List BucketEvent) : Bool :=
+  (slot.2.foldl pollerStep none).isSome
+
+theorem promotion_keeps_key (key : Nat) :
+    pollerStep (some key) .promote = none ∧
+    pollerStep none (.offer key) = some key ∧
+    bucketStep [key] .promote = [key] ∧
+    bucketStep [key] .permission = [key] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- Count active pollers against both process ledgers, including a
+child parked outside all scanners. Results awaiting join retain a permit
+even after they cease polling. -/
+theorem process_fires (scanners promotions : List SlotEvent) :
+    ((scanners.foldl slotStep []).filter polling).length +
+      ((promotions.foldl slotStep []).filter polling).length ≤ 128 ∧
+    (scanners.foldl slotStep []).length + (promotions.foldl slotStep []).length ≤ 128 := by
+  have foreground := process_capacity scanners [] (by decide)
+  have children := process_capacity promotions [] (by decide)
+  have fs := List.length_filter_le polling (scanners.foldl slotStep [])
+  have ps := List.length_filter_le polling (promotions.foldl slotStep [])
   omega
+
+/-- At a saturated review after the timer, a completed or failed scan
+enables the sweep. Only count batches that returned to the loop.
+The inner option is the exact child transferred with the result. -/
+def pressureResult (scanned ready : Bool) (cached : Nat) (batches : List Nat)
+    (child : Option Nat) : Option (Option Nat) :=
+  if scanned && (!ready || decide (batches.foldl Nat.sub cached = 0))
+  then some child else none
+
+/-- The joined scanner's final drop makes room even if every promotion is
+charged. The next acquisition is by the FIFO winner, not necessarily this
+director. No release appears in the prefix history or promotion ledger. -/
+theorem rotation_room (cached : Nat) (batches : List Nat)
+    (paid : cached ≤ batches.length) (nonempty : ∀ n ∈ batches, 0 < n)
+    (ready : Bool) (child : Option Nat) (id next : Nat) (history : List BucketEvent)
+    (beforeSlots afterSlots : List (Nat × List BucketEvent))
+    (full : beforeSlots.length + 1 + afterSlots.length = 64) :
+    pressureResult true ready cached batches child = some child ∧
+    let slots := beforeSlots ++ (id, history) :: afterSlots
+    let freed := slotStep slots (.lastDrop id)
+    slotStep freed (.acquire next) = (next, []) :: freed := by
+  constructor
+  · simp [pressureResult, rotation_exhausted batches cached paid nonempty]
+  · have left := List.length_filter_le (fun slot : Nat × List BucketEvent => slot.1 != id) beforeSlots
+    have right := List.length_filter_le (fun slot : Nat × List BucketEvent => slot.1 != id) afterSlots
+    have room : (slotStep (beforeSlots ++ (id, history) :: afterSlots) (.lastDrop id)).length < 64 := by
+      have gone : (id != id) = false := by simp
+      simp only [slotStep, List.filter_append, List.filter_cons, gone,
+        Bool.false_eq_true, ite_false, List.length_append]
+      omega
+    simp only [slotStep] at room ⊢
+    rw [if_pos room]
+
+/-- Foreground returns cannot create scanner capacity while an initial
+scan has no end. The former empty-child guard would also refuse a finished
+sweep. A second stuck foreground cannot be counted as a returned batch. -/
+theorem pressure_limits (key : Nat) (batches : List Nat) :
+    pressureResult false false 0 batches (some key) = none ∧
+    pressureResult true true 1 [] (some key) = none ∧
+    pressureResult true true 1 [1] (some key) = some (some key) ∧
+    (some key : Option Nat).isNone = false ∧
+    slotStep ((List.range 64).map fun i => (i, [.offer i, .promote, .offer (i + 64), .release (i + 64)])) (.acquire 64) =
+      ((List.range 64).map fun i => (i, [.offer i, .promote, .offer (i + 64), .release (i + 64)])) := by
+  simp [pressureResult, slotStep]
+
+/-- Child completion stops polling, but the result still occupies its
+permit. Parking, review and scanner replacement do not pay the final drop.
+Only the matching teardown makes that charge available again. -/
+theorem unjoined_charge (id key : Nat) :
+    let held := [SlotEvent.acquire id, .worker id (.offer key),
+      .worker id .permission, .directory, .worker id (.release key)].foldl slotStep []
+    held.length = 1 ∧ held.filter polling = [] ∧ slotStep held (.lastDrop id) = [] := by
+  simp [slotStep, polling, pollerStep]
 
 theorem slow_review_does_not_release (cycles : Nat) :
     (List.replicate cycles SlotEvent.directory).foldl slotStep
-      [(1, [.offer 2, .offer 3, .permission])] = [(1, [.offer 2, .offer 3, .permission])] ∧
-    ([SlotEvent.acquire 1, .worker 1 (.offer 2), .worker 1 (.offer 3),
+      [(1, [.offer 2, .promote, .offer 3, .permission])] = [(1, [.offer 2, .promote, .offer 3, .permission])] ∧
+    ([SlotEvent.acquire 1, .worker 1 (.offer 2), .worker 1 .promote, .worker 1 (.offer 3),
       .worker 1 .permission, .acquire 4].foldl slotStep []).length = 2 ∧
     ([SlotEvent.acquire 1, .directory, .lastDrop 1].foldl slotStep []).length = 0 := by
   refine ⟨?_, rfl, rfl⟩
@@ -630,10 +702,9 @@ theorem churn_without_return (changes : Nat) :
 
 /-- Project the serial loop and its single standby to eventual availability.
 A finite return (including a refusal) frees a slot, irrespective of which
-call finishes first. A nonreturning call needs the review timer and an
-empty standby or the eventual return of its previous occupant.
-This local projection also requires a process standby reservation for
-each new nonreturn. See collection_release_budget for that separate cut. -/
+call finishes first. A nonreturning call needs the review timer and a delivered promotion
+permit, or a joined previous occupant whose permit transfers directly.
+This projection assumes continued polling, rank and timer service. -/
 def reachesNext : Bool → List (Option Nat) → Bool
   | _, [] => true
   | occupied, some _ :: rest => reachesNext occupied rest

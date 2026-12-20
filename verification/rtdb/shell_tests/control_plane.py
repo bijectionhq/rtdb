@@ -2728,8 +2728,14 @@ class ControlPlaneShellTests(ShellCase):
              "(state, self.config.escalation_ceiling)", "(state, self.config.initial_backoff)"),
             ("rank changes replace only the grant of an indexed worker",
              "bucket.grant.send_replace(BucketGrant { split, stop: cancellation.child_token() });", "held.remove(&shard);"),
-            ("the worker carries one standby across grants and joins it on exit",
-             "while standby.join_next().await.is_some() {}", "drop(standby);"),
+            ("the scanner returns its exact standby across grants",
+             "(shard, rotation, standby, lease)", "(shard, rotation, None, lease)"),
+            ("parked children keep a process charge through join and shutdown",
+             "parked.remove(&shard),", "None,"),
+            ("parked children keep a process charge through join and shutdown",
+             "while !workers.is_empty() || !parked.is_empty()", "while !workers.is_empty()"),
+            ("saturated workers yield after a finite sweep",
+             "if scanned && Instant::now() >= rotation {", "if scanned && Instant::now() >= rotation && standby.is_none() {"),
             ("every director pays process capacity before spawning",
              "capacity: Arc::clone(&WORKERS)", "capacity: Arc::new(Semaphore::new(64))"),
             ("pending survivors precede new prefixes",
@@ -2739,11 +2745,11 @@ class ControlPlaneShellTests(ShellCase):
             ("aborting a subscription reaps only its last receiver",
              "drop(self.receiver.take());", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
-             "let _charge = charge;", "drop(charge);"),
+             "let director = Arc::clone(&lease._director);", "let director = Arc::clone(lease);"),
             ("completed workers are reaped before another directory review",
              "Some(ended) = workers.join_next()", "Some(ended) = std::future::pending()"),
             ("one standby keeps the existing fire and drains on rank loss",
-             "standby.spawn(fire);", "drop(fire);"),
+             "let _charge = held;", "drop(held);"),
             ("saturation defers only unstarted maintenance",
              "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet)",
              "self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::Done)"),
@@ -2827,9 +2833,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_due_tenure_cannot_relist_pool_reports(self):
         self.check_forbidden_replacements(
             "due-report", "the due runner never relists the pool's due reports",
-            "let mut invitations = notices.subscribe(&self.pool, &shard);",
+            "let mut subscription = notices.subscribe(&self.pool, &shard);",
             ("let _ = crate::records::ControlFamily::DueReport.prefix(self.pool.as_str(), &[]);\n"
-             "        let mut invitations = notices.subscribe(&self.pool, &shard);",),
+             "        let mut subscription = notices.subscribe(&self.pool, &shard);",),
         )
 
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):

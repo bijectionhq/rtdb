@@ -307,8 +307,10 @@ rule EraseFrameDestruction {
     -- A poll for the same segment number in another database pays no service here.
     -- An eventual response condition on those calls gives no progress without continued scan service.
     -- Count delivered director permits separately from exact-worker releases and from polls for this key.
-    -- One permanently occupied standby in each of 64 workers can prevent a new admission despite foreground completions.
-    -- Pressure rotation requires a completed or failed scan, the review timer, empty standby and eventual slot release.
+    -- A full set of 64 charged standbys still allows returning foregrounds to yield scanners to other eligible prefixes.
+    -- Pressure rotation requires a completed or failed scan, the review timer, finite sweep and actual scanner release.
+    -- A stuck initial page or another foreground unable to return or promote can retain each scanner indefinitely.
+    -- Neither parking nor reacquiring the exact child pays a collection return or acknowledges a remote act.
     -- After a primary retirement lands, a fresh clean pair already closed needs no further dispatch.
     -- Otherwise budget disjoint intervals after healing, each with a fresh timer or idle prefix while lag persists, or charge the interruption.
     -- Charge each interval containing a missing evaluation of a polled copy or a competing nonterminal secondary installation.

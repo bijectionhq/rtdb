@@ -41,32 +41,21 @@ impl DueRunner {
         }
     }
 
-    /// One foreground future and one standby for the whole worker lifetime.
-    /// A blocked page or foreground cannot create another scanner on reacquisition.
+    /// Return the exact child to the director even on revocation. A later
+    /// acquisition takes it back before subscribing or scanning from page one.
     pub(super) async fn serve_bucket(
         self: Arc<Self>, shard: DueBucket, mut grants: watch::Receiver<BucketGrant>, ranges: watch::Receiver<RangeRevisions>,
-        lease: Arc<WorkerLease>, mut rotation: Rotation,
-    ) -> (DueBucket, Rotation, Arc<WorkerLease>) {
-        let mut standby = JoinSet::new();
-        let mut standby_key = String::new();
+        lease: Arc<WorkerLease>, mut rotation: Rotation, mut standby: Option<Standby>,
+    ) -> (DueBucket, Rotation, Option<Standby>, Arc<WorkerLease>) {
         loop {
             let grant = grants.borrow_and_update().clone();
             if !grant.stop.is_cancelled() {
-                self.run_bucket(shard.clone(), grant.split, &grant.stop, ranges.clone(), &mut standby, &mut standby_key, &lease, &mut rotation).await;
-                // Local rank checks can end admission before the next directory review.
+                self.run_bucket(shard.clone(), grant.split, &grant.stop, ranges.clone(), &mut standby, &lease, &mut rotation).await;
                 grant.stop.cancel();
             }
-            if standby.is_empty() {
-                if matches!(grants.has_changed(), Ok(true)) { continue; }
-                break;
-            }
-            tokio::select! {
-                changed = grants.changed() => if changed.is_err() { break; },
-                Some(_) = standby.join_next() => (),
-            }
+            if !matches!(grants.has_changed(), Ok(true)) { break; }
         }
-        while standby.join_next().await.is_some() {}
-        (shard, rotation, lease)
+        (shard, rotation, standby, lease)
     }
 
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
@@ -77,7 +66,7 @@ impl DueRunner {
     /// [`DueRegisters::repair_page`]: crate::due_queue::DueRegisters::repair_page
     async fn run_bucket(
         self: &Arc<Self>, shard: DueBucket, mut split: bool, stop: &CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
-        standby: &mut JoinSet<bool>, standby_key: &mut String, lease: &Arc<WorkerLease>,
+        standby: &mut Option<Standby>, lease: &Arc<WorkerLease>,
         hints: &mut Rotation,
     ) {
         let timers = self.registers.timers();
@@ -112,21 +101,21 @@ impl DueRunner {
                 }
             }
             merge = false;
-            if !standby.is_empty() {
-                deadlines.remove(&*standby_key);
+            if let Some(child) = standby.as_ref() {
+                deadlines.remove(&child.key);
             }
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             // A timer alone must not keep restarting a slow first page.
             // At saturation allow a finite sweep of the cached ready keys
             // after the first pass, without replenishing it on arrivals.
-            if scanned && Instant::now() >= rotation && standby.is_empty() {
+            if scanned && Instant::now() >= rotation {
                 if self.capacity.available_permits() == 0 {
                     remaining.get_or_insert(deadlines.len());
                 } else {
                     rotation = Instant::now() + BUCKET_REVIEW_EVERY;
                 }
             }
-            if remaining.is_some() && standby.is_empty()
+            if remaining.is_some()
                 && (remaining == Some(0) || next.is_none_or(|at| at > rtdb_cell_records::timing::wall_millis(self.wall.as_ref())))
             {
                 break;
@@ -137,7 +126,8 @@ impl DueRunner {
                 biased;
                 _ = stop.cancelled() => break,
                 () = std::future::ready(()), if repair_due => (),
-                Some(_) = standby.join_next(), if !standby.is_empty() => {
+                () = Standby::joined(standby) => {
+                    *standby = None;
                     rescan |= cursor.is_some();
                     repair_at = Some(Instant::from_std(self.monotonic.now().into_std()));
                     continue;
@@ -168,9 +158,9 @@ impl DueRunner {
                         }
                         let runner = Arc::clone(self);
                         let key = work.key();
-                        let charge = Arc::clone(lease);
+                        let director = Arc::clone(&lease._director);
                         let mut fire = Box::pin(async move {
-                            let _charge = charge;
+                            let _director = director;
                             if let Err(error) = runner.fire_work(&work, split).await {
                                 tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
                                 return false;
@@ -184,17 +174,23 @@ impl DueRunner {
                                     repair_at.get_or_insert_with(|| Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                                 }
                             }
-                            () = async {
-                                if standby.is_empty() {
-                                    self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
+                            charge = async {
+                                if let Some(child) = standby.as_mut() {
+                                    // Reuse the exact charge only after the old child returns.
+                                    let _ = child.task.join_next().await;
+                                    Arc::clone(&child.charge)
                                 } else {
-                                    // Both slots occupied. Either return lets the
-                                    // next nomination run, even out of order.
-                                    let _ = standby.join_next().await;
+                                    self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
+                                    Arc::new(Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open"))
                                 }
                             } => {
-                                *standby_key = key;
-                                standby.spawn(fire);
+                                let mut task = JoinSet::new();
+                                let held = Arc::clone(&charge);
+                                task.spawn(async move {
+                                    let _charge = held;
+                                    fire.await;
+                                });
+                                *standby = Some(Standby { key, charge, task });
                             }
                         }
                     }
@@ -209,7 +205,7 @@ impl DueRunner {
                     }
                     continue;
                 }
-                () = tokio::time::sleep_until(rotation), if scanned && remaining.is_none() && standby.is_empty() => continue,
+                () = tokio::time::sleep_until(rotation), if scanned && remaining.is_none() => continue,
                 changed = async {
                     review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
                 } => {

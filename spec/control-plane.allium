@@ -2179,28 +2179,36 @@ entity DueShardTenure {
     -- Relocation, failed current checks, move holds, lost claims and lease expiry can still prevent a collector call.
     -- Recheck rank after popping and before spawning.
     -- One runner keeps one worker indexed per exact shard until join, closing grants on shutdown.
-    -- The worker, promoted future and successful task result retain the same permit until the last reference drops.
-    -- Under saturation after five seconds and a completed or failed scan, an empty standby enables rotation.
+    -- The worker, held entry and successful scanner result share one scanner permit until the last reference drops.
+    -- Across all directors, at most 64 independent promotion permits cover running and unjoined children.
+    -- A promoted fire retains the director, its promotion charge and any admitted wake, without retaining scanner capacity.
+    -- Under saturation after five seconds and a completed or failed scan, begin rotation even with an occupied standby.
     -- Freeze the cached key count and subtract each selected batch without credit for new arrivals.
-    -- Yield at zero or no ready key with empty standby, retaining fire and announcement positions for reacquisition.
+    -- Yield at zero or no ready key, retaining fire and announcement positions for reacquisition.
     -- Restart listing from page one and require the current generation claim regardless of those positions.
-    -- A stalled page, merge, split or continuously occupied standby can prevent rotation.
+    -- A stalled page, merge, split or foreground waiting for both a return and promotion capacity can prevent rotation.
     -- Pending prefixes need continued polling and enough permit returns ahead of them, including across directors.
-    -- One permanent standby in each of 64 workers can block a 65th prefix even while every foreground progresses.
-    -- The same starvation occurs if all 64 first scans extend forever without end or error.
+    -- With 64 permanent promotions a returning foreground still permits scanner rotation and admission of a waiting prefix.
+    -- Another 64 blocked foregrounds can exhaust all scanners.
+    -- No scanner need rotate if all 64 first scans extend forever without end or error.
     -- Losing every directory slot to stalled reads also admits no general discovery guarantee.
     -- A rank or split change revokes admission and replaces only the latest permission.
-    -- Reacquisition reconciles afresh on that same worker while an old fire drains.
-    -- The worker has one foreground and one standby across all such tenures.
+    -- At join park the exact unfinished child under its prefix independently of rotation hints, even on rank or topology loss.
+    -- Reacquisition takes that child before fresh reconciliation while other prefixes cannot inherit it.
+    -- Join parked children independently of directory progress and drain both workers and children at orderly shutdown.
+    -- Forced local abort retains charges until local teardown and supplies no remote outcome.
+    -- One runner has at most one foreground and one standby per exact prefix across all such tenures.
     -- At take_ready, freeze the exact earlier keys in this batch and the outstanding keys of this worker.
     -- Count each distinct matching foreground return or standby join once from selection until the next batch.
     -- An earlier batch release of a reused key, promotion, rank change or another shard's return earns no credit.
-    -- With p earlier keys and h inherited keys, p + h - 1 matching returns suffice for slot reachability when p + h is positive.
+    -- With p earlier keys and h inherited keys, p + h - 1 matching returns suffice for slot reachability when p + h is positive and any required promotion receives capacity.
     -- Two remaining nonreturns can block the next offer despite unbounded global activity.
     -- Reaching that offer still needs the split to return, uninterrupted rank, finite polls and service of the five-second review timer.
     -- A refusal frees capacity without settling the obligation.
     -- A blocked scanner retains the worker and cannot spawn another scanner on review.
-    -- After one bucket review interval with no occupied standby, promote the same unfinished future without releasing its claim or permit.
+    -- After one bucket review interval with no occupied standby, race promotion admission against the same unfinished foreground.
+    -- On admission move that future without releasing its claim, otherwise a foreground return withdraws the wait.
+    -- Joining an existing child during this race transfers its promotion charge directly to the unfinished foreground.
     -- With both slots occupied wait for either return before the next offer.
     -- Exclude only the exact running time-index key while paging and request repair on return.
     -- Stop admission on observed rank loss and drain the existing fires.
@@ -2212,7 +2220,7 @@ entity DueShardTenure {
     -- Pool-level Collect needs no writer wake permit.
     -- The admitted local maintenance future retains its wake permit until return or drop.
     -- Neither a dropped future nor a local permit return proves that a provider or peer stopped or settled the act.
-    -- One nonreturning predecessor cannot block a finite ready prefix given polling, timer service, continued ownership and returning repair and topology calls.
+    -- One nonreturning predecessor cannot block a finite ready prefix given polling, timer service, promotion capacity, continued ownership and returning repair and topology calls.
     -- Count an inherited nonreturn against the same allowance.
     -- Two nonreturning fires can block it and repeated permit timeouts imply no writer service.
     -- Repeated rank loss before the target offer gives no finite service bound.

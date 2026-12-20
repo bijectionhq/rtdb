@@ -793,9 +793,9 @@ A shard tenure checks rank before every fire, stops admitting on rank loss and d
 
 The node agent joins `DueRunner::run` for its pool.
 Concurrent calls on that runner queue at one director permit, also retained by its workers.
-Across all runners in the process, `direct` uses separate FIFO semaphores for 64 directory cycles and 64 worker slots.
+Across all runners in the process, `direct` uses separate FIFO semaphores for 64 directory cycles, 64 scanner slots and 64 promoted fires.
 The worker budget accommodates four unsplit 16-root inventories, with larger inventories sharing turns.
-Neither limit changes the standard sixteen wake permits per runner.
+These limits leave the standard sixteen wake permits per runner unchanged.
 One outstanding directory future reads revisions then topology, independently of local parks, worker joins and one persistent worker acquisition.
 A slow cycle cannot indefinitely overtake a ready join or consume a worker slot.
 It can prevent discovery of new work, including re-entry of a worker that yielded.
@@ -813,29 +813,36 @@ Rank must still hold at pop and dispatch.
 A queued acquisition survives unrelated review and join events, but cancellation and an empty pending queue withdraw it.
 
 When capacity is full, an idle worker also needs to yield.
-After five seconds and the end or failure of a scan, an empty standby permits a finite sweep.
+After five seconds and the end or failure of a scan, the scanner begins a finite sweep even with an occupied standby.
 The worker samples the cached size K once and subtracts each ready batch, including failures.
-It yields with an empty standby at zero or when nothing is ready.
+It yields at zero or when nothing is ready.
 At most K nonempty batches are needed to exhaust this counter, with at most 63 extra selections in the final batch before reaching zero.
 Arrivals never refill it.
-This needs polling, advancing timers, finite scans, returning split and merge calls, and an empty standby at the rotation boundaries.
+This needs polling, advancing timers, finite scans, returning split and merge calls, and a return or promotion for each foreground.
 It does not promise every cached key was offered.
 A join carries forward the last selected fire and announcement keys so rotating past a failing prefix need not restart there.
 These are hints until rank or topology loss, never authority to skip listing or claim validation.
 
-`serve_bucket` owns the standby across successive `run_bucket` calls.
-After five seconds with empty standby the same unfinished foreground future moves there, keeping its permit and claim state.
+`serve_bucket` returns the exact standby with the scanner result.
+The director parks it by prefix until join or transfers it to the next scanner for that prefix.
+Rank loss and pruning hints never prune live children.
+The director polls at most 64 parked handles per turn, independently of directory reads.
+After five seconds with empty standby the same unfinished foreground races a queued promotion acquisition.
+A foreground return withdraws the acquisition.
 With an occupied standby only a foreground return or a joined child makes room.
+A join during that race transfers its charge directly to the still pending foreground.
 The worker suppresses that exact time-index key through reacquisition and repairs after return.
+An arm during a subscription gap needs fresh acquisition from page one.
 An overlapping node or a successor in a different bucket still needs the indexed generation CAS.
 `fire_work` samples the successor deadline after move lookup, inside the measured claim interval.
 Otherwise a lookup lasting a ceiling would leave an immediately due successor even with aligned clocks and a prompt CAS.
 A return can mean stale selection, refusal or failed settlement.
 Neither release nor a keeper wake acknowledges collection.
 
-Each granted slot covers one worker and at most one standby task, hence at most 128 unfinished local fires across all directors.
-The held entry, worker, fire future and successful task result share one charge.
-Normal shutdown stops admission, closes grant watches and joins workers alongside outstanding directory I/O without a deadline.
+One foreground per scanner plus one child per promotion gives at most 128 unfinished local fires across all directors.
+The held entry, worker and successful worker result share the scanner charge.
+The promoted future retains the director and shares a separate charge with its handle through join, including completed unjoined tasks.
+Normal shutdown stops admission, closes grant watches and joins workers and parked children alongside outstanding directory I/O without a deadline.
 A forced task drop aborts local children asynchronously.
 Their own references retain capacity through teardown, and dropping the subscription removes its receiver under the notice lock and reaps only the last channel.
 A process crash loses local timers, cursors and queue positions.
@@ -848,11 +855,13 @@ For N the larger of the preceding and current prefix counts, review takes O(N lo
 Per director retain O(N + 64) prefix entries and at most two cursor keys per remembered prefix, plus the range revisions, local parks and reseats.
 Each worker has a 256-entry notice channel at most, a 64-item batch, 128-entry pages and caches proportional to listed keys and continuations.
 The number of runner objects and callers waiting to enter remains external.
-One inherited stall allows a finite ready suffix given polling, timer service, continued rank, returning shard I/O and finite predecessors.
+One inherited stall allows a finite ready suffix given polling, timer service, continued rank, returning shard I/O and returning foreground predecessors.
 Two stuck fires, a blocked scanner, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
-A single nonreturn in each of 64 standbys can prevent admission of shard 65 while all 64 foregrounds keep completing.
+Previously 64 permanent standbys excluded shard 65 despite returning foregrounds.
+Now a single scanner finishing its sweep and joined under pressure can pass capacity to the next queued director while all 64 promotions remain charged.
+If all 64 foregrounds also stall, no such handoff follows.
 Continuously extending all 64 initial scans without an end or error has the same effect even with no fires.
-Global progress needs a worker to reach an empty standby after scan completion or failure, finish its sweep with an empty standby and actually return its permit, or otherwise release a slot.
+A new nonreturning predecessor needs a delivered promotion permit or a transferable joined charge to yield the foreground.
 
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
