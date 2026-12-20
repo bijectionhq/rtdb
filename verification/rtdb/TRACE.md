@@ -760,7 +760,13 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.restored_map` derives equality across all signed starts after packing, filtering, column reload and rewind.
 `Packed.restored_future` carries origin-bearing rows through subsequent edits without a separate installed-image equality premise.
 `Packed.recovery_cases` allows either atomic root after lost acknowledgement and distinguishes retired cuts from empty answers.
-An authenticated, complete root and suffix, a left inverse on retained slot positions, faithful codec and common policy, clock and page binding remain physical or implementation premises.
+`Packed.native_reload` joins separate time, value, label, metadata, origin, creation and mask projections by position.
+`Packed.ordered_reload` derives signed order and surviving occurrences from sorting and emitting those columns together.
+`Packed.restored_purge` stamps each correction from its commit, applies closure after the edit and reopens the surviving slots.
+`Packed.reopened_history` derives the pre-restore slots from the original commit fold and compares against logical reduction at the cap followed by the new suffix.
+`Packed.same_grant` separates joint admission from joint resource refusal at fixed complete workspace peaks.
+An authentic complete root and suffix, distinct starts within a run, faithful native byte codec and bitmap projections, common policy, clock and page binding remain premises.
+The slot model does not certify the Rust decoder, the particular sort implementation or the workspace estimator.
 No result implies eventual floor advancement or availability under a smaller decode budget.
 The Rust owners are `fold-persisted/src/persisted/timeseries_store/sample_retention.rs`, the transaction delta fold and `tx/src/replay.rs` for inherited closure.
 The theorem assumes authenticated decoding of the kept slots, monotone closure and an admitted cut.

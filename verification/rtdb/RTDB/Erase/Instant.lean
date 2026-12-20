@@ -255,32 +255,70 @@ theorem rewind_scan (cap cut : Nat) (later : cap ≤ cut) (ss : List (Slot α)) 
     · unfold rewind at ih ⊢
       simp [kept, scan, Slot.openAt, ih]
 
-/-- Column order of the stored slot. Physical creation and logical origin have separate fields. -/
-def columns (s : Slot (Nat × α)) : Nat × Nat × α × Bool × List Nat :=
-  (s.born, s.row.1, s.row.2, s.base, s.bits)
+/-- The mask columns are the projections of base and versioned bitmaps at each
+output slot. Join independently emitted columns in their persisted order. -/
+def joinSlots (ss : List (Slot (Nat × α))) (payloads : List α) : List (Slot (Nat × α)) :=
+  let births := ss.map (fun s => s.born)
+  let origins := ss.map (fun s => s.row.1)
+  let base := ss.map (fun s => s.base)
+  let suffix := ss.map (fun s => s.bits)
+  ((births.zip (origins.zip payloads)).zip (base.zip suffix)).map fun c =>
+    ⟨c.1.2, c.1.1, c.2.1, c.2.2⟩
 
-def reload (c : Nat × Nat × α × Bool × List Nat) : Slot (Nat × α) :=
-  ⟨(c.2.1, c.2.2.1), c.1, c.2.2.2.1, c.2.2.2.2⟩
+def reload (ss : List (Slot (Nat × α))) := joinSlots ss (ss.map fun s => s.row.2)
 
-theorem reload_slots (ss : List (Slot (Nat × α))) :
-    (ss.map columns).map reload = ss := by
+theorem reload_slots (ss : List (Slot (Nat × α))) : reload ss = ss := by
   induction ss with
   | nil => rfl
   | cons s ss ih =>
-    rw [List.map_cons, List.map_cons, ih] <;> rfl
+    change s :: reload ss = s :: ss
+    rw [ih]
 
-/-- The remap is shared by the origin, payload and every mask column.
-A left inverse on surviving positions suffices, including when purge removes other positions. -/
-theorem remap {ι κ : Type} (out : ι → κ) (back : κ → ι)
-    (kept : ι → Prop) (inverse : ∀ i, kept i → back (out i) = i)
-    (input : ι → Slot (Nat × α)) (i : ι) (hi : kept i) :
-    reload (columns (input (back (out i)))) = input i := by
-  rw [inverse i hi] <;> rfl
+/-- Signed start, value, label and the metadata projection (units, acceptance and expiry).
+Origin is the fifth native column and is joined by joinSlots. -/
+abbrev Native (α : Type) := Int × List UInt8 × List UInt8 × α
+
+def sampleColumns (ss : List (Slot (Nat × Native α))) : List (Native α) :=
+  let times := ss.map (fun s => s.row.2.1)
+  let values := ss.map (fun s => s.row.2.2.1)
+  let labels := ss.map (fun s => s.row.2.2.2.1)
+  let metadata := ss.map (fun s => s.row.2.2.2.2)
+  times.zip (values.zip (labels.zip metadata))
+
+theorem native_reload (ss : List (Slot (Nat × Native α))) :
+    joinSlots ss (sampleColumns ss) = ss := by
+  induction ss with
+  | nil => rfl
+  | cons s ss ih =>
+    change s :: joinSlots ss (sampleColumns ss) = s :: ss
+    rw [ih]
+
+/-- One run of distinct starts, ordered as by the signed-key map in append_run.
+Project before emitting the columns, so even the masks after a deleted slot move. -/
+def startLE (a b : Slot (Nat × Native α)) : Bool := decide (a.row.2.1 ≤ b.row.2.1)
+
+theorem ordered_reload (input : List (Slot (Nat × Native α))) (keep : Nat × Native α → Bool) :
+    let survivors := input.filter (fun s => keep s.row)
+    let run := survivors.mergeSort startLE
+    let decoded := joinSlots run (sampleColumns run)
+    decoded.Perm survivors ∧ decoded.Pairwise (fun a b => a.row.2.1 ≤ b.row.2.1) := by
+  intro survivors run decoded
+  unfold decoded
+  rw [native_reload]
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  have trans (a b c : Slot (Nat × Native α)) (ab : startLE a b = true) (bc : startLE b c = true) :
+      startLE a c = true := by
+    simp only [startLE, decide_eq_true_eq] at *
+    omega
+  have total (a b : Slot (Nat × Native α)) : (startLE a b || startLE b a) = true := by
+    simp only [startLE, Bool.or_eq_true, decide_eq_true_eq]
+    omega
+  exact (List.pairwise_mergeSort trans total survivors).imp (fun h => of_decide_eq_true h)
 
 def image (floor : Nat) (upper : Nat → Nat) (keep : Nat × α → Bool)
     (ss : List (Slot α)) : List (Slot (Nat × α)) :=
   let surviving := (ss.map (pack floor upper)).filter (fun s => keep s.row)
-  (surviving.map columns).map reload
+  reload surviving
 
 /-- Compare the complete origin-bearing map, before any choice of page, anchor or dependency.
 The right side reads the old history at the restore cap, with no physical packing or reload. -/
@@ -314,6 +352,89 @@ theorem restored_future (floor cap cut : Nat) (retained : floor ≤ cap) (later 
     scan cut (suffix.foldl (write t) (rewind cap (image floor (upper t) keep (source t)))) =
       suffix.foldl (advance t cut) ((scan cap ((source t).map stamp)).filter keep) := by
   rw [future_scan, congrFun (restored_map floor cap cut retained later upper keep source) t]
+
+/-- Stamp the replacement from its transaction, including a late edit at an old
+signed start. Purging that replacement must leave its predecessor masked. -/
+def correction (t : Int) (ss : List (Slot (Nat × α))) (e : Commit α) :=
+  persist e.version ((delta t e).map (fun row => row.map (fun x => (e.version, x)))) ss
+
+def logicalCorrection (t : Int) (cut : Nat) (rows : List (Nat × α)) (e : Commit α) :=
+  if e.version ≤ cut then
+    match delta t e with
+    | none => rows
+    | some none => []
+    | some (some x) => [(e.version, x)]
+  else rows
+
+theorem correction_scan (t : Int) (cut : Nat) (suffix : List (Commit α))
+    (ss : List (Slot (Nat × α))) :
+    scan cut (suffix.foldl (correction t) ss) =
+      suffix.foldl (logicalCorrection t cut) (scan cut ss) := by
+  induction suffix generalizing ss with
+  | nil => rfl
+  | cons e rest ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih]
+    have one : scan cut (correction t ss e) = logicalCorrection t cut (scan cut ss) e := by
+      unfold correction logicalCorrection
+      rw [persist_scan]
+      rcases h : delta t e with _ | (_ | x) <;> simp
+    rw [one]
+
+/-- Reopen, rewind, correct, purge, then reopen again. The logical side has
+neither physical blocks nor a separately supplied origin for the correction. -/
+theorem restored_purge (floor cap cut : Nat) (retained : floor ≤ cap) (later : cap ≤ cut)
+    (upper : Int → Nat → Nat) (source : Int → List (Slot α)) (suffix : List (Commit α))
+    (keep : Nat × α → Bool) :
+    (fun t =>
+      let restored := rewind cap (image floor (upper t) (fun _ => true) (source t))
+      let corrected := suffix.foldl (correction t) restored
+      scan cut (reload (corrected.filter fun s => keep s.row))) =
+    (fun t => (suffix.foldl (logicalCorrection t cut) (scan cap ((source t).map stamp))).filter keep) := by
+  funext t
+  dsimp only
+  rw [reload_slots, rewrite_scan, correction_scan]
+  rw [congrFun (restored_map floor cap cut retained later upper (fun _ => true) source) t]
+  simp
+
+theorem stamp_writes (t : Int) (log : List (Commit α)) (ss : List (Slot α)) :
+    (log.foldl (write t) ss).map stamp = log.foldl (correction t) (ss.map stamp) := by
+  induction log generalizing ss with
+  | nil => rfl
+  | cons e rest ih =>
+    rw [List.foldl_cons, List.foldl_cons, ih]
+    have one : (write t ss e).map stamp = correction t (ss.map stamp) e := by
+      unfold write correction
+      rcases h : delta t e with _ | (_ | x) <;>
+        simp [persist, List.map_map, Function.comp_def, stamp, retract]
+    rw [one]
+
+/-- The source is built from the committed prefix. Only the logical cap and
+the new suffix can contribute, even if an old write in the hole has equal bytes. -/
+theorem reopened_history (floor cap cut : Nat) (retained : floor ≤ cap) (later : cap ≤ cut)
+    (upper : Int → Nat → Nat) (before after : List (Commit α)) (keep : Nat × α → Bool) (t : Int) :
+    let source := before.foldl (write t) []
+    let restored := rewind cap (image floor (upper t) (fun _ => true) source)
+    let corrected := after.foldl (correction t) restored
+    scan cut (reload (corrected.filter fun s => keep s.row)) =
+      (after.foldl (logicalCorrection t cut) (before.foldl (logicalCorrection t cap) [])).filter keep := by
+  have observed := congrFun (restored_purge floor cap cut retained later upper
+    (fun i => before.foldl (write i) []) after keep) t
+  simpa only [stamp_writes, correction_scan, List.map_nil, scan] using observed
+
+theorem purged_correction_keeps_mask :
+    let old : Slot Nat := ⟨11, 1, false, []⟩
+    let restored := rewind 2 (image 2 (fun _ => 2) (fun _ => true) [old])
+    let edit : Commit Nat := ⟨5, [.put (-7) 22]⟩
+    let purged := (correction (-7) restored edit).filter (fun s => s.row.2 != 22)
+    scan 5 (reload purged) = [] ∧ scan 5 restored = [(1, 11)] := by
+  decide
+
+/-- Resource refusal is part of the observation. Equal answers suffice precisely
+when both complete walks fit or both refuse under the same grant. -/
+theorem same_grant (grant left right : Nat) (answer : α) :
+    (if left ≤ grant then some answer else none) = (if right ≤ grant then some answer else none) ↔
+      max left right ≤ grant ∨ grant < min left right := by
+  by_cases l : left ≤ grant <;> by_cases r : right ≤ grant <;> simp [l, r] <;> omega
 
 /-- An atomic root selection can recover either floor after an unanswered publication.
 The old root still applies current closure. Below the new floor a refusal is distinct from vacancy. -/
