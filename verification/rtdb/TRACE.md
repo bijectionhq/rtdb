@@ -584,6 +584,9 @@ The `anchored-receipts`, `window-pending` and `group-commit` shells bind these p
 The historical `lastTx` bound and sample are unnecessary for receipt lookup at a checkpoint.
 `System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
+Its `retry_floor_spends_waits` conjunct bounds completed waits for a retry admitted under that key.
+The fold lower-bounds the session floor, omitting intermediate wall advances and excess backoff.
+Faithful sampling, timer service, writer completion and receipt retention remain separate premises.
 `Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.
 `serialized_install` places the selected mutations between the actual earlier and later changes, and, `ownerMachine` being a `Logkeeper.Fold.machine`, `machine_checkpoint` carries both projections across a cut.
 `non_idempotent_application` demonstrates that an illegal second record would double the accumulator.

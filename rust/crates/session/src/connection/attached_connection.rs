@@ -263,12 +263,13 @@ impl Node {
         let namespace = principal.receipt_namespace().into_bytes();
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
+        let sampled = monotonic.now();
         let now = self.now();
         let key = SubmissionKey::for_commit(commit.key, now, commit.statement_timeout);
         if let Some(original) = self.original_outcome(&key, principal, &database).await? {
             return Ok(original);
         }
-        let submitting = Submitting::new(key, now, commit.statement_timeout);
+        let submitting = Submitting::new(key, now, commit.statement_timeout, sampled);
         let ordered = monotonic.now();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, namespace, submitting, clocks, || self.now(), cancellation).await?;

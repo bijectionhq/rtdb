@@ -15,7 +15,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result,
@@ -237,7 +237,7 @@ pub struct SubmittingMachine {
     retry_floor: Timestamp,
     standing: Standing,
     backoff: Duration,
-    last_non_deciding: Option<(Kind, Option<Duration>)>,
+    last_retry_after: Option<Duration>,
 }
 
 impl SubmittingMachine {
@@ -260,7 +260,7 @@ impl SubmittingMachine {
             retry_floor: now,
             standing: Standing::Clean,
             backoff: Self::INITIAL_BACKOFF,
-            last_non_deciding: None,
+            last_retry_after: None,
         }
     }
 
@@ -318,9 +318,15 @@ impl SubmittingMachine {
 
     /// Charge the elapsed monotonic wait even when the wall clock stalls or moves backwards.
     pub fn on_wait_completed(&mut self, elapsed: Duration) {
-        let micros = i64::try_from(elapsed.as_micros()).unwrap_or(i64::MAX);
-        self.retry_floor = Timestamp(self.retry_floor.0.saturating_add(micros));
+        self.charge(elapsed);
         self.backoff = self.backoff.saturating_mul(2).min(MAX_BACKOFF);
+    }
+
+    // Round each disjoint interval outwards. A fractional microsecond
+    // must not buy another send at an exclusive horizon.
+    fn charge(&mut self, elapsed: Duration) {
+        let micros = elapsed.as_nanos().div_ceil(1_000);
+        self.retry_floor = Timestamp(i64::try_from(i128::from(self.retry_floor.0) + micros as i128).unwrap_or(i64::MAX));
     }
 
     /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
@@ -338,7 +344,7 @@ impl SubmittingMachine {
     }
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
-        self.last_non_deciding = Some((reply.kind.clone(), reply.retry_after()));
+        self.last_retry_after = reply.retry_after();
         let wait = reply.retry_after().map_or(self.backoff, |floor| self.backoff.max(floor));
         self.retry_floor = self.retry_floor.max(now);
         let remaining = self.budget_end.0.saturating_sub(self.retry_floor.0);
@@ -367,7 +373,7 @@ impl SubmittingMachine {
                     COMMIT_DEADLINE_EXCEEDED,
                     "Statement budget exhausted before the write was decided; not applied",
                 );
-                if let Some((_, Some(retry_after))) = &self.last_non_deciding {
+                if let Some(retry_after) = &self.last_retry_after {
                     error = error.with_retry_after(*retry_after);
                 }
                 error
@@ -380,7 +386,7 @@ impl SubmittingMachine {
 
     fn completion_unknown(&self, message: &str) -> Anomaly {
         let mut error = Anomaly::from_code(COMMIT_COMPLETION_UNKNOWN, message);
-        if let Some((_, Some(retry_after))) = &self.last_non_deciding {
+        if let Some(retry_after) = &self.last_retry_after {
             error = error.with_retry_after(*retry_after);
         }
         error
@@ -397,12 +403,13 @@ impl SubmittingMachine {
 /// undecided end passes through [`Self::settle`].
 pub struct Submitting {
     machine: SubmittingMachine,
+    sampled: Tick,
 }
 
 impl Submitting {
     /// A submission starting at `now`, with budget `min(now + statement_timeout, not_after)`.
-    pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
-        Self { machine: SubmittingMachine::new(key, now, statement_timeout) }
+    pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>, sampled: Tick) -> Self {
+        Self { machine: SubmittingMachine::new(key, now, statement_timeout), sampled }
     }
 
     pub fn key(&self) -> &SubmissionKey {
@@ -421,9 +428,24 @@ impl Submitting {
         self.machine.standing()
     }
 
+    // One chain from key admission through binding, resolution, sends and
+    // waits. A regressing sample exhausts the budget even after a lost send.
+    fn sample(&mut self, now: Tick) -> Duration {
+        let prior = std::mem::replace(&mut self.sampled, now);
+        now.into_std().checked_duration_since(prior.into_std()).unwrap_or(Duration::MAX)
+    }
+
+    fn observe(&mut self, wall: &dyn WallClock, monotonic: &dyn Monotonic) -> Timestamp {
+        let now = Timestamp(wall.now().as_micros());
+        let elapsed = self.sample(monotonic.now());
+        self.machine.charge(elapsed);
+        now
+    }
+
     /// Admits the next send: refused once the call is cancelled or its budget has lapsed.
-    pub fn admit(&mut self, wall: &dyn WallClock, cancellation: &CancellationToken) -> Result<()> {
-        self.machine.admit(Timestamp(wall.now().as_micros()), cancellation.is_cancelled())
+    pub fn admit(&mut self, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken) -> Result<()> {
+        let now = self.observe(wall, monotonic);
+        self.machine.admit(now, cancellation.is_cancelled())
     }
 
     /// Awaits one send; a cancellation while it is outstanding leaves its fate unknown.
@@ -446,7 +468,8 @@ impl Submitting {
     pub async fn not_decided(
         &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let action = self.machine.on_not_decided(Timestamp(wall.now().as_micros()), reply);
+        let now = self.observe(wall, monotonic);
+        let action = self.machine.on_not_decided(now, reply);
         self.execute_action(action, monotonic, cancellation).await
     }
 
@@ -455,7 +478,8 @@ impl Submitting {
     pub async fn in_doubt(
         &mut self, reply: &Anomaly, wall: &dyn WallClock, monotonic: &dyn Monotonic, cancellation: &CancellationToken,
     ) -> Result<()> {
-        let action = self.machine.on_in_doubt(Timestamp(wall.now().as_micros()), reply);
+        let now = self.observe(wall, monotonic);
+        let action = self.machine.on_in_doubt(now, reply);
         self.execute_action(action, monotonic, cancellation).await
     }
 
@@ -467,13 +491,13 @@ impl Submitting {
             RetryAction::Stop(error) => return Err(error),
             RetryAction::Wait(wait) => wait,
         };
-        let start = monotonic.now();
         tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(self.machine.on_wait_cancelled()),
             _ = monotonic.sleep(wait) => {}
         }
-        self.machine.on_wait_completed(monotonic.now().saturating_duration_since(start).max(wait));
+        let elapsed = self.sample(monotonic.now());
+        self.machine.on_wait_completed(elapsed.max(wait));
         Ok(())
     }
 }
@@ -482,7 +506,7 @@ impl Submitting {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use logkeeper_contract::effects::{Pause, Tick, WallTime};
+    use logkeeper_contract::effects::{Pause, WallTime};
     use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;
@@ -564,9 +588,35 @@ mod tests {
     #[test]
     fn the_budget_is_the_earlier_of_the_statement_deadline_and_not_after() {
         let key = SubmissionKey::Session(client_key(b"k", Timestamp(5_000_000)));
-        assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(1))).budget_end(), Timestamp(2_000_000));
-        assert_eq!(Submitting::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(10))).budget_end(), Timestamp(5_000_000));
-        assert_eq!(Submitting::new(key, Timestamp(1_000_000), None).budget_end(), Timestamp(5_000_000));
+        assert_eq!(SubmittingMachine::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(1))).budget_end(), Timestamp(2_000_000));
+        assert_eq!(SubmittingMachine::new(key.clone(), Timestamp(1_000_000), Some(Duration::from_secs(10))).budget_end(), Timestamp(5_000_000));
+        assert_eq!(SubmittingMachine::new(key, Timestamp(1_000_000), None).budget_end(), Timestamp(5_000_000));
+    }
+
+    #[test]
+    fn stalled_wall_charges_resolution_send_and_fractional_wait_once() {
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(40_001)));
+        let start = Tick::from_std(std::time::Instant::now());
+        let mut sub = Submitting::new(key, Timestamp(0), None, start);
+        let sent = start.saturating_add(Duration::from_millis(20));
+        let elapsed = sub.sample(sent);
+        sub.machine.charge(elapsed);
+        assert!(matches!(sub.machine.on_in_doubt(Timestamp(0), &link_lost()), RetryAction::Wait(_)));
+        let elapsed = sub.sample(sent.saturating_add(Duration::from_nanos(20_000_001)));
+        sub.machine.on_wait_completed(elapsed);
+        let error = sub.machine.admit(Timestamp(0), false).unwrap_err();
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+    }
+
+    #[tokio::test]
+    async fn a_lost_send_exhausts_the_budget_before_sleep_with_a_stalled_wall() {
+        let clock = SteppingClock::new(0);
+        let key = SubmissionKey::Session(client_key(b"k", Timestamp(30_000)));
+        let start = Tick::from_std(tokio::time::Instant::now().into_std() - Duration::from_millis(20));
+        let mut sub = Submitting::new(key, Timestamp(0), None, start);
+        let error = sub.in_doubt(&link_lost(), &clock, &clock, &CancellationToken::new()).await.unwrap_err();
+        assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
+        assert_eq!(clock.0.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -602,14 +652,14 @@ mod tests {
         let timer = SteppingClock::new(0);
         let cancel = CancellationToken::new();
         let key = SubmissionKey::Session(client_key(b"k", Timestamp(60_000)));
-        let mut sub = Submitting::new(key.clone(), Timestamp(0), None);
+        let mut sub = Submitting::new(key.clone(), Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         let busy = overloaded(Duration::from_millis(40));
         sub.not_decided(&busy, &wall, &timer, &cancel).await.unwrap();
         let error = sub.not_decided(&busy, &wall, &timer, &cancel).await.unwrap_err();
         assert_eq!(error.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
         assert_eq!(error.retry_after(), Some(Duration::from_millis(40)));
 
-        let mut sub = Submitting::new(key, Timestamp(0), None);
+        let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap();
         sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap();
         let error = sub.in_doubt(&link_lost(), &wall, &timer, &cancel).await.unwrap_err();
@@ -620,10 +670,10 @@ mod tests {
     async fn submitting_ends_deadline_exceeded_from_clean_and_preserves_retry_after() {
         let clock = SteppingClock::new(1_000_000);
         let key = SubmissionKey::Client(client_key(b"k1", Timestamp(1_050_000)));
-        let mut sub = Submitting::new(key, Timestamp(1_000_000), Some(Duration::from_secs(10)));
+        let mut sub = Submitting::new(key, Timestamp(1_000_000), Some(Duration::from_secs(10)), Tick::from_std(tokio::time::Instant::now().into_std()));
         let cancel = CancellationToken::new();
         let ended = loop {
-            if let Err(error) = sub.admit(&clock, &cancel) { break error; }
+            if let Err(error) = sub.admit(&clock, &clock, &cancel) { break error; }
             if let Err(error) = sub.not_decided(&overloaded(Duration::from_millis(80)), &clock, &clock, &cancel).await { break error; }
         };
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
@@ -635,10 +685,10 @@ mod tests {
     async fn submitting_ends_completion_unknown_when_in_doubt_at_budget_lapse() {
         let clock = SteppingClock::new(1_000_000);
         let key = SubmissionKey::Session(client_key(&[7; 16], Timestamp(1_020_000)));
-        let mut sub = Submitting::new(key, Timestamp(1_000_000), None);
+        let mut sub = Submitting::new(key, Timestamp(1_000_000), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         let cancel = CancellationToken::new();
         let ended = loop {
-            if let Err(error) = sub.admit(&clock, &cancel) { break error; }
+            if let Err(error) = sub.admit(&clock, &clock, &cancel) { break error; }
             clock.advance(Duration::from_millis(25));
             if let Err(error) = sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await { break error; }
         };
@@ -650,7 +700,7 @@ mod tests {
     async fn a_non_deciding_reply_after_a_lost_send_keeps_the_outcome_unknown() {
         let clock = SteppingClock::new(0);
         let key = SubmissionKey::Session(client_key(&[9; 16], Timestamp(1_000_000)));
-        let mut sub = Submitting::new(key, Timestamp(0), None);
+        let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         let cancel = CancellationToken::new();
         sub.in_doubt(&link_lost(), &clock, &clock, &cancel).await.unwrap();
         assert_eq!(sub.standing(), Standing::InDoubt);
@@ -695,10 +745,10 @@ mod tests {
     async fn submitting_returns_cancelled_when_cancelled_before_send() {
         let clock = SteppingClock::new(0);
         let key = SubmissionKey::Session(client_key(&[1; 16], Timestamp(1_000_000)));
-        let mut sub = Submitting::new(key, Timestamp(0), None);
+        let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         let cancel = CancellationToken::new();
         cancel.cancel();
-        let ended = sub.admit(&clock, &cancel).unwrap_err();
+        let ended = sub.admit(&clock, &clock, &cancel).unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::Cancelled));
         assert_eq!(ended.effect(), OutcomeEffect::NotApplied);
     }
@@ -706,7 +756,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancel_while_a_send_is_outstanding_is_completion_unknown() {
         let key = SubmissionKey::Session(client_key(&[2; 16], Timestamp(1_000_000)));
-        let mut sub = Submitting::new(key, Timestamp(0), None);
+        let mut sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
         let cancel = CancellationToken::new();
         let outstanding = async {
             cancel.cancel();

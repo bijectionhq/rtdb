@@ -127,7 +127,7 @@ async fn decide(
         FirstAttempt::None => Place::Home,
     };
     for _ in 0..MAX_UNREAD_RE_RESOLUTIONS {
-        submitting.admit(clocks.wall, cancellation)?;
+        submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         let recorded = if submitting.key().resumable() { recorded(writer, &key, *namespace, anchor, cancellation).await? } else { None };
         if recorded.as_ref().is_some_and(|receipt| matches!(receipt.outcome, Outcome::Otherwise { .. })) {
             if read { return Err(conflicts.refuse()); }
@@ -184,7 +184,7 @@ async fn submit(
     cancellation: &CancellationToken,
 ) -> Result<Option<OrderedReceipt>> {
     loop {
-        submitting.admit(clocks.wall, cancellation)?;
+        submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         match submitting.send(cancellation, writer.transact(request.clone(), cancellation)).await? {
             Ok(receipt) => return Ok(Some(receipt)),
             Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
@@ -261,7 +261,7 @@ mod tests {
     }
 
     fn submitting(key: SubmissionKey) -> Submitting {
-        Submitting::new(key, now(), None)
+        Submitting::new(key, now(), None, clocks().monotonic.now())
     }
 
     fn clocks() -> SubmitClocks<'static> {
@@ -415,7 +415,7 @@ mod tests {
     }
 
     async fn run_within(writer: &FakeWriter, resolutions: &mut Resolutions, timeout: Option<Duration>) -> Result<(rtdb_value::retry_identity::RetryIdentity, Decided)> {
-        let mut submitting = Submitting::new(client_key(), now(), timeout);
+        let mut submitting = Submitting::new(client_key(), now(), timeout, clocks().monotonic.now());
         decide(writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
@@ -506,7 +506,7 @@ mod tests {
     }
 
     async fn commit(writer: &FakeWriter, first: FirstAttempt, timeout: Option<Duration>) -> Result<TransactionResult> {
-        let mut submitting = Submitting::new(client_key(), now(), timeout);
+        let mut submitting = Submitting::new(client_key(), now(), timeout, clocks().monotonic.now());
         complete_write(writer, &mut submitting, &ALICE, [9; 32], None, first, &mut Resolutions::default(), clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new()).await
     }
 
@@ -589,7 +589,7 @@ mod tests {
             receipts.undecided = Some(overloaded());
         }
         let mut resolutions = Resolutions::default();
-        let mut submitting = Submitting::new(client_key(), now(), Some(Duration::from_millis(80)));
+        let mut submitting = Submitting::new(client_key(), now(), Some(Duration::from_millis(80)), clocks().monotonic.now());
         let ended = complete_write(&writer, &mut submitting, &ALICE, [9; 32], None, FirstAttempt::None, &mut resolutions, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20), &CancellationToken::new())
             .await.err().unwrap();
         assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
