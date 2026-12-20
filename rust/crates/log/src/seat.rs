@@ -2170,6 +2170,19 @@ mod tests {
             logkeeper::HeadRegister::put_if(self.judge.as_ref(), key, bytes, condition)
         }
 
+        fn get_directory<'a>(
+            &'a self, domain: &'a logkeeper_contract::DomainId,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::get_directory(self.judge.as_ref(), domain)
+        }
+
+        fn put_directory<'a>(
+            &'a self, domain: &'a logkeeper_contract::DomainId, bytes: bytes::Bytes, condition: logkeeper::Condition,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
+            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            logkeeper::HeadRegister::put_directory(self.judge.as_ref(), domain, bytes, condition)
+        }
+
         fn get_with_register_input<'a>(
             &'a self, key: &'a str, db: &'a logkeeper_contract::DbRef, input: &'a bytes::Bytes,
         ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
