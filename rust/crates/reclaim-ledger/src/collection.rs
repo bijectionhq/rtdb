@@ -12,6 +12,7 @@
 //! - `collection/segment-drop-senders/<db>/<segment>`: orders a withdrawal against competing sends.
 //! - [`LogKeysRetired`] (`collection/log-keys-retired/<db>`): create-only proof that no key of an ended log is left.
 //! - [`KeySweepCursor`] (`collection/key-sweep/<db>`): restartable lexicographic cursor bound to a stable live or terminal sweep scope.
+//! - `collection/segment-demand/<db>`: fresh write identity advertising possible segment work.
 //! - [`RetiredKeyLeases`] (`collection/retired-key-leases/<db>`): bounded keeper-witnessed `L_KEY` lease deadlines
 //!   for punctured/retired upload, image, payload, and unjournalled pre-barrier keys.
 //! - [`FinalRetirement`] (`collection/final-retirement/<db>`): create-only, one per database, written only by the
@@ -32,6 +33,7 @@ use rtdb_log::{DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegmen
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
+use rtdb_store::register::{decode_envelope, encode_envelope, WriteId};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -99,6 +101,7 @@ pub enum CollectionKey {
     KeySweepCursor { database: Uuid },
     SegmentDropCursor { database: Uuid },
     RetiredKeyLeases { database: Uuid },
+    SegmentDemand { database: Uuid },
     FinalRetirement { database: Uuid },
     HeldAnswerFloor { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
@@ -119,6 +122,7 @@ impl CollectionKey {
             | Self::KeySweepCursor { database }
             | Self::SegmentDropCursor { database }
             | Self::RetiredKeyLeases { database }
+            | Self::SegmentDemand { database }
             | Self::FinalRetirement { database }
             | Self::HeldAnswerFloor { database }
             | Self::Claim { database, .. }
@@ -140,6 +144,7 @@ impl CollectionKey {
             Self::LogKeysRetired { database } => format!("log-keys-retired/{}", database.simple()),
             Self::KeySweepCursor { database } => format!("key-sweep/{}", database.simple()),
             Self::SegmentDropCursor { database } => format!("segment-drop-cursor/{}", database.simple()),
+            Self::SegmentDemand { database } => format!("segment-demand/{}", database.simple()),
             Self::RetiredKeyLeases { database } => format!("retired-key-leases/{}", database.simple()),
             Self::FinalRetirement { database } => format!("final-retirement/{}", database.simple()),
             Self::HeldAnswerFloor { database } => return Ok(WitnessFence::key(*database)?),
@@ -202,6 +207,10 @@ impl CollectionKey {
             "key-sweep" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid key-sweep database"))?;
                 Self::KeySweepCursor { database }
+            }
+            "segment-demand" => {
+                let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid segment demand database"))?;
+                Self::SegmentDemand { database }
             }
             "retired-key-leases" => {
                 let database = parse_simple_uuid(tail).ok_or_else(|| bad_key(key, "invalid retired-key-leases database"))?;
@@ -2129,15 +2138,47 @@ impl<'a> CollectionRecords<'a> {
     pub async fn segment_lease_page(
         &self, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<Result<Uuid>>, Option<rtdb_blob::ListContinuation>)> {
-        const DIRECTORY: &str = "collection/retired-key-leases";
+        const DIRECTORY: &str = "collection/segment-demand";
         let page = self.store.list_page(&ObjectKey::new(DIRECTORY)?, after, 16).await?;
         let databases = page.entries.into_iter().map(|entry| {
             let database = entry.key.as_str().strip_prefix(DIRECTORY)
                 .and_then(|suffix| suffix.strip_prefix('/')).and_then(parse_simple_uuid)
-                .ok_or_else(|| bad_key(&entry.key, "invalid retired-key-leases database"))?;
+                .ok_or_else(|| bad_key(&entry.key, "invalid segment demand database"))?;
             Ok(database)
         }).collect();
         Ok((databases, page.next))
+    }
+
+    /// Publish after reading the empty lease tag, before attempting its CAS.
+    /// Even an existing hint needs a fresh identity: a cleaner may hold its tag.
+    async fn advertise_segment_demand(&self, database: Uuid) -> Result<bool> {
+        let key = CollectionKey::SegmentDemand { database }.encode()?;
+        let bytes = Bytes::copy_from_slice(WriteId::fresh().as_uuid().as_bytes());
+        Ok(match self.store.get_tagged(&key).await? {
+            None => matches!(self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),
+            Some((_, tag)) => matches!(self.store.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+        })
+    }
+
+    /// The hint is never evidence for a send. Fence an empty row (including
+    /// absence) before deleting the observed hint, so an earlier advertisement
+    /// cannot authorize a delayed empty-to-pending CAS after cleanup.
+    pub async fn segment_collection_due(&self, database: Uuid) -> Result<bool> {
+        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let (row, tag) = self.tagged_lease_row(&key).await?;
+        if matches!(&row, LeaseRow::Open(leases) if !leases.pending_segments.is_empty()) {
+            return Ok(true);
+        }
+        let hint = CollectionKey::SegmentDemand { database }.encode()?;
+        let Some((_, observed)) = self.store.get_tagged(&hint).await? else { return Ok(false) };
+        if let LeaseRow::Open(leases) = row
+            && !self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?
+        {
+            return Ok(false);
+        }
+        // Sealed is permanent. A conflict leaves the successor for another pass.
+        let _ = self.store.delete_tagged(&hint, &observed).await?;
+        Ok(false)
     }
 
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
@@ -2267,7 +2308,7 @@ impl<'a> CollectionRecords<'a> {
     }
 
     async fn publish_lease_row(&self, key: &ObjectKey, tag: Option<&Tag>, row: LeaseRow) -> Result<bool> {
-        let encoded = serde_json::to_vec(&row).map(Bytes::from).map_err(|_| malformed_retirement())?;
+        let encoded = Bytes::from(encode_envelope(LEASE_FORMAT, &row)?);
         Ok(match tag {
             None => matches!(self.store.create(key, encoded).await?, CreateOutcome::Created(_)),
             Some(tag) => matches!(self.store.replace(key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
@@ -2289,6 +2330,11 @@ impl<'a> CollectionRecords<'a> {
             update(&mut next)?;
             if next == current {
                 return Ok(());
+            }
+            if current.pending_segments.is_empty() && !next.pending_segments.is_empty()
+                && !self.advertise_segment_demand(database).await?
+            {
+                continue;
             }
             if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(next)).await? {
                 return Ok(());
@@ -2751,6 +2797,10 @@ pub struct RetiredKeyLeases {
     pub entries: Vec<RetiredKeyLease>,
 }
 
+// Content tags can repeat even after a successful empty-row fence.
+// The register envelope gives every mutation a fresh identity.
+const LEASE_FORMAT: u32 = 1;
+
 /// Keep the key occupied forever: a delayed create can outlive every journal.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -2761,7 +2811,7 @@ enum LeaseRow {
 
 impl LeaseRow {
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let row: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        let row: Self = decode_envelope(LEASE_FORMAT, bytes).map_err(|_| malformed_retirement())?;
         if let Self::Open(leases) = &row {
             let pending = &leases.pending_segments;
             if pending.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE
@@ -3063,6 +3113,7 @@ mod tests {
             CollectionKey::KeySweepCursor { database: db },
             CollectionKey::SegmentDropCursor { database: db },
             CollectionKey::RetiredKeyLeases { database: db },
+            CollectionKey::SegmentDemand { database: db },
             CollectionKey::Retirement { database: db, identity: (42, [3; 32]) },
             CollectionKey::FinalRetirement { database: db },
             CollectionKey::Claim { database: db, claimant: Claimant::WriterEpoch { epoch: 7, projected: 12, expires: 99 }, ring: Some(ring), object: obj.clone() },
@@ -4092,6 +4143,75 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn demand_cleanup_fences_a_delayed_create_and_an_identical_empty_replacement() {
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("segment-demand");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(17);
+        let key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
+        let hint = CollectionKey::SegmentDemand { database: db }.encode().unwrap();
+        for present in [false, true] {
+            let (_, old) = records.tagged_lease_row(&key).await.unwrap();
+            assert_eq!(old.is_some(), present);
+            assert!(records.advertise_segment_demand(db).await.unwrap());
+            assert!(!records.segment_collection_due(db).await.unwrap());
+            let delayed = LeaseRow::Open(RetiredKeyLeases {
+                pending_segments: vec![Uuid::from_u128(7)], entries: vec![],
+            });
+            assert!(!records.publish_lease_row(&key, old.as_ref(), delayed).await.unwrap());
+            assert!(store.get_tagged(&hint).await.unwrap().is_none());
+        }
+        assert!(records.advertise_segment_demand(db).await.unwrap());
+        let (_, observed) = store.get_tagged(&hint).await.unwrap().unwrap();
+        let (empty, tag) = records.tagged_lease_row(&key).await.unwrap();
+        assert!(records.publish_lease_row(&key, tag.as_ref(), empty).await.unwrap());
+        records.register_segment_lease(db, SegmentId(7), Lsn(3), Lsn(5)).await.unwrap();
+        assert!(matches!(store.delete_tagged(&hint, &observed).await.unwrap(), rtdb_blob::DeleteOutcome::Conflict));
+        assert!(CollectionRecords::new(&store).segment_collection_due(db).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn failed_advertisement_cannot_publish_and_failed_registration_leaves_only_a_hint() {
+        let units = rtdb_unit_store::memory::MemoryUnits::new();
+        let probe = rtdb_blob::probe::Probe::new();
+        let store = units.reader(|inner| probe.decorate(inner));
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(3);
+        for family in ["segment-demand", "retired-key-leases"] {
+            probe.fail_next_write(family);
+            assert!(records.register_segment_lease(db, SegmentId(7), Lsn(3), Lsn(5)).await.is_err());
+            assert!(records.retired_key_leases(db).await.unwrap().pending_segments.is_empty());
+            let (page, _) = records.segment_lease_page(None).await.unwrap();
+            assert_eq!(page.len(), usize::from(family == "retired-key-leases"));
+            assert!(!records.segment_collection_due(db).await.unwrap());
+            assert!(records.segment_lease_page(None).await.unwrap().0.is_empty());
+        }
+        assert_eq!(probe.failures(), 2);
+    }
+
+    #[tokio::test]
+    async fn one_registration_among_ten_thousand_lease_rows_takes_one_demand_page() {
+        let store = rtdb_unit_store::memory::units();
+        let records = CollectionRecords::new(&store);
+        let deadline = RetiredKeyLease {
+            scope: LeaseScope::Unbounded, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(100),
+        };
+        for n in 1..10_000 {
+            records.record_retired_key_leases(Uuid::from_u128(n), &[deadline], None).await.unwrap();
+        }
+        let db = Uuid::from_u128(10_000);
+        for id in [7, 7, 8] {
+            records.register_segment_lease(db, SegmentId(id), Lsn(3), Lsn(5)).await.unwrap();
+        }
+        let (page, next) = CollectionRecords::new(&store).segment_lease_page(None).await.unwrap();
+        assert!(next.is_none());
+        assert_eq!(page.into_iter().collect::<Result<Vec<_>>>().unwrap(), [db]);
+        assert!(records.segment_collection_due(db).await.unwrap());
+        assert_eq!(records.retired_key_leases(db).await.unwrap().pending_segments,
+            [Uuid::from_u128(7), Uuid::from_u128(8)]);
+    }
+
+    #[tokio::test]
     async fn sealed_name_excludes_a_delayed_create_even_after_settlement() {
         let store = rtdb_unit_store::memory::units();
         let records = CollectionRecords::new(&store);
@@ -4176,7 +4296,7 @@ mod tests {
         };
         let leases_key = CollectionKey::RetiredKeyLeases { database: db }.encode().unwrap();
         let (_, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
-        let bytes = Bytes::from(serde_json::to_vec(&LeaseRow::Open(pruned)).unwrap());
+        let bytes = Bytes::from(encode_envelope(LEASE_FORMAT, &LeaseRow::Open(pruned)).unwrap());
         assert!(matches!(store.replace(&leases_key, &tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)));
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
@@ -4293,7 +4413,7 @@ mod tests {
             LeaseRow::Open(row) => row,
             LeaseRow::Sealed => panic!("a rotation must leave discovery open"),
         };
-        let mut stored = serde_json::to_vec(&LeaseRow::Open(row.clone())).unwrap();
+        let mut stored = encode_envelope(LEASE_FORMAT, &LeaseRow::Open(row.clone())).unwrap();
         for _ in 0..4 {
             row = reopen(&stored);
             assert_eq!(&row.pending_segments[..budget], &ids[..budget]);
@@ -4303,7 +4423,7 @@ mod tests {
         for served in ids[..48].chunks_exact(budget) {
             row = reopen(&stored);
             row.rotate_served_prefix(served);
-            stored = serde_json::to_vec(&LeaseRow::Open(row.clone())).unwrap();
+            stored = encode_envelope(LEASE_FORMAT, &LeaseRow::Open(row.clone())).unwrap();
         }
         row = reopen(&stored);
         assert_eq!(&row.pending_segments[..budget], &ids[48..]);
@@ -4334,7 +4454,7 @@ mod tests {
         leases.rotate_served_prefix(&ids[32..48]);
         assert_eq!(leases, removed);
         leases.pending_segments.push(ids[48]);
-        assert!(LeaseRow::decode(&serde_json::to_vec(&LeaseRow::Open(leases)).unwrap()).is_err());
+        assert!(LeaseRow::decode(&encode_envelope(LEASE_FORMAT, &LeaseRow::Open(leases)).unwrap()).is_err());
     }
 
     #[tokio::test]

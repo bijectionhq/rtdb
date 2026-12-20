@@ -826,17 +826,48 @@ A hosted residual sweep registers each name then awaits Collect admission before
 An arm racing a live claim sets its re-arm bit.
 A missing reporter refuses that send.
 A crash after registration can leave the queue empty, just as if registration had never happened.
-`Agent::run` therefore joins a lease walk alongside the due runner on every serving node, independent of writer residency, keeper time and shard rank.
-Startup and wrap start at the first page of `collection/retired-key-leases`.
-Each five-second review tick admits one provider page of at most 16 names.
-For each valid name a fresh nonempty array and a route here (or no remaining route) nominate the ordinary Collect timer.
-A foreign route waits for its own node.
-Each row has one review interval including the route and timer operations, so a failed predecessor costs one wait at most under cooperative polling.
-A timeout can leave a late arm, which remains subject to generation and move checks.
-A page failure restarts the walk, and an insertion behind the cursor waits for wrap.
-The walk retains one opaque continuation and a page per node.
-It requires a finite faithful provider traversal through the target, an available route lookup and a successful arm within some serviced visit.
-Repeated loss before that page, a hung LIST or unbounded insertion ahead can prevent selection indefinitely.
+`CollectionRecords::update_key_leases` reads the empty lease tag, conditionally publishes a fresh 16-byte `WriteId` at `collection/segment-demand/<db>`, then compares the lease tag.
+A marker conflict retries from the lease read and a failed marker write stops the attempt.
+A crash before the lease CAS can leave an extra marker.
+While pending is nonempty, additions, retries and rotations reuse that marker.
+The marker contains no route, segment array, deadline or permission.
+Only the ordinary lease CAS following confirmation and keeper time removes a registered identity.
+
+`Agent::run` joins demand discovery independently of writer residency, keeper time and shard rank.
+`segment_collection_due` reads the tagged lease, so a nonempty row needs no second GET before route lookup.
+The current pool (also a node observing no remaining route) can nominate Collect.
+A foreign route waits for its own pool and a late arm still faces move, claim and generation checks.
+For an empty row the cleaner captures the marker tag, fences the sampled lease by rewriting it under a fresh register envelope (create on absence), then deletes only that marker tag.
+A permanent seal already fences all registrations.
+A registration that advertised before the fence either wins the lease CAS first, blocking that fence, or loses its old lease tag.
+A registration reading after the fence replaces the marker identity, blocking any delayed delete.
+Without fresh identities, a content-tagged store could accept a late empty-row CAS or remove a recreated marker.
+A failed fence or delete can cost another visit, never a lost hold under the register contract.
+
+Each non-draining node reads the pool's `DueBuckets/segment-demand` position and lists at most 16 demand names per five-second review.
+It joins their attempts concurrently, then conditionally publishes the next opaque token or wraps under the original tag.
+A sibling advance, even around a full cycle, invalidates a delayed write.
+A single-page cycle writes no cursor.
+LIST failure keeps the position for one retry, then wraps to recover from expired tokens.
+A lost cursor reply counts only if the write landed.
+A crash before publication repeats work and a crash after publication resumes on the next page.
+LIST and each nomination have five-second cooperative timeouts within a fifteen-second pass including cursor I/O.
+Cancellation ends local waiting and does not bound outstanding remote work.
+
+With 9,999 inactive leases before one pending row and full pages, the old walk needed 625 ticks (3,120 seconds from the immediate first tick to the last at ideal cadence), plus any overruns from sequential waits.
+Repeated one-page tenures could miss forever.
+Once stale hints drain, the new case takes one LIST and one lease GET plus cursor read, route and arm per node.
+An empty cycle costs a cursor read and LIST.
+For A pending and S stale names, a full packed traversal takes ceil((A+S)/16) nonempty pages and at most one cursor CAS per page.
+Cleanup adds a marker GET, at most one lease CAS and a tagged delete per stale row.
+First registration adds a marker GET and conditional write per attempt.
+Retained state is one marker per advertised database, one token per pool, and up to 16 concurrent visits per node, in addition to the authoritative rows and provider versions.
+With 10,000 active or stale names the packed cost is still 625 pages.
+The actual bound counts returned pages including short, duplicate and empty pages.
+Progress requires a shared provider namespace with resumable finite coverage of stable names, successful cursor turns through the target and a serviced fresh route and arm.
+Arrivals behind the cursor need wrap.
+Repeated loss before advance, repeated token expiry, omission, unbounded arrivals ahead or unavailable stores defeat progress.
+Neither advancement nor timeout proves a poll of every downstream service, settlement or visible acknowledgement.
 On restart the range directory and announcement repair recover published demand without a writer notification.
 The native keeper wake is volatile and must be offered again after restart.
 Collect reads the post-pass pending array once more and retains its invitation even if the extent journal is empty.

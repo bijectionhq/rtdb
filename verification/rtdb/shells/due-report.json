@@ -3,19 +3,27 @@
     {
       "paths": ["rust/crates/cell/src/agent.rs"],
       "require": {
-        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?loop \\{.*?ticks\\.tick\\(\\)\\.await;.*?restore_segment_collections\\(\\s*&records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\), after\\.as_ref\\(\\),.*?after = page\\.unwrap_or_else"
+        "ordinary node startup revisits lease pages without a writer": "(?s)self\\.restore_collections\\(cancellation\\.clone\\(\\)\\),.*?async fn restore_collections.*?loop \\{.*?ticks\\.tick\\(\\)\\.await;.*?restore_segment_collections\\(\\s*&records, seats\\.registers\\(\\), seats\\.cell\\(\\), seats\\.pool\\(\\),.*?timeout\\(3 \\* BUCKET_REVIEW_EVERY, pass\\)"
       }
     },
     {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
-        "lease discovery pages the register family": "(?s)pub async fn segment_lease_page.*?DIRECTORY: &str = \"collection/retired-key-leases\";\\s*let page = self\\.store\\.list_page\\(&ObjectKey::new\\(DIRECTORY\\)\\?, after, 16\\)\\.await\\?;.*?Ok\\(\\(databases, page\\.next\\)\\)"
+        "lease discovery pages the register family": "(?s)pub async fn segment_lease_page.*?DIRECTORY: &str = \"collection/segment-demand\";\\s*let page = self\\.store\\.list_page\\(&ObjectKey::new\\(DIRECTORY\\)\\?, after, 16\\)\\.await\\?;.*?Ok\\(\\(databases, page\\.next\\)\\)",
+        "first demand is advertised under a fresh identity before lease publication": "(?s)async fn advertise_segment_demand.*?WriteId::fresh\\(\\).*?self\\.store\\.replace\\(&key, &tag, bytes\\).*?async fn update_key_leases.*?self\\.tagged_lease_row\\(&key\\).*?if current\\.pending_segments\\.is_empty\\(\\) && !next\\.pending_segments\\.is_empty\\(\\)\\s*&& !self\\.advertise_segment_demand\\(database\\)\\.await\\?\\s*\\{\\s*continue;\\s*\\}\\s*if self\\.publish_lease_row\\(&key, tag\\.as_ref\\(\\), LeaseRow::Open\\(next\\)\\)",
+        "cleanup fences the empty lease before deleting just the sampled marker": "(?s)pub async fn segment_collection_due.*?self\\.tagged_lease_row\\(&key\\).*?if !leases\\.pending_segments\\.is_empty\\(\\)\\) \\{\\s*return Ok\\(true\\);.*?Some\\(\\(_, observed\\)\\) = self\\.store\\.get_tagged\\(&hint\\).*?&& !self\\.publish_lease_row\\(&key, tag\\.as_ref\\(\\), LeaseRow::Open\\(leases\\)\\)\\.await\\?\\s*\\{\\s*return Ok\\(false\\);.*?self\\.store\\.delete_tagged\\(&hint, &observed\\).*?async fn publish_lease_row.*?encode_envelope\\(LEASE_FORMAT, &row\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell-due/src/due_queue.rs"],
+      "require": {
+        "demand traversal retries a failed continuation and compares the original pool tag": "(?s)pub async fn collection_pass.*?ControlFamily::DueBuckets\\.key\\(pool\\.as_str\\(\\), &\\[\"segment-demand\"\\]\\).*?pub async fn finish_collection_pass.*?CollectionPosition::After\\(token\\) => \\(CollectionPosition::Retry\\(token\\), Some\\(error\\)\\).*?cas_env\\(self\\.store, &pass\\.key, pass\\.tag\\.as_ref\\(\\), &position, COLLECTION_PASS_FORMAT\\)"
       }
     },
     {
       "paths": ["rust/crates/cell/src/node_dues.rs"],
       "require": {
-        "restore reads the lease before a bounded routed arm": "(?s)records\\.segment_lease_page\\(after\\)\\.await\\?;.*?if records\\.retired_key_leases\\(db\\.0\\)\\.await\\?\\.pending_segments\\.is_empty\\(\\)\\s*\\|\\| member_pool\\(registers, cell, pool, db\\)\\.await\\?\\.is_some\\(\\).*?arm_member_drops\\(registers, pool, db, &\\[DueKind::Collect\\]\\)\\.await.*?timeout\\(rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY, restore\\)\\.await",
+        "restore reads the lease before a bounded routed arm": "(?s)timers\\.collection_pass\\(pool\\)\\.await\\?;.*?records\\.segment_lease_page\\(pass\\.after\\(\\)\\).*?join_all\\(databases\\.into_iter\\(\\)\\.map.*?if !records\\.segment_collection_due\\(db\\.0\\)\\.await\\?\\s*\\|\\| member_pool\\(registers, cell, pool, db\\)\\.await\\?\\.is_some\\(\\).*?arm_member_drops\\(registers, pool, db, &\\[DueKind::Collect\\]\\)\\.await.*?timeout\\(BUCKET_REVIEW_EVERY, restore\\)\\.await.*?timers\\.finish_collection_pass\\(pass, Ok\\(next\\)\\)\\.await",
         "live pending names request a writer pass": "(?s)for id in records\\.retired_key_leases\\(db\\.0\\)\\.await\\?\\.pending_segments \\{.*?log\\.segment_key_state\\(&log\\.db, segment\\)\\.await, rtdb_log::SegmentKeyState::Live\\) \\{.*?arm_member_drops\\(&self\\.registers, &self\\.pool, db, &\\[DueKind::Maintenance\\]\\)\\.await\\?;\\s*break;"
       }
     },

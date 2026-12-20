@@ -29,6 +29,7 @@ async fn cas_env<T: Serialize>(
 }
 
 const DUE_FORMAT: u32 = 8;
+const COLLECTION_PASS_FORMAT: u32 = 1;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
@@ -706,7 +707,59 @@ pub(crate) struct DueRepairPage {
     pub work: Vec<DueWork>,
 }
 
+/// Pool-local progress through the store's segment demand directory.
+/// A continuation may expire. Retry it once before beginning a new traversal.
+#[derive(Serialize, Deserialize)]
+enum CollectionPosition {
+    Start,
+    After(rtdb_blob::ListContinuation),
+    Retry(rtdb_blob::ListContinuation),
+}
+
+pub struct CollectionPass {
+    key: String,
+    tag: Option<Tag>,
+    position: CollectionPosition,
+}
+
+impl CollectionPass {
+    pub fn after(&self) -> Option<&rtdb_blob::ListContinuation> {
+        match &self.position {
+            CollectionPosition::Start => None,
+            CollectionPosition::After(token) | CollectionPosition::Retry(token) => Some(token),
+        }
+    }
+}
+
 impl DueRegisters<'_> {
+    pub async fn collection_pass(&self, pool: &Pool) -> Result<CollectionPass> {
+        let key = ControlFamily::DueBuckets.key(pool.as_str(), &["segment-demand"])?.into_string();
+        let (position, tag) = match read_env(self.store, &key, COLLECTION_PASS_FORMAT).await? {
+            Some(row) => (row.value, Some(row.tag)),
+            None => (CollectionPosition::Start, None),
+        };
+        Ok(CollectionPass { key, tag, position })
+    }
+
+    /// A sibling's winning CAS already accounts for this turn. Never retry
+    /// a stale advance against its successor, even across a wrap to Start.
+    pub async fn finish_collection_pass(
+        &self, pass: CollectionPass, listed: Result<Option<rtdb_blob::ListContinuation>>,
+    ) -> Result<()> {
+        let (position, failure) = match listed {
+            Ok(Some(next)) => (CollectionPosition::After(next), None),
+            Ok(None) if pass.after().is_none() => return Ok(()),
+            Ok(None) => (CollectionPosition::Start, None),
+            Err(error) => match pass.position {
+                CollectionPosition::Start => return Err(error),
+                CollectionPosition::After(token) => (CollectionPosition::Retry(token), Some(error)),
+                CollectionPosition::Retry(_) => (CollectionPosition::Start, Some(error)),
+            },
+        };
+        let _ = cas_env(self.store, &pass.key, pass.tag.as_ref(), &position, COLLECTION_PASS_FORMAT).await?;
+        failure.map_or(Ok(()), Err)
+    }
+
     fn next_generation(&self) -> Result<uuid::Uuid> {
         rtdb_effects::entropy::uuid_from(self.entropy).map(uuid::Uuid::from_bytes).map_err(rtdb_effects::entropy_failed)
     }
@@ -1729,6 +1782,32 @@ mod tests {
         let restarted = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap();
         assert_eq!(restarted.work, second.work);
         assert!(restarted.through.is_none());
+    }
+
+    #[tokio::test]
+    async fn collection_pass_survives_restart_and_rejects_a_late_advance_across_wrap() {
+        let store = DueStore::in_memory();
+        let pool = Pool::new("source");
+        let timers = store.timers();
+        let next = ListContinuation::new("next");
+        let first = timers.collection_pass(&pool).await.unwrap();
+        timers.finish_collection_pass(first, Ok(Some(next.clone()))).await.unwrap();
+        let stale = timers.collection_pass(&pool).await.unwrap();
+        let restarted = DueStore::on(store.directory().clone(), rtdb_effects::system::entropy());
+        let timers = restarted.timers();
+        assert!(timers.collection_pass(&Pool::new("destination")).await.unwrap().after().is_none());
+        let resumed = timers.collection_pass(&pool).await.unwrap();
+        assert_eq!(resumed.after(), Some(&next));
+        timers.finish_collection_pass(resumed, Ok(None)).await.unwrap();
+        let start = timers.collection_pass(&pool).await.unwrap();
+        timers.finish_collection_pass(start, Ok(Some(next.clone()))).await.unwrap();
+        timers.finish_collection_pass(stale, Ok(None)).await.unwrap();
+        for _ in 0..2 {
+            let pass = timers.collection_pass(&pool).await.unwrap();
+            assert_eq!(pass.after(), Some(&next));
+            assert!(timers.finish_collection_pass(pass, Err(invalid_key("bad continuation"))).await.is_err());
+        }
+        assert!(timers.collection_pass(&pool).await.unwrap().after().is_none());
     }
 
     #[test]

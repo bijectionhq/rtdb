@@ -498,13 +498,12 @@ impl Agent {
         );
     }
 
-    /// Revisit the durable lease family even with no resident writers or
+    /// Revisit durable segment demand even with no resident writers or
     /// queue shards. Keeper time and timer repair must progress independently.
     async fn restore_collections(&self, cancellation: CancellationToken) {
         use rtdb_cell_due::due_runner::BUCKET_REVIEW_EVERY;
         let seats = self.seats();
         let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(seats.opener().store().as_ref());
-        let mut after = None;
         let mut ticks = tokio::time::interval(BUCKET_REVIEW_EVERY);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -512,18 +511,18 @@ impl Agent {
                 biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                page = async {
+                () = async {
                     ticks.tick().await;
-                    if self.presence.is_draining() { return Ok(None); }
-                    crate::node_dues::restore_segment_collections(
-                        &records, seats.registers(), seats.cell(), seats.pool(), after.as_ref(),
-                    ).await
-                } => {
-                    after = page.unwrap_or_else(|error| {
-                        tracing::warn!(code = %error.code, "Could not list segment leases");
-                        None
-                    });
-                }
+                    if self.presence.is_draining() { return; }
+                    let pass = crate::node_dues::restore_segment_collections(
+                        &records, seats.registers(), seats.cell(), seats.pool(),
+                    );
+                    match tokio::time::timeout(3 * BUCKET_REVIEW_EVERY, pass).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(error)) => tracing::warn!(code = %error.code, "Could not restore segment demand"),
+                        Err(_) => tracing::warn!("Segment demand pass timed out"),
+                    }
+                } => {}
             }
         }
     }

@@ -3066,8 +3066,13 @@ entity ScopeDueAdvance {
 -- The cursor is local to the tenure and proves neither ownership nor completion.
 -- A fire batch admits at most 64 items and rechecks ownership before each fire.
 -- A malformed key in the running queue fails closed with the typed invalid-due-key refusal.
--- Each non-draining node starts a lease directory pass at startup and repeats after the last page, even with no writer or timer shard.
--- Each review tick admits one page of at most 16 names and each name receives at most one review interval for fresh read, route and Collect nomination.
+-- Each non-draining node resumes the pool's segment-demand directory pass even with no writer or timer shard.
+-- Each five-second review admits one LIST of at most 16 names and joins their nominations concurrently.
+-- LIST and each fresh lease read through route and Collect arm have separate one-interval timeouts inside a three-interval pass timeout.
+-- A current foreign route defers to that pool's pass and a missing route still permits nomination here.
+-- Only after the join may a CAS against the sampled pool position record the next token or wrap.
+-- A failed LIST retries the token once before wrap, and a lost cursor write may have landed.
+-- An unchanged single-page pass needs no cursor write.
 -- Failed nominations do not stop the page or settle the lease.
 -- A stale successful fire cannot clear a rearmed claim or another generation.
 -- A Home scope job uses one hold-close key per issuer.

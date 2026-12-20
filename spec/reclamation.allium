@@ -245,7 +245,12 @@ rule EraseFrameDestruction {
     -- An unknown link holds the live frame frontier and cannot close a tile by numeric adjacency.
     -- The predecessor and whole-log tilers require exactly one beginning in the prefix and include every empty predecessor's settlement and deadline.
     -- Writer, collection and terminal retries reopen pending residual key identities independently of listings.
+    -- An empty-to-pending CAS reads the lease tag, publishes a fresh collection/segment-demand/<db> identity, then compares that lease tag.
+    -- Each retry repeats the order, including for an already advertised database.
     -- A lease registration survives even if its Collect arm never started.
+    -- Before removing an observed demand tag, conditionally rewrite the empty row with a fresh write identity, create it if absent or observe its permanent seal.
+    -- Only a matching tagged delete removes that advertisement.
+    -- A lost reply can leave an extra advertisement, but neither a listing nor a missing name discharges an obligation or authorizes deletion.
     -- The node restores Collect from a fresh nonempty pending array under the current route, independent of the extent journal.
     -- A missing head permits following a recorded primary decision by name but grants no fresh deletion authority.
     -- A returned Live observation at a serving or parked head requests ordinary writer maintenance where routed.

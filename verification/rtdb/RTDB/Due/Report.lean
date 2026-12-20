@@ -671,7 +671,7 @@ private theorem lease_page_cost (pages : List (List Nat))
 
 /-- A stable register name is covered by the provider's finite continuation
 chain (X-2). Charge one page tick per predecessor page, including empty
-pages, and one bounded nomination wait per earlier name on those pages.
+pages, and one concurrent nomination round per nonempty page.
 The window starts at acquisition or wrap, not at an arbitrary insertion. -/
 theorem restored_in_window (pages : List (List Nat)) (db segment : Nat)
     (pending : Nat → Option (List Nat)) (ids : List Nat)
@@ -693,6 +693,132 @@ theorem restored_in_window (pages : List (List Nat)) (db segment : Nat)
     omega
   · rw [cut]
     exact registered_restored before after db segment pending ids readRow registered
+
+/-- Use Subject's content-tag revision for the pool cursor and interpret
+indexed as the remaining pages through a fixed name in a faithful chain.
+A joined page (even with all neighbours timing out) publishes its successor.
+Restart reads the stored value. A stale sibling cannot publish its own
+successor, retry or wrap. Count only successful advances before wrap. -/
+theorem demand_page_progress (s : Subject) (stale attempted : Nat)
+    (old : stale ≤ s.revision) (ahead : 0 < s.indexed) :
+    let next := replace s s.revision (scanPage s.indexed false false).1
+    next.indexed + 1 = s.indexed ∧ replace next stale attempted = next := by
+  have different : s.revision + 1 ≠ stale := by omega
+  simp [replace, scanPage, different, Nat.sub_add_cancel ahead]
+
+/-- Per-database projection of landed writes, including unknown replies.
+Number fresh tags by publication order within each register.
+The cleaner observes its marker before fencing, so even allowing it to
+delete *any* marker published through that fence covers every late delete.
+Numbers, the outstanding offer and the high water mark are proof data.
+Sealing is a permanent fence with no subsequent successful registration. -/
+inductive DemandEvent where
+  | advertise
+  | register (expected id : Nat)
+  | retire (id : Nat)
+  | fence (expected : Nat)
+  | remove (observed : Nat)
+
+structure DemandState where
+  revision : Nat
+  serial : Nat
+  marker : Option Nat
+  through : Nat
+  offered : Bool
+  ids : List Nat
+
+/-- An advertisement follows the lease read. Even crediting a delayed
+advertisement to the current revision, its original CAS must still match.
+Other lease writes invalidate every outstanding empty-row CAS.
+An additional registration in a nonempty row needs no advertisement.
+Rotation and deadline-only writes can be omitted by renumbering revisions:
+they cannot change membership or make a conflicting CAS succeed. -/
+def demandStep (s : DemandState) : DemandEvent → DemandState
+  | .advertise => { s with serial := s.serial + 1, marker := some (s.serial + 1), offered := true }
+  | .register expected id =>
+    if s.revision = expected ∧ (s.offered = true ∨ s.ids ≠ []) then
+      { s with revision := s.revision + 1, ids := id :: s.ids.erase id, offered := false }
+    else s
+  | .retire id => { s with revision := s.revision + 1, ids := s.ids.erase id, offered := false }
+  | .fence expected =>
+    if s.revision = expected ∧ s.ids = [] then
+      { s with revision := s.revision + 1, through := s.serial, offered := false }
+    else s
+  | .remove observed =>
+    if observed ≤ s.through ∧ s.marker = some observed then { s with marker := none } else s
+
+def demandState (events : List DemandEvent) : DemandState :=
+  events.foldl demandStep ⟨0, 0, none, 0, false, []⟩
+
+private def advertised (s : DemandState) : Prop :=
+  s.through ≤ s.serial ∧
+  ((s.offered = true ∨ s.ids ≠ []) → s.marker = some s.serial ∧ s.through < s.serial)
+
+private theorem demand_preserved (s : DemandState) (events : List DemandEvent)
+    (inv : advertised s) : advertised (events.foldl demandStep s) := by
+  induction events generalizing s with
+  | nil => exact inv
+  | cons event rest ih =>
+    simp only [List.foldl_cons]
+    apply ih
+    obtain ⟨bound, active⟩ := inv
+    cases event with
+    | advertise =>
+      exact ⟨Nat.le.step bound, fun _ => ⟨rfl, Nat.lt_succ_of_le bound⟩⟩
+    | register expected id =>
+      simp only [demandStep]
+      split
+      · rename_i eligible
+        exact ⟨bound, fun _ => active eligible.2⟩
+      · exact ⟨bound, active⟩
+    | retire id =>
+      refine ⟨bound, fun live => active (.inr ?_)⟩
+      intro empty
+      simp [demandStep, empty] at live
+    | fence expected =>
+      simp only [demandStep]
+      split
+      · rename_i empty
+        simp [advertised, empty.2]
+      · exact ⟨bound, active⟩
+    | remove observed =>
+      simp only [demandStep]
+      split
+      · rename_i matched
+        refine ⟨bound, fun live => ?_⟩
+        obtain ⟨current, newer⟩ := active live
+        have same := Option.some.inj (current.symm.trans matched.2)
+        have earlier := matched.1
+        omega
+      · exact ⟨bound, active⟩
+
+theorem indexed_restored (pages : List (List Nat)) (db segment : Nat)
+    (pending : Nat → Option (List Nat)) (ids : List Nat)
+    (history : Nat → List DemandEvent)
+    (registered : segment ∈ (demandState (history db)).ids)
+    (faithful : ∀ d, (demandState (history d)).marker ≠ none → d ∈ pages.flatten)
+    (width : ∀ page ∈ pages, page.length ≤ 16)
+    (readRow : pending db = some ids) (still : segment ∈ ids) :
+    ∃ earlier page later, pages = earlier ++ page :: later ∧
+      earlier.length < pages.length ∧
+      earlier.flatten.length + page.length ≤ 16 * (earlier.length + 1) ∧
+      db ∈ restoreCollect page pending := by
+  have inv : advertised (demandState (history db)) :=
+    demand_preserved ⟨0, 0, none, 0, false, []⟩ (history db) (by simp [advertised])
+  refine restored_in_window pages db segment pending ids ?_ width readRow still
+  apply faithful db
+  have marked := (inv.2 (.inr (List.ne_nil_of_mem registered))).1
+  rw [marked]
+  simp
+
+/-- Interrupt after the advertisement, deliver a late registration after
+cleanup, or deliver an old delete after a new successful registration. -/
+theorem demand_cuts :
+    (demandState [.advertise]).ids = [] ∧
+    (demandState [.advertise, .fence 0, .remove 1, .register 0 7]).ids = [] ∧
+    (demandState [.advertise, .fence 0, .advertise, .register 1 7, .remove 1]).ids = [7] ∧
+    (demandState [.advertise, .fence 0, .advertise, .register 1 7, .remove 1]).marker = some 2 := by
+  decide
 
 /-- At the registration cut both histories have an empty queue. Recovering
 from that queue alone cannot distinguish their outstanding obligations. -/
