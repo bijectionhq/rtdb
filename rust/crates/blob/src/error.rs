@@ -172,10 +172,7 @@ impl Error {
         match self {
             Self::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => false,
             Self::Remote { .. } | Self::Io { .. } | Self::KeyHomeUnsettled { .. } => true,
-            Self::Anomaly(anomaly) => matches!(
-                anomaly.kind,
-                Kind::Unavailable(UnavailableKind::OutcomeUnknown)
-            ),
+            Self::Anomaly(anomaly) => anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied,
             _ => false,
         }
     }
@@ -308,6 +305,13 @@ mod tests {
         assert!(anomaly.is(&Kind::Conflict(ConflictKind::GenerationBelowFloor)));
         assert!(!anomaly.is(&Kind::Busy(BusyKind::Busy)));
         assert_eq!(anomaly.context["closed_through"], serde_json::json!(15));
+    }
+
+    #[test]
+    fn earlier_doubt_survives_a_busy_anomaly() {
+        let busy = rtdb_value::error::Anomaly::from(Error::IoLaneFull);
+        assert!(!Error::Anomaly(busy.clone()).is_unknown_write());
+        assert!(Error::Anomaly(busy.with_prior_use_unknown()).is_unknown_write());
     }
 
     #[test]

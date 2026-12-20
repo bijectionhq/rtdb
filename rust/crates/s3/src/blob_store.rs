@@ -517,10 +517,7 @@ fn sdk_status<E>(error: &SdkError<E>) -> Option<u16> {
 }
 
 fn sdk_denied<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
-    matches!(sdk_status(error), Some(401 | 403))
-        || matches!(error.as_service_error().and_then(ProvideErrorMetadata::code),
-            Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch"
-                | "TokenRefreshRequired" | "AccountProblem" | "AllAccessDisabled"))
+    logkeeper_net::s3_denied(sdk_status(error), error.as_service_error().and_then(ProvideErrorMetadata::code))
 }
 
 // A bare 404 can establish absence. An explicit service code must name
@@ -604,43 +601,26 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     }
 }
 
-fn is_conditional_conflict<E: ProvideErrorMetadata>(error: &SdkError<E>) -> bool {
-    condition_status(error) == Some(409)
-        && error.as_service_error().is_none_or(|service| {
-            matches!(
-                service.code(),
-                None | Some("ConditionalRequestConflict" | "OperationAborted")
-            )
-        })
-}
-
-/// The error of a failed single-send write or abort. Only `409 ConditionalRequestConflict`
-/// (`OperationAborted`), `429` and a denial prove that it was not applied. S3 may answer a `503`
-/// or `408` after it applied the write, so those stay `Error::Remote` (unknown).
+/// Single-send conditional PUT and DELETE only. No generic read error
+/// (missing object, range failure or throttling) proves non-application.
 fn map_write_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    let refused = condition_status(&error) == Some(429) || is_conditional_conflict(&error);
-    let message = describe_sdk_error(&error);
-    match map_sdk_error(key, error) {
-        Error::IoLaneFull | Error::Remote { .. } if refused => Error::IoLaneFull,
-        Error::IoLaneFull => Error::Remote { key: key.to_string(), message },
-        error => error,
+    if logkeeper_net::s3_conditional_busy(sdk_status(&error), error.as_service_error().and_then(ProvideErrorMetadata::code)) {
+        return Error::IoLaneFull;
     }
+    map_multipart_error(key, error)
 }
 
-/// The error of a single-send `CompleteMultipartUpload`. Unlike single-PUT conditional writes, S3
-/// documents `409` on `CompleteMultipartUpload` as ambiguous under concurrent completion, so only
-/// `429` and denials prove non-application; `409`, `NoSuchUpload`, `408`, `5xx` and HTTP 200 XML
-/// errors all leave the completion outcome unknown (`Error::Remote`).
-fn map_multipart_complete_error<E: ProvideErrorMetadata + StdError + 'static>(
-    key: &ObjectKey,
-    error: SdkError<E>,
-) -> Error {
-    let refused = condition_status(&error) == Some(429);
+/// A multipart conflict cannot exclude concurrent completion. Only a
+/// denial or pre-admission throttle positively refuses this send.
+fn map_multipart_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
+    if condition_status(&error) == Some(429) {
+        return Error::IoLaneFull;
+    }
     let message = describe_sdk_error(&error);
-    match map_sdk_error(key, error) {
-        Error::IoLaneFull | Error::Remote { .. } if refused => Error::IoLaneFull,
-        Error::IoLaneFull | Error::MissingObject(_) => Error::Remote { key: key.to_string(), message },
-        error => error,
+    if sdk_denied(&error) {
+        Error::PermissionDenied { key: key.to_string(), message }
+    } else {
+        Error::Remote { key: key.to_string(), message }
     }
 }
 
@@ -1426,7 +1406,7 @@ async fn complete_multipart(
         Err(error) if missing_response(&error, &["NoSuchUpload"]) => {
             Ok(MultipartCompletion::Ended(describe_sdk_error(&error)))
         }
-        Err(error) => Err(map_multipart_complete_error(key, error)),
+        Err(error) => Err(map_multipart_error(key, error)),
     }
 }
 
@@ -1451,7 +1431,7 @@ async fn upload_one_part(
         .body(ByteStream::from(bytes))
         .send()
         .await
-        .map_err(|error| map_write_error(key, error))?;
+        .map_err(|error| map_multipart_error(key, error))?;
     let etag = strong_entity_tag(out.e_tag()).ok_or_else(|| Error::Remote {
         key: key.to_string(),
         message: "UploadPart returned no strong ETag".into(),
@@ -1482,7 +1462,7 @@ async fn abort_multipart(
         Err(error) if missing_response(&error, &["NoSuchUpload"]) => {
             return Ok(false);
         }
-        Err(error) => return Err(map_write_error(key, error)),
+        Err(error) => return Err(map_multipart_error(key, error)),
     }
     // Verify via ListParts that no concurrent UploadPart kept the upload alive on S3.
     match client
@@ -1501,7 +1481,7 @@ async fn abort_multipart(
             key: key.to_string(),
             message: "S3 multipart upload remained active after AbortMultipartUpload".into(),
         }),
-        Err(error) => Err(map_write_error(key, error)),
+        Err(error) => Err(map_multipart_error(key, error)),
     }
 }
 
@@ -1824,7 +1804,7 @@ mod tests {
     #[tokio::test]
     async fn a_conditional_write_is_sent_once_and_a_server_error_leaves_it_unknown() {
         for write in [Conditional::Create, Conditional::Replace, Conditional::Delete] {
-            for first in [("500 Internal Server Error", "InternalError"), ("503 Slow Down", "SlowDown")] {
+            for first in [("500 Internal Server Error", "InternalError"), ("503 Slow Down", "SlowDown"), ("409 Conflict", "InvalidBucketState")] {
                 assert!(matches!(first_answer(write, first).await, Err(Error::Remote { .. })), "{write:?} {first:?}");
             }
             assert!(!first_answer(write, ("412 Precondition Failed", "PreconditionFailed")).await.unwrap(), "{write:?}");
@@ -2250,10 +2230,10 @@ mod tests {
         assert!(matches!(map_sdk_error(&key, reply(401)), Error::PermissionDenied { .. }));
         assert!(matches!(map_sdk_error(&key, reply(429)), Error::IoLaneFull));
         assert!(matches!(map_sdk_error(&key, reply(503)), Error::IoLaneFull));
-        for refused in [409, 429] {
+        for refused in [429] {
             assert!(matches!(map_write_error(&key, reply(refused)), Error::IoLaneFull), "{refused}");
         }
-        for unknown in [200, 500, 503] {
+        for unknown in [200, 404, 409, 416, 500, 503] {
             assert!(matches!(map_write_error(&key, reply(unknown)), Error::Remote { .. }), "{unknown}");
         }
         assert!(matches!(map_write_error(&key, reply(403)), Error::PermissionDenied { .. }));

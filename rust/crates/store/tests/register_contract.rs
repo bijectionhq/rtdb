@@ -79,6 +79,7 @@ async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority
 
 #[derive(Clone, Copy, Debug)]
 enum WriteFault {
+    Pending,
     LandedThenUnknown,
     DroppedUnknown,
     BusyRefusal,
@@ -153,6 +154,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
     ) -> rtdb_blob::error::Result<rtdb_blob::CreateOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
+            Some(WriteFault::Pending) => return std::future::pending().await,
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
             Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
             _ => {}
@@ -177,6 +179,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
     ) -> rtdb_blob::error::Result<rtdb_blob::ReplaceOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
+            Some(WriteFault::Pending) => return std::future::pending().await,
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
             Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
             _ => {}
@@ -203,6 +206,7 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
     ) -> rtdb_blob::error::Result<rtdb_blob::DeleteOutcome> {
         let fault = self.faults.lock().pop_front();
         match fault {
+            Some(WriteFault::Pending) => return std::future::pending().await,
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
             Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
             _ => {}
@@ -356,6 +360,40 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
     assert_eq!(raw_tag_a1, raw_tag_a2, "control confirms ContentTaggedStore reproduces S3 ETag aliasing");
     assert_eq!(store.read_tagged(raw_key, &raw_tag_a1).await.unwrap(), rtdb_blob::TaggedObject::Unchanged);
     assert!(store.cas(raw_key, Some(&raw_tag_a1), det_c).await.unwrap().applied().is_some());
+}
+
+#[tokio::test]
+async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
+    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, GrantClass, Register, RegisterFamily, SendOutcome, WriteDiscipline};
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let reg: Register<u64> = store.family(RegisterFamily::new(
+        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "cancel", 1,
+    ));
+    let key = reg.key("pool", &["row"]).unwrap();
+    reg.create(&key, &1).await.unwrap().applied().unwrap();
+    let original = reg.read_identified(&key).await.unwrap().unwrap();
+    let mut write = reg.prepare_replace(&key, &original, &2).unwrap();
+    let mut delete = reg.prepare_delete(&key, &original).unwrap();
+    for _ in 0..2 {
+        faulty.push_fault(WriteFault::Pending);
+        tokio::select! {
+            biased;
+            _ = reg.send(&mut write) => unreachable!(),
+            _ = std::future::ready(()) => {}
+        }
+        faulty.push_fault(WriteFault::Pending);
+        tokio::select! {
+            biased;
+            _ = reg.send_delete(&mut delete) => unreachable!(),
+            _ = std::future::ready(()) => {}
+        }
+        assert!(write.in_doubt() && delete.in_doubt());
+    }
+    reg.cas(&key, Some(&original.tag), &3).await.unwrap().applied().unwrap();
+    assert_eq!(reg.send(&mut write).await.unwrap(), SendOutcome::Unknown);
+    assert_eq!(reg.send_delete(&mut delete).await.unwrap(), DeleteSendOutcome::Unknown);
+    assert!(matches!(reg.settle_delete(&delete).await.unwrap(), DeleteSettlement::Superseded(_)));
 }
 
 #[tokio::test]

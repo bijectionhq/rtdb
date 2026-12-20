@@ -469,19 +469,6 @@ pub struct PreparedWrite<T> {
     _value: PhantomData<fn() -> T>,
 }
 
-impl<T> Clone for PreparedWrite<T> {
-    fn clone(&self) -> Self {
-        Self {
-            key: self.key.clone(),
-            precondition: self.precondition.clone(),
-            write: self.write,
-            bytes: self.bytes.clone(),
-            sends: self.sends,
-            _value: PhantomData,
-        }
-    }
-}
-
 impl<T> fmt::Debug for PreparedWrite<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PreparedWrite")
@@ -604,7 +591,7 @@ impl<T> WriteSettlement<T> {
 /// Settling against a fresh observation delegates to [`logkeeper_law::settle_tagged_delete`]: a
 /// peer's delete-and-recreate installs a fresh [`WriteId`], so read-back classifies it as
 /// [`DeleteSettlement::Superseded`], never [`DeleteSettlement::Pending`].
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct PreparedDelete {
     key: RegisterKey,
     target_tag: Tag,
@@ -858,12 +845,10 @@ fn read_error(error: Error) -> Anomaly {
 }
 
 fn write_error(error: Error) -> Anomaly {
-    match error {
-        Error::Io { ref source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => error.into(),
-        Error::Remote { .. } | Error::Io { .. } => {
-            Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, error.to_string())
-        }
-        _ => error.into(),
+    if error.is_unknown_write() {
+        Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, error.to_string())
+    } else {
+        error.into()
     }
 }
 
@@ -1079,7 +1064,7 @@ impl<T> Register<T> {
 
     /// Sends one conditional tagged delete attempt for `prepared`.
     ///
-    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
+    /// Cancellation while awaiting the provider or an `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
     /// and returns [`DeleteSendOutcome::Unknown`]. Once `in_doubt` is latched, a later `Conflict`
     /// or provider error stays [`DeleteSendOutcome::Unknown`] because an earlier send may have
     /// deleted the object and a peer may have recreated it; call [`Self::settle_delete`] to
@@ -1087,24 +1072,25 @@ impl<T> Register<T> {
     pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
         self.check_family(prepared.key.1)?;
         self.require_delete()?;
+        let pending = prepared.sends.begin();
         match self.store.delete_tagged(prepared.key.as_str(), &prepared.target_tag).await {
             Ok(DeleteOutcome::Deleted) => {
-                let _ = prepared.sends.record(Sent::Committed);
+                let _ = pending.finish(Sent::Committed);
                 Ok(DeleteSendOutcome::Deleted)
             }
             Ok(DeleteOutcome::Missing) => {
-                let _ = prepared.sends.record(Sent::Refused);
+                let _ = pending.finish(Sent::Refused);
                 Ok(DeleteSendOutcome::Absent)
             }
-            Ok(DeleteOutcome::Conflict) => match prepared.sends.record(Sent::Refused) {
+            Ok(DeleteOutcome::Conflict) => match pending.finish(Sent::Refused) {
                 Attempt::Refused => Ok(DeleteSendOutcome::Conflict),
                 Attempt::Settle | Attempt::Committed => Ok(DeleteSendOutcome::Unknown),
             },
             Err(error) if is_outcome_unknown(&error) => {
-                let _ = prepared.sends.record(Sent::Unknown);
+                let _ = pending.finish(Sent::Unknown);
                 Ok(DeleteSendOutcome::Unknown)
             }
-            Err(error) => match prepared.sends.record(Sent::Refused) {
+            Err(error) => match pending.finish(Sent::Refused) {
                 Attempt::Settle => Ok(DeleteSendOutcome::Unknown),
                 Attempt::Refused | Attempt::Committed => Err(error),
             },
@@ -1289,7 +1275,7 @@ impl<T: Serialize> Register<T> {
 
     /// Sends one conditional write attempt for `prepared`.
     ///
-    /// An `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
+    /// Cancellation while awaiting the provider or an `OUTCOME_UNKNOWN` failure latches `prepared.in_doubt() == true` via [`MutationSends`]
     /// and returns [`SendOutcome::Unknown`]. Once `in_doubt` is latched, any subsequent `Conflict`
     /// or provider error on a resend of the same `prepared` also stays [`SendOutcome::Unknown`]
     /// because an earlier send may have applied; call [`Self::settle`] to classify by read-back.
@@ -1298,6 +1284,7 @@ impl<T: Serialize> Register<T> {
         if matches!(prepared.precondition, WritePrecondition::Matches { .. }) {
             self.require_replace()?;
         }
+        let pending = prepared.sends.begin();
         let reply = match &prepared.precondition {
             WritePrecondition::Absent => self.store.create(prepared.key.as_str(), prepared.bytes.clone()).await,
             WritePrecondition::Matches { tag, .. } => {
@@ -1306,18 +1293,18 @@ impl<T: Serialize> Register<T> {
         };
         match reply {
             Ok(CasOutcome::Applied(tag)) => {
-                let _ = prepared.sends.record(Sent::Committed);
+                let _ = pending.finish(Sent::Committed);
                 Ok(SendOutcome::Applied(tag))
             }
-            Ok(CasOutcome::Conflict) => match prepared.sends.record(Sent::Refused) {
+            Ok(CasOutcome::Conflict) => match pending.finish(Sent::Refused) {
                 Attempt::Refused => Ok(SendOutcome::NotApplied),
                 Attempt::Settle | Attempt::Committed => Ok(SendOutcome::Unknown),
             },
             Err(error) if is_outcome_unknown(&error) => {
-                let _ = prepared.sends.record(Sent::Unknown);
+                let _ = pending.finish(Sent::Unknown);
                 Ok(SendOutcome::Unknown)
             }
-            Err(error) => match prepared.sends.record(Sent::Refused) {
+            Err(error) => match pending.finish(Sent::Refused) {
                 Attempt::Settle => Ok(SendOutcome::Unknown),
                 Attempt::Refused | Attempt::Committed => Err(error),
             },

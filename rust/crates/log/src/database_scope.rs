@@ -1911,7 +1911,7 @@ impl DatabaseLog {
     pub(crate) async fn resend_annex(
         &self, sends: &mut SealSends, head: &Versioned<Head>, annex: HeadAnnex,
     ) -> WriteResult<Option<Versioned<Head>>> {
-        match sends.decide(self.update_annex(head, annex).await) {
+        match sends.send(self.update_annex(head, annex)).await {
             Ok(Ok(kept)) => Ok(Some(kept)),
             Ok(Err(Refusal::HeadMoved { .. }))
             | Err(WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_)) => Ok(None),

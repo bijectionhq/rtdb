@@ -239,7 +239,7 @@ pub(in crate::lifecycle) async fn seal_end(
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
     let mut sends = SealSends::default();
     for _ in 0..SEAL_ATTEMPTS {
-        let unsettled = match sends.decide(log.seal_terminal_at(expected, next.clone(), envelope.clone()).await) {
+        let unsettled = match sends.send(log.seal_terminal_at(expected, next.clone(), envelope.clone())).await {
             Ok(Ok(Sealed::Settled(head))) => return Ok(Ok(head)),
             Ok(Ok(Sealed::Hot { .. })) => {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
