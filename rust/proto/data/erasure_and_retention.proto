@@ -163,6 +163,12 @@ message PurgeReceipt {
     // Exactly 32 bytes, identifying the projection.
     bytes projection = 5;
   }
+  message Disposal {
+    // The issuer erase position that recorded this settled disposal.
+    uint64 at = 1;
+    // The terminal position in the member's log.
+    uint64 end = 2;
+  }
   message MemberSettlement {
     // Exactly 16 bytes, identifying the member or owner database.
     bytes database_id = 1;
@@ -173,8 +179,7 @@ message PurgeReceipt {
       uint64 rewritten_at = 3;
       // The issuer's erase position whose completed claim found the member clear.
       uint64 clear_at = 4;
-      // The end of the member's disposed log, in the member's coordinates.
-      uint64 disposed_end = 5;
+      Disposal disposed = 5;
       // The audited coverage watermark in the member's coordinates.
       uint64 covered_through = 6;
     }

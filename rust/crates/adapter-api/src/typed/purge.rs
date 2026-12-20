@@ -67,7 +67,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
                 discharge: Some(match *discharge {
                     MemberDischarge::RewrittenAt(at) => Discharge::RewrittenAt(at),
                     MemberDischarge::ClearAt(at) => Discharge::ClearAt(at),
-                    MemberDischarge::DisposedEnd(end) => Discharge::DisposedEnd(end),
+                    MemberDischarge::Disposed { at, end } => Discharge::Disposed(proto::purge_receipt::Disposal { at, end }),
                     MemberDischarge::CoveredThrough(through) => Discharge::CoveredThrough(through),
                 }),
             }).collect(),
@@ -197,7 +197,11 @@ fn settlement_from_wire(
 ) -> Result<DurableSettlement, Status> {
     let invalid = || invalid_request_status("invalid durable settlement in purge receipt");
     let mut members = BTreeMap::new();
-    let mut attributed = BTreeSet::from([erased]);
+    if wire.key_shredded_positions.windows(2).any(|pair| pair[0] >= pair[1])
+        || wire.members.windows(2).any(|pair| pair[0].database_id >= pair[1].database_id)
+    {
+        return Err(invalid());
+    }
     let databases: BTreeSet<_> = databases.iter().copied().collect();
     for member in &wire.members {
         let database = DatabaseId::from_slice(&member.database_id).ok_or_else(invalid)?;
@@ -205,26 +209,15 @@ fn settlement_from_wire(
             return Err(invalid());
         }
         let discharge = match member.discharge.as_ref().ok_or_else(invalid)? {
-            &Discharge::RewrittenAt(at) if at >= erased => {
-                attributed.insert(at);
-                MemberDischarge::RewrittenAt(at)
-            }
-            &Discharge::ClearAt(at) if at >= erased => {
-                attributed.insert(at);
-                MemberDischarge::ClearAt(at)
-            }
-            &Discharge::DisposedEnd(end) => MemberDischarge::DisposedEnd(end),
+            &Discharge::RewrittenAt(at) => MemberDischarge::RewrittenAt(at),
+            &Discharge::ClearAt(at) => MemberDischarge::ClearAt(at),
+            Discharge::Disposed(disposal) => MemberDischarge::Disposed { at: disposal.at, end: disposal.end },
             &Discharge::CoveredThrough(through) => MemberDischarge::CoveredThrough(through),
-            Discharge::RewrittenAt(_) | Discharge::ClearAt(_) => return Err(invalid()),
         };
-        if members.insert(database, discharge).is_some() {
-            return Err(invalid());
-        }
+        members.insert(database, discharge);
     }
-    if !members.contains_key(&issuer) || !wire.key_shredded_positions.iter().copied().eq(attributed.iter().copied()) {
-        return Err(invalid());
-    }
-    Ok(DurableSettlement { members, key_shredded_positions: attributed })
+    let settlement = DurableSettlement { members, key_shredded_positions: wire.key_shredded_positions.iter().copied().collect() };
+    settlement.settles(issuer, erased).then_some(settlement).ok_or_else(invalid)
 }
 
 fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> {
@@ -416,10 +409,10 @@ mod tests {
                 members: [
                     (root, MemberDischarge::CoveredThrough(14)),
                     (child, MemberDischarge::RewrittenAt(12)),
-                    (retired, MemberDischarge::DisposedEnd(8)),
+                    (retired, MemberDischarge::Disposed { at: 13, end: 8 }),
                     (clear, MemberDischarge::ClearAt(11)),
                 ].into(),
-                key_shredded_positions: [10, 11, 12].into(),
+                key_shredded_positions: [10, 11, 12, 13].into(),
             }),
         };
         let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: 10, time_micros: Some(51) };

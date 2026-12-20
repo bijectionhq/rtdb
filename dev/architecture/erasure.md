@@ -32,6 +32,10 @@ The planner retains its own routing prerequisite and view-specific cache.
 It reads the retained-root register before the open fork edges to catch roots transferred from the register to an edge.
 
 The single-log progress codec accepts only the current fact kinds and fields after verifying the named digest.
+A later disposal pays from its own issuer job even when its member log ended before the original erase.
+The seal binds both coordinates, so archive and adapter can reconstruct exactly the same regional obligations from the discharges.
+The ordered issuer positions still name which progress records to include once across repeated uses.
+
 Hosted EraseStatus archives the first complete R53 receipt at the issuer's erase cut.
 The archive requires the committed family-mask digest, the issuer's durable settlement and every surface settled.
 The first complete proposal reserves the evidence and its original observation time across repeated requests.

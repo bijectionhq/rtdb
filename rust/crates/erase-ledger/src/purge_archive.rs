@@ -36,7 +36,7 @@ impl ArchivedPurge {
             || self.evidence.family_mask_digest.is_none()
             || self.evidence.retired.is_some()
             || self.evidence.durable_settlement.as_ref().is_none_or(|settlement| {
-                !settlement.members.contains_key(&database) || !settlement.key_shredded_positions.contains(&position)
+                !settlement.settles(database, position)
             })
             || self.observed < self.erased.system_time
             || self.evidence.record_at().is_none_or(|at| at > self.observed)
@@ -159,7 +159,7 @@ mod tests {
         let child = DatabaseId::from_uuid(Uuid::from_u128(2));
         let mut original = receipt(issuer, 8);
         original.evidence.databases.push(child);
-        original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::DisposedEnd(12));
+        original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::Disposed { at: 8, end: 12 });
         assert!(!original.is_settled());
         let line = original.evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
         *line = destroyed_log_line(original.erased, [5; 32], [4; 32], &original.evidence.databases, Timestamp(80));

@@ -132,7 +132,7 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         for member in &settlement.members {
             put_bytes(&mut hash, &member.database_id);
             hash.update(member.erase_position.to_be_bytes());
-            match member.discharge {
+            match &member.discharge {
                 None => hash.update([0]),
                 Some(Discharge::RewrittenAt(at)) => {
                     hash.update([3]);
@@ -142,9 +142,10 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
                     hash.update([4]);
                     hash.update(at.to_be_bytes());
                 }
-                Some(Discharge::DisposedEnd(end)) => {
+                Some(Discharge::Disposed(disposal)) => {
                     hash.update([5]);
-                    hash.update(end.to_be_bytes());
+                    hash.update(disposal.at.to_be_bytes());
+                    hash.update(disposal.end.to_be_bytes());
                 }
                 Some(Discharge::CoveredThrough(through)) => {
                     hash.update([6]);
@@ -305,6 +306,21 @@ mod tests {
     }
 
     #[test]
+    fn disposal_binds_both_log_coordinates() {
+        use proto::purge_receipt::{Disposal, member_settlement::Discharge};
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        let member = |at, end| Some(Discharge::Disposed(Disposal { at, end }));
+        sealed.durable_settlement.as_mut().unwrap().members[0].discharge = member(12, 4);
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        assert!(verify(&sealed, &signer.slot()).is_ok());
+        for altered in [member(10, 4), member(12, 5)] {
+            sealed.durable_settlement.as_mut().unwrap().members[0].discharge = altered;
+            assert!(verify(&sealed, &signer.slot()).is_err());
+        }
+    }
+
+    #[test]
     fn a_purge_seal_binds_each_durable_settlement_position() {
         use proto::purge_receipt::member_settlement::Discharge;
         let signer = PoolSigner::new(1, &[7; 32]);
@@ -319,7 +335,7 @@ mod tests {
         altered.durable_settlement.as_mut().unwrap().members[0].discharge = Some(Discharge::RewrittenAt(13));
         assert!(verify(&altered, &signer.slot()).is_err());
         let mut altered = sealed.clone();
-        altered.durable_settlement.as_mut().unwrap().members[0].discharge = Some(Discharge::DisposedEnd(12));
+        altered.durable_settlement.as_mut().unwrap().members[0].discharge = Some(Discharge::Disposed(proto::purge_receipt::Disposal { at: 10, end: 12 }));
         assert!(verify(&altered, &signer.slot()).is_err());
         let mut altered = sealed.clone();
         altered.durable_settlement.as_mut().unwrap().key_shredded_positions.pop();

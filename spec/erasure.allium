@@ -996,6 +996,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Physical work shared by a batch discharges only the erase operations actually recorded there.
 -- The per-surface digests bind the issuer and exact erase cut.
 -- The durable receipt includes each member's rewrite or clear claim, settled disposal end or audited coverage watermark and each issuer position whose keyrings settled in both regions.
+-- A disposal carries both the attributing issuer position and the disposed member's terminal log position.
+-- The signed shredded set equals the erase position union the issuer positions of all rewrites, clears and disposals.
+-- No source precedes the erase, and neither a member end nor a coverage watermark contributes a source.
 -- The issuer arms Home router retirement for a recorded erase naming router models.
 -- A router due wakes a cold writer, and a repeated due accepts the existing witness.
 -- A missing witness leaves the due eligible, and settlement requires the issuer's confirmed retirement after the erase cut for every named model.

@@ -250,7 +250,7 @@ enum Settlement {
 fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&FamilyReceipt>) -> DurableSettlement {
     let mut members: BTreeMap<_, _> = evidence.covered.iter().map(|(&database, &through)| {
         let discharge = match evidence.disposed.get(database.as_bytes()) {
-            Some(&end) => MemberDischarge::DisposedEnd(end),
+            Some(&end) => MemberDischarge::Disposed { at: position, end },
             None => MemberDischarge::CoveredThrough(through),
         };
         (DatabaseId::from_uuid(database), discharge)
@@ -261,7 +261,7 @@ fn durable_settlement(position: u64, evidence: &EraseEvidence, family: Option<&F
                 let discharge = match discharge {
                     Discharge::Rewritten { at, .. } => MemberDischarge::RewrittenAt(at),
                     Discharge::Clear { at, .. } => MemberDischarge::ClearAt(at),
-                    Discharge::Disposed { end } => MemberDischarge::DisposedEnd(end),
+                    Discharge::Disposed { at, end } => MemberDischarge::Disposed { at, end },
                 };
                 (DatabaseId(database), discharge)
             }));
@@ -427,20 +427,20 @@ mod tests {
         let family = FamilyReceipt {
             discharged: [
                 (child.0, Discharge::Rewritten { at: 12, pass: [5; 16] }),
-                (retired.0, Discharge::Disposed { end: 4 }),
+                (retired.0, Discharge::Disposed { at: 13, end: 4 }),
                 (clear.0, Discharge::Clear { at: 11, pass: [6; 16] }),
             ].into(),
-            positions: [10, 11, 12].into(),
+            positions: [10, 11, 12, 13].into(),
             ..FamilyReceipt::default()
         };
         assert_eq!(durable_settlement(10, &evidence, Some(&family)), DurableSettlement {
             members: [
                 (issuer, MemberDischarge::CoveredThrough(16)),
                 (child, MemberDischarge::RewrittenAt(12)),
-                (retired, MemberDischarge::DisposedEnd(4)),
+                (retired, MemberDischarge::Disposed { at: 13, end: 4 }),
                 (clear, MemberDischarge::ClearAt(11)),
             ].into(),
-            key_shredded_positions: [10, 11, 12].into(),
+            key_shredded_positions: [10, 11, 12, 13].into(),
         });
     }
 

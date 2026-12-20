@@ -103,8 +103,8 @@ pub enum MemberDischarge {
     RewrittenAt(u64),
     /// The issuer's completed claim found the member clear at this erase position.
     ClearAt(u64),
-    /// The member's settled log disposal at this end position.
-    DisposedEnd(u64),
+    /// The issuer position recording disposal and the end in the member's own log.
+    Disposed { at: u64, end: u64 },
     /// The member's audited coverage through this position.
     CoveredThrough(u64),
 }
@@ -116,6 +116,23 @@ pub struct DurableSettlement {
     pub members: BTreeMap<DatabaseId, MemberDischarge>,
     /// Issuer erase positions whose punctured keyrings settled in both regions.
     pub key_shredded_positions: BTreeSet<u64>,
+}
+
+impl DurableSettlement {
+    /// Coverage watermarks and disposal ends are member coordinates, never issuer positions.
+    pub fn settles(&self, issuer: DatabaseId, position: u64) -> bool {
+        let mut sources = BTreeSet::from([position]);
+        for discharge in self.members.values() {
+            let at = match *discharge {
+                MemberDischarge::CoveredThrough(_) => continue,
+                MemberDischarge::RewrittenAt(at) | MemberDischarge::ClearAt(at)
+                | MemberDischarge::Disposed { at, .. } => at,
+            };
+            if at < position { return false; }
+            sources.insert(at);
+        }
+        self.members.contains_key(&issuer) && sources == self.key_shredded_positions
+    }
 }
 
 mod settlement_members {

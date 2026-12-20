@@ -239,6 +239,15 @@ theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat �
     have confirmed := walk_confirms_registered walk complete
     exact ⟨h, (regions_stay_closed confirmed registered (Nat.le_refl _)).2⟩
 
+/-- A member end alone cannot reconstruct the positions consumed by disposal_source_followed. -/
+theorem equal_member_ends_need_distinct_sources :
+    let first := fun (p : Nat) (_ : Nat) => if p = 10 then some 4 else none
+    let later := fun (p : Nat) (_ : Nat) => if p = 13 then some 4 else none
+    disposalSource [10, 13] first 2 = some (10, 4) ∧
+    disposalSource [10, 13] later 2 = some (13, 4) ∧
+    (disposalPositions 10 [10, 13] first [2]).all (· == 10) = true ∧
+    (disposalPositions 10 [10, 13] later [2]).all (· == 10) = false := by decide
+
 theorem successor_disposal_cannot_replace_member :
     disposalSource [4, 8] (fun _ db => if db = 2 then some 9 else none) 1 = none := by decide
 

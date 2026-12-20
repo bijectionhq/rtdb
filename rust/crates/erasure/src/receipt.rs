@@ -39,7 +39,7 @@ pub enum Discharge {
     /// erase's units.
     Clear { at: u64, pass: [u8; 16] },
     /// Its settled disposal ended its log at `end`: every file it held is gone.
-    Disposed { end: u64 },
+    Disposed { at: u64, end: u64 },
 }
 
 /// What a purge receipt still owes.
@@ -90,16 +90,16 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
     let mut disposed = |database: &[u8; 16]| attributed.iter().find_map(|(at, evidence)| {
         let end = *evidence.disposed.get(database)?;
         receipt.positions.insert(*at);
-        Some(end)
+        Some(Discharge::Disposed { at: *at, end })
     });
     for database in retired {
-        let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;
-        receipt.discharged.insert(*database, Discharge::Disposed { end });
+        let discharge = disposed(database).ok_or(Owed::Disposal { database: *database })?;
+        receipt.discharged.insert(*database, discharge);
     }
     let mut rewrite_owed = None;
     for database in &named {
         let Some(discharge) = attributed.iter().find_map(|(at, evidence)| completed_claim(*at, evidence, database))
-            .or_else(|| disposed(database).map(|end| Discharge::Disposed { end })) else {
+            .or_else(|| disposed(database)) else {
             if attributed.iter().any(|(_, evidence)| evidence.rewrite_staged.values().any(|staged| staged.contains(database))) {
                 return Err(Owed::StagingHeld { database: *database });
             }
@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(receipt.discharged, BTreeMap::from([
             (ISSUER, Discharge::Rewritten { at: 10, pass: [5; 16] }),
             (MEMBER, Discharge::Rewritten { at: 10, pass: [5; 16] }),
-            (RETIRED, Discharge::Disposed { end: 33 }),
+            (RETIRED, Discharge::Disposed { at: 10, end: 33 }),
         ]));
         assert_eq!(receipt.work, work(4));
     }
@@ -276,7 +276,7 @@ mod tests {
         evidence.disposed.insert(MEMBER, 21);
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);
         let receipt = settle(10, &positions).unwrap();
-        assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { end: 21 }, "its files are gone with it");
+        assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { at: 10, end: 21 }, "its files are gone with it");
         assert_eq!(receipt.work, RewriteWork::default());
     }
 
@@ -298,7 +298,7 @@ mod tests {
             let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
             let receipt = settle(10, &positions).unwrap();
             assert_eq!(receipt.positions, BTreeSet::from([10, 12]));
-            assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { end: 33 });
+            assert_eq!(receipt.discharged[&MEMBER], Discharge::Disposed { at: 12, end: 33 });
             assert!(receipt.passes.is_empty());
         }
     }
