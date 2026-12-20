@@ -50,6 +50,11 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   Cell assembly supplies `WitnessCaptureBinding`, `ImportedRoots` and `RegionalReplacementInstaller`.
   `RecoveryActivation::require` still refuses pending owner qualification of MRSC, regional custody, keeper evidence and the full capture, exposure and installation path.
   Exercise delayed exposure after a newer revision, changed erase obligations at the same cut, witness loss between settlement and admission, and same-node takeover during writer open.
+  Before activation, reconcile the independent Store birth expectation with the actual regional receipt.
+  `ImportedRoots::bear` commits the digest of the Empty-based cold root and `ControlRecoveryPorts::commission` signs with Control’s identity.
+  Bijection’s `verify_regional_birth` instead expects a sealed singleton frame header digest and the route’s pool selection signer.
+  Empty genesis carries no imported-root digest, and the receipt itself supplies no independent opening.
+  Require an authenticated binding of these commitments and signer roles before claiming interoperability.
   Then regenerate and exercise the Bijection adapter against the three Cell recovery RPCs and the typed `DeclaredLossBirth` wire arm.
 - [ ] **Hold rework** [L5530].
   §2.10-H.1.3 requires correspondence for the exclusive mask publication phase of the family-root hold fence and its drain of registered descendant append claims (PROOF-TASKS `§2.10-H H-c` and `H-h`).
