@@ -4114,6 +4114,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## P8-05-temporal-evidence-types Four-tier temporal evidence algebra, single-widening fold, and online vs offline separation
 
 - status: todo
+- Kernel 26 source (unexecuted). `VerifiedGroupObservation::observe` passes the verified group to `WitnessedTime::observe_verified`.
+  `append_floor_reload` projects the RTE fields through future maximum folds under the original fault rank.
+  Byte decoding, authenticated membership and actual clock discipline remain boundaries.
 - Phase 12 source assessment (unverified). ReceiptRace connects the projected lower to retained expiry.
   The consumer takes the effective floor without further widening.
 - Phase 11 source assessment. Conditional. log/src/signed_time.rs quorum_offline_lower_with_floor folds replay separately from online acquisition. KeeperTime consumes widened bounds once. A replay lower cannot substitute for a fresh cutoff round. Full path correspondence remains open.

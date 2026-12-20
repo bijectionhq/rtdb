@@ -842,4 +842,40 @@ theorem Timeline.openPagePosition (line : Timeline H d0 key states)
 
 end Packet
 
+section AppendClock
+
+open _root_.Logkeeper.DurableTime
+
+/-- RTE stores the original through position and the widened lower and
+offline sample upper. Only the first two fields enter deadline decisions. -/
+def reloadFloor (wire : Nat × Int × Int) : Option (Nat × Int) :=
+  if wire.2.1 ≤ wire.2.2 then some (wire.1, wire.2.1) else none
+
+/-- The fault rank travels with the signed group. Reload preserves its
+position and every subsequent maximum, including a future deadline tie.
+The physical conclusion is about round completion only. -/
+theorem append_floor_reload (r : IdleAppendRound) (through : Nat)
+    {members : List Nat} {signedAt : Answer → Int} {bad : Nat → Bool}
+    {origin finished : Int} {floor : ClockBounds} {lo : SafeLowerBound}
+    (sel : SelectedAnswers members r.answers 0 r.faulty)
+    (round : BoundedRound members r.answers 0 signedAt bad r.faulty origin finished)
+    (derived : deriveAppendLower? r.answers r.faulty floor = some lo)
+    (sampleHi : Int) :
+    let wire := (through, lo.atUs, max sampleHi lo.atUs)
+    reloadFloor wire = some (through, lo.atUs) ∧ lo.atUs ≤ finished ∧
+    ∀ future : List Int, ∀ deadline : Int,
+      ((reloadFloor wire).map (fun x => decide (deadline ≤ future.foldl max x.2))) =
+        some (decide (deadline ≤ future.foldl max lo.atUs)) := by
+  have sound := (deriveAppendLower_sound sel round derived).1
+  simp [reloadFloor, sound]
+
+/-- Same signed times, different assumed fault budgets. With one fast
+member a deadline at 11 must not be discharged from the high reading. -/
+example :
+    let answers : List Answer := [⟨1, 0, 10, .exact⟩, ⟨2, 0, 12, .exact⟩]
+    roundEarliestEnd? answers 1 .exact = some 10 ∧
+    roundEarliestEnd? answers 0 .exact = some 12 := by decide
+
+end AppendClock
+
 end RTDB.Log.Logkeeper

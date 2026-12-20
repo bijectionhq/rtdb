@@ -64,10 +64,7 @@ impl Forks<'_> {
             // policy floor — never subtract `max_ahead_us` again.
             let pending = self.database.db_log.seat()
                 .and_then(|seat| {
-                    seat.witnessed.pending_lower_under(
-                        seat.log.verifier.replication().clock_fault_tolerance(),
-                        seat.log.policy_floor(),
-                    )
+                    seat.witnessed.pending_lower_under(seat.log.policy_floor())
                 })
                 .map(|lo| Timestamp(lo.as_micros()));
             if !pin.holds(pending) {

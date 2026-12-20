@@ -1463,9 +1463,8 @@ mod tests {
         assert_eq!(writer.head().meta.witnessed_lo(), Some(Timestamp(8_500_000)));
 
         let seat = authority.db_log.seat().unwrap();
-        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
         assert_eq!(
-            seat.witnessed.pending_lower_under(faulty, seat.log.policy_floor()).map(|lo| lo.as_micros()),
+            seat.witnessed.pending_lower_under(seat.log.policy_floor()).map(|lo| lo.as_micros()),
             Some(9_300_000),
         );
 
@@ -1473,7 +1472,7 @@ mod tests {
         seat.log.widen_policy_floor(stricter);
         let predicted = seat
             .witnessed
-            .pending_lower_under(faulty, seat.log.policy_floor())
+            .pending_lower_under(seat.log.policy_floor())
             .expect("strengthened pending lower");
         assert_eq!(predicted.as_micros(), 8_800_000);
 

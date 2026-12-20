@@ -392,8 +392,7 @@ impl KeeperTime {
     pub fn observe_append(&self, local_wall_us: i64) {
         let Some(seat) = &self.seat else { return };
         let policy = seat.log.policy_floor();
-        let faulty = seat.log.verifier.replication().clock_fault_tolerance();
-        let Some((lower, raw)) = seat.witnessed.latest_pending_under(faulty, policy) else { return };
+        let Some((lower, raw)) = seat.witnessed.latest_pending_under(policy) else { return };
         let mut retained = self.retained.lock();
         retain_floor(&mut retained, lower.as_micros(), policy);
         drop(retained);

@@ -3065,10 +3065,7 @@ impl Writes<'_> {
         // prediction matches the deterministic fold in `tx/src/replay.rs` identically (F15-P8-3)
         // and reflects any stricter clock policy floor installed before sealing.
         if let Some(lo) = self.database.db_log.seat().and_then(|seat| {
-            seat.witnessed.pending_lower_under(
-                seat.log.verifier.replication().clock_fault_tolerance(),
-                seat.log.policy_floor(),
-            )
+            seat.witnessed.pending_lower_under(seat.log.policy_floor())
         }) {
             meta = meta.witnessed(Timestamp(lo.as_micros()));
         }

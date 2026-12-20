@@ -1113,11 +1113,7 @@ impl SegmentLog {
     pub fn capture_frame(self: &Arc<Self>, at: Lsn, coordinates: FrameCoordinates, fold_witness: bool) -> Result<CapturedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let witnessed = if fold_witness {
-            seat.witnessed.unfolded_under(
-                at,
-                seat.log.verifier.replication().clock_fault_tolerance(),
-                seat.log.policy_floor(),
-            )
+            seat.witnessed.unfolded_under(at, seat.log.policy_floor())
         } else {
             seat.witnessed.uncarry(at);
             Vec::new()
@@ -1128,11 +1124,7 @@ impl SegmentLog {
     /// Frames the record and folds the seat's outstanding witnesses when requested by the appender.
     pub fn prepare_plain(&self, lsn: Lsn, epoch: WriterEpoch, record: &[u8], fold_witness: bool) -> Result<PreparedPlain> {
         let witnessed = match &self.seat {
-            Some(seat) if fold_witness => seat.witnessed.unfolded_under(
-                lsn,
-                seat.log.verifier.replication().clock_fault_tolerance(),
-                seat.log.policy_floor(),
-            ),
+            Some(seat) if fold_witness => seat.witnessed.unfolded_under(lsn, seat.log.policy_floor()),
             Some(seat) => {
                 seat.witnessed.uncarry(lsn);
                 Vec::new()
@@ -1772,12 +1764,10 @@ impl VerifiedGroupObservation {
         if let Some(bounds) = verified.stamp_clock_bounds() {
             self.origin.log.observe_clock_bounds(bounds);
         }
-        let faulty = self.origin.log.verifier.replication().clock_fault_tolerance();
         let bounds = self.origin.log.policy_floor();
         let receipt = verified.packet();
-        let stamps = verified.into_stamps();
         self.origin.witnessed.committed(at, end);
-        self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);
+        let stamps = self.origin.witnessed.observe_verified(verified, bounds);
         self.origin.sent_stand.observed_reply(receipt.expectation());
         let packet = PacketSettlement {
             epoch: self.origin.epoch,
