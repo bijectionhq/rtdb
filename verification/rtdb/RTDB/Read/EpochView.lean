@@ -27,7 +27,17 @@ Laws (each through the catalog's stated laws, no CutView unfold):
   `⟨observed, e, e⟩`;
 * `epoch_view_iff`: that view admits exactly the expected epoch;
 * `fresh_iff`: a fresh read is a read admitted by the history view whose
-  epoch read is the expected one (`read_admitted`, `read_isSome_iff`).
+  epoch read is the expected one (`read_admitted`, `read_isSome_iff`);
+* `fresh_stricter_floor`: a stricter history floor only refuses more;
+* `allFresh_iff`: the structural epochs are one view per named epoch, admitted
+  when every one admits (the conjunction is the predicate; no vector-clock
+  shape), as `StructuralEpochs::check` refuses when any entry differs.
+
+`EpochMismatch` is the epoch view's refusal on either side of
+`read_isSome_iff`: below the floor (`BelowFloor`, as `law::trimmed_read`
+names it: the cut is older than what the caller derived from) and past the
+head (`PastEnd`: a change advanced the epoch since). Both bounds are needed
+(`RTDB.Read.CutView.Controls.epoch_needs_both_bounds`).
 -/
 
 namespace RTDB.Read.EpochView
@@ -75,7 +85,7 @@ theorem fresh_iff {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E → Nat)
       | some _ => exact absurd ((Logkeeper.Catalog.CutView.read_isSome_iff F at_ v s).mp (by simp [hr])) adm
     unfold fresh
     rw [hn]
-    exact ⟨fun h => absurd h (by decide), fun h => absurd h.1 adm⟩
+    exact ⟨fun h => absurd h Bool.false_ne_true, fun h => absurd h.1 adm⟩
 
 /-- A stricter history floor only refuses more (`Catalog.CutView.stricter_floor`):
 where the stricter view still answers, both read the same epoch. -/
@@ -86,5 +96,21 @@ theorem fresh_stricter_floor {E : Type} (F : Logkeeper.Fold.Fold E Nat) (at_ : E
     fresh F at_ v e s = fresh F at_ w e s := by
   unfold fresh
   rw [Logkeeper.Catalog.CutView.stricter_floor F at_ cut head le s h]
+
+/-- The structural epochs an expectation names, each paired as
+`(expected, observed)`: one epoch view per entry, admitted when all admit. -/
+def allFresh (entries : List (Nat × Nat)) : Bool :=
+  entries.all fun p => Logkeeper.Catalog.CutView.admitted ⟨p.2, p.1, p.1⟩
+
+/-- An expectation holds exactly when every epoch it names is the one observed. -/
+theorem allFresh_iff (entries : List (Nat × Nat)) :
+    allFresh entries = true ↔ ∀ p ∈ entries, p.2 = p.1 := by
+  unfold allFresh
+  rw [List.all_eq_true]
+  constructor
+  · intro h p hp
+    exact (epoch_view_iff p.2 p.1).mp (h p hp)
+  · intro h p hp
+    exact (epoch_view_iff p.2 p.1).mpr (h p hp)
 
 end RTDB.Read.EpochView
