@@ -181,7 +181,12 @@ pub struct PageToken {
 }
 
 /// The basis token names a history version on a database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+///
+/// Versions are ordered only on one database's line: a fork child or a replacement database starts its own, which may
+/// be numerically lower than the source's at the same history. So a cut has no `PartialOrd` or `Ord`, and a comparison
+/// of cuts from two databases does not compile; [`Cut::order`] answers `None` across databases (Bijection Phase 2E
+/// wave-4 #1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename = "Basis")]
 pub struct Cut {
     #[serde(rename = "database_id")]
@@ -206,6 +211,12 @@ impl Cut {
 
     pub fn version(self) -> Version {
         self.version
+    }
+
+    /// The order of `self` and `other` on their database's version line, or `None` when they name different databases
+    /// and no order exists between them.
+    pub fn order(self, other: Self) -> Option<std::cmp::Ordering> {
+        (self.database == other.database).then(|| self.version.cmp(&other.version))
     }
 
     /// [`Self::version`] as a bare number, the form every basis took before versions were typed.
@@ -249,6 +260,15 @@ pub struct TerminalCut {
 #[cfg(test)]
 mod tests {
     use super::{Coord, Cut, DatabaseId, LogId, SpaceId, Timestamp, Version};
+
+    #[test]
+    fn cuts_are_ordered_only_on_one_databases_line() {
+        let source = Cut::new([1; 16], 35);
+        let replacement = Cut::new([2; 16], 23);
+        assert_eq!(source.order(replacement), None, "a replacement's lower version is not before the source's");
+        assert_eq!(Cut::new([1; 16], 36).order(source), Some(std::cmp::Ordering::Greater));
+        assert_eq!(Cut::new([1; 16], 35).order(source), Some(std::cmp::Ordering::Equal));
+    }
 
     #[test]
     fn database_id_accepts_only_the_existing_16_byte_wire_identity() {
