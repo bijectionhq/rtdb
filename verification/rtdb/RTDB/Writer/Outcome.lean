@@ -129,7 +129,27 @@ theorem doubt_absorbing (later : List Unsettled) :
   | cons attempt later ih =>
     cases attempt with
     | returned failure => cases failure <;> exact ih
-    | beforePoll | dropped => exact ih
+    | beforePoll => exact ih
+    | dropped => exact ih
+
+/-- Starting clean with no intervening occupied-key observation, each
+attempt either never polled or returned an explicit definite failure
+exactly when the undecided prefix remains clean. Absence of a delivered
+reply cannot be substituted for either observation. -/
+theorem clean_prefix (attempts : List Unsettled) :
+    attempts.foldl afterSend .clean = .clean ↔
+      ∀ attempt ∈ attempts, attempt = .beforePoll ∨ attempt = .returned .definite := by
+  induction attempts with
+  | nil => simp
+  | cons attempt attempts ih =>
+    rw [List.foldl_cons, List.forall_mem_cons]
+    cases attempt with
+    | beforePoll => simp [afterSend, ih]
+    | dropped => simp [afterSend, doubt_absorbing]
+    | returned failure =>
+      cases failure with
+      | definite => simp [afterSend, ih]
+      | unknown => simp [afterSend, doubt_absorbing]
 
 open Logkeeper.WriterPipeline (abandon observe worker_interrupted)
 
