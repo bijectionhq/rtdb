@@ -1197,6 +1197,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
 -- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
 -- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
+-- The witness admits only one live registration per database and epoch and closes the exact live body.
+-- Its closed epoch floor is shared across classes because changing class does not allocate new physical generations.
 -- Frozen scope contains each database and epoch at most once, even if a duplicate reports a different class or expiry.
 -- Creation, certificate admission, settlement and destruction derive the two ordered regional generations and escrow from database and epoch e as 3e-2, 3e-1 and 3e.
 -- Journal evidence must name each exact bucket and its generations from that inventory.

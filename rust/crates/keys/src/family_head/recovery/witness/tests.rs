@@ -103,6 +103,19 @@ async fn enrolled(table: &Arc<MemoryWitnessTable>, clock: &Clock) -> Arc<Recover
     serving
 }
 
+#[tokio::test]
+async fn changing_class_cannot_duplicate_close_or_revive_the_same_physical_keys() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let witness = enrolled(&table, &Clock::at(150)).await;
+    let original = bucket(1);
+    let alias = Bucket { class: "other".into(), ..original.clone() };
+    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+    assert!(witness.close_bucket(CELL, &alias).await.is_err());
+    witness.close_bucket(CELL, &original).await.unwrap();
+    witness.close_bucket(CELL, &original).await.unwrap();
+    assert!(witness.register_bucket(CELL, &alias, window(), 0).await.is_err());
+}
+
 async fn publish(witness: &RecoveryWitness, barrier: u64, position: u64) -> [u8; 32] {
     let barrier = NonZeroU64::new(barrier).unwrap();
     let shipped = DatabaseCut {

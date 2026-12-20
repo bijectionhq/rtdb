@@ -278,12 +278,11 @@ impl LiveRecord {
     }
 }
 
-/// The highest destroyed epoch of one database's bucket class; no generation at or below it can be registered again.
+/// The highest destroyed epoch of one database's bucket key space; no generation at or below it can be registered again.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ClosedRecord {
     database: Uuid,
-    class: String,
     through_epoch: NonZeroU64,
 }
 
@@ -339,7 +338,7 @@ impl CellRecord {
 
     fn closed_through(&self, bucket: &Bucket) -> Option<NonZeroU64> {
         self.closed.iter()
-            .find(|closed| closed.database == bucket.database && closed.class == bucket.class)
+            .find(|closed| closed.database == bucket.database)
             .map(|closed| closed.through_epoch)
     }
 
@@ -542,8 +541,7 @@ impl RecoveryWitness {
         self.change_cell(cell, |record, now| {
             if record.closed_through(bucket).is_some_and(|closed| bucket.epoch <= closed)
                 || record.live.iter().any(|live| {
-                    live.bucket.database == bucket.database && live.bucket.class == bucket.class
-                        && live.bucket.epoch == bucket.epoch
+                    live.bucket.database == bucket.database && live.bucket.epoch == bucket.epoch
                 })
             {
                 return Err(fault("The bucket generation was destroyed or registered with other coordinates"));
@@ -572,17 +570,21 @@ impl RecoveryWitness {
     /// Record a bucket generation's destruction: it leaves the live set and its epoch can never be registered again.
     pub async fn close_bucket(&self, cell: &str, bucket: &Bucket) -> Result<()> {
         self.change_cell(cell, |record, now| {
+            if record.live_bucket(bucket).is_none() {
+                return Err(fault("Bucket closure requires the exact live registration"));
+            }
             record.live.retain(|live| live.bucket != *bucket);
-            match record.closed.iter_mut().find(|closed| closed.database == bucket.database && closed.class == bucket.class) {
+            match record.closed.iter_mut().find(|closed| closed.database == bucket.database) {
                 Some(closed) => closed.through_epoch = closed.through_epoch.max(bucket.epoch),
                 None => record.closed.push(ClosedRecord {
-                    database: bucket.database, class: bucket.class.clone(), through_epoch: bucket.epoch,
+                    database: bucket.database, through_epoch: bucket.epoch,
                 }),
             }
             record.link(&CellChange::CloseBucket(bucket), now)?;
             Ok(())
         }, |record| {
-            (record.live_bucket(bucket).is_none() && record.closed_through(bucket).is_some_and(|closed| closed >= bucket.epoch))
+            (!record.live.iter().any(|live| live.bucket.database == bucket.database && live.bucket.epoch == bucket.epoch)
+                && record.closed_through(bucket).is_some_and(|closed| closed >= bucket.epoch))
                 .then_some(())
         }).await
     }
