@@ -4850,6 +4850,20 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         ).await.unwrap();
         assert_eq!(live.cut(), first.recorded_answers[0].as_ref().unwrap().witness().cut());
 
+        // Stop after the collector has fenced producers but before it can
+        // remove the body. The old capture cannot re-publish even identical bytes.
+        let interrupted = AtomicI64::new(0);
+        let failure = cell.purge_held_answers(id, |_| {
+            interrupted.fetch_add(1, Ordering::SeqCst);
+            Err(AnswerReadToken::invalid())
+        }).await.unwrap_err();
+        assert_eq!(interrupted.load(Ordering::SeqCst), 1);
+        assert_eq!(failure.code, AnswerReadToken::invalid().code);
+        let refused = late.hold_answer(&tokens, late.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
+        assert_eq!(refused.code, AnswerReadToken::invalid().code);
+        let (during, _) = capture().await.unwrap();
+        assert_eq!(during.cut, first.cut);
+
         let judged = AtomicI64::new(0);
         cell.purge_held_answers(id, |body| {
             assert!(rtdb_typed::recorded_answer::RecordedAnswer::is_recorded_body(body));
@@ -4857,7 +4871,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
             Ok(true)
         }).await.unwrap();
         assert_eq!(judged.load(Ordering::SeqCst), 1);
-        let stale = late.hold_answer(&tokens, late.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
+        let stale = during.hold_answer(&tokens, during.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
         assert_eq!(stale.code, AnswerReadToken::invalid().code);
         let missing = tokens.open_held_answer_witness(
             &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
@@ -5055,4 +5069,113 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
     let (changed, _) = check(5, true).await.unwrap();
     assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
+}
+
+#[test]
+fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
+    use logkeeper_contract::effects::WallTime;
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_typed::{
+        filter::ValidSelect,
+        instant::{Edit, Op, Sample},
+        model::{ColumnDef, ColumnType, ValidTime},
+        query::{Answer, Shape},
+        submit::{Evidence, Mutation, Refusal, SubmitSeal},
+    };
+    use rtdb_typed_memory::memory::MemoryDatabase;
+    use rtdb_value::labels::{LabelScope, Visibility};
+
+    let runtime = DeterministicEffects::with_epoch(Seed(2902), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
+    let effects = runtime.effects();
+    runtime.block_on(async move {
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = HostedCell::simulated({
+            let clock = clock.clone();
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        }, &effects, 64 << 20, None);
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = Arc::new(cell.writer(id, 1).await);
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), cell.memory.clone());
+        let mut memory = MemoryDatabase::create(*id.as_bytes(), [7; 32]);
+        let authority = DecisionVisibility::unrestricted();
+        let cancel = CancellationToken::new();
+        let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+        def.instant_series = true;
+        def.valid_time = true;
+        def.columns = ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into();
+        let edit = |label, op| Edit {
+            table: notes(), place: b"public".to_vec(), series_id: b"tick".to_vec(),
+            key_payload: b"tick".to_vec(), label: vec![label], op,
+        };
+        let put = |at_micros, label| edit(label, Op::Put(Sample {
+            at_micros, value: vec![label], label: vec![label], units: BTreeSet::new(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }));
+        let mut range = notes_query(Shape::InstantSeries {
+            ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
+        });
+        range.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 12, to: Some(15) });
+        let mut guards = Vec::new();
+        let public = ReaderScope::scoped(LabelScope { read: [vec![1]].into(), ..Default::default() });
+        let all = ReaderScope::Unrestricted;
+        for (retry, ops, starts) in [
+            (1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }], vec![]),
+            (2, vec![Mutation::InstantSeries(put(10, 1)), Mutation::InstantSeries(put(15, 2))], vec![]),
+            (3, vec![Mutation::InstantSeries(put(12, 1))], vec![12]),
+            (4, vec![Mutation::InstantSeries(edit(1, Op::Point(12)))], vec![]),
+        ] {
+            clock.store(i64::from(retry) * 100, Ordering::SeqCst);
+            let request = typed_submit(*id.as_bytes(), retry, ops);
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+            assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
+            if retry == 2 { writer.flush().await.unwrap(); }
+
+            let mut at = range.clone();
+            at.predicate.valid = ValidSelect::At(15);
+            let mut staged = at.clone();
+            staged.staged.instant_series = vec![put(14, 1), edit(1, Op::Point(14)), put(13, 1)];
+            let visible = if retry == 1 { vec![] } else if retry == 3 { vec![12] } else { vec![10] };
+            for (query, scope, expected) in [
+                (&range, &all, starts),
+                (&at, &public, visible),
+                (&at, &all, if retry == 1 { vec![] } else { vec![15] }),
+                (&staged, &public, vec![13]),
+            ] {
+                let (native, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, scope, &cancel, false).await.unwrap();
+                let embedded = memory.read(std::slice::from_ref(query), None, scope, 1 << 20, receipt.system_time, None).await.unwrap();
+                let (rows, resume) = answered_rows(&native);
+                let Answer::Rows { rows: peer, resume: None } = &embedded.result.answers[0].answer else { panic!() };
+                assert!(resume.is_none());
+                assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
+                assert!(rows.iter().map(|(row, _)| row).eq(peer.iter().map(|(row, _)| row)));
+                if query == &range && matches!(retry, 2 | 4) {
+                    let held = native.hold_answer(&driver.read_tokens(), native.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+                    guards.push((held.guard(), embedded.recorded_answers[0].clone().unwrap().guard()));
+                }
+            }
+        }
+        assert_eq!(guards.len(), 2);
+        for (retry, (native, embedded)) in [5u8, 6].into_iter().zip(guards) {
+            let time = i64::from(retry) * 100;
+            clock.store(time, Ordering::SeqCst);
+            let mut request = typed_submit(*id.as_bytes(), retry, vec![]);
+            request.guards.push(native);
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            request.guards[0] = embedded;
+            let peer = memory.submit(&request, [4; 32], &authority, Timestamp(time));
+            if retry == 5 {
+                assert!(matches!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
+                assert!(matches!(peer, Err(Refusal::AssertFailed { guard: 0, .. })));
+            } else {
+                assert!(matches!(receipt.adapter, Some(Evidence::Validated { .. })));
+                assert!(matches!(peer, Ok(Evidence::Validated { .. })));
+            }
+        }
+    });
 }
