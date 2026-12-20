@@ -1253,7 +1253,11 @@ impl HostedDatabase {
                 "Global generations require unrestricted database read authority"));
         }
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None).await.map(CommittedRead::into_answer)
+        // A projection of the register, never presented back: a non-transactional read that holds no witness.
+        self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None, None, false)
+            .await
+            .map(CommittedReadOutcome::into_read)
+            .map(CommittedRead::into_answer)
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.

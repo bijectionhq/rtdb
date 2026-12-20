@@ -1335,20 +1335,20 @@ mod tests {
     }
 
     #[test]
-    fn read_request_omit_recorded_answers_defaults_false_and_round_trips_wire() {
+    fn read_request_record_answers_defaults_false_and_round_trips_wire() {
         use prost::Message;
 
         let default_req = proto::ReadRequest::default();
-        assert!(!default_req.omit_recorded_answers);
+        assert!(!default_req.record_answers);
 
-        let omitted_req = proto::ReadRequest {
+        let transactional_req = proto::ReadRequest {
             database: "orders".into(),
-            omit_recorded_answers: true,
+            record_answers: true,
             ..Default::default()
         };
-        let encoded = omitted_req.encode_to_vec();
+        let encoded = transactional_req.encode_to_vec();
         let decoded = proto::ReadRequest::decode(encoded.as_slice()).unwrap();
-        assert!(decoded.omit_recorded_answers);
+        assert!(decoded.record_answers);
         assert_eq!(decoded.database, "orders");
     }
 }

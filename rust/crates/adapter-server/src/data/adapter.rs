@@ -668,7 +668,7 @@ impl ReadCall {
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
-        let record_answers = !request.omit_recorded_answers;
+        let record_answers = request.record_answers;
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
@@ -1977,7 +1977,7 @@ mod tests {
         }
 
         fn read() -> ReadRequest {
-            ReadRequest { database_id: Some(to_wire(TENANT)), ..Default::default() }
+            ReadRequest { database_id: Some(to_wire(TENANT)), record_answers: true, ..Default::default() }
         }
 
         /// A typed read: one count query over `app.rows`.

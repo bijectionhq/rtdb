@@ -1999,9 +1999,13 @@ entity ReadWithEpoch {
 
 -- ClockBoundsEvidence binds the fleet envelope to the returned cut on the authenticated route.
 -- Even a valid timed reply supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
--- Optional `omit_recorded_answers` on `ReadRequest` defaults to false so OCC and watch callers retain recorded answers unchanged.
--- When `omit_recorded_answers` is true, the read skips answer recording and `HeldAnswers` custody persistence and returns empty `recorded_answer` and `answer_recipe` bytes.
--- Combining `omit_recorded_answers` with `CountContributors` is refused `InvalidRequest`.
--- Any query whose witness requires a recorded-answer fallback still fails closed with `InvalidReadWitness` when `omit_recorded_answers` is true.
+-- `record_answers` on `ReadRequest` marks a transactional read: one whose answers a later request presents (an OCC `Guard::Answer`, a Changes held-answer interest) or that redeems one (`CountContributors`).
+-- It defaults to false, and a read without it records no answer, holds no witness and returns empty `recorded_answer` and `answer_recipe` bytes.
+-- `CountContributors` without `record_answers` is refused `InvalidRequest`.
+-- Any query whose witness can only be its recorded answer fails closed with `InvalidReadWitness` without `record_answers`.
+-- A transactional read holds its answer as a read witness in ephemeral custody, without a durability barrier.
+-- The witness is a Lease fenced just past its cut: the held-answer floor ends it once it passes the cut, and so does its loss (a crash that drops or tears its unsynced body, or a purge that retired it).
+-- An ended witness is never usable, so its redemption is refused `InvalidReadWitness` and the transaction is retried from a fresh read.
+-- A key holding a torn body is a witness already lost: holding the same answer again is not refused, and its redemption is refused until the floor or the erasure pass retires it.
 -- Linearizable head reads confirm and capture their head in a single round, bounded reads reuse their admitted head, and delivery family checks verify durable lineage masks without repeating a floor read.
 -- Flushed `sys.definitions` memos and compact `PointDirectory` cache entries bind to live `DecodedLease`s and cache fill generation so key destruction, lease expiry, unit invalidation, or cache clears force re-verification against storage.

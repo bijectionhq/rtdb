@@ -304,6 +304,8 @@ pub async fn data_read(
             database_id: Some(id.to_vec().into()),
             queries,
             report_work: true,
+            // The observed tokens include the recorded answers, which only a transactional read holds.
+            record_answers: true,
             ..Default::default()
         },
     );

@@ -3451,7 +3451,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_omit_recorded_answers_skips_held_answers_and_flushed_warm_reads_zero_misses() {
+    async fn a_non_transactional_read_holds_no_witness_and_flushed_warm_reads_zero_misses() {
         use std::convert::Infallible;
         use std::net::SocketAddr;
         use std::pin::Pin;
@@ -3641,12 +3641,11 @@ mod tests {
         let wire_query = rtdb_adapter_api::typed::query_to_wire(&point_query, None).unwrap();
         let held_prefix = ObjectKey::new(HeldAnswers::prefix(db_uuid)).unwrap();
 
-        // 1. `omit_recorded_answers: true` returns exact rows with empty recorded_answer/answer_recipe and ZERO HeldAnswers PUTs.
+        // 1. A non-transactional read (the default) returns exact rows with empty recorded_answer/answer_recipe and holds no witness.
         let omitted_reply = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
             database_id: Some(to_wire(db_id)),
             queries: vec![wire_query.clone()],
-            omit_recorded_answers: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
         let Some(proto::read_reply::Outcome::Page(omitted_page)) = omitted_reply.outcome else {
@@ -3656,13 +3655,14 @@ mod tests {
         assert!(omitted_page.answers[0].recorded_answer.is_empty());
         assert!(omitted_page.answers[0].answer_recipe.is_empty());
         let held_after_omitted = store.list(Some(&held_prefix)).await.unwrap();
-        assert!(held_after_omitted.is_empty(), "omit_recorded_answers=true must perform zero HeldAnswers PUTs");
+        assert!(held_after_omitted.is_empty(), "a non-transactional read must hold no witness");
 
-        // 2. Default (`omit_recorded_answers: false`) returns identical rows AND records/holds answer custody state.
+        // 2. A transactional read (`record_answers: true`) returns identical rows AND holds its witness in ephemeral custody.
         let default_reply = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
             database_id: Some(to_wire(db_id)),
             queries: vec![wire_query.clone()],
+            record_answers: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
         let Some(proto::read_reply::Outcome::Page(default_page)) = default_reply.outcome else {
@@ -3675,13 +3675,12 @@ mod tests {
         let held_after_default = store.list(Some(&held_prefix)).await.unwrap();
         assert_eq!(held_after_default.len(), 1);
 
-        // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new HeldAnswers PUTs.
+        // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new held witnesses.
         assert!(direct.finish_block().await.unwrap());
         let warm_seed = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
             database_id: Some(to_wire(db_id)),
             queries: vec![wire_query.clone()],
-            omit_recorded_answers: true,
             ..Default::default()
         })).await.unwrap().into_inner().message().await.unwrap().unwrap();
         let Some(proto::read_reply::Outcome::Page(seed_page)) = warm_seed.outcome else {
@@ -3697,7 +3696,6 @@ mod tests {
                 database: "itemsdb".into(),
                 database_id: Some(to_wire(db_id)),
                 queries: vec![wire_query.clone()],
-                omit_recorded_answers: true,
                 ..Default::default()
             })).await.unwrap().into_inner().message().await.unwrap().unwrap();
             let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {

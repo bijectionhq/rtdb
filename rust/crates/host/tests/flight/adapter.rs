@@ -1990,7 +1990,7 @@ mod writer_scope {
     }
 
     fn read() -> proto::ReadRequest {
-        proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), ..Default::default() }
+        proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), record_answers: true, ..Default::default() }
     }
 
     /// A typed read: one count query over `app.rows`.
