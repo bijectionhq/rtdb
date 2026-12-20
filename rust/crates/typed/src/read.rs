@@ -81,10 +81,10 @@ pub struct ReadIndexScope {
 pub use primary::{
     ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan,
     RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
-    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, require_primary_ranges,
+    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_cmp, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
-pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
+pub(crate) use primary::check_cursor as check_primary_cursor;
 pub use work::{AccessPath, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
@@ -2064,7 +2064,7 @@ impl<'a> RankedAccess<'a> {
 pub(crate) fn ordered_row_plan(
     def: &TableDef, query: &Query, order: &[crate::filter::OrderKey], after: Option<&Keyset>,
 ) -> Option<index::OrderedPage> {
-    if primary_order(query, order) { return None; }
+    if primary_order(&query.predicate, order) { return None; }
     let mut plan = index::ordered_page(def, &query.predicate, order, after)?;
     if let Some(SectionCursor { position: SectionPosition::Rows { suffix, place }, .. }) = &query.section_after {
         plan.after_candidate(suffix.clone(), place.clone());
@@ -3721,7 +3721,7 @@ fn select_page<'r, R: Clone + 'r>(
         .fold(std::mem::size_of::<ReplayRow<'_, '_, R>>(), |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
     let mut first = BinaryHeap::new();
     for (row, extra) in selected {
-        let key = if primary { primary::cursor(row, valid_time) }
+        let key = if primary { primary_keyset(row, valid_time) }
             else { Keyset::of_page(order, row, include_place, valid_time) };
         if after.is_some_and(|after| {
             if primary { !Keyset::compare(order, after, &key).is_lt() }
@@ -3875,7 +3875,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
     Ok(match &query.shape {
         Shape::Rows { project, limit, after, .. } | Shape::PrimaryRows { project, limit, after } => {
             let (order, primary) = if let Shape::Rows { order, .. } = &query.shape {
-                (order.as_slice(), primary_order(query, order))
+                (order.as_slice(), primary_order(&query.predicate, order))
             } else {
                 (&[][..], true)
             };
@@ -3964,6 +3964,52 @@ mod ranked_access_tests {
         assert_eq!(scope(RowAccess::Hidden, Some(crate::model::PLACE)), (places.clone(), RankedAccess::Hidden));
         assert_eq!(RankedAccess::AdmittedPlaces.rows(), RowAccess::All);
         assert_eq!(RankedAccess::Versions(&labels).rows(), RowAccess::Labels(&labels));
+    }
+
+    #[test]
+    fn primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering() {
+        use crate::model::{ColumnDef, ValidMode, ValidTime};
+        let def = TableDef {
+            table: TableName::new("app", "docs").unwrap(),
+            columns: ["label", "body"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: true, backfill: None,
+            }).into(),
+            valid_mode: ValidMode::Period, expires: false, indexes: vec![], place_by: None, domain: None,
+        };
+        let row = |label| Row {
+            id: vec![1], place: vec![2], valid: ValidTime { from: 4, to: Some(9) },
+            expires: None, units: BTreeSet::new(),
+            columns: [("label".into(), TypedValue::Binary(vec![label]))].into(),
+        };
+        let old = row(1);
+        let labels = [vec![1]].into();
+        let origin = AdapterOrigin::Committed { database: None, position: 7 };
+        let mut query = Query {
+            predicate: Predicate {
+                table: def.table.clone(), places: [old.place.clone()].into(), families: BTreeSet::new(),
+                valid: ValidSelect::At(5), filter: Some(Filter::IsNull(Column::Field("body".into()))),
+            },
+            shape: Shape::Rows {
+                order: vec![], project: Projection::Columns(["body".into()].into()), limit: 1, after: None,
+            },
+            staged: Default::default(), section_after: None,
+        };
+        for label in [2, 1] {
+            query.staged = crate::query::Staged::new(vec![row(label)], vec![]).unwrap();
+            assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None).is_none());
+            let additions = admitted_staged_rows(&query, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
+            let answer = row_answer_with_staged(
+                &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,
+                &mut crate::workspace::Account::new(1 << 20),
+            ).unwrap();
+            let Answer::Rows { rows, resume } = answer else { panic!() };
+            assert!(resume.is_none());
+            if label == 2 {
+                assert!(rows.is_empty());
+            } else {
+                assert_eq!(rows, vec![(Row { columns: Default::default(), ..old.clone() }, AdapterOrigin::Staged)]);
+            }
+        }
     }
 
     #[test]

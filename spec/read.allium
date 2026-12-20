@@ -371,6 +371,11 @@ entity TypedRead {
     -- Its continuation is exclusive by storage key and valid start where the table has valid time.
     -- The caller can reopen a retained cut or use a new cut for the next page.
     -- Within a storage key valid starts are ascending in either key direction.
+    -- The same physical position orders typed and Arrow primary slices and excludes the cursor itself.
+    -- The winning assertion covers older assertions even when hidden or expired, and a staged key replaces its committed timeline before visibility.
+    -- The Arrow input includes all residual fields, evaluates the mask in slice order and nulls unrequested declared fields only after selection.
+    -- A selected sparse null retains its row identity and origin, unlike a vacant key.
+    -- A matching lookahead enters the evidence prefix but never the projected page.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
     -- A continuation names an admitted returned row, and an unresolved empty matching prefix is refused.
     -- A Rows request in single-place id order uses the physical primary path and the same storage-key and valid-start cursor, in its requested direction.

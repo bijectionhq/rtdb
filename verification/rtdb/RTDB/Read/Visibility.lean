@@ -224,6 +224,34 @@ theorem mask_preserves_page (allows : Label → Bool) (candidate : Winner Label 
     (visible.take limit, visible.drop limit) = (full.take limit, full.drop limit) := by
   rw [mask_preserves_order allows candidate rows covers]
 
+/-- Stable compaction of set bits by ordinal, including row-valued nulls.
+The mask is computed from the residual before projection. -/
+def maskedRows {A B : Type} (test : A → Bool) (project : A → B) (rows : List A) : List B :=
+  rows.filterMap fun row => if test row then some (project row) else none
+
+theorem masked_rows_eq {A B : Type} (test : A → Bool) (project : A → B) (rows : List A) :
+    maskedRows test project rows = (rows.filter test).map project := by
+  unfold maskedRows
+  induction rows with
+  | nil => rfl
+  | cons row rest ih => cases h : test row <;> simp [h, ih]
+
+/-- The primary executor masks resolved winners using the actual clearance.
+Unlike a page index, this mask needs no external coverage certificate.
+The residual runs before projection and the lookahead stays outside the page. -/
+theorem primary_masked_page (allows : Label → Bool) (residual : Version → Bool)
+    (pick : Version → Cell) (rows : List (Winner Label Version)) (limit : Nat) :
+    let candidate := fun row => (projectWinner allows row).isSome
+    let direct := maskedRows residual pick (projectState allows (rows.filter candidate))
+    let selected := (projectState allows rows).filter residual
+    (direct.take limit, direct.drop limit) =
+      ((selected.take limit).map pick, (selected.drop limit).map pick) := by
+  dsimp only
+  rw [mask_preserves_order allows (fun row => (projectWinner allows row).isSome) rows (by
+    intro l v _ visible
+    simp [projectWinner, project, visible]), masked_rows_eq]
+  simp only [List.map_take, List.map_drop]
+
 theorem incomplete_mask_loses_winner :
     let rows : List (Winner Nat Nat) := [.put 1 7, .put 1 8]
     projectState (· == 1) (rows.filter (fun row => decide (row = .put 1 8))) ≠ projectState (· == 1) rows := by decide
@@ -232,6 +260,7 @@ theorem matching_mask_cannot_grant :
     let rows : List (Winner Nat Nat) := [.put 2 7]
     projectState (· == 1) (rows.filter (fun _ => true)) ≠ [7] := by decide
 
+#print axioms primary_masked_page
 #print axioms mask_preserves_order
 #print axioms mask_preserves_page
 #print axioms incomplete_mask_loses_winner

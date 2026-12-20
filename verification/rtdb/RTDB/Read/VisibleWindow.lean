@@ -165,6 +165,44 @@ theorem closure_sound_at (c : Nat) (R : Int → Prop) (keep : Version V → Bool
   unfold Logkeeper.Fold.Fold.readCut
   exact closure_sound R keep _ kept t inside
 
+/-! ## Primary observations at a fixed valid instant
+
+The staged map replaces a whole key. A mapped vacancy, a non-covering
+replacement and a hidden winner all suppress the committed version.
+The system position survives projection, including a projected null. -/
+
+def primaryAt {Cell : Type} (t : Int) (staged : Option (Option (Version V)))
+    (visible : V → Bool) (pick : V → Option Cell) (committed : View V) :
+    Option (Nat × Option Cell) := do
+  let row ← staged.getD (committed t)
+  if row.defines t && !row.erases && visible row.value then
+    some (row.at_, pick row.value)
+  else none
+
+theorem primary_at_closure {Cell : Type} (c : Nat) (t : Int)
+    (s : List (Version V)) (keep : Version V → Bool)
+    (staged : Option (Option (Version V))) (visible : V → Bool) (pick : V → Option Cell)
+    (kept : ∀ v, show_ (s.filter (fun e => decide (e.at_ ≤ c))) t = some v → keep v = true) :
+    primaryAt t staged visible pick (show_ ((s.filter (fun e => decide (e.at_ ≤ c))).filter keep)) =
+      primaryAt t staged visible pick ((history (V := V)).readCut Version.at_ c s) := by
+  have same := show_filter keep t _ kept
+  unfold primaryAt Logkeeper.Fold.Fold.readCut
+  simp only [history, same]
+
+theorem primary_staged_shadows {Cell : Type} (t : Int) (edit : Option (Version V))
+    (visible : V → Bool) (pick : V → Option Cell) (left right : View V) :
+    primaryAt t (some edit) visible pick left = primaryAt t (some edit) visible pick right := rfl
+
+theorem primary_replacement_control :
+    let old : Version Nat := ⟨0, 10, false, 1, 7⟩
+    let replacement : Version Nat := ⟨0, 10, false, 2, 8⟩
+    let pick := fun _ : Nat => (none : Option Nat)
+    primaryAt 5 none (· == 7) pick (show_ [replacement, old]) = none ∧
+    primaryAt 5 none (· == 7) pick (show_ [old]) = some (1, none) ∧
+    primaryAt 5 (some none) (· == 7) pick (show_ [old]) = none ∧
+    primaryAt 5 none (· == 7) pick (show_ []) = none :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 /-! ## Page bounds: a section fold
 
 A persisted page records its versions' valid bounds, the least start and the

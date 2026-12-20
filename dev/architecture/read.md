@@ -99,6 +99,13 @@ Embedded `read_with_options` can omit them, matching hosted `record_answers = fa
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.
+The primary evaluator, covering planner and Store adapter use `read::primary_order` for that decision.
+`PrimaryColumnarPlan` borrows the admitted definition, predicate, cursor and projection together.
+The direct path resolves coverage before discarding hidden or expired winners, orders surviving slices with `primary_cmp`, and evaluates the residual over `Projection::input_columns`.
+Only the selected prefix is projected, with unrequested fields null in the full Arrow schema.
+A sparse null keeps its row and origin while a vacancy contributes no row.
+Staged queries use the typed path, where an edited key suppresses its committed timeline even if no staged row passes visibility.
+The common observation concerns admitted rows and their continuation at one cut, with physical decoding budgets and availability still local to each path.
 The same retained cut gives repeatable pages, and a sweep at head can reflect intervening writes.
 The retired single-place logical id cursor returns `InvalidPredicate`.
 Across places an id order that differs from storage order requires a complete bounded window; a larger sweep can use `PrimaryRows`.

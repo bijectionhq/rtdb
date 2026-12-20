@@ -104,6 +104,16 @@ impl Projection {
         }
     }
 
+    /// Columns required before evaluating the residual. Only the projection
+    /// survives into the answer, even when a residual reads a private field.
+    pub fn input_columns(&self, def: &TableDef, residual: Option<&crate::filter::Filter>) -> Vec<bool> {
+        let mut fields = BTreeSet::new();
+        if let Some(filter) = residual {
+            crate::filter::collect_filter_fields(filter, &mut fields);
+        }
+        def.columns.iter().map(|column| self.keeps(&column.name) || fields.contains(&column.name)).collect()
+    }
+
     /// Whether the answer admits rows whose expiry has passed.
     pub fn admits_expired(&self) -> bool { matches!(self, Self::Expiry) }
 
@@ -386,7 +396,7 @@ impl Query {
             Shape::Rows { project: projection, order, after, .. } => {
                 row_project(projection)?;
                 check_order(order, def)?;
-                if crate::read::primary_order(self, order) {
+                if crate::read::primary_order(&self.predicate, order) {
                     return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time());
                 }
                 if projection.admits_expired() {

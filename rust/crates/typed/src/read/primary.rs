@@ -357,17 +357,6 @@ fn eval_prefix(batch: &RecordBatch, column: &Column, prefix: &Value) -> Result<B
     }
 }
 
-fn compare_holds(op: Compare, ordering: std::cmp::Ordering) -> bool {
-    match op {
-        Compare::Eq => ordering.is_eq(),
-        Compare::Ne => ordering.is_ne(),
-        Compare::Lt => ordering.is_lt(),
-        Compare::Le => ordering.is_le(),
-        Compare::Gt => ordering.is_gt(),
-        Compare::Ge => ordering.is_ge(),
-    }
-}
-
 fn eval_compare(
     batch: &RecordBatch,
     def: &TableDef,
@@ -387,7 +376,7 @@ fn eval_compare(
         })?;
         return Ok(BooleanBuffer::collect_bool(len, |i| {
             let lhs = if arr.is_null(i) { i64::MIN } else { arr.value(i) };
-            compare_holds(op, lhs.cmp(rhs))
+            op.holds(lhs.cmp(rhs))
         }));
     }
     match value {
@@ -405,7 +394,7 @@ fn eval_compare(
                 Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Expected Float64 column")
             })?;
             Ok(BooleanBuffer::collect_bool(len, |i| {
-                !arr.is_null(i) && compare_holds(op, F64(arr.value(i)).cmp(rhs))
+                !arr.is_null(i) && op.holds(F64(arr.value(i)).cmp(rhs))
             }))
         }
         Value::Decimal { scale, unscaled } => {
@@ -439,20 +428,21 @@ fn eval_compare(
 }
 
 /// Planning output for executing a primary row query directly on the columnar Arrow pipeline.
-pub struct PrimaryColumnarPlan {
-    pub ranges: Vec<RowRange>,
-    pub limit: usize,
-    pub reverse: bool,
-    pub physical_after: Option<(Vec<u8>, Option<i64>)>,
-    pub project: Projection,
-    pub temporal: bool,
+pub struct PrimaryColumnarPlan<'a> {
+    defined: &'a Defined,
+    predicate: &'a Predicate,
+    ranges: Vec<RowRange>,
+    limit: usize,
+    reverse: bool,
+    after: Option<(&'a [u8], Option<i64>)>,
+    project: &'a Projection,
 }
 
-impl PrimaryColumnarPlan {
+impl<'a> PrimaryColumnarPlan<'a> {
     /// Returns `Some(plan)` when `query` can run end-to-end on the direct columnar Arrow path.
     pub fn try_new(
-        query: &Query,
-        defined: &Defined,
+        query: &'a Query,
+        defined: &'a Defined,
         placed: bool,
         destinations: Option<&BTreeSet<Vec<u8>>>,
     ) -> Option<Self> {
@@ -461,18 +451,15 @@ impl PrimaryColumnarPlan {
         }
         let temporal = defined.def.valid_time();
         let (project, limit, after, order) = match &query.shape {
-            Shape::PrimaryRows { project, limit, after } => (project.clone(), *limit, after.as_ref(), None),
+            Shape::PrimaryRows { project, limit, after } => (project, *limit, after.as_ref(), None),
             Shape::Rows { project, order, limit, after } => {
-                if !primary_order(query, order) {
+                if !primary_order(&query.predicate, order) {
                     return None;
                 }
                 if destinations.is_none() && !query.predicate.families.is_empty() {
                     return None;
                 }
-                if super::query_unit(query).is_some() {
-                    return None;
-                }
-                (project.clone(), *limit, after.as_ref(), Some(order.as_slice()))
+                (project, *limit, after.as_ref(), Some(order.as_slice()))
             }
             _ => return None,
         };
@@ -484,16 +471,32 @@ impl PrimaryColumnarPlan {
             return None;
         }
         let reverse = order.and_then(|order| order.first()).is_some_and(|key| key.descending);
-        let physical_after = after
-            .and_then(|after| primary_cursor(after, temporal))
-            .map(|(k, ts)| (k.to_vec(), ts));
+        let after = match after {
+            Some(cursor) => Some(primary_cursor(cursor, temporal)?),
+            None => None,
+        };
         let limit = effective_limit(limit);
         if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
             return None;
         }
-        let after_ref = physical_after.as_ref().map(|(k, ts)| (k.as_slice(), *ts));
-        let ranges = ranges(query, placed, destinations, after_ref, reverse);
-        Some(Self { ranges, limit, reverse, physical_after, project, temporal })
+        let ranges = ranges(query, placed, destinations, after, reverse);
+        Some(Self { defined, predicate: &query.predicate, ranges, limit, reverse, after, project })
+    }
+
+    pub fn defined(&self) -> &Defined { self.defined }
+    pub fn predicate(&self) -> &Predicate { self.predicate }
+    pub fn ranges(&self) -> &[RowRange] { &self.ranges }
+    pub fn limit(&self) -> usize { self.limit }
+    pub fn project(&self) -> &Projection { self.project }
+
+    pub fn admits_slice(&self, key: &[u8], place: &[u8], valid: &crate::model::ValidTime) -> bool {
+        self.after.is_none_or(|bound| primary_cmp(self.reverse, key, valid.from, bound).is_gt())
+            && self.predicate.valid.admits(valid)
+            && self.predicate.admits_place(place)
+    }
+
+    pub fn compare_slices(&self, a: (&[u8], i64), b: (&[u8], i64)) -> std::cmp::Ordering {
+        primary_cmp(self.reverse, a.0, a.1, (b.0, Some(b.1)))
     }
 
     /// Computes the primary resume `Keyset` directly from row `index` of a wire-schema `RecordBatch`.
@@ -507,16 +510,17 @@ impl PrimaryColumnarPlan {
             .and_then(|c| c.as_any().downcast_ref::<BinaryArray>())
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Missing _place column"))?;
         let key = row_key(places.value(index), ids.value(index));
-        let mut values = vec![Value::Binary(key)];
-        if self.temporal {
+        let start = if self.defined.def.valid_time() {
             let valid_from = batch
                 .column_by_name(VALID_FROM)
                 .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Missing _valid_from column"))?;
             let from = if valid_from.is_null(index) { i64::MIN } else { valid_from.value(index) };
-            values.push(Value::Timestamp(from));
-        }
-        Ok(Keyset(values))
+            Some(from)
+        } else {
+            None
+        };
+        Ok(position_keyset(key, start))
     }
 
     /// Resolves `(resume, has_complete_erasure)` for a columnar primary window, matching `PrimaryProgress`.
@@ -619,17 +623,26 @@ pub fn require_primary_ranges(query: &Query) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn primary_cursor(cursor: &Keyset, temporal: bool) -> Option<(&[u8], Option<i64>)> {
-    match (cursor.0.as_slice(), temporal) {
-        ([Value::Binary(key)], false) => Some((key, None)),
-        ([Value::Binary(key), Value::Timestamp(start)], true) => Some((key, Some(*start))),
+/// Parse the two physical page positions before checking the table mode.
+pub fn primary_position(cursor: &Keyset) -> Option<(&[u8], Option<i64>)> {
+    match cursor.0.as_slice() {
+        [Value::Binary(key)] => Some((key, None)),
+        [Value::Binary(key), Value::Timestamp(start)] => Some((key, Some(*start))),
         _ => None,
     }
 }
 
-pub(super) fn cursor(row: &Row, temporal: bool) -> Keyset {
-    let mut values = vec![Value::Binary(row.key())];
-    if temporal { values.push(Value::Timestamp(row.valid.from)); }
+fn primary_cursor(cursor: &Keyset, temporal: bool) -> Option<(&[u8], Option<i64>)> {
+    primary_position(cursor).filter(|(_, start)| start.is_some() == temporal)
+}
+
+pub fn primary_keyset(row: &Row, temporal: bool) -> Keyset {
+    position_keyset(row.key(), temporal.then_some(row.valid.from))
+}
+
+fn position_keyset(key: Vec<u8>, start: Option<i64>) -> Keyset {
+    let mut values = vec![Value::Binary(key)];
+    if let Some(from) = start { values.push(Value::Timestamp(from)); }
     Keyset(values)
 }
 
@@ -704,10 +717,19 @@ fn ranges(
 }
 
 /// Whether an ordinary row order is the physical order within its one explicit place.
-pub(crate) fn primary_order(query: &Query, order: &[OrderKey]) -> bool {
-    !query.predicate.spans_places() && !query.predicate.has_membership()
+pub fn primary_order(predicate: &Predicate, order: &[OrderKey]) -> bool {
+    !predicate.spans_places() && !predicate.has_membership()
         && order.len() <= 1 && order.iter().all(|key| key.column == Column::Id)
-        && super::query_unit(query).is_none()
+        && predicate.row_filter().and_then(seek::sought_unit).is_none()
+}
+
+/// Compare a candidate with a row or exclusive cursor. A key-only bound
+/// covers the whole key. Reversing keys never reverses slices within a key.
+pub fn primary_cmp(
+    reverse: bool, key: &[u8], from: i64, (bound, start): (&[u8], Option<i64>),
+) -> std::cmp::Ordering {
+    let keys = if reverse { bound.cmp(key) } else { key.cmp(bound) };
+    keys.then_with(|| start.map_or(std::cmp::Ordering::Equal, |at| from.cmp(&at)))
 }
 
 /// Validates the shared physical cursor against the query's selected places.
@@ -746,7 +768,7 @@ pub(super) async fn answer<S: SectionSource>(
         }
         _ => unreachable!("a primary row plan answers row pages"),
     };
-    let id_order = order.filter(|order| !primary_order(query, order));
+    let id_order = order.filter(|order| !primary_order(&query.predicate, order));
     let reverse = order.and_then(|order| order.first()).is_some_and(|key| key.descending);
     let physical_after = after.filter(|_| id_order.is_none()).and_then(|after| primary_cursor(after, temporal));
     let limit = effective_limit(limit);
@@ -766,22 +788,23 @@ pub(super) async fn answer<S: SectionSource>(
     if id_order.is_some() && more_keys {
         return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
     }
-    let compare = |a: &[u8], b: &[u8]| if reverse { b.cmp(a) } else { a.cmp(b) };
     let mut candidates: Vec<_> = window.rows.into_iter().filter_map(|(version, (row, origin))| {
         let key = row.key();
         (!query.staged.edits(&key)).then_some((key, Some(version), (Cow::Owned(row), origin)))
     }).collect();
     for &row in additions {
         let key = row.key();
-        if more_keys && window.frontier.as_ref().is_some_and(|end| compare(&key, end).is_gt()) { continue; }
+        if more_keys && window.frontier.as_ref().is_some_and(|end| {
+            primary_cmp(reverse, &key, row.valid.from, (end, None)).is_gt()
+        }) { continue; }
         candidates.push((key, None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
     }
-    let keyset = |row: &Row| id_order.map_or_else(|| cursor(row, temporal), |order| Keyset::of_page(order, row, spans_places, temporal));
+    let keyset = |row: &Row| id_order.map_or_else(|| primary_keyset(row, temporal), |order| Keyset::of_page(order, row, spans_places, temporal));
     if let Some(order) = id_order {
         candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow { key: keyset(row), order });
     } else {
         candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
-            compare(left, right).then_with(|| a.valid.from.cmp(&b.valid.from))
+            primary_cmp(reverse, left, a.valid.from, (right, Some(b.valid.from)))
         });
     }
     let mut page = Vec::new();
@@ -793,10 +816,8 @@ pub(super) async fn answer<S: SectionSource>(
         .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp)).min());
     let table = defined.def.table.table_ref();
     for (key, version, (row, origin)) in candidates {
-        if physical_after.is_some_and(|(key_at, start)| {
-            !compare(&key, key_at).then_with(|| Some(row.valid.from).cmp(&start)).is_gt()
-                || key.as_slice() == key_at && start.is_none()
-        }) || id_order.zip(after).is_some_and(|(order, after)| !after.precedes_row(order, &row))
+        if physical_after.is_some_and(|bound| !primary_cmp(reverse, &key, row.valid.from, bound).is_gt())
+            || id_order.zip(after).is_some_and(|(order, after)| !after.precedes_row(order, &row))
             || !query.predicate.valid.admits(&row.valid)
         {
             continue;

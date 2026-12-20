@@ -674,8 +674,6 @@ async fn read_typed_at_mode_inner(
                     let started = clock.map(|now| now());
                     let (columnar, erasure, examined) = eval_primary_columnar(
                         &source,
-                        defined,
-                        query,
                         &plan,
                         visibility,
                         access,
@@ -3004,33 +3002,22 @@ async fn visit_columnar_versions(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn eval_primary_columnar(
     source: &DurableSections<'_>,
-    defined: &Defined,
-    query: &Query,
-    plan: &read::PrimaryColumnarPlan,
+    plan: &read::PrimaryColumnarPlan<'_>,
     visibility: Option<&Visibility>,
     access: RowAccess<'_>,
     track_erasure: bool,
     budget: &mut ReadBudget,
 ) -> Result<(read::ColumnarRows, Option<rtdb_typed::recorded_answer::AnswerErasure>, u64)> {
+    let defined = plan.defined();
+    let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
-    let limit = NonZeroUsize::new(plan.limit).expect("a row page has a positive limit");
-    let wanted = plan.limit + 1;
-    let allowance_slices = plan.limit.saturating_add(1024);
+    let limit = NonZeroUsize::new(plan.limit()).expect("a row page has a positive limit");
+    let wanted = plan.limit() + 1;
+    let allowance_slices = plan.limit().saturating_add(1024);
 
-    let mut filter_cols = BTreeSet::new();
-    if let Some(filter) = query.predicate.row_filter() {
-        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
-    }
-    let needed_cols: Vec<bool> = defined
-        .def
-        .columns
-        .iter()
-        .map(|col| plan.project.keeps(&col.name) || filter_cols.contains(&col.name))
-        .collect();
-
+    let needed_cols = plan.project().input_columns(&defined.def, predicate.row_filter());
     let mut allowance = RowWindowAllowance::new(limit);
     let mut candidates_count = 0usize;
     let mut remaining_slices = allowance_slices;
@@ -3041,11 +3028,11 @@ async fn eval_primary_columnar(
         })
     };
 
-    let zone_map = build_zone_map_query(source.head, &table, defined, &query.predicate, visibility, access, source.cut);
+    let zone_map = build_zone_map_query(source.head, &table, defined, predicate, visibility, access, source.cut);
     let zone_map_ref = (!zone_map.is_unrestricted()).then_some(&zone_map);
     let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
 
-    for range in &plan.ranges {
+    for range in plan.ranges() {
         let Some(remaining) = NonZeroUsize::new(wanted - candidates_count) else { break; };
         let keys = byte_range(range.keys.clone())?;
         let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
@@ -3055,8 +3042,8 @@ async fn eval_primary_columnar(
             &table,
             source.cut,
             &[seek],
-            query.predicate.valid,
-            shown_from(defined, query.predicate.valid, source.cut),
+            predicate.valid,
+            shown_from(defined, predicate.valid, source.cut),
             &counts,
             Some(&mut allowance),
             &mut budget.0,
@@ -3098,50 +3085,14 @@ async fn eval_primary_columnar(
     source.record_zone_map_stats(local_stats);
     source.record_base_table_access(local_stats.pages_decoded, slices.len() as u64, !slices.is_empty());
 
-    let more_keys = candidates_count > plan.limit;
-    let mut by_key: BTreeMap<Vec<u8>, BTreeMap<(i64, usize), ColumnarSlice>> = BTreeMap::new();
-    for (seq, slice) in slices.into_iter().enumerate() {
-        by_key
-            .entry(slice.key.clone())
-            .or_default()
-            .insert((slice.valid.from, seq), slice);
-    }
+    let more_keys = candidates_count > plan.limit();
+    slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
+    slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
 
-    // Apply physical cursor and valid-time predicate BEFORE building Arrow arrays.
-    let mut prefiltered = Vec::new();
-    let ordered_keys: Vec<_> = if plan.reverse {
-        by_key.into_values().rev().collect()
-    } else {
-        by_key.into_values().collect()
-    };
-    for group in ordered_keys {
-        for slice in group.into_values() {
-            let excluded_by_after = plan.physical_after.as_ref().is_some_and(|(key_at, start)| {
-                let key = slice.key.as_slice();
-                let at = key_at.as_slice();
-                if key == at {
-                    start.is_none_or(|s| slice.valid.from <= s)
-                } else if plan.reverse {
-                    key >= at
-                } else {
-                    key <= at
-                }
-            });
-            if excluded_by_after
-                || !query.predicate.valid.admits(&slice.valid)
-                || !query.predicate.admits_place(&slice.put.place)
-            {
-                continue;
-            }
-            prefiltered.push(slice);
-        }
-    }
-
-    // Build wire-schema RecordBatch once over the prefiltered window.
-    let batch = build_wire_batch_from_slices(defined, &prefiltered, &needed_cols)?;
+    let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols)?;
 
     // Vectorized filter evaluation over the Arrow RecordBatch.
-    let mask = match query.predicate.row_filter() {
+    let mask = match predicate.row_filter() {
         Some(filter) => Some(
             read::evaluate_filter_mask(&batch, &defined.def, filter)
                 .expect("plan verified vectorized filter support")?,
@@ -3151,16 +3102,16 @@ async fn eval_primary_columnar(
 
     // The first extra match belongs to the evidence prefix, never to the output.
     let successor = match &mask {
-        Some(bits) => bits.set_indices().nth(plan.limit),
-        None => (prefiltered.len() > plan.limit).then_some(plan.limit),
+        Some(bits) => bits.set_indices().nth(plan.limit()),
+        None => (slices.len() > plan.limit()).then_some(plan.limit()),
     };
     let truncated_at_limit = successor.is_some();
-    let output_end = successor.unwrap_or(prefiltered.len());
+    let output_end = successor.unwrap_or(slices.len());
     let examined_end = output_end + usize::from(truncated_at_limit);
     let examined = examined_end as u64;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
     if track_erasure {
-        for slice in &prefiltered[..examined_end] {
+        for slice in &slices[..examined_end] {
             read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
         }
     }
@@ -3174,7 +3125,7 @@ async fn eval_primary_columnar(
         }
         _ => prefix,
     };
-    let projected = mask_unprojected_columns(limited, &defined.def, &plan.project)?;
+    let projected = mask_unprojected_columns(limited, &defined.def, plan.project())?;
     let last = (projected.num_rows() > 0)
         .then(|| plan.resume_keyset(&projected, projected.num_rows() - 1))
         .transpose()?;
@@ -3229,16 +3180,7 @@ pub fn project_event_batch_columnar(
         .downcast_ref::<StructArray>()
         .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "EventBatch put leg is not a struct"))?;
 
-    let mut filter_cols = BTreeSet::new();
-    if let Some(filter) = filter {
-        rtdb_typed::filter::collect_filter_fields(filter, &mut filter_cols);
-    }
-    let needed_cols: Vec<bool> = defined
-        .def
-        .columns
-        .iter()
-        .map(|c| project.keeps(&c.name) || filter_cols.contains(&c.name))
-        .collect();
+    let needed_cols = project.input_columns(&defined.def, filter);
 
     // Pass 1: build selection indices (row_index, put_offset) with liveness, visibility & valid-time checks directly over Arrow arrays.
     let mut put_indices: Vec<u32> = Vec::new();
@@ -3818,10 +3760,7 @@ fn plan_typed_covering_query(
                 }
             }
             Shape::Rows { project, order, limit, after } => {
-                let is_primary_order = query.predicate.places.len() == 1
-                    && !query.predicate.spans_places()
-                    && (order.is_empty()
-                        || (order.len() == 1 && order[0].column == rtdb_typed::filter::Column::Id));
+                let is_primary_order = read::primary_order(&query.predicate, order);
                 if is_primary_order && (record_answers || after.is_some()) {
                     // Primary-ordered pagination uses physical storage-key cursors; preserve exact primary path.
                     return None;
@@ -4837,15 +4776,6 @@ fn make_covering_heap_entry<'a>(
     }
 }
 
-fn primary_keyset_for_row(row: &Row, valid_time: bool) -> rtdb_typed::filter::Keyset {
-    use rtdb_typed::model::Value as TV;
-    let mut keys = vec![TV::Binary(row.key())];
-    if valid_time {
-        keys.push(TV::Timestamp(row.valid.from));
-    }
-    rtdb_typed::filter::Keyset(keys)
-}
-
 /// Executes [`rtdb_index::coverage::IndexCoveragePlan::IndexOnlyProject`] and
 /// [`rtdb_index::coverage::IndexCoveragePlan::IndexOnlyExists`] (for `Shape::Rows { limit: 1 }`)
 /// directly from decoded index entries with zero base-table page reads.
@@ -5107,7 +5037,7 @@ async fn eval_index_only_rows(
                 let origin = AdapterOrigin::Committed { database: None, position };
                 if rows.len() + 1 == limit {
                     last_keyset = Some(if planned.use_primary_resume {
-                        primary_keyset_for_row(&row, defined.def.valid_time())
+                        read::primary_keyset(&row, defined.def.valid_time())
                     } else {
                         Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
                     });
@@ -5675,7 +5605,7 @@ async fn eval_late_materialize_rows(
                         };
                         if rows.len() + 1 == limit {
                             last_keyset = Some(if planned.use_primary_resume {
-                                primary_keyset_for_row(&row, defined.def.valid_time())
+                                read::primary_keyset(&row, defined.def.valid_time())
                             } else {
                                 Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
                             });
@@ -6308,6 +6238,49 @@ mod columnar_read_tests {
         assert!(direct.columnar_answers[&0].resume.is_some());
         assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
         assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
+
+        let mut descending = q_place_b.clone();
+        descending.predicate.filter = Some(Filter::Not(Box::new(Filter::IsNull(Column::Field("amount".into())))));
+        descending.shape = Shape::Rows {
+            order: vec![rtdb_typed::filter::OrderKey { column: Column::Id, descending: true }],
+            project: Projection::Columns(BTreeSet::new()), limit: 2, after: None,
+        };
+        let mut ids = Vec::new();
+        for count in [2, 1] {
+            let queries = std::slice::from_ref(&descending);
+            let reference = read_typed(&head_v3, &files, queries, None, &ReaderScope::Unrestricted, ReadReport::default()).await.unwrap();
+            let direct = AdapterRows::read_typed_columnar(
+                &head_v3, &files, queries, None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+            ).await.unwrap();
+            let page = &direct.columnar_answers[&0];
+            assert_eq!(direct.answers[0].answer, reference.answers[0].answer);
+            assert_eq!(direct.answers[0].row_erasure, reference.answers[0].row_erasure);
+            assert_eq!(page.num_rows(), count);
+            assert_eq!(page.batch.column_by_name("amount").unwrap().null_count(), count);
+            let Answer::Rows { rows, resume } = &reference.answers[0].answer else { panic!() };
+            for (row, _) in rows {
+                assert!(row.columns.is_empty());
+                ids.push(row.id.clone());
+            }
+            assert_eq!(&page.resume, resume);
+            let Shape::Rows { after, .. } = &mut descending.shape else { panic!() };
+            after.clone_from(resume);
+        }
+        assert_eq!(ids.len(), 3);
+        assert!(ids.windows(2).all(|pair| pair[0] > pair[1]));
+        assert!(matches!(descending.shape, Shape::Rows { after: None, .. }));
+
+        let mut sparse = q_place_b.clone();
+        sparse.predicate.filter = Some(Filter::IsNull(Column::Field("amount".into())));
+        let Shape::Rows { limit, .. } = &mut sparse.shape else { panic!() };
+        *limit = 1;
+        for prefer_columnar in [false, true] {
+            let result = AdapterRows::read_typed_with_index_stats(
+                &head_v3, &files, std::slice::from_ref(&sparse), None, &ReaderScope::Unrestricted,
+                TypedReadOptions { prefer_columnar, ..Default::default() }, ReadReport::default(),
+            ).await;
+            assert_eq!(result.err().unwrap().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        }
 
         // 2. Narrow valid-time query across ALL places prunes 3/4 out-of-window pages!
         let q_valid_c = make_query(BTreeSet::new(), ValidSelect::At(550));
