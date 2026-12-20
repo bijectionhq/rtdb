@@ -3431,8 +3431,8 @@ class TransactionShellTests(ShellCase):
              "keys.insert(range(&rtdb_typed::bound::bounds_table().table.table_ref(), rtdb_typed::bound::parents_range(&table)));",
              ("let _ = table;",)),
             ("a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)",
-             "if !rtdb_typed::bound::is_bound_table(table) {\n                    entries(&mut ops, index::removal_entries(",
-             ("if true {\n                    entries(&mut ops, index::removal_entries(",)),
+             "if !rtdb_typed::bound::is_bound_table(table)\n                    && let Some(entries) = index::removal_entries(",
+             ("if true\n                    && let Some(entries) = index::removal_entries(",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

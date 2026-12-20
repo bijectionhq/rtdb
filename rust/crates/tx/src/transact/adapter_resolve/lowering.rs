@@ -75,37 +75,34 @@ pub(in crate::transact) fn lower(
     };
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
-    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
-        for entry in entries {
-            ops.push(match entry {
-                index::Entry::Put { index, key, row, place } => {
-                    let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
-                    if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-                    if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
-                        for column in ["source_table", "source_place", "source_id"] {
-                            if let Some(value) = held.columns.get(column) {
-                                cells.insert(column.to_owned(), cells::stored(value)?);
-                            }
+    let lower_entry = |entry: index::Entry, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
+        Ok::<_, Anomaly>(match entry {
+            index::Entry::Put { index, key, row, place } => {
+                let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
+                if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+                if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
+                    for column in ["source_table", "source_place", "source_id"] {
+                        if let Some(value) = held.columns.get(column) {
+                            cells.insert(column.to_owned(), cells::stored(value)?);
                         }
-                        cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
-                            Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
                     }
-                    put(index, &key, cells, None, None)
+                    cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+                        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
                 }
-                index::Entry::Erase { index, key, place } if placed => {
-                    LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
-                }
-                index::Entry::Erase { index, key, .. } =>
-                    LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit }),
-                index::Entry::End { index, key, place } if placed => LoweredOp::Row(RowEffect::DeletePlaced {
-                    table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-                }),
-                index::Entry::End { index, key, .. } => LoweredOp::Row(RowEffect::Delete {
-                    table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-                }),
-            });
-        }
-        Ok::<(), Anomaly>(())
+                put(index, &key, cells, None, None)
+            }
+            index::Entry::Erase { index, key, place } if placed => {
+                LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
+            }
+            index::Entry::Erase { index, key, .. } =>
+                LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit }),
+            index::Entry::End { index, key, place } if placed => LoweredOp::Row(RowEffect::DeletePlaced {
+                table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+            }),
+            index::Entry::End { index, key, .. } => LoweredOp::Row(RowEffect::Delete {
+                table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+            }),
+        })
     };
     for (source, write) in writes.iter().enumerate() {
         match write {
@@ -155,7 +152,9 @@ pub(in crate::transact) fn lower(
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
                 if !is_bound {
-                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_legal_hold().then_some(row))?;
+                    let held = table.is_legal_hold().then_some(row);
+                    index::put_entries(table, row, position)
+                        .try_lower(&mut ops, |entry| lower_entry(entry, None, is_placed, held))?;
                 }
             }
             adapter::Write::Delete { table, key, valid, units } => {
@@ -172,8 +171,10 @@ pub(in crate::transact) fn lower(
                     valid, units: units.clone(),
                 });
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
-                if !rtdb_typed::bound::is_bound_table(table) {
-                    entries(&mut ops, index::removal_entries(table, key, position, false, units), None, is_placed, None)?;
+                if !rtdb_typed::bound::is_bound_table(table)
+                    && let Some(entries) = index::removal_entries(table, key, position, false, units)
+                {
+                    entries.try_lower(&mut ops, |entry| lower_entry(entry, None, is_placed, None))?;
                 }
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
@@ -184,12 +185,16 @@ pub(in crate::transact) fn lower(
                     permit_digest: Some(*permit),
                     ends_visible: *ends_visible,
                 });
-                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed, None)?;
+                if let Some(entries) = index::removal_entries(table, key, position, true, units) {
+                    entries.try_lower(&mut ops, |entry| lower_entry(entry, Some(*permit), is_placed, None))?;
+                }
             }
             adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => {}
             adapter::Write::EndExpiries { table, key, expiries } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
-                entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed, None)?;
+                for entry in index::expiry_ends(table, key, expiries) {
+                    ops.push(lower_entry(entry, None, is_placed, None)?);
+                }
             }
             adapter::Write::FoldExpired { table, place, projection, events } => {
                 ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });

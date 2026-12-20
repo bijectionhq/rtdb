@@ -223,32 +223,38 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
 /// A typed index entry names the table holding its posting.
 pub type Entry = posting::Entry<TableRef>;
 
+/// One indexed row write, including its mandatory change.
+pub type RowEntries = posting::RowEntries<TableRef>;
+
 /// The entries a put of `row` into `table` by the batch at `position` writes.
-pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
+pub fn put_entries(table: &TableName, row: &Row, position: u64) -> RowEntries {
     let key = row.key();
     let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone(), place: row.place.clone() };
     let places = put(Index::Places, places_key(&row.place));
-    let mut entries = posting::row_entries(Index::Changes.of(table), &row.place, position, &row.id, &key, Some(places));
+    let mut entries = Vec::with_capacity(row.units.len() + usize::from(row.expires.is_some()));
     entries.extend(row.units.iter().map(|unit| put(Index::Units, units_key(unit, &key))));
     if let Some(expires) = row.expires {
         entries.push(put(Index::Expires, expires_key(&row.place, expires, &row.id)));
     }
-    entries
+    posting::row_entries(Index::Changes.of(table), &row.place, position, &row.id, &key, Some(places), entries)
 }
 
-/// The entries a delete (`erased` false) or an erase (`erased` true) of the row at storage key `key` writes: its change,
-/// and one `units` entry per unit the delete carries, or the end of those of the erased `units` the row's versions carried.
-pub fn removal_entries(table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>) -> Vec<Entry> {
-    let Some((place, id)) = split_key(key) else { return Vec::new() };
-    let mut entries = posting::row_entries(Index::Changes.of(table), place, position, id, key, None);
-    if erased {
-        entries.extend(units.iter().map(|unit| Entry::Erase { index: Index::Units.of(table), key: units_key(unit, key), place: place.to_vec() }));
-    } else {
-        entries.extend(units.iter().map(|unit| Entry::Put {
-            index: Index::Units.of(table), key: units_key(unit, key), row: key.to_vec(), place: place.to_vec(),
-        }));
-    }
-    entries
+/// The entries a delete or erase writes for a well-formed storage key.
+/// A delete posts its units and an erase removes the postings of the erased units.
+pub fn removal_entries(
+    table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>,
+) -> Option<RowEntries> {
+    let (place, id) = split_key(key)?;
+    let additional = units.iter().map(|unit| {
+        let index = Index::Units.of(table);
+        let entry = units_key(unit, key);
+        if erased {
+            Entry::Erase { index, key: entry, place: place.to_vec() }
+        } else {
+            Entry::Put { index, key: entry, row: key.to_vec(), place: place.to_vec() }
+        }
+    }).collect();
+    Some(posting::row_entries(Index::Changes.of(table), place, position, id, key, None, additional))
 }
 
 /// Where a predicate's rows are sought: the whole table where it selects every place, and otherwise each explicit
@@ -988,9 +994,18 @@ mod tests {
             key: [b"a\0\xffb\0\x01".as_slice(), &position.to_be_bytes(), &row.id].concat(),
             row: row.key(), place: row.place.clone(),
         };
-        assert_eq!(put_entries(&table, &row, position).get(1), Some(&expected));
+        let mut ops = Vec::new();
+        put_entries(&table, &row, position).try_lower(&mut ops, Ok::<_, ()>).unwrap();
+        assert_eq!(ops.len(), 4);
+        assert_eq!(ops[1], expected);
         for erased in [false, true] {
-            assert_eq!(removal_entries(&table, &row.key(), position, erased, &row.units).first(), Some(&expected));
+            let start = ops.len();
+            removal_entries(&table, &row.key(), position, erased, &row.units).unwrap()
+                .try_lower(&mut ops, Ok::<_, ()>).unwrap();
+            assert_eq!(ops.len(), start + 2);
+            assert_eq!(ops[start], expected);
+            assert_eq!(ops[1], expected);
+            assert!(removal_entries(&table, &[], position, erased, &row.units).is_none());
         }
     }
 

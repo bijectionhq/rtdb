@@ -5,7 +5,7 @@
 use rtdb_value::index_key::ordered_bytes;
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg(verus_keep_ghost)]
 use rtdb_value::index_key::ordered_spec;
@@ -72,42 +72,102 @@ pub fn changes_key(place: &[u8], position: u64, id: &[u8]) -> Vec<u8> {
     key
 }
 
-/// The mandatory entries of a row write. Only a put also records its place.
+/// The change is mandatory. Unit and expiry entries follow it, never replacing it.
+pub struct RowEntries<Table> {
+    put_place: Option<Entry<Table>>,
+    change: Entry<Table>,
+    additional: Vec<Entry<Table>>,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<Table> View for RowEntries<Table> {
+    type V = Seq<Entry<Table>>;
+
+    closed spec fn view(&self) -> Self::V {
+        let mandatory = match self.put_place {
+            Some(entry) => seq![entry, self.change],
+            None => seq![self.change],
+        };
+        mandatory + self.additional@
+    }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out@.len() == if put_place.is_some() { 2nat } else { 1nat },
+        out@.len() == additional@.len() + if put_place.is_some() { 2nat } else { 1nat },
         match put_place { Some(entry) => out@[0] == entry, None => true },
-        match out@.last() {
+        out@.skip(if put_place.is_some() { 2 } else { 1 }) == additional@,
+        match out@[if put_place.is_some() { 1 } else { 0 }] {
             Entry::Put { index, key, row, place: at_place } =>
                 published_spec(changes, place@, position, id@, storage_key@, index, key@, row@, at_place@),
             _ => false,
         },
 ))]
 pub(super) fn row_entries<Table>(
-    changes: Table, place: &[u8], position: u64, id: &[u8], storage_key: &[u8], put_place: Option<Entry<Table>>,
-) -> Vec<Entry<Table>> {
-    let mut entries = Vec::new();
-    if let Some(entry) = put_place {
-        entries.push(entry);
-    }
+    changes: Table, place: &[u8], position: u64, id: &[u8], storage_key: &[u8],
+    put_place: Option<Entry<Table>>, additional: Vec<Entry<Table>>,
+) -> RowEntries<Table> {
     let mut row = Vec::new();
     row.extend_from_slice(storage_key);
     let mut at_place = Vec::new();
     at_place.extend_from_slice(place);
-    entries.push(Entry::Put {
-        index: changes, key: changes_key(place, position, id), row, place: at_place,
-    });
+    let key = changes_key(place, position, id);
+    let change = Entry::Put { index: changes, key, row, place: at_place };
+    let entries = RowEntries { put_place, change, additional };
     #[cfg(verus_keep_ghost)]
     proof! {
-        match entries@.last() {
-            Entry::Put { index, key, row, place: at_place } => {
-                assert(index == changes);
-                assert(key@ == changes_key_spec(place@, position, id@));
-                assert(row@ == storage_key@);
-                assert(at_place@ == place@);
-            }
-            _ => { assert(false); }
-        }
+        assert(row@ == storage_key@);
+        assert(at_place@ == place@);
+        assert(entries@[if put_place.is_some() { 1 } else { 0 }] == change);
+        assert(entries@.skip(if put_place.is_some() { 2 } else { 1 }) =~= additional@);
     }
     entries
+}
+
+impl<Table> RowEntries<Table> {
+    /// Append the places entry (put only), the change and all additional entries in order.
+    /// On error the caller discards the batch.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires forall|entry: Entry<Table>| #[trigger] lower.requires((entry,)),
+        ensures out is Ok ==> {
+            let start = old(ops)@.len();
+            &&& final(ops)@.take(start as int) == old(ops)@
+            &&& final(ops)@.len() == start + self@.len()
+            &&& forall|i: int| 0 <= i < self@.len() ==>
+                #[trigger] lower.ensures((self@[i],), Ok(final(ops)@[start + i]))
+        },
+    ))]
+    pub fn try_lower<Op, Error>(
+        self, ops: &mut Vec<Op>, lower: impl Fn(Entry<Table>) -> Result<Op, Error>,
+    ) -> Result<(), Error> {
+        if let Some(entry) = self.put_place {
+            ops.push(lower(entry)?);
+        }
+        ops.push(lower(self.change)?);
+        let mut pending = self.additional.into_iter();
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost start = old(ops)@.len();
+        }
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+            start == old(ops)@.len(),
+            ops@.take(start as int) == old(ops)@,
+            start <= ops@.len() <= start + self@.len(),
+            IteratorSpec::remaining(&pending) == self@.skip(ops@.len() - start),
+            IteratorSpec::obeys_prophetic_iter_laws(&pending),
+            IteratorSpec::decrease(&pending) is Some,
+            forall|entry: Entry<Table>| #[trigger] lower.requires((entry,)),
+            forall|i: int| 0 <= i < ops@.len() - start ==>
+                #[trigger] lower.ensures((self@[i],), Ok(ops@[start + i])),
+            decreases IteratorSpec::decrease(&pending)->Some_0,
+        ))]
+        loop {
+            let Some(entry) = pending.next() else { return Ok(()) };
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(entry == self@[ops@.len() - start]); };
+            ops.push(lower(entry)?);
+        }
+    }
 }
