@@ -3,6 +3,7 @@
 //! never construct a complete delta from a wake or a partial group.
 
 use std::collections::BTreeMap;
+use imbl::OrdMap;
 
 use super::Refusal;
 
@@ -16,41 +17,27 @@ pub(super) fn next_count(prior: i64, delta: i128) -> Result<i64, Refusal> {
 
 /// Publish the new dependencies only when their observation is accepted.
 /// Missing evidence and a certified empty change have different outcomes.
-/// Undo storage is proportional to changed keys, independent of the seed.
+/// Fork the captured root and install it only after every changed path passes.
 pub fn patch_counts<K: Ord + Clone>(
-    inputs: &mut BTreeMap<K, i64>,
+    inputs: &mut OrdMap<K, i64>,
     deltas: Option<BTreeMap<K, i128>>,
-    accept: impl FnOnce(&BTreeMap<K, i64>) -> bool,
+    accept: impl FnOnce(&OrdMap<K, i64>) -> bool,
 ) -> bool {
     let Some(deltas) = deltas else { return false; };
-    let mut undo = Vec::new();
+    let mut next = inputs.clone();
     for (key, delta) in deltas {
         if delta == 0 { continue; }
-        let prior = inputs.get(&key).copied();
-        let Ok(next) = next_count(prior.unwrap_or_default(), delta) else {
-            restore(inputs, undo);
-            return false;
-        };
-        if next == 0 {
-            inputs.remove(&key);
+        let prior = inputs.get(&key).copied().unwrap_or_default();
+        let Ok(rows) = next_count(prior, delta) else { return false; };
+        if rows == 0 {
+            next.remove(&key);
         } else {
-            inputs.insert(key.clone(), next);
-        }
-        undo.push((key, prior));
-    }
-    if accept(inputs) { return true; }
-    restore(inputs, undo);
-    false
-}
-
-fn restore<K: Ord>(inputs: &mut BTreeMap<K, i64>, undo: Vec<(K, Option<i64>)>) {
-    for (key, prior) in undo {
-        if let Some(rows) = prior {
-            inputs.insert(key, rows);
-        } else {
-            inputs.remove(&key);
+            next.insert(key, rows);
         }
     }
+    if !accept(&next) { return false; }
+    *inputs = next;
+    true
 }
 
 #[cfg(test)]
@@ -60,26 +47,26 @@ mod tests {
 
     #[test]
     fn replacement_keeps_the_new_dependencies_even_when_the_count_is_quiet() {
-        let mut inputs = BTreeMap::from([(1, 2), (3, 1)]);
+        let mut inputs = imbl::ordmap! { 1 => 2i64, 3 => 1 };
         assert!(patch_counts(&mut inputs, Some([(1, -2), (2, 2), (3, 0)].into()), |next| {
             next.values().sum::<i64>() == 3
         }));
-        assert_eq!(inputs, [(2, 2), (3, 1)].into());
+        assert_eq!(inputs, imbl::ordmap! { 2 => 2, 3 => 1 });
         assert!(patch_counts(&mut inputs, Some([(2, -1)].into()), |_| true));
-        assert_eq!(inputs, [(2, 1), (3, 1)].into());
+        assert_eq!(inputs, imbl::ordmap! { 2 => 1, 3 => 1 });
     }
 
     #[test]
     fn a_gap_never_certifies_silence_and_a_failed_patch_leaves_the_seed() {
-        let seed = BTreeMap::from([(1, 1), (4, 1)]);
+        let seed = imbl::ordmap! { 1 => 1i64, 4 => 1 };
         let mut inputs = seed.clone();
         assert!(!patch_counts(&mut inputs, None, |_| panic!()));
         assert!(patch_counts(&mut inputs, Some(BTreeMap::new()), |next| next == &seed));
         for delta in [-2, i128::MAX, i128::from(i64::MAX)] {
             assert!(!patch_counts(&mut inputs, Some([(1, -1), (2, 1), (4, delta)].into()), |_| panic!()));
-            assert_eq!(inputs, seed);
+            assert!(inputs.ptr_eq(&seed));
         }
         assert!(!patch_counts(&mut inputs, Some([(1, -1), (2, 1), (4, 1)].into()), |_| false));
-        assert_eq!(inputs, seed);
+        assert!(inputs.ptr_eq(&seed));
     }
 }

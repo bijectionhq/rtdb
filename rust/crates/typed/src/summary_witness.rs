@@ -17,7 +17,7 @@ use crate::{
 };
 
 type Fields = BTreeMap<String, Value>;
-pub(crate) type GroupInputs = BTreeMap<(GroupKey, Fields), i64>;
+pub(crate) type GroupInputs = imbl::OrdMap<(GroupKey, Fields), i64>;
 
 pub(crate) fn input_group(keys: &[String], fields: &Fields) -> GroupKey {
     GroupKey::from_values(keys.iter().map(|name| fields.get(name).cloned().unwrap_or(Value::Null)).collect())
