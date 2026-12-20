@@ -644,12 +644,12 @@ impl PageReader {
             },
         ) {
             self.storage.record_decoded_hit();
-            if let Some(window) = allowance { window.read(cached.entry.batch.num_rows())?; }
+            if let Some(window) = allowance { window.read_persisted(cached.entry.batch.num_rows())?; }
             let bound = layout.with_builder_bound(cached.bound, include_builder_bound)?;
             return Ok((Arc::clone(&cached.entry), memory.reserve(bound)?));
         }
         if let Some(window) = allowance {
-            window.read(self.opened_page_rows(page, memory, reader).await?)?;
+            window.read_persisted(self.opened_page_rows(page, memory, reader).await?)?;
         }
         let bytes = match wire {
             Some(bytes) => bytes,
@@ -733,7 +733,7 @@ impl PageReader {
     ) -> Result<(Arc<EventBatch>, bool, Arc<MemoryReservation>)> {
         if let Some(opened) = &self.parquet {
             if let Some(window) = allowance {
-                window.read(opened.file.page_rows(page)?)?;
+                window.read_persisted(opened.file.page_rows(page)?)?;
             }
             let (batch, charged) = self.decode_parquet_page(&opened.file, page, memory, prepared.projection)?;
             let built = Arc::new(EventBatch::new(batch)?);
@@ -2851,9 +2851,11 @@ pub(in crate::persisted) mod audit_sink_tests {
         {
             let mut file = route_pages(&storage, &memory, || Ok(()), &slug, &trie, |_, _| true).await.unwrap().file;
             let mut window = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+            let initial_persisted = window.remaining_persisted();
             let reads = data_reads.load(Ordering::SeqCst);
             file.admit_event_batch(0, &memory, DataProjection::Full, true, Some(&mut window)).await.unwrap();
-            assert!(window.read(rtdb_format::trie::TrieConfig::default().page_limit() + 1).is_err());
+            assert_eq!(window.remaining_persisted(), initial_persisted - 1);
+            assert!(window.read_persisted(initial_persisted).is_err());
             assert_eq!(reads, data_reads.load(Ordering::SeqCst));
             let tiny = MemoryBudget::new(1);
             assert!(file.decode_opened_event_batch(0, &tiny, DataProjection::Full, true).await.is_err());

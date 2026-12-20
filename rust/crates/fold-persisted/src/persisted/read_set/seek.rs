@@ -27,6 +27,22 @@ impl KeySeek<'_> {
         Some((lo, hi))
     }
 
+    /// Binary payload bounds `[lo, hi)` when the seek lies strictly within [`EntityId::Binary`];
+    /// an empty `hi` is unbounded above within binary ids.
+    pub(super) fn binary_payload(&self) -> Option<(&[u8], &[u8])> {
+        let binary_tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
+        if self.range.start().first() != Some(&binary_tag) {
+            return None;
+        }
+        self.payload()
+    }
+
+    /// The single binary entity id payload when the range selects exactly `[key, key || 0x00)`.
+    pub(super) fn exact_binary_point(&self) -> Option<&[u8]> {
+        let (lo, hi) = self.binary_payload()?;
+        (hi.strip_suffix(&[0]) == Some(lo)).then_some(lo)
+    }
+
     /// The typed key and entity a put with `id` nominates in this range, if any. An id outside it that is not bytes
     /// refuses [`crate::errors::UNORDERED_ID`]: a byte range does not order it.
     pub(super) fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
@@ -430,23 +446,57 @@ pub async fn seek_iid_window<T: Send>(
     Ok(IidWindow { histories: iids.into_iter().zip(histories).collect(), next })
 }
 
-/// One page's work across its storage ranges. The default trie block is the
-/// allowance for overfetch; layouts requiring more work refuse before decoding.
+/// Minimum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
+/// Covers a depth-2 4-way IID radix trie (16 leaves) even for `limit = 1` non-point range seeks.
+const MIN_PERSISTED_WINDOW_BLOCKS: usize = 16;
+
+/// Maximum IID-partitioned persisted trie leaf blocks a bounded row window may scan.
+/// Keeps unindexed persisted range scans bounded even for large page limits.
+const MAX_PERSISTED_WINDOW_BLOCKS: usize = 256;
+
+/// One page's work across its storage ranges.
+///
+/// Live nominations, retained versions, and examined live history headers are bounded by
+/// `limit + page_limit`. Distinct persisted leaf rows are bounded separately by a clamped multiple
+/// of `page_limit` so ordered `_id` range seeks over IID-partitioned flushed tries succeed while
+/// genuinely unbounded persisted scans still refuse before decoding.
 pub struct RowWindowAllowance {
     pub(super) unread: usize,
+    pub(super) unread_persisted: usize,
     pub(super) unretained: usize,
     pub(super) unexamined_history: usize,
 }
 
 impl RowWindowAllowance {
     pub fn new(limit: std::num::NonZeroUsize) -> Self {
-        let rows = limit.get().saturating_add(rtdb_format::trie::TrieConfig::default().page_limit());
-        Self { unread: rows, unretained: rows, unexamined_history: rows }
+        let page_limit = rtdb_format::trie::TrieConfig::default().page_limit();
+        let rows = limit.get().saturating_add(page_limit);
+        let persisted_blocks = limit
+            .get()
+            .saturating_add(1)
+            .clamp(MIN_PERSISTED_WINDOW_BLOCKS, MAX_PERSISTED_WINDOW_BLOCKS);
+        let persisted_rows = persisted_blocks.saturating_mul(page_limit);
+        Self {
+            unread: rows,
+            unread_persisted: persisted_rows,
+            unretained: rows,
+            unexamined_history: rows,
+        }
     }
 
     pub(in crate::persisted) fn read(&mut self, rows: usize) -> Result<()> {
         self.unread = self.unread.checked_sub(rows).ok_or_else(row_window_exhausted)?;
         Ok(())
+    }
+
+    pub(in crate::persisted) fn read_persisted(&mut self, rows: usize) -> Result<()> {
+        self.unread_persisted = self.unread_persisted.checked_sub(rows).ok_or_else(row_window_exhausted)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(in crate::persisted) fn remaining_persisted(&self) -> usize {
+        self.unread_persisted
     }
 
     pub(super) fn retain(&mut self) -> Result<()> {

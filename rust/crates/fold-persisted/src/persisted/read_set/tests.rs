@@ -166,15 +166,40 @@ async fn a_columnar_seek_keeps_hidden_put_coverage_without_a_document() {
 fn a_row_window_refuses_work_above_the_limit_plus_one_block() {
     let wanted = std::num::NonZeroUsize::new(4).unwrap();
     let mut allowance = RowWindowAllowance::new(wanted);
-    let maximum = wanted.get() + rtdb_format::trie::TrieConfig::default().page_limit();
+    let page_limit = rtdb_format::trie::TrieConfig::default().page_limit();
+    let maximum = wanted.get() + page_limit;
     allowance.read(maximum).unwrap();
     assert_eq!(allowance.read(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    let persisted_max = allowance.remaining_persisted();
+    assert!(persisted_max >= 16 * page_limit);
+    allowance.read_persisted(persisted_max).unwrap();
+    assert_eq!(allowance.read_persisted(1).unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
     for _ in 0..maximum {
         allowance.retain().unwrap();
         allowance.examine_history_header().unwrap();
     }
     assert_eq!(allowance.retain().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
     assert_eq!(allowance.examine_history_header().unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}
+
+#[test]
+fn key_seek_identifies_exact_binary_points_only() {
+    let key = b"place\0id".to_vec();
+    let mut hi = key.clone();
+    hi.push(0);
+    let point = TypedRange::between(&EntityId::Binary(key.clone()), Some(&EntityId::Binary(hi))).unwrap();
+    let point_seek = KeySeek { range: &point, reverse: false, wanted: Some(1) };
+    assert_eq!(point_seek.exact_binary_point(), Some(key.as_slice()));
+
+    let prefix = TypedRange::between(&EntityId::Binary(b"bench/u2/".to_vec()), Some(&EntityId::Binary(b"bench/u20".to_vec()))).unwrap();
+    let prefix_seek = KeySeek { range: &prefix, reverse: false, wanted: Some(256) };
+    assert_eq!(prefix_seek.exact_binary_point(), None);
+
+    let wide = TypedRange::between(&EntityId::Binary(b"abc".to_vec()), Some(&EntityId::Binary(b"abc\0\0".to_vec()))).unwrap();
+    assert_eq!(KeySeek { range: &wide, reverse: false, wanted: Some(1) }.exact_binary_point(), None);
+
+    let string_point = TypedRange::between(&EntityId::String("abc".into()), Some(&EntityId::String("abc\0".into()))).unwrap();
+    assert_eq!(KeySeek { range: &string_point, reverse: false, wanted: Some(1) }.exact_binary_point(), None);
 }
 
 #[test]

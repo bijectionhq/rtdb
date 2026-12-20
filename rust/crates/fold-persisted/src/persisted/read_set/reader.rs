@@ -680,9 +680,37 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        let cold_tries = self.resolve_cold_files(table, None).await?;
+        let row_iids = self.snapshot.row_iids(table)?;
+        let seek_iid_bounds: Vec<std::ops::RangeInclusive<Iid>> = seeks
+            .iter()
+            .map(|seek| match seek.binary_payload() {
+                Some((lo, hi)) => super::feed::feed_iid_bounds(&row_iids, lo, (!hi.is_empty()).then_some(hi)),
+                None => Iid::MIN..=Iid::MAX,
+            })
+            .collect();
+        let single_point_iid = match seek_iid_bounds.as_slice() {
+            [bounds] if bounds.start() == bounds.end() => Some(*bounds.start()),
+            _ => None,
+        };
+        let cold_tries = self.resolve_cold_files(table, single_point_iid).await?;
         let mut tries = self.history_files(table);
         tries.extend(cold_tries.iter());
+        tries.retain(|trie| {
+            let Ok((path_lo, path_hi)) = rtdb_format::metadata::iid_path::path_range(trie.key.part()) else {
+                return true;
+            };
+            let (trie_lo, trie_hi) = match trie.iids {
+                Some(prefixes) => {
+                    let (lo, hi) = prefixes.bounds();
+                    (path_lo.max(lo), path_hi.min(hi))
+                }
+                None => (path_lo, path_hi),
+            };
+            trie_lo <= trie_hi
+                && seek_iid_bounds
+                    .iter()
+                    .any(|bounds| *bounds.start() <= trie_hi && trie_lo <= *bounds.end())
+        });
         let mut keyed = Vec::with_capacity(tries.len());
         if let Some(entry) = self.snapshot.table_entry(table) {
             for trie in &tries { keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
@@ -698,7 +726,100 @@ impl<'a> Reader<'a> {
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
 
         let mut entries = Vec::with_capacity(seeks.len());
-        for seek in seeks {
+        for (seek, iid_bounds) in seeks.iter().zip(&seek_iid_bounds) {
+            if seek.wanted == Some(0) {
+                entries.push(Vec::new());
+                continue;
+            }
+            // Exact binary point seeks on typed tables route directly by derived IID and
+            // per-leaf membership blocks, skipping the Pass-1 `_id` nomination scan entirely.
+            if let Some(target_key) = seek.exact_binary_point()
+                && iid_bounds.start() == iid_bounds.end()
+            {
+                let target_iid = *iid_bounds.start();
+                let mut resolve_iids = BTreeSet::new();
+                if ordered_live {
+                    let (lo, hi) = seek.payload().expect("checked binary bounds");
+                    for segment in self.snapshot.iter_segments(table) {
+                        for (_, iid) in segment.binary_ids(lo, hi) {
+                            if let Some(allowance) = allowance.as_deref_mut() {
+                                allowance.read(1)?;
+                            }
+                            work.versions = work.versions.saturating_add(1);
+                            resolve_iids.insert(iid);
+                        }
+                    }
+                } else {
+                    for (id, iid) in &live {
+                        if seek.nominee(table, id, *iid)?.is_some() {
+                            resolve_iids.insert(*iid);
+                        }
+                    }
+                }
+                if !resolve_iids.contains(&target_iid) {
+                    let mut persisted_may_match = false;
+                    for (trie, opened) in keyed.iter().enumerate() {
+                        for page in opened.pages.iter() {
+                            if !seek.meets(page.keys.as_ref()) {
+                                continue;
+                            }
+                            if page.iids.is_some_and(|(first, last)| target_iid < first || target_iid > last) {
+                                continue;
+                            }
+                            if !opened.admits_points(page.page, &[target_iid], &self.memory).await? {
+                                continue;
+                            }
+                            if let Some(compiled) = compiled_nomination[trie].as_ref() {
+                                let decision = opened.evaluate_compiled_zone_map_query(page.page, compiled);
+                                if let Some(s) = stats.as_deref_mut() {
+                                    s.record_decision(decision);
+                                }
+                                if !decision.may_match() {
+                                    continue;
+                                }
+                            } else if effective_query.is_some()
+                                && let Some(s) = stats.as_deref_mut()
+                            {
+                                s.record_decision(rtdb_format::zone_map::ZoneMapDecision::MayMatch);
+                            }
+                            persisted_may_match = true;
+                        }
+                    }
+                    if persisted_may_match {
+                        resolve_iids.insert(target_iid);
+                    }
+                }
+                let mut found = Vec::new();
+                if !resolve_iids.is_empty() {
+                    let iids: Vec<Iid> = resolve_iids.into_iter().collect();
+                    let mut no_audit = super::super::page_reader::NoAudit;
+                    let histories = self
+                        .seek_histories_with_audit_and_zone_map(
+                            table,
+                            &tries,
+                            &mut keyed,
+                            &iids,
+                            &mut decoded,
+                            versions,
+                            allowance.as_deref_mut(),
+                            open,
+                            charge,
+                            &mut no_audit,
+                            history_query.as_ref(),
+                            stats.as_deref_mut(),
+                        )
+                        .await?;
+                    let key_id = EntityId::Binary(target_key.to_vec());
+                    for events in histories {
+                        if !events.is_empty() {
+                            let _ = counts(events.as_slice());
+                            found.push((key_id.clone(), events));
+                        }
+                    }
+                }
+                entries.push(found);
+                continue;
+            }
             let mut candidates = BTreeSet::<(Vec<u8>, Iid)>::new();
             let mut resolved = BTreeSet::<Iid>::new();
             let mut live_runs = Vec::new();
@@ -723,6 +844,9 @@ impl<'a> Reader<'a> {
             for (trie, opened) in keyed.iter().enumerate() {
                 for page in opened.pages.iter() {
                     if !seek.meets(page.keys.as_ref()) { continue; }
+                    if page.iids.is_some_and(|(first, last)| *iid_bounds.end() < first || last < *iid_bounds.start()) {
+                        continue;
+                    }
                     if let Some(compiled) = compiled_nomination[trie].as_ref() {
                         let decision = opened.evaluate_compiled_zone_map_query(page.page, compiled);
                         if let Some(s) = stats.as_deref_mut() {
@@ -1206,59 +1330,69 @@ impl<'a> Reader<'a> {
                 if let SoughtHistory::Visible(history) = history { history.enter_closure(); }
             }
         }
-        for (trie, keyed) in keyed.iter_mut().enumerate() {
-            let compiled = history_zone_map.and_then(|q| keyed.compile_zone_map_query(q));
-            let mut pages = keyed.pages.iter()
-                .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
-                .map(|page| (page.page, page.iids, page.max_system_from))
-                .collect::<Vec<_>>();
-            if versions.visible() {
-                pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
-            }
-            for (page, bounds, newest) in pages {
-                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
-                if let Some(compiled) = compiled.as_ref() {
-                    let decision = keyed.evaluate_compiled_zone_map_query(page, compiled);
-                    if let Some(s) = stats.as_deref_mut() {
-                        s.record_decision(decision);
-                    }
-                    if !decision.may_match() {
-                        continue;
-                    }
-                }
-                if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
-                let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page)));
-                let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, window).await?;
+        let compiled_history: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
+            .iter()
+            .map(|keyed| history_zone_map.and_then(|q| keyed.compile_zone_map_query(q)))
+            .collect();
+        let mut history_pages: Vec<(usize, usize, Option<(Iid, Iid)>, Option<Timestamp>)> = keyed
+            .iter()
+            .enumerate()
+            .flat_map(|(trie, keyed)| {
+                keyed
+                    .pages
+                    .iter()
+                    .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+                    .map(move |page| (trie, page.page, page.iids, page.max_system_from))
+            })
+            .collect();
+        if versions.visible() {
+            history_pages.sort_by_key(|(_, _, _, newest)| std::cmp::Reverse(*newest));
+        }
+        for (trie, page, bounds, newest) in history_pages {
+            let keyed = &mut keyed[trie];
+            let compiled = compiled_history[trie].as_ref();
+            if !needs_history_page(iids, &histories, bounds, newest) { continue; }
+            if let Some(compiled) = compiled {
+                let decision = keyed.evaluate_compiled_zone_map_query(page, compiled);
                 if let Some(s) = stats.as_deref_mut() {
-                    s.record_decoded();
+                    s.record_decision(decision);
                 }
-                decoded.insert((trie, page), events.len() as u64);
-                let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
-                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
-                let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
-                for (index, row, header) in held {
-                    if !histories[index].wants(&header) { continue; }
-                    if let Some(event) = open(&events, row, header)? {
-                        if A::ENABLED {
-                            let directory = keyed.directory().map(Arc::as_ref);
-                            if let Some(page_salt) = directory
-                                .and_then(|dir| dir.audit())
-                                .and_then(|audit| audit.pages.get(page))
-                                .map(|entry| entry.page_salt)
-                            {
-                                let leaves = match &page_leaves {
-                                    Some(leaves) => leaves,
-                                    None => {
-                                        let built = rtdb_format::page_directory::event_batch_audit_leaves(&events, &page_salt)?;
-                                        page_leaves.insert(built)
-                                    }
-                                };
-                                let row_index = u32::try_from(row).unwrap_or(u32::MAX);
-                                audit.record_persisted_row(tries[trie], directory, page, row_index, header, leaves)?;
-                            }
+                if !decision.may_match() {
+                    continue;
+                }
+            }
+            if !keyed.admits_points(page, iids, &self.memory).await? { continue; }
+            let window = allowance.as_deref_mut().filter(|_| !decoded.contains_key(&(trie, page)));
+            let (events, iids_sorted, _charge) = keyed.event_page_with_order(page, &self.memory, None, window).await?;
+            if let Some(s) = stats.as_deref_mut() {
+                s.record_decoded();
+            }
+            decoded.insert((trie, page), events.len() as u64);
+            let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
+            held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+            let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
+            for (index, row, header) in held {
+                if !histories[index].wants(&header) { continue; }
+                if let Some(event) = open(&events, row, header)? {
+                    if A::ENABLED {
+                        let directory = keyed.directory().map(Arc::as_ref);
+                        if let Some(page_salt) = directory
+                            .and_then(|dir| dir.audit())
+                            .and_then(|audit| audit.pages.get(page))
+                            .map(|entry| entry.page_salt)
+                        {
+                            let leaves = match &page_leaves {
+                                Some(leaves) => leaves,
+                                None => {
+                                    let built = rtdb_format::page_directory::event_batch_audit_leaves(&events, &page_salt)?;
+                                    page_leaves.insert(built)
+                                }
+                            };
+                            let row_index = u32::try_from(row).unwrap_or(u32::MAX);
+                            audit.record_persisted_row(tries[trie], directory, page, row_index, header, leaves)?;
                         }
-                        histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                     }
+                    histories[index].offer(event, &mut |event| retain(event, &mut allowance))?;
                 }
             }
         }
@@ -2403,5 +2537,236 @@ mod batch_tests {
             NUM_PAGES as u64 * reads_per_page,
             "direct IID seek must read each persisted page once with 0 Pass-1 scans",
         );
+    }
+
+    #[tokio::test]
+    async fn seek_projecting_prunes_point_reads_by_iid_and_membership_and_scans_interleaved_prefixes() {
+        use crate::live::LiveIndex;
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
+        use rtdb_format::{
+            batch::build_event_batch,
+            ipc::{pages::ARROW_FILE, write_file},
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+            trie::TrieConfig,
+        };
+        use rtdb_unit_store::unit_name::UnitName;
+        use rtdb_value::{
+            id::{EntityId, StatsSeed, TypedRange},
+            index_key::successor,
+            object::PhysicalObjectName,
+            place::row_key,
+            position::TxId,
+            time::{EventPosition, Interval},
+        };
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage = Arc::new(BufferPool::new(store_backend, 32 << 20, rtdb_effects::system::monotonic()));
+        let memory = MemoryBudget::new(64 << 20);
+        let table = TableRef::new("app", "bench_records");
+        let lineage = rtdb_keys::memory::lineage_keys();
+        let place = b"default";
+
+        let fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            ("seq".into(), Value::I64(0).logical_type()),
+        ]);
+
+        let mut buckets: [Vec<StoredEvent>; 4] = Default::default();
+        let mut all_keys = Vec::with_capacity(2500);
+        let mut u2_keys = Vec::with_capacity(1500);
+
+        for i in 0..1000usize {
+            let id = format!("bench/u1/{i:04}").into_bytes();
+            let key = row_key(place, &id);
+            let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+            let bucket = iid.bucket(0).unwrap() as usize;
+            all_keys.push((key.clone(), i as i64));
+            buckets[bucket].push(StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(1), ordinal: i as u64 }),
+                origin: None,
+                commit_position: 1,
+                entity_key: None,
+                iid,
+                system_from: Timestamp(10),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), Value::Binary(key)),
+                    ("seq".into(), Value::I64(i as i64)),
+                ])),
+                recency: None,
+            });
+        }
+        for i in 0..1500usize {
+            let id = format!("bench/u2/{i:04}").into_bytes();
+            let key = row_key(place, &id);
+            let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+            let bucket = iid.bucket(0).unwrap() as usize;
+            let seq = (1000 + i) as i64;
+            all_keys.push((key.clone(), seq));
+            u2_keys.push(key.clone());
+            buckets[bucket].push(StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(1), ordinal: seq as u64 }),
+                origin: None,
+                commit_position: 1,
+                entity_key: None,
+                iid,
+                system_from: Timestamp(10),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([
+                    ("_id".into(), Value::Binary(key)),
+                    ("seq".into(), Value::I64(seq)),
+                ])),
+                recency: None,
+            });
+        }
+
+        let mut page_batches = Vec::with_capacity(4);
+        for bucket in &mut buckets {
+            assert!(!bucket.is_empty());
+            bucket.sort_by_key(|ev| ev.iid);
+            page_batches.push(build_event_batch(bucket, Some(fields.clone()), None).unwrap());
+        }
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        meta_builder
+            .write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])])
+            .unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000019/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let stored_data = storage
+            .object_store()
+            .put_unit(&UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap(), &ARROW_FILE, data_bytes.into())
+            .await
+            .unwrap();
+        let stored_meta = storage
+            .object_store()
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_layout::FIXED, meta_bytes.into())
+            .await
+            .unwrap();
+        let trie = CatalogTrie::published(&publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()),
+            run_index: Some(run_index.into()),
+            ..Default::default()
+        })
+        .unwrap();
+
+        let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
+        let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default());
+        let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), lineage);
+
+        // Cold point reads across every IID bucket decode at most 1 leaf page.
+        for (key, _) in all_keys.iter().step_by(61) {
+            storage.budget().clear_decoded_cache();
+            let (observed, io) = storage.observe_io();
+            let reader = Reader::whole(snapshot.clone(), &observed, Arc::clone(&memory));
+            let mut hi = key.clone();
+            hi.push(0);
+            let range = TypedRange::between(&EntityId::Binary(key.clone()), Some(&EntityId::Binary(hi))).unwrap();
+            let seek = KeySeek { range: &range, reverse: false, wanted: Some(1) };
+            let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+            let open = reader.projection(&table, &|_| Ok(Some(())));
+            let res = reader
+                .seek_projecting_with_zone_map(
+                    &table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible,
+                    Some(&mut allowance), &open, None, None, &mut |_| Ok(()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.entries[0].len(), 1);
+            assert_eq!(res.entries[0][0].0, EntityId::Binary(key.clone()));
+            assert_eq!(res.work.pages, 1);
+            assert_eq!(io.page_decodes(), 1);
+        }
+
+        // Missing point keys decode 0 leaf pages.
+        storage.budget().clear_decoded_cache();
+        let (observed, io) = storage.observe_io();
+        let reader = Reader::whole(snapshot.clone(), &observed, Arc::clone(&memory));
+        for i in 0..64usize {
+            let key = row_key(place, format!("bench/u2/missing-{i:04}").as_bytes());
+            let mut hi = key.clone();
+            hi.push(0);
+            let range = TypedRange::between(&EntityId::Binary(key), Some(&EntityId::Binary(hi))).unwrap();
+            let seek = KeySeek { range: &range, reverse: false, wanted: Some(1) };
+            let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::MIN);
+            let open = reader.projection(&table, &|_| Ok(Some(())));
+            let res = reader
+                .seek_projecting_with_zone_map(
+                    &table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible,
+                    Some(&mut allowance), &open, None, None, &mut |_| Ok(()),
+                )
+                .await
+                .unwrap();
+            assert!(res.entries[0].is_empty());
+            assert_eq!(res.work.pages, 0);
+        }
+        assert_eq!(io.page_decodes(), 0);
+
+        // Forward and reverse limit=256 prefix scans over bench/u2/ return all 1,500 rows.
+        let prefix_lo = row_key(place, b"bench/u2/");
+        let prefix_hi = successor(&prefix_lo);
+        for reverse in [false, true] {
+            let mut got = Vec::new();
+            let mut lo = prefix_lo.clone();
+            let mut hi = prefix_hi.clone();
+            loop {
+                if !hi.is_empty() && lo >= hi { break; }
+                let range = TypedRange::between(&EntityId::Binary(lo.clone()), Some(&EntityId::Binary(hi.clone()))).unwrap();
+                let seek = KeySeek { range: &range, reverse, wanted: Some(256) };
+                let mut allowance = RowWindowAllowance::new(std::num::NonZeroUsize::new(256).unwrap());
+                let reader = Reader::whole(snapshot.clone(), &storage, Arc::clone(&memory));
+                let open = reader.projection(&table, &|_| Ok(Some(())));
+                let res = reader
+                    .seek_projecting_with_zone_map(
+                        &table, &[seek], &|events| !events.is_empty(), SeekVersions::Visible,
+                        Some(&mut allowance), &open, None, None, &mut |_| Ok(()),
+                    )
+                    .await
+                    .unwrap();
+                let page = &res.entries[0];
+                if page.is_empty() { break; }
+                for (id, _) in page {
+                    let EntityId::Binary(k) = id else { panic!("expected binary id") };
+                    got.push(k.clone());
+                }
+                if page.len() < 256 { break; }
+                let last = got.last().unwrap().clone();
+                if reverse {
+                    hi = last;
+                } else {
+                    lo = last;
+                    lo.push(0);
+                }
+            }
+            let mut expected = u2_keys.clone();
+            if reverse { expected.reverse(); }
+            assert_eq!(got, expected);
+        }
     }
 }

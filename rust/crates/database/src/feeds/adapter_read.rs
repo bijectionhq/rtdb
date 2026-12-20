@@ -8141,4 +8141,719 @@ mod covering_scan_tests {
             )]
         );
     }
+
+    /// Regression test for Iteration 1D:
+    /// Flushes 2,500 rows across two interleaved prefixes (`bench/<u1>/0000..0999` and
+    /// `bench/<u2>/0000..1499`) into 4 `_iid`-partitioned L0 leaf pages whose `_id` min/max
+    /// bounds all overlap, and verifies:
+    /// 1. Every single point read (`limit = 1`) succeeds (zero `ROW_PAGE_UNBOUNDED`) on both
+    ///    `PrimaryRows` row and columnar paths and decodes at most 1 leaf page (verified via
+    ///    `BufferPool::observe_io()` and `budget().page_decodes()`).
+    /// 2. Missing point keys are rejected by per-leaf IID membership with 0 leaf page decodes.
+    /// 3. Overwritten multi-run point keys decode at most 1 leaf page (newest run settles first).
+    /// 4. Forward & reverse `limit = 256` prefix scans over `bench/<u2>/` return all 1,500 rows
+    ///    cleanly across cursor pages on both row and columnar paths.
+    #[tokio::test]
+    async fn flushed_iid_partitioned_table_point_reads_prune_to_one_page_and_prefix_scans_paginate_cleanly() {
+        use arrow_array::Array as _;
+        use rtdb_fold_persisted::persisted::{KeySeek, RowWindowAllowance, seek_projected_with_zone_map};
+        use rtdb_typed::model::ID;
+        use rtdb_value::{id::TypedRange, place::row_key};
+
+        const U1_ROWS: usize = 1000;
+        const U2_ROWS: usize = 1500;
+        const TOTAL_ROWS: usize = U1_ROWS + U2_ROWS;
+        const U1_PREFIX: &str = "bench/u1/";
+        const U2_PREFIX: &str = "bench/u2/";
+        let place = b"default";
+
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage_pool = Arc::new(BufferPool::new(
+            Arc::clone(&store_backend),
+            64 << 20,
+            rtdb_effects::system::monotonic(),
+        ));
+        let files = DatabaseFiles::from(Arc::clone(&storage_pool));
+        let memory = MemoryBudget::new(64 << 20);
+        let lineage = rtdb_keys::memory::lineage_keys();
+        let db_id = [0x4D; 16];
+
+        let def = TableDef {
+            table: TableName::new("app", "bench_records").unwrap(),
+            columns: vec![
+                ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+                ColumnDef { name: "payload".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ],
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let defined = Defined::fresh(def.clone());
+        let table = def.table.table_ref();
+
+        let defs_table = cells::definitions();
+        let def_key = cells::definition_id(&def.table);
+        let def_value = cells::encode_definition(&defined).unwrap();
+        let def_value_ty = def_value.logical_type();
+        let def_event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            commit_position: 0,
+            entity_key: None,
+            iid: lineage.table(&defs_table).of(&EntityId::Binary(def_key.clone())),
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(def_key)),
+                (cells::DEFINITION_CELL.into(), def_value),
+            ])),
+            recency: None,
+        };
+        let def_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            (cells::DEFINITION_CELL.into(), def_value_ty),
+        ]);
+        let def_batch = IndexBatch::copy_events(&[def_event], &def_fields, &memory).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default())
+            .apply(
+                &StagedWrite::new(
+                    TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) },
+                    None,
+                    BTreeMap::from([(defs_table.clone(), TableWrite::new(def_fields, Some(def_batch)))]),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+            .apply(
+                &StagedWrite::new(
+                    TransactionKey { tx_id: TxId(3), system_time: Timestamp(30) },
+                    Some(TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) }),
+                    BTreeMap::new(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+
+        let mut buckets: [Vec<StoredEvent>; 4] = Default::default();
+        let mut persisted_fields = StructFields::new();
+        let mut all_ids: Vec<(Vec<u8>, i64, usize)> = Vec::with_capacity(TOTAL_ROWS);
+        let mut expected_u2_ids: Vec<Vec<u8>> = Vec::with_capacity(U2_ROWS);
+
+        let mut ordinal = 0u64;
+        for (prefix, count, base_seq) in [(U1_PREFIX, U1_ROWS, 0i64), (U2_PREFIX, U2_ROWS, U1_ROWS as i64)] {
+            for i in 0..count {
+                let id_str = format!("{prefix}{i:04}");
+                let id_bytes = id_str.clone().into_bytes();
+                let seq = base_seq + i as i64;
+                let row = Row {
+                    id: id_bytes.clone(),
+                    place: place.to_vec(),
+                    units: BTreeSet::new(),
+                    valid: ValidTime::ALWAYS,
+                    expires: None,
+                    columns: BTreeMap::from([
+                        ("seq".into(), TV::Int64(seq)),
+                        ("payload".into(), TV::Utf8(format!("val-{id_str}"))),
+                    ]),
+                };
+                let key = row.key();
+                let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+                let bucket = iid.bucket(0).unwrap() as usize;
+                let mut doc = cells::cells(&row).unwrap();
+                doc.insert(ID.to_owned(), Value::Binary(key));
+                doc.insert(
+                    rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                    Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
+                );
+                if ordinal == 0 {
+                    for (k, v) in &doc {
+                        persisted_fields.insert(k.clone(), v.logical_type());
+                    }
+                }
+                buckets[bucket].push(StoredEvent {
+                    admission: None,
+                    position: Some(EventPosition { transaction: TxId(2), ordinal }),
+                    origin: None,
+                    commit_position: 2,
+                    entity_key: None,
+                    iid,
+                    system_from: Timestamp(20),
+                    valid_time: Interval::ALL,
+                    operation: StoredOperation::Put(doc),
+                    recency: None,
+                });
+                if prefix == U2_PREFIX {
+                    expected_u2_ids.push(id_bytes.clone());
+                }
+                all_ids.push((id_bytes, seq, bucket));
+                ordinal += 1;
+            }
+        }
+
+        // Verify all 4 IID-partitioned leaf pages are populated and have overlapping `_id` min/max ranges.
+        let mut page_batches = Vec::with_capacity(4);
+        let mut page_id_bounds = Vec::with_capacity(4);
+        for bucket in &mut buckets {
+            assert!(bucket.len() > 500 && bucket.len() <= TrieConfig::default().page_limit());
+            bucket.sort_by_key(|ev| ev.iid);
+            let min_id = bucket
+                .iter()
+                .filter_map(|ev| match &ev.operation {
+                    StoredOperation::Put(m) => match m.get("_id") {
+                        Some(Value::Binary(b)) => Some(b.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .min()
+                .unwrap();
+            let max_id = bucket
+                .iter()
+                .filter_map(|ev| match &ev.operation {
+                    StoredOperation::Put(m) => match m.get("_id") {
+                        Some(Value::Binary(b)) => Some(b.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .max()
+                .unwrap();
+            page_id_bounds.push((min_id, max_id));
+            page_batches.push(build_event_batch(bucket, Some(persisted_fields.clone()), None).unwrap());
+        }
+        let sample_u2_key = row_key(place, b"bench/u2/0500");
+        for (min_id, max_id) in &page_id_bounds {
+            assert!(
+                min_id.as_slice() <= sample_u2_key.as_slice() && sample_u2_key.as_slice() <= max_id.as_slice(),
+                "every IID-partitioned leaf page must straddle the target prefix keyspace",
+            );
+        }
+
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
+        meta_builder
+            .write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])])
+            .unwrap();
+        let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0xA1; 32], None, &memory).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
+        let data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let stored_data = store_backend
+            .put_unit(&UnitName::new(ObjectKey::new(data_name.to_string()).unwrap()).unwrap(), &ARROW_FILE, data_bytes.into())
+            .await
+            .unwrap();
+        let stored_meta = store_backend
+            .put_unit(&UnitName::new(ObjectKey::new(meta_name.to_string()).unwrap()).unwrap(), &rtdb_layout::FIXED, meta_bytes.into())
+            .await
+            .unwrap();
+
+        let empty = HeadState::empty(
+            SpaceId([0x4D; 32]),
+            DbHead::genesis(db_id),
+            &store_backend,
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(8 << 20)),
+            TrieConfig::default(),
+            lineage.clone(),
+        );
+        let table_catalog = empty.catalog().table_catalog().with_entries_for([defs_table, table.clone()]).unwrap();
+        let registered_cat = empty.catalog().with_allocations_of(&table_catalog).unwrap();
+        let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
+        let meta = Arc::new(empty.meta.advance(cut3).unwrap());
+        let state = HeadState::from_parts(registered_cat, meta, live, lineage.clone()).unwrap();
+        let oid = table_catalog.entry(&table).unwrap().oid;
+
+        let descriptor = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(data_name.history_name().into()),
+                sha256: Some(stored_data.sha256.to_vec()),
+                length: Some(stored_data.length),
+                version: None,
+                sealed: sealed_under(stored_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(meta_name.history_name().into()),
+                sha256: Some(stored_meta.sha256.to_vec()),
+                length: Some(stored_meta.length),
+                version: None,
+                sealed: sealed_under(stored_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
+            run_index: Some(run_index.into()),
+            ..Default::default()
+        };
+        let publication = Publication {
+            table_oid: oid,
+            base: Lsn(0),
+            inputs: Vec::new(),
+            tail: Some((Version(0), Version(2))),
+            outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
+            drop_markers_below: None,
+            absorbs_erase: None,
+            horizon: None,
+        };
+        let head = CapturedHead::from(
+            state
+                .step(Version(3), &CatalogEvent::Publish(PublishRecord::new(&publication, vec![descriptor]).unwrap()))
+                .unwrap(),
+        );
+
+        let place_set = BTreeSet::from([place.to_vec()]);
+        let make_point_query = |id_bytes: &[u8]| Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: place_set.clone(),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::Compare {
+                    column: Column::Id,
+                    op: Compare::Eq,
+                    value: TV::Id(id_bytes.to_vec()),
+                }),
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            staged: Staged::default(),
+            section_after: None,
+        };
+
+        // 1a. Cold point reads across all 4 IID buckets (both row and columnar paths + direct seek):
+        //     each point read decodes AT MOST 1 leaf page (exact 1 on cold cache, O(1) I/O!).
+        let mut seen_buckets = [0usize; 4];
+        for (id_bytes, expected_seq, bucket) in all_ids.iter().step_by(53) {
+            seen_buckets[*bucket] += 1;
+            let q = make_point_query(id_bytes);
+            for prefer_columnar in [false, true] {
+                storage_pool.budget().clear_decoded_cache();
+                let (observed_pool, io) = storage_pool.observe_io();
+                let observed_files = DatabaseFiles::from(observed_pool);
+                let decodes_before = storage_pool.budget().page_decodes();
+                let (res, _) = AdapterRows::read_typed_with_index_stats(
+                    &head,
+                    &observed_files,
+                    std::slice::from_ref(&q),
+                    None,
+                    &ReaderScope::Unrestricted,
+                    TypedReadOptions {
+                        require_audit_proof: false,
+                        record_answers: false,
+                        prefer_columnar,
+                        max_page_bytes: None,
+                    },
+                    ReadReport::default(),
+                )
+                .await
+                .unwrap();
+                let decodes_delta = storage_pool.budget().page_decodes() - decodes_before;
+                assert_eq!(io.page_decodes(), 1, "point read must decode exactly 1 leaf page via observe_io()");
+                assert_eq!(decodes_delta, 1, "point read must decode exactly 1 leaf page via CacheBudget");
+                if prefer_columnar {
+                    let batch = &res.columnar_answers[&0].batch;
+                    assert_eq!(batch.num_rows(), 1);
+                    let seq_col = batch
+                        .column_by_name("seq")
+                        .unwrap()
+                        .as_any()
+                        .downcast_ref::<arrow_array::Int64Array>()
+                        .unwrap();
+                    assert_eq!(seq_col.value(0), *expected_seq);
+                } else {
+                    let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
+                    assert_eq!(rows.len(), 1);
+                    assert_eq!(rows[0].0.id, *id_bytes);
+                    assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(*expected_seq)));
+                }
+            }
+
+            // Direct `rtdb_fold_persisted::persisted::seek_projected_with_zone_map` check with `RowWindowAllowance`.
+            storage_pool.budget().clear_decoded_cache();
+            let (observed_pool, io) = storage_pool.observe_io();
+            let key = row_key(place, id_bytes);
+            let mut hi = key.clone();
+            hi.push(0);
+            let range = TypedRange::between(&EntityId::Binary(key), Some(&EntityId::Binary(hi))).unwrap();
+            let seek = KeySeek { range: &range, reverse: false, wanted: Some(1) };
+            let mut allowance = RowWindowAllowance::new(NonZeroUsize::MIN);
+            let mut admission = files.read_budget().unwrap();
+            let sought = seek_projected_with_zone_map(
+                head.fold(),
+                &observed_pool,
+                &table,
+                head.cut(),
+                &[seek],
+                ValidSelect::All,
+                head.cut().system_time,
+                &|events| !events.is_empty(),
+                Some(&mut allowance),
+                &mut admission.0,
+                None,
+                None,
+                |_| Ok(Some(())),
+                |_| 0,
+            )
+            .await
+            .unwrap();
+            assert_eq!(sought.entries[0].len(), 1);
+            assert_eq!(sought.work.pages, 1);
+            assert_eq!(io.page_decodes(), 1);
+        }
+        assert!(seen_buckets.iter().all(|&n| n > 0), "sampled point reads must cover all 4 leaf pages");
+
+        // 1b. EVERY SINGLE ONE of the 2,500 point reads succeeds with zero ROW_PAGE_UNBOUNDED and exact values!
+        storage_pool.budget().clear_decoded_cache();
+        let (observed_pool, io) = storage_pool.observe_io();
+        let observed_files = DatabaseFiles::from(observed_pool);
+        for (id_bytes, expected_seq, _) in &all_ids {
+            let q = make_point_query(id_bytes);
+            let (res, _) = AdapterRows::read_typed_with_index_stats(
+                &head,
+                &observed_files,
+                std::slice::from_ref(&q),
+                None,
+                &ReaderScope::Unrestricted,
+                TypedReadOptions {
+                    require_audit_proof: false,
+                    record_answers: false,
+                    prefer_columnar: false,
+                    max_page_bytes: None,
+                },
+                ReadReport::default(),
+            )
+            .await
+            .unwrap();
+            let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0.id, *id_bytes);
+            assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(*expected_seq)));
+        }
+        assert!(io.page_decodes() <= 4, "all 2,500 point reads combined must decode at most the 4 leaf pages once (got {})", io.page_decodes());
+
+        // 2. Missing point keys are rejected by per-leaf IID membership with 0 leaf page decodes!
+        storage_pool.budget().clear_decoded_cache();
+        let (observed_pool, io) = storage_pool.observe_io();
+        let observed_files = DatabaseFiles::from(observed_pool);
+        let decodes_before_miss = storage_pool.budget().page_decodes();
+        for i in 0..100usize {
+            let missing_id = format!("bench/u2/missing-{i:04}").into_bytes();
+            let q = make_point_query(&missing_id);
+            for prefer_columnar in [false, true] {
+                let (res, _) = AdapterRows::read_typed_with_index_stats(
+                    &head,
+                    &observed_files,
+                    std::slice::from_ref(&q),
+                    None,
+                    &ReaderScope::Unrestricted,
+                    TypedReadOptions {
+                        require_audit_proof: false,
+                        record_answers: false,
+                        prefer_columnar,
+                        max_page_bytes: None,
+                    },
+                    ReadReport::default(),
+                )
+                .await
+                .unwrap();
+                if prefer_columnar {
+                    assert_eq!(res.columnar_answers[&0].batch.num_rows(), 0);
+                } else {
+                    let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
+                    assert!(rows.is_empty());
+                }
+            }
+        }
+        assert_eq!(io.page_decodes(), 0, "missing point keys must decode 0 leaf pages");
+        assert_eq!(storage_pool.budget().page_decodes(), decodes_before_miss);
+
+        // 3. Forward & reverse `limit = 256` prefix scans over `bench/u2/` return all 1,500 rows cleanly across pages!
+        let u2_filter = Filter::Prefix {
+            column: Column::Id,
+            prefix: TV::Binary(U2_PREFIX.as_bytes().to_vec()),
+        };
+        for prefer_columnar in [false, true] {
+            for descending in [false, true] {
+                let mut collected_ids: Vec<Vec<u8>> = Vec::with_capacity(U2_ROWS);
+                let mut after = None;
+                let mut pages_seen = 0usize;
+                loop {
+                    let shape = if !descending && prefer_columnar {
+                        Shape::PrimaryRows { project: Projection::All, limit: 256, after: after.clone() }
+                    } else {
+                        Shape::Rows {
+                            project: Projection::All,
+                            order: vec![OrderKey { column: Column::Id, descending }],
+                            limit: 256,
+                            after: after.clone(),
+                        }
+                    };
+                    let q = Query {
+                        predicate: Predicate {
+                            table: def.table.clone(),
+                            places: place_set.clone(),
+                            families: BTreeSet::new(),
+                            valid: ValidSelect::All,
+                            filter: Some(u2_filter.clone()),
+                        },
+                        shape,
+                        staged: Staged::default(),
+                        section_after: None,
+                    };
+                    let (res, _) = AdapterRows::read_typed_with_index_stats(
+                        &head,
+                        &files,
+                        std::slice::from_ref(&q),
+                        None,
+                        &ReaderScope::Unrestricted,
+                        TypedReadOptions {
+                            require_audit_proof: false,
+                            record_answers: false,
+                            prefer_columnar,
+                            max_page_bytes: None,
+                        },
+                        ReadReport::default(),
+                    )
+                    .await
+                    .unwrap();
+                    pages_seen += 1;
+                    let next_resume = if prefer_columnar {
+                        let col_rows = &res.columnar_answers[&0];
+                        let ids = col_rows
+                            .batch
+                            .column_by_name(ID)
+                            .unwrap()
+                            .as_any()
+                            .downcast_ref::<arrow_array::BinaryArray>()
+                            .unwrap();
+                        for r in 0..ids.len() {
+                            collected_ids.push(ids.value(r).to_vec());
+                        }
+                        col_rows.resume.clone()
+                    } else {
+                        let Answer::Rows { rows, resume } = &res.answers[0].answer else { panic!("expected Rows") };
+                        for (row, _) in rows {
+                            collected_ids.push(row.id.clone());
+                        }
+                        resume.clone()
+                    };
+                    match next_resume {
+                        Some(cursor) => after = Some(cursor),
+                        None => break,
+                    }
+                    assert!(pages_seen <= 16, "prefix scan pagination must terminate cleanly");
+                }
+                let mut expected = expected_u2_ids.clone();
+                if descending {
+                    expected.reverse();
+                }
+                assert_eq!(pages_seen, 6, "1,500 rows at limit=256 must paginate in 6 pages");
+                assert_eq!(
+                    collected_ids, expected,
+                    "prefix scan mismatch (prefer_columnar={prefer_columnar}, descending={descending})",
+                );
+            }
+        }
+
+        // 4. Multi-run overwrite: publishing a newer L0 run overwriting a key resolves with at most 1 leaf page decode!
+        let overwritten_id = b"bench/u2/0777".to_vec();
+        let overwritten_row = Row {
+            id: overwritten_id.clone(),
+            place: place.to_vec(),
+            units: BTreeSet::new(),
+            valid: ValidTime::ALWAYS,
+            expires: None,
+            columns: BTreeMap::from([
+                ("seq".into(), TV::Int64(99_999)),
+                ("payload".into(), TV::Utf8("overwritten-v2".into())),
+            ]),
+        };
+        let ow_key = overwritten_row.key();
+        let ow_iid = lineage.table(&table).of(&EntityId::Binary(ow_key.clone()));
+        let mut ow_doc = cells::cells(&overwritten_row).unwrap();
+        ow_doc.insert(ID.to_owned(), Value::Binary(ow_key));
+        ow_doc.insert(
+            rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+            Value::Binary(Basis::new(db_id, 4).to_bytes().to_vec()),
+        );
+        let ow_ev = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(4), ordinal: 0 }),
+            origin: None,
+            commit_position: 4,
+            entity_key: None,
+            iid: ow_iid,
+            system_from: Timestamp(40),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(ow_doc),
+            recency: None,
+        };
+        let ow_batch = build_event_batch(&[ow_ev], Some(persisted_fields), None).unwrap();
+        let ow_data = write_file(&ow_batch.schema(), &[ow_batch.clone()]).unwrap();
+        let mut ow_meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
+        ow_meta_builder.write_leaf(&ow_batch).unwrap();
+        let (ow_metadata, _) = ow_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let ow_dir = PageDirectory::capture_bytes_with_zone_maps(&ow_data, &[0xB2; 32], None, &memory).unwrap();
+        let (ow_meta_bytes, ow_run_index) = ow_metadata.write_run_index(&ow_dir, Vec::new()).unwrap();
+        let ow_data_name = PhysicalObjectName { sequence: 3, ..producer };
+        let ow_meta_name = PhysicalObjectName { sequence: 4, ..producer };
+        let stored_ow_data = store_backend
+            .put_unit(&UnitName::new(ObjectKey::new(ow_data_name.to_string()).unwrap()).unwrap(), &ARROW_FILE, ow_data.into())
+            .await
+            .unwrap();
+        let stored_ow_meta = store_backend
+            .put_unit(&UnitName::new(ObjectKey::new(ow_meta_name.to_string()).unwrap()).unwrap(), &rtdb_layout::FIXED, ow_meta_bytes.into())
+            .await
+            .unwrap();
+        let ow_descriptor = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(ow_data_name.history_name().into()),
+                sha256: Some(stored_ow_data.sha256.to_vec()),
+                length: Some(stored_ow_data.length),
+                version: None,
+                sealed: sealed_under(stored_ow_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(ow_meta_name.history_name().into()),
+                sha256: Some(stored_ow_meta.sha256.to_vec()),
+                length: Some(stored_ow_meta.length),
+                version: None,
+                sealed: sealed_under(stored_ow_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(4)).unwrap().to_string()),
+            run_index: Some(ow_run_index.into()),
+            ..Default::default()
+        };
+        let ow_pub = Publication {
+            table_oid: oid,
+            base: Lsn(3),
+            inputs: Vec::new(),
+            tail: Some((Version(2), Version(4))),
+            outputs: vec![ObjectRef { name: ow_data_name.history_name(), digest: stored_ow_data.sha256 }],
+            drop_markers_below: None,
+            absorbs_erase: None,
+            horizon: None,
+        };
+        let cut5 = Cut { basis: Basis::new(db_id, 5), system_time: Timestamp(50) };
+        let head2_state = head
+            .fold()
+            .step(Version(5), &CatalogEvent::Publish(PublishRecord::new(&ow_pub, vec![ow_descriptor]).unwrap()))
+            .unwrap();
+        let head2_meta = Arc::new(head2_state.meta.advance(cut5).unwrap());
+        let head2_live = head2_state
+            .snapshot()
+            .live()
+            .clone()
+            .apply(
+                &StagedWrite::new(
+                    TransactionKey { tx_id: TxId(5), system_time: Timestamp(50) },
+                    Some(TransactionKey { tx_id: TxId(3), system_time: Timestamp(30) }),
+                    BTreeMap::new(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let head2 = CapturedHead::from(
+            HeadState::from_parts(
+                head2_state.catalog().as_ref().clone(),
+                head2_meta,
+                head2_live,
+                lineage,
+            )
+            .unwrap(),
+        );
+
+        storage_pool.budget().clear_decoded_cache();
+        let (observed_pool, io) = storage_pool.observe_io();
+        let observed_files = DatabaseFiles::from(observed_pool);
+        let q_ow = make_point_query(&overwritten_id);
+        let (res, _) = AdapterRows::read_typed_with_index_stats(
+            &head2,
+            &observed_files,
+            std::slice::from_ref(&q_ow),
+            None,
+            &ReaderScope::Unrestricted,
+            TypedReadOptions {
+                require_audit_proof: false,
+                record_answers: false,
+                prefer_columnar: false,
+                max_page_bytes: None,
+            },
+            ReadReport::default(),
+        )
+        .await
+        .unwrap();
+        let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(99_999)));
+        assert_eq!(io.page_decodes(), 1, "overwritten point read must settle on newest L0 run with 1 leaf decode");
+
+        // Unmodified key only in Run 0 skips Run 1 via membership and decodes 1 leaf page in Run 0.
+        storage_pool.budget().clear_decoded_cache();
+        let (observed_pool, io) = storage_pool.observe_io();
+        let observed_files = DatabaseFiles::from(observed_pool);
+        let q_old = make_point_query(b"bench/u1/0123");
+        let (res, _) = AdapterRows::read_typed_with_index_stats(
+            &head2,
+            &observed_files,
+            std::slice::from_ref(&q_old),
+            None,
+            &ReaderScope::Unrestricted,
+            TypedReadOptions {
+                require_audit_proof: false,
+                record_answers: false,
+                prefer_columnar: false,
+                max_page_bytes: None,
+            },
+            ReadReport::default(),
+        )
+        .await
+        .unwrap();
+        let Answer::Rows { rows, .. } = &res.answers[0].answer else { panic!("expected Rows") };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0.columns.get("seq"), Some(&TV::Int64(123)));
+        assert_eq!(io.page_decodes(), 1, "unmodified key must skip newer run via membership and decode 1 leaf page");
+
+        // 5. Bounded persisted-scan protection still refuses with `ROW_PAGE_UNBOUNDED` when a shared
+        //    `RowWindowAllowance` is exhausted across IID-partitioned leaf pages.
+        let prefix_lo = row_key(place, U2_PREFIX.as_bytes());
+        let prefix_hi = rtdb_value::index_key::successor(&prefix_lo);
+        let prefix_range = TypedRange::between(&EntityId::Binary(prefix_lo), Some(&EntityId::Binary(prefix_hi))).unwrap();
+        let prefix_seek = KeySeek { range: &prefix_range, reverse: false, wanted: Some(1) };
+        let mut bounded = RowWindowAllowance::new(NonZeroUsize::MIN);
+        let mut admission = files.read_budget().unwrap();
+        let mut refused = None;
+        for _ in 0..8 {
+            match seek_projected_with_zone_map(
+                head.fold(),
+                &storage_pool,
+                &table,
+                head.cut(),
+                &[prefix_seek],
+                ValidSelect::All,
+                head.cut().system_time,
+                &|events| !events.is_empty(),
+                Some(&mut bounded),
+                &mut admission.0,
+                None,
+                None,
+                |_| Ok(Some(())),
+                |_| 0,
+            )
+            .await
+            {
+                Ok(_) => {}
+                Err(err) => {
+                    refused = Some(err);
+                    break;
+                }
+            }
+        }
+        assert_eq!(
+            refused.expect("exhausting persisted row allowance must refuse").code,
+            rtdb_value::errors::ROW_PAGE_UNBOUNDED,
+        );
+    }
 }

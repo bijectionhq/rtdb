@@ -80,9 +80,9 @@ It omits a history page when its sealed system-time bound is strictly older than
 The IID and temporal bounds apply to key history resolution, and the seek still uses key bounds to determine which pages can nominate an additional row.
 A bounded binary row window uses the snapshot's live key directory and the same authenticated file bounds for forward storage-key seeks.
 Every nominated identity counts against the window, including one with no surviving version at the cut.
-Before decoding a new block body the reader charges its Arrow row count to the allowance shared across the page's ranges.
-Live nominations and distinct block rows share a limit of the page size plus one default trie block.
-The reader also caps retained history versions at that limit and returns `rtdb.read/row-page-unbounded` if a layout or history exceeds the allowance.
+Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages via IID bounds and authenticated per-leaf membership blocks, and resolve directly from history pages newest-first across runs without decoding a nomination pass.
+Live nominations, retained history versions, and examined live history headers each have a limit of the page size plus one default trie block.
+Before decoding a new persisted block body the reader charges its Arrow row count to a separate persisted-block allowance scaled to the page limit and clamped across IID-partitioned leaf blocks, returning `rtdb.read/row-page-unbounded` if a layout or history exceeds either allowance.
 `typed.primary-rows` opts into `Query.primary_rows`, which uses the same evaluator for embedded and hosted reads.
 It reads explicit places in storage-key order or considers the table's entire key interval as one range.
 Its resume is a binary storage key with an extra valid start for a valid-time table.

@@ -106,6 +106,7 @@ impl ReadIo {
     pub fn discarded_history_bytes(&self) -> u64 { self.discarded_history_bytes.load(Ordering::Relaxed) }
     pub fn routed_files(&self) -> u64 { self.routed_files.load(Ordering::Relaxed) }
     pub fn visited_pages(&self) -> u64 { self.visited_pages.load(Ordering::Relaxed) }
+    pub fn page_decodes(&self) -> u64 { self.page_decodes.load(Ordering::Relaxed) }
 
     fn transferred(&self, bytes: usize) {
         self.transfers.fetch_add(1, Ordering::Relaxed);

@@ -288,10 +288,11 @@ entity TypedRead {
     -- Ranked and joined reads use their own positions and refuse section positions.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
-    -- It takes key nominations from the live key directory and from file blocks whose key bounds meet the range.
-    -- It reads histories for nominated identities from the blocks that can hold their IID.
-    -- It checks the block's row count before decoding its body and may process at most the page limit plus one default trie block of nominations and distinct block rows.
-    -- Its retained versions are bounded independently by the same allowance.
+    -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
+    -- Range seeks take key nominations from the live key directory and from file blocks whose key and IID bounds meet the range.
+    -- It reads histories for nominated identities from the blocks that can hold their IID, newest system-time bound first across runs.
+    -- Live nominations, retained versions, and examined live history headers are each bounded by the page limit plus one default trie block.
+    -- Before decoding a new persisted block body the reader checks its row count against a separate persisted-block allowance scaled to the page limit and clamped so multi-leaf IID-partitioned runs scan cleanly while unbounded scans refuse.
     -- It refuses with a typed anomaly if the source cannot honor the bound.
     -- PrimaryRows uses the same primary-key window in embedded and hosted reads.
     -- Hosted and embedded typed reads select the page operator once from the query and admitted definitions and visibility.
