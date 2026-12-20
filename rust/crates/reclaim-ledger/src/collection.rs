@@ -1243,7 +1243,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+            if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
@@ -1312,7 +1312,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+            if rtdb_effects::buggify!("reclaim_ledger::delay_first_split_root_edit") {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
@@ -1543,7 +1543,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+            if rtdb_effects::buggify!("reclaim_ledger::delay_segment_drop_registration") {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
@@ -2572,7 +2572,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_cas", 100_000) {
+            if rtdb_effects::buggify!("reclaim_ledger::delay_disposal_ready") {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
