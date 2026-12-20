@@ -500,6 +500,14 @@ theorem continuations (future : List Mark) (ms : List Mark) (p : Nat) :
     | nil => exact reload m ms p
     | cons a tail step => simp [observe, step]
 
+/-- At or below the new cap the signed predecessor must be the first
+prior slot on reload, even when every earlier interval is compacted. -/
+theorem mandatory_predecessor (m old : Mark) (rest : List Mark)
+    (valid : old.cap < old.marker) (below : old.marker ≤ m.cap) :
+    (publish m (old :: rest)).tail.head? = some old := by
+  have lower : ¬ m.cap ≤ old.cap := by omega
+  simp [publish, lower]
+
 /-- Same latest evidence, different answer in an earlier rollback hole. -/
 example : observe 5 (publish ⟨10, 12, none⟩ [⟨3, 8, none⟩]) ≠
     observe 5 (publish ⟨10, 12, none⟩ []) := by decide

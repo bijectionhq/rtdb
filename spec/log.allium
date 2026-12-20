@@ -165,6 +165,8 @@
 -- A first restore has no signed predecessor.
 -- Each subsequent publication links the installed marker version and advances the physical log position.
 -- Reload admits prior rollback intervals only in strictly increasing marker and cap order, bounded by the signed predecessor.
+-- The immediate predecessor at or below the new cap must still be present, since its own cap is strictly smaller.
+-- Completeness of earlier compressed slots depends on faithful register persistence.
 -- A later rollback can discard a contained interval because newest matching evidence wins every future query.
 -- Both carry the feed key, annex, cut, birth, restore and placement evidence over the same register.
 -- A different recorded pool precludes an annex-only retry by a stale writer.

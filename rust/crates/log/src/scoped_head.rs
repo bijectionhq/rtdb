@@ -1181,12 +1181,20 @@ fn decode_restores(db: &DbRef, bytes: &[u8], facts: &dyn FrameFacts, replication
         let cap = time.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
         prior.push(RestoreMark { position, cap, at });
     }
-    if !rest.is_empty() { return Err(corrupted()); }
+    if !rest.is_empty() || !retains_predecessor(previous, last.cap_position().0, prior.last().map(|mark| mark.at)) {
+        return Err(corrupted());
+    }
     Ok(Some(RestoreHeadEvidence { last, prior }))
 }
 
 fn restore_read_error(error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { crate::log_error(Refusal::Corrupted) }
+}
+
+// A predecessor at or below the new cap has a strictly smaller cap of
+// its own. Compression therefore cannot have removed it.
+fn retains_predecessor(previous: u64, cap: u64, newest_prior: Option<u64>) -> bool {
+    previous == 0 || previous > cap || newest_prior == Some(previous)
 }
 
 // The signed version link also orders versions (RestoredControlFields::valid).
@@ -1755,6 +1763,15 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, RootBasis};
+
+    #[test]
+    fn reload_requires_the_predecessor_when_its_hole_cannot_be_subsumed() {
+        assert!(!retains_predecessor(5, 7, None));
+        assert!(!retains_predecessor(5, 5, Some(3)));
+        assert!(retains_predecessor(5, 7, Some(5)));
+        assert!(retains_predecessor(5, 2, None));
+        assert!(retains_predecessor(0, 7, None));
+    }
 
     #[test]
     fn restore_publication_cannot_skip_the_first_rollback_or_reuse_a_physical_slot() {
