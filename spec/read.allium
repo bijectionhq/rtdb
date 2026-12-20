@@ -845,6 +845,12 @@ entity TypedRead {
         query_count >= 0 and query_count <= 64
     }
 
+    -- Each selected place contributes a held view even on a miss.
+    -- A disjoint restricted ranked window refuses instead of treating a missing place as an empty corpus.
+    -- A signed replay union requires at least one owner and every part at the requested predecessor, including empty parts.
+    -- A missing advertised run discards its file prefix before authoritative derivation or refusal.
+    -- A count or byte exclusion resumes after the last delivered full position and observes through the first excluded hit.
+    -- A spatial work cut can resume an empty prefix, but an indivisible first hit inside the cut exceeding the byte budget refuses.
     invariant IndexSeekAnswersAsPlaceSeek {
         -- Seeking an ordered index changes what a read decodes, never what it answers.
         index_seek_answer_digest == place_seek_answer_digest

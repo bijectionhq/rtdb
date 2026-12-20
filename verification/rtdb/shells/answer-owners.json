@@ -25,7 +25,7 @@
       ],
       "require": {
         "a signed answer replay reads the owner head it was pinned to, the decider's own only at a single log (SHARD-v2 R38)": "let owner = \\(observation\\.owners\\.len\\(\\) == 1\\)\\.then\\(\\|\\| observation\\.owners\\[0\\]\\.head\\.clone\\(\\)\\);\\s*let agrees = observation\\.compare\\(owner\\.as_ref\\(\\)\\.unwrap_or\\(head\\), buffers, &self\\.memory, admission\\)\\.await\\?;",
-        "a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)": "parts\\.push\\(held\\.retaining_places\\(\\|place\\| \\(owner\\.owns\\)\\(place\\)\\)\\?\\);[\\s\\S]*?IndexSections::union\\(parts\\)",
+        "a signed section replayed across owners keeps each owner's entries to the places it held at the pin before any merge, then reads one union (SHARD-v2 R38, R30)": "parts\\.push\\(held\\.retaining_places\\(\\|place\\| \\(owner\\.owns\\)\\(place\\)\\)\\?\\);[\\s\\S]*?IndexSections::union\\(position, parts\\)",
         "every owner's signed sections are read at the one pinned position, never its own head's (SHARD-v2 R38)": "let position = head\\.cut\\(\\)\\.basis\\.position\\(\\);[\\s\\S]*?repaired_sections_at\\(resident\\.snapshot\\(\\), buffers, key, range, position,"
       }
     },
@@ -34,11 +34,20 @@
         "rust/crates/tx/src/transact/answer_replay/ranked.rs"
       ],
       "require": {
+        "ranked sections merge at the requested predecessor": "IndexSections::union\\(self\\.position, held\\)\\.ok_or_else\\(crate::errors::invalid_record\\)",
         "a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)": "sections\\.retaining_places\\(\\|place\\| part\\.owns\\(place\\)\\)\\?",
         "a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)": "Some\\(\\(place, _\\)\\) => part\\.owns\\(place\\)\\?,",
         "a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)": "self\\.parts\\.iter\\(\\)\\.find\\(\\|part\\| part\\.anchors\\(place\\)\\.unwrap_or\\(false\\)\\)",
         "a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)": "if part\\.owns\\(&router\\.generation\\.id\\(\\)\\.scope\\.place\\)\\? \\{ routers\\.push\\(router\\); \\}",
         "every owner is read at the one pinned position (SHARD-v2 R38)": "repaired_sections_at\\(part\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.position,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "empty, stale and mixed-cut unions refuse before mask combination": "if parts\\.is_empty\\(\\) \\|\\| parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.cut != cut\\) \\{ return None; \\}\\s*let mask = EraseMask::union"
       }
     },
     {

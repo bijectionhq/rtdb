@@ -146,10 +146,9 @@ impl IndexSections {
 
     /// The sections of several owners at one cut as one set. Nothing is ordered here: the read over the union merges the
     /// sections' runs in the index's own order, exactly as it merges one database's head section and its segments'.
-    pub fn union(parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
+    pub fn union(cut: u64, parts: impl IntoIterator<Item = IndexSections>) -> Option<Self> {
         let parts: Vec<IndexSections> = parts.into_iter().collect();
-        let cut = parts.first()?.cut;
-        debug_assert!(parts.iter().all(|part| part.cut == cut), "the owners' sections are read at one cut");
+        if parts.is_empty() || parts.iter().any(|part| part.cut != cut) { return None; }
         let mask = EraseMask::union(parts.iter().map(|part| part.mask.as_ref()));
         let sections: Vec<Section> = parts.iter().flat_map(|part| part.sections.iter().cloned()).collect();
         let memory = parts.iter().flat_map(|part| part._memory.iter().cloned()).collect();
@@ -1154,12 +1153,23 @@ mod tests {
     }
 
     #[test]
+    fn a_union_requires_the_requested_cut_even_for_empty_runs() {
+        let current = held(Vec::new());
+        let mut stale = current.clone();
+        stale.cut = 8;
+        assert!(IndexSections::union(9, []).is_none());
+        assert!(IndexSections::union(9, [stale.clone(), stale.clone()]).is_none());
+        assert!(IndexSections::union(9, [current.clone(), stale]).is_none());
+        assert_eq!(IndexSections::union(9, [current]).unwrap().cut(), 9);
+    }
+
+    #[test]
     fn owner_sections_keep_only_the_places_their_owner_held_and_merge_in_key_order() {
         let giver = held(vec![entry(&place_key(b"a", b"1"), 1, 3, Sign::Plus), entry(&place_key(b"b", b"1"), 2, 3, Sign::Plus)]);
         let receiver = held(vec![entry(&place_key(b"b", b"0"), 3, 4, Sign::Plus), entry(&place_key(b"c", b"1"), 4, 4, Sign::Plus)]);
-        let stale = IndexSections::union([giver.clone(), receiver.clone()]).unwrap();
+        let stale = IndexSections::union(9, [giver.clone(), receiver.clone()]).unwrap();
         assert_eq!(keys_of(&stale).len(), 4, "unfiltered, the giver's entry of the moved place b is read twice");
-        let authoritative = IndexSections::union([
+        let authoritative = IndexSections::union(9, [
             giver.retaining_places(|place| Ok(place == b"a")).unwrap(),
             receiver.retaining_places(|place| Ok(place != b"a")).unwrap(),
         ]).unwrap();
@@ -1191,7 +1201,7 @@ mod tests {
         let combined = total::combine(&partials, 1);
         assert!(total::finish(combined.clone(), Overflow::Refuse).is_err(), "refused once, in the total");
         assert_eq!(total::finish(combined.clone(), Overflow::Clamp).unwrap(), total::Total { count: 2, sums: vec![i128::MAX] });
-        let union = IndexSections::union([giver, receiver]).unwrap().read().summary(&whole, 1);
+        let union = IndexSections::union(9, [giver, receiver]).unwrap().read().summary(&whole, 1);
         assert_eq!((union.rows, union.sums), (combined.rows, combined.sums));
     }
 

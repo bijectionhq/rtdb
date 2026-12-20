@@ -1,3 +1,4 @@
+import RTDB.Read.SectionStatus
 import RTDB.Read.VisibleWindow
 import RTDB.Read.Visibility
 import RTDB.Repr.Heap
@@ -1005,3 +1006,75 @@ theorem hole_needs_refill :
     [none].foldl (scanHit (fun _ : Nat => none) min) 9 = 9 := by decide
 
 end RTDB.Read.Sections.Posting
+
+namespace RTDB.Read.Sections
+
+variable {α : Type}
+
+/-- File descriptors are traversed in publication order.
+A repairable hole discards even a successfully read prefix of the file.
+An unavailable authoritative derivation is not an empty run. -/
+def fileRuns (generation : Nat) (last : Option Nat) (objects : List Nat)
+    (read : Nat → Option (List α)) (derive : Option (List (List α))) : Option (List (List α)) :=
+  match RTDB.Read.SectionStatus.status (!objects.isEmpty) last generation with
+  | .predates => some []
+  | .missing => derive
+  | .advertised => (objects.mapM read).orElse (fun _ => derive)
+
+theorem broken_run (generation : Nat) (last : Option Nat) (first : Nat) (rest : List Nat)
+    (read : Nat → Option (List α)) (derive : Option (List (List α)))
+    (broken : (first :: rest).mapM read = none) :
+    fileRuns generation last (first :: rest) read derive = derive := by
+  change ((first :: rest).mapM read).orElse (fun _ => derive) = derive
+  rw [broken]
+  rfl
+
+/-- A slot comes from the requested owner list, not the set of replies.
+The cut check applies before masking, even for an owner with no hits. -/
+private def collectOwners (cut : Nat) (load : Nat → Option (Nat × List (List α))) :
+    List Nat → Option (List (List α))
+  | [] => some []
+  | owner :: rest =>
+    match load owner with
+    | none => none
+    | some (atCut, runs) =>
+      if atCut = cut then (collectOwners cut load rest).map (runs ++ ·) else none
+
+private theorem collected_owner (cut : Nat) (load : Nat → Option (Nat × List (List α)))
+    (owners : List Nat) (runs : List (List α)) (opened : collectOwners cut load owners = some runs) :
+    ∀ owner ∈ owners, ∃ localRuns, load owner = some (cut, localRuns) ∧
+      ∀ run ∈ localRuns, run ∈ runs := by
+  induction owners generalizing runs with
+  | nil => simp
+  | cons first rest ih =>
+    cases h : load first with
+    | none => simp [collectOwners, h] at opened
+    | some held =>
+      rcases held with ⟨atCut, here⟩
+      by_cases same : atCut = cut
+      · subst atCut
+        cases tail : collectOwners cut load rest with
+        | none => simp [collectOwners, h, tail] at opened
+        | some later =>
+          simp [collectOwners, h, tail] at opened
+          subst runs
+          intro owner mem
+          rcases List.mem_cons.mp mem with rfl | inRest
+          · exact ⟨here, h, fun _ m => List.mem_append.mpr (.inl m)⟩
+          · obtain ⟨localRuns, found, incl⟩ := ih later tail owner inRest
+            exact ⟨localRuns, found, fun run m => List.mem_append.mpr (.inr (incl run m))⟩
+      · simp [collectOwners, h, same] at opened
+
+def openOwners (cut : Nat) (load : Nat → Option (Nat × List (List α))) (owners : List Nat) :=
+  if owners.isEmpty then none else collectOwners cut load owners
+
+theorem every_owner (cut : Nat) (load : Nat → Option (Nat × List (List α)))
+    (owners : List Nat) (runs : List (List α)) (opened : openOwners cut load owners = some runs) :
+    owners ≠ [] ∧ ∀ owner ∈ owners, ∃ localRuns, load owner = some (cut, localRuns) ∧
+      ∀ run ∈ localRuns, run ∈ runs := by
+  cases owners with
+  | nil => simp [openOwners] at opened
+  | cons first rest =>
+    exact ⟨by simp, collected_owner cut load (first :: rest) runs opened⟩
+
+end RTDB.Read.Sections

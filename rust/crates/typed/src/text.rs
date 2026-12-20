@@ -842,6 +842,14 @@ mod tests {
         assert_eq!(caller().statistics, hidden_free.statistics);
         let digest = caller().ranking_digest(false);
         assert_eq!(digest, hidden_free.ranking_digest(false));
+        let extra = document(b"one", 121, "filler");
+        let extra_run = sections(&[&extra]);
+        let expanded = [without_hidden[0].clone(), extra_run[0].clone()];
+        let rescored = scored(&expanded, None);
+        assert_eq!(rescored.statistics.documents, hidden_free.statistics.documents + 1);
+        assert_eq!(rescored.hits.len(), hidden_free.hits.len());
+        assert_ne!(rescored.ranking_digest(false), digest);
+        assert_eq!(scored(&expanded, Some(&admitted)).ranking_digest(false), digest);
         let reference: Vec<_> = hidden_free.into_ordered().iter().map(ranked_key).collect();
         assert_eq!(caller().into_ordered().iter().map(ranked_key).collect::<Vec<_>>(), reference);
 

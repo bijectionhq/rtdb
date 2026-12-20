@@ -118,6 +118,6 @@ impl Observation {
             let held = repaired_sections_at(resident.snapshot(), buffers, key, range, position, Repair { memory, derivation }).await?;
             parts.push(held.retaining_places(|place| (owner.owns)(place))?);
         }
-        IndexSections::union(parts).ok_or_else(crate::errors::invalid_record)
+        IndexSections::union(position, parts).ok_or_else(crate::errors::invalid_record)
     }
 }

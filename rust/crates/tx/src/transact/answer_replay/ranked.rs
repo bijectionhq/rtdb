@@ -177,7 +177,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
                 Repair { memory: self.memory, derivation }).await?;
             held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });
         }
-        IndexSections::union(held).ok_or_else(crate::errors::invalid_record)
+        IndexSections::union(self.position, held).ok_or_else(crate::errors::invalid_record)
     }
 
     /// Each owner's router of a place is its own (SHARD-v2 R57 §3): the replay routes through every owner's at the pin.

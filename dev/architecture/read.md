@@ -1508,6 +1508,25 @@ An extra stream following the first IPC terminator refuses the payload before it
 
 ### Ranked observations
 
+`HeldRanked::sources` binds each selected place to the same pinned `ReadSections::read` used for statistics and scoring.
+A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
+A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
+`SignedRanks::sections` checks place coverage, and `IndexSections::union` requires a nonempty collection at the requested predecessor before combining masks.
+The pin cannot be inferred from the first reply.
+`file_sections` drops a damaged advertised prefix and derives the entire file from row groups or propagates failure.
+
+`RTDB.Query.eval` in `Query/RankCutoff` starts at full positions, after signed resolution and scoring.
+Ordered reads merge section keys, compare suffix in scan direction then place ascending, and retain every negative test through the first overflow.
+A section work stop instead binds the examined key and all sought bounds.
+Text uses descending score, vector ascending distance and spatial ascending score and cell, then ascending id and place.
+Text and vector compare valid start before version and ordinal, spatial compares it last.
+A posting with an unresolved origin cannot settle a tied position.
+A byte exclusion inside the spatial work cut resumes at the last delivered hit, while a later exclusion leaves the work cursor intact.
+A nonmatching document can change BM25 scores, so expired or unavailable epoch evidence requires the admitted corpus, including staged replacements.
+The ordered witness does not replace text stability or epoch evidence, spatial settled ranges or vector router dependencies.
+The exact model excludes recall-only answers and assumes correct position encoding, hydration, scoring, byte charges and the early byte frontier.
+It establishes no completeness claim about an unpublished object or a missing catalog descriptor.
+
 `Query::fuse_rank_bounded` consumes ordered text and vector windows before combining their projection evidence.
 Equal selections and overlays allow one record, while each leg still supplies its own window, including misses.
 `ReadResult::record_pages` checks the executed input slots before invoking retention.

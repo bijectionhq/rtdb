@@ -1,3 +1,5 @@
+import RTDB.Read.Sections
+import RTDB.Repr.Layout.OrderedRead
 import Std
 
 namespace RTDB.Query.RankCutoff
@@ -251,3 +253,220 @@ theorem an_iid_bound_excludes_every_later_row_at_its_key (descending : Bool)
 #print axioms an_iid_bound_excludes_every_later_row_at_its_key
 
 end RTDB.Query.RankCutoff
+
+namespace RTDB.Query
+
+open RTDB.Read.Sections
+open RTDB.Read.Sections.Posting
+open RTDB.Repr.Layout.OrderedRead
+
+variable {α : Type}
+
+/-- Count and byte exclusion stop at the first non-fitting candidate.
+The remaining budget pays row images cumulatively and only one cursor.
+Fixed footprint and side charges have already been reserved. -/
+def fitting (image cursor : α → Nat) : Nat → Nat → List α → Nat
+  | _, _, [] => 0
+  | 0, _, _ :: _ => 0
+  | n + 1, bytes, x :: xs =>
+    if image x + cursor x ≤ bytes then 1 + fitting image cursor n (bytes - image x) xs else 0
+
+/-- A refused first hit has no continuation.
+The ordered observation includes negative tests through the overflow.
+Ranked readers additionally keep their corpus or spatial range witness. -/
+def observePage (admit : α → Bool) (image cursor : α → Nat)
+    (limit bytes : Nat) (ordered : List α) : Option (List α × Option α × List α) :=
+  let hits := (ordered.filter admit).take (limit + 1)
+  let width := fitting image cursor limit bytes hits
+  let page := hits.take width
+  if width = 0 ∧ hits.isEmpty = false then none else
+    some (page, if width < hits.length then page.getLast? else none,
+      throughOverflow admit width ordered)
+
+/-- RankedWindow::finish_bounded removes the worst hit until the final
+footprint, side data, images and actual continuation fit. A spatial work
+cut may resume an empty page. Dropping every eligible hit instead refuses. -/
+def finishRanked (order : Order α) (image cursor : α → Nat) (fixed limit bytes : Nat)
+    (workCut byteCut : Option α) (best : List α) : Option (List α × Option α) :=
+  let within := fun x => workCut.all (order.le x)
+  let eligible := best.filter within
+  let truncated := byteCut.any within
+  let position := fun n =>
+    if n < eligible.length ∨ truncated then (eligible.take n).getLast? else workCut
+  let fits := fun n =>
+    let used := fixed + ((eligible.take n).map image).sum + ((position n).map cursor).getD 0
+    decide (used ≤ bytes) && (n != 0 || (eligible.isEmpty && !truncated))
+  ((List.range (min limit eligible.length + 1)).reverse.find? fits).map
+    (fun n => (eligible.take n, position n))
+
+/-- The ordered walk tests residuals in key order. Ranked windows receive
+only resolved hits after the residual and exclusive cursor comparison.
+Approximate recall is not an exact plan. -/
+inductive ExactPlan (α : Type) where
+  | ordered (admit : α → Bool)
+  | ranked (fixed : Nat) (workCut byteCut : Option α)
+
+/-- Full positions include the tie suffix and identify the projected image at the pin.
+The reference sorts the whole input, independently of arrival or run layout. -/
+def eval (order : Order α) (plan : ExactPlan α) (image cursor : α → Nat)
+    (limit bytes : Nat) (candidates : List α) : Option (List α × Option α) :=
+  match plan with
+  | .ordered admit =>
+    (observePage admit image cursor limit bytes (candidates.mergeSort order.le)).map
+      (fun p => (p.1, p.2.1))
+  | .ranked fixed workCut byteCut =>
+    let competitive := candidates.filter (fun x => byteCut.all (fun endPos => !order.le endPos x))
+    finishRanked order image cursor fixed limit bytes workCut byteCut
+      ((competitive.mergeSort order.le).take (limit + 1))
+
+/-- Section construction sorts each run. Its merge therefore supplies its
+own order and multiplicity evidence, including ties across distinct runs. -/
+theorem merge_exact (order : Order α) (runs : List (List α)) :
+    mergeStreams order (runs.map fun run => run.mergeSort order.le) =
+      runs.flatten.mergeSort order.le := by
+  apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+  · exact fun a b _ _ => order.antisymm a b
+  · apply mergeStreams_sorted
+    intro stream member
+    obtain ⟨run, _, rfl⟩ := List.mem_map.mp member
+    exact List.pairwise_mergeSort order.trans order.total run
+  · exact List.pairwise_mergeSort order.trans order.total _
+  · apply (mergeStreams_perm order _).trans
+    refine List.Perm.trans ?_ (List.mergeSort_perm runs.flatten order.le).symm
+    induction runs with
+    | nil => exact .nil
+    | cons run rest ih =>
+      simp only [List.map_cons, List.flatten_cons]
+      exact (List.mergeSort_perm run order.le).append ih
+
+/-- Staged additions are already scope-admitted. A staged edit shadows
+the stored point even when its replacement fails the residual. -/
+def admittedRuns (masked edited : α → Bool) (staged : List α) (runs : List (List α)) :=
+  staged :: runs.map (fun run => run.filter (fun x => !(masked x || edited x)))
+
+theorem ordered_eval (order : Order α) (masked edited admit : α → Bool)
+    (staged : List α) (runs : List (List α)) (image cursor : α → Nat) (limit bytes : Nat) :
+    let held := admittedRuns masked edited staged runs
+    (observePage admit image cursor limit bytes
+        (mergeStreams order (held.map fun run => run.mergeSort order.le))).map
+          (fun p => (p.1, p.2.1)) =
+      eval order (.ordered admit) image cursor limit bytes
+        (staged ++ runs.flatten.filter (fun x => !(masked x || edited x))) := by
+  have distribute (keep : α → Bool) :
+      (runs.map (fun run => run.filter keep)).flatten = runs.flatten.filter keep := by
+    induction runs with
+    | nil => rfl
+    | cons run rest ih => simp only [List.map_cons, List.flatten_cons, ih, List.filter_append]
+  simp only [merge_exact, admittedRuns, List.flatten_cons, distribute, eval]
+
+/-- Extensional state of RankedWindow after each insertion: the best
+positions including a single count lookahead, in finalization order. -/
+def retainBest (order : Order α) (count : Nat) : List α → List α
+  | [] => []
+  | x :: xs => (List.merge [x] (retainBest order count xs) order.le).take count
+
+private theorem insert_prefix (order : Order α) (x : α) (xs : List α) (n : Nat) :
+    (List.merge [x] (xs.take n) order.le).take n =
+      (List.merge [x] xs order.le).take n := by
+  induction n generalizing xs with
+  | zero => simp
+  | succ n ih =>
+    cases xs with
+    | nil => simp
+    | cons y ys =>
+      cases h : order.le x y with
+      | false => simp [List.merge, h, ih ys]
+      | true =>
+        simp only [List.take_succ_cons, List.merge, h, if_true]
+        cases n with
+        | zero => rfl
+        | succ k => simp [List.take_take, Nat.min_eq_left (Nat.le_succ k)]
+
+theorem best_is_prefix (order : Order α) (count : Nat) (xs : List α) :
+    retainBest order count xs = (xs.mergeSort order.le).take count := by
+  induction xs with
+  | nil => simp [retainBest]
+  | cons x xs ih =>
+    have step : List.merge [x] (xs.mergeSort order.le) order.le =
+        (x :: xs).mergeSort order.le := by
+      apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+      · exact fun a b _ _ => order.antisymm a b
+      · exact List.pairwise_merge order.trans order.total _ _ (by simp)
+          (List.pairwise_mergeSort order.trans order.total xs)
+      · exact List.pairwise_mergeSort order.trans order.total _
+      · exact (List.merge_perm_append order.le).trans
+          (((List.mergeSort_perm xs order.le).cons x).trans (List.mergeSort_perm _ _).symm)
+    rw [retainBest, ih, insert_prefix, step]
+
+/-- The order-independent count window suffices even for the final
+byte trim and spatial work cursor. The byte frontier is a full position.
+Only positions before that frontier compete for retained image slots. -/
+theorem ranked_eval (order : Order α) (resolved : List α)
+    (image cursor : α → Nat) (fixed limit bytes : Nat) (workCut byteCut : Option α) :
+    let competitive := resolved.filter (fun x => byteCut.all (fun endPos => !order.le endPos x))
+    finishRanked order image cursor fixed limit bytes workCut byteCut
+        (retainBest order (limit + 1) competitive) =
+      eval order (.ranked fixed workCut byteCut) image cursor limit bytes resolved := by
+  simp only [best_is_prefix, eval]
+
+/-- A minimum computed over the unresolved tail bounds every possible
+hydrated survivor. No sorted-tail or successful-hydration premise. -/
+theorem unresolved_minimum {σ : Type} (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (last : Nat) (full : bound s = some last)
+    (pending : List (Nat × Option α)) (ne : pending ≠ [])
+    (past : last < (pending.minOn Prod.fst ne).1) :
+    pending.foldl (scanPosting bound keep) s = s := by
+  apply unresolved_suffix bound keep s last full
+  intro x mem _
+  exact Nat.lt_of_lt_of_le past (List.apply_minOn_le_of_mem mem)
+
+private def positionOrder : Order Nat where
+  le a b := decide (a ≤ b)
+  trans a b c ab bc := decide_eq_true (Nat.le_trans (of_decide_eq_true ab) (of_decide_eq_true bc))
+  total a b := by simpa only [Bool.or_eq_true, decide_eq_true_eq] using Nat.le_total a b
+  antisymm a b ab ba := Nat.le_antisymm (of_decide_eq_true ab) (of_decide_eq_true ba)
+
+theorem ranked_controls :
+    eval positionOrder (.ranked 1 none none) (fun _ => 2) (fun _ => 1) 3 4 [3,1,2] =
+      some ([1], some 1) ∧
+    eval positionOrder (.ranked 1 (some 2) (some 3)) (fun _ => 2) (fun _ => 1) 3 4 [3] =
+      some ([], some 2) ∧
+    eval positionOrder (.ranked 1 (some 2) (some 1)) (fun _ => 2) (fun _ => 1) 3 4 [1] =
+      none := by decide
+
+/-- A held run cannot disappear during the owner merge.
+This includes an empty run and a run entirely removed by the mask.
+The latter two still carry the selection obligation. -/
+theorem owner_to_page (cut : Nat) (load : Nat → Option (Nat × List (List α)))
+    (owners : List Nat) (runs : List (List α)) (opened : openOwners cut load owners = some runs)
+    (order : Order α) (masked edited admit : α → Bool) (staged : List α)
+    (image cursor : α → Nat) (limit bytes : Nat) :
+    (∀ owner ∈ owners, ∃ localRuns, load owner = some (cut, localRuns) ∧
+      ∀ run ∈ localRuns, run.filter (fun x => !(masked x || edited x)) ∈
+        admittedRuns masked edited staged runs) ∧
+    (observePage admit image cursor limit bytes
+        (mergeStreams order ((admittedRuns masked edited staged runs).map
+          fun run => run.mergeSort order.le))).map (fun p => (p.1, p.2.1)) =
+      eval order (.ordered admit) image cursor limit bytes
+        (staged ++ runs.flatten.filter (fun x => !(masked x || edited x))) := by
+  refine ⟨?_, ordered_eval order masked edited admit staged runs image cursor limit bytes⟩
+  intro owner mem
+  obtain ⟨localRuns, found, incl⟩ := (every_owner cut load owners runs opened).2 owner mem
+  refine ⟨localRuns, found, fun run member => ?_⟩
+  exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨run, incl run member, rfl⟩)
+
+theorem exclusion_controls :
+    observePage (· != 2) (fun _ => 2) (fun _ => 1) 1 20 [1,2,3,4] =
+      some ([1], some 1, [1,2,3]) ∧
+    observePage (· != 2) (fun _ => 2) (fun _ => 1) 4 4 [1,2,3,4] =
+      some ([1], some 1, [1,2,3]) ∧
+    observePage (fun _ => true) (fun _ => 2) (fun _ => 1) 4 2 [1] = none := by decide
+
+theorem coverage_controls :
+    fileRuns 5 none [1,2] (fun i => if i = 1 then some [4] else none) (some [[1,4]]) =
+      some [[1,4]] ∧
+    openOwners 9 (fun i => if i = 1 then some (9, [[4]]) else none) [1,2] = none ∧
+    openOwners 9 (fun _ => some (8, ([[]] : List (List Nat)))) [1] = none ∧
+    admittedRuns (· == 1) (· == 2) [5] [[1,2,3]] = [[5],[3]] := by decide
+
+end RTDB.Query

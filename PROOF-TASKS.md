@@ -1763,6 +1763,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - files: `proof/RTDB/Read/Snapshot.lean` (new), `proof/RTDB/Read/Laws.lean` (new), `proof/RTDB/Query/Eval.lean` (new), `proof/RTDB/Query/Laws.lean` (new), `proof/RTDB/System/ReferenceAnswer.lean` (new).
 - obligation:
   - Define hand-written `RTDB.Read.Snapshot`, `RTDB.Read.visible` (at a statement instant), and `RTDB.Read.names` (catalog name answers from the snapshot's catalog facts), mirroring `rtdb-fold-core`'s resolver, per-partition scan resolver, and name port. `RTDB.Read` MUST NOT import `RTDB.Query` (X2'(d')). Instantiate `RTDB.Read.Spec`'s `Model` fields in `RTDB.Read.Laws`.
+  - The typed candidate-page fragment in `verification/rtdb/RTDB/Query/RankCutoff.lean` supplies ordered and ranked selection laws over resolved positions.
+    Snapshot resolution, expression semantics, the early byte frontier and implementation correspondence remain open.
   - Implement Pass I's `RTDB.Query.eval (ext) : Plan -> Snapshot -> BoundParameters -> StatementInputs -> Answer` (total, deterministic at fixed snapshot and inputs, `Answer = rows Rows | refused Refusal | unmodelled Construct`):
     - import `Snapshot`, `visible`, and `names` from `RTDB.Read` and read a snapshot through nothing else (`Scan` denotes `RTDB.Read.visible`, `regclass`/`regproc` cast denotes `RTDB.Read.names`, `StatementInputs` carries statement instant and zone and no name answers);
     - generate `Plan` and `Expr` in full from `rtdb-plan` over Pass I's catalog ids via the Verus-to-Lean bridge;

@@ -60,7 +60,7 @@ fn contains((lo, hi): &KeyRange, range: &KeyRange) -> bool {
 }
 
 /// The part of `range` holding `place`'s entries.
-pub(crate) fn place_window(place: &[u8], range: &KeyRange) -> Option<KeyRange> {
+fn place_window(place: &[u8], range: &KeyRange) -> Result<KeyRange> {
     let (lo, hi) = prefix_range(ordered_place(place));
     let lo = lo.max(range.0.clone());
     let hi = match (hi.is_empty(), range.1.is_empty()) {
@@ -68,7 +68,10 @@ pub(crate) fn place_window(place: &[u8], range: &KeyRange) -> Option<KeyRange> {
         (false, true) => hi,
         (false, false) => hi.min(range.1.clone()),
     };
-    (hi.is_empty() || lo < hi).then_some((lo, hi))
+    if !hi.is_empty() && lo >= hi {
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A selected place lies outside its ranked window"));
+    }
+    Ok((lo, hi))
 }
 
 /// Sections held over disjoint windows of one index.
@@ -153,7 +156,7 @@ impl<T: ReadSections> HeldRanked<T> {
         }
         let mut windows = Vec::with_capacity(places.len());
         for place in places {
-            let Some(window) = place_window(place, range) else { continue };
+            let window = place_window(place, range)?;
             let at = BTreeSet::from([place.clone()]);
             let sections = captured.sections(key, &window, &at, routers, budget).await?;
             windows.push((at, sections));
@@ -218,10 +221,10 @@ mod tests {
     #[test]
     fn a_place_window_is_the_part_of_the_range_holding_that_place() {
         let range = (ordered_place(b"a"), Vec::new());
-        assert_eq!(place_window(b"b", &range), Some(prefix_range(ordered_place(b"b"))));
+        assert_eq!(place_window(b"b", &range).unwrap(), prefix_range(ordered_place(b"b")));
         let bounded = at(b"b", b"1");
-        assert_eq!(place_window(b"b", &bounded), Some(bounded.clone()));
-        assert_eq!(place_window(b"c", &bounded), None);
+        assert_eq!(place_window(b"b", &bounded).unwrap(), bounded);
+        assert!(place_window(b"c", &bounded).is_err());
     }
 
     #[test]
