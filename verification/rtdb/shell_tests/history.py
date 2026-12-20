@@ -2624,20 +2624,14 @@ class HistoryShellTests(ShellCase):
             shell, "the batch predicate rejects erasures and validation-only transactions", gate,
             ("!self.request.validates_only()", "!self.request.uses_erasure()"),
         )
-        queued = "Ok(Submission::Write(work)) if work.batchable() => queued.push(work),"
-        self.check_rejected_replacements(
-            shell, "filling a burst stops at a nonbatchable command", queued,
-            (queued.replace(" if work.batchable()", ""),),
-        )
-        self.check_rejected_replacements(
-            shell, "a command arriving during an append joins only if it is batchable",
-            "Some(Submission::Write(work)) if work.batchable() => {\n                        admitted += stage_ready(",
-            ("Some(Submission::Write(work)) => {\n                        admitted += stage_ready(",),
-        )
-        self.check_rejected_replacements(
-            shell, "a command arriving during an append joins only if it is batchable",
-            "fill(input, barrier, &mut arrivals, window, side);", ("arrivals.extend(input.try_recv());",),
-        )
+        for law, original in (
+            ("filling a burst stops at a nonbatchable command", "Ok(Submission::Write(work)) if work.batchable() => {"),
+            ("pre-publication intake also requires batchability", "Ok(Submission::Write(work)) if work.batchable() => {"),
+            ("a command arriving during an append joins only if it is batchable", "Some(Submission::Write(work)) if work.batchable() => {"),
+            ("possible erases include both native arms and the typed submit", "self.otherwise.erases() || "),
+            ("typed erases include the false arm", ".chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, ("",))
         serial = (
             "let resolved = Box::pin(database.apply_serial_transaction(\n"
             "                        &request, origin.transaction(), origin.premises(),\n"

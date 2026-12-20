@@ -61,26 +61,15 @@ Ledger rules:
 - maps-to: `dev/doc/trie-cat.allium` `CustodyIndexNeverASubset`, rule `RecordCustodyIndex`
 - mutation-controls: cap without widening to `Any`; join that drops a file; missing index read as empty.
 
-## P4 OwedDestroysOutliveNoLineage and destroy ordering
+## P4 Erase routing and receipt publication
 
-- status: written 28b4ee5554
-- answered: bug, fixed in 7aaaae9e3d: `owe_committed_revocations` owes each group the request names that the head holds revoked by this database, not the latest revocation's, and `transact_in` replies only once that owe succeeds, so retrying A owes A or fails.
-- answered: bug, fixed in bdf77ea91a: `Work::batchable` refuses a request with any `revoked_groups`, as it refuses an erase, so every revocation goes through `transact_in`, which awaits `owe_committed_revocations` before it replies.
-- answered: no other commit route can revoke.
-  `Transact::check_funded_shape` refuses funded writes that use custody.
-  Managed `Write` and `CustodyWrite` run `check_write`, which denies `RevokeCustodyGroup`.
-  `CloseWriterGuarded` requires an empty op list.
-  Adapter submits carry key-value `adapter::Op`s.
-  Store appends reject any other op and any `otherwise`.
-  Session writes build `Put`, `Delete`, `Erase` and `Declare`.
-  Store holds, beacons, closure scans and terminals append control records.
-  The inherited revocation from `revoke_inherited` goes through `transact_in`.
-- answered: one transaction revoking several groups, or a revocation beside a custody release, was always owed in full: the fold stamps every revocation of a transaction with its basis.
-- answered: disposal ordering. The remaining-due check runs before any deletion; a disposal with any unexecuted custody-due record deletes nothing and defers (as DisposalUnresolved), raising an incident within DEADLINE_MARGIN; `:183`'s skipped uncovered destroy makes `:648` defer, not proceed. Prove against the fixed ordering once it lands.
-- files: `collection/custody-due` record writer and executor, `erase_ledger::MaskedThrough`, the key-home destroy (`538d2899b2`, `adee66a136`, `2dab06fb12`)
-- obligation: a disposal that leaves a member of the family undisposed deletes nothing while an unexecuted custody-due record its database originated remains, and the family's last disposal, which removes the lineage's domain and key, deletes nothing while any unexecuted custody-due record of the family remains; a destroy executes only once its revocation is durable and the origin's masking mark covers it; hence no reader meets a destroyed key before a revocation explains it, and a missing key with no revocation or erase still Faults.
-- maps-to: `dev/doc/gc.allium` `OwedDestroysOutliveNoLineage`; the missing-key law (`explain_missing_key`, 161289a7b1)
-- mutation-controls: destroy before the mark advances; disposal ignoring a due record; revocation acked before the due record is written; the batch route replies before `owe_committed_revocations`, or a revocation is batched without it (`Work::batchable` admitting a request with `revoked_groups`); `owe_committed_revocations` owing only the head's latest revocation basis; delete-before-check: a disposal pass that sweeps, or removes a manifest or birth record, before its owed-destroy check (`discharge_before_disposal` moved after `sweep_disposed`, or `forget_ended`'s founder check moved after `forget_birth`); a disposal that proceeds after `discharge_family_destroys` skips an uncovered destroy; a deferral that raises `DisposalAwaitsDestroy` clear of the margin, or never raises it; a non-final disposal that waits on a parent's record; a last disposal that ignores a descendant's record (`ends_its_family` always false, or `refuse_while_owed` filtered by origin at the founder) — each must fail.
+- The former custody-group revocation API, its due writer and disposal guard are retired.
+  Principal revocation ingestion is a separate control path.
+  No current erase-bearing request qualifies for a burst.
+  The workload kind of a mixed write does not determine its route.
+- Source only, unexecuted. See TRACE P4 and Erase.CustodyDestroy.erase_excludes_burst.
+  Retain the abstract origin filter used by LostRoots separately from production disposal evidence.
+  The Rust projection, durable replay through the original position, and keeper and storage guarantees remain premises.
 
 ## P5 TypedRange ordering
 

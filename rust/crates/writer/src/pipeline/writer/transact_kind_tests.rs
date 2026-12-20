@@ -95,3 +95,29 @@ fn a_transaction_that_is_not_one_typed_submit_is_a_write() {
     });
     assert_eq!(transact_kind(&native_erase), RequestKind::Write, "a native erase goes through the erasure request");
 }
+
+#[test]
+fn an_erase_in_either_arm_blocks_burst_entry_even_for_write_admission() {
+    use super::super::tests::{put, request, table as native_table};
+    use rtdb_value::id::EntityId;
+
+    let batchable = |request| Work {
+        request, origin: Origin::Local(oneshot::channel().0), claims: VerifiedClaims::default(),
+        prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
+    }.batchable();
+    let native = request(2, rtdb_tx::transact::RowEffect::Erase {
+        table: native_table(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+    });
+    let mut fallback = put(3, 1, "primary");
+    fallback.otherwise = native.then.clone();
+    let alternative = Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![add()]).unwrap()), on_false: vec![erase()],
+    };
+    for write in [native, fallback, submit(vec![delete(), erase()], None), submit(vec![delete()], Some(alternative))] {
+        assert_eq!(transact_kind(&write), RequestKind::Write);
+        assert!(write.uses_erasure());
+        assert!(!batchable(write));
+    }
+    assert!(batchable(put(4, 1, "ordinary")));
+    assert!(batchable(submit(vec![delete()], None)));
+}

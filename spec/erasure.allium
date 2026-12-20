@@ -314,6 +314,10 @@ rule LedgerEntryCreateOnly {
 -- It verifies the advanced mark before acknowledgement.
 -- It acknowledges only when a keeper round started after the entry, mark and ledger refresh places that instant strictly before the recorded in-flight deadline less EraseInflight::DELIVERY_MARGIN (fold-core EraseInflight::require_acknowledged, writer ErasureView::require_acknowledgeable).
 -- Otherwise the erase stands and its acknowledgement, and every retry's, refuses rtdb/erase-acknowledged-late (an erasure incident): no receipt states an in-flight bound the check did not meet.
+-- Any native Erase or ErasePlaced or typed Erase in either arm excludes burst admission before branch selection.
+-- Only the applied effect can create a notice, including when a mixed request has Write admission.
+-- A stopped writer recovers its notice from the committed fold even before entry creation.
+-- Only publication at the notice position can discharge that debt, never an adjacent record or redacted handle.
 -- A restarting writer completes owed ledger and mark publication before reopening writes.
 -- The observed mark commits the ledger prefix for shared readers.
 -- Read-only confirmation requires the complete captured issuer chain, current frontiers and fresh evidence that no issuer has advanced.

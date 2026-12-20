@@ -24,138 +24,52 @@ theorem a_final_disposal_waits_on_the_whole_family (origin : Nat) (owed : List D
     disposalMayDelete origin true owed = true ↔ owed = [] := by
   cases owed <;> simp [disposalMayDelete, waitsOn, relevant]
 
-def covers (markOrigin : Nat) (through : Option Nat) (due : Due) : Bool :=
-  decide (markOrigin = due.origin) && through.any (fun n => decide (due.revocation ≤ n))
-
-theorem destroy_checks_the_origin_and_revocation (markOrigin : Nat) (through : Option Nat) (due : Due) :
-    covers markOrigin through due = true ↔
-      markOrigin = due.origin ∧ ∃ n, through = some n ∧ due.revocation ≤ n := by
-  cases through <;> simp [covers]
-
-structure Revocation where
-  dueWritten : Prop
-  recorded : Prop
-  covered : Prop
-  answered : Prop
-  destroyed : Prop
-
-def Safety (state : Revocation) : Prop :=
-  (state.answered → state.dueWritten) ∧
-    (state.covered → state.recorded) ∧
-    (state.destroyed → state.covered)
-
-inductive Step (before : Revocation) : Revocation → Prop where
-  | owe : Step before { before with dueWritten := True }
-  | record : Step before { before with recorded := True }
-  | mark : before.recorded → Step before { before with covered := True }
-  | answer : before.dueWritten → Step before { before with answered := True }
-  | destroy : before.covered → Step before { before with destroyed := True }
-  | retry : Step before before
-
-theorem order_preserves_revocation_evidence {before after : Revocation}
-    (transition : Step before after) (sound : Safety before) : Safety after := by
-  obtain ⟨answers, marked, destroyed⟩ := sound
-  cases transition with
-  | owe => exact ⟨fun _ => trivial, marked, destroyed⟩
-  | record => exact ⟨answers, fun _ => trivial, destroyed⟩
-  | mark durable => exact ⟨answers, fun _ => durable, fun _ => trivial⟩
-  | answer recorded => exact ⟨fun _ => recorded, marked, destroyed⟩
-  | destroy covered => exact ⟨answers, marked, fun _ => covered⟩
-  | retry => exact ⟨answers, marked, destroyed⟩
-
-inductive History : Revocation → Prop where
-  | initial : History ⟨False, False, False, False, False⟩
-  | step {before after : Revocation} : History before → Step before after → History after
-
-theorem durable_revocations_explain_destroyed_keys {state : Revocation} (history : History state) :
-    (state.answered → state.dueWritten) ∧ (state.destroyed → state.recorded ∧ state.covered) := by
-  have sound : Safety state := by
-    induction history with
-    | initial => simp [Safety]
-    | step _ transition before => exact order_preserves_revocation_evidence transition before
-  exact ⟨sound.1, fun gone => ⟨sound.2.1 (sound.2.2 gone), sound.2.2 gone⟩⟩
-
-theorem a_receipt_without_recorded_debt_breaks_the_order (state : Revocation)
-    (missing : ¬ state.dueWritten) : ¬ Safety { state with answered := True } :=
-  fun broken => missing (broken.1 trivial)
-
+/-- Erase and ErasePlaced project to true in native rows.
+Only Mutation::Erase projects to true in the typed arms. -/
 structure Request where
-  erases : Bool
-  revokesOnMain : Bool
-  revokesOnOtherwise : Bool
+  main : List Bool
+  otherwise : List Bool
+  ops : List Bool
+  onFalse : List Bool
+  generationLease : Bool
   validatesOnly : Bool
+  ticket : Bool
+  reactionEdits : Bool
+  issuedFenceWrites : Bool
 
-def Request.revokes (request : Request) : Bool := request.revokesOnMain || request.revokesOnOtherwise
+def Request.usesErasure (r : Request) : Bool :=
+  r.main.any id || r.otherwise.any id || (r.ops ++ r.onFalse).any id
 
-def Request.batchable (request : Request) : Bool :=
-  !request.erases && !request.revokes && !request.validatesOnly
+def Request.batchable (r : Request) : Bool :=
+  !r.generationLease && !r.usesErasure && !r.validatesOnly && !r.ticket &&
+    !(r.reactionEdits || r.issuedFenceWrites)
 
-inductive Lane where
-  | serial | batch
-  deriving DecidableEq
+theorem erase_excludes_burst (r : Request)
+    (effect : true ∈ r.main ∨ true ∈ r.otherwise ∨ true ∈ r.ops ∨ true ∈ r.onFalse) :
+    r.batchable = false := by
+  have erased : r.usesErasure = true := by
+    simpa [Request.usesErasure, List.any_eq_true, or_assoc] using effect
+  simp [Request.batchable, erased]
 
-def route (request : Request) : Lane := if request.batchable then .batch else .serial
-
-theorem revocation_in_either_branch_always_routes_to_serial (request : Request)
-    (revokes : request.revokesOnMain = true ∨ request.revokesOnOtherwise = true) :
-    route request = .serial := by
-  rcases revokes with main | otherwise <;> simp [route, Request.batchable, Request.revokes, *]
-
-structure CommittedRevocation where
-  group : Nat
-  due : Due
-
-def debtFor (requested : List Nat) (own : Nat) (head : List CommittedRevocation) : List CommittedRevocation :=
-  head.filter fun record => decide (record.due.origin = own ∧ record.group ∈ requested)
-
-def canReply (succeeded : Bool) (debts : List CommittedRevocation) (wrote : CommittedRevocation → Bool) : Bool :=
-  succeeded && debts.all wrote
-
-theorem an_acknowledged_retry_owes_its_own_group {requested : List Nat} {own : Nat}
-    {head : List CommittedRevocation} {wrote : CommittedRevocation → Bool} {group : CommittedRevocation}
-    (committed : group ∈ head) (owned : group.due.origin = own) (named : group.group ∈ requested)
-    (receipt : canReply true (debtFor requested own head) wrote = true) : wrote group = true := by
-  have debt : group ∈ debtFor requested own head :=
-    List.mem_filter.mpr ⟨committed, decide_eq_true ⟨owned, named⟩⟩
-  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp receipt).2 group debt
-
-theorem a_later_revocation_does_not_replace_a_requested_older_group
-    {old newer : CommittedRevocation} {own : Nat} (owned : old.due.origin = own) (different : newer.group ≠ old.group) :
-    debtFor [old.group] own [old, newer] = [old] := by
-  simp [debtFor, owned, different]
-
-def withinMargin (pagingFrom : Int) (upper : Option Int) : Bool :=
-  upper.isNone || upper.any (fun witness => decide (pagingFrom ≤ witness))
-
-def raisesIncident (due : Option Due) (pagingFrom : Int) (upper : Option Int) : Bool :=
-  due.isSome && withinMargin pagingFrom upper
-
-theorem a_wait_raises_only_in_the_margin_or_without_a_witness
-    (due : Option Due) (pagingFrom : Int) (upper : Option Int) :
-    raisesIncident due pagingFrom upper = true ↔
-      due.isSome = true ∧ (upper = none ∨ ∃ witness, upper = some witness ∧ pagingFrom ≤ witness) := by
-  cases upper <;> simp [raisesIncident, withinMargin]
+theorem primary_only_misses_an_alternative :
+    let r : Request := ⟨[], [], [false], [true], false, false, false, false, false⟩
+    r.ops.any id = false ∧ r.batchable = false := by decide
 
 inductive MissingKey where
-  | erased | revoked | fault
+  | erased | fault
   deriving DecidableEq
 
-def explain (erased revoked : Bool) : MissingKey :=
-  if erased then .erased else if revoked then .revoked else .fault
+def explain (erased : Bool) : MissingKey :=
+  if erased then .erased else .fault
 
-theorem an_unexplained_missing_key_faults (erased revoked : Bool) :
-    explain erased revoked = .fault ↔ erased = false ∧ revoked = false := by
-  cases erased <;> cases revoked <;> simp [explain]
+theorem an_unexplained_missing_key_faults (erased : Bool) :
+    explain erased = .fault ↔ erased = false := by
+  cases erased <;> decide
 
 #print axioms a_nonfinal_disposal_waits_exactly_on_its_origin
 #print axioms a_final_disposal_waits_on_the_whole_family
-#print axioms destroy_checks_the_origin_and_revocation
-#print axioms durable_revocations_explain_destroyed_keys
-#print axioms a_receipt_without_recorded_debt_breaks_the_order
-#print axioms a_wait_raises_only_in_the_margin_or_without_a_witness
-#print axioms revocation_in_either_branch_always_routes_to_serial
-#print axioms an_acknowledged_retry_owes_its_own_group
-#print axioms a_later_revocation_does_not_replace_a_requested_older_group
+#print axioms erase_excludes_burst
+#print axioms primary_only_misses_an_alternative
 #print axioms an_unexplained_missing_key_faults
 
 end RTDB.Erase.CustodyDestroy

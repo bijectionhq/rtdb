@@ -230,7 +230,7 @@ impl GroupClock {
         // wall-clock path would keep the predecessor above the erase's next ceiling (`erase_hold`, history 2).
         let erase_waits = database.write_state.erase_hold
             .closes_append_bound(database.seat.phase.serving().map(|writer| writer.keeper_time.lower()));
-        if append_witness && !erase_waits && !request.may_erase() && let Some(bounds) = authenticated_bounds {
+        if append_witness && !erase_waits && !request.uses_erasure() && let Some(bounds) = authenticated_bounds {
             let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
             let seat = database.db_log.seat().ok_or_else(no_writer)?;
             let local = database.options.wall.now().as_micros();
@@ -707,7 +707,7 @@ impl Writes<'_> {
             }.await;
             let lower = self.database.seat.phase.serving().map(|writer| writer.keeper_time.lower());
             self.database.write_state.erase_hold.observe(
-                request.may_erase(), decision.as_ref().map(Option::is_some), lower,
+                request.uses_erasure(), decision.as_ref().map(Option::is_some), lower,
             );
             match decision.transpose() {
                 Some(result) => decisions.push(GroupDecision::Decided(result)),

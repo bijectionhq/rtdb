@@ -622,7 +622,7 @@ impl GuardedWrite {
     /// Whether deciding this request can record an erasure: an erase in either branch, or a typed submission that erases
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling ([`crate::time_window::erase_stamp`]).
-    pub fn may_erase(&self) -> bool {
+    pub fn uses_erasure(&self) -> bool {
         self.then.erases() || self.otherwise.erases() || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
@@ -883,11 +883,6 @@ impl GuardedWrite {
         self.then.tables().cloned()
             .chain(self.adapter_submit().into_iter().flat_map(|(_, submit)| submit.tables().into_iter().map(|table| table.table_ref())))
             .collect()
-    }
-
-    pub fn uses_erasure(&self) -> bool {
-        self.then.erases() || self.otherwise.erases()
-            || self.adapter_submit().is_some_and(|(_, submit)| submit.erases())
     }
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {

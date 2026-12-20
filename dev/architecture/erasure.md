@@ -337,3 +337,23 @@ The collector requires each retained head to be unchanged by the same closure pr
 Replay opens the newly reflected issuer ranges against the predecessor once for both the census and the inline projection.
 An index-only fold without the ledger cannot advance that mask over retained series.
 The same control entry rewrites inherited samples even when the child accepts no application writes.
+
+## Writer admission and recovery
+
+`Work::batchable` and grant timing share `GuardedWrite::uses_erasure`.
+Native Erase and ErasePlaced in either arm and typed Erase in ops or on_false exclude foreground bursts, pre-publication bursts, concurrent intake and fill.
+A mixed request can have Write admission while still requiring serial resolution.
+PutBound and binding references need admission checks but do not issue erases.
+An exact retry must match the retained body, while a redacted key stays occupied and cannot supply an outcome.
+A firing refusal commits no erase and an unselected arm creates no notice.
+
+The committed fold supplies the exact owed position even after a stop before entry creation.
+Fresh writes, writer recovery, local family resolution and sealed replay retire staged payload keys before ledger publication.
+A recovered entry still requires the router invitation where applicable, the subtree publication fence, publication of its keys and a covering mark read before closing the fence.
+Sealed replay additionally rechecks hot tenure.
+A covered notice permits publication cleanup.
+An adjacent record used to report timed inflight bounds cannot pay a different notice.
+Fresh receipts follow ledger refresh and the acknowledgement bound, and answered or replayed erase receipts recheck the bound after finishing outstanding work.
+An interrupted reply can leave the effect durable.
+Due reporting can fail independently and needs later service.
+Neither an invitation nor a receipt handle certifies physical disposal.
