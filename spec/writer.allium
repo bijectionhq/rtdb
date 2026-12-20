@@ -617,6 +617,8 @@ rule GroupCommitQueuedWrites {
     -- An uncertain drain retains the submitted extent in its observation without inferring quorum or application from it.
     -- A failed publication supplies no applied observation, and recovery supplies the next serving prefix independently.
     -- The sum of observed group lifetimes integrates outstanding groups, counting resends independently of admitted work.
+    -- A scheduling pause before intake grants no group membership.
+    -- Even two ready submissions may fall on opposite sides of a barrier or budget.
     -- A burst holds at most burst_capacity writes (64 by default) across its queued decisions, joined retries and pending batches.
     -- Each intake can consume the unused resident slots up to the remaining turn budget, independently of append depth.
     -- Each foreground write obtains its queue slot before prefetch, releasing the slot on cancellation.

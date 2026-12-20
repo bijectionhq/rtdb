@@ -200,6 +200,10 @@ Physical WAL sync accounting belongs to the keeper that flushes the pending chan
 
 ## Ordered queue and group commit
 
+In simulation, `simulated_pair` acknowledges entry to a dispatch pause and resumes at two queued submissions or two seconds of monotonic time.
+This changes only when the actor next drains the FIFO.
+Callers must still establish shared membership from the actual signed span and both Home openings, including after a timeout or an unrelated arrival.
+
 The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.
 An arm observation conflict uses the guard dependencies of the selected arm, including the condition's guards.
 Hosted conflict redemption uses the failed observation's exact guard footprint.

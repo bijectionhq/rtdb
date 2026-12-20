@@ -98,6 +98,8 @@ pub struct AnchoredReceipt<'a> {
 }
 
 enum Submission {
+    #[cfg(feature = "test-support")]
+    AwaitPair(Reply<()>),
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
     Control(Box<ports::WriterControl>),
@@ -1219,6 +1221,13 @@ impl WriterHandle {
         result.await.unwrap()
     }
 
+    /// Pause dispatch before the next FIFO drain. The callers still enter through
+    /// order, and only the ordinary burst rules decide what shares a seal.
+    #[cfg(feature = "test-support")]
+    pub async fn simulated_pair(&self) -> Result<()> {
+        self.request(Submission::AwaitPair).await
+    }
+
     /// Prepares fixture writes before placing them together in the actor's FIFO.
     #[cfg(test)]
     pub(super) async fn enqueue_ready_writes(&self, writes: impl IntoIterator<Item = (GuardedWrite, Origin)>) {
@@ -2053,6 +2062,16 @@ impl Writer {
                 Submission::AfterCut(control) => Box::pin(control.execute(&mut database, &status)).await,
                 #[cfg(test)]
                 Submission::Inspect(inspect) => inspect(&database),
+                #[cfg(feature = "test-support")]
+                Submission::AwaitPair(entered) => {
+                    if entered.send(Ok(())).is_ok() {
+                        let end = monotonic.now().saturating_add(std::time::Duration::from_secs(2));
+                        while input.len() < 2 && !input.is_closed() && monotonic.now() < end {
+                            let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
+                            monotonic.sleep_until(next.min(end)).await;
+                        }
+                    }
+                }
                 Submission::Flush(reply) => {
                     let result = Box::pin(async { database.flush_writer().flush().await }).await;
                     status.publish(&database);

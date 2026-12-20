@@ -8,7 +8,7 @@ publish.workspace = true
 description = "RTDB cell lifecycle, control, residency and peer orchestration"
 
 [features]
-test-support = []
+test-support = ["rtdb-writer/test-support"]
 
 [dependencies]
 rtdb-domain.workspace = true

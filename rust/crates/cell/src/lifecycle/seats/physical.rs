@@ -52,6 +52,13 @@ impl Seats {
         Ok(seat)
     }
 
+    pub async fn simulated_pair(&self, scope: &ServingScope) -> Result<()> {
+        let seat = self.physical_seat(scope).await?;
+        seat.writer().simulated_pair().await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(())
+    }
+
     /// The cold image actually opened by this writer, before any subsequent persistence.
     pub async fn simulated_opened_checkpoint(&self, scope: &ServingScope) -> Result<Option<(u64, [u8; 32])>> {
         let seat = self.physical_seat(scope).await?;
