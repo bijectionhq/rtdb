@@ -319,6 +319,10 @@ impl ByReachability {
         let log = pool.database(db);
         let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
         let mut collected = reclamation.collect_db(&log).await?;
+        // A pre-barrier key can have no extent in the drop journal. Read
+        // after reconciliation, even when the head lookup returned NotFound.
+        let records = CollectionRecords::new(storage.store().as_ref());
+        collected.pending += records.retired_key_leases(db).await?.pending_segments.len();
         match reclamation.audit(db).await {
             Ok(audit) => report(storage.domain().as_str(), db, &audit),
             Err(error) => tracing::warn!(domain = storage.domain().as_str(), database = %db,

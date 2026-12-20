@@ -537,6 +537,26 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
 }
 
 #[tokio::test]
+async fn an_unlisted_segment_keeps_idle_collection_due_across_reopen() {
+    use logkeeper_contract::{Lsn, SegmentId};
+
+    let (cell, store) = fixture();
+    cell.create(DATABASE).await;
+    let records = CollectionRecords::new(store.as_ref());
+    let collector = super::ByReachability::without_retirement();
+    let first = collector.collect_parked(&cell.erasure, &cell.observer(DATABASE).pool(), DATABASE).await.unwrap();
+    assert_eq!(first.pending, 0);
+    records.register_segment_lease(DATABASE, SegmentId(77), Lsn(3), Lsn(5)).await.unwrap();
+    for _ in 0..2 {
+        let pool = cell.observer(DATABASE).pool();
+        let pass = collector.collect_parked(&cell.erasure, &pool, DATABASE).await.unwrap();
+        assert_eq!(pass.pending, 1);
+        assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
+        assert_eq!(records.retired_key_leases(DATABASE).await.unwrap().pending_segments, [Uuid::from_u128(77)]);
+    }
+}
+
+#[tokio::test]
 async fn collection_checks_for_children_without_listing_the_index() {
     let (cell, store) = fixture();
     let store = store.as_ref();

@@ -79,6 +79,10 @@ impl DueRunner {
         let mut announcement_after = String::new();
         let mut prefer_repair = false;
         let mut retry_repair = false;
+        // One slow fire may keep renewing independently. Keep its exact
+        // nomination out of repair until it returns, never its successors.
+        let mut standby = JoinSet::new();
+        let mut standby_key = String::new();
         loop {
             if merge && split && cursor.is_none() && deadlines.is_empty() {
                 if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
@@ -87,6 +91,9 @@ impl DueRunner {
                 }
             }
             merge = false;
+            if !standby.is_empty() {
+                deadlines.remove(&standby_key);
+            }
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             let repair_due = prefer_repair && repair_at.is_some_and(|at| at <= Instant::from_std(self.monotonic.now().into_std()));
             prefer_repair = true;
@@ -94,6 +101,11 @@ impl DueRunner {
                 biased;
                 _ = stop.cancelled() => break,
                 () = std::future::ready(()), if repair_due => (),
+                Some(_) = standby.join_next(), if !standby.is_empty() => {
+                    rescan |= cursor.is_some();
+                    repair_at = Some(Instant::from_std(self.monotonic.now().into_std()));
+                    continue;
+                }
                 () = self.until_wall(next) => {
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     if !self.ownership.owns(&rank_key, now) {
@@ -115,9 +127,34 @@ impl DueRunner {
                             ranks_first = false;
                             break;
                         }
-                        if let Err(error) = self.fire_work(&work, split).await {
-                            tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
-                            repair_at.get_or_insert_with(|| tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
+                        let runner = Arc::clone(&self);
+                        let key = work.key();
+                        let mut fire = Box::pin(async move {
+                            if let Err(error) = runner.fire_work(&work, split).await {
+                                tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                                return false;
+                            }
+                            true
+                        });
+                        tokio::select! {
+                            biased;
+                            returned = &mut fire => {
+                                if !returned {
+                                    repair_at.get_or_insert_with(|| Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
+                                }
+                            }
+                            () = async {
+                                if standby.is_empty() {
+                                    self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
+                                } else {
+                                    // Both slots occupied. Either return lets the
+                                    // next nomination run, even out of order.
+                                    let _ = standby.join_next().await;
+                                }
+                            } => {
+                                standby_key = key;
+                                standby.spawn(fire);
+                            }
                         }
                     }
                     // Removal can leave the summary early, including when a stale
@@ -220,5 +257,7 @@ impl DueRunner {
             }
         }
         notices.unsubscribe(&self.pool, &shard, invitations);
+        // A rank change stops admission, never an already claimed act.
+        while standby.join_next().await.is_some() {}
     }
 }

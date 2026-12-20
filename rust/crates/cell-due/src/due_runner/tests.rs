@@ -567,6 +567,30 @@ async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
     assert_eq!(record.set.by_key().get(&DueKey::Dispose), Some(&DuePurpose::Dispose { at_micros: 900 }));
 }
 
+#[tokio::test(start_paused = true)]
+async fn saturated_writers_leave_maintenance_due_without_blocking_collection() {
+    use crate::due_queue::Invitation;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let timers = registers.timers();
+    let db = Db(Uuid::from_u128(89));
+    let _all = runner.wake_permits.acquire_many(runner.config.max_wake_concurrency as u32).await.unwrap();
+    let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db);
+    timers.arm(&marker, "n").await.unwrap();
+    let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+    tokio::time::timeout(runner.config.escalation_ceiling * 2, runner.fire_work(&work, false)).await.unwrap().unwrap();
+    let page = timers.repair_page(&pool, &marker.prefix(), None, QueueScan::Acquire, &mut String::new()).await.unwrap();
+    let successor = page.work.into_iter().find(|item| item.marker.kind == DueKind::Maintenance).unwrap();
+    assert_ne!(work.key(), successor.key());
+    assert_eq!(timers.invitation(&successor.marker).await.unwrap(), Invitation::Armed { claim: None });
+    assert!(exec.purposes.lock().is_empty());
+    let collect = DuePurpose::Collect { due_at_micros: None };
+    assert_eq!(runner.fire_purpose(db, &collect).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*exec.purposes.lock(), [db]);
+}
+
 #[tokio::test]
 async fn an_archived_erase_receipt_arms_the_existing_collection_chain() {
     let exec = Arc::new(MockExecutor::default());
@@ -966,6 +990,35 @@ async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing()
     registers.timers().clear(&claimed).await.unwrap();
     tokio::time::timeout(ceiling * 2, &mut firing).await.expect("the act stops at its next renewal").unwrap();
     assert!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let marker = |id| DueMarker::of_db(pool.clone(), 0, DueKind::Collect, Db(Uuid::from_u128(id)));
+    let shard = marker(1).prefix();
+    let timers = registers.timers();
+    let gate = exec.gate.acquire().await.unwrap();
+    for due in (1..).map(marker).filter(|due| due.prefix() == shard).take(3) {
+        timers.arm(&due, "n").await.unwrap();
+    }
+    let stop = CancellationToken::new();
+    let (_review, receiver) = watch::channel(RangeRevisions::new());
+    let tenure = tokio::spawn(Arc::new(runner).run_bucket(shard, false, stop.clone(), receiver));
+    tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
+        while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.unwrap();
+    tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
+    assert_eq!(exec.purposes.lock().len(), 2);
+    drop(gate);
+    tokio::time::timeout(BUCKET_REVIEW_EVERY, async {
+        while exec.purposes.lock().len() < 3 { tokio::time::sleep(Duration::from_millis(50)).await; }
+    }).await.unwrap();
+    stop.cancel();
+    tenure.await.unwrap();
+    assert_eq!(exec.purposes.lock().iter().copied().collect::<BTreeSet<_>>().len(), 3);
 }
 
 #[tokio::test]

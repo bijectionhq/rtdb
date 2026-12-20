@@ -637,6 +637,7 @@ pub struct PoolLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
+    retirement_scheduler: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -668,7 +669,9 @@ impl PoolLog {
     /// `scope`'s pool, through `log`, the pool's handle.
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
-        Self::over(log.monotonic().clone(), log, keys, verifier, limits, scope)
+        let mut pool = Self::over(log.monotonic().clone(), log.clone(), keys, verifier, limits, scope);
+        pool.retirement_scheduler = Some(log);
+        pool
     }
 
     /// Assembles separately supplied log roles with the key home that serves their segments.
@@ -691,7 +694,9 @@ impl PoolLog {
         log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
         revocations: Arc<crate::served::Revocations>,
     ) -> Self {
-        Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, revocations)
+        let mut pool = Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, revocations);
+        pool.retirement_scheduler = Some(log);
+        pool
     }
 
     fn assemble<L>(
@@ -710,6 +715,7 @@ impl PoolLog {
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
             segment_key_reconciliation: None,
+            retirement_scheduler: None,
             monotonic,
             clock: log as Arc<dyn Clock>,
             verifier,
@@ -817,6 +823,15 @@ impl PoolLog {
         Ok(Some(lost))
     }
 
+    /// Re-offer a known database to the native keeper worker. Separately supplied
+    /// roles have no native queue. Admission never certifies a retirement.
+    pub fn wake_retirements(&self, database: Uuid) -> Result<()> {
+        if let Some(log) = &self.retirement_scheduler {
+            log.wake_retirements(&log_address::db_ref(&self.scope, database)).map_err(crate::log_error)?;
+        }
+        Ok(())
+    }
+
     /// The log of the pool's database `db`: where a database's address is built.
     pub fn database(&self, db: Uuid) -> DatabaseLog {
         DatabaseLog {
@@ -826,6 +841,7 @@ impl PoolLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
+            retirement_scheduler: self.retirement_scheduler.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
@@ -853,6 +869,7 @@ pub struct DatabaseLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
+    retirement_scheduler: Option<Arc<logkeeper::Log>>,
     pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
@@ -936,6 +953,7 @@ impl DatabaseLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
+            retirement_scheduler: self.retirement_scheduler.clone(),
             monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),

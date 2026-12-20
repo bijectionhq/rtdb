@@ -283,6 +283,13 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
+        if matches!(work, MaintenanceWork::Pass) {
+            let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.databases.opener().store().as_ref());
+            if !records.retired_key_leases(db.0).await?.pending_segments.is_empty() {
+                arm_member_drops(&self.registers, &self.pool, db, &[DueKind::Collect]).await?;
+            }
+            self.log.wake_retirements(db.0)?;
+        }
         let peers = self.family_peers.as_ref().ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
@@ -449,7 +456,11 @@ impl PoolDueWork for NodePoolDueWork {
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
         let collection = self.databases.collection();
         let opener = self.databases.opener();
+        // A refused keeper wake must not suppress the independent regional
+        // follow. Neither acceptance nor an empty drop journal pays a lease.
+        let wake = self.log.wake_retirements(db.0);
         let collected = collection.collect_parked(opener, &self.log, db.0).await?;
+        wake?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             let log = self.log.database(db.0);
             let head = match log.head().await {

@@ -338,7 +338,18 @@ impl ResidualSweep {
         let mut attempted = after;
         let page = log.retire_pre_barrier_keys(
             &mut self.auth,
-            |id| records.register_segment_lease(db, id, barrier.base, drop_limit),
+            |id| {
+                let records = &records;
+                async move {
+                    records.register_segment_lease(db, id, barrier.base, drop_limit).await?;
+                    // A concurrent Collect may already have read the old row.
+                    // Absorb this demand into its claim before sending a delete.
+                    if let Some(reporter) = &database.options.due_reporter {
+                        reporter.arm_erase_collection(db).await?;
+                    }
+                    Ok(())
+                }
+            },
             &mut attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
         ).await;
         let retired = match page {

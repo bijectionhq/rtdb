@@ -788,8 +788,28 @@ An item is one chain across its generations: an arm finds the item under its own
 An arm that meets a claim marks it `rearmed`; the claim's settle then re-times the item to fire again instead of retiring it, so a report the act may have read before is never lost.
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
 A fire's act runs to its end: the runner renews its claim every quarter of the escalation ceiling (`Attempt::Renew`, `DueRunner::run_claimed`) instead of bounding the act, and stops the act only when a renewal finds the claim retired or renewals keep failing until half the claim is left.
-Fires are sequential within a shard tenure, so a long act delays the shard's later items but never lets another runner fire the item it holds.
-A shard tenure asks whether its node still ranks first before every fire, not only before each batch, and ends as soon as it does not, leaving the rest of the batch queued for the next owner.
+A shard tenure checks rank before every fire, stops admitting on rank loss and drains already started work.
+
+A slow due fire retains its claim in one standby slot per shard tenure after one five-second review interval.
+The next fire checks rank again, and if both slots fill, either return releases capacity.
+The tenure excludes only the exact outstanding queue key and requests repair after return.
+An overlapping tenure still needs a fresh generation CAS.
+Each tenure retains at most one extra fire and one time-index key, with the original 64-item batch, 128-entry repair page and node wake limit unchanged.
+Two stuck calls, a stuck listing, lost ownership or a stalled executor can still prevent progress.
+A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
+Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
+The current writer flushes and replans under tenure, while pool-level Collect can follow an existing key decision without any writer slot.
+
+A hosted residual sweep registers each name then awaits Collect admission before the destructive call.
+An arm racing a live claim sets its re-arm bit.
+A crash before the arm can leave an undiscovered name until an independent collection, maintenance pass or fresh writer sweep.
+A crash after the arm but before delete leaves a live key held until fresh authorization, even if collection runs forever.
+On restart the range directory and announcement repair recover published demand without a writer notification.
+The native keeper wake is volatile and must be offered again after restart.
+Collect reads the post-pass pending array once more and retains its invitation even if the extent journal is empty.
+An ordinary maintenance pass also transfers observed debt to Collect before routing to the writer.
+Neither discovery nor an empty pass proves regional settlement, deadline expiry or delivery.
+
 Only a failed act counts toward escalation (`OnlyAFailedActCountsTowardEscalation`): an act that names its next time (`FireOutcome::Later`, disposal while storage remains) re-fires then, a not-yet or deferred item is re-checked at the escalation ceiling, and a control replica's `REGISTER_DISPOSAL_NOT_OWNER`, a `ForbiddenKind::NotOwner` refusal read by its leaf across the peer protocol (`Disposal::NotOwner`), re-routes the item one shard review ahead; an admitted drop whose head never seals answers `Failed` and escalates.
 A disposed database's cell-scope registers are deleted by the control process for the node holding the `register_disposal` claim (`DisposeRegistersOnlyForTheClaimingShardOwner`); since the claim is the node's own write, the control process also reads the database's head from the claim pool's head register (`HeadRegisters`) and disposes only a database whose head proves its drop (`LogEnded::read`), and only the registers of that pool and of pools the database has left.
 

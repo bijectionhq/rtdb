@@ -337,7 +337,13 @@ impl DueRunner {
                 return self.executor.maintain(db, &MaintenanceWork::ExpireIndex(expiry)).await;
             }
             DueKind::Maintenance => {
-                let _permit = self.wake_permits.acquire().await.expect("semaphore open");
+                // Yield an unstarted wake under saturation. Once admitted,
+                // the writer retains its permit through the entire pass.
+                let _permit = tokio::select! {
+                    biased;
+                    permit = self.wake_permits.acquire() => permit.expect("semaphore open"),
+                    () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),
+                };
                 return self.executor.maintain(db()?, &MaintenanceWork::Pass).await;
             }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },

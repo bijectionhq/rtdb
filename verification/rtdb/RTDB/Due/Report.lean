@@ -1,4 +1,6 @@
 import Std
+import RTDB.Cell.ReceiptRace
+import RTDB.Reclaim.Log
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -421,6 +423,78 @@ theorem suffix_before_reinsertions {α : Type} (before rest wrapped : List α)
 
 theorem refill_without_rotation :
     64 ∉ (List.range 64 ++ [64]).take 64 := by decide
+
+/-- Project the serial loop and its single standby to eventual availability.
+A finite return (including a refusal) frees a slot, irrespective of which
+call finishes first. A nonreturning call needs the review timer and an
+empty standby or the eventual return of its previous occupant.
+This projection assumes continued polling, rank and timer service. -/
+def reachesNext : Bool → List (Option Nat) → Bool
+  | _, [] => true
+  | occupied, some _ :: rest => reachesNext occupied rest
+  | false, none :: rest => reachesNext true rest
+  | true, none :: _ => false
+
+theorem standby_capacity (earlier : List (Option Nat)) (occupied : Bool) :
+    reachesNext occupied earlier = true ↔
+      (earlier.filter Option.isNone).length + (if occupied then 1 else 0) ≤ 1 := by
+  induction earlier generalizing occupied with
+  | nil => cases occupied <;> simp [reachesNext]
+  | cons first rest ih =>
+    cases first <;> cases occupied <;> simp [reachesNext, ih] <;> omega
+
+/-- A ready suffix has at most 63 earlier calls in this batch.
+The observations are for those calls in dispatch order. This guarantees
+an offer only, before current-generation, claim and head checks. -/
+theorem idle_collection_offer (earlier rest wrapped : List Nat)
+    (target : Nat) (head : Head) (room : earlier.length < 64)
+    (returns : Nat → Option Nat)
+    (one : ((earlier.map returns).filter Option.isNone).length ≤ 1) :
+    target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
+    reachesNext false (earlier.map returns) = true ∧ (fire (.collect none) head).wakes = false := by
+  exact ⟨suffix_before_reinsertions earlier rest wrapped target 64 room,
+    (standby_capacity _ false).mpr (by simpa using one), rfl⟩
+
+theorem both_slots_held (rest : List (Option Nat)) :
+    reachesNext false (none :: none :: rest) = false := rfl
+
+open RTDB.Cell.ReceiptRace.Clock.Quiet
+
+/-- Project only the deleting branch of fire_work. A failed read or
+interruption supplies no count. Wait and backoff also retain the item.
+For zero work, settle uses the same generation and re-arm CAS as Quiet. -/
+def collectClears (current : Claim) (held : Nat) (now : Int)
+    (observed : Option (Nat × List Nat)) : Prop :=
+  match observed with
+  | none => False
+  | some (other, pending) =>
+    other + pending.length = 0 ∧ finish current held now 0 .done = none
+
+theorem collect_clear_iff (current : Claim) (held : Nat) (now : Int)
+    (observed : Option (Nat × List Nat)) :
+    collectClears current held now observed ↔
+      observed = some (0, []) ∧ current.generation = held ∧ current.rearmed = false := by
+  cases observed with
+  | none => simp [collectClears]
+  | some pair =>
+    obtain ⟨other, pending⟩ := pair
+    cases pending <;> by_cases same : current.generation = held <;> cases armed : current.rearmed <;>
+      simp [collectClears, finish, same, armed]
+
+/-- At the final scan use the whole row, including the suffix. Only
+observed port polls count, independently of any due or keeper wake. -/
+theorem idle_segment_poll {ahead behind finalAhead : List Nat} {rotations debt : Nat}
+    (steps : RTDB.Reclaim.Residual.LeaseRounds ahead behind finalAhead rotations debt)
+    (budget : ahead.length + debt < 16 * (rotations + 1))
+    (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true)
+    (polls : List (Nat × Nat))
+    (dispatch : polls.map Prod.fst = ((finalAhead ++ target :: tail).filter eligible).take 16) :
+    ∃ atTime, (target, atTime) ∈ polls := by
+  have reached := RTDB.Reclaim.Residual.fourth_round_attempt steps budget eligible target tail fresh
+  rw [← dispatch] at reached
+  obtain ⟨⟨id, atTime⟩, member, same⟩ := List.mem_map.mp reached
+  change id = target at same
+  exact ⟨atTime, same ▸ member⟩
 
 end Repair
 

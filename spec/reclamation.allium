@@ -483,6 +483,11 @@ rule CollectBelowARaisedFloor {
     -- Certification of a logical floor requires that the archive and settled segment keys both cover the floor's authenticated physical prefix.
     -- Live root registrations, claims, fork edges and incoming birth references still protect the roots they name.
     -- A completed erase swap releases the upload claims it settled, and any outstanding claim stays live while its erase position is listed and the issuer is open.
+    -- Count every remaining pending segment name after collection, even without an extent or a readable head.
+    -- A failed read refuses completion.
+    -- A newly observed name after the count needs its own arm and a concurrent arm survives settlement of the old claim.
+    -- Only a fresh tombstone observation and witnessed deadline publication discharge a pending name.
+    -- A live or missing name never authorizes delete or release from idle collection.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
     -- An acknowledged explicit raise has a durable collection due.
     -- A parked or suspended writer is woken under the erasure purpose when the raise still owes a complete-table rewrite or a covered log drop.

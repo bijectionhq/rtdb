@@ -2163,6 +2163,15 @@ entity DueShardTenure {
     -- No node lists every due report of its pool at start or on a topology change.
     -- Writer progress and roots produced by a park arm one durable maintenance obligation per database.
     -- A maintenance claim runs a pass at the current admitted writer, including after parking or takeover.
+    -- Each shard tenure may keep one slow fire running alongside its foreground fire.
+    -- After one bucket review interval with no occupied standby, promote the same unfinished future without releasing its claim or permit.
+    -- With both slots occupied wait for either return before the next offer.
+    -- Exclude only the exact running time-index key while paging and request repair on return.
+    -- Stop admission on rank loss and drain the existing fires.
+    -- A maintenance permit wait lasting an escalation ceiling without admission returns NotYet and retains the obligation.
+    -- Pool-level Collect needs no writer wake permit and an admitted writer keeps its permit through return.
+    -- One nonreturning predecessor cannot block a finite ready prefix given polling, timer service, continued ownership and returning repair and topology calls.
+    -- Two nonreturning fires can block it and repeated permit timeouts imply no writer service.
     -- A completed pass retires its obligation only when no work remains and no new demand met the claim.
     shard: String
     node: String
