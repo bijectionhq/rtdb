@@ -309,7 +309,7 @@ verification/rtdb/shells/authz-event-custody.json	-	shell	keep	eg-w8-access	The 
 verification/rtdb/shells/authz-feed-admission.json	-	shell	keep	eg-w8-access	Only actual readable nonredacted events project stored admission [rtdb-database]	design	active
 verification/rtdb/shells/authz-firing-gate.json	-	shell	keep	eg-w8-access	One observation decides every recorded source of a gated firing [rtdb-writer]	design	active
 verification/rtdb/shells/authz-member-actor.json	-	shell	keep	eg-w8-access	The signed member actor replaces the retired unqualified principal field [rust/proto/rtdb.data.v1.proto]	design	active
-verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	The ordered decision takes admission only from trusted authority and actual application effects [rtdb-tx]	design	active
+verification/rtdb/shells/authz-ordered-admission.json	-	shell	keep	eg-w8-access	One application event predicate selects admission for nonrefused instant edits and row effects on record and replay [rtdb-tx]	design	active
 verification/rtdb/shells/authz-reaction-authority.json	-	shell	keep	eg-w8-access	Reaction authority is bound to the exact authenticated event and birth [rtdb-trust]	design	active
 verification/rtdb/shells/authz-read-release.json	-	shell	keep	eg-w8-access	Read release consumes the permit and requires the Read effect [rtdb-trust]	design	active
 verification/rtdb/shells/authz-receipt-birth.json	-	shell	keep	eg-w8-access	Receipt maintenance carries seat turns and the proposed horizon explicitly records a cutoff or the original omission [rtdb-cell]	design	active

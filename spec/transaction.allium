@@ -1541,6 +1541,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The reply of the decision that commits application events releases exactly the evidence committed with them, and a write-free or refused decision releases none.
 -- A retry never derives that evidence from the retrying credential.
 -- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
+-- Recording and reopening use the same event condition, including instant-series edits even when there is no ordinary application row effect.
 -- The resolved stage and the replayed stage attach the same evidence to each written application row event.
 -- Application evidence never becomes a second copy in the internal receipt row or in other bookkeeping.
 -- An exact retry answered from a retained receipt and a TxStatus disclose the evidence by reading the committed entry at the receipt's original position before any reader projection moves the basis.

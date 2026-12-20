@@ -487,10 +487,15 @@ impl ResolvedTransact {
         Ok(())
     }
 
+    /// Fresh recording and reopening select the same non-refused application events.
+    pub(super) fn carries_application_events(&self) -> bool {
+        !matches!(self.receipt.outcome, super::Outcome::Refused { .. })
+            && (!self.metadata.instant_edits().is_empty()
+                || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
+    }
+
     fn check_write_admission(&self) -> Result<()> {
-        let carries_events = (!self.metadata.instant_edits().is_empty() || self.effects.iter().any(|effect| super::db_writer::application_event_table(effect).is_some()))
-            && !matches!(self.receipt.outcome, super::Outcome::Refused { .. });
-        if !carries_events {
+        if !self.carries_application_events() {
             return if self.write_admission.is_none() { Ok(()) } else { Err(invalid_record()) };
         }
         let expected = self.request.as_ref().map(super::CanonicalRequest::client_admission_digest).transpose()?.flatten();

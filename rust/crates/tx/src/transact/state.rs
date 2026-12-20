@@ -2312,9 +2312,7 @@ pub(super) fn resolve(
 /// decision's receipt. A refused or event-free decision commits none.
 pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: &GuardedWrite) -> Result<()> {
     let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
-    if !matches!(tx.receipt.outcome, Outcome::Refused { .. })
-        && (!tx.metadata.instant_edits().is_empty() || tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some()))
-    {
+    if tx.carries_application_events() {
         tx.write_admission = request.write_admission.clone();
         tx.receipt.admission = request.write_admission.clone();
     }

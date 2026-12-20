@@ -6296,6 +6296,7 @@ No law was loosened, nothing went GONE BY DESIGN, and none was a code regression
 | `authz-firing-gate` · drift answers the definite drift refusal and retires nothing | **ADDED** | Answering drift as a retryable Withhold fails. |
 | `authz-firing-gate` · the retirement refusal is the recorded re-evaluate conflict | **ADDED** | Presence of `Conflict(ReactionSourcesRetired)`. |
 | `authz-ordered-admission` · fresh resolution verifies recorded tag custody; only an authenticated entry or owner share opens recorded admission; admission is authenticated by the application entry | **REBOUND** | The record check is now `check_owner_sections` (write admission, then reaction retirements) and the batch strips the retirement beside the admission; existing mutations remain applicable. |
+| `authz-ordered-admission` · application event selection | **REBOUND** | Recording and reopening use `carries_application_events`. Controls remove instant edits, admit refusals or bypass either caller. |
 | `authz-ordered-admission` · every owner-section check includes the write admission check | **ADDED** | Dropping the admission check from the owner-section check fails. |
 | `authz-ordered-admission` · a reaction retirement rides only the frameless sources-retired refusal | **ADDED** | Admitting a retirement beside effects or metadata fails. |
 
