@@ -2310,8 +2310,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a redacted receipt occupies its key and returns the original position as unverifiable",
-            "(false, None) => ReceiptState::Redacted { position: self.receipt.basis.position() },",
-            ("(false, None) => ReceiptState::Absent,",),
+            "Retained::Redacted { position, .. } => ReceiptState::Redacted { position },",
+            ("Retained::Redacted { .. } => ReceiptState::Absent,",),
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
@@ -2422,7 +2422,7 @@ class TransactionShellTests(ShellCase):
              "edit.next = edit.next.with_releases(ledger);",
              "edit.next = edit.next.with_releases(None);"),
             ("a staging release uses the same expiry comparison as a Publish receipt",
-             "super::adapter_resolve::receipt_expired(release.decided_at, retention, witnessed)", "false"),
+             "super::adapter_resolve::expired_deadline(release.decided_at, retention, witnessed).is_some()", "false"),
             ("release replay skips positions undone by restore and applies the shared receipt expiry",
              "if head.undone_restore(position).is_some() {", "if false {"),
             ("release replay skips positions undone by restore and applies the shared receipt expiry",
@@ -3204,7 +3204,7 @@ class TransactionShellTests(ShellCase):
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "|| retired_sources_evidence(&stored.receipt).is_some()", ("",)),
+             "&& retired_sources_evidence(&stored.receipt).is_none()", ("",)),
             ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
              "stored.receipt.key != row.key || stored.receipt_namespace != row.namespace", ("false",)),
             ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
@@ -3212,9 +3212,11 @@ class TransactionShellTests(ShellCase):
             ("a receipt an in-place restore undid answers as a redacted row at its recorded position, never its body (N-T)",
              "meta.receipt_undone(stored.receipt.basis.position())", ("false",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "stored.decide(expired, Some(stored.fingerprint), fingerprint)", ("stored.decide(expired, Some(fingerprint), fingerprint)",)),
+             "stored.compare(fingerprint)?", ("stored.compare(stored.fingerprint)?",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "retained.as_ref().expired(key, retention, meta.effective_retry_floor())", ("false",)),
+             "retained.as_ref().at_floor(key, retention, meta.effective_retry_floor()).body()?", ("retained.as_ref().body()?",)),
+            ("expiry retains the deadline of the original or redacted row",
+             "Some(horizon) => Self::Expired { horizon },", ("Some(_) => self,",)),
             ("the read-only database port carries the exact request fingerprint to anchored status",
              "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),

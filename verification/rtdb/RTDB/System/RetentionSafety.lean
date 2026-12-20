@@ -21,11 +21,11 @@ laws and named premises only, with no shape unfolded and no induction of its own
   RetentionSafety's `premises:` line names (`claim_never_lapses_before_its_retention`); and, for the reading from the
   stamp's round, `WitnessIsAnUpperBound` for that round (`stamped_claim_never_lapses_early`).
 
-The claim is the production one: `tx` `Receipts::expired` and the release check call `adapter_resolve::receipt_expired`,
-which is `rtdb_value::lapse::lapsed` (`logkeeper_law::Lease::expire` at the folded floor) of the receipt's deadline armed
-from its stamped time by `rtdb_value::lapse::arm` (`adapter_resolve::receipt_deadline`; `logkeeper_law::arm_deadline`,
-the arming of `logkeeper_law::Lease::grant`); a refused arming never lapses, so it only holds longer (Phase 21 lane 01,
-the one arming rule). An erasing receipt's time is its `t_e`,
+The receipt reader `Retained::at_floor` and staging release call `adapter_resolve::expired_deadline`.
+It arms the stamped time through `rtdb_value::lapse::arm` and keeps the deadline only when `rtdb_value::lapse::lapsed` observes expiry at the folded floor.
+These are `logkeeper_law::Lease::grant` and `Lease::expire`.
+A refused arming never lapses.
+An erasing receipt's time is its `t_e`,
 a Logkeeper `Stamp` at its round's ceiling; any other witnessed grant's time is at or above that ceiling (`above`).
 No retained receipt lapses early, so no retry executes twice (R15). Only the late side, an origin an ordering sample
 pushed above the ceiling, is unbounded, and that is liveness.
