@@ -647,24 +647,45 @@ theorem retry_and_debt (v w : View R A) (head : v.head = w.head)
     simpa [settle, extend, receipts, transactions, keyedFrames, maskedDebts,
       outstanding, emptyLedger] using same
   · rintro ⟨answers, debts⟩ delta ledger legal
-    obtain ⟨rel, start, closed⟩ := (Logkeeper.Catalog.Factors.replace_iff
-      Directory.permits Directory.step Directory.probe v.rows w.rows).mp answers
-    have transport (path : List (Retained.Event A)) (x y : Directory A) (related : rel x y)
-        (ok : Logkeeper.Fold.guarded Directory.permits Directory.step x path) :
-        Logkeeper.Fold.guarded Directory.permits Directory.step y path ∧
-          rel (path.foldl Directory.step x) (path.foldl Directory.step y) := by
-      induction path generalizing x y with
-      | nil => exact ⟨True.intro, related⟩
-      | cons e tail ih =>
-        obtain ⟨enabled, rest⟩ := (Logkeeper.Fold.guarded_cons _ _ _ _ _).mp ok
-        obtain ⟨_, guards, next⟩ := closed x y related
-        obtain ⟨runs, reached⟩ := ih _ _ (next e enabled) rest
-        exact ⟨⟨(guards e).mp enabled, runs⟩, reached⟩
-    obtain ⟨runs, reached⟩ := transport _ _ _ start legal
-    refine ⟨runs, ?_, ?_⟩
-    · exact (Logkeeper.Catalog.Factors.replace_iff Directory.permits Directory.step
-        Directory.probe _ _).mpr ⟨rel, reached, closed⟩
-    · simp only [settle, extend, head, debts]
+    obtain ⟨runs, reached⟩ := Logkeeper.Catalog.Factors.guarded_residual
+      Directory.permits Directory.step Directory.probe answers legal
+    exact ⟨runs, reached, by simp only [settle, extend, head, debts]⟩
+
+/-- After reopening and checking the chain, each takeover supplies its own
+cut, catalog tables, frames, bodies and observed settlement ledger.
+The final reader asks a directory continuation and reads the ordered queue
+at the replay cut. A rejected packet never reaches that reader. -/
+theorem replay_futures (v w : View R A) (head : v.head = w.head)
+    (prior : v.lastTx = w.lastTx) (decode : R → Option (Retained.Tx A)) :
+    let run := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
+      replayTail e.1 decode e.2.2.2.2 (s, e.2.1) e.2.2.1 e.2.2.2.1
+    let ask := fun (s : View R A) q => some (s.rows.joint q, s.owed)
+    Logkeeper.Catalog.Factors.future run ask (some v) =
+      Logkeeper.Catalog.Factors.future run ask (some w) ↔
+      v.rows.joint = w.rows.joint ∧ v.owed = w.owed := by
+  intro run ask
+  let ok := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
+    admitted e.1 decode (s, e.2.1) e.2.2.1 e.2.2.2.1 = true
+  let advance := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
+    settle e.2.2.2.2 (extend decode s (e.2.2.1.zip e.2.2.2.1))
+  have machine : run = Logkeeper.Fold.guardStep ok advance := rfl
+  rw [machine, Logkeeper.Catalog.Factors.replace_iff]
+  constructor
+  · rintro ⟨rel, start, closed⟩
+    have read := (closed v w start).1
+    exact ⟨funext fun q => congrArg Prod.fst (Option.some.inj (read q)),
+      congrArg Prod.snd (Option.some.inj (read ([], none)))⟩
+  · rintro ⟨answers, debts⟩
+    refine ⟨fun s t => s.head = t.head ∧ s.lastTx = t.lastTx ∧
+        s.rows.joint = t.rows.joint ∧ s.owed = t.owed,
+      ⟨head, prior, answers, debts⟩, ?_⟩
+    rintro s t ⟨h, prev, rows, jobs⟩
+    refine ⟨fun q => by simp only [ask, rows, jobs], ?_, ?_⟩
+    · intro e
+      simp only [ok, admitted, controls, h, prev]
+    · intro e _
+      refine ⟨?_, ?_, Directory.replay_joint rows (receipts decode (e.2.2.1.zip e.2.2.2.1)), ?_⟩ <;>
+        simp only [advance, settle, extend, h, prev, jobs]
 
 /-- A later ledger mark can distinguish equal masks and identical
 receipt futures. Neither the version alone nor an entry for another
@@ -678,7 +699,8 @@ theorem delayed_payment (v : View R A) :
     left.rows.joint = right.rows.joint ∧
     left.owed.flatMap Closure.units = right.owed.flatMap Closure.units ∧
     (settle (seen 48) left).owed.length = (settle (seen 48) right).owed.length ∧
-    (settle (seen 49) left).owed = [] ∧ (settle (seen 49) right).owed = [other] := by
+    (settle (seen 49) (settle (seen 48) left)).owed = [] ∧
+    (settle (seen 49) (settle (seen 48) right)).owed = [other] := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 def recover (row : Nat → R) (decode : R → Option (Retained.Tx A)) :=

@@ -668,6 +668,16 @@ def Directory.joint (d : Directory A) :=
   Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
     Directory.probe (some d)
 
+private theorem Directory.probe_guards {s t : Directory A}
+    (answers : ∀ p, s.probe p = t.probe p) : ∀ e, s.permits e ↔ t.permits e := by
+  intro e
+  cases e with
+  | tx tx =>
+    have same := congrArg Prod.fst (Option.some.inj (answers (.retry tx.request, 0, true, true)))
+    rw [permits_iff_miss s tx 0, permits_iff_miss t tx 0]
+    exact iff_of_eq (congrArg (fun o => o = Retained.Observation.miss) same)
+  | erase _ | restore _ _ | floor _ => exact Iff.rfl
+
 /-- No independent permission table or matching-path premise. It
 suffices to preserve the two readers under every left-enabled event. -/
 theorem Directory.replace_iff (x y : Directory A) :
@@ -685,13 +695,79 @@ theorem Directory.replace_iff (x y : Directory A) :
     intro s t h
     obtain ⟨answers, next⟩ := closed s t h
     refine ⟨answers, ?_, next⟩
-    intro e
-    cases e with
-    | tx tx =>
-      have same := congrArg Prod.fst (Option.some.inj (answers (.retry tx.request, 0, true, true)))
-      rw [permits_iff_miss s tx 0, permits_iff_miss t tx 0]
-      exact iff_of_eq (congrArg (fun o => o = Retained.Observation.miss) same)
-    | erase _ | restore _ _ | floor _ => exact Iff.rfl
+    exact Directory.probe_guards answers
+
+/-- At the first asymmetric edge the readable miss itself distinguishes
+the two predecessors. It suffices to inspect jointly admitted cuts. -/
+theorem Directory.common_cut_iff (x y : Directory A) :
+    x.joint = y.joint ↔
+      ∀ path : List (Retained.Event A),
+        Logkeeper.Fold.guarded Directory.permits Directory.step x path →
+        Logkeeper.Fold.guarded Directory.permits Directory.step y path →
+        ∀ p, (path.foldl Directory.step x).probe p = (path.foldl Directory.step y).probe p := by
+  unfold Directory.joint
+  rw [Logkeeper.Catalog.Factors.common_cut_iff]
+  exact ⟨fun h path l r => (h path l r).1,
+    fun h path l r => ⟨h path l r, Directory.probe_guards (h path l r)⟩⟩
+
+theorem Directory.distinguish {x y : Directory A} (different : x.joint ≠ y.joint) :
+    ∃ path : List (Retained.Event A),
+      Logkeeper.Fold.guarded Directory.permits Directory.step x path ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step y path ∧
+      ∃ p, (path.foldl Directory.step x).probe p ≠ (path.foldl Directory.step y).probe p := by
+  apply Classical.byContradiction
+  intro absent
+  apply different
+  apply (Directory.common_cut_iff x y).mpr
+  intro path l r p
+  exact Classical.byContradiction fun h => absent ⟨path, l, r, p, h⟩
+
+/-- The total receipt fold used by replay ignores an occupied grant.
+This says nothing about permission to order that grant. -/
+private theorem Directory.disabled {d : Directory A} {e : Retained.Event A}
+    (h : ¬ d.permits e) : d.step e = d := by
+  cases e with
+  | erase _ | restore _ _ | floor _ => exact False.elim (h True.intro)
+  | tx tx =>
+    change ¬ Retained.admissible (annotate d (Retained.project [])) tx.request.slot at h
+    unfold Directory.step
+    rw [Retained.step, if_neg h]
+    have rows : (directory (annotate d (Retained.project []))).lookup = d.lookup := by
+      funext k
+      simp only [directory, annotate]
+      cases d.lookup k with
+      | none => rfl
+      | some row =>
+        obtain ⟨pos, time, body⟩ := row
+        cases body <;> rfl
+    exact congrArg (fun f => (⟨d.floor, f⟩ : Directory A)) rows
+
+theorem Directory.replay_joint {x y : Directory A} (same : x.joint = y.joint)
+    (path : List (Retained.Event A)) :
+    (path.foldl Directory.step x).joint = (path.foldl Directory.step y).joint := by
+  induction path generalizing x y with
+  | nil => exact same
+  | cons e tail ih =>
+    obtain ⟨R, root, closed⟩ := (Directory.replace_iff x y).mp same
+    obtain ⟨answers, next⟩ := closed x y root
+    rw [List.foldl_cons, List.foldl_cons]
+    apply ih
+    by_cases enabled : x.permits e
+    · exact (Directory.replace_iff _ _).mpr ⟨R, next e enabled, closed⟩
+    · have blocked := mt (Directory.probe_guards answers e).mpr enabled
+      rw [Directory.disabled enabled, Directory.disabled blocked]
+      exact same
+
+theorem Directory.follow_joint {x y actual : Directory A} (same : x.joint = y.joint)
+    {path : List (Retained.Event A)}
+    (ran : path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) x = some actual) :
+    ∃ other, path.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step) y = some other ∧
+      actual.joint = other.joint := by
+  have equiv : Logkeeper.Catalog.Factors.Equivalent
+      (Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        Directory.probe) (some x) (some y) := fun q => congrFun same q
+  obtain ⟨other, reached, rest⟩ := equiv.follow ran
+  exact ⟨other, reached, funext rest⟩
 
 theorem Directory.follow {x y actual : Directory A} (same : x.joint = y.joint)
     {path : List (Retained.Event A)}
@@ -700,11 +776,8 @@ theorem Directory.follow {x y actual : Directory A} (same : x.joint = y.joint)
       ∀ q duration available caughtUp,
         actual.observe q duration available caughtUp = other.observe q duration available caughtUp ∧
         actual.unconsumed q.slot = other.unconsumed q.slot := by
-  have equiv : Logkeeper.Catalog.Factors.Equivalent
-      (Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
-        Directory.probe) (some x) (some y) := fun q => congrFun same q
-  obtain ⟨other, reached, rest⟩ := equiv.follow ran
-  obtain ⟨R, root, closed⟩ := (Directory.replace_iff actual other).mp (funext rest)
+  obtain ⟨other, reached, rest⟩ := Directory.follow_joint same ran
+  obtain ⟨R, root, closed⟩ := (Directory.replace_iff actual other).mp rest
   refine ⟨other, reached, ?_⟩
   intro q duration available caughtUp
   have pair := Option.some.inj ((closed actual other root).1 (q, duration, available, caughtUp))

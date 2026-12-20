@@ -986,6 +986,10 @@ entity TypedSubmit {
 -- The receipt side of Abandon therefore observes the original outcome and intent before any perpetual answer lapse.
 -- A hidden body cannot authorize release, even when the hidden decision was a refusal.
 -- Replacement preserves both readers after every legal grant, witnessed floor, restore and erasure.
+-- At a jointly reachable predecessor a different next slot permission is observable as a different readable retry result.
+-- A withheld read cannot stand in for that probe.
+-- Each accepted takeover carries the ordered unpaid closures to the next settlement, including repeated entries.
+-- A rejected replay supplies neither a retry answer nor evidence of settlement.
 -- A retry miss at a readable caught-up predecessor determines the slot guard.
 -- Neither an unanswered lookup nor that guard proves ownership of the exact held manifest.
 -- The receipt fingerprint includes the exact manifest as well as the ordered submission it assembled.
