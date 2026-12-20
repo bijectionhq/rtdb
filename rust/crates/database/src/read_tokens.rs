@@ -10,7 +10,7 @@ use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
 use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer}};
 use rtdb_typed::{reservation::{AfterConflict, DecidingConflict, Footprint, MAX_FOOTPRINT_BYTES}, submit::Guard};
-use rtdb_unit_store::{crypt::tokens, crypt::tokens::TokenIssuer, unit_store::UnitStore};
+use rtdb_unit_store::{crypt::tokens, crypt::tokens::TokenIssuer, ephemeral::EphemeralCustody};
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -109,11 +109,15 @@ impl ReadTokens {
         Ok(payload.to_vec())
     }
 
-    pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
+    /// A database's read tokens over its witnesses' ephemeral custody and the store's entropy. A read holds no durable
+    /// write: the witnesses it seals are held without a barrier, and nothing here can name a barrier-synced write.
+    pub fn new(
+        database_id: Uuid, keys: Arc<dyn TokenKeyRing>, answers: EphemeralCustody,
+        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    ) -> Self {
         Self {
-            database_id, keys,
-            entropy: Arc::clone(store.keys().entropy()),
-            answers: AnswerCustody { home: HeldAnswers::new(store, database_id) },
+            database_id, keys, entropy,
+            answers: AnswerCustody { home: HeldAnswers::new(answers, database_id) },
         }
     }
 
@@ -328,6 +332,11 @@ mod tests {
 
     struct Key;
 
+    fn memory_tokens(id: Uuid) -> ReadTokens {
+        let units = rtdb_unit_store::memory::units();
+        ReadTokens::new(id, Arc::new(Key), units.ephemeral_custody(), Arc::clone(units.keys().entropy()))
+    }
+
     #[async_trait::async_trait]
     impl TokenKeyRing for Key {
         async fn current(&self) -> Result<TokenKeyMaterial> {
@@ -344,7 +353,7 @@ mod tests {
     #[tokio::test]
     async fn a_reservation_conflict_seals_the_deciding_footprint_and_binds_its_authority() {
         let id = Uuid::from_bytes([1; 16]);
-        let tokens = ReadTokens::new(id, Arc::new(Key), Arc::new(rtdb_unit_store::memory::units()));
+        let tokens = memory_tokens(id);
         let scope = ReaderScope::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };
@@ -379,7 +388,7 @@ mod tests {
     async fn a_conflict_opens_only_for_the_original_authority_at_a_retained_predecessor() {
         use rtdb_typed::reservation::ConflictId;
 
-        let tokens = ReadTokens::new(Uuid::from_bytes([1; 16]), Arc::new(Key), Arc::new(rtdb_unit_store::memory::units()));
+        let tokens = memory_tokens(Uuid::from_bytes([1; 16]));
         let scope = ReaderScope::Unrestricted;
         let evidence = DecidingConflict { database: [1; 16], principal: [2; 32], scope: scope.read_fingerprint(),
             incarnation: 3, position: 4, attempt: [5; 32], guard: 0 };

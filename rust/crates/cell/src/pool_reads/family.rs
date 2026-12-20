@@ -1,6 +1,6 @@
 //! Family intake, authoritative pool routing, and no-wake member reads.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::collections::BTreeSet;
 
 use bincode::Options;
 use logkeeper_contract::{Head};
@@ -90,7 +90,8 @@ impl PoolReads {
         let tokens = rtdb_database::read_tokens::ReadTokens::new(
             root.uuid(),
             state.token_keys(),
-            Arc::clone(self.opener.store()),
+            self.opener.store().ephemeral_custody(),
+            std::sync::Arc::clone(self.opener.store().keys().entropy()),
         );
         Ok((root, tokens))
     }

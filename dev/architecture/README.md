@@ -103,7 +103,7 @@ The crate-graph check uses this numbered band for both layers.
 
 **Layer crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-azure`, `rtdb-gcs`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
-**Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
+**Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.

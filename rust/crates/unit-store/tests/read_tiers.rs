@@ -47,7 +47,7 @@ impl Provider {
     fn open(self: &Arc<Self>) -> OpenedProvider {
         let root = StorageRoot::root();
         let (probed, _) = self.inner.open_with_retirement(&root).unwrap();
-        OpenedProvider::from_probed(probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
+        OpenedProvider::from_probed(probed.profile, Arc::clone(self) as Arc<dyn BlobStore>, Arc::clone(self) as Arc<dyn BlobStore>, &root).unwrap()
     }
 
     /// The collector's retirement of this leaf's objects.

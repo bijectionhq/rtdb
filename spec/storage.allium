@@ -384,6 +384,13 @@ entity PublicationReceipt {
 -- The filesystem resolves a completed upload only from the generation written by its exact staging token.
 -- Filesystem data and retirement mounts share one namespace mutation lock, and retirement open leaves staged uploads intact.
 -- The filesystem reports ordinary Apple fsync separately from power-loss durable full sync.
+-- Every stored record is in one custody, decided by its key family and never by its caller: durable or ephemeral.
+-- A durable record is a Settlement fact (a committed root, a collection register such as the held-answer floor, an erase ledger, a unit), and losing one would move a decided verdict back to pending.
+-- A durable write is acknowledged only after its barrier: on the filesystem the staged file and every parent directory up to the root are synced (`F_FULLFSYNC` under the default Apple policy), and elsewhere the provider's PUT.
+-- A record in ephemeral custody is a Lease's holding (a read witness under `held-answers/`), and losing one only ends its lease, which its redeemer refuses.
+-- Ephemeral records live in their own provider space (`leases/`), written only by `EphemeralCustody::hold`, create-only and content-checked, with no barrier: the filesystem syncs neither the staged file nor its directories.
+-- A durable write refuses a lease key, and `EphemeralCustody` refuses a durable key and names no durable write, so a read that holds only its witness custody cannot reach a barrier.
+-- An ephemeral record is retired only through the retirement authority, whose erase is durable, so a retired lease never reappears.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
 -- Dot-prefixed path components are reserved for provider control files and never form object keys.
 -- A direct-child key listing reads names without requiring object inventory metadata.

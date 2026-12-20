@@ -45,8 +45,8 @@ pub use publish::{
 pub use read_lease::ReadLease;
 pub use read_reservation::{ObjectReadAllocation, ReadReservation, RetainedBytes, reserve_read};
 pub use spaces::{
-    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, OpenedProvider, ProviderSpaces, REGISTER_SPACE_PREFIX,
-    RegisterSpace, RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
+    IMMUTABLE_SPACE_PREFIX, ImmutableSpace, LEASE_SPACE_PREFIX, LeaseSpace, OpenedProvider, ProviderSpaces,
+    REGISTER_SPACE_PREFIX, RegisterSpace, RetirementHandle, UNIT_SPACE_PREFIX, UnitSpace,
 };
 pub use store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT, list_all};
 
@@ -123,7 +123,7 @@ mod tests {
     async fn spaces_are_disjoint_and_retirement_observes_holds() {
         let store = MemoryBlobStore::new("ns-space");
         let (opened, retirement) = store.open_with_retirement(&StorageRoot::root()).unwrap();
-        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let (units, spaces) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let key = ObjectKey::new("same-name").unwrap();
 
         units.publish(&key, Bytes::from_static(b"unit")).await.unwrap();
@@ -483,7 +483,7 @@ mod tests {
         // 1. On a fenced store, Occupied after a concurrent identical write fences and settles.
         let fenced = MemoryBlobStore::new("fork-fenced");
         let (opened, _) = fenced.open_with_retirement(&StorageRoot::root()).unwrap();
-        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
@@ -494,8 +494,8 @@ mod tests {
         //    fork staging retains the unfenced upload, and a lost reply stays Error::Remote.
         let inner = Arc::new(LostReplies::new(&[]));
         let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
-        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, inner.clone() as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         units.publish(&key, bytes.clone()).await.unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
@@ -506,8 +506,8 @@ mod tests {
 
         let inner = Arc::new(LostReplies::new(&[Fate::Lands]));
         let (opened, _) = inner.inner.open_with_retirement(&StorageRoot::root()).unwrap();
-        let opened = OpenedProvider::from_probed(opened.profile, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
-        let (units, _) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let opened = OpenedProvider::from_probed(opened.profile, inner.clone() as Arc<dyn BlobStore>, inner as Arc<dyn BlobStore>, &StorageRoot::root()).unwrap();
+        let (units, _) = opened.open_units(|units, _, _, _| Ok::<_, Error>(units)).unwrap();
         let units = units.fork_uploads();
         let token = units.allocate_fork(&key, id, 5).await.unwrap();
         assert!(matches!(

@@ -789,6 +789,8 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 -- Malformed recognized evidence aborts purge.
 -- The held body authenticates its source cut, and purge compares its exact version dependencies only within the prefix shared with the issuer.
 -- Hosted followers refuse retired placed held-answer manifests before opening their bodies.
+-- Held answers are in ephemeral custody, written without a barrier, and every erasure obligation still reaches them: the floor advance, the family purge, a retired owner's part adoption and the disposal sweep all retire them through the same retirement authority, whose erase is durable.
+-- A held body that no longer hashes to its address, or a manifest that no longer decodes, is a lost witness: purge retires it without judging its bytes, and the parts such a manifest named lapse with the floor.
 
 ---- Deadline-driven removal
 

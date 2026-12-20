@@ -24,7 +24,8 @@ pub enum KeyFamily {
     WrappedTokenKey,
     /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
     RootOfPositions,
-    /// `held-answers/<db>/<cut>/<digest>`: digests and read ranges for answer replay.
+    /// `held-answers/<db>/<cut>/<digest>`: digests and read ranges for answer replay: a read witness, held in ephemeral
+    /// custody ([`Custody::Ephemeral`]).
     HeldAnswer,
     /// Lineage, family and evidence manifests containing identifiers and positions.
     ManifestOfIds,
@@ -99,14 +100,35 @@ impl KeyFamily {
     pub fn cacheable(self) -> bool { self.sealed() }
 
     /// The provider space the family's objects live in (Pass L §3.1): sealed units in `UnitSpace`, create-only plain
-    /// objects in `ImmutableSpace`, tag-CAS values in `RegisterSpace`. Exhaustive, so a new family names its space.
+    /// objects in `ImmutableSpace`, tag-CAS values in `RegisterSpace`, read witnesses in `LeaseSpace`. Exhaustive, so a new
+    /// family names its space.
     pub fn space(self) -> FamilySpace {
         match self {
             Self::Object | Self::CatalogPage | Self::EraseLedger | Self::EraseProgress | Self::ErasurePatch | Self::AdapterEvidence => FamilySpace::Unit,
-            Self::WrappedTokenKey | Self::RootOfPositions | Self::HeldAnswer => FamilySpace::Immutable,
+            Self::WrappedTokenKey | Self::RootOfPositions => FamilySpace::Immutable,
             Self::ManifestOfIds | Self::CollectionOfNames => FamilySpace::Register,
+            Self::HeldAnswer => FamilySpace::Lease,
         }
     }
+
+    /// What losing one of the family's objects would mean, and so whether its write carries a barrier.
+    pub fn custody(self) -> Custody { self.space().custody() }
+}
+
+/// The storage semantics of a record: what its loss would mean, which decides whether its write is barrier-synced.
+///
+/// One concept with two values, decided by the record's family and never by its caller:
+/// - a **durable** record is a Settlement fact (a committed root, a collection register such as the held-answer floor, an
+///   erase ledger, a unit). Its loss would move a decided verdict back to pending, which the Settlement order forbids
+///   (`Logkeeper.Settlement` `lines_mono`), so it is written through a barrier (`F_FULLFSYNC`/`F_BARRIERFSYNC` and a
+///   directory sync on the filesystem leaf, the provider's PUT elsewhere) before its write is acknowledged;
+/// - a record in **ephemeral custody** is a Lease's holding (a read witness). Its loss only raises the Lease's end from
+///   pending to decided, which the order permits, and its redeemer refuses it (`Logkeeper.Lease` `ended_not_usable`), so
+///   it is written with no barrier. It is still retired by the erasure pass and the floor advance like any object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Custody {
+    Durable,
+    Ephemeral,
 }
 
 /// The disjoint provider space a [`KeyFamily`] is stored in.
@@ -115,6 +137,7 @@ pub enum FamilySpace {
     Unit,
     Immutable,
     Register,
+    Lease,
 }
 
 impl FamilySpace {
@@ -124,6 +147,15 @@ impl FamilySpace {
             Self::Unit => rtdb_blob::UNIT_SPACE_PREFIX,
             Self::Immutable => rtdb_blob::IMMUTABLE_SPACE_PREFIX,
             Self::Register => rtdb_blob::REGISTER_SPACE_PREFIX,
+            Self::Lease => rtdb_blob::LEASE_SPACE_PREFIX,
+        }
+    }
+
+    /// The custody every object of the space is in: only the lease space is ephemeral.
+    pub fn custody(self) -> Custody {
+        match self {
+            Self::Unit | Self::Immutable | Self::Register => Custody::Durable,
+            Self::Lease => Custody::Ephemeral,
         }
     }
 }
@@ -168,6 +200,11 @@ mod tests {
         assert_eq!(stored("~objects/a/0000"), "units/~objects/a/0000");
         assert_eq!(stored("db/a/roots/1"), "immutable/db/a/roots/1");
         assert_eq!(stored("collection/retired/a/1"), "registers/collection/retired/a/1");
+        assert_eq!(stored("held-answers/a/0000000000000001/d"), "leases/held-answers/a/0000000000000001/d");
+        assert_eq!(KeyFamily::HeldAnswer.custody(), Custody::Ephemeral, "a read witness is a lease's holding");
+        for family in [KeyFamily::Object, KeyFamily::EraseLedger, KeyFamily::RootOfPositions, KeyFamily::CollectionOfNames] {
+            assert_eq!(family.custody(), Custody::Durable, "a Settlement fact is barrier-synced");
+        }
         assert!(stored_key(&ObjectKey::new("nowhere/a").unwrap()).is_err(), "a key in no family has no space");
     }
 }

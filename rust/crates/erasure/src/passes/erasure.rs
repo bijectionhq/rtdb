@@ -859,7 +859,7 @@ impl Collector {
                     let answer_databases: BTreeSet<_> = members.iter().map(|member| member.database).collect();
                     for database in answer_databases {
                         use rtdb_typed::recorded_answer::RecordedAnswer;
-                        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.storage.store()), database)
+                        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.storage.store().ephemeral_custody(), database)
                             .purge_matching(self.storage.object_retirement(), |body| {
                                 // Judge the whole answer through its manifest, and retire an unrecognised body.
                                 if !RecordedAnswer::is_recorded_body(body) { return Ok(true); }

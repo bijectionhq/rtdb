@@ -67,7 +67,8 @@ impl FsConfig {
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
         let (store, profile) = open_probed(self, io).await?;
-        OpenedProvider::from_probed(profile, store, storage_root)
+        let leases = store.ephemeral();
+        OpenedProvider::from_probed(profile, store, leases, storage_root)
     }
 
     /// Opens the retirement handle for pass D's collector over the same probed filesystem namespace.
@@ -154,6 +155,18 @@ pub struct FsBlobStore {
     io: Arc<IoRegion>,
     apple_sync: AppleSync,
     cas_lock: Arc<RootLock>,
+    custody: Custody,
+}
+
+/// What a handle's create promises once it returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Custody {
+    /// A Settlement fact: the staged file and every parent directory up to the root are synced under the handle's
+    /// [`AppleSync`] policy (`F_FULLFSYNC` by default) before the create is acknowledged.
+    Durable,
+    /// A Lease's holding (`rtdb_blob::LeaseSpace`): neither the staged file nor its directories are synced. A crash may lose
+    /// or tear the record; its key is its content's address, so its reader refuses it rather than misreading it.
+    Ephemeral,
 }
 
 /// A handle on `config`'s root that leaves its stage alone.
@@ -167,7 +180,23 @@ async fn open_store(config: &FsConfig, io: Arc<IoRegion>) -> Result<Arc<FsBlobSt
 impl FsBlobStore {
     fn held(config: &FsConfig, io: Arc<IoRegion>, root: PathBuf, lock: RootLock) -> Arc<Self> {
         let namespace = NamespaceId::from_probe(format!("fs:{}", root.display()));
-        Arc::new(Self { root: Arc::new(root), namespace, io, apple_sync: config.apple_sync, cas_lock: Arc::new(lock) })
+        Arc::new(Self {
+            root: Arc::new(root), namespace, io, apple_sync: config.apple_sync, cas_lock: Arc::new(lock),
+            custody: Custody::Durable,
+        })
+    }
+
+    /// The handle for ephemeral custody on this root: the same namespace, root lock and I/O region, creating without a
+    /// barrier. Only [`FsConfig::open`] makes one, for the provider's lease space.
+    fn ephemeral(&self) -> Arc<Self> {
+        Arc::new(Self {
+            root: Arc::clone(&self.root),
+            namespace: self.namespace.clone(),
+            io: Arc::clone(&self.io),
+            apple_sync: self.apple_sync,
+            cas_lock: Arc::clone(&self.cas_lock),
+            custody: Custody::Ephemeral,
+        })
     }
 }
 
@@ -234,6 +263,13 @@ fn sweep_stage_dir(root: &Path, apple_sync: AppleSync) -> Result<()> {
 fn prepare_stage(
     root: &Path, generation: Uuid, payload: StagePayload, apple_sync: AppleSync,
 ) -> Result<(tempfile::NamedTempFile, [u8; 32], u64)> {
+    let (staged, digest, size) = write_stage(root, generation, payload)?;
+    sync_file(staged.as_file(), apple_sync).map_err(|error| Error::io(staged.path(), error))?;
+    Ok((staged, digest, size))
+}
+
+/// The staged file of `payload` with its metadata, not yet synced.
+fn write_stage(root: &Path, generation: Uuid, payload: StagePayload) -> Result<(tempfile::NamedTempFile, [u8; 32], u64)> {
     let directory = root.join(STAGE_DIR);
     let mut staged = tempfile::NamedTempFile::new_in(&directory).map_err(|error| Error::io(&directory, error))?;
     let (digest, size) = match payload {
@@ -250,7 +286,6 @@ fn prepare_stage(
         }
     };
     object_metadata::write(staged.as_file(), staged.path(), generation, digest)?;
-    sync_file(staged.as_file(), apple_sync).map_err(|error| Error::io(staged.path(), error))?;
     Ok((staged, digest, size))
 }
 
@@ -259,14 +294,18 @@ fn stage_path(root: &Path, stage_id: Uuid) -> PathBuf {
 }
 
 fn link_create_only(root: &Path, staged: &Path, dest: &Path, apple_sync: AppleSync) -> Result<bool> {
+    let linked = link_unsynced(staged, dest)?;
+    if linked { sync_publication_parents(dest, root, apple_sync)?; }
+    Ok(linked)
+}
+
+/// Links `staged` at `dest` iff `dest` is absent, syncing nothing.
+fn link_unsynced(staged: &Path, dest: &Path) -> Result<bool> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
     }
     match fs::hard_link(staged, dest) {
-        Ok(()) => {
-            sync_publication_parents(dest, root, apple_sync)?;
-            Ok(true)
-        }
+        Ok(()) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(error) => Err(Error::io(dest, error)),
     }
@@ -447,15 +486,23 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
+        let custody = self.custody;
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
-            let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
-            let _guard = lock.lock()?;
-            if link_create_only(&root, staged.path(), &root.join(key.as_str()), apple_sync)? {
-                Ok(CreateOutcome::Created(object_metadata::tag(generation)))
-            } else {
-                Ok(CreateOutcome::Occupied)
-            }
+            let dest = root.join(key.as_str());
+            let created = match custody {
+                Custody::Durable => {
+                    let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
+                    let _guard = lock.lock()?;
+                    link_create_only(&root, staged.path(), &dest, apple_sync)?
+                }
+                Custody::Ephemeral => {
+                    let (staged, _, _) = write_stage(&root, generation, StagePayload::Bytes(bytes))?;
+                    let _guard = lock.lock()?;
+                    link_unsynced(staged.path(), &dest)?
+                }
+            };
+            Ok(if created { CreateOutcome::Created(object_metadata::tag(generation)) } else { CreateOutcome::Occupied })
         }).await
     }
 
@@ -1282,8 +1329,18 @@ mod tests {
         let cfg = FsConfig::new(dir.path());
         let root = StorageRoot::parse("cell-a").unwrap();
         let opened = cfg.open(IoRegion::new(), &root).await.unwrap();
-        let (units, spaces) = opened.open_units(|units, _, _| Ok::<_, Error>(units)).unwrap();
+        let ((units, leases), spaces) = opened.open_units(|units, _, _, leases| Ok::<_, Error>((units, leases))).unwrap();
         let retirement = cfg.open_retirement(IoRegion::new(), &root).await.unwrap();
+
+        // Ephemeral custody: the same namespace, create-only and content-checked, retired by the durable erase.
+        let held = ObjectKey::new("held-answers/db/0000000000000001/digest").unwrap();
+        assert_eq!(leases.namespace(), units.namespace());
+        leases.hold(&held, Bytes::from_static(b"witness")).await.unwrap();
+        leases.hold(&held, Bytes::from_static(b"witness")).await.unwrap();
+        assert!(matches!(leases.hold(&held, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        assert!(dir.path().join("cell-a/leases").join(held.as_str()).is_file());
+        assert_eq!(retirement.erase_lease(&held).await.unwrap(), EraseOutcome::Settled);
+        assert!(matches!(leases.head(&held, &ReadContext::foreground()).await, Err(Error::MissingObject(_))));
 
         let key = ObjectKey::new("segment/01").unwrap();
         let pub1 = units.publish(&key, Bytes::from_static(b"sealed-bytes")).await.unwrap();

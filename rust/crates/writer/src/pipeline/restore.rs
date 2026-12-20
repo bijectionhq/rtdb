@@ -174,8 +174,8 @@ impl Forks<'_> {
             let seat_log = seat.log.clone();
             let seat_segment = seat.segment();
             self.reconcile_awake_row_deadlines(&seat_log, writer_epoch, &seat_segment, restore.position, restore.cap, restore.at, time).await?;
-            rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
-                .raise_floor(restore.at).await?;
+            rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
+                .raise_held_answer_floor(self.database.options.database, restore.at).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
@@ -990,8 +990,8 @@ impl Forks<'_> {
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let last_restore = SealedRestore::decode_with_replication(&recorded.sealed_restore, log.facts(), log.verifier.replication()).map_err(restore_proof_error)?;
         let evidence = parked_restore_cut(head.value.recorded(), &last_restore.opening, recorded.marker.frame_digest)?;
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
-            .raise_floor(recorded.restore.at).await?;
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.database.store)
+            .raise_held_answer_floor(self.database.options.database, recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };

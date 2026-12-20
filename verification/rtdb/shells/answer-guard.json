@@ -218,7 +218,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(Arc::clone\\(self\\.storage\\.store\\(\\)\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.object_retirement\\(\\), \\|body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(&subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
+        "the family purge retires held ranges before recording settlement": "(?s)for database in answer_databases \\{.*?HeldAnswers::new\\(self\\.storage\\.store\\(\\)\\.ephemeral_custody\\(\\), database\\)\\s*\\.purge_matching\\(self\\.storage\\.object_retirement\\(\\), \\|body\\| \\{\\s*[^\\n]*\\n\\s*if !RecordedAnswer::is_recorded_body\\(body\\) \\{ return Ok\\(true\\); \\}\\s*let Some\\(\\(cut, erasure\\)\\) = RecordedAnswer::recorded_erasure_for_purge\\(body\\)\\? else \\{ return Ok\\(true\\); \\};\\s*let source = source_cuts\\.bind\\(rtdb_value::coord::SpaceId::catalog\\(cut\\.basis\\.database\\)\\)\\?;\\s*let subjects = source\\.subjects\\(&subjects\\);\\s*Ok\\(erasure\\.intersects\\(\\s*\\|unit\\| closed_units\\.contains\\(&unit\\.0\\),\\s*\\|table, version\\| subjects\\.slot\\(.*?\\}\\)\\.await\\?;.*?EraseProgress::Settled"
       }
     },
     {
@@ -429,7 +429,7 @@
         "rust/crates/reclaim-ledger/src/held_answers.rs"
       ],
       "require": {
-        "Held body authentication checks the addressed digest after a fresh read": "async fn find\\(&self, handle: AnswerHandle\\)[\\s\\S]*?match self\\.store\\.read_object\\(&key, ObjectRead::FreshExact\\(size\\)\\)\\.await \\{\\s*Ok\\(body\\) if AnswerHandle::from_body\\(handle\\.position, &body\\) == handle => \\{\\s*Ok\\(\\(handle\\.position >= self\\.floor\\(\\)\\.await\\?\\)\\.then_some\\(body\\)\\)\\s*\\},\\s*Ok\\(_\\) \\| Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(None\\),"
+        "Held body authentication checks the addressed digest after a fresh read": "async fn find\\(&self, handle: AnswerHandle\\)[\\s\\S]*?let body = match self\\.custody\\.read_exact\\(&key, size\\)\\.await \\{\\s*Ok\\(body\\) if AnswerHandle::from_body\\(handle\\.position, &body\\) == handle => Some\\(body\\),\\s*Ok\\(_\\) \\| Err\\(Error::MissingObject\\(_\\) \\| Error::CorruptUnit \\{ \\.\\. \\}\\) => None,\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),\\s*\\};\\s*let usable = witness_usable\\(handle\\.position, self\\.floor\\(\\)\\.await\\?, body\\.is_some\\(\\)\\);\\s*Ok\\(body\\.filter\\(\\|_\\| usable\\)\\)"
       }
     },
     {

@@ -1130,14 +1130,17 @@ impl<'a> CollectionRecords<'a> {
         format!("collection/tombstone/{}", database.simple())
     }
 
-    pub(crate) async fn held_answer_floor(&self, database: Uuid) -> Result<u64> {
+    /// The floor `database`'s read witnesses are judged at: a durable register, read through the witnesses' own ephemeral
+    /// custody, which can read it and never write it.
+    pub(crate) async fn held_answer_floor(custody: &rtdb_unit_store::ephemeral::EphemeralCustody, database: Uuid) -> Result<u64> {
         let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
-        let observed = self.store.get_tagged(&key).await?;
-        held_answer_floor_at(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))
+        let observed = custody.read_register(&key).await?;
+        held_answer_floor_at(&key, observed.as_deref())
     }
 
-    /// Retires old answer addresses without granting the writer physical deletion.
-    pub(crate) async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
+    /// Raises `database`'s held-answer floor, the durable Settlement fact that ends every read witness below it
+    /// (`Lease.expire`), without granting the writer physical deletion. Its write is barrier-synced, unlike the witnesses'.
+    pub async fn raise_held_answer_floor(&self, database: Uuid, floor: u64) -> Result<()> {
         let key = CollectionKey::HeldAnswerFloor { database }.encode()?;
         let encoded = Bytes::copy_from_slice(&floor.to_be_bytes());
         let mut backoff = self.store.cas_backoff();

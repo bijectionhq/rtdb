@@ -1179,7 +1179,7 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
 async fn a_valid_transfer_cannot_resolve_an_empty_sibling_attempt() {
     let blob = MemoryBlobStore::new("ns-fork-siblings");
     let (opened, _) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-    let (space, spaces) = opened.open_units(|space, _, _| Ok::<_, Error>(space)).unwrap();
+    let (space, spaces) = opened.open_units(|space, _, _, _| Ok::<_, Error>(space)).unwrap();
     let registers = RegisterStore::new(spaces.registers);
     let staging = ForkStaging::new(&registers, "test-domain", Db(Uuid::from_u128(41))).unwrap();
     let a = staging.start(staging.prepare(Uuid::from_u128(42), 50).await.unwrap()).await.unwrap();

@@ -798,7 +798,7 @@ impl WriterHandle {
 
         maintenance_authority::require_public_submit(&submit)?;
         let database = Uuid::from_bytes(self.database_id);
-        let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
+        let local = rtdb_reclaim_ledger::held_answers::HeldAnswers::new(self.buffers.object_store().ephemeral_custody(), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
         let mut options = options;
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)

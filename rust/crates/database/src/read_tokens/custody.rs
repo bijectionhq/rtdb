@@ -12,7 +12,7 @@ pub(super) struct AnswerCustody {
 
 impl AnswerCustody {
     pub(super) async fn hold(&self, handle: AnswerHandle, body: Vec<u8>) -> Result<AnswerHandle> {
-        self.home.put(handle, body).await?;
+        self.home.hold(handle, body).await?;
         Ok(handle)
     }
 }
@@ -30,7 +30,7 @@ impl AnswerHolds for AnswerCustody {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, sync::Arc};
+    use std::collections::BTreeMap;
 
     use uuid::Uuid;
     use rtdb_reclaim_ledger::{held_answers::HeldManifest, held_answers::HeldPart};
@@ -41,14 +41,14 @@ mod tests {
     async fn a_followed_reader_refuses_a_placed_held_manifest() {
         let database = Uuid::from_u128(1);
         let owner = Uuid::from_u128(2);
-        let store = Arc::new(rtdb_unit_store::memory::units());
+        let custody = rtdb_unit_store::memory::units().ephemeral_custody();
         let extent = HeldManifest::frame_part(b"extent");
         let part = AnswerHandle::from_body(4, &extent);
-        HeldAnswers::new(Arc::clone(&store), owner).put(part, extent).await.unwrap();
+        HeldAnswers::new(custody.clone(), owner).hold(part, extent).await.unwrap();
         let manifest = HeldManifest::new(4, BTreeMap::from([(1, HeldPart { database: owner, handle: part })])).unwrap();
         let handle = manifest.address();
-        let home = HeldAnswers::new(store, database);
-        home.put(handle, manifest.body()).await.unwrap();
+        let home = HeldAnswers::new(custody, database);
+        home.hold(handle, manifest.body()).await.unwrap();
 
         let custody = AnswerCustody { home };
         assert_eq!(custody.redeem(handle).await.unwrap_err().code, AnswerReadToken::invalid().code);

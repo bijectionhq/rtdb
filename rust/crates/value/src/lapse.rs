@@ -22,7 +22,9 @@
 
 use std::time::Duration;
 
-use logkeeper_law::{Lease, Verdict};
+/// The lease composition and its settlement line, for every RTDB lease whose fence is not a timestamp (a read witness's
+/// cut: `rtdb_reclaim_ledger::held_answers`).
+pub use logkeeper_law::{Lease, Verdict};
 
 use crate::timestamp::Timestamp;
 

@@ -272,9 +272,9 @@ impl UnitStore {
                 PlaintextCache::enable(&config, budget, page_lock)?
             }
         };
-        opened.open_units(|units, immutable, registers| {
+        opened.open_units(|units, immutable, registers, leases| {
             let backend = Arc::new(ProviderBackend {
-                units, immutable, registers, retry_sequence: std::sync::atomic::AtomicU64::new(0),
+                units, immutable, registers, leases, retry_sequence: std::sync::atomic::AtomicU64::new(0),
             });
             Ok(Self {
                 inner: backend,
@@ -295,6 +295,12 @@ impl UnitStore {
     /// Attaches the recovery history medium to the node that publishes and retires closures.
     pub fn with_recovery_history(self, recovery_history: impl RecoveryCopies + 'static) -> Self {
         Self { recovery_history: Some(Arc::new(recovery_history)), ..self }
+    }
+
+    /// This store's ephemeral custody: the one writer of the lease space, holding read witnesses without a barrier and
+    /// naming no durable write (see [`crate::ephemeral::EphemeralCustody`]).
+    pub fn ephemeral_custody(&self) -> crate::ephemeral::EphemeralCustody {
+        crate::ephemeral::EphemeralCustody::new(Arc::clone(&self.inner), self.read_ctx.clone())
     }
 
     pub fn has_recovery_history(&self) -> bool {
@@ -1331,12 +1337,14 @@ impl ByteSource<'_> {
 }
 
 /// Private backend holding the provider's disjoint spaces once `UnitStore::open_provider` consumes
-/// `OpenedProvider`. Only `UnitStore::store(SealedUnit)` writes to `units`.
-struct ProviderBackend {
+/// `OpenedProvider`. Only `UnitStore::store(SealedUnit)` writes to `units`, and only
+/// [`crate::ephemeral::EphemeralCustody::hold`] writes to `leases`.
+pub(crate) struct ProviderBackend {
     retry_sequence: std::sync::atomic::AtomicU64,
     units: rtdb_blob::UnitSpace,
     immutable: rtdb_blob::ImmutableSpace,
     registers: rtdb_blob::RegisterSpace,
+    leases: rtdb_blob::LeaseSpace,
 }
 
 impl ProviderBackend {
@@ -1366,7 +1374,7 @@ impl ProviderBackend {
         }
     }
 
-    async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
+    pub(crate) async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Unit => {
                 let meta = self.units.head(key, ctx).await?;
@@ -1380,14 +1388,26 @@ impl ProviderBackend {
                 Some((bytes, _)) => Ok(StoredObject { key: key.clone(), size: bytes.len() as u64 }),
                 None => Err(Error::MissingObject(key.to_string())),
             },
+            FamilySpace::Lease => {
+                let meta = self.leases.head(key, ctx).await?;
+                Ok(StoredObject { key: meta.key, size: meta.size })
+            }
         }
     }
 
-    async fn head_fresh(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
+    /// Holds a record of ephemeral custody without a barrier; a key of any durable family is refused.
+    pub(crate) async fn hold(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        match KeyFamily::of(key)?.space() {
+            FamilySpace::Lease => self.leases.hold(key, bytes).await.map(drop),
+            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Register => Err(Error::InvalidKey(key.to_string())),
+        }
+    }
+
+    pub(crate) async fn head_fresh(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<StoredObject> {
         self.head(key, ctx).await
     }
 
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>, ctx: &ReadContext) -> Result<Bytes> {
+    pub(crate) async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>, ctx: &ReadContext) -> Result<Bytes> {
         let range = match &read {
             ObjectRead::Range(r) => Some(r.clone()),
             _ => None,
@@ -1395,6 +1415,7 @@ impl ProviderBackend {
         let bytes = match KeyFamily::of(key)?.space() {
             FamilySpace::Unit => self.units.read(key, range, ctx).await?,
             FamilySpace::Immutable => self.immutable.read(key, range, ctx).await?,
+            FamilySpace::Lease => self.leases.read(key, range, ctx).await?,
             FamilySpace::Register => {
                 let (all, _) = self
                     .registers
@@ -1446,9 +1467,9 @@ impl ProviderBackend {
         }
     }
 
-    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+    pub(crate) async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
         match KeyFamily::of(key)?.space() {
-            FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
             FamilySpace::Register => self.registers.get_tagged(key, ctx).await,
             FamilySpace::Immutable => self.immutable.get_tagged(key, ctx).await,
         }
@@ -1456,7 +1477,8 @@ impl ProviderBackend {
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         match KeyFamily::of(key)?.space() {
-            FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+            // A lease is held only through `hold`, without the durable create's barrier.
+            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
             FamilySpace::Immutable => self.immutable.create(key, bytes).await,
             FamilySpace::Register => self.registers.create(key, bytes).await,
         }
@@ -1465,7 +1487,7 @@ impl ProviderBackend {
     /// Creates `key` holding `bytes`, or accepts it already holding exactly `bytes`.
     async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         match KeyFamily::of(key)?.space() {
-            FamilySpace::Unit => Err(Error::InvalidKey(key.to_string())),
+            FamilySpace::Unit | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
             FamilySpace::Immutable => self.immutable.publish(key, bytes).await.map(drop),
             FamilySpace::Register => match self.registers.create(key, bytes.clone()).await? {
                 CreateOutcome::Created(_) => Ok(()),
@@ -1480,14 +1502,14 @@ impl ProviderBackend {
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Register => self.registers.replace(key, tag, bytes).await,
-            FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
+            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
         }
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<rtdb_blob::DeleteOutcome> {
         match KeyFamily::of(key)?.space() {
             FamilySpace::Register => self.registers.delete_tagged(key, tag).await,
-            FamilySpace::Unit | FamilySpace::Immutable => Err(Error::InvalidKey(key.to_string())),
+            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::InvalidKey(key.to_string())),
         }
     }
 
@@ -1497,12 +1519,14 @@ impl ProviderBackend {
                 Some(FamilySpace::Unit) => self.units.list_all(Some(directory), ctx).await?,
                 Some(FamilySpace::Immutable) => self.immutable.list_all(Some(directory), ctx).await?,
                 Some(FamilySpace::Register) => self.registers.list_all(Some(directory), ctx).await?,
+                Some(FamilySpace::Lease) => self.leases.list_all(Some(directory), ctx).await?,
                 None => return Ok(Vec::new()),
             },
             None => {
                 let mut entries = self.units.list_all(None, ctx).await?;
                 entries.extend(self.immutable.list_all(None, ctx).await?);
                 entries.extend(self.registers.list_all(None, ctx).await?);
+                entries.extend(self.leases.list_all(None, ctx).await?);
                 entries
             }
         };
@@ -1519,7 +1543,7 @@ impl ProviderBackend {
         Ok(listed)
     }
 
-    async fn list_page(
+    pub(crate) async fn list_page(
         &self,
         directory: &ObjectKey,
         after: Option<&rtdb_blob::ListContinuation>,
@@ -1530,6 +1554,7 @@ impl ProviderBackend {
             Some(FamilySpace::Unit) => self.units.list_page(Some(directory), after, limit, ctx).await?,
             Some(FamilySpace::Immutable) => self.immutable.list_page(Some(directory), after, limit, ctx).await?,
             Some(FamilySpace::Register) => self.registers.list_page(Some(directory), after, limit, ctx).await?,
+            Some(FamilySpace::Lease) => self.leases.list_page(Some(directory), after, limit, ctx).await?,
             None => return Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }),
         };
         if page.entries.len() > limit || page.next.as_ref().is_some_and(|next| Some(next) == after) {
@@ -1549,9 +1574,9 @@ impl ProviderBackend {
                 }
                 Ok(())
             }
-            // Units and immutable records are retired only through pass D's `RetirementHandle`.
-            FamilySpace::Unit | FamilySpace::Immutable => Err(Error::Unsupported(
-                "Units and immutable objects are retired only through RetirementHandle".into(),
+            // Units, immutable records and leases are retired only through pass D's `RetirementHandle`.
+            FamilySpace::Unit | FamilySpace::Immutable | FamilySpace::Lease => Err(Error::Unsupported(
+                "Units, immutable objects and leases are retired only through RetirementHandle".into(),
             )),
         }
     }
@@ -1665,6 +1690,7 @@ mod tests {
             let space = match KeyFamily::of(key).map(KeyFamily::space) {
                 Ok(FamilySpace::Immutable) => rtdb_blob::spaces::IMMUTABLE_SPACE_PREFIX,
                 Ok(FamilySpace::Register) => rtdb_blob::spaces::REGISTER_SPACE_PREFIX,
+                Ok(FamilySpace::Lease) => rtdb_blob::spaces::LEASE_SPACE_PREFIX,
                 Ok(FamilySpace::Unit) | Err(_) => rtdb_blob::spaces::UNIT_SPACE_PREFIX,
             };
             ObjectKey::new(space).unwrap().join(key).unwrap()

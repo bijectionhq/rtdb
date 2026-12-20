@@ -149,8 +149,10 @@ impl MemoryBlobStore {
                 max_age: Duration::from_secs(3600),
             },
         };
+        // One write, no client barrier: the lease space mounts the leaf itself.
         let opened = OpenedProvider::from_probed(
             profile,
+            Arc::clone(self) as Arc<dyn BlobStore>,
             Arc::clone(self) as Arc<dyn BlobStore>,
             root,
         )?;
@@ -168,7 +170,7 @@ impl MemoryBlobStore {
     ) -> Result<(OpenedProvider, RetirementHandle)> {
         let (probed, retirement) = self.open_with_retirement(root)?;
         let decorated = decorate(Arc::clone(self) as Arc<dyn BlobStore>);
-        Ok((OpenedProvider::from_probed(probed.profile, decorated, root)?, retirement))
+        Ok((OpenedProvider::from_probed(probed.profile, Arc::clone(&decorated), decorated, root)?, retirement))
     }
 
     pub fn set_clock_micros(&self, now_micros: i64) {

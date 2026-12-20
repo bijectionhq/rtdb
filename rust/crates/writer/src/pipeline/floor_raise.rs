@@ -46,8 +46,8 @@ impl WriterCore {
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
         let floor = history.in_force;
-        rtdb_reclaim_ledger::held_answers::HeldAnswers::new(Arc::clone(&self.store), self.options.database)
-            .raise_floor(floor.position).await?;
+        rtdb_reclaim_ledger::collection::CollectionRecords::new(&self.store)
+            .raise_held_answer_floor(self.options.database, floor.position).await?;
         if history.collected_before < raised_to.min(floor.position) {
             self.flush_read().report_collection().await?;
         }

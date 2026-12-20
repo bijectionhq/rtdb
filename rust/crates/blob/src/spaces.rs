@@ -25,6 +25,8 @@ pub const UNIT_SPACE_PREFIX: &str = "units";
 pub const IMMUTABLE_SPACE_PREFIX: &str = "immutable";
 /// Top-level disjoint space prefix for tag-CAS registers (`RegisterSpace`).
 pub const REGISTER_SPACE_PREFIX: &str = "registers";
+/// Top-level disjoint space prefix for ephemeral custody (`LeaseSpace`, moved into `UnitStore`).
+pub const LEASE_SPACE_PREFIX: &str = "leases";
 
 fn space_prefix(root: &StorageRoot, space: &str) -> Result<ObjectKey> {
     let segment = ObjectKey::new(space)?;
@@ -546,6 +548,69 @@ impl ImmutableSpace {
     }
 }
 
+/// Passive handle covering ONLY the `leases/` prefix under [`StorageRoot`]: ephemeral custody.
+///
+/// A record here is a Lease's holding, not a Settlement fact: losing it only ends the lease, which its redeemer observes
+/// and refuses, so its one write, [`Self::hold`], carries no durability barrier. The leaf decides what that means: the
+/// filesystem leaf mounts a handle that neither syncs the staged file nor its parent directories, while an object store's
+/// single PUT has no client barrier to drop. A record here is still create-only, content-checked on a repeat, and
+/// retired only through [`RetirementHandle::erase_lease`], so erasure and floor advances reach it as they reach any object.
+///
+/// Like [`UnitSpace`], it is moved only into `rtdb_unit_store::unit_store::UnitStore`, whose `EphemeralCustody` is its one
+/// writer: no durable family is ever written here, and no lease is ever written through a durable space.
+pub struct LeaseSpace(MountedSpace);
+
+impl LeaseSpace {
+    pub(crate) fn new(store: Arc<dyn BlobStore>, root: &StorageRoot) -> Result<Self> {
+        Ok(Self(MountedSpace { store, prefix: space_prefix(root, LEASE_SPACE_PREFIX)? }))
+    }
+
+    pub fn namespace(&self) -> &NamespaceId {
+        self.0.namespace()
+    }
+
+    pub fn prefix(&self) -> &ObjectKey {
+        self.0.prefix()
+    }
+
+    /// Holds `bytes` at `key` create-only, without a durability barrier; an identical existing record is a completed retry
+    /// and other bytes are `Error::ConflictingObject`.
+    pub async fn hold(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
+        self.0.publish(key, bytes).await
+    }
+
+    pub async fn read(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<Bytes> {
+        self.0.read(key, range, ctx).await
+    }
+
+    pub async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
+        self.0.head(key, ctx).await
+    }
+
+    pub async fn list_page(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        continuation: Option<&ListContinuation>,
+        limit: usize,
+        ctx: &ReadContext,
+    ) -> Result<ListPage> {
+        self.0.list_page(subprefix, continuation, limit, ctx).await
+    }
+
+    pub async fn list_all(
+        &self,
+        subprefix: Option<&ObjectKey>,
+        ctx: &ReadContext,
+    ) -> Result<Vec<BlobMeta>> {
+        self.0.list_all(subprefix, ctx).await
+    }
+}
+
 /// Passive handle covering ONLY the `registers/` prefix under [`StorageRoot`].
 /// Always permits tag-CAS replace and tagged delete, including for cells (Pass L §3.1).
 #[derive(Clone)]
@@ -652,6 +717,7 @@ pub struct RetirementHandle {
     units_prefix: ObjectKey,
     immutable_prefix: ObjectKey,
     registers_prefix: ObjectKey,
+    leases_prefix: ObjectKey,
 }
 
 impl RetirementHandle {
@@ -661,6 +727,7 @@ impl RetirementHandle {
             units_prefix: space_prefix(root, UNIT_SPACE_PREFIX)?,
             immutable_prefix: space_prefix(root, IMMUTABLE_SPACE_PREFIX)?,
             registers_prefix: RegisterSpace::physical_prefix(root)?,
+            leases_prefix: space_prefix(root, LEASE_SPACE_PREFIX)?,
         })
     }
 
@@ -683,6 +750,13 @@ impl RetirementHandle {
     /// Exact all-versions erasure of a register under `registers/`.
     pub async fn erase_register(&self, key: &ObjectKey) -> Result<EraseOutcome> {
         let full = self.registers_prefix.join(key)?;
+        self.retirement.erase(&full).await
+    }
+
+    /// Exact all-versions erasure of an ephemeral record under `leases/`. The erase itself is durable: a removed lease
+    /// never reappears, though its write carried no barrier.
+    pub async fn erase_lease(&self, key: &ObjectKey) -> Result<EraseOutcome> {
+        let full = self.leases_prefix.join(key)?;
         self.retirement.erase(&full).await
     }
 
@@ -709,9 +783,10 @@ pub struct ProviderSpaces {
 
 /// Complete output of a provider leaf's single probing `open` (Pass L §3.1).
 ///
-/// `units` is private and is moved only into `rtdb_unit_store::unit_store::UnitStore::open_provider`,
-/// so no caller outside `rtdb-unit-store` ever holds `UnitSpace` or writes unsealed bytes to a
-/// sealed family (invariant 5).
+/// `units` and `leases` are private and are moved only into
+/// `rtdb_unit_store::unit_store::UnitStore::open_provider`, so no caller outside `rtdb-unit-store` ever holds
+/// `UnitSpace` or writes unsealed bytes to a sealed family (invariant 5), and none holds `LeaseSpace` to write a durable
+/// record without its barrier.
 ///
 /// ```compile_fail
 /// use bytes::Bytes;
@@ -721,24 +796,41 @@ pub struct ProviderSpaces {
 ///     let _ = opened.units.publish(key, Bytes::from_static(b"unsealed")).await;
 /// }
 /// ```
+///
+/// ```compile_fail
+/// use bytes::Bytes;
+/// use rtdb_blob::{ObjectKey, OpenedProvider};
+///
+/// async fn unbarriered_write(opened: OpenedProvider, key: &ObjectKey) {
+///     let _ = opened.leases.hold(key, Bytes::from_static(b"a root without its barrier")).await;
+/// }
+/// ```
 pub struct OpenedProvider {
     pub profile: ProviderProfile,
     units: UnitSpace,
+    leases: LeaseSpace,
     pub immutable: ImmutableSpace,
     pub registers: RegisterSpace,
 }
 
 impl OpenedProvider {
-    /// Constructs the disjoint-prefix handles from an already-probed leaf store and root.
+    /// Constructs the disjoint-prefix handles from an already-probed leaf store and root. `leases` is the leaf's
+    /// handle for ephemeral custody on the same namespace: a barrier-free handle where the leaf barrier-syncs its durable
+    /// writes (the filesystem), and the leaf itself where its one write carries no client barrier (object stores, memory).
     pub fn from_probed(
         profile: ProviderProfile,
         store: Arc<dyn BlobStore>,
+        leases: Arc<dyn BlobStore>,
         root: &StorageRoot,
     ) -> Result<Self> {
+        if leases.namespace() != store.namespace() {
+            return Err(Error::Task("a lease store must share its leaf's namespace".into()));
+        }
         let units = UnitSpace::new(Arc::clone(&store), root)?;
+        let leases = LeaseSpace::new(leases, root)?;
         let immutable = ImmutableSpace::new(Arc::clone(&store), root)?;
         let registers = RegisterSpace::new(store, root)?;
-        Ok(Self { profile, units, immutable, registers })
+        Ok(Self { profile, units, leases, immutable, registers })
     }
 
     /// Decorates every disjoint space's underlying [`BlobStore`] with a passive deterministic fault decorator.
@@ -751,25 +843,26 @@ impl OpenedProvider {
         Self {
             profile: self.profile,
             units: UnitSpace(self.units.0.faulty(consultation.clone(), process.clone())),
+            leases: LeaseSpace(self.leases.0.faulty(consultation.clone(), process.clone())),
             immutable: ImmutableSpace(self.immutable.0.faulty(consultation.clone(), process.clone())),
             registers: self.registers.faulty(consultation, process),
         }
     }
 
-    /// Consumes `OpenedProvider`, moving its private [`UnitSpace`] into `open_units`
+    /// Consumes `OpenedProvider`, moving its private [`UnitSpace`] and [`LeaseSpace`] into `open_units`
     /// (`rtdb_unit_store::unit_store::UnitStore::open_provider`) and returning the opened store
     /// alongside the remaining disjoint [`ProviderSpaces`].
     #[doc(hidden)]
     pub fn open_units<T, E>(
         self,
-        open_units: impl FnOnce(UnitSpace, ImmutableSpace, RegisterSpace) -> std::result::Result<T, E>,
+        open_units: impl FnOnce(UnitSpace, ImmutableSpace, RegisterSpace, LeaseSpace) -> std::result::Result<T, E>,
     ) -> std::result::Result<(T, ProviderSpaces), E> {
         let spaces = ProviderSpaces {
             profile: self.profile,
             immutable: self.immutable.clone(),
             registers: self.registers.clone(),
         };
-        let opened = open_units(self.units, self.immutable, self.registers)?;
+        let opened = open_units(self.units, self.immutable, self.registers, self.leases)?;
         Ok((opened, spaces))
     }
 }

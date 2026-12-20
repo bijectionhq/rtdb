@@ -1145,7 +1145,7 @@ impl Reclamation<'_> {
         }
         if !matches!(head.value, Head::End { .. }) {
             collected.deleted += rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
-                Arc::clone(self.storage.store()), log.database(),
+                self.storage.store().ephemeral_custody(), log.database(),
             ).collect_retired(self.storage.object_retirement()).await?;
             let retired = self.retire_erases(log.database()).await?;
             collected.deleted += retired.deleted;

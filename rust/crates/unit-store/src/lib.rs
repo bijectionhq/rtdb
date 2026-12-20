@@ -17,6 +17,7 @@ pub mod page_view;
 pub mod passthrough;
 pub mod publication;
 pub mod errors;
+pub mod ephemeral;
 pub mod retirement;
 
 pub use rtdb_blob::io_region;

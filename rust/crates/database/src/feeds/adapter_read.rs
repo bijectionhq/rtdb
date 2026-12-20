@@ -9182,7 +9182,9 @@ mod covering_scan_tests {
         let ring: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
             rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(kms, domain, stored_keys),
         );
-        let tokens = crate::read_tokens::ReadTokens::new(db_uuid, ring, Arc::clone(&store_backend));
+        let tokens = crate::read_tokens::ReadTokens::new(
+            db_uuid, ring, store_backend.ephemeral_custody(), Arc::clone(store_backend.keys().entropy()),
+        );
         assert!(store_backend.list(Some(&held_prefix)).await.unwrap().is_empty());
 
         let (recorded_pool, recorded_io) = storage_pool.observe_io();

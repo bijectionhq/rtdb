@@ -282,7 +282,8 @@ pub(crate) async fn open_provider(
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
     let (store, profile) = open_probed(config, http, credentials, io).await?;
-    OpenedProvider::from_probed(profile, store, storage_root)
+    // The provider's one PUT carries no client barrier: the lease space mounts the leaf itself.
+    OpenedProvider::from_probed(profile, store.clone(), store, storage_root)
 }
 
 pub(crate) async fn open_retirement(

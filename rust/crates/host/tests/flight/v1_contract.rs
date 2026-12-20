@@ -620,7 +620,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             rtdb_database::read_tokens::ReadTokens::new(
                 self.database,
                 Arc::clone(&self.tokens),
-                Arc::clone(self.inner.placed().files().engine_files().object_store()),
+                self.inner.placed().files().engine_files().object_store().ephemeral_custody(),
+                Arc::clone(self.inner.placed().files().engine_files().object_store().keys().entropy()),
             )
         }
 
