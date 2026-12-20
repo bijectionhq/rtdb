@@ -27,6 +27,7 @@
 -- At covers the predecessor through the probe, starting at negative infinity on vacancy.
 -- Present extends that interval through the first later visible sample or to positive infinity on vacancy.
 -- Ordered change delivery retains point and half-open span edits even on empty input, with stable commit-local ordinals through purge.
+-- Closure removes a put image and leaves its point retraction at the same ordinal, so replay cannot resurrect an overwritten sample.
 -- Full interests receive the admitted edit without unit identities and id-only interests receive a touch.
 -- Refuse keyed lanes, filters and column projections on native series.
 -- A sealed EmptyRange witness authenticates a retained absence interval on one owner.

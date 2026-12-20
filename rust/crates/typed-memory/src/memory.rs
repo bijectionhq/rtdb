@@ -1396,7 +1396,7 @@ impl StoredChange {
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
         let (mut change, ended) = self.masked(erased, admitted);
         let visible = match &change.action {
-            ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| erased.contains(unit)),
+            ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility),
             ChangeAction::Put(row) => admitted(row),
             ChangeAction::Delete | ChangeAction::Erased => ended || access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
@@ -1413,6 +1413,9 @@ impl StoredChange {
     /// A masked removal names its row only to such a reader, who otherwise would hold the row as live.
     fn masked(&self, erased: &BTreeSet<UnitDigest>, admitted: impl Fn(&Row) -> bool) -> (RowChange<&Row>, bool) {
         let mut change = self.change.as_ref();
+        if let ChangeAction::InstantSeries(edit) = &mut change.action {
+            rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
+        }
         match &change.action {
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 change.action = ChangeAction::Erased;
@@ -1439,14 +1442,11 @@ impl StoredChange {
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown.
     fn purge(&mut self, erased: &BTreeSet<UnitDigest>) {
+        if let ChangeAction::InstantSeries(edit) = &mut self.change.action {
+            rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
+            return;
+        }
         match &self.change.action {
-            ChangeAction::InstantSeries(edit) if matches!(&edit.op, rtdb_typed::instant::Op::Put(sample)
-                if sample.is_erased(|unit| erased.contains(unit))) => {
-                self.change.action = ChangeAction::ErasedAddress;
-                self.change.before.clear();
-                self.change.id.clear();
-                self.change.place.clear();
-            }
             ChangeAction::Put(row) if row_erased(row, erased) => {
                 self.change.action = ChangeAction::Erased;
                 self.change.before.clear();

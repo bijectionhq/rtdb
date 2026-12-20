@@ -187,6 +187,27 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_replacement_preserves_its_point_and_the_unseen_dependency() {
+        let query = query(ValidSelect::Present(10));
+        let answer = select_at(&query, &[5, 20]);
+        let mut replacement = sample(20);
+        replacement.units.insert(b"unit/closed".to_vec());
+        let mut edit = Edit { table: query.predicate.table.clone(), place: vec![1], series_id: vec![3],
+            op: Op::Put(replacement), key_payload: vec![1], label: vec![1] };
+        crate::changes::purge_series_event(&mut edit, |unit| *unit == UnitDigest::of(b"unit/closed"));
+        assert_eq!(edit.op, Op::Point(20));
+        assert!(answer.intersects(&query, &edit));
+        edit.op = Op::Span { from: -10, to: Some(5) };
+        assert!(!answer.intersects(&query, &edit));
+        edit.op = Op::Point(21);
+        assert!(!answer.intersects(&query, &edit));
+        edit.place = vec![2];
+        assert!(answer.intersects(&query, &edit));
+        edit.series_id = vec![4];
+        assert!(!answer.intersects(&query, &edit));
+    }
+
+    #[test]
     fn replacing_an_identical_predecessor_changes_its_origin_and_witness() {
         let query = query(ValidSelect::At(10));
         let first = select_at(&query, &[5, 20]);

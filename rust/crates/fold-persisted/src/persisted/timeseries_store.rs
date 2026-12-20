@@ -820,10 +820,9 @@ impl InstantSeriesManifest {
     }
 
     pub fn purge_events(&mut self, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool) {
-        self.events.retain(|_, events| {
-            events.retain(|(_, edit)| !matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if sample.is_erased(&closed)));
-            !events.is_empty()
-        });
+        for (_, edit) in self.events.values_mut().flatten() {
+            rtdb_typed::changes::purge_series_event(edit, &closed);
+        }
     }
 
     pub fn select_samples(

@@ -522,7 +522,7 @@ impl Predecessor for PredecessorView<'_> {
             for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(at.basis.position()), std::ops::Bound::Unbounded)) {
                 if entry.feed.iter().any(|change| matches!(&change.change.action,
                     ChangeAction::InstantSeries(edit) if selected.intersects(query, edit)
-                        && rtdb_typed::changes::admits_series_event(edit, self.scope, change.visibility.as_ref(), |unit| self.erased.contains(unit))))
+                        && rtdb_typed::changes::admits_series_event(edit, self.scope, change.visibility.as_ref())))
                 { return Ok(Some(Version(version))); }
             }
             return Ok(None);

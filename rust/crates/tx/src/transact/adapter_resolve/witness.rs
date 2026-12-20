@@ -226,7 +226,7 @@ pub(super) fn answer_changed(
         let visibility = view.meta().visibility(&table.table_ref());
         for (&version, events) in edits {
             if events.iter().any(|(_, edit)| selected.intersects(query, edit)
-                && rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| masks.closes(&unit.0)))
+                && rtdb_typed::changes::admits_series_event(edit, scope, visibility))
             {
                 return Ok(WitnessCheck::Checked { first: Some(version), expiry: None });
             }

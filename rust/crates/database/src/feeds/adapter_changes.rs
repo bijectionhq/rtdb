@@ -738,7 +738,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), version.0));
             for (ordinal, edit) in edits {
                 if edit.table.table_ref() != *table
-                    || !rtdb_typed::changes::admits_series_event(edit, scope, visibility, |unit| masks.closes(&unit.0))
+                    || !rtdb_typed::changes::admits_series_event(edit, scope, visibility)
                 { continue; }
                 let key = rtdb_value::place::row_key(&edit.place, &edit.series_id);
                 if !ranges.iter().any(|(lo, hi)| lo <= &key && hi.as_ref().is_none_or(|end| end.is_empty() || &key < end)) {
@@ -747,8 +747,10 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 let event_key = change_event_key(table, ChangeEventOrder::Writer(*ordinal), &[b"instant", &key]);
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
                 charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
+                let mut event = edit.clone();
+                rtdb_typed::changes::purge_series_event(&mut event, |unit| masks.closes(&unit.0));
                 touches.push(AdapterTouch {
-                    at: version.0, event_key, key, change: AdapterChange::InstantSeries(edit.clone()),
+                    at: version.0, event_key, key, change: AdapterChange::InstantSeries(event),
                     admission: None, before: Vec::new(), masked_before: false, transition_cut: None,
                     visible: true, withheld: false, latest_erasure: None,
                 });

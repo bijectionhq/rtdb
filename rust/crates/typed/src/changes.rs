@@ -261,12 +261,19 @@ pub fn series_event_bytes(edit: &crate::instant::Edit) -> usize {
         + edit.key_payload.len() + edit.label.len() + payload
 }
 
+/// A put retracts the previous sample and then appends. Closing the appended
+/// sample removes only its image. The original point and ordinal still apply.
+pub fn purge_series_event(edit: &mut crate::instant::Edit, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool) {
+    if let crate::instant::Op::Put(sample) = &edit.op && sample.is_erased(closed) {
+        edit.op = crate::instant::Op::Point(sample.at_micros);
+    }
+}
+
 pub fn admits_series_event(edit: &crate::instant::Edit, scope: &rtdb_value::labels::ReaderScope,
-    visibility: Option<&rtdb_value::labels::Visibility>, closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool,
+    visibility: Option<&rtdb_value::labels::Visibility>,
 ) -> bool {
     let label = visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() });
     scope.for_table(visibility.is_some()).admits(label)
-        && !matches!(&edit.op, crate::instant::Op::Put(sample) if sample.is_erased(closed))
 }
 
 impl<Image> RowChange<Image> {
