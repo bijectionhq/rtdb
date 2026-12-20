@@ -695,7 +695,7 @@ abbrev Entry := Nat × Option Int
 
 def holds (lo untilTime : Option Int) : Bool :=
   match lo, untilTime with
-  | some t, some d => decide (t < d)
+  | some t, some d => Logkeeper.Lease.liveAt t d
   | _, _ => true
 
 def merge (a b : Option Int) : Option Int :=
@@ -714,6 +714,22 @@ def record (cap : Nat) (evict : List Entry → List Entry) (lo : Option Int)
   if live.any (fun e => e.1 == name) then
     live.map fun e => if e.1 = name then (name, merge e.2 expiry) else e
   else (name, expiry) :: (if live.length < cap then live else evict live)
+
+theorem rejected_acquire_bounds_close {cap name : Nat} {evict : List Entry → List Entry}
+    {lo : Option Int} {xs : List Entry} {old : Option Int} {expiry floor : Int}
+    (present : (name, old) ∈ survivors lo xs) (early : floor < expiry) :
+    (name, merge old (some expiry)) ∈
+      survivors (some floor) (record cap evict lo xs name (some expiry)) := by
+  have found : (survivors lo xs).any (fun e => e.1 == name) = true :=
+    List.any_eq_true.mpr ⟨(name, old), present, by simp⟩
+  apply List.mem_filter.mpr
+  constructor
+  · simp only [record, found, if_true]
+    exact List.mem_map.mpr ⟨(name, old), present, by simp⟩
+  · cases old with
+    | none => exact (Logkeeper.Lease.liveAt_iff _ _).mpr early
+    | some prior =>
+      exact (Logkeeper.Lease.liveAt_iff _ _).mpr (lt_of_lt_of_le early (le_max_right prior expiry))
 
 theorem replay_keeps_other {cap name : Nat} {evict : List Entry → List Entry}
     {lo expiry : Option Int} {xs : List Entry} {old other : Entry}
