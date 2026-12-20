@@ -948,8 +948,13 @@ mod tests {
         ).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let wall = Arc::clone(det.effects().wall());
-        let window = DeliveryDeadline::answer_window(monotonic, wall);
+        let window = DeliveryDeadline::answer_window(Arc::clone(&monotonic), wall);
         let wire = window.relay_witness(10, 12).unwrap();
+        let anchor = RelayAnchor::sample(monotonic.as_ref());
+        assert!(DeliveryDeadline::relayed(&wire, &anchor, Arc::clone(&monotonic)).is_some());
+        let consumed = window.relay_witness(10, wire.deadline_us).unwrap();
+        assert_eq!(consumed.deadline_us, wire.deadline_us);
+        assert!(DeliveryDeadline::relayed(&consumed, &anchor, monotonic).is_none());
         assert_eq!((wire.floor_us, wire.ceiling_us), (10, 12));
         assert!(wire.deadline_us > 10 && wire.deadline_us <= 10 + i64::try_from(GRANT_WINDOW.as_micros()).unwrap());
     }

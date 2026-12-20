@@ -136,8 +136,7 @@ open Logkeeper.WitnessedTime in
 /-- Its floor is the rule's `meet (forget retained) fresh`, so `passed` judges exactly as `canon` does. -/
 theorem keeperAdvance_floor (retained : Option Int) (lo hi : Int) :
     (canon.meet (canon.forget ⟨retained, none⟩) ⟨some lo, some hi⟩).floor = some (keeperAdvance retained lo hi).1 := by
-  rw [canon_meet_forget]
-  rfl
+  exact congrArg Witness.floor (canon_meet_forget retained none lo hi)
 
 theorem keeperAdvance_ordered (retained : Option Int) (lo hi : Int) :
     (keeperAdvance retained lo hi).1 ≤ (keeperAdvance retained lo hi).2 :=
@@ -161,8 +160,48 @@ open Logkeeper.WitnessedTime in
 /-- Where the refusing rule answered, the total rule answers the same. -/
 theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
     (hok : Overlap.rtdbAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
-  cases retained <;> simp only [Overlap.rtdbAdvance] at hok <;> split at hok <;>
-    simp_all [keeperAdvance] <;> omega
+  have agreed := Overlap.rtdbAdvance_eq_meet retained lo hi m h hok
+  rw [canon_meet_forget] at agreed
+  have floor : (match retained with | some r => max r lo | none => lo) = m :=
+    Option.some.inj (congrArg Witness.floor agreed)
+  have ceiling : hi = h := Option.some.inj (congrArg Witness.ceiling agreed)
+  have ordered : m ≤ h := by
+    by_contra reversed
+    have crosses : hi < (match retained with | some r => max r lo | none => lo) := by
+      rw [floor, ceiling]
+      exact lt_of_not_ge reversed
+    simp [Overlap.rtdbAdvance, crosses] at hok
+  unfold keeperAdvance
+  rw [floor, ceiling, max_eq_left ordered]
+
+open Logkeeper.WitnessedTime in
+/-- The origin caps delivery at floor + remaining, while the hop carries
+the ceiling forward. This characterizes the verdict, before rate rounding
+and credential checks can further shorten delivery. -/
+theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining : Nat}
+    (cap : Relay.cap ⟨some lo, some hi⟩ remaining = some deadline)
+    (fit : hi + elapsed ≤ Logkeeper.DurableTime.i64Max) :
+    Relay.judge ⟨some lo, some hi⟩ elapsed deadline = .notYet ↔
+      0 < remaining ∧ hi + elapsed < lo + remaining := by
+  have armed : Witness.arm ⟨none, some lo⟩ remaining = some deadline := cap
+  obtain ⟨origin, same, _, eq⟩ := Witness.arm_eq_some armed
+  obtain rfl := Option.some.inj same
+  rw [Relay.judge, Relay.carry_some fit, canon_judge]
+  by_cases past : deadline ≤ lo
+  · rw [if_pos past]
+    exact iff_of_false (by decide) (by omega)
+  · rw [if_neg past]
+    by_cases live : hi + elapsed < deadline
+    · rw [if_pos live]
+      exact iff_of_true rfl (by omega)
+    · rw [if_neg live]
+      exact iff_of_false (by decide) (by omega)
+
+open Logkeeper.WitnessedTime in
+theorem relay_width_consumes_the_entire_window :
+    Relay.cap ⟨some 10, some 40⟩ 30 = some 40 ∧
+    Relay.judge ⟨some 10, some 40⟩ 0 40 = .undetermined ∧
+    Relay.judge ⟨some 10, some 38⟩ 0 40 = .notYet := by decide
 
 open Logkeeper.WitnessedTime in
 /-- **The false clock-fault alarm is gone.** `Overlap.rtdbAdvance_refuses_honest_overlap`'s rounds: `A` spans `[0, 10]`
