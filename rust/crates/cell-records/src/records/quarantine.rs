@@ -139,15 +139,10 @@ impl ControlRecords {
 
     pub async fn forget_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
         let prefix = ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()])?;
-        let evidence = self.quarantine_evidence();
-        let mut after = None;
-        loop {
-            let page = evidence.list_page(&prefix, after.as_deref(), 128).await?;
-            for key in &page {
-                self.store.delete(key).await?;
-            }
-            if page.len() < 128 { break; }
-            after = page.into_iter().last();
+        // A limited register listing still scans the whole provider
+        // directory. Finish one enumeration before the first deletion.
+        for key in self.quarantine_evidence().list_all(&prefix).await? {
+            self.store.delete(&key).await?;
         }
         self.store.delete(self.quarantine_key(cell, db)?.as_str()).await
     }

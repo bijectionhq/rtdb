@@ -1099,4 +1099,4 @@ Clearance spends only the checked successor revision with unchanged standing.
 A second replacement, even with identical standing, invalidates that decision.
 Drop has its own selected envelope over a parked predecessor.
 A rootless Hot end cannot authorize that disposal.
-Incident records remain until storage disposal and are removed in database-scoped pages.
+Incident records remain until storage disposal and are enumerated once under the database prefix before deletion.
