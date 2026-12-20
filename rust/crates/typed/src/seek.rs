@@ -195,10 +195,8 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
     (lo, hi)
 }
 
-/// The `changes` entry of the row `id` at `place` for the batch at `position`.
-pub fn changes_key(place: &[u8], position: u64, id: &[u8]) -> Vec<u8> {
-    [ordered_place(place).as_slice(), &position.to_be_bytes(), id].concat()
-}
+mod posting;
+pub use posting::changes_key;
 
 /// The `changes` entries at `place` of the batches after `since`.
 pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
@@ -222,23 +220,15 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
     Some(row_key(&place, rest.get(skip..)?))
 }
 
-/// One index entry a batch writes. Every entry names the `place` of the row it indexes: where its table is placed
-/// (SHARD-v2), the entry lies at that place, as the row does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entry {
-    /// Puts the entry at `key` of `index`, naming the row at storage key `row`.
-    Put { index: TableRef, key: Vec<u8>, row: Vec<u8>, place: Vec<u8> },
-    /// Erases the entry at `key` of `index`.
-    Erase { index: TableRef, key: Vec<u8>, place: Vec<u8> },
-    /// Ends the entry at `key` of `index` from the batch on, as a delete ends a row: reads at earlier cuts keep it.
-    End { index: TableRef, key: Vec<u8>, place: Vec<u8> },
-}
+/// A typed index entry names the table holding its posting.
+pub type Entry = posting::Entry<TableRef>;
 
 /// The entries a put of `row` into `table` by the batch at `position` writes.
 pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
     let key = row.key();
     let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone(), place: row.place.clone() };
-    let mut entries = vec![put(Index::Places, places_key(&row.place)), put(Index::Changes, changes_key(&row.place, position, &row.id))];
+    let places = put(Index::Places, places_key(&row.place));
+    let mut entries = posting::row_entries(Index::Changes.of(table), &row.place, position, &row.id, &key, Some(places));
     entries.extend(row.units.iter().map(|unit| put(Index::Units, units_key(unit, &key))));
     if let Some(expires) = row.expires {
         entries.push(put(Index::Expires, expires_key(&row.place, expires, &row.id)));
@@ -250,7 +240,7 @@ pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
 /// and one `units` entry per unit the delete carries, or the end of those of the erased `units` the row's versions carried.
 pub fn removal_entries(table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
-    let mut entries = vec![Entry::Put { index: Index::Changes.of(table), key: changes_key(place, position, id), row: key.to_vec(), place: place.to_vec() }];
+    let mut entries = posting::row_entries(Index::Changes.of(table), place, position, id, key, None);
     if erased {
         entries.extend(units.iter().map(|unit| Entry::Erase { index: Index::Units.of(table), key: units_key(unit, key), place: place.to_vec() }));
     } else {
@@ -944,6 +934,25 @@ mod tests {
             let key = changes_key(place, 42, b"row");
             assert_eq!(split_changes_key(&key), Some((place.to_vec(), 42, b"row".as_slice())));
             assert_eq!(entry_row(&key, 8), Some(row_key(place, b"row")));
+        }
+    }
+
+    #[test]
+    fn puts_deletes_and_erasures_post_the_same_identity_at_the_batch_position() {
+        let table = TableName::new("app", "t").unwrap();
+        let row = Row {
+            id: vec![0, 255], place: b"a\0b".to_vec(), valid: Default::default(), expires: Some(50),
+            units: BTreeSet::from([vec![7]]), columns: Default::default(),
+        };
+        let position = 0x0102_0304_fafb_fcfd_u64;
+        let expected = Entry::Put {
+            index: Index::Changes.of(&table),
+            key: [b"a\0\xffb\0\x01".as_slice(), &position.to_be_bytes(), &row.id].concat(),
+            row: row.key(), place: row.place.clone(),
+        };
+        assert_eq!(put_entries(&table, &row, position).get(1), Some(&expected));
+        for erased in [false, true] {
+            assert_eq!(removal_entries(&table, &row.key(), position, erased, &row.units).first(), Some(&expected));
         }
     }
 

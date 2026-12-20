@@ -1,0 +1,84 @@
+{
+  "summary": "A typed row write publishes its identity under the escaped place and big-endian batch position, including deletion and erasure.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::index_key::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
+    "proof::index_key::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
+    "proof::posting::changes_key": "rust/crates/typed/src/seek/posting.rs",
+    "proof::posting::row_entries": "rust/crates/typed/src/seek/posting.rs"
+  },
+  "controls": {
+    "miss_removal": {
+      "defect": "A removal loses its change posting.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "    let mut entries = Vec::new();",
+          "replace": "    let mut entries = Vec::new();\n    if put_place.is_none() { return entries; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "row_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_put": {
+      "defect": "A put only updates the places index.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "        entries.push(entry);",
+          "replace": "        entries.push(entry);\n        return entries;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "row_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_stamp": {
+      "defect": "A position byte repeats the low byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "(position >> 8) as u8, position as u8,",
+          "replace": "position as u8, position as u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "changes_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_place_end": {
+      "defect": "The place terminator is the exclusive upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "find": "out.extend_from_slice(&[0, 1]);",
+          "replace": "out.extend_from_slice(&[0, 2]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/ordered.rs",
+          "function": "ordered_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -39,12 +39,8 @@ impl FieldValue<'_> {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 }
 
-/// A place's ordered form: zero bytes escaped as `00 FF`, ended by `00 01`.
-pub fn ordered_place(place: &[u8]) -> Vec<u8> {
-    let mut ordered = Vec::with_capacity(place.len() + 2);
-    ordered_bytes(place, &mut ordered);
-    ordered
-}
+mod ordered;
+pub use ordered::{ordered_bytes, ordered_place};
 
 /// The place an ordered form names, and what follows it in the key.
 pub fn split_ordered_place(key: &[u8]) -> Option<(Vec<u8>, &[u8])> {
@@ -77,15 +73,6 @@ pub fn successor(prefix: &[u8]) -> Vec<u8> {
 pub fn prefix_range(prefix: Vec<u8>) -> KeyRange {
     let end = successor(&prefix);
     (prefix, end)
-}
-
-/// Variable-length bytes in ordered, prefix-free form: zero bytes escaped as `00 FF`, ended by `00 01`.
-pub fn ordered_bytes(bytes: &[u8], out: &mut Vec<u8>) {
-    for byte in bytes {
-        out.push(*byte);
-        if *byte == 0 { out.push(0xFF); }
-    }
-    out.extend_from_slice(&[0, 1]);
 }
 
 /// A signed instant or integer as eight bytes ordered as the numbers are.

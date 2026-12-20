@@ -28,6 +28,7 @@ lean_lib RTDB.Liveness where
 lean_lib RTDB.Core where
   globs := #[
     .one `RTDB.Core.History,
+    .one `RTDB.Core.ChangePosting,
     .one `RTDB.Core.Fold,
     .one `RTDB.Core.Control,
     .one `RTDB.Core.Resolve,

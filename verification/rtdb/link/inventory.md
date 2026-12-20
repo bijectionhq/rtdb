@@ -12,6 +12,7 @@ Area owners can register additional links as the source definitions and projecti
 
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
+| `change_posting` | `Core.ChangePosting` ordered bytes, position, change key and published identity | Sequences are byte lists, positions are naturals, and table identity is parametric. | The caller supplies the changes table and the row's storage key. Framing and storage of the emitted entries are separate obligations. |
 | `logkeeper_law` | Pinned Logkeeper `Frontier.lossVerdict`, `Writer.raises`, `Credential.live` and `Budget.slots` | The generated definitions read Cargo and Lake's common git revision. Positions and charges are natural numbers, the carried ceiling is signed and the incident inputs are the writer's projections. | `Revocations::serve` and `settle_owed` serialize the ledger updates. `AnswerRelease::relayed` uses the peer fence, with the X-5 count conversion outside the link. The pin register owns the count and share installation is a separate premise. Unexecuted. |
 | `fold` | `Readiness.readiness`, `Read.Ack.mayAcknowledge`, intake, and the replay reader `Logkeeper.Fold.Fold.{following, admits, admitsPagePosition, afterPage, afterTrim}` | Ready for readiness, ack and intake using the readiness enum; `PageProgress` and `TrimProgress` map to the fold law's verdicts. | The acknowledgement and readiness sources are SHARD-v1 models in `verification/verus/fold/` with no production caller. |
 | `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
@@ -66,6 +67,7 @@ These names come from the current area manifests and their matching equivalence 
 | --- | --- |
 | `apply_before_observe` | `link_may_observe` |
 | `catalog_publish` | `link_erase_is_between`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input`, `link_erase_position_matches`, `link_erase_position_matches_split` |
+| `change_posting` | `link_ordered_spec`, `link_position_spec`, `link_changes_key_spec`, `link_published_spec` |
 | `codec` | `link_supported_codec` |
 | `compaction_heap` | `link_all_heads` |
 | `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon` |

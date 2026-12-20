@@ -1,0 +1,23 @@
+[
+  {
+    "name": "unescaped_zero",
+    "file": "rust/crates/value/src/index_key/ordered.rs",
+    "find": "seq![0u8, 255u8]",
+    "replace": "seq![0u8, 1u8]",
+    "theorem": "link_ordered_spec"
+  },
+  {
+    "name": "wrong_position",
+    "file": "rust/crates/typed/src/seek/posting.rs",
+    "find": "(position / 256) as u8",
+    "replace": "(position / 255) as u8",
+    "theorem": "link_position_spec"
+  },
+  {
+    "name": "wrong_row",
+    "file": "rust/crates/typed/src/seek/posting.rs",
+    "find": "row == storage_key",
+    "replace": "row == id",
+    "theorem": "link_published_spec"
+  }
+]

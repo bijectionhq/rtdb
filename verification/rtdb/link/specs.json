@@ -1,4 +1,14 @@
 {
+  "change_posting": {
+    "rust/crates/value/src/index_key/ordered.rs": {
+      "ordered_spec": "RTDB.Core.ChangePosting.ordered"
+    },
+    "rust/crates/typed/src/seek/posting.rs": {
+      "position_spec": "RTDB.Core.ChangePosting.stamp",
+      "changes_key_spec": "RTDB.Core.ChangePosting.key",
+      "published_spec": "RTDB.Core.ChangePosting.published"
+    }
+  },
   "pin_charge": {
     "rust/crates/history/src/pin_charge.rs": {
       "charged_spec": "RTDB.Core.PinCharge.charged",
