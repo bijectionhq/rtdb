@@ -289,6 +289,19 @@ theorem repair_partition (owns : α → Bool) (w : α → Int) (events : List α
   | cons e es ih =>
     cases h : owns e <;> simp [List.filter_cons, h, weight] <;> omega
 
+/-- For sibling pieces with identical precedence, opposite file visits
+must hand the same first split to the same owner. The step may observe
+both the before-image and the exact signed keys written so far. -/
+theorem sibling_order {β : Type} (step : β → α → β) (state : β)
+    (start : α → Int) (a b : α) (distinct : start a ≠ start b) :
+    (if start a < start b then [a, b] else [b, a]).foldl step state =
+      (if start b < start a then [b, a] else [a, b]).foldl step state := by
+  by_cases earlier : start a < start b
+  · have later : ¬ start b < start a := by omega
+    simp [earlier, later]
+  · have later : start b < start a := by omega
+    simp [earlier, later]
+
 theorem version_only_duplicates :
     let pieces : List (Nat × Int) := [(2, 10), (2, 25)]
     (pieces.filter (fun p => p.1 == 2)).length = 2 ∧

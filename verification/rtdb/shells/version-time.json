@@ -196,8 +196,8 @@
         "rust/crates/fold-persisted/src/index/derive.rs"
       ],
       "require": {
-        "index file derivation selects positioned source events from the file": "(?s)let held: BTreeSet<_> = file\\.iter\\(\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.version\\(\\)\\)\\.collect\\(\\);.*?\\|event\\| held\\.contains\\(&event\\.header\\(\\)\\.version\\(\\)\\)",
-        "index derivation applies events in full precedence order": "events\\.sort_by_key\\(\\|event\\| event\\.header\\(\\)\\.precedence\\(\\)\\);"
+        "index file derivation selects positioned source events from the file": "(?s)fn piece\\(event: &StoredEvent\\).*?\\(event\\.header\\(\\)\\.version\\(\\), event\\.valid_time\\.lower\\(\\)\\).*?for event in file \\{\\s*if owned\\.insert\\(piece\\(event\\), Some\\(event\\)\\)\\.is_some\\(\\) \\{ return Err\\(inconsistent\\(\\)\\); \\}.*?let Some\\(slot\\) = owned\\.get_mut\\(&piece\\(event\\)\\) else \\{ return Ok\\(false\\); \\};\\s*let original = slot\\.take\\(\\)\\.ok_or_else\\(inconsistent\\)\\?;.*?if original\\.retained_history_fingerprint\\(\\)\\? != event\\.retained_history_fingerprint\\(\\)\\? \\{\\s*return Err\\(inconsistent\\(\\)\\);\\s*\\}\\s*Ok\\(true\\).*?if owned\\.values\\(\\)\\.any\\(Option::is_some\\) \\{ return Err\\(inconsistent\\(\\)\\); \\}",
+        "index derivation applies events in full precedence order": "(?s)fn replay_order\\(event: &impl EncodedEvent\\).*?let header = event\\.header\\(\\);\\s*\\(header\\.precedence\\(\\), header\\.valid_time\\.lower\\(\\)\\).*?events\\.sort_by_key\\(\\|event\\| replay_order\\(\\*event\\)\\);"
       }
     },
     {

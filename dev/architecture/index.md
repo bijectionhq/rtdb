@@ -272,6 +272,7 @@ It nets that read's transaction-local events with the retained sections and appl
   `persisted::file_row_groups` reads bounded groups of rows under the file's fork cap and the lineage erase masks, with every retained event of each selected row.
   Each file piece consumes one matching history occurrence by row version and valid start in `derive_file`.
   Equal versions at different valid starts must not cause sibling pieces to emit twice across two repairs.
+  The common `replay_order` breaks precedence ties by valid start so both repairs agree on which event retracts an older unsplit key.
   The retained fact fingerprint binds the slice end, operation and image independently of recency and physical field order.
   A duplicate, mismatch or outstanding piece refuses the whole derivation with `CORRUPT_PAGE`.
   This checks the selected file against the history read and still relies on the snapshot enumerating other files that supply before-images.

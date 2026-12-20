@@ -539,6 +539,7 @@ rule DeriveMissingSection {
     -- Each file piece selects one retained event by source version and valid start with matching retained fact fingerprint.
     -- Missing, repeated or substituted pieces are corrupt input and cannot certify a partial or empty section.
     -- Other pieces establish before-images without emitting, even when they share the source version.
+    -- At equal event precedence all repairs visit pieces in ascending valid start, independent of file visitation order.
     when: SectionRepaired(state, file_entries, derived)
 
     ensures:

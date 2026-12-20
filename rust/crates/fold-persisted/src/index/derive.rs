@@ -15,6 +15,12 @@ pub(super) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
     (event.header().version(), event.valid_time.lower())
 }
 
+/// Tied pieces must split a predecessor in the same order in every file repair.
+pub(super) fn replay_order(event: &impl EncodedEvent) -> ((Timestamp, i128), Timestamp) {
+    let header = event.header();
+    (header.precedence(), header.valid_time.lower())
+}
+
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
 
 pub fn derive_event<I: ProjectableImage>(
@@ -67,7 +73,7 @@ pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
     let mut events: Vec<_> = events.into_iter().collect();
-    events.sort_by_key(|event| event.header().precedence());
+    events.sort_by_key(|event| replay_order(*event));
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
         let header = event.header();

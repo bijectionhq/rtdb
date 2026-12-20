@@ -25,7 +25,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, version_of}, repaired_sections_at, section_missing};
+use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_order, version_of}, repaired_sections_at, section_missing};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
@@ -400,7 +400,7 @@ pub fn current_text_entries(
     use rtdb_index::{derive::{Asserted, signed}, section::Sign};
 
     let mut events: Vec<_> = events.iter().collect();
-    events.sort_by_key(|event| event.header().precedence());
+    events.sort_by_key(|event| replay_order(*event));
     let mut current: Vec<Asserted<_>> = Vec::new();
     for event in events {
         super::derive::derive_event(&mut current, event, SqlImage::at_read(event, &target.key, class, None)?,
@@ -700,8 +700,10 @@ mod tests {
         sibling.valid_time = Interval::from_micros(25, 30).unwrap();
         let split = vec![sibling.clone(), replacement.clone(), first.clone()];
         let both = repair(&[replacement.clone(), sibling.clone()], split.clone()).unwrap();
-        let one = repair(file, split.clone()).unwrap();
-        let other = repair(std::slice::from_ref(&sibling), split).unwrap();
+        let one = repair(file, split).unwrap();
+        let reversed = vec![replacement.clone(), sibling.clone(), first.clone()];
+        assert_eq!(one, repair(file, reversed.clone()).unwrap());
+        let other = repair(std::slice::from_ref(&sibling), reversed).unwrap();
         assert!(!one.is_empty() && !other.is_empty());
         let delta = write_entries(
             std::slice::from_ref(&target), file, &[vec![sibling, first.clone()]], &PlacementClass::Home,
