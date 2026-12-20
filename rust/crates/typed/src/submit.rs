@@ -1728,6 +1728,12 @@ pub enum Evidence {
 }
 
 impl Evidence {
+    /// Only the primary arm records its placements and ends the pins it replaces.
+    /// A written alternative has its own effects but did not take the primary arm.
+    pub fn applied_primary(&self) -> bool {
+        matches!(self, Self::Applied { branch: Branch::Primary, .. })
+    }
+
     /// Whether the answer of an erasing `submit` tells its holder nothing but where it was applied. The branch tells more
     /// only where both arms erase: otherwise the erase recorded at that position names the arm already. A fence's state
     /// counts as told, since no erase covers it. Any other field is a fold over rows or names one.

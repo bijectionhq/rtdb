@@ -685,7 +685,9 @@ rule PinReceiptSettlement {
     -- A PinFeed request may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is) and the receipt that frees the pin.
     -- Armed on refusal (a placement its submission records): a refused submission frees the pin; an applied one records it, disarmed.
     -- Armed on commit (a recorded pin its submission releases): an applied submission frees the pin; a refused one leaves it held, disarmed.
-    -- A submission applied when it took its then effects and its adapter outcome, if any, is applied; every other folded receipt refused it.
+    -- Pins belong to the primary arm.
+    -- A submission applied for pin settlement when it took its then effects and its adapter, if any, applied the primary arm.
+    -- An applied adapter alternative records its own effects but settles these pins as a refusal.
     -- Every staging of a record settles the pins it arms (rtdb_history::history_pin::settle_pin), so the writer, its followers and every replay settle alike.
     -- A definite refusal that folds no receipt settles by PinRefusalFence: an answered refusal, or an error refusal the adapter fixes as not applied.
     -- An ambiguous error (MayHaveApplied) settles nothing: the pins wait for a definite answer to a retry under the same key, or the arm's fence (PinFenceSettlement), never their expiry.

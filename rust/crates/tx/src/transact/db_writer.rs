@@ -623,11 +623,11 @@ pub(crate) fn stage(
 
 /// The metadata after a folded receipt settled the history pins its transaction arms
 /// ([`rtdb_fold_persisted::history::DbHead::settle_pins`]). The transaction committed when it took its `then` effects
-/// and its adapter outcome, if any, is applied: what Bijection's `AppendFate::Applied` names. Every other folded receipt
-/// (an `otherwise` branch, a recorded refusal, a validation) refused it.
+/// and its adapter, if any, applied the primary arm. A written adapter alternative also has a `then` receipt,
+/// but it did not record the primary arm's placements or releases.
 fn settled_pins(meta: Arc<DbHead>, receipt: &crate::model::Receipt) -> Arc<DbHead> {
     let committed = matches!(receipt.outcome, crate::transaction_api::settlement::Outcome::Then)
-        && matches!(receipt.adapter, None | Some(rtdb_typed::submit::Evidence::Applied { .. }));
+        && receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied_primary);
     Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed))
 }
 

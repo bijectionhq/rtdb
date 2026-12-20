@@ -127,8 +127,8 @@ impl MemoryDatabase {
     }
 
     /// Decides `request` and settles the history pins armed on it from the answer, as the hosted register does
-    /// (RTDB.Core.PinSettlement): an application records its placements and frees the recorded pins it releases; a
-    /// recorded refusal frees its placements; a definite refusal with no receipt also fences its key, so no later
+    /// (RTDB.Core.PinSettlement): the primary arm records its placements and frees the recorded pins it releases.
+    /// An alternative or recorded refusal frees its placements. A definite refusal with no receipt also fences its key, so no later
     /// attempt under it applies while a freed placement would still hold. A fenced key is refused fresh. A deferral, or
     /// an unrecorded refusal that leaves prior use of the key unknown, settles nothing.
     fn decide_ordered(
@@ -147,8 +147,8 @@ impl MemoryDatabase {
         let decided = self.decide_unsettled(request, principal, visibility, time, turn, cover, lease);
         if fresh {
             match &decided {
-                Ok(OrderedDecision::Settled(Evidence::Applied { .. })) => self.settle_pins(&principal, &request.retry_key, true),
-                Ok(OrderedDecision::Settled(Evidence::Refused(_))) => self.settle_pins(&principal, &request.retry_key, false),
+                Ok(OrderedDecision::Settled(evidence @ (Evidence::Applied { .. } | Evidence::Refused(_)))) =>
+                    self.settle_pins(&principal, &request.retry_key, evidence.applied_primary()),
                 Ok(OrderedDecision::Settled(evidence)) if evidence.prior_use_unknown() => {}
                 Ok(OrderedDecision::Settled(Evidence::Unrecorded(_) | Evidence::Validated { .. })) | Err(_) =>
                     self.refuse_pin_request(&principal, &request.retry_key),

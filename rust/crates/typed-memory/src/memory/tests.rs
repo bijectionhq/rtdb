@@ -8372,6 +8372,7 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
 #[test]
 fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fences_the_key() {
     use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key};
+    use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -8395,6 +8396,27 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     db.submit(&bounded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)).unwrap();
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
         "the application records its placement");
+
+    let mut release = armed(4);
+    release.settling.as_mut().unwrap().on = SettlesOn::Commit;
+    db.pin_feed(hold(1), b"holder", release, Timestamp(2)).unwrap();
+    db.pin_feed(hold(3), b"holder", armed(4), Timestamp(2)).unwrap();
+    let absent = Guard::Absent { predicate: Predicate {
+        table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+    } };
+    let conditional = Submit {
+        retry_key: perpetual_key(4), ops: vec![put(2, "primary", b"unit/primary")],
+        alternative: Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()),
+            on_false: vec![put(3, "fallback", b"unit/fallback")],
+        }),
+        ..bounded
+    };
+    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3)),
+        Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 1)).is_some_and(|pin| pin.settling.is_none()),
+        "the fallback keeps the predecessor");
+    assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none(), "the fallback frees the primary placement");
 
     db.refuse_pin_request(&[4; 32], &perpetual_key(3));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
