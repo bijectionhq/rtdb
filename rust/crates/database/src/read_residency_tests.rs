@@ -98,7 +98,7 @@ async fn held_catalog_and_resident_tables_share_the_admitted_fold() {
     let catalog = selected.unloaded(buffers()).unwrap();
     let resident = selected.open(&[docs()], buffers()).await.unwrap();
     for capture in [catalog, resident] {
-        let read = capture.partitions().first().read();
+        let read = capture.read();
         assert_eq!(read.cut(), cut.cut());
         assert!(Arc::ptr_eq(&read.head().meta, &cut.head().meta));
         assert_eq!(read.erase_position(), cut.erase_position());
@@ -113,20 +113,18 @@ async fn an_admitted_read_opens_only_the_tables_a_statement_scans() {
     let admitted = admitted(head);
 
     let opened = admitted.open(&[docs()], buffers()).await.unwrap();
-    assert_eq!(opened.partitions().len(), 1);
-    assert_eq!(opened.partitions().first().snapshot().trie_entries(&docs()).len(), 1);
-    assert!(opened.partitions().first().snapshot().trie_entries(&other()).is_empty());
+    assert_eq!(opened.read().snapshot().trie_entries(&docs()).len(), 1);
+    assert!(opened.read().snapshot().trie_entries(&other()).is_empty());
 
     let opened = admitted.open(&[other()], buffers()).await.unwrap();
-    assert_eq!(opened.partitions().first().snapshot().trie_entries(&other()).len(), 1);
-    assert!(opened.partitions().first().snapshot().trie_entries(&docs()).is_empty());
+    assert_eq!(opened.read().snapshot().trie_entries(&other()).len(), 1);
+    assert!(opened.read().snapshot().trie_entries(&docs()).is_empty());
 }
 
 #[tokio::test]
 async fn an_admitted_read_binds_unloaded_with_no_table_resident() {
     let unloaded = admitted(installed_head().await).unloaded(buffers()).unwrap();
-    assert_eq!(unloaded.partitions().len(), 1);
-    let catalog = unloaded.partitions().first().snapshot();
+    let catalog = unloaded.read().snapshot();
     assert!(catalog.contains_table(&docs()));
     assert!(catalog.trie_entries(&docs()).is_empty());
     assert!(catalog.trie_entries(&other()).is_empty());

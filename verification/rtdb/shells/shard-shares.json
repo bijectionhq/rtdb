@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The admitted Home read serves one whole partition": "DatabaseCapture::new\\(self\\.cut\\(\\), self\\.basis\\(\\), self\\.cap\\(\\), NonEmpty::single\\(Partition::whole\\(read\\)\\), storage\\)"
+        "the captured cut comes from the filtered Home read": "(?s)fn capture\\(&self, read: Read, storage: Arc<BufferPool>\\) -> DatabaseCapture \\{\\s*DatabaseCapture \\{\\s*basis: self\\.basis,\\s*cap: self\\.cap,\\s*read,\\s*storage,.*?impl DatabaseCapture \\{.*?pub fn cut\\(&self\\) -> ReadCut \\{\\s*self\\.read\\.cut\\(\\)\\s*\\}"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a shared capture caps each partition at the read's cap and its own head": "Some\\(cap_time\\)\\s+if\\s+shared\\s*=>\\s*part\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.map\\(\\|head\\|\\s*cap_time\\.min\\(head\\.system_time\\)\\),"
+        "a Home cap lowers the same filtered read": "Ok\\(Self \\{ read: self\\.read\\.with_system_time_cap\\(effective\\)\\?, cap: effective, \\.\\.self \\}\\)"
       }
     },
     {
@@ -31,7 +31,8 @@
         "rust/crates/query/src/context/snapshot.rs"
       ],
       "require": {
-        "a snapshot keeps each partition's share from its capture": "let partitions = capture\\.partitions\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\);",
+        "The admitted Home read serves one whole partition": "let partitions = vec!\\[Partition::whole\\(capture\\.into_read\\(\\)\\)\\];",
+        "shared partitions retain their own heads under the statement cap": "(?s)for partition in &mut self\\.partitions \\{\\s*let snapshot = partition\\.snapshot\\(\\);\\s*let effective = snapshot\\.tx_basis\\(\\)\\.map\\(\\|head\\| \\{\\s*let next = snapshot\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\)\\.min\\(cap\\);\\s*if shared \\{ next\\.min\\(head\\.system_time\\) \\} else \\{ next \\}\\s*\\}\\);\\s*\\*partition = partition\\.clone\\(\\)\\.with_system_time_cap\\(effective\\)\\?;",
         "a narrowed snapshot keeps its partition's share": "pub fn narrowed_to\\(&self, partition: &Partition\\) -> Option<Self> \\{\\s*let partition = self\\.partitions\\.iter\\(\\)\\.find\\(\\|held\\| std::ptr::eq\\(\\*held, partition\\)\\)\\?;\\s*Some\\(Self \\{ partitions: vec!\\[partition\\.clone\\(\\)\\]",
         "a read is shared iff some partition serves less than every row": "pub\\s+fn\\s+is_shared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.partitions\\.iter\\(\\)\\.any\\(\\|part\\|\\s*\\*part\\.share\\(\\)\\s*!=\\s*PartitionShare::Whole\\)\\s*\\}",
         "a statement cap lowers each partition to the cap, and a shared one also to its own head": "let next = snapshot\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\)\\.min\\(cap\\);\\s*if shared \\{ next\\.min\\(head\\.system_time\\) \\} else \\{ next \\}"

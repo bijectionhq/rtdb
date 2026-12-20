@@ -41,6 +41,13 @@ private theorem earlier_batch_time {Value : Type} {bs : List (Batch Value)} {bat
     · exact Int.le_of_lt ((List.pairwise_append.mp ordered).2.2 _ earlier _ (by simp))
     · exact (List.mem_singleton.mp current) ▸ Int.le_refl _
 
+private theorem batchesAt_split {Value : Type} (slots : List (Compose.Database.Slot Value)) (n : Nat) :
+    batchesAt slots = batchesAt (slots.take n) ++ batchesAt (slots.drop n) := by
+  calc
+    batchesAt slots = batchesAt (slots.take n ++ slots.drop n) :=
+      congrArg batchesAt (List.take_append_drop n slots).symm
+    _ = _ := by simp only [batchesAt, batches, List.filterMap_append]
+
 theorem batch_time_matches_physical_cut {Value : Type} (view : Log.View (Compose.Database.Slot Value))
     (cut : Pos) {position : Pos} {frame : Framed Value} {batch : Batch Value}
     (valid : WF (view.history.filterMap Core.frameEntry))
@@ -48,12 +55,7 @@ theorem batch_time_matches_physical_cut {Value : Type} (view : Log.View (Compose
     (stored : frame.stored.entry = .batch batch) :
     batch.t_c ≤ recordedTimeThrough view cut ↔ position ≤ cut := by
   have ordered : (batchesAt view.history).Pairwise (fun left right => left.t_c < right.t_c) := valid.1
-  have split : batchesAt view.history = batchesAt (view.history.take cut) ++ batchesAt (view.history.drop cut) := by
-    calc
-      batchesAt view.history = batchesAt (view.history.take cut ++ view.history.drop cut) :=
-        congrArg batchesAt (List.take_append_drop cut view.history).symm
-      _ = _ := by simp only [batchesAt, batches, List.filterMap_append]
-  rw [split, List.pairwise_append] at ordered
+  rw [batchesAt_split view.history cut, List.pairwise_append] at ordered
   constructor
   · intro included
     apply Nat.le_of_not_gt
@@ -80,6 +82,33 @@ theorem batch_time_matches_physical_cut {Value : Type} (view : Log.View (Compose
     obtain ⟨last, ends, dominates⟩ := earlier_batch_time ordered.1 (actual_batch_member before stored)
     simpa [recordedTimeThrough_eq, ends] using dominates
 
+/-- A control-only suffix need not change the recorded time.
+The last batch selected at the older position still occurs in the observed prefix. -/
+theorem recorded_time_through_mono {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (valid : WF (view.history.filterMap Core.frameEntry)) {cut seen : Pos} (ordered : cut ≤ seen) :
+    recordedTimeThrough view cut ≤ recordedTimeThrough view seen := by
+  have full : (batchesAt view.history).Pairwise (fun left right => left.t_c < right.t_c) := valid.1
+  rw [batchesAt_split view.history seen, List.pairwise_append] at full
+  have selectedPrefix := batchesAt_split (view.history.take seen) cut
+  rw [List.take_take, Nat.min_eq_left ordered] at selectedPrefix
+  rw [recordedTimeThrough_eq, recordedTimeThrough_eq]
+  cases selected : (batchesAt (view.history.take cut)).getLast? with
+  | none =>
+    cases observed : (batchesAt (view.history.take seen)).getLast? with
+    | none => exact Int.le_refl _
+    | some last =>
+      have member : last ∈ batchesAt view.history := by
+        rw [batchesAt_split view.history seen]
+        exact List.mem_append_left _ (List.mem_of_getLast? observed)
+      exact Int.le_trans (Int.le_of_lt (Int.sub_lt_self tMin (by decide : (0 : Int) < 1)))
+        (valid.2 last member).1.1
+  | some batch =>
+    have member : batch ∈ batchesAt (view.history.take seen) := by
+      rw [selectedPrefix]
+      exact List.mem_append_left _ (List.mem_of_getLast? selected)
+    obtain ⟨last, observed, dominates⟩ := earlier_batch_time full.1 member
+    simpa [observed] using dominates
+
 def physicalReadBasis {Value : Type} (view : Log.View (Compose.Database.Slot Value))
     (cut seen : Pos) (cap : Time) : Option Temporal.Basis :=
   let throughCut := recordedTimeThrough view cut
@@ -87,6 +116,16 @@ def physicalReadBasis {Value : Type} (view : Log.View (Compose.Database.Slot Val
   if cut ≤ seen ∧ seen ≤ view.head ∧ throughCut ≤ throughSeen ∧ cap ≤ throughCut + 1 then
     some ⟨throughCut, throughSeen, cap⟩
   else none
+
+/-- The selected and observed positions determine both horizons without
+a separately supplied successful capture or ordering of timestamps. -/
+theorem physical_basis_from_positions {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (valid : WF (view.history.filterMap Core.frameEntry)) {cut seen : Pos} {cap : Time}
+    (ordered : cut ≤ seen) (within : seen ≤ view.head) (window : cap ≤ recordedTimeThrough view cut + 1) :
+    physicalReadBasis view cut seen cap =
+      some ⟨recordedTimeThrough view cut, recordedTimeThrough view seen, cap⟩ := by
+  dsimp only [physicalReadBasis]
+  exact if_pos ⟨ordered, within, recorded_time_through_mono view valid ordered, window⟩
 
 private theorem physical_basis_has_recorded_times {Value : Type}
     {view : Log.View (Compose.Database.Slot Value)} {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
@@ -156,6 +195,21 @@ theorem row_prefix_matches_admission {Value : Type}
   rw [List.length_take] at index
   rw [List.getElem?_take_of_lt (Nat.lt_of_lt_of_le index (Nat.min_le_left _ _))] at resident
   rw [batch_time_matches_physical_cut view cut valid positive resident stored]
+
+theorem row_admission_from_positions {Value : Type}
+    (view : Log.View (Compose.Database.Slot Value)) (foldEnd : Pos)
+    {cut seen position : Pos} {cap : Time} {frame : Framed Value} {batch : Batch Value}
+    (event : Temporal.Event Iid Value) (valid : WF (view.history.filterMap Core.frameEntry))
+    (ordered : cut ≤ seen) (within : seen ≤ view.head) (window : cap ≤ recordedTimeThrough view cut + 1)
+    (positive : 0 < position)
+    (resident : (view.history.take foldEnd)[position - 1]? = some (some frame))
+    (stored : frame.stored.entry = .batch batch)
+    (ordinary : event.op.isErase = false) (stamp : event.time = batch.t_c) :
+    Temporal.atAdmission ⟨recordedTimeThrough view cut, recordedTimeThrough view seen, cap⟩ event = true ↔
+      event.time ≤ recordedTimeThrough view seen ∧ rowPrefixAllows foldEnd cut
+        (Resolve.lastBatchTime ((view.history.take cut).map frameEntry)) position event.time :=
+  row_prefix_matches_admission view foldEnd event valid
+    (physical_basis_from_positions view valid ordered within window) positive resident stored ordinary stamp
 
 theorem recorded_time_stable_at_old_cut {Value : Type} {earlier later : Log.View (Compose.Database.Slot Value)}
     (grows : earlier.Grows later) {cut : Pos} (recorded : cut ≤ earlier.head) :
@@ -350,6 +404,27 @@ theorem physical_scan_admits_a_later_recorded_erase {Value : Type}
     rw [atSeen]
     exact (placement.time_matches_cut valid seen).mpr observed
   · simpa [tableScan, tableEvent] using touches
+
+/-- The scan uses the same physical pair as ordinary admission.
+A recorded marker strictly beyond the selected position is still required. -/
+theorem later_erase_from_positions {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} {cut seen : Core.Pos} {cap : Core.Time}
+    {table : Core.TableRef} {eraser : Event Core.Iid Value}
+    {events : List (Core.TableRef × Event Core.Iid Value)} (meets : Core.Iid → Bool)
+    (valid : Core.WF (view.history.filterMap Core.frameEntry))
+    (placement : RecordedErasure view table eraser)
+    (later : cut < placement.position) (observed : placement.position ≤ seen)
+    (within : seen ≤ view.head) (window : cap ≤ recordedTimeThrough view cut + 1)
+    (present : (table, eraser) ∈ events) (touches : meets eraser.iid = true) :
+    recordedTimeThrough view cut < eraser.time ∧
+      tableEvent (table, eraser) ∈ tableErases events table
+        ⟨⟨recordedTimeThrough view cut, recordedTimeThrough view seen, cap⟩, meets⟩ := by
+  refine ⟨Int.lt_of_not_ge (fun before => Nat.not_le_of_lt later
+    ((placement.time_matches_cut valid cut).mp before)), ?_⟩
+  exact physical_scan_admits_a_later_recorded_erase
+    (scan := ⟨⟨recordedTimeThrough view cut, recordedTimeThrough view seen, cap⟩, meets⟩)
+    valid (physical_basis_from_positions view valid (Nat.le_trans (Nat.le_of_lt later) observed) within window)
+    placement observed present touches
 
 theorem unscanned_table_keeps_query_admission {Value : Type}
     (events : List (Core.TableRef × Event Core.Iid Value)) (scan : ScanDomain Core.Iid)

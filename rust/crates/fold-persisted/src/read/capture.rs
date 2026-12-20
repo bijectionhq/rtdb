@@ -1,10 +1,10 @@
-//! Staged read-capture values (Pass J §3.1): `AdmittedCut`, `Partition`, `NonEmpty`, and `DatabaseCapture`.
+//! Staged read-capture values (Pass J §3.1): `AdmittedCut`, `Partition`, and `DatabaseCapture`.
 //!
 //! Capture is staged in two values:
 //! 1. The cell resolves a session's `ReadSelector` to an [`AdmittedCut`], pairing the admitted head
 //!    and log cut with fold-core [`TemporalBasis`]; no partition exists before binding.
 //! 2. After binding and `ScanKeys`, the cell's `open` produces a principal-free [`DatabaseCapture`] holding
-//!    `NonEmpty<Partition { read, share }>`.
+//!    the filtered Home read. Query assigns scan shares.
 
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -26,74 +26,6 @@ use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix}
 use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
-
-/// A non-empty sequence of items (`head` followed by `tail`), making empty-partition captures unrepresentable.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NonEmpty<T> {
-    pub head: T,
-    pub tail: Vec<T>,
-}
-
-impl<T> NonEmpty<T> {
-    pub fn new(head: T, tail: Vec<T>) -> Self {
-        Self { head, tail }
-    }
-
-    pub fn single(head: T) -> Self {
-        Self { head, tail: Vec::new() }
-    }
-
-    pub fn try_from_vec(items: Vec<T>) -> Option<Self> {
-        let mut iter = items.into_iter();
-        let head = iter.next()?;
-        Some(Self { head, tail: iter.collect() })
-    }
-
-    pub fn first(&self) -> &T {
-        &self.head
-    }
-
-    pub fn first_mut(&mut self) -> &mut T {
-        &mut self.head
-    }
-
-    pub fn len(&self) -> usize {
-        1 + self.tail.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        false
-    }
-
-    pub fn get(&self, index: usize) -> Option<&T> {
-        if index == 0 {
-            Some(&self.head)
-        } else {
-            self.tail.get(index - 1)
-        }
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
-        std::iter::once(&self.head).chain(self.tail.iter())
-    }
-
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut T> {
-        std::iter::once(&mut self.head).chain(self.tail.iter_mut())
-    }
-
-    pub fn into_vec(mut self) -> Vec<T> {
-        let mut out = Vec::with_capacity(1 + self.tail.len());
-        out.push(self.head);
-        out.append(&mut self.tail);
-        out
-    }
-
-    pub fn try_map<U>(self, mut f: impl FnMut(T) -> Result<U>) -> Result<NonEmpty<U>> {
-        let head = f(self.head)?;
-        let tail = self.tail.into_iter().map(f).collect::<Result<Vec<_>>>()?;
-        Ok(NonEmpty { head, tail })
-    }
-}
 
 /// One partition's admitted [`Read`] paired with the [`PartitionShare`] of rows it serves.
 #[derive(Clone, Debug)]
@@ -314,7 +246,7 @@ pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
 #[derive(Clone, Debug)]
 pub struct AdmittedCut {
     head: HeadState,
-    cut: ReadCut,
+    selected: rtdb_value::coord::Cut,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
 }
@@ -338,7 +270,7 @@ impl AdmittedCut {
 
     fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
         let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(head.cut()).recorded_time)?;
-        Ok(Self { head, cut, basis, cap })
+        Ok(Self { head, selected: cut.basis, basis, cap })
     }
 
     pub fn head(&self) -> &HeadState {
@@ -346,7 +278,7 @@ impl AdmittedCut {
     }
 
     pub fn cut(&self) -> ReadCut {
-        self.cut
+        ReadCut { basis: self.selected, recorded_time: self.basis.cut() }
     }
 
     pub fn basis(&self) -> TemporalBasis {
@@ -359,7 +291,7 @@ impl AdmittedCut {
 
     /// The census register identity at this cut (Amendment 2).
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
-        self.head.meta.census_register_at(self.cut.basis.position())
+        self.head.meta.census_register_at(self.selected.position())
     }
 
     pub fn tables(&self) -> BTreeSet<TableRef> {
@@ -396,13 +328,22 @@ impl AdmittedCut {
     /// The catalog a statement binds against, with no table made resident.
     pub fn unloaded(&self, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
         let read = statement_cap(read_prefix(self.head(), None, self.cut())?, self)?;
-        Ok(DatabaseCapture::new(self.cut(), self.basis(), self.cap(), NonEmpty::single(Partition::whole(read)), storage))
+        Ok(self.capture(read, storage))
+    }
+
+    fn capture(&self, read: Read, storage: Arc<BufferPool>) -> DatabaseCapture {
+        DatabaseCapture {
+            basis: self.basis,
+            cap: self.cap,
+            read,
+            storage,
+        }
     }
 
     /// Opens exactly the stored tables the bound statement scans.
     pub async fn open(&self, tables: &[TableRef], storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
         let read = self.open_read(tables).await?;
-        Ok(DatabaseCapture::new(self.cut(), self.basis(), self.cap(), NonEmpty::single(Partition::whole(read)), storage))
+        Ok(self.capture(read, storage))
     }
 
     /// Opens the selected tables against the admitted fold. Residency replaces only the snapshot.
@@ -433,44 +374,25 @@ fn statement_cap(read: Read, admitted: &AdmittedCut) -> Result<Read> {
     Ok(read)
 }
 
-/// One database captured at one admitted cut: `NonEmpty<Partition>` and its buffer pool; principal-free.
+/// A filtered Home read and its buffer pool. Its durable cut can precede its private writes.
 #[derive(Clone)]
 pub struct DatabaseCapture {
-    cut: ReadCut,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
-    partitions: NonEmpty<Partition>,
+    read: Read,
     storage: Arc<BufferPool>,
 }
 
 impl DatabaseCapture {
-    pub fn new(
-        cut: ReadCut,
-        basis: TemporalBasis,
-        cap: Option<Timestamp>,
-        partitions: NonEmpty<Partition>,
-        storage: Arc<BufferPool>,
-    ) -> Self {
-        Self { cut, basis, cap, partitions, storage }
-    }
-
     /// Single-partition capture serving every row (`PartitionShare::Whole`).
     pub fn from_read(read: Read, storage: Arc<BufferPool>) -> Result<Self> {
-        let cut = read.cut();
         let basis = temporal_basis_for_read(&read)?;
         let cap = read.snapshot().system_time_cap();
-        Ok(Self {
-            cut,
-            basis,
-            cap,
-            partitions: NonEmpty::single(Partition::whole(read)),
-            storage,
-        })
+        Ok(Self { basis, cap, read, storage })
     }
 
-
     pub fn cut(&self) -> ReadCut {
-        self.cut
+        self.read.cut()
     }
 
     pub fn basis(&self) -> TemporalBasis {
@@ -481,31 +403,16 @@ impl DatabaseCapture {
         self.cap
     }
 
-    pub fn partitions(&self) -> &NonEmpty<Partition> {
-        &self.partitions
+    pub fn read(&self) -> &Read {
+        &self.read
+    }
+
+    pub fn into_read(self) -> Read {
+        self.read
     }
 
     pub fn storage(&self) -> &Arc<BufferPool> {
         &self.storage
-    }
-
-    pub fn is_shared(&self) -> bool {
-        self.partitions.iter().any(|part| part.share != PartitionShare::Whole)
-    }
-
-    /// Each distinct shard snapshot once, for catalog and storage-inventory listings.
-    pub fn listed_partitions(&self) -> Vec<&Snapshot> {
-        if !self.is_shared() {
-            return self.partitions.iter().map(Partition::snapshot).collect();
-        }
-        let mut listed: Vec<&Snapshot> = Vec::with_capacity(self.partitions.len());
-        for part in self.partitions.iter() {
-            let snapshot = part.snapshot();
-            if !listed.iter().any(|held| Arc::ptr_eq(held.trie_catalog_ref(), snapshot.trie_catalog_ref())) {
-                listed.push(snapshot);
-            }
-        }
-        listed
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
@@ -520,39 +427,25 @@ impl DatabaseCapture {
         basis_for_window(self.basis, exclusive_cap)
     }
 
-    /// Lowers the system-time cap across every partition; refuses below the history floor.
+    /// Lowers the system-time cap on the captured read; refuses below the history floor.
     pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
         let effective = match (self.cap, cap) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
-        let shared = self.is_shared();
-        let partitions = self.partitions.try_map(|part| {
-            let part_cap = match effective {
-                Some(cap_time) if shared => part.snapshot().tx_basis().map(|head| cap_time.min(head.system_time)),
-                other => other,
-            };
-            part.with_system_time_cap(part_cap)
-        })?;
-        Ok(Self {
-            cut: self.cut,
-            basis: self.basis,
-            cap: effective,
-            partitions,
-            storage: self.storage,
-        })
+        Ok(Self { read: self.read.with_system_time_cap(effective)?, cap: effective, ..self })
     }
 
     pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
-        self.partitions.first().snapshot().id_iids(table)
+        self.read.snapshot().id_iids(table)
     }
 
     pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
-        self.partitions.first().snapshot().row_iids(table)
+        self.read.snapshot().row_iids(table)
     }
 
     pub fn stats_seed(&self) -> StatsSeed {
-        self.partitions.first().snapshot().stats_seed()
+        self.read.snapshot().stats_seed()
     }
 
     /// Whether `basis` names an applied transaction recorded in this capture's fold.
@@ -562,7 +455,7 @@ impl DatabaseCapture {
         cancellation: &tokio_util::sync::CancellationToken,
         basis: TransactionKey,
     ) -> Result<bool> {
-        self.partitions.first().snapshot().records_transaction(&self.storage, memory, cancellation, basis).await
+        self.read.snapshot().records_transaction(&self.storage, memory, cancellation, basis).await
     }
 }
 
@@ -675,18 +568,6 @@ mod tests {
 
 
     #[test]
-    fn non_empty_refuses_empty_vec_and_preserves_order() {
-        assert!(NonEmpty::<u32>::try_from_vec(Vec::new()).is_none());
-        let items = NonEmpty::try_from_vec(vec![10, 20, 30]).unwrap();
-        assert_eq!(items.len(), 3);
-        assert_eq!(*items.first(), 10);
-        assert_eq!(items.get(0), Some(&10));
-        assert_eq!(items.get(2), Some(&30));
-        assert_eq!(items.get(3), None);
-        assert_eq!(items.into_vec(), vec![10, 20, 30]);
-    }
-
-    #[test]
     fn admitted_cut_and_database_capture_construct_at_genesis() {
         let (head, storage) = empty_head();
         let cut = ReadCut::row_fold(head.cut());
@@ -696,9 +577,8 @@ mod tests {
         assert_eq!(admitted.system_limit(None), None);
         let read = crate::read::read(&head, None, head.cut()).unwrap();
         let capture = DatabaseCapture::from_read(read, storage).unwrap();
-        assert_eq!(capture.partitions().len(), 1);
-        assert!(!capture.is_shared());
-        assert_eq!(capture.partitions().first().share(), &PartitionShare::Whole);
+        assert_eq!(capture.cut(), cut);
+        assert_eq!(capture.basis(), admitted.basis());
     }
 
     #[tokio::test]
@@ -717,7 +597,7 @@ mod tests {
                 assert_eq!(capture.cut().basis.version(), Version(2));
                 assert_eq!(capture.cut().recorded_time, None);
                 assert_eq!(capture.basis().cut(), None);
-                let snapshot = capture.partitions().first().snapshot();
+                let snapshot = capture.read().snapshot();
                 assert_eq!(snapshot.tx_basis(), None);
                 assert_eq!(snapshot.system_time_cap(), None);
                 assert!(snapshot.admits_index_version(3, Timestamp(300)));
@@ -756,8 +636,12 @@ mod tests {
             let unloaded = admitted.unloaded(Arc::clone(&storage))?;
             let opened = admitted.open(&[], Arc::clone(&storage)).await?;
             for capture in [unloaded, opened] {
+                assert_eq!(capture.cut(), admitted.cut());
+                assert_eq!(capture.cut(), capture.read().cut());
                 assert_eq!(capture.basis().cut(), time);
-                let snapshot = capture.partitions().first().snapshot();
+                assert_eq!(capture.basis().seen(), Some(Timestamp(300)));
+                assert_eq!(capture.cut().basis.version(), version);
+                let snapshot = capture.read().snapshot();
                 assert_eq!(snapshot.tx_basis().unwrap().system_time, Timestamp(300));
                 let expected_cap = time.filter(|_| version < Version(3));
                 assert_eq!(snapshot.system_time_cap(), expected_cap);
@@ -778,10 +662,8 @@ mod tests {
         assert_eq!(admitted.cut(), cut);
         let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();
         assert_eq!(unloaded.cut(), cut);
-        assert_eq!(unloaded.partitions().len(), 1);
         let opened = admitted.open(&[], storage).await.unwrap();
         assert_eq!(opened.cut(), cut);
-        assert!(!opened.is_shared());
-        assert_eq!(opened.partitions().first().share(), &PartitionShare::Whole);
+        assert_eq!(opened.basis(), unloaded.basis());
     }
 }

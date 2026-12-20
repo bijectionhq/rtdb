@@ -258,7 +258,14 @@ use "./history.allium" as history
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- History supplies the selected log cut and its optional recorded data time.
+-- The admitted temporal basis supplies the selected optional time, including absence before the first data batch.
+-- The database and version remain independent of time even when two versions tie or only control records advance.
+-- A Home capture takes its durable coordinate from its filtered read, including when private writes advance the transaction clock.
 -- Catalog binding and statement opening derive the row prefix from that same cut and captured fold metadata.
+-- Replay requires the producing attachment, and delivery keeps its name and tenure even after that attachment disappears.
+-- A same-tenure reopen may deliver subject to the live release and erasure checks.
+-- A fresh placement cannot deliver under its predecessor's guard.
+-- The transaction guard uses its base erasure observation even when its private overlay is newer.
 -- Loading table files preserves that metadata and propagates pending erasure or residency failures before exposing rows.
 -- The applied frontier may include later control records and cannot stand in for the row-fold version.
 -- An admitted cut at or above the row-fold version reads the whole row fold without a row-prefix cap.

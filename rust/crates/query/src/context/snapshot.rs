@@ -4,20 +4,25 @@ use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabas
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
+
+/// Only an unopened catalog can load tables. Its admission already owns the basis.
+#[derive(Clone)]
+enum ReadStage {
+    Catalog(AdmittedCut),
+    Opened(Option<TemporalBasis>),
+}
+
 /// One database as a query reads it.
 /// Each partition comes from a [`Read`], and serves the rows its [`PartitionShare`] names: every row, except in a read
 /// across shards (SHARD-v1 §4), where each partition serves the rows one shard owns.
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
     partitions: Vec<Partition>,
-    basis: Option<TemporalBasis>,
+    stage: ReadStage,
     system_time_cap: Option<Timestamp>,
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
-    /// The cell-admitted read each statement opens its own stored tables from (Pass J §3.1 stage 4); `None` where
-    /// the partitions were opened before the context was built.
-    pub(super) admitted: Option<AdmittedCut>,
 }
 
 impl DatabaseSnapshot {
@@ -25,10 +30,16 @@ impl DatabaseSnapshot {
         reads: Vec<Read>, storage: Arc<BufferPool>,
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Self {
+        Self::from_partitions(reads.into_iter().map(Partition::whole).collect(), storage, scan_factory)
+    }
+
+    pub(super) fn from_partitions(
+        partitions: Vec<Partition>, storage: Arc<BufferPool>,
+        scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
+    ) -> Self {
         let scan_source = scan_factory(&storage);
-        let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
-        let partitions = reads.into_iter().map(Partition::whole).collect();
-        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: None, admitted: None }
+        let basis = partitions.first().and_then(|part| temporal_basis_for_read(part.read()).ok());
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, system_time_cap: None }
     }
 
     pub fn from_capture(
@@ -38,8 +49,9 @@ impl DatabaseSnapshot {
         let storage = Arc::clone(capture.storage());
         let scan_source = scan_factory(&storage);
         let basis = Some(capture.basis());
-        let partitions = capture.partitions().iter().cloned().collect();
-        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: capture.cap(), admitted: None }
+        let system_time_cap = capture.cap();
+        let partitions = vec![Partition::whole(capture.into_read())];
+        Self { partitions, stage: ReadStage::Opened(basis), storage, scan_factory, scan_source, system_time_cap }
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
@@ -49,7 +61,7 @@ impl DatabaseSnapshot {
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Result<Self> {
         let unloaded = admitted.unloaded(Arc::clone(&storage))?;
-        Ok(Self { admitted: Some(admitted), ..Self::from_capture(unloaded, scan_factory) })
+        Ok(Self { stage: ReadStage::Catalog(admitted), ..Self::from_capture(unloaded, scan_factory) })
     }
 
     /// Whether some partition serves less than every row: a read across shards, whose scans keep to each share and
@@ -97,8 +109,8 @@ impl DatabaseSnapshot {
     pub fn narrowed_to(&self, partition: &Partition) -> Option<Self> {
         let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
         Some(Self { partitions: vec![partition.clone()],
-            basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
-            system_time_cap: self.system_time_cap, admitted: None })
+            stage: ReadStage::Opened(self.basis()), storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
+            system_time_cap: self.system_time_cap })
     }
 
     /// A database with no partition, which holds no table.
@@ -132,25 +144,32 @@ impl DatabaseSnapshot {
     /// This database with the stored `tables` one statement scans opened from its admitted read, at the admitted cut
     /// and with every partition's share; `None` where its partitions were opened before the context was built.
     pub(super) async fn opened(&self, tables: &[TableRef]) -> Result<Option<Self>> {
-        let Some(admitted) = &self.admitted else { return Ok(None) };
+        let ReadStage::Catalog(admitted) = &self.stage else { return Ok(None) };
         let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
         let mut opened = Self::from_capture(capture, self.scan_factory);
         opened.cap_partitions(self.system_time_cap)?;
         Ok(Some(opened))
     }
 
+    pub(super) fn is_opened(&self) -> bool {
+        matches!(self.stage, ReadStage::Opened(_))
+    }
+
     pub fn basis(&self) -> Option<TemporalBasis> {
-        self.basis
+        match &self.stage {
+            ReadStage::Catalog(admitted) => Some(admitted.basis()),
+            ReadStage::Opened(basis) => *basis,
+        }
     }
 
     pub fn system_limit(&self, cap: Option<Timestamp>) -> Option<Timestamp> {
-        self.basis
+        self.basis()
             .and_then(TemporalBasis::cut)
             .map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
     }
 
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<Option<TemporalBasis>> {
-        self.basis
+        self.basis()
             .map(|basis| basis_for_window(basis, exclusive_cap))
             .transpose()
     }

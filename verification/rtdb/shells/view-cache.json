@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/serving/held_query_delivery.rs"
+      ],
+      "require": {
+        "one producer supplies the delivery name, attachment and tenure": "(?s)producer: &Arc<A>,\\s*inflight: InflightBasis,.*?name: producer\\.name\\(\\)\\.to_owned\\(\\),\\s*attachment: Arc::downgrade\\(producer\\),\\s*token: Arc::clone\\(producer\\.attachment_generation\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/capture_context.rs"
+      ],
+      "require": {
+        "replay binds the actual log producer and the transaction guard keeps its base": "(?s)if !std::ptr::eq\\(transaction\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}.*?let guard = delivery\\(transaction\\.inflight\\.clone\\(\\)\\);.*?if !std::ptr::eq\\(log_capture\\.attachment\\.as_ptr\\(\\), Arc::as_ptr\\(held\\)\\) \\{ return Err\\(lost_placement\\(\\)\\); \\}\\s*let guard = delivery\\(InflightBasis::of\\(&log_capture\\.read\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/connection/attached_connection.rs"
+      ],
+      "require": {
+        "the guard is built from the attachment admitted for this replay": "(?s)let \\(held, authority\\) = self\\.admit_attached\\(database, Right::Read, principal, placement, cancellation\\)\\.await\\?;.*?HeldQueryDelivery::new\\(\\s*self\\.monotonic\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), &held, inflight,\\s*\\).*?crate::open_captured_context\\(\\s*&held, held\\.storage\\(\\), basis\\.capture\\.as_ref\\(\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
       ],
       "require": {
@@ -203,7 +227,8 @@
         "rust/crates/query/src/context/snapshot.rs"
       ],
       "require": {
-        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let Some\\(admitted\\) = &self\\.admitted else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(self\\.system_time_cap\\)\\?;\\s*Ok\\(Some\\(opened\\)\\)"
+        "the catalog takes its basis from the admission and only an opened snapshot carries a separate basis": "(?s)enum ReadStage \\{\\s*Catalog\\(AdmittedCut\\),\\s*Opened\\(Option<TemporalBasis>\\),\\s*\\}.*?ReadStage::Catalog\\(admitted\\) => Some\\(admitted\\.basis\\(\\)\\),\\s*ReadStage::Opened\\(basis\\) => \\*basis,",
+        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let ReadStage::Catalog\\(admitted\\) = &self\\.stage else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(self\\.system_time_cap\\)\\?;\\s*Ok\\(Some\\(opened\\)\\)"
       }
     },
     {

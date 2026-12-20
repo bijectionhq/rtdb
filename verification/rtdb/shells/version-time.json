@@ -307,7 +307,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "admission keeps History's optional recorded time and retains only the prefix inputs": "(?s)pub fn from_basis\\(.*?let cut = ReadCut \\{ basis: opened\\.cut\\(\\), recorded_time: opened\\.recorded_time\\(\\) \\};\\s*Self::new\\(opened\\.into_coverage\\(\\)\\.clone\\(\\), cut, cap\\).*?fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(head.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*Ok\\(Self \\{ head, cut, basis, cap \\}\\)"
+        "admission keeps History's optional recorded time and retains only the prefix inputs": "(?s)pub fn from_basis\\(.*?let cut = ReadCut \\{ basis: opened\\.cut\\(\\), recorded_time: opened\\.recorded_time\\(\\) \\};\\s*Self::new\\(opened\\.into_coverage\\(\\)\\.clone\\(\\), cut, cap\\).*?fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(head.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*Ok\\(Self \\{ head, selected: cut\\.basis, basis, cap \\}\\).*?pub fn cut\\(&self\\) -> ReadCut \\{\\s*ReadCut \\{ basis: self\\.selected, recorded_time: self\\.basis\\.cut\\(\\) \\}"
       }
     },
     {

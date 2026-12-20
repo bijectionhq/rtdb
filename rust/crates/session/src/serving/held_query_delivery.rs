@@ -25,12 +25,17 @@ impl<A: ServingAttachment> HeldQueryDelivery<A> {
     pub fn new(
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         catalog: Arc<LocalCatalog<A>>,
-        name: String,
-        attachment: Weak<A>,
-        token: Arc<AttachmentGeneration>,
+        producer: &Arc<A>,
         inflight: InflightBasis,
     ) -> Self {
-        Self { monotonic, catalog, name, attachment, token, inflight }
+        Self {
+            monotonic,
+            catalog,
+            name: producer.name().to_owned(),
+            attachment: Arc::downgrade(producer),
+            token: Arc::clone(producer.attachment_generation()),
+            inflight,
+        }
     }
 
     /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in

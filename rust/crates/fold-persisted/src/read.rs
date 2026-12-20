@@ -14,7 +14,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
-pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
+pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
 use std::{ops::Deref, sync::Arc};
 
@@ -444,7 +444,7 @@ mod tests {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let catalog = admitted.unloaded(Arc::clone(&storage))?;
         let opened = admitted.open(&[docs()], storage).await?;
-        for selected in [&read, catalog.partitions().first().read(), opened.partitions().first().read()] {
+        for selected in [&read, catalog.read(), opened.read()] {
             assert_eq!(selected.snapshot().label_column(&docs()), Some("old"));
             assert!(selected.snapshot().admits_event_position(&event(1, EventOp::Put)));
             assert!(!selected.snapshot().admits_event_position(&event(2, EventOp::Delete)));

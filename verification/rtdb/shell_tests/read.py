@@ -254,6 +254,14 @@ class ReadShellTests(ShellCase):
 
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
+            ("one producer supplies the delivery name, attachment and tenure",
+             "token: Arc::clone(producer.attachment_generation())", "token: current_generation"),
+            ("replay binds the actual log producer and the transaction guard keeps its base",
+             "delivery(transaction.inflight.clone())", "delivery(InflightBasis::of(overlaid.read()))"),
+            ("replay binds the actual log producer and the transaction guard keeps its base",
+             "if !std::ptr::eq(log_capture.attachment.as_ptr(), Arc::as_ptr(held))", "if false"),
+            ("the guard is built from the attachment admitted for this replay",
+             "Arc::clone(self.catalog()), &held, inflight,", "Arc::clone(self.catalog()), &other, inflight,"),
             ("the mirror applies read admission to the same head that it returns",
              "            Arc::new(mirrored)\n",
              "            self.coalesced_head().await?\n"),
@@ -299,6 +307,8 @@ class ReadShellTests(ShellCase):
             ("statement residency retains a typed read at the captured cut",
              "&& cap < time",
              "&& cap > time"),
+            ("the catalog takes its basis from the admission and only an opened snapshot carries a separate basis",
+             "ReadStage::Catalog(admitted) => Some(admitted.basis())", "ReadStage::Catalog(_) => None"),
             ("the statement gives its typed read to Query",
              "let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;",
              "let capture = admitted.unloaded(Arc::clone(&self.storage))?;"),

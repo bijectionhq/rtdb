@@ -72,7 +72,22 @@ An earlier cut selects `RowPrefix::Capped`, which always bounds row visibility b
 Snapshot still checks a supplied time cap against its history floor and transaction head.
 SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.
 A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
-The SQL database capture retains each partition's admitted read and owner share together through scan execution.
+The admitted selection retains the database and version alongside one checked temporal basis.
+Its cut time can be absent while the observed horizon already includes erasures.
+Two versions at the same time can select different declarations, and control records can advance the log without changing the last data time.
+A Home `DatabaseCapture` takes its coordinate from its filtered `Read`.
+A private transaction can read its own later writes while replay and delivery still refer to the committed base.
+Query moves the Home read into one whole partition and retains shares and owner pins at the scan boundary.
+An unopened catalog consults its admission for the basis, whereas an opened or narrowed snapshot retains the basis without reopening authority.
+The statement cap can fall independently of that basis.
+
+`open_captured_context` checks the producing attachment before building the guard.
+`HeldQueryDelivery::new` takes the name, weak reference and tenure from that attachment.
+The name and tenure survive expiration of the weak reference so a same-tenure reopen can deliver.
+A new tenure at the same name and cut cannot.
+A log guard observes the held head and family masks, while a transaction guard uses the batch base even after private writes.
+Release still checks current placement, erasure and lease validity.
+A successful open cannot renew an expired grant.
 A narrowed SQL capture selects the admitted partition itself and retains its exact share, including when another share uses the same snapshot.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.
 The ordered row seek resolves nominated keys from their live and persisted histories.

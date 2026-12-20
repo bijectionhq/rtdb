@@ -1418,7 +1418,7 @@ verification/rtdb/RTDB/System/Default/WriterSchedule.lean	-	lean	retire	r-w10-sy
 verification/rtdb/RTDB/Writer/Kafka.lean	-	lean	retire	r-w6-tenure	Classic writer group and durable reply instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
 verification/rtdb/RTDB/Recovery/Cursor.lean	-	lean	keep	r-w10-system	Physical replay preserves the exact applied log prefix under the abstract cursor law	design	active
 verification/rtdb/RTDB/System/Compose/ByteRange.lean	-	lean	keep	r-w10-system	Byte-range rows are strictly ordered and stable at the same retained cut	design	active
-verification/rtdb/RTDB/System/Execution/ErasureRead.lean	-	lean	keep	r-w10-system	Captured reads derive the ordinary row prefix from located batches and preserve masked answers and table-qualified admission at a physical cut	design	active
+verification/rtdb/RTDB/System/Execution/ErasureRead.lean	-	lean	keep	r-w10-system	Physical positions derive both recorded horizons and feed row_admission_from_positions and later_erase_from_positions alongside masked answer laws	design	active
 verification/rtdb/RTDB/System/Execution/HeldEvidence.lean	-	lean	keep	r-w10-system	A held receipt identifies the original retained slot and its digest on the log port	design	active
 verification/rtdb/RTDB/System/Execution/Port.lean	-	lean	keep	r-w10-system	Guard validation scans the actual committed physical slots and refuses overlapping authenticated erase ranges	design	active
 verification/rtdb/RTDB/System/Execution/Sessions.lean	-	lean	keep	r-w10-system	Idle replay sessions create no demand and exposed replies follow the current log contract	design	active
@@ -1899,7 +1899,7 @@ verification/rtdb/shells/shard-restore.json	-	shell	retire	s3e	GONE-WITH-MECHANI
 verification/rtdb/shells/shard-routers.json	-	shell	keep	r-shard-xact	only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3) [rtdb-tx, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-database]	design	active
 verification/rtdb/shells/shard-runtime.json	-	shell	retire	r-shard-xact	retired placed rerouting (ce27cd39e6); former binding: a request answered Moved is routed again at most REROUTES times [rtdb-writer]	design	retired
 verification/rtdb/shells/shard-seat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/shard-shares.json	-	shell	keep	r-w4-query	the cell space ends at 2^64 [rtdb-fold-persisted, rtdb-query, rtdb-query-scan]	design	active
+verification/rtdb/shells/shard-shares.json	-	shell	keep	r-w4-query	One filtered Home read becomes one whole partition and shared scans preserve caps, shares and the 2^64 cell boundary [rtdb-fold-persisted, rtdb-query, rtdb-query-scan]	design	active
 verification/rtdb/shells/shard-slots-move.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-sweep.json	-	shell	keep	r-shard-xact	an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69) [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/shard-tenure-fences.json	-	shell	keep	r-shard-xact	tenure fence mutations cannot be decided in an Xact (R84 Section 3.1) [rtdb-shard]	design	active
@@ -1965,8 +1965,8 @@ verification/rtdb/shells/unscoped-erase-mixed-unreachable.json	-	shell	retire	r-
 verification/rtdb/shells/version-ceiling.json	-	shell	keep	r-shard-xact	an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body [rtdb-log]	design	active
 verification/rtdb/shells/version-lease.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/version-ordinal-index.json	-	shell	keep	r-shard-xact	an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60) [rtdb-typed, rtdb-tx, rtdb-typed-memory]	design	active
-verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lookup accepts only a logical version and committed opens derive their row prefix from the selected cut and fold [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-maintenance, rtdb-fold-core, rtdb-query-scan, rtdb-session]	design	active
-verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	a waiting round leaves the monitor before its refresh result is published [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
+verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lookup takes a logical version and committed opens project recorded time from the basis and the prefix from the fold [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-maintenance, rtdb-fold-core, rtdb-query-scan, rtdb-session]	design	active
+verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	the refresh round leaves the monitor before publication and held replay derives its guard from the producer [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
 verification/rtdb/shells/void-never-from-trimmed-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

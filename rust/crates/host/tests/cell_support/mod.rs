@@ -1244,7 +1244,7 @@ impl Node {
         let cut = read.cut();
         let capture = read.into_admitted().open(&[docs()], std::sync::Arc::clone(files.engine_files())).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = visible_rows::visible_rows(capture.partitions().first().read(), cut, files.engine_files(), &docs(), &ids).await?;
+        let (rows, total) = visible_rows::visible_rows(capture.read(), cut, files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::from_code(ROW, format!("{id:?}: {row:?}"))),
@@ -1609,7 +1609,7 @@ impl Node {
         let read = driver.query().admit(ReadSelector::linearizable(), self.server.node().now(), &CancellationToken::new()).await?;
         let table = docs();
         let capture = read.into_admitted().open(std::slice::from_ref(&table), Arc::clone(driver.placed().files().engine_files())).await?;
-        let read = capture.partitions().first().read();
+        let read = capture.read();
         let head = read.head();
         let definition = head.meta.definition_at(&table, head.cut().system_time).expect("docs is defined");
         let index = definition.side_indexes.get(name).expect("the search index is declared");

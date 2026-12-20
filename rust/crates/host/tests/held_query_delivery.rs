@@ -35,8 +35,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let produced = attach(&node, &cell, "tenant", db_id, 2).await;
     let captured = rtdb_database::read_progress::InflightBasis::of(&produced.serving().placed().current_head().await.unwrap());
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
-        node.monotonic(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
-        Arc::clone(LocalAttachment::attachment_generation(attachment.as_ref())), captured.clone(),
+        node.monotonic(), Arc::clone(node.catalog()), attachment, captured.clone(),
     );
     let under_a = delivery(&produced);
     assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
@@ -46,6 +45,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
         node.detach_local("tenant".into()).await.unwrap();
         attach(&node, &cell, "tenant", db_id, 2).await
     };
+    drop(produced);
     assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen in the same tenure continues the placement it was produced in");
 
     // The claim is still held while this node wins the database back in another tenure: it carries no placement.

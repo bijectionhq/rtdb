@@ -218,10 +218,9 @@ impl Node {
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }
         };
-        let delivery = |attachment, inflight| {
+        let delivery = |inflight| {
             Arc::new(crate::serving::HeldQueryDelivery::new(
-                self.monotonic(), Arc::clone(self.catalog()), database.to_owned(), attachment,
-                Arc::clone(held.attachment_generation()), inflight,
+                self.monotonic(), Arc::clone(self.catalog()), &held, inflight,
             )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         crate::open_captured_context(

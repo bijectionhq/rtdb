@@ -2,7 +2,7 @@
 //!
 //! - [`ReadCapture::Committed`] holds a [`CommittedCapture`] whose default database is present by construction,
 //!   alongside any other captured databases.
-//! - [`ReadCapture::Overlaid`] holds an [`OverlaidCapture`] of exactly one database with `NonEmpty<Partition>`
+//! - [`ReadCapture::Overlaid`] holds an [`OverlaidCapture`] of exactly one database with one read
 //!   built through the read law with a writer suffix or a transaction's own writes.
 //! - Both variants carry one [`ReaderScope`] and one statement [`ReadLease`], whose own deadline is the effective
 //!   deadline (cross-pass X13).
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition, Read, ReadCut};
+use rtdb_fold_persisted::read::{DatabaseCapture, Read, ReadCut};
 use rtdb_value::labels::ReaderScope;
 pub use rtdb_unit_store::ReadLease;
 use rtdb_unit_store::cache::BufferPool;
@@ -93,7 +93,7 @@ impl CommittedCapture {
 }
 
 /// Exactly one database read with a writer suffix or a transaction's own writes: one [`DatabaseCapture`], whose
-/// partitions are its one read, or across shards (SHARD-v1 §4) each shard's part serving the rows that shard owns.
+/// durable cut remains the base of its private read.
 #[derive(Clone)]
 pub struct OverlaidCapture {
     database: String,
@@ -130,22 +130,18 @@ impl OverlaidCapture {
         self.capture.cap()
     }
 
-    pub fn partitions(&self) -> &NonEmpty<Partition> {
-        self.capture.partitions()
-    }
-
     pub fn storage(&self) -> &Arc<BufferPool> {
         self.capture.storage()
     }
 
-    /// Whether the read holds a committed transaction basis; an empty database's read holds none and takes no cap.
-    pub fn has_basis(&self) -> bool {
-        self.capture.partitions().first().snapshot().tx_basis().is_some()
-    }
-
-    /// Lowers the system-time cap of every partition; refuses below the history floor.
-    pub fn with_system_time_cap(self, cap: Option<Timestamp>) -> Result<Self> {
-        Ok(Self { database: self.database, capture: self.capture.with_system_time_cap(cap)? })
+    /// The transaction clock caps a populated overlay. An empty fold has no time to cap.
+    pub fn at_transaction_time(&self, time: Timestamp) -> Result<DatabaseCapture> {
+        let captured = self.capture.clone();
+        if captured.read().snapshot().tx_basis().is_some() {
+            captured.with_system_time_cap(Some(time))
+        } else {
+            Ok(captured)
+        }
     }
 
     pub fn system_limit(&self, extra_cap: Option<Timestamp>) -> Option<Timestamp> {
@@ -233,14 +229,6 @@ impl ReadCapture {
         }
     }
 
-    pub fn partitions(&self, database: &str) -> Result<&NonEmpty<Partition>> {
-        match self {
-            Self::Committed { capture, .. } => Ok(capture.database(database)?.partitions()),
-            Self::Overlaid { capture, .. } if capture.database() == database => Ok(capture.partitions()),
-            Self::Overlaid { .. } => Err(Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {database}"))),
-        }
-    }
-
     pub fn storage(&self, database: &str) -> Result<&Arc<BufferPool>> {
         match self {
             Self::Committed { capture, .. } => Ok(capture.database(database)?.storage()),
@@ -315,8 +303,8 @@ mod tests {
         assert!(!committed.is_overlaid());
         assert!(committed.as_committed().is_some());
         assert_eq!(committed.default_database(), "xtdb");
-        assert_eq!(committed.partitions("xtdb").unwrap().len(), 1);
-        assert!(committed.partitions("missing").is_err());
+        assert_eq!(committed.cut("xtdb").unwrap(), read.cut());
+        assert!(committed.cut("missing").is_err());
 
         let overlaid = ReadCapture::overlaid(
             OverlaidCapture::single("xtdb", read, storage).unwrap(),
@@ -327,6 +315,10 @@ mod tests {
         assert!(overlaid.as_committed().is_none());
         assert!(overlaid.as_overlaid().is_some());
         assert_eq!(overlaid.database_names(), vec!["xtdb"]);
-        assert!(overlaid.partitions("other").is_err());
+        let empty = overlaid.as_overlaid().unwrap().at_transaction_time(Timestamp(42)).unwrap();
+        assert_eq!(empty.cut(), committed.cut("xtdb").unwrap());
+        assert_eq!(empty.cap(), None);
+        assert_eq!(empty.basis().cut(), None);
+        assert!(overlaid.cut("other").is_err());
     }
 }

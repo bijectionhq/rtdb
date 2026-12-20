@@ -1,4 +1,4 @@
-use std::{future::Future, sync::{Arc, Weak}};
+use std::{future::Future, sync::Arc};
 
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_files::DatabaseFiles;
@@ -14,31 +14,29 @@ pub async fn open_captured_context<A, Open>(
     held: &Arc<A>, storage: &DatabaseFiles, capture: Option<&QueryCapture<A>>,
     open: impl FnOnce() -> Open,
     build: impl FnOnce(DatabaseSnapshot, Option<&rtdb_database::held_read::HeldRead>, Arc<dyn QueryDeliveryGuard>) -> Result<QueryAdmission>,
-    delivery: impl FnOnce(Weak<A>, InflightBasis) -> Arc<dyn QueryDeliveryGuard>,
+    delivery: impl FnOnce(InflightBasis) -> Arc<dyn QueryDeliveryGuard>,
     lost_placement: impl FnOnce() -> Anomaly,
 ) -> Result<QueryAdmission>
 where
     A: Send + Sync + 'static,
     Open: Future<Output = Result<LogQueryCapture<A>>>,
 {
+    let fresh;
     let log_capture = match capture {
-        Some(QueryCapture::Log(capture)) => {
-            if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
-            Arc::clone(capture)
-        }
-        Some(QueryCapture::Transaction(capture)) => {
-            if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
-            let overlaid = if capture.capture.has_basis() {
-                capture.capture.clone().with_system_time_cap(Some(capture.current_time))?
-            } else {
-                capture.capture.clone()
-            };
+        Some(QueryCapture::Log(capture)) => capture.as_ref(),
+        Some(QueryCapture::Transaction(transaction)) => {
+            if !std::ptr::eq(transaction.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
+            let overlaid = transaction.capture.at_transaction_time(transaction.current_time)?;
             // Reads include the transaction's writes above its captured snapshot.
-            let guard = delivery(capture.attachment.clone(), capture.inflight.clone());
-            return build(DatabaseSnapshot::from_capture(overlaid.capture().clone(), rtdb_query::open_source), None, guard);
+            let guard = delivery(transaction.inflight.clone());
+            return build(DatabaseSnapshot::from_capture(overlaid, rtdb_query::open_source), None, guard);
         }
-        None => Arc::new(open().await?),
+        None => {
+            fresh = open().await?;
+            &fresh
+        }
     };
-    let guard = delivery(log_capture.attachment.clone(), InflightBasis::of(&log_capture.read));
+    if !std::ptr::eq(log_capture.attachment.as_ptr(), Arc::as_ptr(held)) { return Err(lost_placement()); }
+    let guard = delivery(InflightBasis::of(&log_capture.read));
     build(admitted_snapshot(log_capture.read.clone(), storage)?, Some(&log_capture.read), guard)
 }

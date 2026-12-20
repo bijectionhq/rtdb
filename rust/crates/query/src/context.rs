@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 use crate::invalid;
 
 #[cfg(test)]
-use rtdb_fold_persisted::{read::{partition_share::PartitionShare, temporal_basis_for_read}, snapshot::Snapshot};
+use rtdb_fold_persisted::{read::partition_share::PartitionShare, snapshot::Snapshot};
 #[cfg(test)]
 use rtdb_query_operators::expression_execution::outer_bindings_size;
 
@@ -441,7 +441,7 @@ impl QueryContext {
         for scan in scans {
             let name = &scan.name;
             if !scan.source().is_stored()
-                || self.catalog.databases.get(&name.database).is_none_or(|database| database.admitted.is_none()) {
+                || self.catalog.databases.get(&name.database).is_none_or(|database| database.is_opened()) {
                 continue;
             }
             tables.entry(name.database.as_str()).or_default().push(name.table.clone());
@@ -701,31 +701,53 @@ mod accelerator_tests {
         Arc::new(TrieCatalog::default().with_live_tries(docs(), tries).unwrap())
     }
 
+    #[tokio::test]
+    async fn opening_a_held_catalog_moves_one_whole_read_and_keeps_its_basis() -> Result<()> {
+        use rtdb_fold_persisted::read::{AdmittedCut, over_bare_snapshot};
+
+        let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let read = over_bare_snapshot(state.value().snapshot());
+        let cut = read.cut();
+        let admitted = AdmittedCut::from_head(read.into_head(), cut, None)?;
+        let basis = admitted.basis();
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let catalog = DatabaseSnapshot::admitted(admitted, storage, crate::open_source)?;
+        assert!(!catalog.is_opened());
+        let opened = catalog.opened(&[docs()]).await?.unwrap();
+        assert!(opened.is_opened());
+        assert!(opened.opened(&[docs()]).await?.is_none());
+        for snapshot in [&catalog, &opened] {
+            assert_eq!(snapshot.basis(), Some(basis));
+            assert_eq!(snapshot.partitions().len(), 1);
+            assert_eq!(snapshot.partitions()[0].cut(), cut);
+            assert_eq!(snapshot.partitions()[0].share(), &PartitionShare::Whole);
+        }
+        let narrowed = opened.narrowed_to(&opened.partitions()[0]).unwrap();
+        assert_eq!(narrowed.basis(), Some(basis));
+        assert!(narrowed.is_opened());
+        Ok(())
+    }
+
     /// Home's state read as two shares beside shard 1's (SHARD-v1 §4): a listing reads each shard's state once.
     #[test]
     fn a_read_across_shards_lists_each_shard_s_state_once_and_one_shard_lists_every_partition() {
         let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap().value().snapshot();
         let (home, shard) = (empty.clone().with_trie_catalog(view(&[false])), empty.with_trie_catalog(view(&[false, false])));
         let read = |snapshot: &Snapshot| rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone());
-        use rtdb_fold_persisted::read::{DatabaseCapture, NonEmpty, Partition};
+        use rtdb_fold_persisted::read::Partition;
         use rtdb_value::id::Iid;
         let share = |placed: bool, home: bool| PartitionShare::Shard { placed: placed.then(|| (Iid([0; 16]), Iid([0xff; 16]))), home };
         let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let home_read = read(&home);
-        let capture = DatabaseCapture::new(
-            home_read.cut(),
-            temporal_basis_for_read(&home_read).unwrap(),
-            None,
-            NonEmpty::new(
+        let sharded = DatabaseSnapshot::from_partitions(
+            vec![
                 Partition::new(home_read.clone(), share(true, false)),
-                vec![
-                    Partition::new(home_read, share(false, true)),
-                    Partition::new(read(&shard), share(true, false)),
-                ],
-            ),
+                Partition::new(home_read, share(false, true)),
+                Partition::new(read(&shard), share(true, false)),
+            ],
             Arc::clone(&storage),
+            crate::open_source,
         );
-        let sharded = DatabaseSnapshot::from_capture(capture, crate::open_source);
         assert_eq!(sharded.partitions().len(), 3);
         assert_eq!(sharded.partitions()[0].read().cut(), read(&home).cut());
         assert_eq!(sharded.partitions()[0].share(), &share(true, false));

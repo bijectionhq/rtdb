@@ -1325,7 +1325,7 @@ async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         assert_eq!(basis, raw.basis);
         assert_eq!(view.reader_scope, rtdb_value::labels::ReaderScope::scoped(scope.labels.clone()));
         let unloaded = view.read.into_admitted().unloaded(Arc::clone(&cell.buffers)).unwrap();
-        columns.push(unloaded.partitions().first().read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
+        columns.push(unloaded.read().snapshot().label_column(&TableRef::new("public", "notes")).map(str::to_owned));
     }
     assert_eq!(columns[0], Some("label".to_owned()));
     assert_eq!(columns[0], columns[1]);
