@@ -10,6 +10,7 @@ import cyclegate
 import ideal
 import meta_from_manifests
 import persisted
+import production_features
 import purity
 import root_entrypoints
 import sealed
@@ -28,6 +29,7 @@ def main():
     failed |= cyclegate.main([], loaded=loaded)
     failed |= ideal.check_main(meta)
     failed |= root_entrypoints.check(meta, REPO)
+    failed |= production_features.check(meta)
     if not args.landing:
         failed |= stalerefs.main(["--repo", str(REPO), "--check"], loaded=loaded)
         failed |= purity.main(["--check"], loaded=loaded)

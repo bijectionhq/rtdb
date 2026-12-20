@@ -1,0 +1,121 @@
+"""production_features.py: no production build reaches a simulation or test feature.
+
+A production build is a process root built with every feature it declares (the release matrix turns on
+`rtdb-cli/cloudwatch`). From each root this walks normal dependencies only (dev and build dependencies never link
+into the artifact), expanding the `[features]` tables of workspace packages and recording every feature requested
+of any package, workspace or external (Logkeeper's crates are external here: their `sim` is caught as a request).
+
+Refused in that closure:
+- a feature named in SIM_FEATURES on any package (`logkeeper-keeper/sim`, `rtdb-log/sim`, `rtdb-effects/buggify`,
+  `tokio/test-util`, ...);
+- a package in TEST_PACKAGES;
+- for a root in EMBEDDING_FREE, the memory-media features in EMBEDDING_ONLY.
+
+Over-approximates where Cargo is finer (a weak `dep?/feature` counts as enabling `dep`), so it can refuse but never
+miss an edge it can see.
+
+usage:
+  production_features.py [--meta META]
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from meta_from_manifests import metadata
+
+REPO = Path(__file__).resolve().parents[2]
+
+# Every artifact RTDB ships: the `rtdb` binary and the embedding library.
+PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi")
+SIM_FEATURES = frozenset({
+    "sim", "sim-wire", "buggify", "deterministic", "dst",
+    "test-support", "test-fixtures", "test-util", "testing", "test-key",
+})
+TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-typed-memory", "rtdb-conformance"})
+# Memory media host an ephemeral in-process cell: the embedding library may carry them, the `rtdb` binary may not.
+EMBEDDING_FREE = frozenset({"rtdb-cli"})
+EMBEDDING_ONLY = frozenset({("rtdb-host", "memory"), ("rtdb-log", "memory")})
+
+
+def workspace_packages(meta):
+    members = set(meta["workspace_members"])
+    return {package["name"]: package for package in meta["packages"] if package["id"] in members}
+
+
+def closure(packages, root):
+    """Return (requests, reached): every (package, feature) requested and every package linked from `root`."""
+    requests, reached, seen = set(), {root}, set()
+    pending = [(root, None), (root, "default")] + [(root, feature) for feature in packages[root].get("features", {})]
+
+    def link(dep, features=()):
+        reached.add(dep["name"])
+        pending.append((dep["name"], None))
+        if dep.get("uses_default_features", True):
+            pending.append((dep["name"], "default"))
+        pending.extend((dep["name"], feature) for feature in (*dep.get("features", ()), *features))
+
+    while pending:
+        name, feature = pending.pop()
+        if (name, feature) in seen:
+            continue
+        seen.add((name, feature))
+        if feature is not None:
+            requests.add((name, feature))
+        package = packages.get(name)
+        if package is None:
+            continue
+        normal = {dep.get("rename") or dep["name"]: dep for dep in package["dependencies"] if dep["kind"] is None}
+        if feature is None:
+            for dep in normal.values():
+                if not dep["optional"]:
+                    link(dep)
+            continue
+        table = package.get("features", {})
+        for item in table.get(feature, ()):
+            if item.startswith("dep:"):
+                if item[4:] in normal:
+                    link(normal[item[4:]])
+            elif "/" in item:
+                alias, enabled = item.split("/", 1)
+                alias = alias.removesuffix("?")
+                if alias in normal:
+                    link(normal[alias], (enabled,))
+            elif item in table:
+                pending.append((name, item))
+            elif item in normal:
+                link(normal[item])
+    return requests, reached
+
+
+def problems(meta):
+    packages = workspace_packages(meta)
+    found = []
+    for root in PRODUCTION_ROOTS:
+        if root not in packages:
+            found.append(f"production root {root} is not a workspace package")
+            continue
+        requests, reached = closure(packages, root)
+        for package, feature in sorted(requests):
+            if feature in SIM_FEATURES:
+                found.append(f"{root} reaches simulation or test feature {package}/{feature}")
+            elif root in EMBEDDING_FREE and (package, feature) in EMBEDDING_ONLY:
+                found.append(f"{root} reaches memory media feature {package}/{feature}")
+        for package in sorted(reached & TEST_PACKAGES):
+            found.append(f"{root} links test package {package}")
+    return found
+
+
+def check(meta):
+    found = problems(meta)
+    for problem in found:
+        print("production-features:", problem)
+    return int(bool(found))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--meta", type=Path)
+    args = parser.parse_args()
+    sys.exit(check(json.loads(args.meta.read_text()) if args.meta else metadata(REPO)))
