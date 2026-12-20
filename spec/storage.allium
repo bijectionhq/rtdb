@@ -692,3 +692,4 @@ invariant ReadVerifiesDigestAndKey {
 -- Coalescing earlier masks must never enlarge the current operation's extent over staged samples.
 -- The transaction version identifies each appended block and each newly retracted slot.
 -- A checkpoint retains the ordered sample payload, label, erasure membership, deadline and acceptance time together.
+-- Recovery refuses an unregistered series, inconsistent inline descriptor or a replacement whose predecessor is still live at its creation cut.

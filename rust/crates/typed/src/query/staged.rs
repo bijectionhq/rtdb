@@ -96,3 +96,29 @@ impl Staged {
 }
 
 fn keyable(key: &[u8]) -> bool { !key.is_empty() && key.len() <= MAX_KEY_BYTES }
+
+#[test]
+fn series_staging_checks_table_and_place_before_selection() {
+    use crate::{filter::ValidSelect, instant::{Edit, Op}, model::{ColumnDef, ColumnType, TableName}};
+    let table = TableName::new("app", "samples").unwrap();
+    let def = TableDef {
+        table: table.clone(), instant_series: true, valid_time: true, expires: false,
+        indexes: vec![], domain: None, place_by: None,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(),
+    };
+    let predicate = Predicate {
+        table: table.clone(), places: [vec![1]].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    };
+    let mut staged = Staged::default();
+    staged.instant_series.push(Edit {
+        table, place: vec![1], series_id: vec![2], key_payload: vec![], label: vec![1], op: Op::Point(0),
+    });
+    assert!(staged.check(&predicate, &def).is_ok());
+    staged.instant_series[0].place = vec![3];
+    assert!(staged.check(&predicate, &def).is_err());
+    staged.instant_series[0].place = vec![1];
+    staged.instant_series[0].table = TableName::new("app", "other").unwrap();
+    assert!(staged.check(&predicate, &def).is_err());
+}

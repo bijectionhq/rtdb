@@ -1574,8 +1574,28 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         let table = decode_table_ref(entry.schema, entry.table)?;
         let key = InstantSeriesKey::new(table, entry.place, entry.series_id);
         let mut store = PersistedTimeSeriesStore::new();
-        for block in entry.blocks {
-            store.append_entry(decode_block_entry(block)?)?;
+        let registered_at = registered_tables.get(&key.table)
+            .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
+        let mut latest = BTreeMap::<i64, (usize, u32)>::new();
+        for entry in entry.blocks {
+            let block = decode_block_entry(entry)?;
+            if matches!(&block.source, BlockSource::Inline(_)) {
+                if block.created_at < *registered_at || store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at) {
+                    return Err(invalid("Invalid transaction block order"));
+                }
+                let samples = block.samples()?;
+                let mut canonical = PersistedTimeSeriesBlock::from_samples(block.created_at, &samples)?;
+                canonical.retractions = block.retractions.clone();
+                if canonical != block { return Err(invalid("Inconsistent transaction block descriptor")); }
+                for (slot, sample) in samples.iter().enumerate() {
+                    if let Some((prior, index)) = latest.insert(sample.at_micros, (store.blocks.len(), slot as u32)) {
+                        if !store.blocks[prior].retractions.is_retracted_at(index, block.created_at) {
+                            return Err(invalid("Overlapping instant series incarnations"));
+                        }
+                    }
+                }
+            }
+            store.append_entry(block)?;
         }
         if series.insert(key, store).is_some() {
             return Err(invalid("InstantSeriesManifest repeats a series key"));
@@ -2192,3 +2212,26 @@ impl InstantSeriesDelta {
     }
 }
 mod sample_retention;
+
+#[test]
+fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> Result<()> {
+    let table = TableRef::new("app", "samples");
+    let key = InstantSeriesKey::new(table.clone(), vec![1], vec![2]);
+    let sample = Sample {
+        at_micros: 4, accepted_micros: Some(10), value: vec![1], label: vec![2],
+        units: BTreeSet::new(), expires_micros: None, expires_after_micros: None,
+    };
+    let mut manifest = InstantSeriesManifest::default();
+    manifest.registered_tables.insert(table, Version(1));
+    let store = manifest.series.entry(key.clone()).or_default();
+    for version in [Version(1), Version(2)] {
+        store.append_entry(PersistedTimeSeriesBlock::from_samples(version, std::slice::from_ref(&sample))?)?;
+    }
+    let restore = |manifest: &InstantSeriesManifest| InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?);
+    assert!(restore(&manifest).is_err());
+    manifest.series.get_mut(&key).unwrap().blocks[0].retract_at(Version(2), [0u32].into_iter().collect())?;
+    assert_eq!(restore(&manifest)?, manifest);
+    manifest.series.get_mut(&key).unwrap().blocks[1].block_id[0] ^= 1;
+    assert!(restore(&manifest).is_err());
+    Ok(())
+}
