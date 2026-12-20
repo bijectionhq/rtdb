@@ -643,6 +643,12 @@ rule RefuseLapsedAdapterBeforeComparison {
         attempt.replayed = false
 }
 
+-- A failed open, missing checkpoint directory or incomplete suffix supplies no receipt answer.
+-- A reader short of the requested occurrence stays behind, including above the inclusive declared loss cut.
+-- After refresh, the acknowledged floor alone settles bounded expiry before receipt prefetch or speculative preparation.
+-- Otherwise a completed point read at the selected cut distinguishes an empty history from an unread key.
+-- A later restore covering the decision or erase covering its dependencies suppresses comparison while preserving position and time.
+-- Repeated mutation bytes at another slot preserve both ordered occurrences.
 rule RefuseExpiredKeyBeforeReadingItsReceipt {
     when: KeyedAttemptOrdered(attempt)
     requires: attempt.horizon_reached

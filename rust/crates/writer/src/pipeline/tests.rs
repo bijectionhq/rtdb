@@ -5191,6 +5191,12 @@ async fn a_bounded_key_replays_until_its_horizon_and_no_other_horizon_names_it()
     cell.at(6_000_000);
     writer.apply_transaction(&put(2, 2, "witnessed")).await.unwrap();
     writer.apply_transaction(&put(3, 3, "folds the witness")).await.unwrap();
+    let snapshot = writer.seat.phase.writer().unwrap().pipeline.decision_snapshot().unwrap();
+    let mut admission = rtdb_catalog::Admission::read(&writer.options.memory).unwrap();
+    let reads = snapshot.receipt_reads(&first, None, &writer.buffers, &mut admission).await.unwrap();
+    assert!(!reads.contains(&rtdb_tx::transact::TransactState::receipt_read_key(&first.key, None)));
+    let expired = writer.durable_transactions().retry_receipt(&reads, &first, None).err().unwrap();
+    assert_eq!(expired.code, KEY_EXPIRED);
     let head = writer.db_log.head().await.unwrap();
     for retry in [&first, &different] {
         let refused = writer.apply_transaction(retry).await.unwrap_err();

@@ -259,6 +259,16 @@ Only the former leaves the slot vacant before expiry.
 For a bounded ticket the witnessed horizon then makes either history expired even without a row.
 For a perpetual adapter ticket a later recorded time can keep an otherwise identical refusal live across the earlier deadline.
 An unarmable deadline never lapses.
+After `refresh_receipts`, `read_until` starts the receipt inquiry with an empty set at the selected durable cut.
+The witnessed floor can settle bounded expiry immediately.
+Otherwise `Reads::held` requests the anchored point, and only a successful fetch inserts its key even when no visible row exists.
+Preparation uses the acknowledged floor and the ordering task checks its own durable head again.
+A fence, failed open or missing suffix gives no current absence evidence.
+At declared loss, the last retained occurrence is inclusive and no newer requested occurrence can be settled from it.
+`RecoveredImage.ordered_row` locates the first decision and masks its body exactly for a subsequent covering erase or restore.
+The compact directory preserves future retry and release observations through `Directory.joint`.
+An erased body cannot establish release, and a generation floor cannot replace outstanding closure evidence.
+The ordered suffix still carries every occurrence of an application mutation, including identical bytes under distinct keys.
 `RecoveredImage.admission_minimal` covers the ordered slot guard only.
 `permits_iff_miss` recovers it from a readable caught-up retry, while `retained_distinctions` separates comparison input, dependency membership and time for full answers.
 Unit ordering is immaterial and the writer stores a set.

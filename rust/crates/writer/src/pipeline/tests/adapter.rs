@@ -2288,6 +2288,13 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
         }
         let before = writer.head().cut();
         for (request, recorded) in requests.iter().zip(&receipts).skip(1) {
+            let wanted = rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(
+                rtdb_tx::adapter::submit_fingerprint(request, &Default::default(), None, None).unwrap(),
+            );
+            let masked = writer.writes().anchored_receipt(
+                &recorded.key, None, rtdb_value::id::Place::Home, wanted,
+            ).await.unwrap_err();
+            assert_eq!(masked.code, rtdb_tx::ledger::retry_unverifiable(recorded.basis.position()).code);
             let answer = submit(&mut writer, epoch, request.clone()).await;
             assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
                 "rewritten: {rewritten}");
@@ -2693,7 +2700,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     assert!(replay.replayed);
     assert_eq!(replay.basis, denial.basis);
     assert_eq!(replay.adapter, denial.adapter);
-    let mut changed = request;
+    let mut changed = request.clone();
     let adapter::Mutation::Put { table, row } = &mut changed.ops[0] else { unreachable!() };
     row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
         group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
@@ -2701,6 +2708,24 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     }]).unwrap();
     let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
     assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    let checkpoint = writer.forks().retained_root(None).await.unwrap();
+    assert!(checkpoint.0 >= writer.write_view().cut_lsn(denial.basis.version()).unwrap().0);
+    writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let opened = successor.seat_status().opened_checkpoint().unwrap();
+    assert!(opened.0 >= checkpoint.0);
+    if opened.0 == checkpoint.0 { assert_eq!(opened, checkpoint); }
+    let before = successor.head().cut();
+    let wanted = rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(
+        rtdb_tx::adapter::submit_fingerprint(&request, &Default::default(), None, None).unwrap(),
+    );
+    let recovered = successor.writes().anchored_receipt(
+        &denial.key, None, rtdb_value::id::Place::Home, wanted,
+    ).await.unwrap();
+    assert_eq!(recovered.basis, denial.basis);
+    assert_eq!(recovered.system_time, denial.system_time);
+    assert_eq!(recovered.adapter, denial.adapter);
+    assert_eq!(successor.head().cut(), before);
 }
 
 #[tokio::test]

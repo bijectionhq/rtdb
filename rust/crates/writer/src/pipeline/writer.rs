@@ -2589,14 +2589,12 @@ impl WriteView<'_> {
             return Err(no_writer().with_prior_use_unknown());
         }
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(namespace), request.anchor);
         let state = self.database.durable_transactions();
         let receipt = if let Some(prepared) = prepared
             && let Some(writer) = self.database.seat.phase.writer()
             && writer.pipeline.generation() == prepared.mark.generation
             && std::ptr::eq(state, writer.pipeline.durable())
             && prepared.durable.cut() == state.cut()
-            && prepared.durable.contains(&key)
             && let Lookup::Found(verdict) = state.retry_receipt(&prepared.durable, request, namespace)?
         {
             Ok(verdict)
@@ -2606,7 +2604,7 @@ impl WriteView<'_> {
             let buffers = Arc::clone(&self.database.buffers);
             let mut admission = Admission::read(&self.database.options.memory)?;
             Box::pin(decisions::read_task(async move {
-                read_until(state.head(), &buffers, &mut admission, BTreeSet::from([key]),
+                read_until(state.head(), &buffers, &mut admission, BTreeSet::new(),
                     |reads| state.retry_receipt(reads, &request, namespace)).await.map(|(receipt, _)| receipt)
             })).await
         };
@@ -2867,10 +2865,10 @@ impl Writes<'_> {
         if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status_in(key, namespace.map(WriteAuthority::all_labels)).await;
         }
-        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, namespace, anchor)]);
         self.database.refresh_receipts().await?;
+        // Only a live key needs the point read. A failed refresh cannot certify even expiry.
         self.database.write_view()
-            .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
+            .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await.map(|(receipt, _)| receipt)
     }
 
     pub async fn tx_status_scoped(
@@ -3248,8 +3246,7 @@ impl WriteView<'_> {
     pub(crate) async fn original_receipt(
         &self, key: &rtdb_value::retry_identity::RetryIdentity, namespace: [u8; 32], anchor: rtdb_value::id::Place, labels: Option<&LabelScope>,
     ) -> Result<Option<Receipt>> {
-        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, Some(namespace), anchor)]);
-        let (found, _) = self.durable_lookup(first, |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
+        let (found, _) = self.durable_lookup(BTreeSet::new(), |state, set| state.original_receipt(set, key, namespace, anchor)).await?;
         let Some(receipt) = found else { return Ok(None) };
         let receipt = self.disclose_admission(receipt).await?;
         let scope = WriteAuthority { labels, receipt_namespace: namespace };
@@ -3259,9 +3256,8 @@ impl WriteView<'_> {
     /// A writer answers through its pipeline, which reports a key it is still deciding as pending.
     pub(crate) async fn current_tx_status(&self, key: &rtdb_value::retry_identity::RetryIdentity, scope: Option<WriteAuthority<'_>>) -> Result<Receipt> {
         let namespace = scope.map(|scope| scope.receipt_namespace);
-        let first = BTreeSet::from([TransactState::receipt_read_key(key, namespace)]);
         let writer = self.database.seat.phase.serving();
-        Ok(self.durable_lookup(first, |state, set| match writer {
+        Ok(self.durable_lookup(BTreeSet::new(), |state, set| match writer {
             Some(writer) => writer.pipeline.tx_status(set, key, namespace),
             None => state.tx_status(set, key, namespace),
         }).await?.0)

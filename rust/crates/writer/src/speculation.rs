@@ -127,6 +127,9 @@ impl DecisionSnapshot {
     pub(crate) async fn receipt_reads(
         &self, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>, buffers: &Arc<BufferPool>, admission: &mut Admission,
     ) -> Result<ReadSet> {
+        if request.key.expired(self.durable.meta.effective_retry_floor()) {
+            return Ok(ReadSet::empty(self.durable.cut()));
+        }
         let namespace = request.receipt_namespace(authority.map(|scope| scope.receipt_namespace));
         let key = TransactState::anchored_receipt_read_key(&request.key, namespace, request.anchor);
         prefetch(&self.durable, buffers, &BTreeSet::from([key]), self.durable.cut(), admission).await
@@ -140,6 +143,11 @@ impl DecisionSnapshot {
         epoch: Option<rtdb_value::coord::WriterEpoch>, buffers: &Arc<BufferPool>,
         admission: &mut Admission, repair: Option<(ReadSet, BTreeSet<ReadKey>)>,
     ) -> Result<(ReadSet, Option<PreResolved>)> {
+        // A durable horizon settles the retry before dispatch. The writer rechecks
+        // its own acknowledged floor when it consumes this preparation.
+        if request.key.expired(self.durable.meta.effective_retry_floor()) {
+            return Ok((ReadSet::empty(self.head.cut()), None));
+        }
         let kernel = Request::Write(Box::new(request.clone()));
         let cut = self.head.cut();
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);

@@ -78,9 +78,9 @@ impl DecisionInput<'_> {
     fn needs_receipt_refresh(
         &self,
         generation: SpeculativeGeneration,
-        durable_cut: rtdb_value::coord::TimedCut,
+        durable: &TransactState,
     ) -> bool {
-        if self.preparation == Preparation::Pinned {
+        if self.request.key.expired(durable.head().meta.effective_retry_floor()) {
             return false;
         }
         self.prefetched.as_ref().is_none_or(|prepared| {
@@ -91,7 +91,7 @@ impl DecisionInput<'_> {
                 self.request.anchor,
             );
             prepared.mark.generation != generation
-                || prepared.durable.cut() != durable_cut
+                || prepared.durable.cut() != durable.cut()
                 || !prepared.durable.contains(&key)
         })
     }
@@ -619,7 +619,7 @@ impl Writes<'_> {
             if input.preparation != Preparation::Pinned
                 && let Some(writer) = self.database.seat.phase.serving()
                 && self.database.require_locally_clear().is_ok()
-                && input.needs_receipt_refresh(writer.pipeline.generation(), self.database.durable_transactions().cut())
+                && input.needs_receipt_refresh(writer.pipeline.generation(), self.database.durable_transactions())
             {
                 tracing::debug!(target: "rtdb::writer::commit", receipt_refreshes = 1u64);
                 clock.invalidate();

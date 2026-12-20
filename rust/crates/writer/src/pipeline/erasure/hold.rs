@@ -15,7 +15,7 @@ use rtdb_log::{
 };
 use rtdb_tx::{
     replay::{Committed, ReplayError},
-    transact::{GuardedWrite, TransactState, read_until},
+    transact::GuardedWrite,
 };
 use rtdb_format::log_record::scope::{FreezeAttempt};
 use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
@@ -193,10 +193,9 @@ impl WriterCore {
         // are never gated by it nor in its worklist.
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         self.erasure_work().finish_owed_erasure().await?;
-        let read = TransactState::anchored_receipt_read_key(&request.key, None, request.anchor);
         let (retry, _) = self
             .write_view()
-            .durable_lookup(BTreeSet::from([read]), |state, reads| {
+            .durable_lookup(BTreeSet::new(), |state, reads| {
                 state.has_adapter_receipt(reads, request)
             })
             .await?;

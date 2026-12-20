@@ -2263,7 +2263,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
 /// inside `[horizon, horizon + max_ahead_us)`.
 #[tokio::test]
 async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Result<()> {
-    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    use rtdb_fold_persisted::persisted::read_admission;
     let store = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(4 << 20);
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
@@ -2305,11 +2305,17 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
     let live_head = HeadState::from_parts((**base.catalog()).clone(), live_meta, live.clone(), base.snapshot().lineage_keys().clone())?;
     let live_state = TransactState::new(live_head, Arc::clone(&budget))
         .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
-    let keys = BTreeSet::from([TransactState::anchored_receipt_read_key(&key, None, Place::Home)]);
+    let point = TransactState::anchored_receipt_read_key(&key, None, Place::Home);
     let mut admission = read_admission(4 << 20)?;
-    let reads = prefetch(live_state.head(), &buffers, &keys, live_state.cut(), &mut admission).await?;
     let wanted = ReceiptMatch::AdapterFingerprint(fingerprint);
-    assert!(live_state.anchored_tx_status(&reads, &key, None, Place::Home, wanted).is_ok());
+    let mut rounds = 0;
+    let (answer, reads) = read_until(live_state.head(), &buffers, &mut admission, BTreeSet::new(), |set| {
+        rounds += 1;
+        live_state.anchored_tx_status(set, &key, None, Place::Home, wanted)
+    }).await?;
+    assert_eq!(rounds, 2);
+    assert!(reads.contains(&point));
+    assert_eq!(answer.basis, cut.basis);
 
     // Case 2: raw keeper reading reaches `horizon + max_ahead_us`, widening ONCE to `horizon`.
     // Both `admit_key` and `anchored_tx_status` now agree on KeyExpired.
@@ -2323,9 +2329,17 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
     let expired_state = TransactState::new(expired_head, budget)
         .with_adapter_receipt_retention(std::time::Duration::from_secs(60));
     let mut admission2 = read_admission(4 << 20)?;
-    let reads2 = prefetch(expired_state.head(), &buffers, &keys, expired_state.cut(), &mut admission2).await?;
-    let err = expired_state.anchored_tx_status(&reads2, &key, None, Place::Home, wanted).err().unwrap();
-    assert_eq!(err.code, crate::errors::KEY_EXPIRED);
+    for query in [wanted, ReceiptMatch::Key] {
+        let mut rounds = 0;
+        let err = read_until(expired_state.head(), &buffers, &mut admission2, BTreeSet::new(), |set| {
+            rounds += 1;
+            assert!(!set.contains(&point));
+            expired_state.anchored_tx_status(set, &key, None, Place::Home, query)
+        }).await.err().unwrap();
+        assert_eq!(rounds, 1);
+        assert_eq!(err.code, crate::errors::KEY_EXPIRED);
+        assert!(err.prior_use_unknown());
+    }
     Ok(())
 }
 

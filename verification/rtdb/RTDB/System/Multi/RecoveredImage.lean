@@ -1560,55 +1560,75 @@ theorem Suffix.miss (tail : Suffix line src i n xs j k ys)
   | some _ =>
     simpa using retry_miss_iff _ (tail.run prior).journal.ordered request duration available caughtUp
 
-private theorem filtered_body (tx : Retained.Tx A) (body : Option (Retained.Tx A))
-    (source : body = none ∨ body = some tx) (test : Retained.Tx A → Bool) :
-    body.filter test = none ∨ body.filter test = some tx := by
-  rcases source with rfl | rfl
-  · exact .inl rfl
-  · cases h : test tx <;> simp [Option.filter_some, h]
+/-- Only controls ordered after this occurrence can hide its comparison body. -/
+def masks (tx : Retained.Tx A) : Retained.Event A → Bool
+  | .erase u => tx.units.contains u
+  | .restore cap last => decide (cap < tx.pos ∧ tx.pos ≤ last)
+  | .tx _ | .floor _ => false
 
-/-- The suffix can hide a body but never replace or retime the original row.
-This holds even for a replay step that ignores an inadmissible duplicate. -/
 private theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
     (s : Retained.State A) (body : Option (Retained.Tx A))
     (found : s.rows tx.request.slot = some ⟨tx.pos, tx.time, body⟩)
     (source : body = none ∨ body = some tx) :
-    ∃ b, (es.foldl Retained.step s).rows tx.request.slot = some ⟨tx.pos, tx.time, b⟩ ∧
-      (b = none ∨ b = some tx) := by
+    (es.foldl Retained.step s).rows tx.request.slot =
+      some ⟨tx.pos, tx.time, if es.any (masks tx) then none else body⟩ := by
   induction es generalizing s body with
-  | nil => exact ⟨body, found, source⟩
+  | nil => rfl
   | cons e es ih =>
-    rw [List.foldl_cons]
-    cases e with
-    | floor => exact ih _ body found source
-    | tx other =>
-      refine ih _ body ?_ source
-      by_cases same : tx.request.slot = other.request.slot
-      · have blocked : ¬ Retained.admissible s other.request.slot := by
-          rw [← same]
-          simp [Retained.admissible, found]
-        simp [Retained.step, blocked, found]
-      · by_cases fresh : Retained.admissible s other.request.slot <;>
-          simp [Retained.step, fresh, same, found]
-    | erase u =>
-      refine ih _ (body.filter fun item => !(item.units.contains u)) ?_ ?_
-      · simp [Retained.step, Retained.redact, found]
-      · exact filtered_body tx body source _
-    | restore cap last =>
-      refine ih _ (body.filter fun item => !(decide (cap < item.pos ∧ item.pos ≤ last))) ?_ ?_
-      · simp [Retained.step, Retained.redact, found]
-      · exact filtered_body tx body source _
+    have next : (Retained.step s e).rows tx.request.slot =
+        some ⟨tx.pos, tx.time, if masks tx e then none else body⟩ := by
+      cases e with
+      | floor => exact found
+      | tx other =>
+        by_cases same : tx.request.slot = other.request.slot
+        · have blocked : ¬ Retained.admissible s other.request.slot := by
+            rw [← same]
+            simp [Retained.admissible, found]
+          simp [Retained.step, blocked, found, masks]
+        · by_cases fresh : Retained.admissible s other.request.slot <;>
+            simp [Retained.step, fresh, same, found, masks]
+      | erase u =>
+        rcases source with rfl | rfl <;> cases h : tx.units.contains u <;>
+          simp [Retained.step, Retained.redact, found, masks, Option.filter, h]
+      | restore cap last =>
+        rcases source with rfl | rfl <;> by_cases h : cap < tx.pos ∧ tx.pos ≤ last <;>
+          simp [Retained.step, Retained.redact, found, masks, Option.filter, h]
+    rw [List.foldl_cons, ih _ _ next (by split; exact .inl rfl; exact source)]
+    rw [List.any_cons]
+    cases masks tx e <;> cases es.any (masks tx) <;> rfl
+
+theorem ordered_row (front back : List (Retained.Event A)) (tx : Retained.Tx A)
+    (legal : orderedEvents (Retained.project []) (front ++ .tx tx :: back)) :
+    (Retained.project (front ++ .tx tx :: back)).rows tx.request.slot =
+      some ⟨tx.pos, tx.time, if back.any (masks tx) then none else some tx⟩ := by
+  have rest := ((ordered_append _ front (.tx tx :: back)).mp legal).2
+  change Retained.admissible (Retained.project front) tx.request.slot ∧ _ at rest
+  rw [Retained.checkpoint, List.foldl_cons]
+  exact preserve_row tx back _ (some tx) (by simp [Retained.step, rest.1]) (.inr rfl)
 
 theorem absorbed_row (es : List (Retained.Event A)) (legal : orderedEvents (Retained.project []) es)
     (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ es) :
     ∃ body, (Retained.project es).rows tx.request.slot = some ⟨tx.pos, tx.time, body⟩ ∧
       (body = none ∨ body = some tx) := by
   obtain ⟨front, back, rfl⟩ := List.append_of_mem member
-  have rest := ((ordered_append _ front (.tx tx :: back)).mp legal).2
-  change Retained.admissible (Retained.project front) tx.request.slot ∧ _ at rest
-  have fresh := rest.1
-  rw [Retained.checkpoint, List.foldl_cons]
-  exact preserve_row tx back _ (some tx) (by simp [Retained.step, fresh]) (.inr rfl)
+  exact ⟨_, ordered_row front back tx legal, by split; exact .inl rfl; exact .inr rfl⟩
+
+/-- The suffix determines disclosure even for a refusal. A bounded deadline
+needs no point read. A perpetual deadline still needs the recorded time. -/
+theorem absorbed_lookup (es : List (Retained.Event A)) (legal : orderedEvents (Retained.project []) es)
+    (request : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ es) (same : request.slot = tx.request.slot) :
+    ∃ front back : List (Retained.Event A), es = front ++ .tx tx :: back ∧
+      Retained.observe (Retained.project es) (.retry request) duration available caughtUp =
+        (if !caughtUp then .behind else
+         if Retained.reached (Retained.project es).floor tx.request.slot.horizon then .expired else
+         if !available then .unavailable else
+         if Retained.lapsed (Retained.project es).floor tx.request.slot tx.time duration then .expired else
+         if back.any (masks tx) then .unverifiable tx.pos else Retained.compareBody (.retry request) tx) := by
+  obtain ⟨front, back, rfl⟩ := List.append_of_mem member
+  refine ⟨front, back, rfl, ?_⟩
+  cases h : back.any (masks tx) <;>
+    simp [Retained.observe, Retained.Query.slot, same, ordered_row front back tx legal, h]
 
 theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Retained.project []) es)
     (request : Retained.Request) (duration : Nat) (available caughtUp : Bool)
@@ -1616,12 +1636,12 @@ theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Re
     Retained.observe (Retained.project es) (.retry request) duration available caughtUp ≠ .miss ∧
     ∀ p d, Retained.observe (Retained.project es) (.retry request) duration available caughtUp =
       .original p d → request = tx.request ∧ p = tx.pos ∧ d = tx.decision := by
-  obtain ⟨body, found, source⟩ := absorbed_row es legal tx member
+  obtain ⟨_, _, _, answer⟩ := absorbed_lookup es legal request duration available caughtUp tx member same
   constructor
   · intro miss
     exact ((retry_miss_iff es legal request duration available caughtUp).mp miss).2.2.2 tx member same
   intro p d hit
-  simp only [Retained.observe, Retained.Query.slot, same, found] at hit
+  rw [answer] at hit
   split at hit
   · contradiction
   split at hit
@@ -1630,14 +1650,14 @@ theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Re
   · contradiction
   split at hit
   · contradiction
-  rcases source with rfl | rfl
+  split at hit
   · contradiction
-  · simp only [Retained.compareBody] at hit
-    split at hit
-    · rename_i eq
-      cases hit
-      exact ⟨eq, rfl, rfl⟩
-    · contradiction
+  simp only [Retained.compareBody] at hit
+  split at hit
+  · rename_i eq
+    cases hit
+    exact ⟨eq, rfl, rfl⟩
+  · contradiction
 
 /-- An original in the protected prefix need never be supplied to the
 operational suffix reader again. Failure to install supplies no observation. -/
@@ -1766,6 +1786,113 @@ theorem Election.cut {t old new : Nat} (e : Election line t old new) (inj : Chai
   subst other
   exact ⟨sr, g, hs, hg, cert, rep, base, Nat.succ.inj (base.symm.trans start), bound⟩
 
+/-- Use the same ordered occurrence for the recovered result and the application
+projection. The latter counts each operation even if its bytes repeat.
+A point read may fail after the root opened. Only a completed read set
+can supply the key, including a key whose point history is empty. -/
+theorem Suffix.successor_lookup (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot)
+    (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ events (xs ++ ys))
+    (same : request.slot = tx.request.slot) :
+    let es := events (xs ++ ys)
+    let held := keys.contains request.slot
+    let current := decide (target ≤ k)
+    let answer := ((replay src read.view ys).map (fun pair =>
+      pair.2.observe (.retry request) duration held current)).getD .unavailable
+    (∀ (E : Type) (writes : A → List E), (Retained.replayMutations writes es).filter
+      (fun pair => decide (pair.1.request.slot = tx.request.slot)) = Retained.mutations writes tx) ∧
+    ∃ front back : List (Retained.Event A), es = front ++ .tx tx :: back ∧
+      answer = ((materialize src (xs ++ ys)).map (fun _ =>
+        if !current then Retained.Observation.behind else
+        if Retained.reached (Retained.project es).floor tx.request.slot.horizon then .expired else
+        if !held then .unavailable else
+        if Retained.lapsed (Retained.project es).floor tx.request.slot tx.time duration then .expired else
+        if back.any (masks tx) then .unverifiable tx.pos else Retained.compareBody (.retry request) tx)).getD
+          .unavailable := by
+  have legal := (tail.run prior).journal.ordered
+  obtain ⟨front, back, splitAt, exactAnswer⟩ := absorbed_lookup _ legal request duration
+    (keys.contains request.slot) (decide (target ≤ k)) tx member same
+  dsimp only
+  refine ⟨fun _ writes => ordered_mutations legal writes member, front, back, splitAt, ?_⟩
+  rw [tail.observe pub binding read prior folded, exactAnswer]
+
+/-- The selected root and checked suffix determine the joint summary
+even when the caller later changes retention or asks about release.
+Material failure cannot expose a detached receipt directory. -/
+theorem Suffix.summary (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    (future : List (Retained.Event A)) :
+    (replay src read.view ys).map (fun pair =>
+      (pair.1.owed, (future.foldl Directory.step pair.2).joint)) =
+    (materialize src (xs ++ ys)).map (fun result =>
+      (result.owed, (directory (Retained.project (events (xs ++ ys) ++ future))).joint)) := by
+  rw [(tail.installed pub binding read prior folded).2.1, Retained.checkpoint,
+    ← directory_suffix _ (coherent _)]
+  cases materialize src (xs ++ ys) <;> rfl
+
+/-- A new suffix order implies a vacant checkpoint slot, even if its
+mutation bytes equal a previous slot's. The converse needs a real turn. -/
+theorem Suffix.new_order (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs)
+    (duration : Nat) (tx : Retained.Tx A) (member : Retained.Event.tx tx ∈ events ys) :
+    read.view.2.observe (.retry tx.request) duration true true = .miss ∧
+    ∀ (E : Type) (writes : A → List E), (Retained.replayMutations writes (events ys)).filter
+      (fun pair => decide (pair.1.request.slot = tx.request.slot)) = Retained.mutations writes tx := by
+  have legal := (tail.run prior).journal.ordered
+  rw [show events (xs ++ ys) = events xs ++ events ys by simp [events, List.flatten_append]] at legal
+  have suffix := ((ordered_append _ _ _).mp legal).2
+  refine ⟨?_, fun _ writes => ordered_mutations suffix writes member⟩
+  obtain ⟨front, back, eq⟩ := List.append_of_mem member
+  rw [eq] at suffix
+  obtain ⟨before, next⟩ := (ordered_append _ front (.tx tx :: back)).mp suffix
+  change Retained.admissible (front.foldl Retained.step (Retained.project (events xs)))
+      tx.request.slot ∧ _ at next
+  have free := (vacant_excludes _ front before _ next.1).1
+  rw [pub.opened binding read]
+  change (directory (Retained.project (events xs))).observe (.retry tx.request) duration true true = .miss
+  rw [← permits_iff_miss _ tx duration, directory_permits]
+  exact free
+
+/-- At a declared loss the frontier comes from the declaration.
+At equality the retained journal still identifies the occurrence.
+Above it even an identical byte string cannot complete the requested read. -/
+theorem Suffix.loss_cut (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    {t segment p : Nat} {loss : LostRec Nat B} (inj : ChainInjective H)
+    (lost : (states t).lost segment = some loss) (earlier : j ≤ t)
+    (within : k ≤ (states t).frontier) (positive : 0 < p)
+    (request : Retained.Request) (duration : Nat) (available : Bool) :
+    (states t).frontier = loss.through ∧
+    (p ≤ k → ∀ {frame group} {tx : Retained.Tx A},
+      openSlot src.basis src.openFrame (loss.root p, p) = some frame →
+      streamEvents src.basis src.codec.events frame = some group →
+      Retained.Event.tx tx ∈ group → Retained.Event.tx tx ∈ events (xs ++ ys)) ∧
+    (loss.through < p →
+      (replay src read.view ys).map (fun pair =>
+        pair.2.observe (.retry request) duration available (decide (p ≤ k))) =
+        (materialize src (xs ++ ys)).map (fun _ => Retained.Observation.behind)) := by
+  have reached := (line.prefixAt t).rooted.syncTrace.reachable
+  obtain ⟨_, cut, kept, _⟩ := loss_rpo inj reached lost
+  refine ⟨cut, ?_, ?_⟩
+  · intro covered frame group tx opened decoded inside
+    refine journal_member (tail.run prior).journal inj earlier ?_ positive covered ?_ decoded inside
+    · intro other record declared
+      exact within.trans (Nat.le_of_eq (loss_rpo inj reached declared).2.1)
+    · rw [(kept p positive (covered.trans (within.trans (Nat.le_of_eq cut)))).1]
+      exact opened
+  · intro above
+    exact tail.short_read pub binding read prior folded (.retry request) duration available
+      (Nat.lt_of_le_of_lt (within.trans (Nat.le_of_eq cut)) above)
+
 /-- The timeline interval contains every intervening installation and
 may include interrupted opens. Only the final reader needs to have opened.
 Coverage compares physical positions before mapping into stream versions. -/
@@ -1782,14 +1909,23 @@ theorem Suffix.successors (tail : Suffix line src i n xs j k ys)
     (opened : openSlot src.basis src.openFrame ((states t).log old p, p) = some frame)
     (lowered : streamEvents src.basis src.codec.events frame = some group)
     (inside : Retained.Event.tx tx ∈ group)
-    (request : Retained.Request) (duration : Nat) (available : Bool) (target : Nat)
+    (request : Retained.Request) (duration : Nat) (keys : List Retained.Slot) (target : Nat)
     (same : request.slot = tx.request.slot) :
+    let available := keys.contains request.slot
     let answer := (replay src read.view ys).map (fun pair =>
       pair.2.observe (.retry request) duration available (decide (target ≤ k)))
     p ≤ (states stop).frontier ∧ history (states stop) p = (states t).log old p ∧
     frame.pos = p ∧ src.basis.version p = some tx.pos ∧ Retained.Event.tx tx ∈ events xs ∧
-    answer ≠ some .miss ∧ ∀ pos d, answer = some (.original pos d) →
-      request = tx.request ∧ pos = tx.pos ∧ d = tx.decision := by
+    (answer ≠ some .miss ∧ ∀ pos d, answer = some (.original pos d) →
+      request = tx.request ∧ pos = tx.pos ∧ d = tx.decision) ∧
+    ∃ front back : List (Retained.Event A), events (xs ++ ys) = front ++ .tx tx :: back ∧
+      answer.getD .unavailable = ((materialize src (xs ++ ys)).map (fun _ =>
+        if !(decide (target ≤ k)) then Retained.Observation.behind else
+        if Retained.reached (Retained.project (events (xs ++ ys))).floor tx.request.slot.horizon then .expired else
+        if !available then .unavailable else
+        if Retained.lapsed (Retained.project (events (xs ++ ys))).floor tx.request.slot tx.time duration then .expired else
+        if back.any (masks tx) then .unverifiable tx.pos else Retained.compareBody (.retry request) tx)).getD
+          .unavailable := by
   obtain ⟨bound, bytes⟩ := (line.interval later).hot_committed inj
     (line.prefixAt t).rooted.syncTrace.reachable before after changed committed positive
   have pos : frame.pos = p := (openSlot_exact opened).1
@@ -1802,8 +1938,13 @@ theorem Suffix.successors (tail : Suffix line src i n xs j k ys)
     have done := ((reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable).lost_ok S loss lost).1
     rw [after] at done
     contradiction) positive covered (by rw [bytes]; exact opened) lowered inside
+  have whole : Retained.Event.tx tx ∈ events (xs ++ ys) := by
+    rw [show events (xs ++ ys) = events xs ++ events ys by simp [events, List.flatten_append]]
+    exact List.mem_append_left _ member
   exact ⟨bound, bytes, pos, mapped, member,
-    (tail.absorbed pub binding read prior folded request duration available (decide (target ≤ k)) tx member same).2⟩
+    (tail.absorbed pub binding read prior folded request duration (keys.contains request.slot)
+      (decide (target ≤ k)) tx member same).2,
+    (tail.successor_lookup pub binding read prior folded request duration target keys tx whole same).2⟩
 
 private theorem join_slots (state : Sys Nat W B X) {a b : Nat} (le : a ≤ b) :
     historySlots state 0 a ++ historySlots state a b = historySlots state 0 b := by
@@ -2563,6 +2704,23 @@ theorem hidden_grant :
     congrArg Prod.fst (Option.some.inj read)
   cases impossible
 
+/-- Equal emitted values at different occurrences cannot discharge one
+another. A restore masks just the later slot without deleting its order. -/
+theorem repeated_effects :
+    let first := { decision 90 with decision := Retained.Decision.applied 9 }
+    let second := { first with pos := 46, time := 121,
+      request := { request with slot := { request.slot with ticket := [6] } } }
+    let es : List (Retained.Event Nat) := [.tx first, .tx second, .restore 45 46]
+    let rows := directory (Retained.project es)
+    orderedEvents (Retained.project []) es ∧
+    Retained.replayMutations (fun n => [n]) es = [(first, 9), (second, 9)] ∧
+    rows.observe (.retry first.request) 10 true true = .original 45 (.applied 9) ∧
+    rows.observe (.retry second.request) 10 true true = .unverifiable 46 ∧
+    rows.observe (.retry second.request) 10 true false = .behind ∧
+    rows.observe (.retry second.request) 10 false true = .unavailable := by
+  simp only [orderedEvents, Logkeeper.Fold.guarded, orderedOk]
+  decide
+
 /-- Equal unanswered cancellations can leave the value unchanged on
 both sides. A recorded refusal rolled back before the reply still occupies
 the key. At the bounded horizon the floor alone settles both histories. -/
@@ -2698,13 +2856,20 @@ end Witnesses
 #print axioms Directory.distinguish
 #print axioms Suffix.between_heads
 #print axioms journal_member
+#print axioms ordered_row
+#print axioms absorbed_lookup
 #print axioms absorbed_row
 #print axioms absorbed_retry
 #print axioms Suffix.absorbed
 #print axioms Suffix.retained
 #print axioms Suffix.unavailable
 #print axioms Suffix.short_read
+#print axioms Suffix.successor_lookup
+#print axioms Suffix.summary
+#print axioms Suffix.new_order
+#print axioms Suffix.loss_cut
 #print axioms Suffix.successors
+#print axioms repeated_effects
 #print axioms interrupted_absorption
 #print axioms Surviving.suffix
 #print axioms Surviving.placements

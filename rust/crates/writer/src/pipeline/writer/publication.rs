@@ -325,8 +325,7 @@ impl WriterCore {
             return Ok(prior.released_bytes.get());
         }
         let key = id.receipt_key();
-        let read = TransactState::receipt_read_key(&key, None);
-        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+        self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.require_unconsumed_publication(reads, &key)
         }).await?;
         if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard(manifest), retention).await? {
@@ -394,8 +393,7 @@ impl WriterCore {
 
     async fn require_open_publication(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
         let key = id.receipt_key();
-        let read = TransactState::receipt_read_key(&key, None);
-        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+        self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.require_open_publication(reads, &key)
         }).await?;
         Ok(())
@@ -432,8 +430,7 @@ impl WriterCore {
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
-        let read = TransactState::receipt_read_key(&key, None);
-        let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+        let (retry, _) = self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.retry_publication(reads, &key, intent)
         }).await.map_err(Anomaly::with_prior_use_unknown)?;
         if let Some(receipt) = retry {

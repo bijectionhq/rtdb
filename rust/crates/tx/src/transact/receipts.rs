@@ -274,7 +274,12 @@ pub async fn read_until<T>(
     mut query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
 ) -> Result<(T, ReadSet)> {
     let cut = head.cut();
-    let mut reads = prefetch(head, buffers, &first, cut, admission).await?;
+    // With no initial keys, let the selected head answer before opening any table.
+    let mut reads = if first.is_empty() {
+        ReadSet::empty(cut)
+    } else {
+        prefetch(head, buffers, &first, cut, admission).await?
+    };
     loop {
         match query(&reads)? {
             Lookup::Found(found) => return Ok((found, reads)),
