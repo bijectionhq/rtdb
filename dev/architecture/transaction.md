@@ -382,7 +382,21 @@ Internal bound rows have no postings and reject predicate guards.
 The embedded predecessor walks every retained slot after the basis, including controls, and refuses a gap.
 This replaces a second position list per table with a linear walk of the suffix for each distinct predicate and basis.
 Temporal overwrites retain the old slice and up to two surviving images because filters can read either endpoint.
-For a key with n retained events and m later edits the hosted path can visit O(mn) events before interval processing and payload copies.
+Hosted `place_changes_after` resolves the live basis once with `cells::visible_rows` and replays later edits in event order, including ordinals within a commit.
+A missing position at or beyond the basis time needs a recorded written basis or the guard refuses unavailable evidence.
+An earlier clock alone can exclude an event.
+A known later position at the same clock is still a change.
+The passive `temporal_images` fold indexes disjoint visible slices by start and visits only overlapping slices and at most one disjoint predecessor per edit.
+A basis slice contributes its first removal, while each put and new edge contributes its creation.
+A later removal of an already recorded slice adds no new visibility obligation or earlier match for this read (`Core.ChangePosting.Summary.first_iff`).
+An insert at 4 and delete at 5 leave the same empty answer as no write, but a read at 3 conflicts at 4 and a read at 4 needs the removal at 5.
+The summary belongs only to that predecessor judgment and cannot replace retained history, erasure evidence or the change feed.
+Each edit adds at most two outer edges and one put, and each indexed slice leaves the map at most once.
+For n retained events and m later edits per key, basis coverage and replay take O(n log(n+1)) ordered work and O(n) transient slots including O(n) images, plus payload bytes, decoding, mask lookups and separate expiry and registry reads.
+Overlapping predicates still pay per distinct basis and selection.
+The Lean list relation records local reuse witnesses and compares every prefix without modeling tree cost or proving storage completeness.
+Mandatory postings follow indexed puts, deletes and erases through `RowEntries::try_lower` and whole-record replay independently of the seek.
+An empty range cannot detect storage that silently lost a posting.
 At a fixed predecessor, combining required guard lists preserves acceptance.
 The first immediate failure in request order wins, otherwise `fold_guards` minimizes the competing position and then the original ordinal.
 Conditional guards and selected observations have their own evaluation order.

@@ -48,4 +48,83 @@ theorem published_iff (changes : Table) (place : Bytes) (position : Nat) (id sto
       index = changes ∧ posted = key place position id ∧ row = storageKey ∧ atPlace = place := by
   simp [published, make]
 
+/-- The mandatory projection of the indexed edits consumed by row_entries.
+Place, expiry and unit entries do not participate in this projection. -/
+structure Edit (Table : Type) where
+  changes : Table
+  place : Bytes
+  position : Nat
+  id : Bytes
+  storageKey : Bytes
+
+def Edit.post (e : Edit Table) : Put Table :=
+  make e.changes e.place e.position e.id e.storageKey
+
+theorem batch_posts_each (edits : List (Edit Table)) (e : Edit Table) (member : e ∈ edits) :
+    ∃ p ∈ edits.map Edit.post, published e.changes e.place e.position e.id e.storageKey
+      p.index p.key p.row p.place :=
+  ⟨e.post, List.mem_map.mpr ⟨e, member, rfl⟩, rfl⟩
+
+/-- One guard, including its original basis. Row denotes the complete decoded
+image including identity, visibility label, payload and both endpoints.
+Only a previously emitted slice can be reused as a before-image. -/
+inductive Summary {Row : Type} (since : Nat) :
+    List (Nat × Row) → List (Nat × Row) → Prop where
+  | empty : Summary (Row := Row) since [] []
+  | emit {full kept : List (Nat × Row)} {pos : Nat} {row : Row} : Summary since full kept →
+      Summary since ((pos, row) :: full) ((pos, row) :: kept)
+  | reuse {full kept : List (Nat × Row)} {pos old : Nat} {row : Row} : Summary since full kept →
+      (old, row) ∈ kept → since < old → old ≤ pos →
+      Summary since ((pos, row) :: full) kept
+
+variable {Row : Type} {since : Nat} {full kept : List (Nat × Row)}
+
+def seen (since through : Nat) (select : Row → Prop) (images : List (Nat × Row)) : Prop :=
+  ∃ pos row, (pos, row) ∈ images ∧ since < pos ∧ pos ≤ through ∧ select row
+
+private theorem seen_cons (through pos : Nat) (select : Row → Prop) (row : Row) :
+    seen since through select ((pos, row) :: full) ↔
+      (since < pos ∧ pos ≤ through ∧ select row) ∨ seen since through select full := by
+  constructor
+  · rintro ⟨p, r, mem, after, before, hit⟩
+    rcases List.mem_cons.mp mem with eq | tail
+    · cases eq
+      exact .inl ⟨after, before, hit⟩
+    · exact .inr ⟨p, r, tail, after, before, hit⟩
+  · rintro (⟨after, before, hit⟩ | ⟨p, r, mem, after, before, hit⟩)
+    · exact ⟨pos, row, List.mem_cons_self, after, before, hit⟩
+    · exact ⟨p, r, List.mem_cons_of_mem _ mem, after, before, hit⟩
+
+/-- Applies also to the unreadable-candidate test before predicate matching. -/
+theorem Summary.seen_iff (summary : Summary since full kept) (through : Nat) (select : Row → Prop) :
+    seen since through select full ↔ seen since through select kept := by
+  induction summary with
+  | empty => rfl
+  | emit _ ih => rw [seen_cons, seen_cons, ih]
+  | reuse _ recorded after ordered ih =>
+    rw [seen_cons, ih]
+    exact ⟨fun h => h.elim (fun hit =>
+      ⟨_, _, recorded, after, Nat.le_trans ordered hit.2.1, hit.2.2⟩) id, Or.inr⟩
+
+def firstMatch (since pos : Nat) (select : Row → Prop) (images : List (Nat × Row)) : Prop :=
+  seen since pos select images ∧ ¬ seen since (pos - 1) select images
+
+theorem Summary.first_iff (summary : Summary since full kept) (pos : Nat) (select : Row → Prop) :
+    firstMatch since pos select full ↔ firstMatch since pos select kept := by
+  unfold firstMatch
+  rw [summary.seen_iff pos, summary.seen_iff (pos - 1)]
+
+/-- A put and its subsequent removal. Advancing the basis invalidates the reuse. -/
+theorem later_read_needs_removal :
+    Summary 3 [(5, true), (4, true)] [(4, true)] ∧
+    ¬ Summary 4 [(5, true), (4, true)] [(4, true)] := by
+  constructor
+  · exact .reuse (.emit .empty) List.mem_cons_self (by decide) (by decide)
+  · intro summary
+    have hit : seen 4 5 (fun row => row = true) [(5, true), (4, true)] :=
+      ⟨5, true, List.mem_cons_self, by decide, by decide, rfl⟩
+    obtain ⟨p, r, mem, after, _⟩ := (summary.seen_iff 5 (fun row => row = true)).mp hit
+    have eq : p = 4 := congrArg Prod.fst (List.mem_singleton.mp mem)
+    omega
+
 end RTDB.Core.ChangePosting

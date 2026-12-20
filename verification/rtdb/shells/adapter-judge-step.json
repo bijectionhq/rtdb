@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/lowering.rs"],
+      "require": {
+        "indexed puts, deletes and erases lower mandatory entries independently of guard seeks": "(?s)adapter::Write::Put [{] table, row [}] => [{].*?if !is_bound [{].*?index::put_entries[(]table, row, position[)]\\s*.try_lower[(]&mut ops,.*?adapter::Write::Delete [{] table, key, valid, units [}] => [{].*?if !rtdb_typed::bound::is_bound_table[(]table[)] [{]\\s*let entries = index::removal_entries[(]table, key, position, false, units[)].ok_or_else[(]invalid_record[)][?];\\s*entries.try_lower[(]&mut ops,.*?adapter::Write::Erase [{].*?let entries = index::removal_entries[(]table, key, position, true, units[)].ok_or_else[(]invalid_record[)][?];\\s*entries.try_lower[(]&mut ops,"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/rows.rs"],
+      "require": {
+        "temporal guards retain both new edges and reuse only recorded slices": "(?s)fn temporal_images[(].*?visible.range[(]..upper[)].next_back[(][)].*?row.valid.overwrite_edges[(]edit[)].*?Slice::Basis[(]row[)] => [{]\\s*changes.images.push[(][(]at, row.clone[(][)][)][)];.*?Slice::Recorded[(]index[)] => index,.*?for valid in edges.into_iter[(][)].flatten[(][)].*?changes.images.push[(][(]at, edge[)][)];.*?upper = start;.*?if let Some[(]row[)] = put.*?changes.images.push[(][(]at, row[)][)];",
+        "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit": "(?s)fn change_position[(].*?None if event.system_from < basis.system_time => Ok[(]None[)],\\s*None => Err[(]ChangeError::Unavailable[)].*?fn place_changes_after[(].*?for event in events.iter[(][)].rev[(][)].*?change_position[(]event, basis, latest[)].*?if at < previous [{] return Ok[(]Err[(]ChangeError::Unavailable[)][)]; [}].*?cells::visible_rows[(]defined, id, earlier.iter[(][)].rev[(][)].map[(]Cow::as_ref[)][)].*?before.retain[(][|]row[|] row.live_at[(]after.0[)][)].*?temporal_images[(]&mut changes, &before, edits.into_iter[(][)][)]"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
       "require": {
         "a whole deletion must target the derived physical row or use the ordinary key at Home": "(?s)let delete_iid = .*?class.column[(][)].is_none_or.*?live::row_iid[(]snapshot.lineage_keys[(][)], table, class, id, cells[)].*?rows.next[(][)] != Some[(]&Effect::Place .*?fn check_delete[(].*?Effect::DeletePlaced .*?address != expected",

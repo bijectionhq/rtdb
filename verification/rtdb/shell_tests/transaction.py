@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_temporal_change_summary_mutants(self):
+        posting = "indexed puts, deletes and erases lower mandatory entries independently of guard seeks"
+        edges = "temporal guards retain both new edges and reuse only recorded slices"
+        basis = "the hosted image pass resolves one basis and refuses an ambiguous or regressing edit"
+        for law, original, mutant in (
+            (posting, "index::put_entries(table, row, position)", "index::put_entries(table, row, 0)"),
+            (posting, "index::removal_entries(table, key, position, false, units)", "None"),
+            (posting, "index::removal_entries(table, key, position, true, units)", "None"),
+            (edges, "changes.images.push((at, edge));", ""),
+            (edges, "upper = start;", "break;"),
+            (basis, "None if event.system_from < basis.system_time", "None if event.system_from <= basis.system_time"),
+            (basis, "if at < previous", "if false"),
+            (basis, "before.retain(|row| row.live_at(after.0));", ""),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
     def test_retained_trust_predecessor_mutants(self):
         for law, original, mutant in (
             ("trust opening requires both earlier exact identities",

@@ -328,6 +328,26 @@ fn unindexed_escrow_storage_cannot_certify_a_predicate() {
 }
 
 #[test]
+fn removal_reuses_a_put_only_inside_the_same_guard_window() {
+    let mut view = defined();
+    let mut batch = submit(vec![put(b"b", "bob")]);
+    let guard = |since| Guard::Unchanged { predicate: owner_is("ada"), since };
+    let mut judge = |since, positions: &[u64]| {
+        batch.guards = vec![guard(since)];
+        view.changes.insert(table(), TableChanges {
+            images: positions.iter().map(|at| (Version(*at), row(b"a", "ada", &[]))).collect(),
+            ..Default::default()
+        });
+        decide(&view, &batch).err()
+    };
+    let refusal = |at| Some(Refusal::AssertFailed { guard: 0, competitor: Some(at) });
+    assert_eq!(judge(3, &[4, 5]), refusal(4));
+    assert_eq!(judge(3, &[4]), refusal(4));
+    assert_eq!(judge(4, &[5]), refusal(5));
+    assert_eq!(judge(4, &[4]), None);
+}
+
+#[test]
 fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
     let mut view = defined();
     view.changes.insert(table(), TableChanges { images: vec![(Version(4), row(b"a", "ada", &[]))], redacted: None, wholesale: None, expiring: Vec::new() });

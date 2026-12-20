@@ -1622,8 +1622,9 @@ pub enum CopyPresence {
     PresentLocal,
 }
 
-/// What changed at a guard's places after its basis: the before- and after-images of every version written, deleted
-/// or erased there since, and whether the table changed as a whole (a restore or a schema change).
+/// Changes at a guard's places after its basis, including whole-table changes (restore or schema).
+/// For this guard, an identical image already recorded at an earlier or equal in-window position
+/// also witnesses its subsequent removal. Never reuse that summary for a different basis.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TableChanges {
     pub images: Vec<(Version, Row)>,

@@ -241,6 +241,128 @@ pub(super) fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Pred
     place_changes_after(view, defined, predicate, since, since)
 }
 
+/// Time alone can exclude a strictly older image, but cannot attribute an edit to a commit.
+fn change_position(event: &StoredEvent, basis: Cut, latest: Version) -> std::result::Result<Option<Version>, ChangeError> {
+    let position = event_version(event).or_else(|| match &event.operation {
+        StoredOperation::Put(stored) => cells::written_position(stored),
+        _ => None,
+    });
+    match position {
+        Some(at) if at > latest.0 => Err(ChangeError::Unavailable),
+        Some(at) => Ok((at > basis.basis.position()).then_some(Version(at))),
+        None if event.system_from < basis.system_time => Ok(None),
+        None => Err(ChangeError::Unavailable),
+    }
+}
+
+/// The visible partition for one storage key. Only basis slices lack a change witness.
+/// A newly exposed edge is itself evidence, even when its payload did not change.
+fn temporal_images(
+    changes: &mut TableChanges, before: &[typed::Row], edits: impl Iterator<Item = (Version, typed::ValidTime, Option<typed::Row>)>,
+) {
+    #[derive(Clone, Copy)]
+    enum Slice<'a> {
+        Basis(&'a typed::Row),
+        Recorded(usize),
+    }
+    let mut visible: BTreeMap<_, _> = before.iter().map(|row| (row.valid.from, Slice::Basis(row))).collect();
+    for (at, edit, put) in edits {
+        // Walk right to left so neither surviving edge is visited again by this edit.
+        let mut upper = edit.to.unwrap_or(i64::MAX);
+        while let Some((&start, &source)) = visible.range(..upper).next_back() {
+            let row = match source {
+                Slice::Basis(row) => row,
+                Slice::Recorded(index) => &changes.images[index].1,
+            };
+            let Some(edges) = row.valid.overwrite_edges(edit) else { break; };
+            visible.remove(&start);
+            let index = match source {
+                Slice::Basis(row) => {
+                    changes.images.push((at, row.clone()));
+                    changes.images.len() - 1
+                }
+                Slice::Recorded(index) => index,
+            };
+            for valid in edges.into_iter().flatten() {
+                let edge = typed::Row { valid, ..changes.images[index].1.clone() };
+                visible.insert(valid.from, Slice::Recorded(changes.images.len()));
+                changes.images.push((at, edge));
+            }
+            upper = start;
+        }
+        if let Some(row) = put {
+            visible.insert(row.valid.from, Slice::Recorded(changes.images.len()));
+            changes.images.push((at, row));
+        }
+    }
+}
+
+#[test]
+fn a_temporal_summary_preserves_first_matches_and_restarts_at_each_basis() {
+    use typed::{Row, ValidTime};
+    let slice = |from, to| ValidTime { from, to: Some(to) };
+    let row = |valid| Row {
+        id: b"a".to_vec(), place: b"tenant\0one".to_vec(), units: BTreeSet::new(),
+        valid, expires: None, columns: BTreeMap::new(),
+    };
+    let original = row(slice(0, 10));
+    let middle = row(slice(2, 8));
+    let right = row(slice(8, 10));
+    let left = row(slice(0, 2));
+    let mut full = TableChanges::default();
+    full.overwrite(Version(4), original.clone(), middle.valid);
+    full.images.push((Version(4), middle.clone()));
+    full.overwrite(Version(5), middle.clone(), middle.valid);
+    full.images.push((Version(5), middle.clone()));
+    for prior in [&left, &middle, &right] {
+        full.overwrite(Version(6), prior.clone(), ValidTime::ALWAYS);
+    }
+    let mut compact = TableChanges::default();
+    temporal_images(&mut compact, std::slice::from_ref(&original), [
+        (Version(3), slice(10, 12), None),
+        (Version(4), middle.valid, Some(middle.clone())),
+        (Version(5), middle.valid, Some(middle.clone())),
+        (Version(6), ValidTime::ALWAYS, None),
+    ].into_iter());
+    let first = |changes: &TableChanges, selected: &Row| changes.images.iter()
+        .filter_map(|(at, row)| (row == selected).then_some(*at)).min();
+    assert!(compact.images.len() < full.images.len());
+    for image in [&left, &middle, &right, &original] {
+        assert_eq!(first(&compact, image), first(&full, image));
+        assert_eq!(first(&compact, image), Some(Version(4)));
+    }
+    let mut fresh = TableChanges::default();
+    temporal_images(&mut fresh, &[left, middle.clone(), right.clone()], [
+        (Version(5), middle.valid, Some(middle.clone())),
+        (Version(6), ValidTime::ALWAYS, None),
+    ].into_iter());
+    assert_eq!(first(&fresh, &middle), Some(Version(5)));
+    assert_eq!(first(&fresh, &right), Some(Version(6)));
+    assert_eq!(first(&fresh, &original), None);
+
+    let mut absent = TableChanges::default();
+    temporal_images(&mut absent, &[], [
+        (Version(7), middle.valid, Some(middle.clone())),
+        (Version(7), ValidTime::ALWAYS, None),
+    ].into_iter());
+    assert_eq!(absent.images, [(Version(7), middle)]);
+}
+
+#[test]
+fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
+    use rtdb_value::{position::TxId, time::EventPosition};
+    let basis = Cut { basis: Basis::new([1; 16], 4), system_time: Timestamp(10) };
+    let mut event = StoredEvent {
+        admission: None, position: None, origin: None, entity_key: None, iid: rtdb_value::id::Iid([1; 16]),
+        system_from: basis.system_time, commit_position: 0, valid_time: rtdb_value::time::Interval::ALL,
+        operation: StoredOperation::DELETE, recency: None,
+    };
+    assert_eq!(change_position(&event, basis, Version(8)), Err(ChangeError::Unavailable));
+    event.position = Some(EventPosition { transaction: TxId(5), ordinal: 1 });
+    assert_eq!(change_position(&event, basis, Version(8)), Ok(Some(Version(5))));
+    assert_eq!(change_position(&event, basis, Version(4)), Err(ChangeError::Unavailable));
+}
+
 /// Read only candidate keys that changed after the checked prefix, while keeping their original basis and images.
 fn place_changes_after(
     view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version,
@@ -283,7 +405,8 @@ fn place_changes_after(
                         Some(at) if at <= since => {
                             if slot != Some(Slot::Erased) { slot = Some(replacement); }
                         }
-                        at => later = later.into_iter().chain([at.unwrap_or(latest)]).min(),
+                        Some(at) if at <= latest => later = later.into_iter().chain([at]).min(),
+                        _ => return None,
                     }
                 }
             } else if let Some(erased) = erased {
@@ -297,65 +420,60 @@ fn place_changes_after(
                     else if at > since.0 { later = later.into_iter().chain([Version(at)]).min(); }
                 }
             }
-            (slot, later)
+            Some((slot, later))
         };
         let mut erased_since = None;
-        let unmasked: Vec<Cow<'_, StoredEvent>> = events.iter().filter_map(|event| match &event.operation {
-            StoredOperation::Erase => Some(Cow::Borrowed(event)),
-            StoredOperation::Put(stored) if generation > 0
-                && cells::written_position(stored).is_none_or(|position| position < generation) => None,
-            _ => {
-                let (slot, later) = mask(event);
-                erased_since = erased_since.into_iter().chain(later).min();
-                if slot.is_none() && matches!(event.operation, StoredOperation::Redacted) {
-                    let to = event.valid_time.upper().0;
-                    let valid = typed::ValidTime { from: event.valid_time.lower().0, to: (to < i64::MAX).then_some(to) };
-                    if erased_addresses.admits(&key, &valid) {
-                        let redacted = later.or_else(|| event_after(event, basis)
-                            .then(|| event_version(event).map_or(latest, Version)));
-                        changes.redacted = changes.redacted.into_iter().chain(redacted).min();
-                    }
-                }
-                match slot {
-                    Some(Slot::Erased) => None,
-                    Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
-                    None => Some(Cow::Borrowed(event)),
-                }
+        let mut earlier = Vec::new();
+        let mut edits = Vec::new();
+        let mut previous = since;
+        for event in events.iter().rev() {
+            if generation > 0 && let StoredOperation::Put(stored) = &event.operation {
+                let Some(written) = cells::written_position(stored) else { return Ok(Err(ChangeError::Unavailable)); };
+                if written < generation { continue; }
             }
-        }).collect();
-        let events: Vec<&StoredEvent> = unmasked.iter().map(Cow::as_ref).collect();
-        let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event_after(event, basis)).collect();
-        if later.is_empty() && erased_since.is_none() { continue; }
-        let at = |event: &StoredEvent| {
-            let position = event_version(event).or_else(|| match &event.operation {
-                StoredOperation::Put(stored) => cells::written_position(stored),
-                _ => None,
-            });
-            position.map_or(latest, Version)
+            let (slot, later) = if matches!(event.operation, StoredOperation::Erase) { (None, None) }
+                else if let Some(masked) = mask(event) { masked }
+                else { return Ok(Err(ChangeError::Unavailable)); };
+            if later.is_some_and(|at| at > latest) { return Ok(Err(ChangeError::Unavailable)); }
+            erased_since = erased_since.into_iter().chain(later).min();
+            if slot == Some(Slot::Erased) { continue; }
+            let at = match change_position(event, basis, latest) {
+                Ok(position) => position,
+                Err(error) => return Ok(Err(error)),
+            };
+            let upper = event.valid_time.upper().0;
+            let edit = if matches!(event.operation, StoredOperation::Erase) { typed::ValidTime::ALWAYS }
+                else { typed::ValidTime { from: event.valid_time.lower().0, to: (upper < i64::MAX).then_some(upper) } };
+            if slot.is_none() && matches!(event.operation, StoredOperation::Redacted) && erased_addresses.admits(&key, &edit) {
+                changes.redacted = changes.redacted.into_iter().chain(later.or(at)).min();
+            }
+            let event = if slot == Some(Slot::Tombstone) { Cow::Owned(tombstone(event)) } else { Cow::Borrowed(event) };
+            let Some(at) = at else {
+                if previous != since { return Ok(Err(ChangeError::Unavailable)); }
+                earlier.push(event);
+                continue;
+            };
+            if at < previous { return Ok(Err(ChangeError::Unavailable)); }
+            previous = at;
+            let put = match &event.operation {
+                StoredOperation::Put(stored) => Some(cells::row(defined, id, event.valid_time, stored)?),
+                StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
+            };
+            edits.push((at, edit, put));
+        }
+        if edits.is_empty() && erased_since.is_none() { continue; }
+        let mut before = cells::visible_rows(defined, id, earlier.iter().rev().map(Cow::as_ref))?;
+        before.retain(|row| row.live_at(after.0));
+        let first = if def.valid_time() {
+            temporal_images(&mut changes, &before, edits.into_iter());
+            erased_since
+        } else {
+            let first = edits.first().map(|edit| edit.0).into_iter().chain(erased_since).min();
+            changes.images.extend(edits.into_iter().filter_map(|(at, _, put)| Some((at, put?))));
+            first
         };
-        if def.valid_time() {
-            // Newest first. The suffix after each event is its actual predecessor, including
-            // earlier ordinals in this commit. A disjoint edit must not acquire its competitor.
-            for (i, event) in events.iter().enumerate().filter(|(_, event)| event_after(event, basis)) {
-                let upper = event.valid_time.upper().0;
-                let edit = if matches!(event.operation, StoredOperation::Erase) { typed::ValidTime::ALWAYS }
-                    else { typed::ValidTime { from: event.valid_time.lower().0, to: (upper < i64::MAX).then_some(upper) } };
-                for row in cells::visible_rows(defined, id, events[i + 1..].iter().copied())? {
-                    if row.live_at(after.0) { changes.overwrite(at(event), row, edit); }
-                }
-            }
-        }
-        for event in &later {
-            if let StoredOperation::Put(stored) = &event.operation {
-                changes.images.push((at(event), cells::row(defined, id, event.valid_time, stored)?));
-            }
-        }
-        // A version already expired at the basis was absent to the guard there, so a later removal of it (a sweep's
-        // above all) changes nothing the guard saw.
-        let first = later.iter().filter(|_| !def.valid_time()).map(|event| at(event)).chain(erased_since).min();
         if let Some(first) = first {
-            let before = cells::visible_rows(defined, id, events.iter().copied().filter(|event| !event_after(event, basis)))?;
-            changes.images.extend(before.into_iter().filter(|row| row.live_at(after.0)).map(|row| (first, row)));
+            changes.images.extend(before.into_iter().map(|row| (first, row)));
         }
     }
     if def.expires {
@@ -371,13 +489,13 @@ fn place_changes_after(
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();
     let iid = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&def.table)))?;
-    let redefined = view.reads.point(&registry, iid)?.iter()
-        .filter(|event| event_after(event, basis))
-        .map(|event| event_version(event).or_else(|| match &event.operation {
-            StoredOperation::Put(stored) => cells::written_position(stored).filter(|&pos| pos > since.0),
-            _ => None,
-        }).map_or(latest, Version))
-        .min();
+    let mut redefined = None;
+    for event in view.reads.point(&registry, iid)? {
+        match change_position(event, basis, latest) {
+            Ok(at) => redefined = redefined.into_iter().chain(at).min(),
+            Err(error) => return Ok(Err(error)),
+        }
+    }
     changes.wholesale = restored.into_iter().chain(regenerated).chain(redefined).min();
     Ok(Ok(changes))
 }

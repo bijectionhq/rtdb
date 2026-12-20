@@ -1250,6 +1250,13 @@ rule JudgeTypedGuards {
     -- A malformed posting or unavailable history cannot certify absence.
     -- The embedded reader visits every retained position through the predecessor, including controls, and refuses a gap.
     -- Partial overwrites include the original visible slice and the surviving pieces whose endpoints changed.
+    -- For one predicate and basis, an already recorded identical slice at an earlier or equal in-window position
+    -- supplies the later before-image, including its visibility check and earliest matching position.
+    -- Recompute this evidence at each new basis, even for an identical predicate.
+    -- A staged prefix narrows only the posting seek.
+    -- A hosted edit with ambiguous position, regressing history, missing generation evidence or an unordered
+    -- erase cannot supply a competitor or certify quiet.
+    -- The predecessor position cannot substitute for an unknown edit position.
     -- A sweep delete carries every nominated expiry end for its key, once, in page group order.
     -- The two internal escrow tables have no change postings and reject predicate guards.
     -- For required guards at one predecessor, the combined pass verdict is the conjunction of the group verdicts.
