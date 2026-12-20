@@ -136,7 +136,8 @@ open Logkeeper.WitnessedTime in
 /-- Its floor is the rule's `meet (forget retained) fresh`, so `passed` judges exactly as `canon` does. -/
 theorem keeperAdvance_floor (retained : Option Int) (lo hi : Int) :
     (canon.meet (canon.forget ⟨retained, none⟩) ⟨some lo, some hi⟩).floor = some (keeperAdvance retained lo hi).1 := by
-  cases retained <;> simp [keeperAdvance, canon, Witness.meet, Witness.forget, joinFloor]
+  rw [canon_meet_forget]
+  rfl
 
 theorem keeperAdvance_ordered (retained : Option Int) (lo hi : Int) :
     (keeperAdvance retained lo hi).1 ≤ (keeperAdvance retained lo hi).2 :=
@@ -149,7 +150,12 @@ theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
     (hr : canon.Bounds ⟨retained, none⟩ b₀ e₀) (hf : canon.Bounds ⟨some lo, some hi⟩ b e) :
     canon.Bounds ⟨some (keeperAdvance retained lo hi).1, some (keeperAdvance retained lo hi).2⟩
       (min b₀ b) (max e₀ e) := by
-  cases retained <;> simp_all [keeperAdvance, canon, Witness.Bounds] <;> omega
+  have meet := canon_meet_forget_bounds hr hf
+  rw [canon_bounds, Witness.bounds_iff] at meet ⊢
+  refine ⟨meet.1, ?_⟩
+  intro upper hu
+  obtain rfl := Option.some.inj hu
+  exact le_trans (meet.2 hi rfl) (le_max_left _ _)
 
 open Logkeeper.WitnessedTime in
 /-- Where the refusing rule answered, the total rule answers the same. -/

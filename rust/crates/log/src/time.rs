@@ -10,7 +10,7 @@ use std::{
 use std::sync::atomic::Ordering;
 
 use logkeeper_contract::{
-    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, OnlineBounds, SafeLowerBound, SegmentRef, Stamps,
+    BoundedInterval, ClockBounds, DeadlineVerdict, EvidenceOrigin, OnlineBounds, RealTimeBounds, SafeLowerBound, SegmentRef, Stamps,
     VerifiedClockRound,
 };
 use rtdb_value::{
@@ -476,9 +476,8 @@ impl KeeperTime {
     fn advance_online(&self, online: OnlineBounds) -> Result<Witnessed> {
         let bounded: BoundedInterval = online.into_bounded_interval();
         let span = bounded.real_time();
-        let (lo, hi) = (span.earliest_end_us, span.latest_begin_us);
         let policy_floor = bounded.policy_floor();
-        let (lower, upper) = advance_retained(&mut self.retained.lock(), lo, hi, policy_floor);
+        let (lower, upper) = advance_retained(&mut self.retained.lock(), span, policy_floor);
         Witnessed::from_verified_with_policy_and_origin(
             Timestamp(lower),
             Timestamp(upper),
@@ -496,7 +495,8 @@ impl KeeperTime {
 /// every span the meet admits began at or before `hi`, so the raised ceiling stays sound, and [`Witnessed`]'s
 /// `lower <= upper`, which the writer's witnessed grant (`rtdb_writer` `grant_witnessed`), `time_window::check_not_before`, fork birth times and the decision
 /// frame rely on, holds without refusing an honest overlapping round.
-fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, lo: i64, hi: i64, policy_floor: ClockBounds) -> (i64, i64) {
+fn advance_retained(retained: &mut Option<(i64, ClockBounds)>, span: RealTimeBounds, policy_floor: ClockBounds) -> (i64, i64) {
+    let (lo, hi) = (span.earliest_end_us, span.latest_begin_us);
     let (lower, policy) = match *retained {
         Some((prev_lo, prev_policy)) if prev_policy.covers(policy_floor) && prev_lo > lo => (prev_lo, prev_policy),
         _ => (lo, policy_floor),
@@ -557,12 +557,17 @@ mod tests {
     fn an_honest_overlapping_round_is_answered_on_the_retained_floor() {
         let policy = ClockBounds::default();
         let mut retained = None;
-        assert_eq!(advance_retained(&mut retained, 9, 1, policy), (9, 9));
+        let round = |earliest_end_us, latest_begin_us| RealTimeBounds { earliest_end_us, latest_begin_us, bounds: policy };
+        let wide = round(9, 1);
+        assert!(wide.enclosing_interval().0 < 8);
+        let answer = advance_retained(&mut retained, wide, policy);
+        assert_eq!(answer, (9, 9));
+        assert!(answer.0 >= 8);
         assert_eq!(retained, Some((9, policy)));
-        assert_eq!(advance_retained(&mut retained, 2, 2, policy), (9, 9));
+        assert_eq!(advance_retained(&mut retained, round(2, 2), policy), (9, 9));
         assert_eq!(retained, Some((9, policy)));
-        assert_eq!(advance_retained(&mut retained, 4, 20, policy), (9, 20));
-        assert_eq!(advance_retained(&mut retained, 15, 20, policy), (15, 20));
+        assert_eq!(advance_retained(&mut retained, round(4, 20), policy), (9, 20));
+        assert_eq!(advance_retained(&mut retained, round(15, 20), policy), (15, 20));
         assert_eq!(retained, Some((15, policy)));
     }
 
