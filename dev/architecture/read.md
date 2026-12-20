@@ -433,6 +433,24 @@ The feed tracks the applied activity examined for witnesses independently of its
 The minimum stable premise in the feed's existing deadline index also wakes the applied wait when the ordered cut crosses it, even on a disjoint write.
 The candidate prefix ends at the later of ordered time and the keeper lower bound, or ordered time alone when the keeper is unavailable.
 The separate node wake only requests another judgment.
+A new premise requests a keeper round immediately, since the node clock can trail Store time.
+A page that consults no keeper preserves the translated wake for an unchanged premise.
+Silence at a due wake retries after one node second even on a trailing clock.
+The signed translation clamps only after adding the remaining keeper interval to the node sample.
+A regressed witness head wakes the applied wait and cannot certify a normal page, even when the row cursor is behind both positions.
+Restore and expired-cursor replies still take their own paths on supported histories.
+A placed schema wakes the single-owner witness wait and forces every witness through the single-owner refusal, since the retired split history cannot identify all moved owners.
+After a missed notification the wait reopens the applied head against retained addresses, series edits, control boundaries and the family baseline.
+An uncertain window forces judgment and a failed read grants no quiet coverage.
+The stream needs continued polling, completed page reads, command traffic that yields to the page branch and, beyond ordered time, an advancing keeper floor.
+No wall-clock delivery bound follows.
+`DerivedFootprint::visit_watch_places` projects partition and corpus epoch addresses directly, including nonmatching text inputs.
+Registry addresses come from membership records without testing every data range against every selector.
+The same deduplicated table and place map feeds applied wake and page selection.
+No hit list certifies a miss or a residual exclusion.
+Empty ordered ranges retain table coverage, and a spatial cutoff narrows activity only to the places carried by its captured ranges.
+A time-only cause carries the judged position, which may equal the subscriber basis.
+Bijection's interest hub withdraws coverage and resets such a subscriber before the next observation.
 Router activations and calibrations retain their origin until candidate selection.
 The table definition posting records whether each owner depends on routing, so an exact vector watch can share its place with a routed watch without inheriting its calibration dependency.
 A range correction still needs both signs under the original scope because an outside candidate can enter or a formerly visible candidate can disappear.

@@ -572,6 +572,40 @@ impl<A: Clone> DerivedFootprint<A> {
         }).flatten()
     }
 
+    /// Coarse live postings before the signed matcher. A partition can contribute
+    /// corpus statistics even when no candidate key intersects that partition.
+    /// Registry ranges have their own logical address, independent of data keys.
+    pub fn visit_watch_places(&self, mut visit: impl FnMut(&SectionKey, Option<&[u8]>)) {
+        for projection in &self.projections {
+            for (section, place) in projection.epochs.keys() {
+                visit(section, Some(place));
+            }
+            match projection.sections.as_ref() {
+                Sections::Membership(member) => visit(&member.section, Some(&member.place)),
+                Sections::Partitioned(partitions) => {
+                    for (section, places) in partitions {
+                        if places.is_empty() { visit(section, None); }
+                        for place in places { visit(section, Some(place)); }
+                    }
+                }
+                Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
+                    let mut ranges = projection.keys.ranges().peekable();
+                    if ranges.peek().is_none() { visit(section, None); }
+                    for (lo, hi) in ranges {
+                        let place = split_ordered_place(lo).and_then(|(place, _)| {
+                            let (_, end) = prefix_range(ordered_place(&place));
+                            (!hi.is_empty() && *hi <= end).then_some(place)
+                        });
+                        visit(section, place.as_deref());
+                    }
+                }
+                Sections::PlaceCensus(premise) => visit(&premise.section, None),
+                Sections::PlaceCensusRange(premise) => visit(&premise.census.section, None),
+                Sections::Rows { .. } => {} // The selection supplies the data table.
+            }
+        }
+    }
+
     /// The selection ranges to index per projection and generation, including text statistics.
     pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
         for projection in &self.projections {
@@ -607,9 +641,14 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Sections whose ranking can change on a learned router lifecycle transition or calibration.
     /// Exact vector reads (`exact_vector_ranges`) are excluded so router-only commits keep them quiet.
     pub fn router_sections(&self) -> impl Iterator<Item = &SectionKey> {
-        self.projections.iter()
-            .filter(|part| !matches!(part.sections.as_ref(), Sections::ExactVector(_)))
-            .flat_map(|part| part.sections.keys())
+        // The vector planner emits OrderedRanges even for NoActiveRouter.
+        // Partitioned text, registry, census and summary reads never consult routing.
+        self.projections.iter().filter_map(|part| match part.sections.as_ref() {
+            Sections::OrderedRanges(key) => Some(key),
+            Sections::ExactVector(_) | Sections::Partitioned(_) | Sections::Rows { .. }
+            | Sections::Membership(_) | Sections::PlaceCensus(_) | Sections::PlaceCensusRange(_)
+            | Sections::Summary(..) => None,
+        })
     }
 
     /// Whether an admitted write at `place` adds a member the read's family selection enumerated without: the selection
@@ -1070,6 +1109,26 @@ mod tests {
             assert_eq!(matcher.commit(&hits, |_, _| false, |_| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, |_, _| true, |_| true), Effect::Recheck);
         }
+    }
+
+    #[test]
+    fn a_corpus_place_without_a_candidate_range_still_posts() {
+        use rtdb_text_epochs::epochs::{CorpusDelta, PlaceEpochs};
+
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        let epoch = PlaceEpochs::from_corpora(Version(8), None, BTreeMap::from([(None, CorpusDelta::default())])).unwrap();
+        let selected = epoch.select(Version(8), 0, Some([None]), &[], 1).unwrap().unwrap().epochs;
+        let footprint = DerivedFootprint::<TotalWitness>::new(
+            BTreeMap::from([(section.clone(), BTreeSet::from([b"hit".to_vec(), b"quiet".to_vec()]))]),
+            Footprint::keys(vec![prefix_range(ordered_place(b"hit"))]),
+        ).with_text_epochs(BTreeMap::from([((section.clone(), b"quiet".to_vec()), selected)]));
+        assert!(footprint.router_sections().next().is_none());
+        let mut posted = BTreeSet::new();
+        footprint.visit_watch_places(|key, place| {
+            assert_eq!(key, &section);
+            posted.insert(place.unwrap().to_vec());
+        });
+        assert_eq!(posted, BTreeSet::from([b"hit".to_vec(), b"quiet".to_vec()]));
     }
 
     #[test]

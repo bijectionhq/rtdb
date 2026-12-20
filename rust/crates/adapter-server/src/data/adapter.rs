@@ -1106,6 +1106,13 @@ impl ReadCall {
             pause.hold().await;
         }
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
+        // A partial row cursor can lag the last witness judgment. A replacement
+        // head between them cannot attest a quiet interval for the latter.
+        if let (Some(head), Some(after)) = (witness_head, request.witness_after)
+            && head.cut().basis.position() < after
+        {
+            return Err(Reason::IncompleteHistory(proto::Empty {}));
+        }
         if !touched_rows || request.open.event_limits.is_none() {
             source.seal_positioned_page(&mut page).await?;
         }
@@ -2274,6 +2281,10 @@ mod tests {
                 FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, drain_through: None },
                 Some(before),
             ).await.unwrap();
+            assert!(matches!(port.change_page(FeedRead {
+                interests: &interests, after: before, after_event: open.starting.event.as_ref(),
+                open: &open, witness_after: Some(u64::MAX), drain_through: None,
+            }).await, Err(Reason::IncompleteHistory(_))));
             let FeedPage::Read(RowChangeResponse::Page(progress), advances, _) = port.change_page(
                 FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };

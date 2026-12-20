@@ -7,7 +7,6 @@ use rtdb_typed::interest::WitnessInterest;
 use rtdb_value::{
     id::{Iid, TableRef},
     timestamp::Timestamp,
-    index_key::{ordered_place, prefix_range, split_ordered_place},
 };
 
 use super::InterestId;
@@ -69,31 +68,10 @@ impl WatchedWitness {
                 root.include(keys, &data, Some(place));
             }
         }
-        for membership in footprint.memberships() {
-            let table = &membership.section.table;
-            dependencies.entry(table.clone()).or_default().include(keys, table, Some(&membership.place));
-        }
-        let mut ranged = BTreeSet::new();
-        footprint.visit_ranges(|section, (lo, hi)| {
-            ranged.insert(section.clone());
-            if footprint.memberships().any(|membership| membership.section == *section && membership.range.0.as_slice() == lo.as_slice()
-                && membership.range.1.as_slice() == hi.as_slice())
-            {
-                return;
-            }
+        footprint.visit_watch_places(|section, place| {
             let table = &section.table;
-            let single_place = split_ordered_place(lo).and_then(|(place, _)| {
-                let (_, end) = prefix_range(ordered_place(&place));
-                (!hi.is_empty() && hi.as_slice() <= end.as_slice()).then_some(place)
-            });
-            dependencies.entry(table.clone()).or_default().include(keys, table, single_place.as_deref());
+            dependencies.entry(table.clone()).or_default().include(keys, table, place);
         });
-        for section in footprint.sections() {
-            // Some routing or summary premises carry a section even when they visit no finite range.
-            if !ranged.contains(section) {
-                dependencies.entry(section.table.clone()).or_default().include(keys, &section.table, None);
-            }
-        }
         for section in footprint.router_sections() {
             dependencies.entry(section.table.clone()).or_default().router = true;
         }
@@ -200,10 +178,15 @@ impl Witnesses {
 
     pub(super) fn observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
         self.fresh.remove(&id);
+        if self.rechecks.of.get(&id).copied() == recheck { return; }
         self.rechecks.remove(id);
         if self.live.contains(&id) && let Some(recheck) = recheck {
             self.rechecks.insert(id, recheck);
         }
+    }
+
+    pub(super) fn recheck(&self, id: InterestId) -> Option<Recheck> {
+        self.rechecks.of.get(&id).copied()
     }
 
     pub(super) fn next_premise(&self) -> Option<Timestamp> {
@@ -214,8 +197,8 @@ impl Witnesses {
     pub(super) fn next_wake(&self) -> Option<WallTime> { self.rechecks.next_wake() }
 }
 
-/// When a stable witness is next judged: its clock premise in Store time, which only a keeper-witnessed lower bound
-/// can pass (X-7), and the node-clock instant at which the feed asks the keepers about it, which only schedules.
+/// The ordered cut or a fresh keeper floor can reach the Store premise.
+/// The node wake only schedules a keeper round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Recheck {
     pub premise: Timestamp,
@@ -233,7 +216,6 @@ struct Rechecks {
 
 impl Rechecks {
     fn insert(&mut self, id: InterestId, recheck: Recheck) {
-        self.remove(id);
         self.by_premise.insert((recheck.premise, id));
         self.by_wake.insert((recheck.wake, id));
         self.of.insert(id, recheck);
@@ -264,7 +246,7 @@ mod tests {
     use rtdb_index::section::SectionKey;
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
     use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, model::TableName, summary_witness::SummaryWitness};
-    use rtdb_value::{coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
+    use rtdb_value::{index_key::{ordered_place, prefix_range}, coord::{Cut, TimedCut}, labels::ReaderScope, timestamp::Timestamp};
 
     use super::*;
 
@@ -308,6 +290,32 @@ mod tests {
         let mut membership = FeedActivity::default();
         membership.record(FeedTouch::Place(registry.clone(), keys.change_place(&registry, b"roster")));
         assert_eq!(witnesses.candidates(&membership, Timestamp(10), None, WallTime::from_micros(20)), BTreeSet::from([1]));
+    }
+
+    #[test]
+    fn exact_membership_watches_keep_registry_corrections_without_router_wakes() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let data = TableRef::new("app", "data");
+        let section = SectionKey { table: data.clone(), identity: [1; 32], generation: 1 };
+        let member = MembershipRange {
+            section: SectionKey { table: data.clone(), identity: [2; 32], generation: 1 },
+            range: prefix_range(ordered_place(b"roster")), place: b"roster".to_vec(),
+            family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
+        };
+        let footprint = DerivedFootprint::exact_vector_ranges(section, vec![prefix_range(ordered_place(b"home"))])
+            .with_membership(member);
+        let witness = witnessed(&keys, "data", b"home", footprint);
+        let mut witnesses = Witnesses::default();
+        let mut watch = FeedWatch::default();
+        witnesses.insert(1, &witness, &mut watch);
+        witnesses.observed(1, None);
+        assert!(!watch.watches_router_table(&data));
+        let mut page = FeedActivity::default();
+        let wall = WallTime::from_micros(20);
+        page.record(FeedTouch::Router(data.clone(), keys.change_place(&data, b"home")));
+        assert!(witnesses.candidates(&page, Timestamp(10), None, wall).is_empty());
+        page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, b"roster")));
+        assert_eq!(witnesses.candidates(&page, Timestamp(10), None, wall), BTreeSet::from([1]));
     }
 
     #[test]

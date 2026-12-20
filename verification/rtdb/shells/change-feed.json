@@ -2,9 +2,34 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/index-witness/src/witness.rs"
+      ],
+      "require": {
+        "live places include captured corpus and registry addresses independently of matching keys": "(?s)pub fn visit_watch_places.*?projection\\.epochs\\.keys\\(\\).*?visit\\(section, Some\\(place\\)\\).*?Sections::Membership\\(member\\) => visit\\(&member\\.section, Some\\(&member\\.place\\)\\).*?Sections::Partitioned\\(partitions\\).*?for place in places \\{ visit\\(section, Some\\(place\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a regressed witness head cannot certify a normal page": "(?s)let RowChangeResponse::Page\\(mut page\\) = polled else.*?head\\.cut\\(\\)\\.basis\\.position\\(\\) < after.*?return Err\\(Reason::IncompleteHistory"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "stable observations translate only fresh keeper samples and retain matching wakes": "(?s)clock\\.wake_at\\(premise, interests\\.witness_recheck\\(id\\)\\).*?old\\.premise == premise.*?scheduled\\.unwrap_or\\(wall\\).*?wall\\.as_micros\\(\\)\\) \\+ i128::from\\(premise\\.0\\) - i128::from\\(lower\\.0\\).*?scheduled\\.filter\\(\\|wake\\| \\*wake > wall\\).*?saturating_add\\(pause\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
+        "placed histories force judgment and wake the single-owner wait even without matching rows": "(?s)pub async fn adapter_witness_activity.*?if observed\\.head\\.fold\\(\\)\\.meta\\.placed\\(\\).*?activity\\.require_judgment\\(\\);.*?return activity;.*?pub async fn adapter_wait_applied.*?witnessed\\.is_some_and\\(\\|after\\| local < after \\|\\| fold\\.meta\\.placed\\(\\)\\)",
         "an applied ordered deadline wakes before skipping a disjoint window": "(?s)pub async fn adapter_wait_applied.*?next_premise\\.is_some_and\\(\\|at\\| at <= head\\.cut\\(\\)\\.system_time\\) \\{\\s*return Ok\\(FeedAdvance::Applied\\);.*?scanned = scanned\\.max\\(local\\);",
         "the activity producer preserves router origin and refuses to skip uncertainty": "(?s)match self\\.feed_router_places.*?activity\\.record\\(FeedTouch::Router\\(table, place\\)\\);.*?Err\\(_\\) => activity\\.require_judgment\\(\\)"
       }
@@ -14,6 +39,7 @@
         "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
       ],
       "require": {
+        "registration projects the footprint into the shared applied and candidate dependencies": "(?s)footprint\\.visit_watch_places.*?dependencies\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.include\\(keys, table, place\\).*?witness\\.amend_watch.*?in &witness\\.dependencies",
         "router postings select their own owners before ordinary place matching": "(?s)watchers\\.all\\.insert\\(id, places\\.router\\);.*?FeedTouch::Router\\(table, place\\) =>.*?watchers\\.all\\.get\\(\\*id\\) == Some\\(&true\\).*?watchers\\.whole\\.iter\\(\\)\\.filter\\(depends\\).*?matches\\.iter\\(\\)\\.filter\\(depends\\).*?FeedTouch::Place\\(table, place\\) =>.*?ids\\.extend\\(matches\\);",
         "stable deadlines use the ordered and keeper prefix independently of wake scheduling": "(?s)by_premise\\.iter\\(\\)\\.take_while.*?premise::deadline_selected\\(ordered\\.0, lower, premise\\.0\\).*?by_wake\\.iter\\(\\)\\.take_while"
       }

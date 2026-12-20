@@ -1734,6 +1734,12 @@ impl HostedDatabase {
 
         let mut activity = FeedActivity::default();
         let through = observed.cut.basis.position();
+        // No local negative evidence covers a moved owner. Route even an
+        // empty interval to the single-owner judge, which refuses placed history.
+        if observed.head.fold().meta.placed() {
+            activity.require_judgment();
+            return activity;
+        }
         if through <= after { return activity; }
         for head in [observed.head.state().clone()] {
             activity.add_applied(&head, after, through);
@@ -1827,6 +1833,10 @@ impl HostedDatabase {
                 let head = self.current_head().await?;
                 let local = head.cut().basis.position();
                 let fold = head.state();
+                // Let the page report restoration or refuse a regressed witness window.
+                if witnessed.is_some_and(|after| local < after || fold.meta.placed()) {
+                    return Ok(FeedAdvance::Applied);
+                }
                 // An unrelated commit can cross a stable witness deadline before its node-clock wake.
                 if next_premise.is_some_and(|at| at <= head.cut().system_time) {
                     return Ok(FeedAdvance::Applied);

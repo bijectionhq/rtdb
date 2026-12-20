@@ -219,6 +219,100 @@ theorem ordered_wake (ordered first : Int) (rest : List Int)
 theorem deadline_without_touch :
     judgmentStamp 9 none < 10 ∧ 10 ≤ judgmentStamp 10 none := by decide
 
+/-- The projection before lineage hashing. Repeated addresses contribute one
+posting per registration, including an epoch without a matching term. -/
+def watchPlaces (ranges partitions epochs registry : List Nat) : List Nat :=
+  (ranges ++ partitions ++ epochs ++ registry).eraseDups
+
+theorem watch_places_exact (ranges partitions epochs registry : List Nat) (p : Nat) :
+    p ∈ watchPlaces ranges partitions epochs registry ↔
+      p ∈ ranges ∨ p ∈ partitions ∨ p ∈ epochs ∨ p ∈ registry := by
+  simp [watchPlaces, List.mem_eraseDups, or_assoc]
+
+theorem empty_hits_keep_corpus :
+    2 ∉ ([1] : List Nat) ∧ 2 ∈ watchPlaces [1] [1, 2] [2] [] := by decide
+
+/-- An unanswered keeper call and an unasked page have the same judgment
+stamp but different scheduling obligations. All times are microseconds. -/
+inductive Round
+  | unasked
+  | silent
+  | answered (lower : Int)
+
+def Round.floor : Round → Option Int
+  | .answered lower => some lower
+  | .unasked | .silent => none
+
+def nextWake (wall premise : Int) (prior : Option (Int × Int)) (round : Round) : Int :=
+  let scheduled := prior.bind fun old => if old.1 = premise then some old.2 else none
+  match round with
+  | .unasked => scheduled.getD wall
+  | .silent =>
+    match scheduled with
+    | some wake => if wall < wake then wake else wall + 1000000
+    | none => wall + 1000000
+  | .answered lower => max (-9223372036854775808) (min 9223372036854775807 (wall + premise - lower))
+
+theorem quiet_page_preserves_wake (wall premise wake : Int) :
+    nextWake wall premise (some (premise, wake)) .unasked = wake := by
+  simp [nextWake]
+
+theorem due_silence_retries (wall premise wake ordered : Int) (due : wake ≤ wall)
+    (early : ordered < premise) :
+    nextWake wall premise (some (premise, wake)) .silent = wall + 1000000 ∧
+    judgmentStamp ordered Round.silent.floor < premise := by
+  simp [nextWake, Round.floor, judgmentStamp, early, Int.not_lt.mpr due]
+
+theorem new_premise_requests_round (wall premise : Int) :
+    nextWake wall premise none .unasked = wall := rfl
+
+theorem calibrated_wake (wall premise lower : Int)
+    (fitsLo : -9223372036854775808 ≤ wall + premise - lower)
+    (fitsHi : wall + premise - lower ≤ 9223372036854775807) :
+    nextWake wall premise none (.answered lower) - wall = premise - lower := by
+  simp only [nextWake, Int.min_eq_right fitsHi, Int.max_eq_right fitsLo]
+  omega
+
+/-- The time-only branch after successful replay of a retained interval
+with no earlier conflict. A regressed head cannot discharge a partial page. -/
+def expiryObservation (afterPosition head : Nat) (ordered premise : Int) (round : Round) :
+    Except Refusal (Option Nat) :=
+  if head < afterPosition then .error .incompleteHistory
+  else if premise ≤ judgmentStamp ordered round.floor then .ok (some head) else .ok none
+
+theorem no_write_invalidation (position : Nat) (ordered lower premise : Int)
+    (early : ordered < premise) (due : premise ≤ lower) :
+    expiryObservation position position ordered premise .silent = .ok none ∧
+    expiryObservation position position ordered premise (.answered lower) = .ok (some position) := by
+  have reached : premise ≤ judgmentStamp ordered (some lower) :=
+    (deadline_selection ordered premise (some lower)).2 (.inr ⟨lower, rfl, due⟩)
+  have waiting : ¬ premise ≤ judgmentStamp ordered none := Int.not_le.mpr early
+  simp [expiryObservation, Round.floor, reached, waiting]
+
+theorem regressed_witness_refuses (afterPosition head : Nat) (ordered premise : Int)
+    (round : Round) (regressed : head < afterPosition) :
+    expiryObservation afterPosition head ordered premise round = .error .incompleteHistory := by
+  simp [expiryObservation, regressed]
+
+/-- The Store interest hub withdraws the registration before inspecting
+the cause. A cause at the basis resets instead of fabricating progress. -/
+inductive WatchWake
+  | none
+  | reset
+  | touched (position : Nat)
+
+def observeExpiry (basis : Nat) : Except Refusal (Option Nat) → Except Refusal WatchWake
+  | .error refusal => .error refusal
+  | .ok none => .ok .none
+  | .ok (some cause) => if cause ≤ basis then .ok .reset else .ok (.touched cause)
+
+theorem same_position_reset (basis : Nat) (ordered lower premise : Int)
+    (early : ordered < premise) (due : premise ≤ lower) :
+    observeExpiry basis (expiryObservation basis basis ordered premise .silent) = .ok .none ∧
+    observeExpiry basis (expiryObservation basis basis ordered premise (.answered lower)) = .ok .reset := by
+  obtain ⟨waiting, reached⟩ := no_write_invalidation basis ordered lower premise early due
+  simp [waiting, reached, observeExpiry]
+
 /-- Selection for one table and place after a complete activity window.
 A router posting contributes only on behalf of its own registration. -/
 def posted (data router : Bool) (depends : Nat → Bool) (owners : List Nat) : List Nat :=

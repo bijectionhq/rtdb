@@ -1350,6 +1350,9 @@ entity TypedChangeFeed {
     -- A positioned interest applies the row residual at the captured destinations and preserves the requested image projection.
     -- A data-only commit can deliver rows without ending the indexed selection.
     -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
+    -- Each captured text partition and each published corpus epoch contributes its logical place even without a matching posting.
+    -- Membership contributes its registry place directly, including when a data range has identical bytes.
+    -- Registry, partitioned text, summary and census premises alone never add router dependencies.
     -- Each live registration contributes its applied table, place, router and control postings once.
     -- A whole-table posting shadows narrower postings without deleting them.
     -- Cancellation or lapse subtracts only that owner's contribution, including after reuse of an id.
@@ -1362,7 +1365,14 @@ entity TypedChangeFeed {
     -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.
     -- A hosted feed's witnessed now is a fresh keeper witness's lower bound, taken when a stable witness's recheck_at is due, never the node's clock (X-7); with no keeper answer it judges at the cut alone and schedules a retry after one second for a still-due wake.
-    -- The hosted feed sleeps on its node clock until it reads recheck_at plus the lead the node clock held over that lower bound, so a premise is rejudged once the keeper bound is expected to reach it.
+    -- A new or changed stable deadline without a clock sample requests a keeper round immediately.
+    -- An unchanged deadline keeps its scheduled wake across an unasked page and across a failed round before that wake.
+    -- A failed round retries due or newly discovered deadlines after one node second, independent of the clock offset.
+    -- A successful round translates the remaining keeper interval into node time and clamps only the final wake.
+    -- If the witness head falls behind the last judged position, the applied wait wakes and a normal page refuses IncompleteHistory even when the row cursor is further behind.
+    -- Explicit restoration and expired-cursor outcomes retain their own meaning on a supported history.
+    -- A placed admission wakes the single-owner witness wait and forces the single-owner refusal even for empty or disjoint windows.
+    -- Split and moved-owner histories require a complete predecessor inventory unavailable on this route.
     -- An applied cut reaching the earliest recheck_at wakes the feed even if every changed place is disjoint and the node wake is later.
     -- Selection includes every premise reached by ordered time at the held cut, independently of any keeper round.
     -- For time beyond the cut the keeper bound alone selects which premises are due: every stable witness whose recheck_at is at or below the bound is judged in that round, whether or not its node-clock wake has arrived.

@@ -420,6 +420,10 @@ impl<A> InterestIndex<A> {
         })
     }
 
+    pub(crate) fn witness_recheck(&self, id: InterestId) -> Option<Recheck> {
+        self.witnesses.recheck(id)
+    }
+
     pub fn witness_observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
         self.witnesses.observed(id, recheck);
     }
