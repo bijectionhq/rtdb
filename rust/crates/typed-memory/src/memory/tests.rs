@@ -4353,6 +4353,14 @@ fn complete_groups_redeem_a_value_witness_beyond_the_inline_cap() {
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), None);
     apply(&mut db, 92, vec![indexed(limit, b"replacement", b"one")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(92)).unwrap(), Some(db.cut().basis.version()));
+    drop(registration);
+    let mut damaged = held.recipe.clone();
+    damaged.pop();
+    assert!(db.register_held_witness(&held.sealed, Some(&damaged), &scope, true).is_err());
+    let reopened = db.register_held_witness(&held.sealed, Some(&held.recipe), &scope, true).unwrap();
+    let first_change = db.cut().basis.version();
+    apply(&mut db, 93, vec![indexed(limit, b"unit/unit", b"one")]);
+    assert_eq!(db.witness_changes(&reopened, &scope, Timestamp(93)).unwrap(), Some(first_change));
 }
 
 #[test]

@@ -143,6 +143,27 @@ theorem reload_continuation (w : Row → Key → Int) (a b : List Row)
     future (reload (retain (patch w (derive w a) d) keys)) = future (derive w b) := by
   rw [patch_exact w a b d covered, reload_retained _ keys live support]
 
+/-- A matcher is volatile. Recovery starts from the original authenticated
+recipe and needs a complete interval, including for a quiet result. -/
+def reopen (w : Row → Key → Int) (seed : Option (List (Key × Nat)))
+    (history : Option (Delta Row)) : Option (Bag Key) := do
+  let stored ← seed
+  let d ← history
+  return patch w (reload stored) d
+
+theorem crash_replay (w : Row → Key → Int) (a b : List Row) (keys : List Key)
+    (live : ∀ k, 0 ≤ derive w a k)
+    (support : ∀ k, derive w a k ≠ 0 → k ∈ keys)
+    (d : Delta Row) (covered : Covers a b d) (future : Bag Key → Answer) :
+    let seed := some (retain (derive w a) keys)
+    (reopen w seed (some d)).map future = some (future (derive w b)) ∧
+    (reopen w seed (some ⟨[], []⟩)).map future = some (future (derive w a)) ∧
+    reopen w seed none = none ∧ reopen w none (some d) = none := by
+  have empty : patch w (derive w a) ⟨[], []⟩ = derive w a := by
+    funext k
+    simp [patch, derive]
+  simp [reopen, reload_retained _ keys live support, empty, patch_exact w a b d covered]
+
 end Retained
 
 /-- Model an extremum by its ordered rank, reversing rank for maximum.
