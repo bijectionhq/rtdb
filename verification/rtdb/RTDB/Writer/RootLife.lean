@@ -110,8 +110,8 @@ theorem coverage_exact (id target : RootId) (p ref pos : Nat) :
 theorem coverage_absorbed (id target : RootId) (s : Positioned) (ref pos : Nat) :
     observe id (observe id s (.cover target ref pos)) (.cover target ref pos) =
       observe id s (.cover target ref pos) := by
-  rcases s with ⟨p, c, seal⟩
-  cases seal with
+  rcases s with ⟨p, c, sealedBy⟩
+  cases sealedBy with
   | some => rfl
   | none =>
     cases p with
@@ -157,7 +157,7 @@ theorem seal_survives_log (id winner : RootId) (s : Positioned) (tail : List Obs
       intro start hs
       change project (replay id (observe id start e) es) = project start
       cases e with
-      | seal a => exact False.elim (hot a (by simp))
+      | «seal» a => exact False.elim (hot a (by simp))
       | other => exact ih rest start hs
       | publish target pos => exact ih rest (observe id start (.publish target pos)) hs
       | cover target ref pos =>
