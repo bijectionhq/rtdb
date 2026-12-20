@@ -1700,9 +1700,11 @@ impl Reclamation<'_> {
                 Release::Deleted(claims) => claims,
                 Release::Missing(claims) => {
                     // X08-3: without positive evidence for every ring a late upload may still land.
-                    let mut tagged = claims.iter().filter_map(|claim| claim.ring).peekable();
-                    if tagged.peek().is_none() || !tagged.all(|ring| retired.contains(&ring)) {
-                        continue;
+                    {
+                        let mut tagged = claims.iter().filter_map(|claim| claim.ring).peekable();
+                        if tagged.peek().is_none() || !tagged.all(|ring| retired.contains(&ring)) {
+                            continue;
+                        }
                     }
                     if let Some(first) = claims.first() {
                         self.storage.object_retirement().retire(store, &first.object).await?;
