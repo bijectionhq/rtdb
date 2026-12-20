@@ -559,6 +559,45 @@ theorem equal_count_omits_sibling_ordinal :
     history.length = report.length ∧ admit history report = false ∧
       admit history [(9, 8), (9, 7)] = true := by decide
 
+/-- The two create-only registrations are read through the family media before
+the first object write. A partial registration is visible but authorizes no send.
+The certificate is another destination of the same captured attempt. -/
+structure Shipment (α : Type) where
+  bucket : α
+  certificate : Nat
+  base : Nat
+  suffix : List Nat
+  deriving DecidableEq
+
+def Shipment.destinations (s : Shipment α) := s.base :: (s.suffix ++ [s.certificate])
+
+def dispatch (east west : List (Shipment α)) (s : Shipment α) : List Nat :=
+  if s ∈ east ∧ s ∈ west then s.destinations else []
+
+def Shipment.birth (s : Shipment α) : Birth α := ⟨.snapshot, s.bucket⟩
+
+/-- Neither a create response nor selection of the manifest is an input.
+Later attempts may reuse the same base or replace the selected snapshot. -/
+theorem dispatched_covered {east west : List (Shipment α)} {s : Shipment α} {object : Nat}
+    (sent : object ∈ dispatch east west s) (later : List (Shipment α)) {report : List α}
+    (accepted : admit ((east ++ west ++ later).map Shipment.birth) report = true) :
+    s ∈ east ∧ s ∈ west ∧ object ∈ s.destinations ∧ s.bucket ∈ report := by
+  unfold dispatch at sent
+  split at sent
+  · rename_i registered
+    refine ⟨registered.1, registered.2, sent, ?_⟩
+    exact covered_birth (event := s.birth) accepted
+      (List.mem_map.mpr ⟨s, by simp [registered.1], rfl⟩)
+  · simp at sent
+
+theorem independent_snapshot_control :
+    let old : Shipment Nat := ⟨1, 11, 7, []⟩
+    let current : Shipment Nat := ⟨2, 12, 7, []⟩
+    dispatch [old] [] old = [] ∧
+      7 ∈ dispatch [old] [old] old ∧
+      admit [old.birth, current.birth] [2, 3] = false ∧
+      admit [old.birth, old.birth, current.birth] [1, 2] = true := by decide
+
 /-- The selected batch's operation census survives the create-only archive CAS.
     A proposal does not serve a retired receipt. -/
 inductive Archive where

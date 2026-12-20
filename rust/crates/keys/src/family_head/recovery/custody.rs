@@ -14,6 +14,7 @@ use super::{
     family_state::RegionalMedium,
 };
 
+pub(super) const REGISTRATION_PREFIX: &str = "custody/v1/";
 const REGISTRATION: &[u8] = b"rtdb.recovery-shipment-registration/v1\0";
 
 pub struct RegionalCustody {
@@ -39,16 +40,30 @@ impl RegionalCustody {
             .ok_or_else(|| fault("Recovery custody holds no medium in the bucket's region"))
     }
 
-    fn registration_key(locator: &str) -> String {
+    pub(super) fn registration_key(locator: &str) -> String {
         let digest: [u8; 32] = Sha256::digest(locator.as_bytes()).into();
-        format!("custody/v1/{}", digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+        format!("{REGISTRATION_PREFIX}{}", digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
     }
+}
+
+pub(super) fn registration(body: &CertificateBody, locator: &str) -> Result<Vec<u8>> {
+    canonical(REGISTRATION, &(body, locator))
+}
+
+pub(super) fn open_registration(key: &str, bytes: &[u8]) -> Result<(String, CertificateBody)> {
+    let invalid = || fault("A recovery registration does not open at its exact custody key");
+    let (body, locator): (CertificateBody, String) =
+        serde_json::from_slice(bytes.strip_prefix(REGISTRATION).ok_or_else(invalid)?).map_err(|_| invalid())?;
+    if RegionalCustody::registration_key(&locator) != key || registration(&body, &locator)? != bytes {
+        return Err(invalid());
+    }
+    Ok((locator, body))
 }
 
 #[async_trait]
 impl RecoveryCustody for RegionalCustody {
     async fn register_shipment(&self, body: &CertificateBody, certificate_locator: &str) -> Result<()> {
-        let record = canonical(REGISTRATION, &(body, certificate_locator))?;
+        let record = registration(body, certificate_locator)?;
         let key = Self::registration_key(certificate_locator);
         for regional in &body.bucket.regional_keys {
             self.medium(&body.bucket, &regional.region)?.create_exact(&key, &record).await?;
@@ -102,6 +117,23 @@ mod tests {
             suffix: vec![],
             certified: HeadIdentity { revision: 1, digest: [1; 32] },
         }
+    }
+
+    #[tokio::test]
+    async fn one_registration_survives_without_a_certificate_and_cannot_move_to_another_key() {
+        use crate::family_head::{FamilyMaterial, recovery::family_state::RegionalFamilyMaterial};
+
+        let custody = custody();
+        let locator = "p/c/1/certificate";
+        let record = registration(&body(7), locator).unwrap();
+        let east = &custody.media[0];
+        let first = RegionalFamilyMaterial::new(east.clone());
+        let partner = RegionalFamilyMaterial::new(custody.media[1].clone());
+        east.create_exact(&RegionalCustody::registration_key(locator), &record).await.unwrap();
+        assert_eq!(first.registered_shipments().await.unwrap(), [(locator.to_owned(), body(7))]);
+        assert!(partner.registered_shipments().await.unwrap().is_empty());
+        east.create_exact(&RegionalCustody::registration_key("p/c/2/certificate"), &record).await.unwrap();
+        assert!(first.registered_shipments().await.is_err());
     }
 
     #[tokio::test]

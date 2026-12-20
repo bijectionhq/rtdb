@@ -147,6 +147,9 @@ pub trait FamilyWitness: FamilyWitnessRead {
 pub trait FamilyMaterialRead: Send + Sync {
     fn region(&self) -> &str;
 
+    /// Open the immutable registration from the same regional history as the family.
+    async fn read_registration(&self, certificate: &str) -> Result<Vec<u8>>;
+
     /// Read the stored header bytes by exact digest and verify referenced state custody.
     /// The protocol opens the raw header against the requested family and witness digest.
     async fn read_header(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>>;
@@ -154,6 +157,9 @@ pub trait FamilyMaterialRead: Send + Sync {
 
 #[async_trait]
 pub trait FamilyMaterial: FamilyMaterialRead {
+    /// List immutable attempts, including those without a published certificate.
+    async fn registered_shipments(&self) -> Result<Vec<(String, recovery::CertificateBody)>>;
+
     /// Create the canonical `FamilyHeader::encode` bytes by digest and verify
     /// the exact header and its complete referenced state,
     /// including reused material. Durably register custody before writing or

@@ -461,6 +461,10 @@ impl FamilyMaterialRead for RegionalFamilyMaterial {
         self.medium.region()
     }
 
+    async fn read_registration(&self, certificate: &str) -> Result<Vec<u8>> {
+        self.medium.require(&super::custody::RegionalCustody::registration_key(certificate)).await
+    }
+
     async fn read_header(&self, family: &FamilyAddress, head: crate::family_head::HeadIdentity) -> Result<Vec<u8>> {
         let bytes = self.medium.require(&Self::family_key(family, "header", &head.digest)).await?;
         let header = FamilyHeader::open(family, head, &bytes)?;
@@ -471,6 +475,17 @@ impl FamilyMaterialRead for RegionalFamilyMaterial {
 
 #[async_trait]
 impl FamilyMaterial for RegionalFamilyMaterial {
+    async fn registered_shipments(&self) -> Result<Vec<(String, super::CertificateBody)>> {
+        let prefix = super::custody::REGISTRATION_PREFIX;
+        let keys = self.medium.bucket.list(prefix).await.map_err(|error| unavailable(self.region(), prefix, &error))?;
+        let mut records = Vec::with_capacity(keys.len());
+        for key in keys {
+            let bytes = self.medium.require(&key).await?;
+            records.push(super::custody::open_registration(&key, &bytes)?);
+        }
+        Ok(records)
+    }
+
     /// The state must be staged first; the header is then created under its digest.
     async fn prepare(&self, header: &FamilyHeader) -> Result<()> {
         self.state(header.family(), header.state_root()).await?;

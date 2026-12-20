@@ -1210,10 +1210,17 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Settlement fences further writes for the preparation and reclaims an exact digest only after its epoch closes and the committed chain and all other protected custody exclude it.
 -- Deletion compares the physical object's identity and live protection.
 
--- In the bucketed recovery epoch, the frozen shipment inventory supplies the complete Replica scope.
--- The Replica owner opens that exact erase's frozen inventory from a quorum-selected committed family head.
+-- The quorum-selected family head and exact erase freeze the shipment boundary.
+-- Before the first base or suffix create, both family media must open the immutable registration for the certificate locator and exact body.
+-- Publication keeps the same custody and recovery reopens the surviving registration against the signed body before reconstructing the image.
+-- The Replica owner unions both regional registration namespaces, including interrupted registrations and unpublished attempts.
+-- Independent captures survive replacement of the selected manifest.
+-- Shared destinations require one settlement per exact bucket and conflicting bodies at one certificate locator refuse.
+-- A changed head restarts the review.
+-- The freeze requires faithful complete listings, independent retention of registrations and fencing of later affected shipments and restores.
+-- A rollback of both namespaces or an out-of-band wrapping cannot be detected from the listings alone.
 -- The inventory key includes the erasure's operation ordinal, so a sibling erase at the same batch position supplies no settlement evidence.
--- An unavailable or still-open inventory supplies no terminal evidence, while a certified empty inventory supplies an empty scope.
+-- A missing freeze or inaccessible registration namespace supplies no terminal evidence.
 -- The witness admits only one live registration per database and epoch and closes the exact live body.
 -- Its closed epoch floor is shared across classes because changing class does not allocate new physical generations.
 -- Frozen scope contains each database and epoch at most once, even if a duplicate reports a different class or expiry.

@@ -681,10 +681,10 @@ impl ImageCapture {
 /// [`prepare_shipment`], which seals each object into each region under that region's own bucket generation.
 /// The returned shipment publishes the certificate only after every object reads back from both regions.
 #[allow(clippy::too_many_arguments)]
-pub async fn prepare_image_shipment(
+pub async fn prepare_image_shipment<'a>(
     active: &RecoveryActivation, family: &FamilyHead, capture: ImageCapture, prefix: &str, attempt: Uuid,
-    writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
-) -> Result<CertifiedShipment> {
+    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+) -> Result<CertifiedShipment<'a>> {
     let (through, through_time) = capture.through();
     let through_version = capture.through_version();
     let ImageCapture { bucket, bucket_time, writer_epoch, certified, base, suffix } = capture;

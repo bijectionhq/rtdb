@@ -72,6 +72,8 @@ struct RegionalMaterial {
 
 #[async_trait]
 impl FamilyMaterial for Region {
+    async fn registered_shipments(&self) -> Result<Vec<(String, recovery::CertificateBody)>> { unreachable!() }
+
     async fn prepare(&self, header: &FamilyHeader) -> Result<()> {
         if self.unavailable.load(SeqCst) {
             return Err(Anomaly::from_code(KEY_HOME, "Unavailable region"));
@@ -108,6 +110,8 @@ impl FamilyMaterial for Region {
 
 #[async_trait]
 impl FamilyMaterialRead for Region {
+    async fn read_registration(&self, _: &str) -> Result<Vec<u8>> { unreachable!() }
+
     fn region(&self) -> &str { self.name }
 
     async fn read_header(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>> {
@@ -365,21 +369,22 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     use std::num::NonZeroU64;
     use crate::Generation;
     use super::recovery::{
-        Bucket, BucketSettlement, ErasureAddress, RegionalKey, RegionalSettlement, ReplicaJournal, ReplicaSettlement,
+        Bucket, BucketSettlement, CertificateBody, ErasureAddress, Object, RecoveryCustody, RegionalKey,
+        RegionalSettlement, ReplicaJournal, ReplicaSettlement, custody::RegionalCustody,
     };
 
     struct Shipments {
         head: HeadIdentity,
         erase: ErasureAddress,
-        frozen: Option<Vec<Bucket>>,
+        frozen: bool,
         settled: BucketSettlement,
     }
 
     #[async_trait]
     impl ReplicaJournal for Shipments {
-        async fn frozen_shipments(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<Option<Vec<Bucket>>> {
+        async fn shipments_frozen(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<bool> {
             assert_eq!(head.identity(), self.head);
-            Ok(if erase == self.erase { self.frozen.clone() } else { None })
+            Ok(erase == self.erase && self.frozen)
         }
 
         async fn bucket_settlement(&self, _: &Bucket) -> Result<BucketSettlement> {
@@ -388,9 +393,14 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     }
 
     let active = recovery::activation_for_test();
-    let (home, journal, _, _) = family_head();
-    let start = successor(&home, None, 1);
-    home.commit(&start).await.unwrap();
+    let (_, journal, _, _) = family_head();
+    let medium = |region: &str| RegionalMedium::new(region.to_owned(), Arc::new(keyhome::MemoryKeyBucket::new(region))).unwrap();
+    let east = medium("east");
+    let west = medium("west");
+    let custody = RegionalCustody::new(east.clone(), west.clone()).unwrap();
+    let heads = FamilyHeads::new(journal.clone(), Arc::new(RegionalFamilyMaterial::new(east)),
+        Arc::new(RegionalFamilyMaterial::new(west))).unwrap();
+    let (home, start) = heads.founded(&journal.family).await.unwrap();
     let erase = ErasureAddress { database: DatabaseId([2; 16]), position: NonZeroU64::new(9).unwrap(), ordinal: 7 };
     let database = erase.database.uuid();
     let bucket = Bucket {
@@ -402,24 +412,38 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
         escrow: Generation { database, number: 3 },
     };
     let mut shipments = Shipments {
-        head: start.identity(), erase, frozen: None,
+        head: start.identity(), erase, frozen: false,
         settled: BucketSettlement {
             bucket: bucket.clone(), regional: [RegionalSettlement::TombstoneAndIssuedMaterialSettled; 2],
             escrow_irreversibly_expired: true, other_issued_material_settled: true,
         },
     };
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
-    shipments.frozen = Some(Vec::new());
+    shipments.frozen = true;
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
     let sibling = ErasureAddress { ordinal: 8, ..erase };
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, sibling).await.unwrap(), ReplicaSettlement::Pending);
-    shipments.frozen = Some(vec![bucket.clone(), bucket.clone()]);
-    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
-    shipments.frozen = Some(vec![bucket.clone()]);
+    let mut body = CertificateBody {
+        bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, through: 7, through_version: 7,
+        through_time: Timestamp(10), bucket_time: Timestamp(10),
+        base: Object::describe("p/base".into(), 7, 7, b"old snapshot").unwrap(), base_marks: vec![],
+        suffix: vec![], certified: start.identity(),
+    };
+    custody.register_shipment(&body, "p/certificate").await.unwrap();
+    custody.register_shipment(&body, "p/another-root").await.unwrap();
+    shipments.settled.regional[1] = RegionalSettlement::Pending;
+    assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Pending);
+    shipments.settled.regional[1] = RegionalSettlement::TombstoneAndIssuedMaterialSettled;
     shipments.settled.bucket.escrow.number += 1;
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
     shipments.settled.bucket = bucket;
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
+    body.bucket.epoch = NonZeroU64::new(2).unwrap();
+    body.bucket.regional_keys[0].generation.number = 4;
+    body.bucket.regional_keys[1].generation.number = 5;
+    body.bucket.escrow.number = 6;
+    custody.register_shipment(&body, "p/independent-snapshot").await.unwrap();
+    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
     journal.unavailable.store(true, SeqCst);
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
 }

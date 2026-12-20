@@ -163,7 +163,7 @@ impl HeldImages {
             &self.active, &family, image, prefix, Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), writer.as_ref(), custody.as_ref(),
             authority.as_ref(),
         ).await?;
-        shipment.publish(&self.active, custody.as_ref(), authority.as_ref()).await
+        shipment.publish(&self.active, authority.as_ref()).await
     }
 }
 

@@ -279,19 +279,19 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         bucket_time: Timestamp(18),
         base: object(PUBLISHED_BASE, 7, 7, b"base"), base_marks: vec![], suffix: vec![], certified: header.identity(),
     };
-    let candidate = |body: CertificateBody| {
-        let certificate = Signed::sign(&body, &writer).unwrap();
-        CertifiedShipment { body, locator: PUBLISHED_CERTIFICATE.into(), signed: certificate.as_bytes().to_vec() }
-    };
+    fn candidate<'a>(body: CertificateBody, writer: &TestWriter, custody: &'a Custody) -> CertifiedShipment<'a> {
+        let certificate = Signed::sign(&body, writer).unwrap();
+        CertifiedShipment { custody, body, locator: PUBLISHED_CERTIFICATE.into(), signed: certificate.as_bytes().to_vec() }
+    }
 
-    let first = candidate(body.clone());
+    let first = candidate(body.clone(), &writer, &custody);
     let other = test_writer(5);
     let wrongly_signed = Signed::sign(&body, &other).unwrap();
     let live = authority.open_regional_bucket(&body.bucket, &body.bucket.regional_keys[0]).await.unwrap();
     let sealed = seal_object(&active, &body.bucket, PUBLISHED_CERTIFICATE, &live.key, wrongly_signed.as_bytes()).unwrap();
     let tenure = authority.tenure(&body.bucket, body.writer_epoch, body.through).await.unwrap();
     assert!(open_certificate(&active, &body.bucket, &live, &tenure, PUBLISHED_CERTIFICATE, &sealed).is_err());
-    assert!(first.publish(&active, &custody, &authority).await.is_err());
+    assert!(first.publish(&active, &authority).await.is_err());
     let east = custody.stored.lock().get("east").cloned().unwrap();
     assert_eq!(custody.stored.lock().len(), 1);
     let open_in = |region: &str, sealed: &[u8]| open_bucket_record(&body.bucket, PUBLISHED_CERTIFICATE, &regional_key(region), sealed);
@@ -299,12 +299,12 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(open_in("west", &east).is_err(), "the first region seals under its own generation only");
 
     custody.partner_available.store(true, Ordering::SeqCst);
-    let different = candidate(CertificateBody { through_time: Timestamp(19), bucket_time: Timestamp(19), ..body.clone() });
-    assert!(different.publish(&active, &custody, &authority).await.is_err());
+    let different = candidate(CertificateBody { through_time: Timestamp(19), bucket_time: Timestamp(19), ..body.clone() }, &writer, &custody);
+    assert!(different.publish(&active, &authority).await.is_err());
     assert!(!custody.stored.lock().contains_key("west"));
 
-    let retry = candidate(body.clone());
-    let settled = retry.publish(&active, &custody, &authority).await.unwrap();
+    let retry = candidate(body.clone(), &writer, &custody);
+    let settled = retry.publish(&active, &authority).await.unwrap();
     assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first.signed)));
     let west = custody.stored.lock().get("west").cloned().unwrap();
     assert_eq!(custody.stored.lock().get("east"), Some(&east), "the first region's durable winner is never replaced");
@@ -321,7 +321,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
         opening: Arc::new(Mutex::new((Timestamp(25), 2))),
         after_partner_read: None,
     };
-    assert!(candidate(body.clone()).publish(&active, &source_sealed_partner, &authority).await.is_err(),
+    assert!(candidate(body.clone(), &writer, &source_sealed_partner).publish(&active, &authority).await.is_err(),
         "a partner copy sealed under the source region's generation never counts as the partner's");
 
     let confirmed = confirm_shipped_cut(&active, settled.0.clone(), &custody, &authority).await.unwrap();
@@ -338,7 +338,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     assert!(confirm_shipped_cut(&active, settled.0.clone(), &source_sealed_partner, &authority).await.is_err(),
         "a cut the two regions do not both hold under their own generations is never confirmed");
 
-    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, east, first.signed, sealed_base).await;
+    check_read_of_shipped_certificate(&active, &authority, family, header, settled.0, east, first.signed, sealed_base, &body).await;
 
     for (after_partner_read, expected) in [
         ((body.bucket.expires_at, body.through), NotFoundKind::KeyExpired),
@@ -352,7 +352,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
             opening,
             after_partner_read: Some(after_partner_read),
         };
-        let result = candidate(body.clone()).publish(&active, &custody, &authority).await;
+        let result = candidate(body.clone(), &writer, &custody).publish(&active, &authority).await;
         assert!(matches!(result, Err(error) if error.kind == Kind::NotFound(expected)));
         assert_eq!(custody.stored.lock().len(), 2);
     }
@@ -360,7 +360,7 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
 
 async fn check_read_of_shipped_certificate(
     active: &RecoveryActivation, authority: &dyn RecoveryAuthority, family: FamilyAddress, header: FamilyHeader,
-    cut: cell::DatabaseCut, sealed: Vec<u8>, signed: Vec<u8>, sealed_base: Vec<u8>,
+    cut: cell::DatabaseCut, sealed: Vec<u8>, signed: Vec<u8>, sealed_base: Vec<u8>, body: &CertificateBody,
 ) {
     use parking_lot::Mutex;
     use std::{collections::VecDeque, sync::atomic::{AtomicUsize, Ordering}};
@@ -368,6 +368,7 @@ async fn check_read_of_shipped_certificate(
     struct Region {
         header: FamilyHeader,
         reads_with_quorum: AtomicUsize,
+        registration: Mutex<Vec<u8>>,
     }
 
     #[async_trait]
@@ -387,6 +388,11 @@ async fn check_read_of_shipped_certificate(
     #[async_trait]
     impl FamilyMaterialRead for Region {
         fn region(&self) -> &str { "east" }
+
+        async fn read_registration(&self, certificate: &str) -> Result<Vec<u8>> {
+            assert_eq!(certificate, PUBLISHED_CERTIFICATE);
+            Ok(self.registration.lock().clone())
+        }
 
         async fn read_header(&self, _: &FamilyAddress, head: HeadIdentity) -> Result<Vec<u8>> {
             assert_eq!(head, self.header.identity());
@@ -443,7 +449,10 @@ async fn check_read_of_shipped_certificate(
     let same_selection = || Ok(Some(publication.clone()));
     let publications = Publications(Mutex::new(VecDeque::from([same_selection(), same_selection()])));
 
-    let regional = Arc::new(Region { header, reads_with_quorum: AtomicUsize::new(2) });
+    let regional = Arc::new(Region {
+        header, reads_with_quorum: AtomicUsize::new(2),
+        registration: Mutex::new(custody::registration(body, PUBLISHED_CERTIFICATE).unwrap()),
+    });
     let regional_family = RegionalFamilyRead::new(family, regional.clone(), regional.clone());
     let checked = regional_family.read_certificate(active, database, NonZeroU64::MIN,
         CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await.unwrap().unwrap();
@@ -482,6 +491,14 @@ async fn check_read_of_shipped_certificate(
     let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
         CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
     assert!(matches!(refused, Err(CertificateReadRefusal::Unavailable(error)) if error.code == KEY_HOME));
+
+    *publications.0.lock() = VecDeque::from([same_selection(), same_selection()]);
+    regional.reads_with_quorum.store(2, Ordering::SeqCst);
+    let registered = std::mem::take(&mut *regional.registration.lock());
+    let refused = regional_family.read_certificate(active, database, NonZeroU64::MIN,
+        CertificateReadPorts { publications: &publications, reader: &objects, authority, builder: &image }).await;
+    assert!(matches!(refused, Err(CertificateReadRefusal::Integrity(_))));
+    *regional.registration.lock() = registered;
 
     *publications.0.lock() = VecDeque::from([same_selection(), same_selection()]);
     regional.reads_with_quorum.store(2, Ordering::SeqCst);

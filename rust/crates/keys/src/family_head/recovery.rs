@@ -287,13 +287,14 @@ impl Tenure {
 }
 
 /// The signed certificate of this creation attempt, not yet sealed into either region.
-pub struct CertifiedShipment {
+pub struct CertifiedShipment<'a> {
+    custody: &'a dyn RecoveryCustody,
     body: CertificateBody,
     locator: String,
     signed: Vec<u8>,
 }
 
-impl CertifiedShipment {
+impl CertifiedShipment<'_> {
     /// Publish the certificate after all covered objects read back from both regions.
     ///
     /// The first region of the signed pair fixes the signed certificate by create-only publication under its own
@@ -301,8 +302,9 @@ impl CertifiedShipment {
     /// region's generation and reads them back there. The Cell manifest records the digest of the signed certificate,
     /// which both regional seals open to.
     pub async fn publish(
-        &self, active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+        &self, active: &RecoveryActivation, authority: &dyn RecoveryAuthority,
     ) -> Result<cell::ShippedDatabaseCut> {
+        let custody = self.custody;
         let bucket = &self.body.bucket;
         let through = self.body.through;
         authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
@@ -371,11 +373,11 @@ pub async fn confirm_shipped_cut(
 /// Check the plaintext capture against its certificate body and the committed family chain, then seal every inventoried
 /// object into each region under that region's own bucket generation and read it back there, and sign the certificate.
 /// A region's copy counts only once it opens under that region's generation to exactly the inventoried plaintext.
-pub async fn prepare_shipment<B: RecoveryImageBuilder>(
+pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody,
-    writer: &dyn Signer, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
+    writer: &dyn Signer, custody: &'a dyn RecoveryCustody, authority: &dyn RecoveryAuthority, locator: &str,
     objects: &BTreeMap<String, Zeroizing<Vec<u8>>>, builder: &B,
-) -> Result<CertifiedShipment> {
+) -> Result<CertifiedShipment<'a>> {
     require_bucket_family(&family.family, &body.bucket)?;
     let live = authority.eligible_bucket(&body.bucket).await?;
     live.check_cut(&body.bucket, body.through)?;
@@ -403,6 +405,14 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
 
     authority.eligible_bucket(&body.bucket).await?.check_cut(&body.bucket, body.through)?;
     custody.register_shipment(&body, locator).await?;
+    let expected = custody::registration(&body, locator)?;
+    for medium in [&family.serving, &family.recovery] {
+        if !body.bucket.regional_keys.iter().any(|key| key.region == medium.region())
+            || medium.read_registration(locator).await? != expected
+        {
+            return Err(fault("Both family regions must hold the exact shipment before the first copy"));
+        }
+    }
     for region in &body.bucket.regional_keys {
         for (object, plain) in &inventory {
             ship_regional(active, custody, authority, &body.bucket, region, body.through, &object.locator, plain).await?;
@@ -416,7 +426,7 @@ pub async fn prepare_shipment<B: RecoveryImageBuilder>(
     }
     drop(live);
     let certificate = Signed::sign(&body, writer)?;
-    Ok(CertifiedShipment { body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
+    Ok(CertifiedShipment { custody, body, locator: locator.to_owned(), signed: certificate.as_bytes().to_vec() })
 }
 
 /// Read-only certificate access requires the live journal and the exact bucket key of the region that sealed it.
@@ -514,11 +524,11 @@ pub struct ErasureAddress {
 
 #[async_trait]
 pub trait ReplicaJournal: Send + Sync {
-    /// Open the complete shipment set for this erase from the witnessed state
-    /// root after the forced append or tenure boundary and shipment freeze.
-    /// Return None while coverage is open or unknown. An empty set attests the
-    /// freeze accounted for every possible destination and none was selected.
-    async fn frozen_shipments(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<Option<Vec<Bucket>>>;
+    /// Attest the forced append or tenure boundary for this exact erase and head.
+    /// All pre-boundary shipment registrations must be visible on the family media.
+    /// Fence new affected attempts and independent restores through settlement.
+    /// Return false while the freeze or namespace continuity is unknown.
+    async fn shipments_frozen(&self, head: &FamilyHeader, erase: ErasureAddress) -> Result<bool>;
 
     /// Read each exact regional generation, escrow and all recorded issued
     /// material for the named bucket from their durable authorities.
@@ -533,24 +543,46 @@ impl ReplicaSettlement {
             return Err(fault("Replica settlement needs the exact erasure address"));
         }
         let head = family.read().await?;
-        let Some(buckets) = journal.frozen_shipments(&head, erase).await? else {
+        if !journal.shipments_frozen(&head, erase).await? {
             return Ok(Self::Pending);
-        };
-        let mut inventory = BTreeSet::new();
-        for bucket in &buckets {
-            require_bucket_family(head.family(), bucket)?;
-            bucket.checked_generations()?;
-            if !inventory.insert((bucket.database, bucket.epoch)) {
-                return Err(fault("Frozen recovery inventory repeats a database bucket"));
+        }
+        let mut attempts = BTreeMap::new();
+        let mut buckets = BTreeMap::new();
+        for region in [&family.serving, &family.recovery] {
+            for (locator, body) in region.registered_shipments().await? {
+                let bucket = &body.bucket;
+                if bucket.domain != head.family().domain.as_str() || bucket.founder != head.family().founder {
+                    continue;
+                }
+                bucket.checked_generations()?;
+                if !bucket.regional_keys.iter().all(|key| {
+                    key.region == family.serving.region() || key.region == family.recovery.region()
+                }) {
+                    return Err(fault("A shipment registration is outside its regional pair"));
+                }
+                let id = (bucket.database, bucket.epoch);
+                if buckets.insert(id, bucket.clone()).is_some_and(|prior| prior != *bucket) {
+                    return Err(fault("Shipment registrations disagree on a physical recovery bucket"));
+                }
+                if let Some(prior) = attempts.get(&locator) {
+                    if prior != &body {
+                        return Err(fault("Regional shipment registrations disagree on the certificate"));
+                    }
+                } else {
+                    attempts.insert(locator, body);
+                }
             }
         }
         let mut settlements = Vec::with_capacity(buckets.len());
-        for bucket in buckets {
+        for bucket in buckets.into_values() {
             let settlement = journal.bucket_settlement(&bucket).await?;
             if settlement.bucket != bucket {
                 return Err(fault("Replica settlement names a different recovery bucket"));
             }
             settlements.push(settlement);
+        }
+        if family.read().await?.identity() != head.identity() {
+            return Ok(Self::Pending);
         }
         Ok(Self::from_frozen_shipments(&settlements))
     }
@@ -981,6 +1013,11 @@ async fn open_regional_image<B: RecoveryImageBuilder>(
         || cut.covered_time != body.through_time || cut.bucket_time != body.bucket_time
     {
         return Err(fault("Database cut disagrees with the Cell recovery manifest"));
+    }
+    if family.material.read_registration(&cut.certificate_locator).await?
+        != custody::registration(&body, &cut.certificate_locator)?
+    {
+        return Err(fault("The surviving shipment registration disagrees with the signed recovery inventory"));
     }
     let chain = family.recovery_chain(body.certified).await?;
     let mut objects = Vec::new();
