@@ -2922,7 +2922,8 @@ async fn successors_read_the_absorbed_original_before_retry() {
     assert!(matches!(&original.adapter, Some(Evidence::Applied { .. })));
 
     let checkpoint = writer.forks().retained_root(None).await.unwrap();
-    assert!(checkpoint.0 >= original.basis.position());
+    let occurrence = writer.write_view().cut_lsn(original.basis.version()).unwrap();
+    assert!(checkpoint.0 >= occurrence.0);
     for node in [2, 1, 2, 1] {
         writer = cell.writer(DATABASE, node).await;
         let opened = writer.seat_status().opened_checkpoint().unwrap();
