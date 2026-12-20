@@ -267,7 +267,7 @@ impl SeatedLog {
         let current = self.stand();
         if packets.is_empty() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))
             || packets.iter().any(|packet| {
-                packet.epoch != self.epoch || packet.authority == ObservedAuthority::HistoricalOnly
+                packet.authority == ObservedAuthority::HistoricalOnly
                     || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
                     || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
                     || packet.stand.segment.db() != &self.log.db
@@ -327,12 +327,12 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
-        self.writer.bind_origin(&self.log, self.epoch.0)?;
+        let log = self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
-            .send_group(group, kind, max_wall_us, Arc::clone(&self.log.verifier))
+            .send_group(group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, Arc::clone(pending.stand()));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -345,12 +345,12 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
-        self.writer.bind_origin(&self.log, self.epoch.0)?;
+        let log = self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
-            .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&self.log.verifier))
+            .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, Arc::clone(pending.stand()));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -371,13 +371,13 @@ impl SeatedLog {
             at.0.checked_add(count as u64 - 1)
                 .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?,
         );
-        self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
+        let log = self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
         let (sent_stand, outcome) = self
             .writer
-            .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&self.log.verifier))
+            .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
             .await;
         let verified = outcome?;
-        let origin = AppendOrigin::from_seat(self, sent_stand);
+        let origin = AppendOrigin::from_seat(self, log, sent_stand);
         VerifiedGroupObservation::bind(origin, at, expected, verified)
     }
 }
@@ -1578,7 +1578,8 @@ pub enum ObservedAuthority {
 /// Passive evidence retained until publication. Only verified observation can mint it.
 #[derive(Clone, Debug)]
 pub struct PacketSettlement {
-    epoch: WriterEpoch,
+    // Weak identity pins the allocation even after withdrawal. Every send
+    // binds the seat's immutable epoch before this packet can be minted.
     writer: std::sync::Weak<crate::seat::Seat>,
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
@@ -1596,7 +1597,7 @@ impl PacketSettlement {
     pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
 
     pub fn follows(&self, before: &Self) -> bool {
-        self.epoch == before.epoch && self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
+        self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
             && continuous_opening(&before.stand, &self.stand)
             && self.receipt.follows(before.receipt, &self.stand.segment)
     }
@@ -1621,7 +1622,7 @@ impl PacketSettlement {
 
 impl PartialEq for PacketSettlement {
     fn eq(&self, other: &Self) -> bool {
-        self.epoch == other.epoch && self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
+        self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
             && self.stand.same_opening(&other.stand)
             && self.receipt == other.receipt && self.authority == other.authority
     }
@@ -1647,7 +1648,6 @@ pub struct ObservedAppend {
 
 #[derive(Clone)]
 struct AppendOrigin {
-    epoch: WriterEpoch,
     log: crate::DatabaseLog,
     writer: Arc<crate::seat::Seat>,
     witnessed: Arc<crate::WitnessedTime>,
@@ -1655,10 +1655,9 @@ struct AppendOrigin {
 }
 
 impl AppendOrigin {
-    fn from_seat(seat: &SeatedLog, sent_stand: Arc<crate::seat::Stand>) -> Self {
+    fn from_seat(seat: &SeatedLog, log: &crate::DatabaseLog, sent_stand: Arc<crate::seat::Stand>) -> Self {
         Self {
-            epoch: seat.epoch,
-            log: seat.log.clone(),
+            log: log.clone(),
             writer: Arc::clone(&seat.writer),
             witnessed: Arc::clone(&seat.witnessed),
             sent_stand,
@@ -1666,7 +1665,7 @@ impl AppendOrigin {
     }
 
     fn same_seat(&self, other: &Self) -> bool {
-        self.epoch == other.epoch && Arc::ptr_eq(&self.writer, &other.writer)
+        Arc::ptr_eq(&self.writer, &other.writer)
             && Arc::ptr_eq(&self.witnessed, &other.witnessed)
             && self.log.db == other.log.db
     }
@@ -1717,7 +1716,7 @@ impl VerifiedGroupObservation {
 
     /// Check the reserved prefix before publishing this group's witness.
     pub fn follows(&self, before: &PacketSettlement) -> bool {
-        before.epoch == self.origin.epoch && before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
+        before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
             && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
             && continuous_opening(&before.stand, &self.origin.sent_stand)
             && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
@@ -1770,7 +1769,6 @@ impl VerifiedGroupObservation {
         let stamps = self.origin.witnessed.observe_verified(verified, bounds);
         self.origin.sent_stand.observed_reply(receipt.expectation());
         let packet = PacketSettlement {
-            epoch: self.origin.epoch,
             writer: Arc::downgrade(&self.origin.writer),
             witnessed: Arc::downgrade(&self.origin.witnessed),
             stand: Arc::clone(&self.origin.sent_stand),
@@ -2635,7 +2633,6 @@ mod tests {
 
         fn origin(&self) -> AppendOrigin {
             AppendOrigin {
-                epoch: WriterEpoch(1),
                 log: self.log.clone(),
                 writer: Arc::clone(&self.writer),
                 witnessed: Arc::clone(&self.witnessed),

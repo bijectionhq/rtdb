@@ -362,7 +362,7 @@ impl Seat {
         self.settlement_origin.get().is_none_or(|(_, sending_epoch)| *sending_epoch == epoch)
     }
 
-    pub(crate) fn bind_origin(&self, log: &DatabaseLog, epoch: u64) -> WriteResult<()> {
+    pub(crate) fn bind_origin(&self, log: &DatabaseLog, epoch: u64) -> WriteResult<&DatabaseLog> {
         if self.stand().segment.db() != &log.db {
             return Err(Refusal::Fenced.into());
         }
@@ -370,7 +370,7 @@ impl Seat {
         if *sending_epoch != epoch || origin.db != log.db {
             return Err(Refusal::Fenced.into());
         }
-        Ok(())
+        Ok(origin)
     }
 
     /// Whether `segment` is this seat's active segment or one it rolled off in place.
@@ -930,6 +930,10 @@ impl Seat {
             });
         };
         let withdrawn = Arc::clone(&self.withdrawn);
+        // Raw Seat callers can also use a bound seat. Once bound, only its
+        // original trust anchors may turn a reply into a verified claim.
+        let verifier = self.settlement_origin.get()
+            .map_or(verifier, |(origin, _)| Arc::clone(&origin.verifier));
         let pending_stand = Arc::clone(&stand);
         let mut guard = InFlightGuard::new(Arc::clone(&stand), held, bound);
         Ok(VerifiedPending {
@@ -1154,8 +1158,7 @@ impl Seat {
     /// The recovered end must agree with each unknown claim's settlement by request identity
     /// ([`Stand::retained_claims`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
     pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Recovered>> {
-        self.bind_origin(log, epoch)?;
-        let (log, _) = self.settlement_origin.get().expect("bound sending log");
+        let log = self.bind_origin(log, epoch)?;
         log.check_cell_writer().await?;
         let mut held = self.held.write().await;
         let stand = self.stand();
@@ -3656,6 +3659,76 @@ mod tests {
             assert_eq!(capacity.try_totals(), None);
             assert_eq!(seat.roll(segment.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         });
+    }
+
+    #[tokio::test]
+    async fn same_database_and_epoch_cannot_replace_the_opening_verifier() {
+        let (world, handle, capability) = hot_writer().await;
+        let log = database_log(&world, handle, capability.segment().db());
+        let mut opening = log.clone();
+        opening.verifier = Arc::new(logkeeper_testkit::TestIdentities::new());
+        let writer = Arc::new(Seat::new(capability, Vec::new(), std::time::Instant::now));
+        writer.bind_origin(&opening, 1).unwrap();
+        let seat = crate::segment_log::SeatedLog {
+            log, writer, epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+        };
+        let stand = seat.stand();
+        let pending = seat.send_group(&[(stand.segment.genesis.base, record().remove(0))], AppendKind::Other, None)
+            .await.unwrap();
+        let claim = pending.expectation();
+        assert!(matches!(pending.await, Err(VerifiedAppendError::InvalidAck(_))));
+        assert_eq!(stand.retained_claims(), vec![RetainedClaim::Uncertain(claim)]);
+        assert!(stand.unknown_seen());
+    }
+
+    #[tokio::test]
+    async fn cancellation_during_the_post_verification_fence_keeps_the_sealed_claim() {
+        #[derive(Default)]
+        struct PauseAfterReply {
+            checks: std::sync::atomic::AtomicUsize,
+            entered: tokio::sync::Notify,
+        }
+        impl crate::database_scope::CellWriteFence for PauseAfterReply {
+            fn check(&self, _: &CellId) -> BoxFuture<'_, ReadResult<()>> {
+                Box::pin(async move {
+                    if self.checks.fetch_add(1, Ordering::Relaxed) == 1 {
+                        self.entered.notify_one();
+                        std::future::pending::<()>().await;
+                    }
+                    Ok(())
+                })
+            }
+        }
+
+        let (world, handle, capability) = hot_writer().await;
+        let log = database_log(&world, handle, capability.segment().db());
+        let fence = Arc::new(PauseAfterReply::default());
+        let writer = Seat::new(capability, Vec::new(), std::time::Instant::now)
+            .with_cell_write_fence(Some(fence.clone()));
+        let seat = crate::segment_log::SeatedLog {
+            log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
+        };
+        let old = seat.stand();
+        let group = [(old.segment.genesis.base, record().remove(0))];
+        let mut pending = Box::pin(seat.send_group(&group, AppendKind::Other, None).await.unwrap());
+        let claim = pending.expectation();
+        tokio::select! {
+            result = &mut pending => panic!("reply passed the suspended fence: {result:?}"),
+            () = fence.entered.notified() => {}
+        }
+        let snapshot = old.retained_claims();
+        let [RetainedClaim::Verified(packet)] = snapshot.as_slice() else { panic!("missing verified packet") };
+        assert_eq!(claim.refine(packet), Some(*packet));
+        assert!(packet.commitment().sealed_chain().is_some());
+        drop(pending);
+        assert!(old.unknown_seen());
+        assert_eq!(old.retained_claims(), snapshot);
+        assert!(matches!(seat.send_group(&group, AppendKind::Other, None).await, Err(WriteError::Unknown(_))));
+        assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
+            Ok(Some(Recovered::Resumed { through: claim.last() })));
+        assert!(!old.same_opening(&seat.stand()));
+        assert!(seat.stand().retained_claims().is_empty());
+        assert_eq!(old.retained_claims(), snapshot);
     }
 
     #[tokio::test]

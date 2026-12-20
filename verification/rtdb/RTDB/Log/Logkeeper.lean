@@ -589,6 +589,34 @@ def tenureAtPrefix (injective : ChainInjective H) {before later : Sys Nat W R X}
   ownerMatchesGenesis := fun seg t gen seen declared =>
     current.ownerMatchesGenesis seg t gen (run.keeps_installed seen) (run.keeps_genesis declared)
 
+private theorem installed_before_opening
+    (injective : ChainInjective H) {before later : Sys Nat W R X}
+    (reached : Reachable H d0 before) (run : Steps H d0 before later)
+    (current : WriterFaithfulTenure later) {segment t next : Nat}
+    (installed : before.installed segment = some t) (fresh : before.installed next = none)
+    (opens : current.opener (current.epochOf next) = some next) :
+    current.epochOf segment < current.epochOf next := by
+  have kept := run.keeps_installed installed
+  obtain ⟨⟨u, won⟩, _⟩ := current.opener_installed _ _ opens
+  have after : before.now ≤ u := by
+    apply Nat.le_of_not_gt
+    intro earlier
+    have old := (prefix_installation run).2 next u earlier won
+    rw [fresh] at old
+    contradiction
+  have order := Nat.lt_of_lt_of_le ((reachable_inv injective reached).inst_time segment t installed) after
+  rcases Nat.lt_trichotomy (current.epochOf segment) (current.epochOf next) with lt | eq | gt
+  · exact lt
+  · obtain ⟨first, start, named, seen, prior, _⟩ := current.segment_in_tenure segment t kept
+    rw [eq, opens] at named
+    have same := Option.some.inj named
+    subst first
+    rw [won] at seen
+    have sameTime := Option.some.inj seen
+    omega
+  · exact False.elim (Nat.not_lt_of_ge (Nat.le_of_lt order)
+      (current.epoch_order next segment u t won kept gt))
+
 /-- A new opening after the acknowledged cut fences the original epoch,
 even when the same writer returns. A roll in place has the old opener
 and therefore does not meet the new-opening premise. -/
@@ -606,27 +634,9 @@ theorem acknowledged_epoch_before_reopening
   obtain ⟨t, installed⟩ := ack.installed injective
   have kept := run.keeps_installed installed
   refine ⟨current.ownerMatchesGenesis op.seg t ack.gen kept (run.keeps_genesis ack.hasGen), ?_⟩
-  obtain ⟨⟨u, won⟩, _⟩ := current.opener_installed _ _ opens
-  have after : before.now ≤ u := by
-    apply Nat.le_of_not_gt
-    intro earlier
-    have old := (prefix_installation run).2 next u earlier won
-    rw [fresh] at old
-    contradiction
-  have order := Nat.lt_of_lt_of_le ((reachable_inv injective reached).inst_time op.seg t installed) after
   have original : ack.tenure = current.epochOf op.seg := ack.tenureMatches
   rw [original]
-  rcases Nat.lt_trichotomy (current.epochOf op.seg) (current.epochOf next) with lt | eq | gt
-  · exact lt
-  · obtain ⟨first, start, named, seen, prior, _⟩ := current.segment_in_tenure op.seg t kept
-    rw [eq, opens] at named
-    have same := Option.some.inj named
-    subst first
-    rw [won] at seen
-    have sameTime := Option.some.inj seen
-    omega
-  · exact False.elim (Nat.not_lt_of_ge (Nat.le_of_lt order)
-      (current.epoch_order next op.seg u t won kept gt))
+  exact installed_before_opening injective reached run current installed fresh opens
 
 theorem dropped_segment_covered [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
@@ -659,14 +669,14 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
 
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
-predicate is supplied. Every subsequent replay still excludes declared loss. -/
+predicate is supplied. The original sync tickets imply installation. A future declared loss
+can truncate a packet, so classify each position independently. -/
 theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
-    {clock : Nat → Int} {ti : Nat}
+    {clock : Nat → Int}
     (v : VerifiedBatch H d0 plainHash sealPayload authentic a.gen a.log expected inputs batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
-    (installed : a.installed expected.segment = some ti)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
     (released : ∀ x ∈ acks, ∃ t, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some t) :
     ∃ next : Prefix H d0 key (recordBatch a expected acks),
@@ -677,17 +687,27 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
         (writerFact a expected acks)) ∧
       ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
         ∃ h : p - expected.atPos < inputs.length, ∀ b : Sys Nat W R X,
-          Steps H d0 (recordBatch a expected acks) b → b.lost expected.segment = none →
-          history b p = sealPayload p (inputs[p - expected.atPos]'h).message := by
+          Steps H d0 (recordBatch a expected acks) b →
+          (history b p = sealPayload p (inputs[p - expected.atPos]'h).message ∧
+            ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
+          ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
+            b.head = .done ∧ b.frontier = loss.through := by
   obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
-    prior.rooted.syncTrace mono installed ordered released
+    prior.rooted.syncTrace mono ordered released
+  obtain ⟨_, installed⟩ := VerifiedBatch.installed (s := a) v inj prior.rooted.syncTrace released
   have run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
   refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run,
     step.tenureExtends.keepsEpoch _ _ installed, ⟨ev⟩, ?_⟩
   intro p lo hi
-  obtain ⟨_, _, ⟨h, bytes⟩, survives, _⟩ :=
+  obtain ⟨committed, _, ⟨h, bytes⟩, _⟩ :=
     ev.interior_record_and_commitment inj collisionFree lo hi
-  exact ⟨h, fun b path kept => (survives b path kept).trans bytes⟩
+  refine ⟨h, ?_⟩
+  intro b path
+  have positive := (ev.toOperationAckBinding p lo hi).pos_pos
+  rcases replacement_outcome inj ev.trace.reachable installed committed positive path with
+    ⟨kept, bound⟩ | lost
+  · exact .inl ⟨kept.trans bytes, bound⟩
+  · exact .inr lost
 
 /-- Endpoints belong to the signed group, not the submitting call. The
     physical offset is relative to the group, not relative to genesis. -/
@@ -807,6 +827,51 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
   dsimp only
   rw [cut true, cut false]
   exact ⟨ev.factCovers, bound, rfl, decide_eq_true last, rfl, rfl, rfl⟩
+
+/-- Classify the actual claim without a supplied epoch comparison.
+An opener already installed at send time need not be a replacement.
+A new opener covers the packet even if observation was cancelled, but
+cannot release the old callback even on an exact admitted read. -/
+theorem Timeline.replacement_claim (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim) :
+    ∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
+      ((∃ t, (states i).installed opener = some t) ∨
+       ((line.prefixAt i).tenure.epochOf expected.segment < claim.epoch ∧
+        expected.lastPos ≤ claim.cover ∧
+        Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
+          claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false)) := by
+  have original := won
+  obtain ⟨opener, _, named, _⟩ := original
+  have opens : (line.prefixAt j).tenure.opener claim.epoch = some opener := named
+  refine ⟨opener, opens, ?_⟩
+  cases fresh : (states i).installed opener with
+  | some t => exact .inl ⟨t, rfl⟩
+  | none =>
+    have first : expected.atPos ≤ expected.lastPos := by
+      have size := ev.nonempty
+      have last := ev.lastEq
+      omega
+    obtain ⟨t, installed⟩ := (ev.toOperationAckBinding expected.lastPos first (Nat.le_refl _)).installed inj
+    have sent : (states i).installed expected.segment = some t := installed
+    have epoch := ((line.prefixAt j).tenure.opener_installed _ _ opens).2
+    have starts : (line.prefixAt j).tenure.opener ((line.prefixAt j).tenure.epochOf opener) = some opener := by
+      rw [epoch]
+      exact opens
+    have later := installed_before_opening inj ev.trace.reachable (line.interval le).steps
+      (line.prefixAt j).tenure sent fresh starts
+    rw [epoch, (line.interval le).tenureExtends.keepsEpoch _ _ sent] at later
+    obtain ⟨packet, cover, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
+    refine .inr ⟨later, packet.trans cover, ?_⟩
+    cases ok : Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
+        claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none with
+    | false => rfl
+    | true => exact False.elim (Nat.ne_of_lt later (Settle.retained_verified_admitted ok).1)
 
 /-- Independent replay has no sender vector. A page is an actual read,
     separate from existence of a checkpoint. Pass the certified commitment

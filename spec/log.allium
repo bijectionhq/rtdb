@@ -978,11 +978,16 @@ invariant DeclaredLossCoversSuffix {
 -- The leased writer binds its recovery log and epoch at acquisition from the observed installation.
 -- An unleased handle binds them before its first seated send or recovery.
 -- Recovery, adjacency and observation settlement require that same epoch.
+-- The seat binds once, so identical sending handles imply identical epochs even after a roll.
+-- Verification and observation use the originally bound log even when another handle presents the same database and epoch.
+-- Cancellation while rechecking the cell fence retains the sealed verified packet and prevents a resend until recovery.
 -- A resumption on the same segment starts a distinct opening even when its signed chain continues.
 -- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
 -- Prepared record coverage checks every adjacent packet under the same seat and witness before accepting even matching group roots.
 -- A missing interior reply leaves the submission unsettled even when a later seal covers it.
 -- The original verified positions identify their own released sync tickets and derive the writer fact on the sending prefix.
+-- A released position at or beyond base implies the original installation under the Logkeeper writer rule.
+-- Recovery after a declared loss preserves each covered interior record and ends the log at the frontier for a truncated suffix.
 -- A Beacon on a lagging store supplies no such ticket.
 -- The installed successor follows from the reachable hot head after the change.
 -- Declared loss bounds survival and supplies no original reply.
