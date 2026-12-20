@@ -1,4 +1,5 @@
 import RTDB.Log.Port
+import RTDB.Log.Settle
 import RTDB.Writer.Safety
 import Logkeeper.Ideal.Durability
 import Logkeeper.Composition
@@ -653,6 +654,47 @@ theorem Timeline.observedPosition (line : Timeline H d0 key states)
     ev.interior_record_and_commitment inj collisionFree lo hi
   exact ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h,
     (survives _ (line.interval le).steps kept).trans bytes⟩
+
+/-- A verified packet may be covered by a later writer fact. Use the
+fact's actual endpoint to bound the packet at the next opening. The
+packet identity check remains essential even at exactly that cover.
+A missing settlement read is pending, even when the end is admissible. -/
+theorem Timeline.packet_settlement (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    (later : (line.prefixAt i).tenure.epochOf expected.segment < claim.epoch) :
+    let verdict := fun own => Settle.readVerdict (some (_root_.Logkeeper.Settlement.Append.settle
+      (.installed (.read claim.cover expected.atPos expected.lastPos own))))
+    expected.lastPos ≤ fact.pos ∧ fact.pos ≤ claim.cover ∧
+    verdict true = .decided .admitted ∧
+    Settle.endAgrees (verdict true) none false expected.atPos expected.lastPos claim.cover = true ∧
+    verdict false = .decided .corrupted ∧
+    Settle.endAgrees (verdict false) none false expected.atPos expected.lastPos claim.cover = false ∧
+    Settle.readVerdict none = .pending := by
+  have first : expected.atPos ≤ expected.lastPos := by
+    have size := ev.nonempty
+    have last := ev.lastEq
+    omega
+  let binding := ev.toOperationAckBinding expected.lastPos first (Nat.le_refl _)
+  have recorded := (binding.export_continuation inj (line.interval le) segOf).1
+  have bound : fact.pos ≤ claim.cover := Writer.Safety.acks_survive_takeover
+    ((line.prefixAt j).terminal inj segOf guardAt).toFencedLog (claim := claim)
+    (owner := (line.prefixAt i).tenure.writerKey ev.gen.writer)
+    (epoch := (line.prefixAt i).tenure.epochOf expected.segment) won later recorded
+  have last := Nat.le_trans ev.factCovers bound
+  have start := Nat.le_trans first last
+  have cut (own : Bool) : _root_.Logkeeper.Settlement.Append.CutEnd.read
+      claim.cover expected.atPos expected.lastPos own = .covers own := by
+    rw [_root_.Logkeeper.Settlement.Append.CutEnd.read, if_neg (Nat.not_lt_of_ge start),
+      if_neg (Nat.not_lt_of_ge last)]
+  dsimp only
+  rw [cut true, cut false]
+  exact ⟨ev.factCovers, bound, rfl, decide_eq_true last, rfl, rfl, rfl⟩
 
 /-- Independent replay has no sender vector. A page is an actual read,
     separate from existence of a checkpoint. Pass the certified commitment

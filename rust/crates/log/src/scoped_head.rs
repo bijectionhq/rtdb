@@ -2568,6 +2568,12 @@ mod tests {
         assert!(obs1.matches_segment_tenure(&seg1, 2, true));
         assert!(!obs2.matches_segment_tenure(&seg1, 2, true));
         assert!(obs2.matches_segment_tenure(&seg2, 2, true));
+        assert!(!obs2.matches_segment_tenure(&seg2, 3, true), "the roll version cannot replace the opening epoch");
+        assert!(obs_a2.matches_segment_tenure(&seg_a2, 5, true));
+        assert!(!obs_a2.matches_segment_tenure(&seg_a2, 2, true), "the returning writer cannot reuse its old epoch");
+        assert!(!obs_a2.matches_owned_tenure(
+            &db, seg_a2.genesis.writer, seg_a2.genesis.writer_node, 2, true, |id| id == seg_a2.id,
+        ));
         assert!(obs2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
         assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, true, |id| id == seg1.id || id == seg2.id));
         assert!(!obs_a2.matches_owned_tenure(&db, seg1.genesis.writer, seg1.genesis.writer_node, 2, false, |id| id == seg1.id || id == seg2.id),
