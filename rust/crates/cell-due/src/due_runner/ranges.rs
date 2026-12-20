@@ -3,28 +3,19 @@
 use super::*;
 
 impl DueRunner {
-    /// Replace permission, never the worker or its outstanding fires, on a rank or split change.
+    /// Revoke admission, never outstanding fires, on a rank or split change.
     pub(super) fn review_buckets(
         &self, shards: Vec<(DueBucket, bool)>, held: &BTreeMap<DueBucket, HeldBucket>,
         pending: &mut VecDeque<(DueBucket, bool)>, rotations: &mut BTreeMap<DueBucket, Rotation>,
-        cancellation: &CancellationToken,
     ) {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let mut owned: BTreeMap<DueBucket, bool> = shards
             .into_iter()
             .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
             .collect();
-        for (shard, bucket) in held.iter() {
-            let grant = bucket.grant.borrow();
-            if owned.get(shard) != Some(&grant.split) {
-                grant.stop.cancel();
-            }
-        }
         for (shard, bucket) in held {
-            if let Some(split) = owned.remove(shard) {
-                if bucket.grant.borrow().stop.is_cancelled() {
-                    bucket.grant.send_replace(BucketGrant { split, stop: cancellation.child_token() });
-                }
+            if owned.remove(shard) != Some(bucket.grant.split) {
+                bucket.grant.stop.cancel();
             }
         }
         rotations.retain(|shard, _| owned.contains_key(shard));
@@ -44,18 +35,33 @@ impl DueRunner {
     /// Return the exact child to the director even on revocation. A later
     /// acquisition takes it back before subscribing or scanning from page one.
     pub(super) async fn serve_bucket(
-        self: Arc<Self>, shard: DueBucket, mut grants: watch::Receiver<BucketGrant>, ranges: watch::Receiver<RangeRevisions>,
+        self: Arc<Self>, shard: DueBucket, grant: BucketGrant, ranges: watch::Receiver<RangeRevisions>,
         lease: Arc<WorkerLease>, mut rotation: Rotation, mut standby: Option<Standby>,
     ) -> (DueBucket, Rotation, Option<Standby>, Arc<WorkerLease>) {
-        loop {
-            let grant = grants.borrow_and_update().clone();
-            if !grant.stop.is_cancelled() {
-                self.run_bucket(shard.clone(), grant.split, &grant.stop, ranges.clone(), &mut standby, &lease, &mut rotation).await;
-                grant.stop.cancel();
-            }
-            if !matches!(grants.has_changed(), Ok(true)) { break; }
-        }
+        self.run_bucket(shard.clone(), grant.split, &grant.stop, ranges, &mut standby, &lease, &mut rotation).await;
         (shard, rotation, standby, lease)
+    }
+
+    /// One deadline across all pages, notices and topology calls. A surviving
+    /// FIFO waiter keeps the semaphore saturated until a permit is assigned.
+    async fn pressure(&self, extra_intervals: u32) {
+        tokio::time::sleep(BUCKET_REVIEW_EVERY * extra_intervals.saturating_add(1)).await;
+        while self.capacity.available_permits() != 0 && self.promotions.available_permits() != 0 {
+            tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
+        }
+    }
+
+    pub(super) async fn promotion_after_join(
+        &self, standby: &mut Option<Standby>,
+    ) -> Arc<tokio::sync::OwnedSemaphorePermit> {
+        if let Some(child) = standby.as_mut() {
+            let _ = child.task.join_next().await;
+            // Do not transfer a joined charge past older process waiters.
+            *standby = None;
+        } else {
+            self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
+        }
+        Arc::new(Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open"))
     }
 
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
@@ -87,15 +93,22 @@ impl DueRunner {
         let mut continuations = rtdb_blob::object::ListingCursors::default();
         let mut listed = BTreeSet::new();
         let mut merge = false;
-        let Rotation { fire_after, announcement_after } = hints;
+        let Rotation { fire_after, announcement_after, extra_intervals } = hints;
         let mut prefer_repair = false;
         let mut retry_repair = false;
-        let mut rotation = Instant::now() + BUCKET_REVIEW_EVERY;
+        let pressure = self.pressure(*extra_intervals);
+        tokio::pin!(pressure);
         let mut scanned = false;
-        let mut remaining = None;
+        let mut sweeping = false;
         while !stop.is_cancelled() {
-            if merge && split && cursor.is_none() && deadlines.is_empty() {
-                if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
+            if !sweeping && merge && split && cursor.is_none() && deadlines.is_empty() {
+                let merged = tokio::select! {
+                    biased;
+                    _ = stop.cancelled() => break,
+                    () = &mut pressure => break,
+                    result = timers.merge_if_empty(&self.pool, &shard) => result,
+                };
+                if let Err(error) = merged {
                     tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
                     repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                 }
@@ -105,19 +118,8 @@ impl DueRunner {
                 deadlines.remove(&child.key);
             }
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
-            // A timer alone must not keep restarting a slow first page.
-            // At saturation allow a finite sweep of the cached ready keys
-            // after the first pass, without replenishing it on arrivals.
-            if scanned && Instant::now() >= rotation {
-                if self.capacity.available_permits() == 0 {
-                    remaining.get_or_insert(deadlines.len());
-                } else {
-                    rotation = Instant::now() + BUCKET_REVIEW_EVERY;
-                }
-            }
-            if remaining.is_some()
-                && (remaining == Some(0) || next.is_none_or(|at| at > rtdb_cell_records::timing::wall_millis(self.wall.as_ref())))
-            {
+            // Freeze the cache itself. Nothing can replenish it during the sweep.
+            if sweeping && next.is_none_or(|at| at > rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
                 break;
             }
             let repair_due = prefer_repair && repair_at.is_some_and(|at| at <= Instant::from_std(self.monotonic.now().into_std()));
@@ -125,27 +127,37 @@ impl DueRunner {
             tokio::select! {
                 biased;
                 _ = stop.cancelled() => break,
-                () = std::future::ready(()), if repair_due => (),
+                () = &mut pressure, if !sweeping => {
+                    sweeping = true;
+                    continue;
+                }
+                () = std::future::ready(()), if !sweeping && repair_due => (),
                 () = Standby::joined(standby) => {
                     *standby = None;
                     rescan |= cursor.is_some();
                     repair_at = Some(Instant::from_std(self.monotonic.now().into_std()));
                     continue;
                 }
-                () = self.until_wall(next) => {
+                () = async { if !sweeping { self.until_wall(next).await; } } => {
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                     if !self.ownership.owns(&rank_key, now) {
                         break;
                     }
                     let ready = take_ready(&mut deadlines, fire_after, now);
-                    if let Some(left) = &mut remaining {
-                        *left = left.saturating_sub(ready.len());
-                    }
-                    if !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
-                        split = timers.split(&self.pool, &shard).await.unwrap_or_else(|error| {
-                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
-                            false
-                        });
+                    if sweeping && ready.is_empty() { break; }
+                    if !sweeping && !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
+                        split = tokio::select! {
+                            biased;
+                            _ = stop.cancelled() => break,
+                            () = &mut pressure => {
+                                sweeping = true;
+                                false
+                            }
+                            result = timers.split(&self.pool, &shard) => result.unwrap_or_else(|error| {
+                                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
+                                false
+                            }),
+                        };
                     }
                     let mut ranks_first = true;
                     for work in ready {
@@ -174,23 +186,14 @@ impl DueRunner {
                                     repair_at.get_or_insert_with(|| Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                                 }
                             }
-                            charge = async {
-                                if let Some(child) = standby.as_mut() {
-                                    // Reuse the exact charge only after the old child returns.
-                                    let _ = child.task.join_next().await;
-                                    Arc::clone(&child.charge)
-                                } else {
-                                    self.monotonic.sleep(BUCKET_REVIEW_EVERY).await;
-                                    Arc::new(Arc::clone(&self.promotions).acquire_owned().await.expect("promotion capacity open"))
-                                }
-                            } => {
+                            charge = self.promotion_after_join(standby) => {
                                 let mut task = JoinSet::new();
                                 let held = Arc::clone(&charge);
                                 task.spawn(async move {
                                     let _charge = held;
                                     fire.await;
                                 });
-                                *standby = Some(Standby { key, charge, task });
+                                *standby = Some(Standby { key, _charge: charge, task });
                             }
                         }
                     }
@@ -205,7 +208,6 @@ impl DueRunner {
                     }
                     continue;
                 }
-                () = tokio::time::sleep_until(rotation), if scanned && remaining.is_none() => continue,
                 changed = async {
                     review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
                 } => {
@@ -247,10 +249,18 @@ impl DueRunner {
                 } => (),
             }
             prefer_repair = false;
-            match timers.repair_page(&self.pool, &shard, cursor.clone(), scan, announcement_after).await {
+            let repaired = tokio::select! {
+                biased;
+                _ = stop.cancelled() => break,
+                () = &mut pressure => {
+                    sweeping = true;
+                    continue;
+                }
+                result = timers.repair_page(&self.pool, &shard, cursor.clone(), scan, announcement_after) => result,
+            };
+            match repaired {
                 Ok(page) => {
                     if let Err(error) = continuations.observe(page.through.as_ref().map(|next| &next.continuation), None) {
-                        scanned = true;
                         tracing::warn!(%error, shard = shard.as_str(), "A due queue continuation repeated");
                         cursor = None;
                         continuations = Default::default();
@@ -288,7 +298,6 @@ impl DueRunner {
                     }
                 }
                 Err(error) => {
-                    scanned = true;
                     tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
                     cursor = None;
                     continuations = Default::default();
@@ -296,6 +305,13 @@ impl DueRunner {
                     repair_at = Some(tokio::time::Instant::from_std(self.monotonic.now().into_std()) + BUCKET_REVIEW_EVERY);
                 }
             }
+        }
+        // A fixed timeout can starve even a returning first scan. Budget
+        // another interval on each interrupted acquisition of this prefix.
+        if scanned {
+            *extra_intervals = 0;
+        } else if sweeping {
+            *extra_intervals = extra_intervals.saturating_add(1);
         }
     }
 }

@@ -803,8 +803,9 @@ A failed topology read leaves the previous queue intact.
 
 `review_buckets` filters the observed map by rank, cancels changed grants, and removes every held prefix before updating pending work.
 A draining parent and two admitted children therefore cost three slots even if the parent later merges them.
-A delayed worker sees at most the latest watch value and the grant it was using.
-A grant racing worker exit can require the next successful review.
+A grant is single-use.
+Review cannot renew a draining worker in place, even when rank returns before join.
+Re-entry needs a successful review after join and a fresh FIFO admission.
 Surviving pending prefixes keep FIFO order and the latest split bit.
 A new or returning prefix appends behind them.
 With b surviving predecessors, b + 1 local worker deliveries suffice to pop the target, counting stale pops.
@@ -812,14 +813,36 @@ If at most q other deliveries intervene before each local delivery, (b + 1)(q + 
 Rank must still hold at pop and dispatch.
 A queued acquisition survives unrelated review and join events, but cancellation and an empty pending queue withdraw it.
 
-When capacity is full, an idle worker also needs to yield.
-After five seconds and the end or failure of a scan, the scanner begins a finite sweep even with an occupied standby.
-The worker samples the cached size K once and subtracts each ready batch, including failures.
-It yields at zero or when nothing is ready.
-At most K nonempty batches are needed to exhaust this counter, with at most 63 extra selections in the final batch before reaching zero.
-Arrivals never refill it.
-This needs polling, advancing timers, finite scans, returning split and merge calls, and a return or promotion for each foreground.
-It does not promise every cached key was offered.
+One pinned sleep in `run_bucket` spans the tenure including the initial summary, page continuations, splits and merges.
+The first budget is five seconds.
+At expiry and every five seconds thereafter a sample of zero free scanners or promotions starts rotation.
+This includes permits reserved for waiters and can rotate workers even without contention.
+The biased selects prefer cancellation and pressure over more page work, even under continuous notices.
+Cancellation drops pending reconciliation immediately on the next serviced poll.
+Pressure drops it and freezes the cache, preserving an already selected batch across a split timeout.
+Interrupted split follows the unsplit path with the ordinary generation checks.
+An interrupted empty merge can return immediately.
+A sent mutation may still win, including the merging mark, child fence, summary repair or final map CAS.
+Fresh review reads the map and acquisition rereads the summary and index, resuming a marked merge through the same fences.
+Neither an unfinished listing nor a failed conditional update proves emptiness.
+
+The sweep admits no further page, notice, split or merge and removes each selected key once.
+With K cached keys including any selected batch it makes at most K offers and K nonempty batches, even across wall-clock changes.
+No ready key ends the sweep.
+An already started fire still needs a return or promotion.
+A child parked at return retains its charge independently.
+At a pending first summary with no cached work there are zero batches.
+A single joined worker then suffices for the oldest process scanner waiter even if the other 63 reads and all 64 promoted fires never return.
+This requires yielding future polls and drops, advancing timers, continued scheduling of worker and director and FIFO semaphore service.
+A timeout alone frees nothing.
+
+Restarting every five seconds could permanently exclude a six-second listing.
+Each pressure sweep before the first completed pass adds one interval to the next tenure of that prefix, capped at 4294967295 total intervals.
+Completion resets the next budget.
+With retained hints, repeated admission and a stable pass taking strictly less than m intervals including scheduling and competing foreground work, the mth fresh attempt has enough time for m within the cap.
+The first m budgets sum to at most m(m+1)/2 intervals before sampling, excluding waits, sweeps and scheduling delays.
+Individual returning calls alone imply no uniform pass bound.
+Repeated replacement, unbounded pagination, permanent failure or a delay that always exceeds the growing budget can prevent discovery within this prefix.
 A join carries forward the last selected fire and announcement keys so rotating past a failing prefix need not restart there.
 These are hints until rank or topology loss, never authority to skip listing or claim validation.
 
@@ -829,8 +852,9 @@ Rank loss and pruning hints never prune live children.
 The director polls at most 64 parked handles per turn, independently of directory reads.
 After five seconds with empty standby the same unfinished foreground races a queued promotion acquisition.
 A foreground return withdraws the acquisition.
-With an occupied standby only a foreground return or a joined child makes room.
-A join during that race transfers its charge directly to the still pending foreground.
+With an occupied standby the foreground races its join followed by a fresh FIFO acquisition.
+Joining drops the prior charge before queueing, so a busy prefix cannot recycle that charge past older waiters.
+A foreground return during the new wait withdraws it and leaves the joined child gone.
 The worker suppresses that exact time-index key through reacquisition and repairs after return.
 An arm during a subscription gap needs fresh acquisition from page one.
 An overlapping node or a successor in a different bucket still needs the indexed generation CAS.
@@ -842,7 +866,7 @@ Neither release nor a keeper wake acknowledges collection.
 One foreground per scanner plus one child per promotion gives at most 128 unfinished local fires across all directors.
 The held entry, worker and successful worker result share the scanner charge.
 The promoted future retains the director and shares a separate charge with its handle through join, including completed unjoined tasks.
-Normal shutdown stops admission, closes grant watches and joins workers and parked children alongside outstanding directory I/O without a deadline.
+Normal shutdown stops admission, cancels grants and joins workers and parked children alongside outstanding directory I/O without a deadline.
 A forced task drop aborts local children asynchronously.
 Their own references retain capacity through teardown, and dropping the subscription removes its receiver under the notice lock and reaps only the last channel.
 A process crash loses local timers, cursors and queue positions.
@@ -852,16 +876,19 @@ In particular `run_claimed` can drop the local act on lost authority, releasing 
 Neither provider work nor retries over time have a bound from these semaphores.
 
 For N the larger of the preceding and current prefix counts, review takes O(N log(N + 1)) ordered-map work plus rank lookups and processing at most 64 held entries.
-Per director retain O(N + 64) prefix entries and at most two cursor keys per remembered prefix, plus the range revisions, local parks and reseats.
+Per director retain O(N + 64) prefix entries and two cursor keys and one saturating counter per remembered prefix, plus the range revisions, local parks and reseats.
 Each worker has a 256-entry notice channel at most, a 64-item batch, 128-entry pages and caches proportional to listed keys and continuations.
 The number of runner objects and callers waiting to enter remains external.
 One inherited stall allows a finite ready suffix given polling, timer service, continued rank, returning shard I/O and returning foreground predecessors.
-Two stuck fires, a blocked scanner, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
+Two stuck fires, an unserviced poll, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
 Previously 64 permanent standbys excluded shard 65 despite returning foregrounds.
 Now a single scanner finishing its sweep and joined under pressure can pass capacity to the next queued director while all 64 promotions remain charged.
 If all 64 foregrounds also stall, no such handoff follows.
-Continuously extending all 64 initial scans without an end or error has the same effect even with no fires.
-A new nonreturning predecessor needs a delivered promotion permit or a transferable joined charge to yield the foreground.
+A new nonreturning predecessor needs a delivered promotion permit even after a child join.
+A failed subject-index CAS in `clear_generation` rereads the generation and rearm bit.
+Replacement defeats stale settlement and rearm requests retiming.
+A lost reply can hide a committed removal, and cleanup can fail after removal.
+Only matching authoritative evidence can distinguish those outcomes, independently of local service.
 
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.

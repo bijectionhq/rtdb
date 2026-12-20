@@ -488,7 +488,7 @@ static PROMOTIONS: std::sync::LazyLock<Arc<Semaphore>> =
 // the same charge through join, including a completed or panicked child.
 struct Standby {
     key: String,
-    charge: Arc<tokio::sync::OwnedSemaphorePermit>,
+    _charge: Arc<tokio::sync::OwnedSemaphorePermit>,
     task: JoinSet<()>,
 }
 
@@ -518,6 +518,7 @@ impl Standby {
 struct Rotation {
     fire_after: String,
     announcement_after: String,
+    extra_intervals: u32,
 }
 
 struct WorkerLease {
@@ -527,7 +528,7 @@ struct WorkerLease {
 
 /// Keep the worker indexed through rank loss until its join, including any draining fire.
 struct HeldBucket {
-    grant: watch::Sender<BucketGrant>,
+    grant: BucketGrant,
     task: tokio::task::Id,
     _lease: Arc<WorkerLease>,
 }
@@ -748,9 +749,9 @@ impl DueRunner {
                     let lease = Arc::new(WorkerLease {
                         _director: Arc::clone(&director), _slot: slot.expect("worker capacity open"),
                     });
-                    let (grant, grants) = watch::channel(BucketGrant { split, stop: cancellation.child_token() });
+                    let grant = BucketGrant { split, stop: cancellation.child_token() };
                     let task = workers.spawn(Arc::clone(self).serve_bucket(
-                        shard.clone(), grants, review_ranges.subscribe(), Arc::clone(&lease),
+                        shard.clone(), grant.clone(), review_ranges.subscribe(), Arc::clone(&lease),
                         rotations.remove(&shard).unwrap_or_default(), parked.remove(&shard),
                     ));
                     held.insert(shard, HeldBucket { grant, task: task.id(), _lease: lease });
@@ -768,7 +769,7 @@ impl DueRunner {
                         Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
                     }
                     match shards {
-                        Ok(shards) => self.review_buckets(shards, &held, &mut pending, &mut rotations, cancellation),
+                        Ok(shards) => self.review_buckets(shards, &held, &mut pending, &mut rotations),
                         Err(error) => tracing::warn!(code = %error.code.name, "Could not read the due queue's shards"),
                     }
                 }

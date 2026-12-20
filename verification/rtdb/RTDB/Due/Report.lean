@@ -623,12 +623,12 @@ theorem process_fires (scanners promotions : List SlotEvent) :
   have ps := List.length_filter_le polling (promotions.foldl slotStep [])
   omega
 
-/-- At a saturated review after the timer, a completed or failed scan
-enables the sweep. Only count batches that returned to the loop.
+/-- A saturated timer poll freezes the cache even on page one.
+Only count batches that returned to the loop.
 The inner option is the exact child transferred with the result. -/
-def pressureResult (scanned ready : Bool) (cached : Nat) (batches : List Nat)
+def pressureResult (expired ready : Bool) (cached : Nat) (batches : List Nat)
     (child : Option Nat) : Option (Option Nat) :=
-  if scanned && (!ready || decide (batches.foldl Nat.sub cached = 0))
+  if expired && (!ready || decide (batches.foldl Nat.sub cached = 0))
   then some child else none
 
 /-- The joined scanner's final drop makes room even if every promotion is
@@ -655,8 +655,8 @@ theorem rotation_room (cached : Nat) (batches : List Nat)
     simp only [slotStep] at room ⊢
     exact ite_eq_left room
 
-/-- Foreground returns cannot create scanner capacity while an initial
-scan has no end. The former empty-child guard would also refuse a finished
+/-- Foreground returns alone cannot supply an expired timer poll.
+The former empty-child guard would also refuse a finished
 sweep. A second stuck foreground cannot be counted as a returned batch. -/
 theorem pressure_limits (key : Nat) (batches : List Nat) :
     pressureResult false false 0 batches (some key) = none ∧
@@ -703,7 +703,7 @@ theorem churn_without_return (changes : Nat) :
 /-- Project the serial loop and its single standby to eventual availability.
 A finite return (including a refusal) frees a slot, irrespective of which
 call finishes first. A nonreturning call needs the review timer and a delivered promotion
-permit, or a joined previous occupant whose permit transfers directly.
+permit even after joining a previous occupant.
 This projection assumes continued polling, rank and timer service. -/
 def reachesNext : Bool → List (Option Nat) → Bool
   | _, [] => true
@@ -879,6 +879,67 @@ theorem scanner_after_drop (slots : List (Nat × List BucketEvent)) (ticket targ
     | nil => simp [h] at member
     | cons => simp only [List.length_cons]; omega
 
+/-- Observations at actual sleep completions in one tenure.
+Elapsed time is in five-second units from the first poll.
+The two samples count free scanner and promotion permits respectively.
+No page, notice, return or review restarts the pinned sleep. -/
+def scanPressure (extra : Nat) (samples : List (Nat × Nat × Nat)) : Bool :=
+  samples.any fun p =>
+    decide (min (extra + 1) 4294967295 ≤ p.1) && (p.2.1 == 0 || p.2.2 == 0)
+
+/-- At the interrupted first summary the empty cache requires no batches.
+More generally, debit only batches actually back at the loop.
+Observe the join separately because the held entry and result still
+charge the scanner after the worker returns. -/
+def scannerCut (slots : List (Nat × List BucketEvent)) (ticket : Nat)
+    (returned : Option (Option Nat)) (joined : Option Nat) :=
+  if returned.isSome && joined == some ticket then slotStep slots (.lastDrop ticket)
+  else slots
+
+/-- The frozen map only loses keys. Each completed take_ready
+removes its actual batch, including failures, without a refill.
+Consequently the sum, rather than the number of batches, pays K. -/
+theorem frozen_sweep (batches : List Nat) (cached : Nat) :
+    batches.foldl Nat.sub cached = cached - batches.sum := by
+  induction batches generalizing cached with
+  | nil => simp
+  | cons n rest ih =>
+    simp only [List.foldl_cons, List.sum_cons, ih]
+    omega
+
+theorem pressure_handoff (slots : List (Nat × List BucketEvent)) (ticket target : Nat)
+    (tail arrivals : List Nat) (keep : Nat → Bool)
+    (unique : (slots.map Prod.fst).Nodup) (bound : slots.length ≤ 64)
+    (held : ticket ∈ slots.map Prod.fst) (eligible : keep target = true)
+    (extra elapsed spare cached : Nat) (samples : List (Nat × Nat × Nat))
+    (due : min (extra + 1) 4294967295 ≤ elapsed) (sample : (elapsed, 0, spare) ∈ samples)
+    (ready : Bool) (batches : List Nat) (child : Option Nat)
+    (drained : ready = false ∨ cached ≤ batches.sum) :
+    let result := pressureResult (scanPressure extra samples) ready cached batches child
+    result = some child ∧ scannerCut slots ticket result none = slots ∧
+    target ∈ nominations (target :: tail)
+      (servicedReviews (fun _ => (slots.map Prod.fst, [ticket],
+        (scannerCut slots ticket result (some ticket)).map Prod.fst)) (fun _ => (keep, arrivals)) [0]) := by
+  have expired : scanPressure extra samples = true := by
+    apply List.any_eq_true.mpr
+    exact ⟨(elapsed, 0, spare), sample, by simp [due]⟩
+  have result : pressureResult (scanPressure extra samples) ready cached batches child = some child := by
+    rcases drained with idle | paid
+    · simp [pressureResult, expired, idle]
+    · have empty : cached - batches.sum = 0 := by omega
+      simp [pressureResult, expired, frozen_sweep, empty]
+  refine ⟨result, by simp [scannerCut], ?_⟩
+  simpa [result, scannerCut] using scanner_after_drop slots ticket target tail arrivals keep unique bound held eligible
+
+theorem pressure_interrupted (slots : List (Nat × List BucketEvent)) (ticket : Nat) :
+    scanPressure 0 [] = false ∧ scanPressure 1 [(1, 0, 0)] = false ∧
+    scanPressure 1 [(1, 0, 0), (2, 0, 64)] = true ∧
+    scanPressure 0 [(1, 64, 0)] = true ∧
+    scannerCut slots ticket (pressureResult true true 1 [] none) (some ticket) = slots ∧
+    scannerCut slots ticket (some none) (some (ticket + 1)) = slots := by
+  refine ⟨by decide, by decide, by decide, by decide, rfl, ?_⟩
+  simp [scannerCut]
+
 /-- Across batches each foreground really starts and returns. Its fresh
 offer does not retire the earlier standby or supply a scanner lastDrop.
 The same execution is possible independently at every occupied worker. -/
@@ -891,9 +952,9 @@ theorem foreground_only (batches : Nat) :
     exact ih
 
 /-- A nonreturning earlier foreground must cross the promotion branch.
-None denotes no observed reservation or surviving acquire poll. On direct
-reuse, the joined child's reserved unit is already excluded from charges
-ahead. An inherited stall already owns its credit. -/
+None denotes no observed reservation or surviving acquire poll.
+A joined child drops its charge before the new FIFO wait.
+An inherited stall already owns its credit. -/
 def promotionRoom (cut : Option (List Nat × List Nat × List Nat)) : Bool :=
   match cut with
   | none => false
@@ -911,7 +972,7 @@ theorem pressure_cuts (foregroundReturns : Nat) :
   | succ n ih => simp [List.replicate_succ, releasedAt, ih]
 
 /-- The sixty-fifth prefix can enter on a single scanner return
-despite a saturated standby pool. The converse fails for a stuck scan.
+despite a saturated standby pool. An unjoined scan still holds its charge.
 A poll omitted at interruption cannot be replaced by replaying a tick. -/
 theorem scanner_boundary :
     nominations [65] (servicedReviews (fun _ => (List.range 64, [63], List.range 63))
@@ -953,7 +1014,7 @@ theorem release_reuse :
 /-- Count distinct matching releases against the independently selected
 ready prefix and inherited slots. An unrelated or repeated release cannot
 buy a second slot. This supplies reachability to the same collection law,
-conditional on split completion, continuing rank, timer and poll service. -/
+conditional on split return or interruption, continuing rank, timer and poll service. -/
 theorem collection_release_budget (history batch : List BucketEvent)
     (earlier rest wrapped : List Nat) (target : Nat) (head : Head)
     (room : earlier.length < 64)
@@ -1220,6 +1281,30 @@ theorem collect_clear_iff (current : Claim) (held : Nat) (now : Int)
     obtain ⟨other, pending⟩ := pair
     cases pending <;> by_cases same : current.generation = held <;> cases armed : current.rearmed <;>
       simp [collectClears, finish, same, armed]
+
+/-- The conditional subject-index operation for this attempt.
+A lost reply can hide an applied write. Only a matching applied reply
+establishes local evidence of retirement. Retry reads a new index. -/
+inductive ClearCut where
+  | before
+  | rejected
+  | lost (applied : Bool)
+  | confirmed
+  deriving DecidableEq
+
+def clearedAt (current : Claim) (held : Nat) (now : Int)
+    (observed : Option (Nat × List Nat)) (cut : ClearCut) : Prop :=
+  collectClears current held now observed ∧ (cut = .confirmed ∨ cut = .lost true)
+
+theorem conditional_clear (current : Claim) (held : Nat) (now : Int)
+    (observed : Option (Nat × List Nat)) :
+    ¬ clearedAt current held now observed .rejected ∧
+    ¬ clearedAt current held now observed (.lost false) ∧
+    (clearedAt current held now observed (.lost true) ↔
+      observed = some (0, []) ∧ current.generation = held ∧ current.rearmed = false) ∧
+    (clearedAt current held now observed .confirmed ↔
+      clearedAt current held now observed (.lost true)) := by
+  simp [clearedAt, collect_clear_iff]
 
 /-- Even a successful stale empty read cannot pay a restored claim.
 If the old settlement won before restoration, the next page independently
@@ -1512,10 +1597,11 @@ Claim admission and provider reads are separate external events.
 The returned probe prefix is independent of the follow call log.
 Use chronological scanner wait cuts for distinct acquisitions of this
 director, including stale skips. At each cut retain the net FIFO review
-since the last pop. A blocked scan can keep its charge through every
-review. A transferred standby retains a separate charge until release.
+since the last pop.
+A blocked poll can keep its charge through every review.
+A transferred standby retains a separate charge until release.
 The branch from an available offer to a claim and observed read still
-needs uninterrupted rank, split completion and actual caller service. -/
+needs uninterrupted rank, split return or interruption and actual caller service. -/
 def CollectionWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
     (calls : Nat → Nat → List (Nat × Nat)) (polled : Nat → Address → Nat → Prop)

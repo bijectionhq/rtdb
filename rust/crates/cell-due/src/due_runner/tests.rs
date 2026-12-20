@@ -1012,9 +1012,9 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
     }
     let stop = CancellationToken::new();
     let (_review, receiver) = watch::channel(RangeRevisions::new());
-    let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: stop.clone() });
+    let grant = BucketGrant { split: false, stop: stop.clone() };
     let lease = test_lease(&runner);
-    let tenure = tokio::spawn(Arc::new(runner).serve_bucket(shard, grants, receiver, lease, Rotation::default(), None));
+    let tenure = tokio::spawn(Arc::new(runner).serve_bucket(shard, grant, receiver, lease, Rotation::default(), None));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
         while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
@@ -1104,8 +1104,8 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
 
     let gate = exec.gate.acquire().await.unwrap();
     let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
-    let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: CancellationToken::new() });
-    let tenure = tokio::spawn(Arc::clone(&runner).serve_bucket(first.prefix(), grants, review_range, test_lease(&runner), Rotation::default(), None));
+    let grant = BucketGrant { split: false, stop: CancellationToken::new() };
+    let tenure = tokio::spawn(Arc::clone(&runner).serve_bucket(first.prefix(), grant, review_range, test_lease(&runner), Rotation::default(), None));
     tokio::time::timeout(Duration::from_secs(5), async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.expect("the batch's first item fires");
@@ -1197,7 +1197,6 @@ fn test_lease(runner: &DueRunner) -> Arc<WorkerLease> {
 #[test]
 fn split_merge_and_repeated_reviews_keep_survivors_ahead_of_new_arrivals() {
     let (_, runner) = runner(Arc::new(MockExecutor::default()));
-    let stop = CancellationToken::new();
     let roots = DueBucket::roots();
     let [left, right] = roots[0].children().unwrap();
     let mut pending = VecDeque::new();
@@ -1209,12 +1208,12 @@ fn split_merge_and_repeated_reviews_keep_survivors_ahead_of_new_arrivals() {
         (target.clone(), false), (target.clone(), false)];
     pending.push_back((target.clone(), false));
     for _ in 0..3 {
-        runner.review_buckets(split.clone(), &held, &mut pending, &mut rotations, &stop);
+        runner.review_buckets(split.clone(), &held, &mut pending, &mut rotations);
         assert_eq!(pending.len(), 4);
         assert_eq!(pending.front(), Some(&(target.clone(), false)));
     }
     rotations.insert(left, Rotation::default());
-    runner.review_buckets(vec![(parent.clone(), false), (target.clone(), false)], &held, &mut pending, &mut rotations, &stop);
+    runner.review_buckets(vec![(parent.clone(), false), (target.clone(), false)], &held, &mut pending, &mut rotations);
     assert_eq!(pending, VecDeque::from([(target, false), (parent, false)]));
     assert!(rotations.is_empty());
 }
@@ -1476,7 +1475,7 @@ async fn parked_parent_survives_rank_loss_split_and_subscription_gap() {
 }
 
 #[test]
-fn an_unreturned_first_summary_keeps_the_scanner_through_review_and_cancellation() {
+fn sixty_four_pending_first_summaries_yield_to_later_maintenance_before_any_read_returns() {
     use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
     use rtdb_cell_records::records::ControlFamily;
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
@@ -1494,27 +1493,46 @@ fn an_unreturned_first_summary_keeps_the_scanner_through_review_and_cancellation
         fault: CallFault::Delay(delay),
     })).unwrap();
     effects.block_on(async {
-        let store = DueStore::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("due")));
-        let (_, mut due) = runner(Arc::new(MockExecutor::default()));
-        due.registers = store.clone();
-        due.capacity = Arc::new(Semaphore::new(1));
-        let due = Arc::new(due);
+        let scanners = Arc::new(Semaphore::new(PROCESS_LIMIT));
+        let promotions = Arc::new(Semaphore::new(PROCESS_LIMIT));
         let stop = CancellationToken::new();
-        let task = tokio::spawn(due.clone().run(stop.clone()));
-        let first = (Pool::new("p"), DueBucket::roots().remove(0));
+        let mut tasks = JoinSet::new();
+        let mut stores = Vec::new();
+        for _ in 0..4 {
+            let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+            due.registers = DueStore::new(opened.registers.clone().faulty(effects.consultation(), ProcessIdentity::new("due")));
+            due.capacity = scanners.clone();
+            due.promotions = promotions.clone();
+            stores.push(due.registers.clone());
+            tasks.spawn(Arc::new(due).run(stop.clone()));
+        }
         tokio::time::timeout(delay + BUCKET_REVIEW_EVERY, async {
-            while !store.timer_notices().subscribers.lock().contains_key(&first) {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+            while scanners.available_permits() != 0 ||
+                stores.iter().any(|s| s.timer_notices().subscribers.lock().len() != 16)
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }).await.unwrap();
-        tokio::time::sleep(BUCKET_REVIEW_EVERY * 3).await;
-        assert!(store.timer_notices().subscribers.lock().contains_key(&first));
+        let target = Arc::new(MockExecutor::default());
+        let (healthy, mut due) = runner(target.clone());
+        due.capacity = scanners.clone();
+        due.promotions = promotions.clone();
+        let first = DueBucket::roots().remove(0);
+        let marker = (1..).map(|id| DueMarker::of_db(Pool::new("p"), 0, DueKind::Maintenance, Db(Uuid::from_u128(id))))
+            .find(|marker| marker.prefix() == first).unwrap();
+        healthy.timers().arm(&marker, "n").await.unwrap();
+        tasks.spawn(Arc::new(due).run(stop.clone()));
+        tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
+            while target.purposes.lock().is_empty() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(*target.purposes.lock(), [marker.db().unwrap()]);
+        assert_eq!(promotions.available_permits(), PROCESS_LIMIT);
         stop.cancel();
-        tokio::time::sleep(BUCKET_REVIEW_EVERY).await;
-        assert_eq!(due.capacity.available_permits(), 0);
-        assert!(!task.is_finished());
-        task.await.unwrap();
-        assert_eq!(due.capacity.available_permits(), 1);
+        while let Some(task) = tasks.join_next().await { task.unwrap(); }
+        assert_eq!(scanners.available_permits(), PROCESS_LIMIT);
+        assert!(stores.iter().all(|s| s.timer_notices().subscribers.lock().is_empty()));
     });
 }
 
@@ -1561,13 +1579,13 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     let timers = store.timers();
     timers.arm(&marker, "n").await.unwrap();
     let (_review, ranges) = watch::channel(RangeRevisions::new());
-    let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: CancellationToken::new() });
+    let grant = BucketGrant { split: false, stop: CancellationToken::new() };
     let lease = Arc::new(WorkerLease {
         _director: Arc::new(due.director.clone().try_acquire_owned().unwrap()),
         _slot: due.capacity.clone().try_acquire_owned().unwrap(),
     });
     let (shard, _, child, returned) = tokio::time::timeout(BUCKET_REVIEW_EVERY * 3,
-        due.clone().serve_bucket(marker.prefix(), grants, ranges, lease, Rotation::default(), None)
+        due.clone().serve_bucket(marker.prefix(), grant, ranges, lease, Rotation::default(), None)
     ).await.unwrap();
     let mut parked = BTreeMap::from([(shard, child.unwrap())]);
     drop(returned);
@@ -1583,4 +1601,79 @@ async fn completed_parked_fire_keeps_its_charge_until_join() {
     Standby::reap(&mut parked).await;
     assert!(parked.is_empty());
     assert_eq!(due.promotions.available_permits(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn joined_promotion_goes_to_the_older_waiter_even_when_a_foreground_is_pending() {
+    let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+    due.promotions = Arc::new(Semaphore::new(1));
+    let charge = Arc::new(due.promotions.clone().try_acquire_owned().unwrap());
+    let mut task = JoinSet::new();
+    let held = charge.clone();
+    task.spawn(async move { drop(held); });
+    let mut standby = Some(Standby { key: "prior".into(), _charge: charge, task });
+    let mut older = Box::pin(due.promotions.clone().acquire_owned());
+    assert!(futures::poll!(&mut older).is_pending());
+    let mut foreground = Box::pin(due.promotion_after_join(&mut standby));
+    let first = tokio::select! {
+        biased;
+        _ = &mut foreground => panic!("a joined charge bypassed an older acquire"),
+        result = &mut older => result.unwrap(),
+    };
+    assert!(futures::poll!(&mut foreground).is_pending());
+    drop(first);
+    drop(foreground.await);
+    assert!(standby.is_none());
+    assert_eq!(due.promotions.available_permits(), 1);
+}
+
+#[test]
+fn interrupted_acquisition_gets_a_longer_turn_but_revocation_does_not_wait_for_the_page() {
+    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_cell_records::records::ControlFamily;
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    let (opened, _) = MemoryBlobStore::new("due-slow-return").open_with_retirement(&StorageRoot::root()).unwrap();
+    let key = ControlFamily::DueBuckets.key("p", &["summaries"]).unwrap();
+    let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
+    let effects = DeterministicEffects::new(Seed(15), FaultPlan::empty().with_call_rule(CallRule {
+        process: None,
+        domain: "blob".into(),
+        operation: Some("get_tagged".into()),
+        detail: Some(qualified.to_string()),
+        occurrence: Occurrence::Every,
+        fault: CallFault::Delay(BUCKET_REVIEW_EVERY + Duration::from_secs(1)),
+    })).unwrap();
+    effects.block_on(async {
+        let (_, mut due) = runner(Arc::new(MockExecutor::default()));
+        due.registers = DueStore::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("due")));
+        due.capacity = Arc::new(Semaphore::new(1));
+        let due = Arc::new(due);
+        let (_review, ranges) = watch::channel(RangeRevisions::new());
+        let start = |rotation, stop| {
+            let lease = Arc::new(WorkerLease {
+                _director: Arc::new(due.director.clone().try_acquire_owned().unwrap()),
+                _slot: due.capacity.clone().try_acquire_owned().unwrap(),
+            });
+            due.clone().serve_bucket(DueBucket::roots().remove(0), BucketGrant { split: false, stop },
+                ranges.clone(), lease, rotation, None)
+        };
+        let (_, first, _, held) = start(Rotation::default(), CancellationToken::new()).await;
+        assert_eq!(first.extra_intervals, 1);
+        assert_eq!(due.capacity.available_permits(), 0);
+        drop(held);
+        let (_, second, _, held) = start(first, CancellationToken::new()).await;
+        assert_eq!(second.extra_intervals, 0);
+        drop(held);
+        let stop = CancellationToken::new();
+        let task = tokio::spawn(start(second, stop.clone()));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(due.registers.timer_notices().subscribers.lock().len(), 1);
+        stop.cancel();
+        let (_, cancelled, _, held) = tokio::time::timeout(Duration::from_secs(1), task).await.unwrap().unwrap();
+        assert_eq!(cancelled.extra_intervals, 0);
+        assert!(due.registers.timer_notices().subscribers.lock().is_empty());
+        drop(held);
+        assert_eq!(due.capacity.available_permits(), 1);
+    });
 }
