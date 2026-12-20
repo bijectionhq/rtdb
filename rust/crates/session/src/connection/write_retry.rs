@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, AnomalyCategory, BusyKind, ConflictKind, Kind, OutcomeEffect, Result, Retry},
+        error::{Anomaly, BusyKind, ConflictKind, InterruptedKind, Kind, OutcomeEffect, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -201,7 +201,9 @@ async fn submit(
 fn is_in_doubt(error: &Anomaly) -> bool {
     // The writer's cancellation can win inside its own poll. The token
     // cannot tell us whether that poll already handed the request off.
-    error.category() == AnomalyCategory::Interrupted
+    // Withdrawn and Equivocated are terminal. Their effects differ, but
+    // neither permits another send. Preserve any earlier uncertainty.
+    matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded))
         || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.kind.retry(), Retry::Now | Retry::Later))
 }
 
@@ -244,7 +246,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use rtdb_value::{error::{Code, InterruptedKind}, timestamp::Timestamp};
+    use rtdb_value::{error::Code, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
     const ALICE: [u8; 32] = [0xA1; 32];
@@ -428,6 +430,7 @@ mod tests {
     async fn only_the_selected_history_miss_allows_resolution_after_a_failed_lookup() {
         for failure in [
             overloaded(),
+            Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::LogUnavailable).code(), "no quorum"),
             Anomaly::from_code(Code::new("rtdb/transaction-pending", Kind::Busy(BusyKind::Busy)), "in flight"),
             Anomaly::from_code(Code::new("rtdb/missing-route", Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound)), "route"),
             Anomaly::from_code(rtdb_tx::errors::UNKNOWN_TRANSACTION, "incomplete").with_prior_use_unknown(),
@@ -642,6 +645,29 @@ mod tests {
         assert_eq!(resolutions.0, 2, "the conflict re-resolved the unread transaction under the same key");
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied, "the held first send may still be decided");
+    }
+
+    #[tokio::test]
+    async fn withdrawal_and_equivocation_stop_without_settling_a_prior_held_send() {
+        for kind in [InterruptedKind::Withdrawn, InterruptedKind::Equivocated] {
+            for held in [false, true] {
+                let writer = FakeWriter::default();
+                {
+                    let mut state = writer.0.lock().unwrap();
+                    state.hold_next = held;
+                    state.scripted.push_back(Anomaly::from_code(Kind::Interrupted(kind).code(), "writer stopped"));
+                    state.decisions.push_back(Outcome::Then);
+                }
+                let ended = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+                assert_eq!(ended.kind, Kind::Interrupted(kind));
+                assert_eq!(ended.effect(), if held || kind == InterruptedKind::Equivocated {
+                    OutcomeEffect::MayHaveApplied
+                } else {
+                    OutcomeEffect::NotApplied
+                });
+                assert_eq!(writer.0.lock().unwrap().applied, 0);
+            }
+        }
     }
 
     #[tokio::test]
