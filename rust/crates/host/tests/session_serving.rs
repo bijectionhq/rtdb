@@ -5034,7 +5034,7 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         }
         assert_eq!(paged, full);
         assert_eq!(projection(&read(Some(cap.basis.position())).await.unwrap().0), expected);
-        let replay = submit_typed!(&successor, next, 3, mutations(edits));
+        let replay = submit_typed!(&successor, next, 3, mutations(edits.clone()));
         assert_eq!((replay.basis, replay.adapter), (decision.basis, decision.adapter));
         successor.flush().await.unwrap();
         clock.store(500, Ordering::SeqCst);
@@ -5042,6 +5042,37 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         let refused = read(Some(decision.basis.position())).await.err().expect("interior cut was undone");
         assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE);
         assert_eq!(projection(&read(None).await.unwrap().0), expected);
+
+        // Compact only through the surviving cap. Advancing through the
+        // undone decision would allow retention to mask a broken restore.
+        let raised = successor.raise_floor(cap.basis.position()).await.unwrap();
+        assert_eq!(raised.raised_to, cap.basis.position());
+        clock.store(600, Ordering::SeqCst);
+        let fresh = submit_typed!(&successor, next, 4, mutations(edits.clone()));
+        assert!(matches!(&fresh.adapter, Some(Evidence::Applied { .. })));
+        assert!(fresh.basis.position() > decision.basis.position());
+        successor.flush().await.unwrap();
+        drop((reader, successor));
+        cell.past_lease();
+        clock.store(700, Ordering::SeqCst);
+        let reopened = Arc::new(cell.writer(id, 3).await);
+        let latest = reopened.adapter_writer().await.unwrap().epoch;
+        assert_ne!(latest, next);
+        let driver = HostedDatabase::new(DatabaseHandle::open(reopened.clone()), cell.memory.clone());
+        let read = |at| driver.adapter_read(vec![query.clone()], at, AdapterReadEvidence::None, &scope, &cancel, false);
+        let head = reopened.applied_head().await.unwrap();
+        assert_eq!(head.meta.raised_floor().unwrap().position, cap.basis.position());
+        let marker = head.meta.restores().last().unwrap();
+        assert_eq!(marker.previous_marker, None);
+        assert!(decision.basis.position() < marker.at && marker.at < fresh.basis.position());
+        let origin = AdapterOrigin::Committed { database: None, position: fresh.basis.position() };
+        assert_eq!(projection(&read(None).await.unwrap().0), vec![(14, vec![5], origin), (20, vec![2], original)]);
+        assert_eq!(projection(&read(Some(cap.basis.position())).await.unwrap().0), expected);
+        let undone = read(Some(decision.basis.position())).await.err().expect("equal edits revived an undone revision");
+        assert_eq!(undone.code.name, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(undone.context["restored-marker"], marker.at);
+        let replay = submit_typed!(&reopened, latest, 4, mutations(edits));
+        assert_eq!((replay.basis, replay.adapter), (fresh.basis, fresh.adapter));
     });
 }
 

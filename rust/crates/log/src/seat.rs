@@ -3660,6 +3660,15 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_snapshots_a_buffered_reply_before_the_ordered_owner_drops_it() {
+        buffered_reply_after_recovery(false).await;
+    }
+
+    #[tokio::test]
+    async fn a_delayed_observation_cannot_settle_on_the_resumed_opening() {
+        buffered_reply_after_recovery(true).await;
+    }
+
+    async fn buffered_reply_after_recovery(deliver: bool) {
         let (world, handle, capability) = hot_writer().await;
         let db = capability.segment().db().clone();
         let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
@@ -3703,7 +3712,15 @@ mod tests {
         let [RetainedClaim::Verified(packet)] = current.as_slice() else { panic!("expected successor packet") };
         assert_eq!(c.refine(packet), Some(*packet));
         assert!(packet.commitment().sealed_chain().is_some());
-        drop(queued);
+        if deliver {
+            let late = queued.observe();
+            assert_eq!(late.end, b.last());
+            assert_eq!(late.authority, crate::segment_log::ObservedAuthority::HistoricalOnly);
+            assert!(matches!(seat.require_settlement(&[late.packet]),
+                Err(crate::segment_log::SegmentLogError::Unavailable)));
+        } else {
+            drop(queued);
+        }
         assert_eq!(old.retained_claims(), snapshot);
         assert!(!old.same_opening(&seat.stand()));
         assert_eq!(seat.stand().retained_claims(), current);
