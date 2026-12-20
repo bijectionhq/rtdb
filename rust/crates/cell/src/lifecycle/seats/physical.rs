@@ -89,6 +89,7 @@ impl Seats {
             },
         );
         tokio::select! {
+            biased;
             result = registration => {
                 result?;
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Registration escaped the arm cut"));

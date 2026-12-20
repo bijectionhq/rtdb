@@ -92,6 +92,7 @@ impl HealthDriver {
                 }));
                 tokio::pin!(connection);
                 tokio::select! {
+                    biased;
                     _ = &mut connection => (),
                     _ = cancellation.cancelled() => {
                         connection.as_mut().graceful_shutdown();

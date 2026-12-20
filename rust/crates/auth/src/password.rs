@@ -7,6 +7,7 @@ use std::{
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version, password_hash::{PasswordHash as PhcHash, SaltString}};
 use rand_core::{OsRng, RngCore};
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_effects::entropy::{fill_random_bytes, is_deterministic_thread};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -51,15 +52,30 @@ impl PasswordHash {
     pub fn argon2id(password: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let _reservation = memory.reserve(65536 * 1024)?;
         let params = Params::new(65536, 3, 1, Some(32)).map_err(hash_error)?;
-        let salt = SaltString::generate(&mut OsRng);
+        let salt = if is_deterministic_thread() {
+            SaltString::encode_b64(&simulation_salt()).map_err(hash_error)?
+        } else {
+            SaltString::generate(&mut OsRng)
+        };
         let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password(password.as_bytes(), &salt).map_err(hash_error)?;
         Ok(Self::Argon2id(hash.to_string()))
     }
 
     /// Derives a bcrypt hash at cost 12 with a random salt; bcrypt truncates input after 72 UTF-8 bytes.
     pub fn bcrypt(password: &str) -> Result<Self> {
-        bcrypt::hash(password.as_bytes(), 12).map(Self::BCrypt).map_err(hash_error)
+        let hash = if is_deterministic_thread() {
+            bcrypt::hash_with_salt(password.as_bytes(), 12, simulation_salt()).map(|parts| parts.to_string())
+        } else {
+            bcrypt::hash(password.as_bytes(), 12)
+        };
+        hash.map(Self::BCrypt).map_err(hash_error)
     }
+}
+
+fn simulation_salt() -> [u8; 16] {
+    let mut salt = [0; 16];
+    fill_random_bytes(&mut salt);
+    salt
 }
 
 fn argon2id_hash(encoded: &str) -> Option<PhcHash<'_>> {
@@ -170,7 +186,11 @@ impl PasswordAdmission {
         let limit = costliest.checked_mul(turns)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Concurrent password verification memory exceeds addressable memory"))?;
         let mut cache_key = Zeroizing::new([0u8; 32]);
-        OsRng.fill_bytes(&mut *cache_key);
+        if is_deterministic_thread() {
+            fill_random_bytes(&mut *cache_key);
+        } else {
+            OsRng.fill_bytes(&mut *cache_key);
+        }
         Ok(Self {
             #[cfg(test)]
             kdf_calls: Default::default(),
@@ -231,6 +251,24 @@ fn admission_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_cod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_salts_and_cache_keys_replay_only_inside_the_seeded_scope() {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let draw = || {
+            DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().block_on(async {
+                let argon = PasswordHash::argon2id("pw", &MemoryBudget::new(64 << 20)).unwrap();
+                let bcrypt = PasswordHash::bcrypt("pw").unwrap();
+                let first = PasswordAdmission::new([&argon]).unwrap();
+                let second = PasswordAdmission::new([&argon]).unwrap();
+                assert_ne!(*first.cache_key, *second.cache_key);
+                (argon.encoded().to_owned(), bcrypt.encoded().to_owned(), *first.cache_key)
+            })
+        };
+        assert_eq!(draw(), draw());
+        assert!(!is_deterministic_thread());
+    }
 
     fn fast_bcrypt(password: &str) -> PasswordHash {
         PasswordHash::BCrypt(bcrypt::hash(password.as_bytes(), 4).unwrap())

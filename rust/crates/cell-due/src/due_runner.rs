@@ -775,6 +775,7 @@ impl DueRunner {
                 }
                 _ = async {
                     tokio::select! {
+                        biased;
                         _ = review.tick() => (),
                         _ = self.registers.timer_notices().topology().notified() => (),
                     }
@@ -792,6 +793,7 @@ impl DueRunner {
             async {
                 while !workers.is_empty() || !parked.is_empty() {
                     tokio::select! {
+                        biased;
                         result = workers.join_next(), if !workers.is_empty() => {
                             if let Some(Ok((shard, _, Some(child), _))) = result {
                                 parked.insert(shard, child);

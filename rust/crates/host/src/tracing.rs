@@ -50,6 +50,7 @@ impl TraceExporter {
         let monotonic = Arc::clone(&self.monotonic);
         let work = self.export_all(); tokio::pin!(work);
         tokio::select! {
+            biased;
             _ = &mut work => (),
             _ = drain.cancelled() => {
                 let deadline = monotonic.now().saturating_add(Duration::from_secs(30));
