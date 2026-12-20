@@ -45,6 +45,7 @@ use std::{
 use rtdb_columnar::read_value;
 use logkeeper_contract::effects::WallTime;
 use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
+use rtdb_log::memory::SimDiskFaults;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
 use rtdb_tx::TxOp;
@@ -1291,6 +1292,25 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         };
         setup(&world, &journal).await;
 
+        // The pinned SimDisk samples its *_ppm fields per thousand. Leave two replicas healthy
+        // while one disk can fail during the concurrent workload.
+        let keepers = world.placed.cell.logs().keeper_set();
+        let fault_disk = seed % 4 == 3 && std::env::var_os("RTDB_SIM_CALM_DISK").is_none();
+        if fault_disk {
+            let members = keepers.members();
+            let victim = members[(seed % members.len() as u64) as usize].keeper;
+            assert!(keepers.set_replica_disk_faults(victim, SimDiskFaults {
+                enabled: true,
+                fail_before_write_ppm: 2,
+                fail_partial_write_ppm: 1,
+                fail_before_sync_ppm: 2,
+                fail_on_read_ppm: 1,
+                crash_tear_tail_ppm: 500,
+                crash_reorder_ppm: 400,
+                ..SimDiskFaults::calm()
+            }));
+        }
+
         let mut clients = tokio::task::JoinSet::new();
         for id in 0..plan.clients {
             clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
@@ -1298,6 +1318,13 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         let steps = maintenance(Arc::clone(&world), Arc::clone(&plan)).await;
         while let Some(joined) = clients.join_next().await {
             joined.unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
+        }
+        if fault_disk {
+            keepers.set_disk_faults_enabled(false);
+            let stats = keepers.disk_stats();
+            if stats.read_faults + stats.write_faults + stats.partial_write_faults + stats.sync_faults > 0 {
+                world.reached("simdisk_disk_fault_injected");
+            }
         }
         if verbose {
             eprintln!("sim_model: seed {seed}: maintenance {steps:?}");

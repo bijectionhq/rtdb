@@ -62,6 +62,44 @@ enum Schedule {
 }
 
 impl KeeperSet {
+    /// Override one current disk without changing the profile inherited by replacement media.
+    pub fn set_replica_disk_faults(&self, keeper: KeeperId, faults: SimDiskFaults) -> bool {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return false };
+        let Some(slot) = sim.slots.get(&keeper) else { return false };
+        slot.lock().disk.set_faults(faults);
+        true
+    }
+
+    /// Interrupt checkpoint publication on a private copy so recovery must read the closed WAL
+    /// and the slot images. Prove the same image opens cleanly before testing damaged copies.
+    pub fn verify_corrupt_controls(&self, keeper: KeeperId) -> Result<logkeeper_keeper::SimCorruptReport> {
+        let KeeperBackend::Simulated(sim) = &self.backend else {
+            return Err(Anomaly::from_code(crate::errors::KEEPER_MEDIA, "Corruption controls require simulated media"));
+        };
+        let (disk, mut cfg) = {
+            let slot = sim.slots.get(&keeper).ok_or_else(|| {
+                Anomaly::from_code(crate::errors::UNKNOWN_KEEPER, format!("Unknown simulated keeper {}", keeper.0))
+            })?.lock();
+            (Arc::new(slot.disk.clone_snapshot()), slot.cfg.clone())
+        };
+        let now = sim.now_ms();
+        let wall_us = sim.wall.now().as_micros();
+        let open_error = |err: io::Error| Anomaly::from_code(crate::errors::KEEPER_OPEN, err.to_string());
+        // Rotate even when the last live append already triggered a checkpoint.
+        cfg.segment_bytes = 0;
+        let mut store = SimKeeperStore::open(Arc::clone(&disk), cfg.clone(), now, wall_us).map_err(open_error)?;
+        disk.schedule_checkpoint(SimWalCut::Rename);
+        let turn = store.tick_maintenance(now, wall_us, ClockReading::Synced { wall_us, max_error_us: 0 });
+        drop(store);
+        if disk.take_wal_cut() != Some(SimWalCut::Rename) || turn.is_ok() {
+            return Err(Anomaly::from_code(crate::errors::KEEPER_MEDIA, "Checkpoint publication missed the rename cut"));
+        }
+        let clean = Arc::new(disk.clone_snapshot());
+        drop(SimKeeperStore::open(clean, cfg.clone(), now, wall_us).map_err(open_error)?);
+        SimKeeperStore::verify_corrupt_controls(&disk, &cfg, now, wall_us, None)
+            .map_err(|error| Anomaly::from_code(crate::errors::KEEPER_MEDIA, error))
+    }
+
     /// Lose data calls to every member except one, preserving time witnesses.
     /// Already lost calls never resume. Clear after crashing the original writer
     /// and keepers, before a successor may need to repair the predecessor.

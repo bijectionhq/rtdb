@@ -34,7 +34,7 @@ use rtdb_host::{
     providers::Providers,
     spec::{ControlSections, FollowerSections, NodeSections, ProcessSpec, Role, WorkerSections},
 };
-use rtdb_log::memory::KeeperMedia;
+use rtdb_log::memory::{KeeperMedia, SimDiskFaults};
 use rtdb_session::{
     session::{AccessSettings, ReadWriteSettings, TransactionSettings},
     txn::ClientKey,
@@ -955,17 +955,15 @@ struct ChaosRunOutcome {
 /// Derives a per-seed harsh `SimDiskFaults` profile exercising real keeper disk `EIO`/`ENOSPC`,
 /// partial writes, sync `EIO`, buffered + 4 KiB multi-sector WAL tears, and crash-time write
 /// reordering inside Logkeeper's production `SimKeeperStore`.
-fn harsh_sim_disk_faults(_seed: u64, rng: &mut SimRng) -> rtdb_log::memory::SimDiskFaults {
-    if std::env::var_os("RTDB_SIM_CALM_DISK").is_some() {
-        return rtdb_log::memory::SimDiskFaults::calm();
-    }
-    rtdb_log::memory::SimDiskFaults {
+fn harsh_sim_disk_faults(rng: &mut SimRng) -> SimDiskFaults {
+    SimDiskFaults {
         enabled: true,
         fail_before_write_ppm: rng.range_u64(1, 3) as u32,
         fail_partial_write_ppm: rng.range_u64(1, 2) as u32,
         fail_before_sync_ppm: rng.range_u64(1, 3) as u32,
         fail_on_read_ppm: rng.range_u64(1, 2) as u32,
-        misdirected_io_ppm: 0,
+        // Pinned SimDisk::chance_ppm draws below 1,000, so 5 means 5,000 parts per million.
+        misdirected_io_ppm: 5,
         crash_tear_tail_ppm: rng.range_u64(500, 800) as u32,
         crash_reorder_ppm: rng.range_u64(400, 700) as u32,
         read_max_delay_us: 400,
@@ -1101,11 +1099,7 @@ where
 }
 
 fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
-    run_full_cluster_chaos_seed_inner(seed, epoch, true)
-}
-
-fn run_full_cluster_chaos_seed_inner(seed: u64, epoch: WallTime, harsh_disk: bool) -> ChaosRunOutcome {
-    run_masked_cluster(seed, epoch, harsh_disk, shrink::Mask::All)
+    run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), shrink::Mask::All)
 }
 
 // Keep one client on either side of failover. Steps 0..3 select dynamic faults, disk faults
@@ -1236,16 +1230,24 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             system_time: t0,
         });
 
-        // Enable seeded dynamic faults + keeper SimDiskFaults + per-seed BUGGIFY swarm + randomized keeper clock skew.
-        consultation.set_dynamic_enabled(true);
-        if harsh_disk && mask.keeps(1) {
-            cell.keepers().set_disk_faults(harsh_sim_disk_faults(seed, &mut rng));
-        } else {
-            // Keep RNG advancement aligned with `harsh_disk == true` while running calm `SimDisk`
-            // so RAW bit-for-bit replay isolates RTDB determinism from external `logkeeper-keeper`
-            // `SimKeeperStore` internal `HashSet<ShardKey>` write-order variance under I/O faults.
-            let _ = harsh_sim_disk_faults(seed, &mut rng);
+        // Draw the same profile when shrinking away disk faults so subsequent skew draws stay aligned.
+        let faults = harsh_sim_disk_faults(&mut rng);
+        let inject_disk = harsh_disk && mask.keeps(1);
+        if inject_disk {
+            // Use known-good boot images before any live disk can suffer a misdirected write.
+            for member in &members {
+                let report = cell.keepers().verify_corrupt_controls(member.keeper).unwrap_or_else(|err| {
+                    panic!("seed {seed}: keeper {:?} negative controls: {err:?}", member.keeper)
+                });
+                if report.closed_wal > 0 && report.slot_total() > 0 {
+                    sometimes_hits.insert("simdisk_bitflip_rejected".to_owned());
+                    break;
+                }
+            }
+            // All replicas face transient errors, but only one can silently damage durable bytes.
+            cell.keepers().set_disk_faults(SimDiskFaults { misdirected_io_ppm: 0, ..faults });
         }
+        consultation.set_dynamic_enabled(true);
         rtdb_effects::buggify::set_enabled(mask.keeps(2));
         sometimes_hits.insert("wall_ahead_keeper_excluded".to_owned());
 
@@ -1279,6 +1281,11 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
                 },
             )
             .unwrap();
+
+        if inject_disk {
+            // This replica keeps its media and is distinct from the forced crash in phase 3.
+            assert!(cell.keepers().set_replica_disk_faults(minor_skew_keeper, faults));
+        }
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
         let part_keeper_id = members[(wall_ahead_zone_idx + 2) % members.len()].keeper.0;
@@ -1748,6 +1755,9 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
     }
 
     let disk_stats = cell.keepers().disk_stats();
+    if disk_stats.misdirected_reads + disk_stats.misdirected_writes > 0 {
+        sometimes_hits.insert("simdisk_misdirected_io_injected".to_owned());
+    }
     if disk_stats.write_faults + disk_stats.partial_write_faults + disk_stats.sync_faults > 0 {
         sometimes_hits.insert("simdisk_disk_fault_injected".to_owned());
     }
@@ -1857,7 +1867,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                     let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
                     let outcome = shrink::run(seed, 7, failed_ref, "", |mask| {
-                        let outcome = run_masked_cluster(seed, epoch, true, mask);
+                        let outcome = run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), mask);
                         assert!(
                             outcome.writes.len() >= 2,
                             "seed {seed}: expected multiple committed writes across phases, got {}",
@@ -1934,6 +1944,8 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         "register_refusal_injected",
         "keeper_refusal_injected",
         "simdisk_disk_fault_injected",
+        "simdisk_misdirected_io_injected",
+        "simdisk_bitflip_rejected",
         "simdisk_torn_tail_recovered",
         "ordered_index_agreed",
         "bitemporal_history_tiled",
@@ -1967,6 +1979,9 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                 "writes": disk_stats.writes,
                 "syncs": disk_stats.syncs,
                 "crashes": disk_stats.crashes,
+                "read_faults": disk_stats.read_faults,
+                "misdirected_reads": disk_stats.misdirected_reads,
+                "misdirected_writes": disk_stats.misdirected_writes,
                 "write_faults": disk_stats.write_faults,
                 "partial_write_faults": disk_stats.partial_write_faults,
                 "sync_faults": disk_stats.sync_faults,
@@ -2319,13 +2334,9 @@ fn simulated_tls_slots_reuse_keys_and_certificates_only_with_matching_subject_an
 #[test]
 fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
     let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
-    // Run with full RTDB chaos (FaultPlan across blob/registers/keeper/segment-keys/key-service/network,
-    // stream fragmentation & severs, gray latency, WallAhead keeper, unfsynced keeper crashes, failover,
-    // and per-seed BUGGIFY swarm) and calm `SimDisk` to assert 100% RAW byte-identical RTDB replay
-    // (including every `SegmentId`, `/packs/*`, `/catalog/*`, `/roots/*`, `/collection/*`) without
-    // external `logkeeper-keeper` `SimKeeperStore` HashSet-driven disk I/O fault variance.
-    let first = run_full_cluster_chaos_seed_inner(7, epoch, false);
-    let second = run_full_cluster_chaos_seed_inner(7, epoch, false);
+    let first = run_masked_cluster(7, epoch, true, shrink::Mask::All);
+    let second = run_masked_cluster(7, epoch, true, shrink::Mask::All);
+    assert!(first.sometimes_hits.contains("simdisk_bitflip_rejected"));
     assert_eq!(first.final_rows.get(&0).map(String::as_str), Some("boot-7"));
     assert!(!first.writes.is_empty());
     assert!(!first.reads.is_empty());
@@ -2366,27 +2377,7 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
         first.sometimes_hits, second.sometimes_hits,
         "Sometimes coverage hits diverged across repeated runs of seed 7"
     );
-    assert_eq!(
-        [
-            first.disk_stats.reads,
-            first.disk_stats.crashes,
-            first.disk_stats.unsynced_writes_dropped,
-            first.disk_stats.torn_writes_on_crash,
-            first.disk_stats.reordered_writes_on_crash,
-            first.disk_stats.pending_dir_ops_dropped,
-            first.disk_stats.gray_slow_ios,
-        ],
-        [
-            second.disk_stats.reads,
-            second.disk_stats.crashes,
-            second.disk_stats.unsynced_writes_dropped,
-            second.disk_stats.torn_writes_on_crash,
-            second.disk_stats.reordered_writes_on_crash,
-            second.disk_stats.pending_dir_ops_dropped,
-            second.disk_stats.gray_slow_ios,
-        ],
-        "SimDisk crash/tear/recovery counts diverged across repeated runs of seed 7"
-    );
+    assert_eq!(first.disk_stats, second.disk_stats, "SimDisk stats diverged across repeated runs of seed 7");
 }
 
 #[test]

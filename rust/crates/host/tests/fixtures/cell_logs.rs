@@ -50,6 +50,10 @@ impl CellLogs {
         self
     }
 
+    pub fn keeper_set(&self) -> &rtdb_log::memory::KeeperSet {
+        self.keepers.keeper_set()
+    }
+
     pub fn wal_sample(&self) -> rtdb_log::memory::WalSample {
         self.keepers.wal_sample().expect("profile keepers must be running")
     }

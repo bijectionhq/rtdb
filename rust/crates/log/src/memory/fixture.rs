@@ -87,6 +87,11 @@ impl WalSample {
 }
 
 impl KeeperCell {
+    #[cfg(any(test, feature = "sim"))]
+    pub fn keeper_set(&self) -> &KeeperSet {
+        &self.shared.keepers
+    }
+
     pub fn wal_sample(&self) -> Option<WalSample> {
         let shared = self.shared.keepers.disk_shared()?;
         let mut stores = HashMap::new();
