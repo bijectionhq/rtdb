@@ -6,12 +6,11 @@
 //! [`Locality::LocalFiles`].
 
 use std::{
-    collections::HashMap,
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, Weak},
     time::Duration,
 };
 
@@ -37,6 +36,10 @@ use crate::{
 };
 
 const STAGE_DIR: &str = ".stage";
+/// The file under a storage root whose OS lock serializes every compare-and-set on that root.
+const CAS_LOCK: &str = ".cas.lock";
+/// The file under a storage root on which every open handle holds a shared OS lock for its lifetime.
+const HOLDERS_LOCK: &str = ".holders.lock";
 
 /// Configuration for the local filesystem byte provider leaf (Pass L §3.1).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,23 +84,67 @@ impl FsConfig {
     }
 }
 
-#[derive(Default)]
-struct RootState {
-    swept: bool,
+/// Passive: one handle's hold on its storage root, owned by that handle (lane 14, wave-4 census S2).
+/// The root, not the process, is what several handles share: a CLI and a node of one local deployment open the same
+/// directory from two processes. So the hold is an OS file lock under the root, never a process-global map keyed by path.
+/// Its compare-and-set lock serializes every check-then-publish on the root against every other handle, in this process
+/// or another, through an OS lock on [`CAS_LOCK`]; the mutex orders this handle's own threads, which share one open file.
+/// Its shared lock on [`HOLDERS_LOCK`] lasts as long as the handle, so the stage is swept only by a handle that opens
+/// with no other holder anywhere, and never under another handle's in-flight staged upload or fork transfer.
+struct RootLock {
+    cas: Mutex<File>,
+    _holder: File,
 }
 
-type RootLock = Arc<Mutex<RootState>>;
-
-fn root_lock(root: &Path) -> RootLock {
-    static ROOTS: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<RootState>>>>> = OnceLock::new();
-    let mut roots = ROOTS.get_or_init(Mutex::default).lock();
-    roots.retain(|_, lock| lock.strong_count() != 0);
-    if let Some(lock) = roots.get(root).and_then(Weak::upgrade) {
-        return lock;
+impl RootLock {
+    /// Holds `root` without touching its stage.
+    fn open(root: &Path) -> Result<Self> {
+        let holder = lock_file(root, HOLDERS_LOCK)?;
+        Self::held(root, holder)
     }
-    let lock = Arc::new(Mutex::default());
-    roots.insert(root.to_owned(), Arc::downgrade(&lock));
-    lock
+
+    /// Holds `root`, first sweeping its stage when no other handle, in any process, holds it.
+    fn open_sweeping(root: &Path, apple_sync: AppleSync) -> Result<Self> {
+        let holder = lock_file(root, HOLDERS_LOCK)?;
+        match holder.try_lock() {
+            Ok(()) => {
+                let swept = sweep_stage_dir(root, apple_sync);
+                holder.unlock().map_err(|error| Error::io(root, error))?;
+                swept?;
+            }
+            Err(fs::TryLockError::WouldBlock) => {}
+            Err(fs::TryLockError::Error(error)) => return Err(Error::io(root, error)),
+        }
+        Self::held(root, holder)
+    }
+
+    fn held(root: &Path, holder: File) -> Result<Self> {
+        holder.lock_shared().map_err(|error| Error::io(root, error))?;
+        Ok(Self { cas: Mutex::new(lock_file(root, CAS_LOCK)?), _holder: holder })
+    }
+
+    /// Excludes every other handle's compare-and-set on the root until the guard drops.
+    fn lock(&self) -> Result<RootGuard<'_>> {
+        let file = self.cas.lock();
+        file.lock().map_err(|error| Error::io(CAS_LOCK, error))?;
+        Ok(RootGuard(file))
+    }
+}
+
+/// One compare-and-set's exclusion on its root.
+struct RootGuard<'a>(parking_lot::MutexGuard<'a, File>);
+
+impl Drop for RootGuard<'_> {
+    fn drop(&mut self) {
+        // An unlock that fails leaves the lock to the file's close when its handle drops.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock_file(root: &Path, name: &str) -> Result<File> {
+    let path = root.join(name);
+    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path)
+        .map_err(|error| Error::io(&path, error))
 }
 
 /// Passive filesystem byte store implementing [`BlobStore`], [`BlobRetirement`], and [`LocalFiles`].
@@ -106,10 +153,25 @@ pub struct FsBlobStore {
     namespace: NamespaceId,
     io: Arc<IoRegion>,
     apple_sync: AppleSync,
-    cas_lock: RootLock,
+    cas_lock: Arc<RootLock>,
 }
 
+/// A handle on `config`'s root that leaves its stage alone.
 async fn open_store(config: &FsConfig, io: Arc<IoRegion>) -> Result<Arc<FsBlobStore>> {
+    let root = canonical_root(config, &io).await?;
+    let held = root.clone();
+    let lock = io.run(&ReadContext::foreground(), move || RootLock::open(&held)).await?;
+    Ok(FsBlobStore::held(config, io, root, lock))
+}
+
+impl FsBlobStore {
+    fn held(config: &FsConfig, io: Arc<IoRegion>, root: PathBuf, lock: RootLock) -> Arc<Self> {
+        let namespace = NamespaceId::from_probe(format!("fs:{}", root.display()));
+        Arc::new(Self { root: Arc::new(root), namespace, io, apple_sync: config.apple_sync, cas_lock: Arc::new(lock) })
+    }
+}
+
+async fn canonical_root(config: &FsConfig, io: &IoRegion) -> Result<PathBuf> {
     let path = config.root.clone();
     let canonical = io.run(&ReadContext::foreground(), move || {
         match fs::metadata(&path) {
@@ -120,32 +182,23 @@ async fn open_store(config: &FsConfig, io: Arc<IoRegion>) -> Result<Arc<FsBlobSt
             Err(error) => Err(Error::io(&path, error)),
         }
     }).await?;
-    let namespace = NamespaceId::from_probe(format!("fs:{}", canonical.display()));
-    let cas_lock = root_lock(&canonical);
-    Ok(Arc::new(FsBlobStore {
-        root: Arc::new(canonical), namespace, io, apple_sync: config.apple_sync, cas_lock,
-    }))
+    Ok(canonical)
 }
 
 async fn open_probed(
     config: &FsConfig,
     io: Arc<IoRegion>,
 ) -> Result<(Arc<FsBlobStore>, ProviderProfile)> {
-    let store = open_store(config, io).await?;
-    let root = store.root.clone();
-    let lock = store.cas_lock.clone();
-    let apple_sync = store.apple_sync;
-    let durability = store.io.run(&ReadContext::foreground(), move || {
-        let durability = probe_full_sync(&root, apple_sync)?;
-        let metadata_probe = tempfile::NamedTempFile::new_in(&*root).map_err(|error| Error::io(&*root, error))?;
+    let root = canonical_root(config, &io).await?;
+    let held = root.clone();
+    let apple_sync = config.apple_sync;
+    let (durability, lock) = io.run(&ReadContext::foreground(), move || {
+        let durability = probe_full_sync(&held, apple_sync)?;
+        let metadata_probe = tempfile::NamedTempFile::new_in(&held).map_err(|error| Error::io(&held, error))?;
         object_metadata::write(metadata_probe.as_file(), metadata_probe.path(), Uuid::new_v4(), [0; 32])?;
-        let mut state = lock.lock();
-        if !state.swept {
-            sweep_stage_dir(&root, apple_sync)?;
-            state.swept = true;
-        }
-        Ok(durability)
+        Ok((durability, RootLock::open_sweeping(&held, apple_sync)?))
     }).await?;
+    let store = FsBlobStore::held(config, io, root, lock);
     let namespace = store.namespace.clone();
     let profile = ProviderProfile {
         namespace,
@@ -154,7 +207,7 @@ async fn open_probed(
         locality: Locality::LocalFiles(Arc::clone(&store) as Arc<dyn LocalFiles>),
         durability,
         stage_expiry: StageExpiry {
-            observed: "swept-on-open".into(),
+            observed: "swept-on-exclusive-open".into(),
             max_age: Duration::ZERO,
         },
     };
@@ -316,7 +369,7 @@ impl Inventory<'_> {
         if self.after.is_some_and(|after| key.as_str() <= after) {
             return Ok(());
         }
-        let _guard = self.cas_lock.lock();
+        let _guard = self.cas_lock.lock()?;
         match read_meta(self.root, &key, self.caller) {
             Ok(meta) => self.entries.push(meta),
             Err(Error::MissingObject(_)) => (),
@@ -397,7 +450,7 @@ impl BlobStore for FsBlobStore {
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
             let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             if link_create_only(&root, staged.path(), &root.join(key.as_str()), apple_sync)? {
                 Ok(CreateOutcome::Created(object_metadata::tag(generation)))
             } else {
@@ -415,7 +468,7 @@ impl BlobStore for FsBlobStore {
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
             let (staged, _, _) = prepare_stage(&root, generation, StagePayload::Bytes(bytes), apple_sync)?;
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let caller = Arc::new(());
             match read_meta(&root, &key, &Arc::downgrade(&caller)) {
                 Ok(meta) if meta.tag == tag => (),
@@ -438,7 +491,7 @@ impl BlobStore for FsBlobStore {
         let ctx = ReadContext::foreground();
         self.io
             .run(&ctx, move || {
-                let _guard = lock.lock();
+                let _guard = lock.lock()?;
                 let dest = root.join(key.as_str());
                 let caller = Arc::new(());
                 let current = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
@@ -514,7 +567,7 @@ impl BlobStore for FsBlobStore {
         let worker = Arc::downgrade(&caller);
         let lock = self.cas_lock.clone();
         self.io.run(ctx, move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             read_meta(&root, &key, &worker)
         }).await
     }
@@ -533,7 +586,7 @@ impl BlobStore for FsBlobStore {
             .run(ctx, move || {
                 let path = root.join(key.as_str());
                 let (mut file, tag) = {
-                    let _guard = lock.lock();
+                    let _guard = lock.lock()?;
                     let Some(file) = crate::member_directory::open_regular(&root, &key, &worker)? else {
                         return Ok(None);
                     };
@@ -676,7 +729,7 @@ impl BlobStore for FsBlobStore {
         self.io.run(&ReadContext::foreground(), move || {
             let generation = Uuid::new_v4();
             let (staged, _, _) = prepare_stage(&root, generation, payload, apple_sync)?;
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let path = stage_path(&root, generation);
             staged.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
             sync_directory(&root.join(STAGE_DIR), apple_sync).map_err(|error| Error::io(&path, error))?;
@@ -691,7 +744,7 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let caller = Arc::new(());
             let dest = root.join(key.as_str());
             let tag = object_metadata::tag(generation);
@@ -725,7 +778,7 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             if abort_stage(&root, generation, apple_sync)? {
                 return Ok(AbortOutcome::Revoked);
             }
@@ -746,7 +799,7 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let apple_sync = self.apple_sync;
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let caller = Arc::new(());
             match read_meta(&root, &key, &Arc::downgrade(&caller)) {
                 Ok(meta) if meta.tag == object_metadata::tag(generation) => {
@@ -773,7 +826,7 @@ impl BlobStore for FsBlobStore {
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
         self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let path = stage_path(&root, stage_id);
             let marker = File::options().write(true).create_new(true).open(&path).map_err(|error| Error::io(&path, error))?;
             sync_file(&marker, apple_sync).map_err(|error| Error::io(&path, error))?;
@@ -793,7 +846,7 @@ impl BlobStore for FsBlobStore {
         self.io.run(&ReadContext::foreground(), move || {
             let (staged, digest, size) = prepare_stage(&root, stage_id, payload, apple_sync)?;
             expected.check(&key, digest, size)?;
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             let marker = stage_path(&root, stage_id);
             fs::metadata(&marker).map_err(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
@@ -814,7 +867,7 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let apple_sync = self.apple_sync;
         let _ = self.io.run(&ReadContext::foreground(), move || {
-            let _guard = lock.lock();
+            let _guard = lock.lock()?;
             abort_stage(&root, stage_id, apple_sync)
         }).await?;
         Ok(token.reply((), ForkCancellation::Fenced))
@@ -831,7 +884,7 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io
             .run(&ReadContext::foreground(), move || {
-                let _guard = lock.lock();
+                let _guard = lock.lock()?;
                 let caller = Arc::new(());
                 let expected_tag = object_metadata::tag(stage_id);
                 let meta = match read_meta(&root, &key, &Arc::downgrade(&caller)) {
@@ -871,7 +924,7 @@ impl BlobRetirement for FsBlobStore {
         let lock = self.cas_lock.clone();
         self.io
             .run(&ctx, move || {
-                let _guard = lock.lock();
+                let _guard = lock.lock()?;
                 let dest = root.join(key.as_str());
                 match fs::remove_file(&dest) {
                     Ok(()) => {
@@ -972,6 +1025,24 @@ mod tests {
         assert!(matches!(opened.profile.locality, Locality::LocalFiles(_)));
         assert!(matches!(opened.profile.versioning, Versioning::Unversioned { .. }));
         assert!(matches!(opened.profile.holds, Holds::None { .. }));
+    }
+
+    #[tokio::test]
+    async fn a_handle_opening_beside_a_holder_in_another_process_leaves_its_staged_uploads() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = FsConfig::new(dir.path());
+        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        let in_flight = dir.path().join(STAGE_DIR).join("in-flight");
+        let other_process = File::open(dir.path().join(HOLDERS_LOCK)).unwrap();
+        other_process.lock_shared().unwrap();
+        fs::write(&in_flight, b"staged by the other process").unwrap();
+
+        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        assert!(in_flight.exists());
+
+        drop(other_process);
+        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        assert!(!in_flight.exists(), "a handle opening alone sweeps");
     }
 
     #[tokio::test]
@@ -1112,7 +1183,13 @@ mod tests {
         let config = FsConfig::new(directory.path());
         let (one, _) = open_probed(&config, IoRegion::new()).await.unwrap();
         let two = open_store(&config, IoRegion::new()).await.unwrap();
-        assert!(Arc::ptr_eq(&one.cas_lock, &two.cas_lock));
+        {
+            let _held = one.cas_lock.lock().unwrap();
+            let elsewhere = File::open(directory.path().join(CAS_LOCK)).unwrap();
+            assert!(matches!(elsewhere.try_lock(), Err(fs::TryLockError::WouldBlock)), "a handle in another process waits");
+            assert!(two.cas_lock.cas.try_lock().is_some(), "the other handle owns its own lock");
+        }
+        assert!(File::open(directory.path().join(CAS_LOCK)).unwrap().try_lock().is_ok());
         let key = ObjectKey::new("registers/state").unwrap();
         let bytes = Bytes::from_static(b"same");
         let CreateOutcome::Created(old) = one.create(&key, bytes.clone()).await.unwrap() else { panic!() };

@@ -128,6 +128,8 @@
 -- Unarmed authorizes no payload and contains no native token.
 -- An interruption before durable token recording leaves only empty provider resources.
 -- These require memory store teardown, filesystem stage sweep on exclusive reopen, S3 incomplete multipart lifecycle or GCS session expiry.
+-- A filesystem reopen is exclusive when no other handle, in any process, holds the root: every handle holds a shared OS lock under the root for its lifetime, and only a handle that takes it exclusively sweeps the stage.
+-- Filesystem compare-and-set is serialized by an OS lock under the root, owned by each handle, never by a process-global map keyed by path, so a CLI and a node opening one local root from two processes stay linearizable.
 -- Azure mints only a local run id before payload.
 -- Allocated records exact native custody before a separate Writing CAS to Attached authorizes the first payload.
 -- A failed custody write gets one cleanup-only retry, including while Draining still owns the unarmed slot, then direct cancellation if custody cannot be saved.
