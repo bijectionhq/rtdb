@@ -276,7 +276,8 @@ rule EraseFrameDestruction {
     -- Record the actual polled calls independently of provider outcomes.
     -- Count only the current invocation's actual poll prefix, discounting predecessors whose returned observations spend no follow slot.
     -- A new tenure inherits committed row order but must reconstruct an interrupted arm from the registered row and obtain a fresh ready rank.
-    -- A 64-entry ready batch can pass one permanent stall only if no inherited stall already occupies the standby.
+    -- Passing one new permanent stall requires both local standby room and a process standby reservation.
+    -- A slot release alone cannot certify an offer, a claim, a current read or a provider acknowledgement.
     -- Neither a reachable offer nor a fresh registration authorizes a live drop.
     -- Ordinary node activation or a hot wake can supply idle work without another install.
     -- Replacement loses the local directory position and FIFO rank.

@@ -2170,6 +2170,13 @@ entity DueShardTenure {
     -- Each successful topology review filters pending exact prefixes by observed ownership and removes held workers.
     -- Preserve surviving FIFO order, replace split bits and append only newly eligible prefixes.
     -- With b pending predecessors and continued eligibility, b + 1 worker permit deliveries to this director suffice to pop the target.
+    -- At registration count H occupied or reserved units and Q older waits across all directors for this semaphore.
+    -- For each surviving acquire, max(0, H + Q - 63) distinct earlier final drops or withdrawals suffice under FIFO reservation and continued polling.
+    -- Recompute at every acquisition, counting stale pops and escaped local work until its last charge drops.
+    -- No credit crosses from directory to scanner or from scanner to standby.
+    -- A promoted nonreturn needs a reserved standby unit or direct reuse on join, independently of local room.
+    -- For Collect, compare the actual fire_work poll prefix with take_ready in order before counting an attempt.
+    -- Relocation, failed current checks, move holds, lost claims and lease expiry can still prevent a collector call.
     -- Recheck rank after popping and before spawning.
     -- One runner keeps one worker indexed per exact shard until join, closing grants on shutdown.
     -- The worker, promoted future and successful task result retain the same permit until the last reference drops.
