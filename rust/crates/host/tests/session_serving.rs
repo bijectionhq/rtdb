@@ -4824,14 +4824,18 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
     let runtime = DeterministicEffects::with_epoch(Seed(29), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
     runtime.block_on(async move {
-        let cell = HostedCell::simulated(Arc::new(|| Timestamp(100)), &effects, 64 << 20, None);
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = HostedCell::simulated({
+            let now = clock.clone();
+            Arc::new(move || Timestamp(now.load(Ordering::SeqCst)))
+        }, &effects, 64 << 20, None);
         let id = Uuid::from_u128(1);
         cell.create(id).await;
-        let writer = cell.writer(id, 1).await;
+        let writer = Arc::new(cell.writer(id, 1).await);
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let receipt = submit_typed!(&writer, epoch, 1, vec![notes_definition(), note_write(b"k", Some("visible"))]);
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-        let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+        let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let scope = ReaderScope::Unrestricted;
         let capture = || driver.adapter_read(
@@ -4880,12 +4884,38 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
 
         let (fresh, _) = capture().await.unwrap();
         assert_eq!(fresh.cut, first.cut);
-        fresh.hold_answer(&tokens, fresh.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+        let replacement = fresh.hold_answer(&tokens, fresh.recorded_answers[0].as_ref().unwrap()).await.unwrap();
         cell.purge_held_answers(id, |_| {
             judged.fetch_add(1, Ordering::SeqCst);
             Ok(true)
         }).await.unwrap();
         assert_eq!(judged.load(Ordering::SeqCst), 2);
+
+        clock.store(200, Ordering::SeqCst);
+        let removed = submit_typed!(&writer, epoch, 2, vec![note_write(b"k", None)]);
+        assert!(matches!(removed.adapter, Some(Evidence::Applied { .. })));
+        assert_eq!(capture().await.unwrap().0.answers[0].answer, rtdb_typed::query::Answer::Count(0));
+        writer.flush().await.unwrap();
+        clock.store(300, Ordering::SeqCst);
+        writer.restore_to(receipt.system_time).await.unwrap();
+        let (restored, _) = capture().await.unwrap();
+        assert_eq!(restored.answers[0].answer, first.answers[0].answer);
+        assert!(restored.cut.basis.position() > removed.basis.position());
+        let undone = driver.adapter_read(vec![notes_query(Shape::Count)], Some(removed.basis.position()),
+            AdapterReadEvidence::None, &scope, &cancel, false).await.err().expect("restore undid the removal");
+        assert_eq!(undone.code.name, rtdb_value::error::CUT_UNDONE);
+        let stale = fresh.hold_answer(&tokens, fresh.recorded_answers[0].as_ref().unwrap()).await.unwrap_err();
+        assert_eq!(stale.code, AnswerReadToken::invalid().code);
+        let missing = tokens.open_held_answer_witness(
+            &replacement.sealed, Some(&replacement.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.err().expect("restore resurrected a purged witness");
+        assert_eq!(missing.code, AnswerReadToken::invalid().code);
+        let current = restored.hold_answer(&tokens, restored.recorded_answers[0].as_ref().unwrap()).await.unwrap();
+        let current_head = driver.adapter_witness_head().await.unwrap();
+        let opened = tokens.open_held_answer_witness(
+            &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
+        ).await.unwrap();
+        assert_eq!(opened.cut(), restored.recorded_answers[0].as_ref().unwrap().witness().cut());
     });
 }
 
@@ -5201,6 +5231,38 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
             } else {
                 assert!(matches!(receipt.adapter, Some(Evidence::Validated { .. })));
                 assert!(matches!(peer, Ok(Evidence::Validated { .. })));
+            }
+        }
+
+        // Equal-time replacement changes only the unrestricted winner.
+        // Deleting that winner must expose 10, never the flushed version of 15.
+        let mut at = range.clone();
+        at.predicate.valid = ValidSelect::At(15);
+        let mut replacement = put(15, 2);
+        let Op::Put(row) = &mut replacement.op else { unreachable!() };
+        row.value = vec![9];
+        for (retry, change, winner, value) in [
+            (7, replacement, 15, 9),
+            (8, edit(2, Op::Point(15)), 10, 1),
+            (9, put(15, 2), 15, 2),
+        ] {
+            clock.store(i64::from(retry) * 100, Ordering::SeqCst);
+            let request = typed_submit(*id.as_bytes(), retry, vec![Mutation::InstantSeries(change)]);
+            let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+            assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
+            writer.flush().await.unwrap();
+            for (scope, start, byte) in [(&public, 10, 1), (&all, winner, value)] {
+                let (native, _) = driver.adapter_read(vec![at.clone()], None, AdapterReadEvidence::None, scope, &cancel, false).await.unwrap();
+                let embedded = memory.read(std::slice::from_ref(&at), None, scope, 1 << 20, receipt.system_time, None).await.unwrap();
+                let (rows, resume) = answered_rows(&native);
+                let [(row, _)] = rows.as_slice() else { panic!("expected one visible predecessor") };
+                assert!(resume.is_none());
+                assert_eq!(row.valid.from, start);
+                assert_eq!(row.columns["value"], rtdb_typed::model::Value::Binary(vec![byte]));
+                let Answer::Rows { rows: peer, resume: None } = &embedded.result.answers[0].answer else { panic!() };
+                assert_eq!(peer.len(), 1);
+                assert_eq!(row, &peer[0].0);
             }
         }
     });
