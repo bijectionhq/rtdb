@@ -4146,7 +4146,7 @@ fn answer_guards_require_a_signed_membership_dependency() {
 fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+    apply(&mut db, 2, vec![put(1, "fox", b"fixture/primary")]);
     let queries = [Query { shape: Shape::Count, ..text() }, text()];
     let scope = ReaderScope::Unrestricted;
     let omitted = complete(db.read_with_options(
