@@ -1531,6 +1531,14 @@ The ordered witness does not replace text stability or epoch evidence, spatial s
 `Query.insert_window` models insertion into the sorted view of that heap.
 An earlier insertion spends a slot and its own image bytes, so it cannot make a discarded suffix competitive again.
 `Query.window_suffices` compares the retained positions with the entire sorted input for every final side charge and work cut.
+`Query.heldHits` applies the predecessor check before the mask and gives the scorer the entire admitted corpus before cursor exclusion.
+The owner list must come from the pinned selection, including empty windows.
+A repaired file supplies its whole replacement or no opening.
+`Query.resume_tail` requires uniqueness at the cursor and uses the sorted split to derive both comparisons.
+`Query.routed_page` uses the strict closed-ceiling exclusion from `Posting.vector_trim` for hit selection alone.
+A recall certificate can preserve a first page while an omitted distance tie changes the next page.
+`Query.regionPage` spends one unit per resolved canonical leaf, ID and place group before the residual, including groups producing zero hits.
+A work cursor requires another group and names the last charged group with the maximal suffix.
 The model excludes recall-only answers and assumes correct position encoding, hydration, scoring, size estimates and correspondence of the concrete heap operations.
 It establishes no completeness claim about an unpublished object or a missing catalog descriptor.
 

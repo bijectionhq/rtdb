@@ -706,6 +706,13 @@ mod tests {
         assert_eq!(before.statistics, expected);
         assert_eq!(after.statistics, expected);
         assert_eq!(after.hits.len(), 1);
+        let only_hit = BTreeSet::from([hit.version]);
+        let narrowed = rank(&sections, Some(&only_hit));
+        assert_eq!(narrowed.statistics, TextStatistics { documents: 1, length: 2, frequencies: vec![1] });
+        assert_eq!(narrowed.hits.len(), 1);
+        assert_eq!(narrowed.hits[0].id, after.hits[0].id);
+        assert_ne!(narrowed.hits[0].score, after.hits[0].score);
+        assert_ne!(narrowed.ranking_digest(false), after.ranking_digest(false));
         assert_eq!(before.hits[0].score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
         assert_eq!(all.statistics, TextStatistics { documents: 3, length: 8, frequencies: vec![2] });
         let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();

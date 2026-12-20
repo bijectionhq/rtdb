@@ -338,7 +338,11 @@ theorem insert_window (order : Order α) (image : α → Nat) (x : α)
           (Nat.le_succ n) (Nat.sub_le _ _)
         have full : List.merge [x] (y :: ys) order.le = x :: y :: ys := by
           simp [List.merge, h]
-        rw [full, window, window image (n + 1) b (x :: y :: ys), tail]
+        rw [full]
+        by_cases fits : image x ≤ b
+        · simp only [window, if_pos fits] at tail ⊢
+          rw [tail]
+        · simp [window, fits]
 
 /-- Newest arrival first. Each step retains only the charged window. -/
 def retainBest (order : Order α) (image : α → Nat) (count bytes : Nat) : List α → List α
@@ -505,6 +509,259 @@ private def positionOrder : Order Nat where
   trans a b c ab bc := decide_eq_true (Nat.le_trans (of_decide_eq_true ab) (of_decide_eq_true bc))
   total a b := by simpa only [Bool.or_eq_true, decide_eq_true_eq] using Nat.le_total a b
   antisymm a b ab ba := Nat.le_antisymm (of_decide_eq_true ab) (of_decide_eq_true ba)
+
+/-- Lexicographic extension by a signed order ordinal. Byte strings and
+finite scores use their order at the pin. Negation reverses only one
+component, never the ID, place or origin suffix. -/
+private def byKey (rest : Order α) : Order (Int × α) where
+  le a b := decide (a.1 < b.1) || (decide (a.1 = b.1) && rest.le a.2 b.2)
+  trans a b c ab bc := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at ab bc ⊢
+    rcases ab with h | ⟨h, r⟩ <;> rcases bc with k | ⟨k, s⟩
+    · left; omega
+    · left; omega
+    · left; omega
+    · exact Or.inr ⟨h.trans k, rest.trans _ _ _ r s⟩
+  total a b := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+    by_cases h : a.1 = b.1
+    · have t := rest.total a.2 b.2
+      simp only [Bool.or_eq_true] at t
+      exact t.imp (fun r => Or.inr ⟨h, r⟩) (fun r => Or.inr ⟨h.symm, r⟩)
+    · by_cases lt : a.1 < b.1
+      · exact Or.inl (Or.inl lt)
+      · exact Or.inr (Or.inl (by omega))
+  antisymm a b ab ba := by
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at ab ba
+    rcases ab with h | ⟨h, r⟩ <;> rcases ba with k | ⟨k, s⟩
+    · omega
+    · omega
+    · omega
+    · exact Prod.ext h (rest.antisymm _ _ r s)
+
+private abbrev HitKey := Int × Int × Int × Int × Int × Int × Nat
+private def hitOrder : Order HitKey :=
+  byKey (byKey (byKey (byKey (byKey (byKey positionOrder)))))
+
+/-- The suffix is already in operator order. Valid starts are ordinals
+of the signed instant order, including negative instants. -/
+private def textKey (score id place start version : Int) (ordinal : Nat) : HitKey :=
+  (-score, 0, id, place, start, version, ordinal)
+
+private def vectorKey (distance id place start version : Int) (ordinal : Nat) : HitKey :=
+  (distance, 0, id, place, start, version, ordinal)
+
+private def spatialKey (distance cell id place version ordinal : Int) (start : Nat) : HitKey :=
+  (distance, cell, id, place, version, ordinal, start)
+
+/-- The captured cursor uses the whole key. A posting prefix cannot
+apply this exclusion until the origin has been resolved. -/
+def afterPosition (order : Order α) (cursor : Option α) (hits : List α) :=
+  hits.filter (fun hit => cursor.all (fun last => !order.le hit last))
+
+/-- The issued page ends at a unique full position in the sorted
+candidate sequence. Derive both cursor comparisons from that split. -/
+theorem resume_tail (order : Order α) (xs front tail : List α) (last : α)
+    (split : xs.mergeSort order.le = front ++ last :: tail) (unique : last ∉ tail) :
+    afterPosition order (some last) (xs.mergeSort order.le) = tail := by
+  have sorted := List.pairwise_mergeSort order.trans order.total xs
+  rw [split] at sorted ⊢
+  have parts := List.pairwise_append.mp sorted
+  have before : ∀ x ∈ front ++ [last], order.le x last = true := by
+    intro x member
+    rcases List.mem_append.mp member with prior | final
+    · exact parts.2.2 x prior last (by simp)
+    · have eq : x = last := by simpa using final
+      subst x
+      simpa using order.total last last
+  have later : ∀ x ∈ tail, order.le x last = false := by
+    intro x member
+    cases h : order.le x last with
+    | false => rfl
+    | true =>
+      have eq := order.antisymm last x ((List.pairwise_cons.mp parts.2.1).1 x member) h
+      exact False.elim (unique (eq.symm ▸ member))
+  simpa [afterPosition, List.append_assoc] using continuation order (front ++ [last]) tail last before later
+
+theorem tie_pages :
+    let page := fun xs => eval hitOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 4 xs
+    let a := textKey 4 2 3 1 9 0
+    let b := textKey 4 2 3 2 8 0
+    let c := spatialKey 0 7 2 3 9 0 1
+    let d := spatialKey 0 7 2 3 8 0 2
+    page [b, a] = some ([a], some a) ∧
+    page (afterPosition hitOrder (some a) [b, a]) = some ([b], none) ∧
+    page [c, d] = some ([d], some d) ∧
+    page (afterPosition hitOrder (some d) [c, d]) = some ([c], none) ∧
+    hitOrder.le (vectorKey 2 1 1 0 1 0) (vectorKey 3 0 0 0 1 0) = true ∧
+    hitOrder.le (textKey 2 1 1 0 1 0) (textKey 3 0 0 0 1 0) = false := by decide
+
+/-- A failed opening or failed scoring pass has no candidate page.
+The scorer sees all admitted documents before residual selection. -/
+def heldHits {Doc : Type} (cut : Nat) (owners : List Nat)
+    (load : Nat → Option (Nat × List (List Doc))) (masked edited : Doc → Bool)
+    (staged : List Doc) (score : List Doc → Option (List α))
+    (order : Order α) (after : Option α) : Option (List α) := do
+  let runs ← openOwners cut load owners
+  let hits ← score (admittedRuns masked edited staged runs).flatten
+  return afterPosition order after hits
+
+theorem held_ranked_eval {Doc : Type} (cut : Nat) (owners : List Nat)
+    (load : Nat → Option (Nat × List (List Doc))) (masked edited : Doc → Bool)
+    (staged : List Doc) (score : List Doc → Option (List α))
+    (order : Order α) (after : Option α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (workCut : Option α) :
+    let hits := heldHits cut owners load masked edited staged score order after
+    hits.bind (fun xs => finishRanked order image cursor base side limit bytes workCut
+        (retainBest order image limit (bytes - base) xs)) =
+      hits.bind (eval order (.ranked base side workCut) image cursor limit bytes) := by
+  simp only [ranked_eval]
+
+/-- At a broken descriptor the complete derivation replaces even the
+successful prefix. Failure of that derivation propagates through the owner. -/
+theorem repaired_hits (pin generation : Nat) (last : Option Nat) (first : Nat) (rest : List Nat)
+    (read : Nat → Option (List α)) (derive : Option (List (List α)))
+    (broken : (first :: rest).mapM read = none) (masked edited : α → Bool)
+    (staged : List α) (score : List α → Option (List α)) (order : Order α) (after : Option α) :
+    heldHits pin [0] (fun _ => (fileRuns generation last (first :: rest) read derive).map
+      (fun runs => (pin, runs))) masked edited staged score order after =
+    heldHits pin [0] (fun _ => derive.map (fun runs => (pin, runs)))
+      masked edited staged score order after := by
+  rw [broken_run generation last first rest read derive broken]
+
+/-- A one-term exact BM25 input projection. The posting count alone
+cannot recover the document count or the total token length. -/
+private def corpusInputs (docs : List (Nat × Bool)) :=
+  (docs.length, (docs.map Prod.fst).sum, (docs.filter Prod.snd).length)
+
+theorem corpus_controls :
+    let docs := [(2, true), (9, false)]
+    let read := fun pin mask => heldHits 8 [0] (fun _ => some (pin, [docs])) mask
+      (fun _ => false) [] (fun xs => some [(corpusInputs xs).1]) positionOrder none
+    corpusInputs docs = (2, 11, 1) ∧ corpusInputs [(2, true)] = (1, 2, 1) ∧
+    read 8 (fun _ => false) = some [2] ∧ read 8 (fun x => !x.2) = some [1] ∧
+    read 7 (fun _ => true) = none := by decide
+
+/-- The closed ceiling permits exact selection only over a sound suffix
+strictly outside it. This equality says nothing about examined counters. -/
+theorem routed_page (ceiling : Nat) (seen : List α)
+    (runs : List (List (Nat × List (Nat × α)))) (first : Nat × List (Nat × α))
+    (sorted : RTDB.Repr.Heap.ordered Prod.fst runs)
+    (least : RTDB.Repr.Heap.eligible Prod.fst runs first)
+    (present : first ∈ RTDB.Repr.Heap.heads runs)
+    (excluded : ∀ h ∈ RTDB.Repr.Heap.heads runs, ceiling < h.1)
+    (sound : ∀ cell ∈ runs.flatten, ∀ hit ∈ cell.2, cell.1 ≤ hit.1)
+    (eligible : Nat × α → Bool) (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) :
+    let omitted := ((runs.flatten.flatMap Prod.snd).filter eligible).map
+      (fun hit => (hit.1, some hit.2))
+    let complete := omitted.foldl (scanPosting (fun _ => some ceiling) (fun (xs : List α) x => x :: xs)) seen
+    finishRanked order image cursor base side limit bytes none
+        (retainBest order image limit (bytes - base) seen) =
+      eval order (.ranked base side none) image cursor limit bytes complete := by
+  have unchanged := (vector_trim ceiling runs first sorted least present excluded sound
+    eligible (fun xs x => x :: xs) seen).2
+  dsimp only
+  rw [unchanged, ranked_eval]
+
+/-- The region head comparison consults the exclusion derived from the
+current heap. An equal prefix cannot discharge an unresolved origin.
+Each held run and every later leaf must still be accounted for. -/
+theorem region_stop {Entry : Type} (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (seen : List α) (prefixKey : α → Nat)
+    (key : Entry → Nat) (runs : List (List Entry)) (first : Entry)
+    (sorted : RTDB.Repr.Heap.ordered key runs)
+    (least : RTDB.Repr.Heap.eligible key runs first)
+    (later : List Entry) (leaves : ∀ x ∈ later, key first ≤ key x)
+    (pieces : Entry → List α) (remaining : List Entry)
+    (accounted : remaining.Perm (runs.flatten ++ later)) :
+    let capacity := bytes - base
+    let bound := fun xs => (chargedPrefix image limit capacity
+      (retainBest order image limit capacity xs)).2.map prefixKey
+    let pending := remaining.flatMap (fun x => (pieces x).map (fun row => (key x, some row)))
+    (bound seen).any (fun last => decide (last < key first)) = true →
+      eval order (.ranked base side none) image cursor limit bytes
+        (pending.foldl (scanPosting bound (fun xs x => x :: xs)) seen) =
+      eval order (.ranked base side none) image cursor limit bytes seen := by
+  intro capacity bound pending past
+  cases full : bound seen with
+  | none => simp [full] at past
+  | some last =>
+    have strict : last < key first := by simpa [full] using past
+    have unchanged : pending.foldl (scanPosting bound (fun xs x => x :: xs)) seen = seen :=
+      region_tail bound (fun xs x => x :: xs) seen last full key runs first sorted least strict
+        later leaves pieces remaining accounted
+    rw [unchanged]
+
+/-- A group contains every piece of one canonical, resolved leaf/ID/place.
+Its first component is the maximal suffix cursor for that identity.
+Empty residual groups spend work too. A pending group distinguishes
+exhaustion from a work stop. Staged hits compete across the whole cut. -/
+def regionPage (order : Order α) (groups : List (α × List α)) (staged : List α)
+    (additional limit bytes base side : Nat) (image cursor : α → Nat) :=
+  let spent := groups.take (additional + 1)
+  let stop := if additional + 1 < groups.length then spent.getLast?.map Prod.fst else none
+  let hits := staged ++ spent.flatMap Prod.snd
+  finishRanked order image cursor base side limit bytes stop
+    (retainBest order image limit (bytes - base) hits)
+
+theorem region_eval (order : Order α) (groups : List (α × List α)) (staged : List α)
+    (additional limit bytes base side : Nat) (image cursor : α → Nat) :
+    let spent := groups.take (additional + 1)
+    let stop := if additional + 1 < groups.length then spent.getLast?.map Prod.fst else none
+    regionPage order groups staged additional limit bytes base side image cursor =
+      eval order (.ranked base side stop) image cursor limit bytes (staged ++ spent.flatMap Prod.snd) := by
+  simp only [regionPage, ranked_eval]
+
+theorem region_controls :
+    let page := fun groups => regionPage positionOrder groups [9] 0 2 4 0 0
+      (fun n => if n = 9 then 5 else 1) (fun _ => 1)
+    page [(3, []), (8, [7])] = some ([], some 3) ∧
+    page [(3, [])] = none ∧
+    page [(3, [1,2]), (8, [])] = some ([1,2], some 3) ∧
+    page [(3, [1,2,3]), (8, [])] = some ([1,2], some 2) := by decide
+
+/-- Non-strict ordered work counts drained suffix/place groups, including
+misses. Only an actual pending head permits a work continuation. -/
+theorem ordered_work_stop (spent : List (α × List α)) (pending : List (List α)) :
+    (if (RTDB.Repr.Heap.heads pending).isEmpty then none else spent.getLast?.map Prod.fst) =
+      (if pending.flatten.isEmpty then none else spent.getLast?.map Prod.fst) := by
+  by_cases empty : pending.flatten = []
+  · have noHead : RTDB.Repr.Heap.heads pending = [] := by
+      cases h : RTDB.Repr.Heap.heads pending with
+      | nil => rfl
+      | cons x xs => exact False.elim ((ordered_pending pending).mp (by simp [h]) empty)
+    simp [empty, noHead]
+  · have head := (ordered_pending pending).mpr empty
+    simp [List.isEmpty_iff, head, empty]
+
+theorem ordered_ties :
+    let order := byKey (byKey positionOrder)
+    let key := fun (suffix place : Int) (start : Nat) => (-suffix, place, start)
+    let a := key 4 1 1
+    let b := key 4 1 2
+    let c := key 4 2 0
+    let d := key 3 0 0
+    observePage (fun x => decide (x ≠ b)) (fun _ => 1) (fun _ => 1) 1 8
+      (mergeStreams order [[c,d], [a,b]]) = some ([a], some a, [a,b,c]) := by decide
+
+/-- The issued IDs can agree through the certified distance prefix
+even though an omitted tie changes the next page. -/
+theorem recall_is_not_exact :
+    let a := vectorKey 0 1 1 0 1 0
+    let b := vectorKey 1 4 1 0 1 0
+    let c := vectorKey 1 3 1 0 1 0
+    let page := fun xs => eval hitOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 4 xs
+    page [a,b] = page [a,b,c] ∧
+    page (afterPosition hitOrder (some a) [a,b]) ≠
+      page (afterPosition hitOrder (some a) [a,b,c]) := by decide
+
+theorem charged_controls :
+    let charge := fun x : Nat => if x = 4 then 8 else 3
+    let keep := retainBest positionOrder charge 3 5
+    keep [1,2,4] = [1,2] ∧ keep [4,2,1] = [1,2] ∧
+    eval positionOrder (.ranked 1 0 none) charge (fun _ => 1) 1 4 [1] = some ([1], none) ∧
+    eval positionOrder (.ranked 1 0 none) charge (fun _ => 1) 1 4 [1,4] = none := by decide
 
 theorem ranked_controls :
     eval positionOrder (.ranked 1 0 none) (fun _ => 2) (fun _ => 1) 3 4 [3,1,2] =

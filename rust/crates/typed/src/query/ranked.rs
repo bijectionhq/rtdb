@@ -983,6 +983,30 @@ mod tests {
     }
 
     #[test]
+    fn spatial_work_cut_decides_whether_an_oversized_staged_hit_requires_progress() {
+        let project = Projection::All;
+        let footprint = ReadFootprint::from(&Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"p".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        });
+        let mut oversized = row("p", "id", 1);
+        oversized.columns.insert("body".into(), Value::Utf8("x".repeat(32 << 10)));
+        let rank = Rank { score: F64(0.0), cell: 7 };
+        let page = |id: &str| {
+            let mut window = RankedWindow::new(
+                RankOrder::Spatial, Cut::new([1; 16], 9), GENERATION, RANKING, None, &project, 2, footprint.clone(),
+            ).unwrap().with_max_page_bytes(Some(4096));
+            window.add(&oversized, &(), rank, &mut Workspace::default()).unwrap();
+            let stop = window.position(None, &row("p", id, i64::MAX), rank, (Version(u64::MAX), u64::MAX));
+            window.finish_bounded(Some(stop), None, None, 0)
+        };
+        let before = page("a").unwrap();
+        assert!(before.rows.is_empty());
+        assert_eq!(before.resume.unwrap().position.id, b"a");
+        assert_eq!(page("z").unwrap_err().code, crate::errors::READ_PAGE_BYTES);
+    }
+
+    #[test]
     fn a_spatial_page_holds_up_to_the_answer_limit_and_a_ranking_128_hits() {
         let project = Projection::All;
         let footprint = ReadFootprint {
