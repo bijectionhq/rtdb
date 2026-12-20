@@ -61,6 +61,54 @@ theorem control_residue_raises_an_incident_above_the_frontier :
 
 /-! ## X-10, composed: `aLoss` keeps an acknowledged segment unlost -/
 
+/-- The fault window must cover this very segment through the observation.
+The same reasoning applies to a Nat-indexed acknowledgement and to a replay
+page indexed directly by deployment keepers. No acknowledgement is needed. -/
+theorem unlost_of_fault_window [DecidableEq env.Zone]
+    (assumptions : Assumptions params env)
+    {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows)
+    (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
+    {K W R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
+    {later : _root_.Logkeeper.Ideal.Sys K W R X} {segment : Nat}
+    (reached : _root_.Logkeeper.Ideal.Reachable H d0 later)
+    (keeper : env.Keeper → K)
+    (roster : ∀ g, later.gen segment = some g → g.members = window.members.map keeper)
+    (wiped : ∀ k ∈ window.members, later.gone (keeper k) segment = true → window.unavailable k = true) :
+    later.lost segment = none := by
+  have live := fault_window_leaves_majority assumptions governing admitted
+  have size := admitted.size
+  unfold StreamRole.ensembleSize at size
+  have unwiped : window.members.countP (fun k => !window.unavailable k) ≤
+      window.members.countP (fun k => !later.gone (keeper k) segment) := by
+    apply List.countP_mono_left
+    intro k member up
+    show (!later.gone (keeper k) segment) = true
+    have up' : (!window.unavailable k) = true := up
+    cases gone : later.gone (keeper k) segment with
+    | false => rfl
+    | true =>
+      rw [wiped k member gone] at up'
+      exact absurd up' (by decide)
+  apply _root_.Logkeeper.Ideal.unlost_of_wipe_budget reached
+  intro g hg
+  unfold _root_.Logkeeper.Ideal.Quorum
+  rw [roster g hg, List.length_map, List.countP_map]
+  have bridge : window.members.countP ((fun k => !later.gone k segment) ∘ keeper) =
+      window.members.countP (fun k => !later.gone (keeper k) segment) := rfl
+  omega
+
+/-- A majority in an unrelated window cannot protect the observed segment.
+The window reports only member 0 down. The actual wipe also took member 1. -/
+theorem control_uncovered_wipe :
+    let members : List Nat := [0, 1, 2]
+    let unavailable := fun k : Nat => decide (k = 0)
+    let gone := fun k : Nat => decide (k ≤ 1)
+    _root_.Logkeeper.Ideal.Quorum members (fun k => !unavailable k) ∧
+    ¬ _root_.Logkeeper.Ideal.Quorum members (fun k => !gone k) ∧
+    gone 1 = true ∧ unavailable 1 = false := by
+  unfold _root_.Logkeeper.Ideal.Quorum
+  decide
+
 /-- **X-10's `unlost` from the wipe budget.** An acknowledged append on a segment whose members are an admitted
 ensemble of a governed fault window survives in every later history, with no `unlost` hypothesis: `aLoss` leaves a
 live majority of the window (`AdmittedEnsemble.live_majority`), the window covers every member wiped through `later`
@@ -86,31 +134,12 @@ theorem acknowledged_range_survives_within_budget [DecidableEq env.Zone]
     (wiped : ∀ k ∈ window.members, later.gone (keeper k) op.seg = true → window.unavailable k = true)
     {p : Nat} (localSlot : ack.gen.base ≤ p) (covered : p ≤ op.pos) :
     _root_.Logkeeper.Ideal.history later p = sent p := by
-  have reached := run.reachable ack.trace.reachable
-  have live := admitted.live_majority (assumptions.aLoss window governing)
-  have size := admitted.size
-  unfold StreamRole.ensembleSize at size
-  have unwiped : window.members.countP (fun k => !window.unavailable k) ≤
-      window.members.countP (fun k => !later.gone (keeper k) op.seg) := by
-    apply List.countP_mono_left
-    intro k member up
-    show (!later.gone (keeper k) op.seg) = true
-    have up' : (!window.unavailable k) = true := up
-    cases gone : later.gone (keeper k) op.seg with
-    | false => rfl
-    | true =>
-      rw [wiped k member gone] at up'
-      exact absurd up' (by decide)
   have unlost : later.lost op.seg = none := by
-    apply _root_.Logkeeper.Ideal.unlost_of_wipe_budget reached
-    intro g' hg
-    have same : g' = ack.gen := Option.some.inj (hg.symm.trans (run.keeps_genesis ack.hasGen))
-    subst same
-    unfold _root_.Logkeeper.Ideal.Quorum
-    rw [roster, List.length_map, List.countP_map]
-    have bridge : window.members.countP ((fun k => !later.gone k op.seg) ∘ keeper) =
-        window.members.countP (fun k => !later.gone (keeper k) op.seg) := rfl
-    omega
+    refine unlost_of_fault_window assumptions governing admitted (run.reachable ack.trace.reachable) keeper ?_ wiped
+    intro g hg
+    have same : g = ack.gen := Option.some.inj (hg.symm.trans (run.keeps_genesis ack.hasGen))
+    rw [same]
+    exact roster
   exact RTDB.Log.Logkeeper.acknowledged_range_survives injective ack digest run unlost localSlot covered
 
 theorem a_partition_can_lose_then_recover_a_majority :
