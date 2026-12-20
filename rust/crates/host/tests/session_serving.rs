@@ -4931,7 +4931,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
     use rtdb_database::feeds::AdapterReadEvidence;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-    use rtdb_typed::{query::Shape, submit::Evidence};
+    use rtdb_typed::{query::Shape, submit::{Evidence, Refusal, SubmitSeal}};
 
     let runtime = DeterministicEffects::with_epoch(Seed(29), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
     let effects = runtime.effects();
@@ -4958,6 +4958,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(first.answers[0].answer, rtdb_typed::query::Answer::Count(1));
         let record = first.recorded_answers[0].clone().unwrap();
         let sealed = first.hold_answer(&tokens, &record).await.unwrap();
+        first.confirm_answers(&tokens).await.unwrap();
         let (mut late, _) = capture().await.unwrap();
         assert_eq!(late.cut, first.cut);
         let head = driver.adapter_witness_head().await.unwrap();
@@ -4977,7 +4978,10 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(interrupted.load(Ordering::SeqCst), 1);
         assert_eq!(failure.code, AnswerReadToken::invalid().code);
         let record = late.recorded_answers[0].clone().unwrap();
-        let refused = late.hold_answer(&tokens, &record).await.unwrap_err();
+        // The interrupted walk left identical bytes. Comparison can succeed,
+        // but the captured generation can no longer authorize delivery.
+        late.hold_answer(&tokens, &record).await.unwrap();
+        let refused = late.confirm_answers(&tokens).await.unwrap_err();
         assert_eq!(refused.code, AnswerReadToken::invalid().code);
         let (mut during, _) = capture().await.unwrap();
         assert_eq!(during.cut, first.cut);
@@ -5001,6 +5005,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(fresh.cut, first.cut);
         let record = fresh.recorded_answers[0].clone().unwrap();
         let replacement = fresh.hold_answer(&tokens, &record).await.unwrap();
+        fresh.confirm_answers(&tokens).await.unwrap();
         cell.purge_held_answers(id, |_| {
             judged.fetch_add(1, Ordering::SeqCst);
             Ok(true)
@@ -5029,6 +5034,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
         let record = restored.recorded_answers[0].clone().unwrap();
         let current = restored.hold_answer(&tokens, &record).await.unwrap();
+        restored.confirm_answers(&tokens).await.unwrap();
         let current_head = driver.adapter_witness_head().await.unwrap();
         let opened = tokens.open_held_answer_witness(
             &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
@@ -5058,6 +5064,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let head = successor.applied_head().await.unwrap();
         let last = head.meta.restores().last().unwrap();
         assert_eq!((last.at, last.previous_marker), (second_marker, Some(first_marker)));
+        let successor_epoch = successor.adapter_writer().await.unwrap().epoch;
         let reader = HostedDatabase::new(DatabaseHandle::open(successor), cell.memory.clone());
         let read = |at| reader.adapter_read(
             vec![notes_query(Shape::Count)], at, AdapterReadEvidence::None, &scope, &cancel, false,
@@ -5092,11 +5099,22 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
             &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.err().expect("pre-replacement witness survived purge");
         assert_eq!(missing.code, AnswerReadToken::invalid().code);
+        let validate = |retry, guard| {
+            let mut request = typed_submit(reader.database_id(), retry, Vec::new());
+            request.guards.push(guard);
+            reader.adapter_submit(successor_epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None,
+                DecisionVisibility::unrestricted(), &cancel)
+        };
+        let (retired, _) = validate(5, current.guard()).await.unwrap();
+        assert!(matches!(retired.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness))));
         let (mut fresh, _) = read(None).await.unwrap();
         assert_eq!(fresh.cut, delayed.cut);
         assert_eq!(fresh.answers[0].answer, restored.answers[0].answer);
         let record = fresh.recorded_answers[0].clone().unwrap();
         let held = fresh.hold_answer(&replacement_tokens, &record).await.unwrap();
+        fresh.confirm_answers(&replacement_tokens).await.unwrap();
+        let (accepted, _) = validate(6, held.clone().guard()).await.unwrap();
+        assert!(matches!(accepted.adapter, Some(Evidence::Validated { .. })));
         let head = reader.adapter_witness_head().await.unwrap();
         let reopened = replacement_tokens.open_held_answer_witness(
             &held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),

@@ -439,6 +439,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_delayed_refill_cannot_confirm_after_the_floor_passes_its_first_slot() {
+        let (store, _) = answer_store();
+        let db = Uuid::nil();
+        let home = HeldAnswers::new(store.ephemeral_custody(), db);
+        let [old, live] = [4, 5].map(|cut| AnswerHandle::from_body(cut, b"same rows"));
+        let mut batch = home.reserve(home.admit().await.unwrap(), [old, live].into()).await.unwrap();
+        home.hold(&mut batch, live, b"same rows".to_vec()).await.unwrap();
+        assert!(home.confirm(&batch).await.is_err());
+        CollectionRecords::new(&store).raise_held_answer_floor(db, 5).await.unwrap();
+        home.hold(&mut batch, old, b"same rows".to_vec()).await.unwrap();
+        assert!(home.confirm(&batch).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(home.get(old).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert_eq!(home.get(live).await.unwrap().as_ref(), b"same rows");
+    }
+
+    #[tokio::test]
     async fn family_sweep_includes_the_expired_prefix_and_preserves_floor_equality() {
         let (store, retirement) = answer_store();
         let db = Uuid::nil();
