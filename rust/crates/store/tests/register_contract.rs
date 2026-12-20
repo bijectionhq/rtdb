@@ -564,6 +564,14 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     assert_ne!(recreated.write, orig.write);
     assert_ne!(recreated.tag, orig.tag);
 
+    let mut reused_tag = recreated.clone();
+    reused_tag.tag = orig.tag.clone();
+    assert_eq!(delete_w.settle_observed(Some(reused_tag.clone())), DeleteSettlement::Superseded(reused_tag));
+    let mut changed_tag = orig.clone();
+    changed_tag.tag = recreated.tag.clone();
+    assert_eq!(delete_w.settle_observed(Some(changed_tag.clone())), DeleteSettlement::Superseded(changed_tag));
+    assert!(delete_w.in_doubt());
+
     // Resending the in-doubt PreparedDelete hits 412 Conflict, which stays Unknown (never definite
     // Conflict), and must leave the recreated object intact.
     assert_eq!(reg.send_delete(&mut delete_w).await.unwrap(), DeleteSendOutcome::Unknown);

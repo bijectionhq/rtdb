@@ -652,6 +652,10 @@ rule CreateOnlyRegister {
     -- Every typed register envelope carries a mandatory non-nil per-mutation WriteId alongside its format version and value.
     -- Distinct ordinary mutations draw fresh WriteIds so content-tagged stores such as S3 never repeat a tag across A->B->A, deletion and recreation, or value restoration.
     -- Retrying a single ambiguous mutation reuses its PreparedWrite (fixed WriteId and bytes) and keeps its doubt latched so a later Conflict or refusal never proves non-application without read-back settlement.
+    -- A successful PreparedDelete read-back compares the target tag and WriteId only for a present object.
+    -- Only a match on both leaves the same delete pending for retry.
+    -- Either difference supersedes the target, even on recreation with a reused tag.
+    -- Absence answers the current state without attributing the deletion.
     -- When an in-doubt PreparedWrite or PreparedDelete fails to read back during Register::settle or Register::settle_delete, settlement returns OUTCOME_UNKNOWN rather than downgrading doubt to a read error.
     -- Bounded Register::update loops and ForkStaging::attach / ForkStaging::settle settle lost replies through PreparedWrite / PreparedDelete without silently resending Pending writes or authorizing transfer after a non-unknown refusal or interrupted read-back.
     -- A new logical mutation draws a fresh WriteId.

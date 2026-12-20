@@ -610,20 +610,19 @@ impl PreparedDelete {
     /// to [`logkeeper_law::settle_tagged_delete`], preserving the observed [`Identified<T>`]
     /// payload when present.
     pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
-        let observed_present = observed.is_some();
-        let predecessor_matches = observed.as_ref().is_some_and(|current| {
+        let predecessor_matches = observed.as_ref().map(|current| {
             current.tag == self.target_tag && current.write == self.target_write
         });
-        match settle_tagged_delete(predecessor_matches, observed_present) {
+        match settle_tagged_delete(predecessor_matches) {
             logkeeper_law::DeleteSettlement::Resend => {
                 let current = observed
-                    .expect("settle_tagged_delete returns Resend only when observed_present");
+                    .expect("settle_tagged_delete returns Resend only for a present observation");
                 DeleteSettlement::Pending(current)
             }
             logkeeper_law::DeleteSettlement::Absent => DeleteSettlement::Absent,
             logkeeper_law::DeleteSettlement::Superseded => {
                 let current = observed
-                    .expect("settle_tagged_delete returns Superseded only when observed_present");
+                    .expect("settle_tagged_delete returns Superseded only for a present observation");
                 DeleteSettlement::Superseded(current)
             }
         }
