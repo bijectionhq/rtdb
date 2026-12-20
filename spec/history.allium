@@ -49,6 +49,8 @@
 -- A Cold head, a matching wake genesis or a covered writerless predecessor binds a sealed observation to its checkpoint object digest.
 -- A listed object alone supplies no observation.
 -- The epoch-fenced register projects the replay fold at the newest covered position and retained physical boundaries.
+-- Frozen checkpoints and hot projections use the same latest-or-required selection with the installed seal first at a contested position.
+-- The hot required set also includes newest and staging positions, without converting those holds into observations.
 -- A replacement takes log observations only from replay and reconciles sealed observations on its actual tagged predecessor.
 -- A simultaneous writerless recovery may publish under the same epoch.
 -- A sealed winner survives a racing hot attempt at its cut and the other image stays withheld.

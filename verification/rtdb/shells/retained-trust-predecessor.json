@@ -29,7 +29,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/durable_roots/publication.rs"],
       "require": {
-        "publication pairs the catalog registration with the reference from the same image": "(?s)let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\? else \\{ return Ok\\(None\\) \\};\\s+let Some\\(checkpoint\\) = carried_checkpoint\\(image, through\\)\\?.*?Ok\\(Some\\(Self \\{ checkpoint, catalog: root\\.root_publish\\.root \\}\\)\\).*?register\\.root_published\\(\\)\\.any\\(\\|entry\\| entry == \\(self\\.checkpoint\\.through\\.0, self\\.catalog\\)\\)\\s+\\.then\\(\\|\\| self\\.checkpoint\\.reference\\(\\)\\)"
+        "publication pairs the catalog registration with the reference from the same image": "(?s)let selector = sealed\\.map_or\\(named, RootNamed::Object\\);.*?if !named\\.names\\(&image\\)\\? \\{ return Ok\\(None\\); \\}\\s+let ColdRoot::Root\\(root\\) = image\\.decode\\(\\)\\? else \\{ return Ok\\(None\\) \\};\\s+let Some\\(checkpoint\\) = carried_checkpoint\\(image, through\\)\\?.*?Ok\\(Some\\(Self \\{ checkpoint, catalog: root\\.root_publish\\.root \\}\\)\\).*?let root = \\(self\\.checkpoint\\.through\\.0, self\\.catalog\\);\\s+\\(register\\.root_published\\(\\)\\.any\\(\\|entry\\| entry == root\\)\\s+&& register\\.sealed_object\\(root\\)\\.is_none_or\\(\\|object\\| object == self\\.checkpoint\\.root\\)\\)\\s+\\.then\\(\\|\\| self\\.checkpoint\\.reference\\(\\)\\)"
       }
     },
     {

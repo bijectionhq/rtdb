@@ -346,6 +346,14 @@ impl RootRegister {
         self.covered.iter().map(|record| record.root)
     }
 
+    /// A sealed observation binds the whole image in addition to its catalog.
+    pub fn sealed_object(&self, root: RegisteredRoot) -> Option<[u8; 32]> {
+        self.covered.iter().find_map(|record| match record.evidence {
+            Coverage::Seal { object } if record.root == root => Some(object),
+            _ => None,
+        })
+    }
+
     pub fn protected(&self) -> impl Iterator<Item = &RegisteredRoot> {
         self.covered.iter().map(|record| &record.root).chain(&self.pending).chain(&self.first_split_scan)
     }
@@ -382,15 +390,9 @@ impl RootRegister {
         // exclusively from the replay fold (including its restored prefix).
         let retained = self.covered.iter().filter(|record| matches!(record.evidence, Coverage::Seal { .. }))
             .chain(&history.covered);
-        let latest = retained.clone().map(|entry| entry.root.0).max();
-        for &record in retained {
-            let at = record.root.0;
-            if Some(at) == latest || required.contains(&at) || newest.is_some_and(|root| root.0 == at)
-                || staging.is_some_and(|root| root.0 == at)
-            {
-                next.insert(record);
-            }
-        }
+        let mut bases = required.clone();
+        bases.extend(newest.into_iter().chain(staging).map(|root| root.0));
+        next.covered = RootHistory::retained(retained, &bases);
         if same_epoch {
             for &root in &self.pending {
                 if required.contains(&root.0) { next.protect(root); }
@@ -3231,6 +3233,37 @@ mod tests {
             assert_eq!(cold.protected().copied().collect::<Vec<_>>(), [parked]);
             assert!(cold.pending.is_empty());
         }
+    }
+
+    #[test]
+    fn restored_register_reprojects_after_partial_collection_and_a_lost_reply() {
+        let (old, basis, pending) = ((1, [1; 32]), (4, [2; 32]), (7, [3; 32]));
+        let mut history = logged(old);
+        history.publish(5, basis).unwrap();
+        history.cover(6, 5, basis).unwrap();
+        history.publish(8, pending).unwrap();
+        let required = BTreeSet::from([1, 4]);
+        let checkpoint = history.checkpoint(8, &required);
+        let (before, winner) = RootRegister::default().for_writer(2, &history, Some(pending), None, &required);
+        assert_eq!(winner, None);
+        assert_eq!(before.pending(), &[pending]);
+        let restored = RootRegister::decode(&before.encode().unwrap()).unwrap();
+        let mut resumed = checkpoint.resume(8).unwrap();
+        restored.resume_seals(&mut resumed);
+        assert_eq!(restored.covered, resumed.covered);
+        assert!(!resumed.covers(pending));
+        resumed.cover(10, 8, pending).unwrap();
+        history.cover(10, 8, pending).unwrap();
+        let remaining = BTreeSet::from([4]);
+        let (after, selected) = restored.for_writer(3, &resumed, Some(pending), None, &remaining);
+        assert_eq!(selected, Some(pending));
+        assert_eq!(after.covered, history.checkpoint(10, &remaining).resume(10).unwrap().covered);
+        assert_eq!(after.root_published().collect::<Vec<_>>(), [basis, pending]);
+        assert_eq!(after.for_writer(3, &resumed, Some(pending), None, &remaining).0, after);
+        let mut withheld = checkpoint.resume(8).unwrap();
+        after.resume_seals(&mut withheld);
+        assert!(!withheld.covers(pending));
+        assert_eq!(after.for_writer(4, &withheld, Some(pending), None, &remaining).1, None);
     }
 
     #[tokio::test]

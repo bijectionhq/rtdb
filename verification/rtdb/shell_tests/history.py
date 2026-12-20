@@ -1022,6 +1022,8 @@ class HistoryShellTests(ShellCase):
              "records.cover_boundary(database, epoch, registered.1, &checkpoint)", "records.wake_checkpoint(database, epoch, registered.1, &checkpoint)"),
             ("each contested writer edit uses its own epoch checked register and tag",
              "let (next, answer) = edit(&current);", "let (next, answer) = edit(&initial);"),
+            ("frozen and hot projections share the first winner at retained positions",
+             "&& selected.insert(at)", ""),
             ("hot retention takes boundary winners and same epoch pending roots from that register",
              "if required.contains(&root.0) { next.protect(root); }", ""),
             ("the writer withholds before append and clears only for its covered winner",

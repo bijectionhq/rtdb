@@ -31,23 +31,19 @@ impl PublishedCheckpoint {
     /// The checkpoint of `db`'s root `publish` names, carried by the object of exactly that publication. `None` while the
     /// register does not record the root as published, and when its object is absent or carries no checkpoint.
     pub async fn of(store: &UnitStore, db: Uuid, publish: &RootPublish) -> Result<Option<Self>> {
-        let register = CollectionRecords::new(store).read_root_register(db).await?;
+        let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let root = (publish.through.0, publish.root);
-        if !register.is_some_and(|register| register.root_published().any(|published| published == root)) {
-            return Ok(None);
-        }
-        Self::carried(store, db, Lsn(publish.through.0), RootNamed::Publication(publish)).await
+        if !register.root_published().any(|published| published == root) { return Ok(None); }
+        Self::carried(store, db, Lsn(root.0), RootNamed::Publication(publish), register.sealed_object(root)).await
     }
 
-    /// The checkpoint of `db`'s newest published root certified in `segment`, which a seal from `segment` hands over;
-    /// `None` when the register records none. The register names a root by position and catalog digest, so of two
-    /// objects carrying that catalog there either may answer: both are certified over the same cut and catalog.
+    /// Hand over only an installed seal's own bytes when the register names them.
     pub async fn newest_in(store: &UnitStore, db: Uuid, segment: SegmentId) -> Result<Option<Self>> {
         let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else { return Ok(None) };
         let mut roots: Vec<_> = register.root_published().collect();
         roots.sort_unstable_by(|a, b| b.cmp(a));
         for (through, digest) in roots {
-            let published = Self::carried(store, db, Lsn(through), RootNamed::Catalog(digest)).await?;
+            let published = Self::carried(store, db, Lsn(through), RootNamed::Catalog(digest), register.sealed_object((through, digest))).await?;
             if let Some(published) = published.filter(|published| published.checkpoint.genesis().id() == segment) {
                 return Ok(Some(published));
             }
@@ -56,9 +52,11 @@ impl PublishedCheckpoint {
     }
 
     /// The caller has read `named` in `db`'s register as published.
-    async fn carried(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>) -> Result<Option<Self>> {
+    async fn carried(store: &UnitStore, db: Uuid, through: Lsn, named: RootNamed<'_>, sealed: Option<[u8; 32]>) -> Result<Option<Self>> {
         let keys = object_keys_at(store, db, through).await?;
-        let Some(image) = select_image(store, db, keys, Some(named)).await? else { return Ok(None) };
+        let selector = sealed.map_or(named, RootNamed::Object);
+        let Some(image) = select_image(store, db, keys, Some(selector)).await? else { return Ok(None) };
+        if !named.names(&image)? { return Ok(None); }
         let ColdRoot::Root(root) = image.decode()? else { return Ok(None) };
         let Some(checkpoint) = carried_checkpoint(image, through)? else { return Ok(None) };
         if checkpoint.db.db.0 != db.as_u128() {
@@ -76,7 +74,9 @@ impl PublishedCheckpoint {
     /// The register names the catalog, while the checkpoint hashes the
     /// entire encoded root containing it. Both came from the selected object.
     pub fn published_reference(&self, register: &RootRegister) -> Option<logkeeper_contract::RootReference> {
-        register.root_published().any(|entry| entry == (self.checkpoint.through.0, self.catalog))
+        let root = (self.checkpoint.through.0, self.catalog);
+        (register.root_published().any(|entry| entry == root)
+            && register.sealed_object(root).is_none_or(|object| object == self.checkpoint.root))
             .then(|| self.checkpoint.reference())
     }
 }

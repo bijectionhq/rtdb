@@ -145,7 +145,9 @@ entity SegmentRetirement {
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
     -- The order is root object, RootPublish, erase coverage, RootCovered and projection.
     -- A crash before projection leaves the committed observation available for replay.
-    -- Recheck the retained identity before sending a drop.
+    -- If the observation is a seal, handover and retirement select its complete object digest and also check the catalog.
+    -- Recheck the retained identity and any installed object digest before sending a drop.
+    -- An earlier scan of a same-catalog sibling cannot discharge that seal.
     -- A certified root object whose RootPublish never landed (an erase overtook it) is listed with the others, but leaves with its writer epoch's upload tag, so it covers no drop.
     -- The dropped extent also ends at or below a predecessor end the root register records as covered.
     -- A parked drop rests on the Cold head's own checkpoint, whose root object must be readable before the segment's records are punctured.

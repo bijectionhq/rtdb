@@ -70,11 +70,22 @@ impl RootHistory {
             Coverage::Log { covered, .. } => covered <= through,
             Coverage::ImportedBirth | Coverage::Seal { .. } => record.root.0 <= through,
         });
-        let latest = prefix.clone().map(|record| record.root.0).max();
-        let covered = prefix.filter(|record| Some(record.root.0) == latest || required.contains(&record.root.0))
-            .copied().collect();
+        let covered = Self::retained(prefix, required);
         let publication = self.publications.iter().rev().find(|(at, _)| *at <= through).copied();
         RootCheckpoint { covered, publication }
+    }
+
+    /// The same projection serves a frozen cut and an epoch-fenced register.
+    /// Installed seals precede hot observations when a takeover supplies both.
+    pub(crate) fn retained<'a>(
+        records: impl Iterator<Item = &'a CoveredRoot> + Clone, required: &std::collections::BTreeSet<u64>,
+    ) -> Vec<CoveredRoot> {
+        let latest = records.clone().map(|record| record.root.0).max();
+        let mut selected = std::collections::BTreeSet::new();
+        records.filter(|record| {
+            let at = record.root.0;
+            (Some(at) == latest || required.contains(&at)) && selected.insert(at)
+        }).copied().collect()
     }
 
     pub fn imported_birth(catalog: [u8; 32]) -> Self {

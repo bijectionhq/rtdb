@@ -2326,10 +2326,15 @@ pub(crate) mod tests {
             assert_eq!(of(&published.root_publish).await, None, "a certified object publishes nothing before its registration");
             assert_eq!(handover(segment).await, None);
             let records = CollectionRecords::new(store.as_ref());
-            records.write_root_register(db, 1, [(4, [3; 32])], Some((7, [9; 32]))).await.unwrap();
+            let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
+            let first = (4, [3; 32]);
+            let later = (7, [9; 32]);
+            history.publish(5, first).unwrap();
+            history.cover(6, 5, first).unwrap();
+            records.register_writer_roots(db, 1, &history, Some(first), Some(later), &Default::default()).await.unwrap();
 
             assert_eq!(newest_checkpoint(store.as_ref(), db).await.unwrap().map(|checkpoint| checkpoint.through), Some(Lsn(7)));
-            assert_eq!(of(&published.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(covering));
+            assert_eq!(of(&published.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(covering.clone()));
             assert_eq!(of(&twin.root_publish).await.map(PublishedCheckpoint::into_checkpoint), Some(beside),
                 "each publication finds its own object, where the catalog digest alone would answer both with one");
             assert_eq!(of(&overtaken.root_publish).await, None, "a pending root is not published");
@@ -2337,7 +2342,17 @@ pub(crate) mod tests {
             assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(4)));
             assert_eq!(handover(logkeeper_contract::SegmentId(segment.0 ^ 1)).await, None, "another segment's root hands nothing over");
 
-            records.write_root_register(db, 1, [(4, [3; 32]), (7, [9; 32])], None).await.unwrap();
+            let stale = of(&twin.root_publish).await.unwrap();
+            records.park_checkpoint(db, 2, first.1, &covering).await.unwrap();
+            let register = records.read_root_register(db).await.unwrap().unwrap();
+            assert_eq!(stale.published_reference(&register), None);
+            assert_eq!(of(&twin.root_publish).await, None);
+            assert_eq!(of(&published.root_publish).await.unwrap().checkpoint(), &covering);
+            assert_eq!(handover(segment).await.unwrap().checkpoint(), &covering);
+
+            history.publish(8, later).unwrap();
+            history.cover(9, 8, later).unwrap();
+            records.register_writer_roots(db, 3, &history, Some(later), None, &Default::default()).await.unwrap();
             assert_eq!(of(&overtaken.root_publish).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
             assert_eq!(handover(segment).await.map(|published| published.checkpoint().through), Some(Lsn(7)));
         }

@@ -320,6 +320,11 @@ async fn republished_root_accepts_advanced_readable_from_floor_on_wall_clock() {
     let coverage = |publication, root| beacon(rtdb_history::Entry::single(
         &rtdb_fold_persisted::sections::RootCovered { through: root_lsn.0, root, publication },
     ).unwrap());
+    let wrong_cut = beacon(rtdb_history::Entry::single(&rtdb_fold_persisted::sections::RootCovered {
+        publication: 10, through: root_lsn.0 - 1, root: publish.root,
+    }).unwrap());
+    assert!(state.apply(Lsn(11), wrong_cut, 0).await.is_err());
+    assert_eq!(state.newest_root().unwrap().root_publish.frontier, publish.frontier);
     assert!(!state.root_history.covers(identity));
     assert!(state.apply(Lsn(11), coverage(9, publish.root), 0).await.is_err());
     assert!(state.apply(Lsn(11), coverage(10, [0; 32]), 0).await.is_err());
