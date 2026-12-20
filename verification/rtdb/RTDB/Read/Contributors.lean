@@ -98,4 +98,100 @@ theorem missing_lookahead :
     1 < ([1, 2] : List Nat).length ∧ ¬ 1 < ([1] : List Nat).length := by
   decide
 
+section Retained
+
+variable [DecidableEq Key]
+
+/-- Encode positive multiplicities in traversal order. Absent keys read as zero. -/
+def retain (bag : Bag Key) : List Key → List (Key × Nat)
+  | [] => []
+  | k :: ks => if bag k = 0 then retain bag ks
+               else (k, (bag k).toNat) :: retain bag ks
+
+def reload : List (Key × Nat) → Bag Key
+  | [], _ => 0
+  | (key, n) :: rest, k => if k = key then (n : Int) else reload rest k
+
+theorem reload_retained (bag : Bag Key) (keys : List Key)
+    (live : ∀ k, 0 ≤ bag k) (support : ∀ k, bag k ≠ 0 → k ∈ keys) :
+    reload (retain bag keys) = bag := by
+  funext k
+  have lookup : ∀ ks : List Key,
+      reload (retain bag ks) k = if k ∈ ks then bag k else 0 := by
+    intro ks
+    induction ks with
+    | nil => simp [retain, reload]
+    | cons x xs ih =>
+      by_cases same : k = x
+      · subst x
+        by_cases zero : bag k = 0
+        · simp [retain, zero, ih]
+        · simp [retain, zero, reload, Int.toNat_of_nonneg (live k)]
+      · by_cases zero : bag x = 0 <;> simp [retain, zero, reload, same, ih]
+  rw [lookup]
+  by_cases zero : bag k = 0
+  · simp [zero]
+  · simp [support k zero]
+
+/-- The selected commit is reconstructed from signed images. Even a future
+observation that reads the entire bag cannot distinguish the reopened seed. -/
+theorem reload_continuation (w : Row → Key → Int) (a b : List Row)
+    (d : Delta Row) (covered : Covers a b d) (keys : List Key)
+    (live : ∀ k, 0 ≤ derive w b k)
+    (support : ∀ k, derive w b k ≠ 0 → k ∈ keys)
+    (future : Bag Key → Answer) :
+    future (reload (retain (patch w (derive w a) d) keys)) = future (derive w b) := by
+  rw [patch_exact w a b d covered, reload_retained _ keys live support]
+
+end Retained
+
+/-- Model an extremum by its ordered rank, reversing rank for maximum.
+The unchanged winner may be better than the first retained tuple. -/
+def best (start : Int) : List Int → Int
+  | [] => start
+  | x :: xs => best (min start x) xs
+
+theorem losing_tail (winner anchor : Int) (edits : List Int)
+    (bound : winner ≤ anchor) (loses : ∀ x ∈ edits, anchor < x) :
+    best winner edits = winner := by
+  induction edits with
+  | nil => rfl
+  | cons x xs ih =>
+    have worse := loses x (by simp)
+    rw [best, show min winner x = winner by omega]
+    exact ih (fun y hy => loses y (by simp [hy]))
+
+theorem runner_up_matters :
+    best 1 [2] = best 1 [3] ∧ best 2 [] ≠ best 3 [] := by
+  decide
+
+/-- Publish the candidate root only after every changed count is in range
+and the observation is accepted. An invalid edit discards earlier paths. -/
+def install (old next : Bag Key) (changed : List Key) (accepted : Bool) : Bag Key :=
+  if accepted && changed.all (fun k => decide (0 ≤ next k ∧ next k ≤ 9223372036854775807))
+  then next else old
+
+theorem rejected_path (old next : Bag Key) (changed : List Key) (k : Key)
+    (member : k ∈ changed) (bad : next k < 0 ∨ 9223372036854775807 < next k) :
+    install old next changed true = old := by
+  unfold install
+  split
+  · rename_i h
+    simp only [Bool.true_and, List.all_eq_true, decide_eq_true_eq] at h
+    have := h k member
+    omega
+  · rfl
+
+theorem checked_replay (w : Row → Key → Int) (a b c : List Row)
+    (d e : Delta Row) (ab : Covers a b d) (bc : Covers b c e)
+    (changed : List Key)
+    (fits : ∀ k ∈ changed, 0 ≤ derive w b k ∧ derive w b k ≤ 9223372036854775807) :
+    patch w (install (derive w a) (patch w (derive w a) d) changed true) e = derive w c := by
+  rw [patch_exact w a b d ab]
+  have ok : install (derive w a) (derive w b) changed true = derive w b := by
+    unfold install
+    apply if_pos
+    simpa only [Bool.true_and, List.all_eq_true, decide_eq_true_eq] using fits
+  rw [ok, patch_exact w b c e bc]
+
 end RTDB.Read.Contributors

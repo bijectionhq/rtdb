@@ -2145,6 +2145,7 @@ fn aggregate_page(
     let complete = matches!(query.shape, Shape::CompleteCount | Shape::CompleteGroups { .. });
     let mut resume = None;
     let mut group_inputs = GroupInputs::new();
+    let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
     if let Some(read) = read {
         let window = ordered_slices(def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
         let mut rows_in = |read: &IndexRead<'_>, range: &KeyRange| {
@@ -2152,7 +2153,6 @@ fn aggregate_page(
             contributors = contributors.combine(selected);
             rows
         };
-        let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count");
         if groups.is_none() && plan.predicate_in_ranges {
             count = ranges.iter().try_fold(0u64, |total, range| {
                 u64::try_from(rows_in(read.at(range)?, range)).ok().and_then(|rows| total.checked_add(rows)).ok_or_else(invalid_count)
@@ -2226,7 +2226,6 @@ fn aggregate_page(
                     }
                     if batch.is_empty() { break; }
                     let mask = selection.mask(def, &batch, budget)?;
-                    let mut selected_rows = Vec::new();
                     for i in mask.set_indices() {
                         let analytics::Candidate { prefix, range: selected } = &batch[i];
                         let rows = rows_in(read, selected);
@@ -2235,7 +2234,6 @@ fn aggregate_page(
                         if let Some(work) = &mut work { work.examined(added, true); }
                         if rows > 0 && groups.is_some() {
                             let rows = i64::try_from(rows).map_err(|_| invalid_count())?;
-                            let live = LiveRows::new(rows).ok_or_else(invalid_count)?;
                             type InputKey = (crate::query::tuple_expr::GroupKey, BTreeMap<String, TypedValue>);
                             let entry = workspace::entry_bytes::<InputKey, i64>() as u64;
                             let bytes = workspace::checked_add_bytes(entry, workspace::checked_fields_bytes(&prefix.fields)?)?;
@@ -2253,17 +2251,30 @@ fn aggregate_page(
                             } else {
                                 group_inputs.insert(key, rows);
                             }
-                            selected_rows.push((&prefix.fields, live));
                         }
-                    }
-                    if let Some(groups) = &mut groups {
-                        groups.push_section(&selected_rows, budget)?;
                     }
                     if resume.is_some() { break; }
                 }
                 if resume.is_some() { break; }
             }
         }
+    }
+    // Publish the fold of the very same ordered tuples the matcher reopens.
+    // The independently counted section mass must be exhausted exactly.
+    if let Some(groups) = &mut groups {
+        let mut remaining = count;
+        let mut batch = Vec::new();
+        for ((_, fields), rows) in &group_inputs {
+            let live = LiveRows::new(*rows).ok_or_else(invalid_count)?;
+            remaining = remaining.checked_sub(live.get() as u64).ok_or_else(invalid_count)?;
+            batch.push((fields, live));
+            if batch.len() == analytics::ROWS {
+                groups.push_section(&batch, budget)?;
+                batch.clear();
+            }
+        }
+        if remaining != 0 { return Err(invalid_count()); }
+        groups.push_section(&batch, budget)?;
     }
     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
     if let Some(SectionCursor { position: SectionPosition::Aggregate { next }, .. }) = &resume {

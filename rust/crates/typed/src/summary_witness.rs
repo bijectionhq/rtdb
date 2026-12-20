@@ -11,7 +11,7 @@ use crate::{
     filter::Filter,
     maintained::coverage::patch_counts,
     model::Value,
-    query::{AggregateFold, LiveRows, Measure, tuple_expr::GroupKey},
+    query::{AggregateFold, LiveRows, Measure, tuple_expr::{GroupKey, compare_values}},
     workspace::Workspace,
     seek::AggregateFields,
 };
@@ -107,12 +107,46 @@ impl SummaryWitness {
 
 type GroupDelta = BTreeMap<BTreeMap<String, Value>, i128>;
 
+type Changes = BTreeMap<(GroupKey, Fields), i128>;
+
+/// The first tuple fixes the returned key representation. If it survives
+/// ahead of every edit it can also exclude strictly worse extrema, even
+/// when some other untouched tuple actually wins.
+fn tail_is_quiet(inputs: &GroupInputs, changes: &Changes, group: &GroupKey, measures: &[Measure]) -> bool {
+    let start = (group.clone(), Fields::new());
+    let Some(((owner, first), rows)) = inputs.range(start.clone()..).next() else { return false; };
+    if owner != group || *rows <= 0 { return false; }
+    let mut count = 0i128;
+    for ((candidate, fields), delta) in changes.range(start..) {
+        if candidate != group { break; }
+        if fields <= first { return false; }
+        let Some(next) = count.checked_add(*delta) else { return false; };
+        count = next;
+        for measure in measures {
+            let column = match measure {
+                Measure::Count => continue,
+                Measure::Min(name) | Measure::Max(name) | Measure::Sum(name) => name,
+            };
+            let Some(value) = fields.get(column).filter(|v| !v.is_null()) else { continue; };
+            let Some(anchor) = first.get(column).filter(|v| !v.is_null()) else { return false; };
+            match measure {
+                Measure::Min(_) if compare_values(anchor, value).is_lt() => {}
+                Measure::Max(_) if compare_values(anchor, value).is_gt() => {}
+                _ => return false,
+            }
+        }
+    }
+    count == 0 || !measures.contains(&Measure::Count)
+}
+
 fn maintain_groups(inputs: &mut GroupInputs, keys: &[String], measures: &[Measure], deltas: Option<GroupDelta>) -> bool {
     let Some(deltas) = deltas else { return false; };
-    let changes: BTreeMap<_, _> = deltas.into_iter().filter(|(_, rows)| *rows != 0)
+    let changes: Changes = deltas.into_iter().filter(|(_, rows)| *rows != 0)
         .map(|(fields, rows)| ((input_group(keys, &fields), fields), rows)).collect();
     if changes.is_empty() { return true; }
-    let affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
+    let mut affected: BTreeSet<_> = changes.keys().map(|(group, _)| group.clone()).collect();
+    affected.retain(|group| !tail_is_quiet(inputs, &changes, group, measures));
+    if affected.is_empty() { return patch_counts(inputs, Some(changes), |_| true); }
 
     // The empty field map is the inclusive lower bound even for a global
     // count. Preserve tuple order within a group, including losing extrema.
@@ -144,10 +178,11 @@ impl SummaryMatch for SummaryWitness {
                         let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
                         if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
                     }
-                    delta += entry.signed_summary().rows;
+                    let Some(next) = delta.checked_add(entry.signed_summary().rows) else { return Effect::Recheck; };
+                    delta = next;
                     after = after.combine(ContributorDigest::signed(entry));
                 }
-                (i128::from(*count) + delta, after) != (i128::from(*count), *contributors)
+                i128::from(*count).checked_add(delta) != Some(i128::from(*count)) || after != *contributors
             }
             Self::Groups { covered, keys, measures, inputs, contributors } => {
                 let mut after = *contributors;
@@ -195,6 +230,31 @@ mod tests {
         assert_eq!(inputs, replaced);
         assert!(!maintain_groups(&mut inputs, &[], &measures, Some([(fields(1), -1)].into())));
         assert_eq!(inputs, replaced);
+    }
+
+    #[test]
+    fn hot_tail_reloads_and_replays_without_spending_an_invalid_patch() {
+        let row = |n| Fields::from([("n".into(), Value::Int64(n))]);
+        let measures = [Measure::Count, Measure::Min("n".into())];
+        let original = seed(&[], (0..4096).map(|n| (row(n), 1)));
+        let group = GroupKey::empty();
+        let delta = |n, m| GroupDelta::from([(row(n), -1), (row(m), 1)]);
+        let changes = |n, m| Changes::from([((group.clone(), row(n)), -1), ((group.clone(), row(m)), 1)]);
+        assert!(tail_is_quiet(&original, &changes(1, 5000), &group, &measures));
+        assert!(!tail_is_quiet(&original, &changes(0, 5000), &group, &measures));
+        let mut live = original.clone();
+        assert!(live.ptr_eq(&original));
+        assert!(!maintain_groups(&mut live, &[], &measures, Some(delta(6000, 5000))));
+        assert!(live.ptr_eq(&original));
+        assert!(maintain_groups(&mut live, &[], &measures, Some(delta(1, 5000))));
+        assert!(original.contains_key(&(group.clone(), row(1))));
+        let bytes = witness_encoding().serialize(&live).unwrap();
+        let mut opened: GroupInputs = witness_encoding().deserialize(&bytes).unwrap();
+        assert_eq!(opened, live);
+        assert!(!maintain_groups(&mut opened, &[], &measures, Some(delta(1, 6000))));
+        assert!(!maintain_groups(&mut opened, &[], &measures, Some(delta(0, 6000))));
+        assert!(maintain_groups(&mut opened, &[], &measures, Some(delta(5000, 6000))));
+        assert_eq!(opened, seed(&[], (0..4096).filter(|&n| n != 1).chain([6000]).map(|n| (row(n), 1))));
     }
 
     #[test]

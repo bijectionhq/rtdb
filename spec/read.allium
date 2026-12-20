@@ -528,7 +528,9 @@ entity TypedRead {
     -- A complete empty delta preserves the witness, while an unavailable interval or undecodable input requires a fresh read.
     -- The ordered section seed charges one group prefix per retained tuple and indexes by the fold's group order followed by the full tuple.
     -- Each nonzero consolidated change seeks its group run without scanning unrelated runs.
-    -- Recompute every affected group from all its surviving inputs, including previously losing extrema.
+    -- Fold the retained tuples in that order to produce the original answer and exhaust exactly the selected section count.
+    -- A surviving first tuple certifies edits strictly after it when every edited non-null extremum strictly loses to it, no sum input changes and every requested count has zero net change.
+    -- Validate every edited multiplicity even on this path and recompute all other affected groups from their complete runs, including losing extrema.
     -- A quiet comparison installs the changed dependencies even if the answer stayed equal.
     -- An invalid count, failed comparison or changed answer leaves the prior grouped inputs intact and requires rechecking.
     -- A complete signed count binds the cardinality and a fixed-width contributor digest under its derived seal.

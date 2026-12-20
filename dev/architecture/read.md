@@ -555,6 +555,14 @@ The projection is reconstructed from retained, scoped, erasure-masked reads, whi
 An invalidated custody token or retired cut uses the existing InvalidReadWitness refusal.
 R77 occupancy describes retained puts, which can include superseded versions, so it cannot enumerate a live count's contributors.
 Totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
+The grouped read folds its charged ordered tuple map in bounded batches and consumes the exact section count before recording the result.
+A live matcher shares the immutable ordered root and stages changes by copying touched paths.
+The first tuple of each affected run fixes its group representative and can exclude strictly worse changed extrema when all edits sort later.
+A requested count must balance and an edited non-null sum input or an uncertain tie requires the ordinary run fold.
+All paths still validate the signed contributor digest and checked multiplicities before installing the new root.
+For D distinct changed tuples and G touched groups among N tuples, replay takes O(D log(D+N+1) + G log(N+1) + A) ordered operations plus decoding, comparisons, copied node bytes and measure work.
+A counts old and new tuples in uncertified runs and can span the whole selection.
+Opening a serialized recipe still decodes the complete bounded seed, and a fresh judgment still needs the covered history and clock boundaries since capture.
 Both reuse the complete Count's contributor digest for the live admitted occurrences.
 `ReadFootprint.aggregate_contributor_digest` carries the 32-byte digest alongside the authenticated Groups or Total witness under `typed.aggregate-contributor-witness`.
 Keeps may contribute arithmetic residue without an originating occurrence.
