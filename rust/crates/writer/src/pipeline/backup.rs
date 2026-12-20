@@ -35,18 +35,9 @@ impl Forks<'_> {
                 let live = self.database.head().meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.lower())));
                 if let Some(pin) = live {
                     rtdb_history::history_pin::require_same_account(&name, pin, account)?;
-                }
-                if let Some(pin) = live
-                    && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
-                    && pin.after == Some(after.0)
-                    // Inside its notice (no keeper witness places it before `warn_at`, the exact boundary that warns
-                    // the consumer) a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
-                    && rtdb_value::lapse::before(CursorPinWindow::from_expiry(pin.expires).warn_at, witnessed.upper())
-                {
-                    return Ok(CursorPinGrant {
-                        enrollment: rtdb_value::coord::Version(enrollment), window: CursorPinWindow::from_expiry(pin.expires),
-                        witnessed_upper: witnessed.upper(),
-                    });
+                    if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.upper()) {
+                        return Ok(grant);
+                    }
                 }
                 (after, None, None, live.map_or(account, |pin| pin.account))
             }

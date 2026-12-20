@@ -63,6 +63,7 @@ pub struct CursorPin {
 }
 
 impl CursorPin {
+    pub fn enrollment(&self) -> Version { Version(self.opened_at) }
     pub fn warning_at(&self) -> Timestamp { self.window.warn_at }
 }
 
@@ -252,9 +253,11 @@ impl MemoryDatabase {
         let started = time.max(self.retention.witnessed_time());
         let account = if let Some(live) = self.retention.live_pin(&name) {
             rtdb_history::history_pin::require_same_account(&name, live, account)?;
-            if rtdb_value::lapse::before(CursorPinWindow::from_expiry(live.expires).warn_at, started) {
-                return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PinConflict).code(),
-                    "The cursor pin identity is already enrolled"));
+            if let Some(grant) = rtdb_history::history_pin::CursorPinGrant::replay(&live, cursor.version(), started) {
+                self.cursor_pin_cut(cursor)?;
+                return Ok(CursorPin {
+                    database: DatabaseId(self.id), name, opened_at: grant.enrollment.0, cursor, window: grant.window,
+                });
             }
             live.account
         } else { account };
@@ -281,6 +284,8 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A cursor acknowledgement must cover the enrolled cursor"));
         }
+        // A second handle obtained by retry may already have advanced this generation.
+        if held.after.is_some_and(|after| cursor.version().0 < after) { return Ok(()); }
         if cursor == pin.cursor { return Ok(()); }
         let cut_time = self.cursor_pin_cut(cursor)?.unwrap_or(Timestamp::MIN);
         let next = HistoryPinState { time: cut_time, after: Some(cursor.version().0), ..held };

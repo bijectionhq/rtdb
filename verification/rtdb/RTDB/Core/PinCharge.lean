@@ -356,4 +356,17 @@ theorem commit_pair_overflows :
     charged true true (releases 7 old) = false ∧
     (settleAll 7 false [next, old]).length > 1 := by decide
 
+/-- CursorPinGrant.replay after liveness, account and cursor shape checks.
+A pre-warning repeat keeps the original generation even after unrelated writes. -/
+def replayEnrollment (held asked generation warning upper : Nat) : Option Nat :=
+  if held = asked ∧ upper < warning then some generation else none
+
+theorem retry_keeps_generation (after generation warning upper : Nat) (early : upper < warning) :
+    replayEnrollment after after generation warning upper = some generation ∧
+    replayEnrollment after after generation warning warning = none := by
+  simp [replayEnrollment, early]
+
+theorem stamping_head_changes_retry :
+    replayEnrollment 1 1 2 10 4 ≠ some 3 ∧ replayEnrollment 1 2 2 10 4 = none := by decide
+
 end RTDB.Core.PinCharge

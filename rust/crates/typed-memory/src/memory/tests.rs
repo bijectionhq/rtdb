@@ -5804,7 +5804,12 @@ fn a_warned_cursor_reopens_in_its_full_share_and_fences_the_old_handle() {
     let after = ChangeCursor::Commit(Version(1));
     let account = PinAccount::of(b"cursor", 1);
     let old = db.enroll_cursor(after, 1, b"reader", Timestamp(2), Some(account)).unwrap();
-    assert!(db.enroll_cursor(after, 1, b"reader", Timestamp(3), Some(account)).is_err());
+    apply(&mut db, 3, vec![]);
+    let before = db.cut();
+    let replay = db.enroll_cursor(after, 1, b"reader", Timestamp(4), Some(account)).unwrap();
+    assert_eq!(db.cut(), before);
+    assert_eq!(replay.enrollment(), old.enrollment());
+    assert_eq!(replay.warning_at(), old.warning_at());
     let warning = old.warning_at();
     db.witness_time(warning);
     let other = PinAccount::of(b"other", 1);

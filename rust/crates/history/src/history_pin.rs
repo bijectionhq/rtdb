@@ -425,6 +425,18 @@ pub struct CursorPinGrant {
     pub witnessed_upper: Timestamp,
 }
 
+impl CursorPinGrant {
+    /// The caller has established liveness and account continuity. At warning,
+    /// even the same commit needs a new generation in the original slot.
+    pub fn replay(pin: &HistoryPinState, after: Version, witnessed_upper: Timestamp) -> Option<Self> {
+        let enrollment = Version(pin.at?);
+        let window = CursorPinWindow::from_expiry(pin.expires);
+        (pin.cursor_started.is_some() && pin.after == Some(after.0)
+            && rtdb_value::lapse::before(window.warn_at, witnessed_upper))
+            .then_some(Self { enrollment, window, witnessed_upper })
+    }
+}
+
 impl CursorPinWindow {
     pub fn starting(now: Timestamp, cut_time: Option<Timestamp>) -> Result<Self> {
         // A cap beyond the timestamp carrier cannot win against a finite cap.
