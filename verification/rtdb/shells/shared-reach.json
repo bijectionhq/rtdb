@@ -27,12 +27,19 @@
       }
     },
     {
+      "paths": ["rust/crates/erasure/src/passes/collection/disposal_evidence.rs"],
+      "require": {
+        "disposal includes unpaid names without primary objects": "(?s)keys\\.extend\\(store\\.unsettled_admissions\\(&directory\\)\\.await\\?\\);.*?keys\\.extend\\(store\\.list\\(Some\\(&directory\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
-        "sealed deletion requires the closed register before recovery and primary erase": "(?s)pub async fn retire\\(&self, store: &UnitStore, key: &ObjectKey\\).*?covers_registers\\(store\\.admission_mount\\(\\)\\).*?if family\\.requires_close\\(\\) \\{\\s*let Some\\(\\(Admission::Closed \\{ target \\}, _\\)\\) = Admission::read\\(store, &admission_key\\(key\\)\\?\\)\\.await\\? else \\{\\s*return Err\\(Anomaly::from_code\\(OBJECT_HELD.*?if let RecoveryTarget::Bucket\\(bucket\\) = target \\{.*?store\\.retire_recovery_copy\\(key, &bucket\\)\\.await\\?;\\s*\\}\\s*self\\.erase\\(key, family\\)\\.await\\?;.*?if family\\.requires_close\\(\\) \\{\\s*match store\\.head_fresh\\(key\\)\\.await",
-        "only a quiescent observed revision can close": "(?s)if !store\\.shares_admission_mount\\(&self\\.mount\\).*?match self\\.observed.*?Admission::Closed \\{ \\.\\. \\}, _\\) => Ok\\(true\\).*?Admission::Open \\{ sends: 0, target, \\.\\. \\}, tag.*?Admission::Closed \\{ target \\}\\.encode\\(&self\\.register\\)\\?;.*?mount\\.replace\\(&self\\.register, &tag, bytes\\)\\.await\\?.*?Admission::Open \\{ \\.\\. \\}, _\\) => Ok\\(false\\).*?impl PendingCreate.*?if error\\.is_some_and\\(Error::is_unknown_write\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.store\\.change_admission\\(self\\.object, Change::Answer\\)\\.await",
+        "sealed deletion requires the closed register before recovery and primary erase": "(?s)pub async fn retire\\(&self, store: &UnitStore, key: &ObjectKey\\).*?covers_registers\\(store\\.admission_mount\\(\\)\\).*?if family\\.requires_close\\(\\) \\{\\s*let Some\\(\\(Admission::Closed \\{ target, settled \\}, tag\\)\\) = Admission::read\\(store, &admission_key\\(key\\)\\?\\)\\.await\\? else \\{\\s*return Err\\(Anomaly::from_code\\(OBJECT_HELD.*?if let RecoveryTarget::Bucket\\(bucket\\) = &target \\{.*?store\\.retire_recovery_copy\\(key, bucket\\)\\.await\\?;\\s*\\}\\s*self\\.erase\\(key, family\\)\\.await\\?;.*?if family\\.requires_close\\(\\) \\{\\s*match store\\.head_fresh\\(key\\)\\.await",
+        "payment follows fresh absence on the same closed name": "(?s)match store\\.head_fresh\\(key\\)\\.await.*?if let Some\\(tag\\) = unpaid.*?Admission::Closed \\{ target, settled: true \\}.*?replace\\(&register, &tag, bytes\\)",
+        "only a quiescent observed revision can close": "(?s)if !store\\.shares_admission_mount\\(&self\\.mount\\).*?match self\\.observed.*?Admission::Closed \\{ \\.\\. \\}, _\\) => Ok\\(true\\).*?Admission::Open \\{ sends: 0, target, \\.\\. \\}, tag.*?Admission::Closed \\{ target, settled: false \\}\\.encode\\(&self\\.register\\)\\?;.*?mount\\.replace\\(&self\\.register, &tag, bytes\\)\\.await\\?.*?Admission::Open \\{ \\.\\. \\}, _\\) => Ok\\(false\\).*?impl PendingCreate.*?if error\\.is_some_and\\(Error::is_unknown_write\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.store\\.change_admission\\(self\\.object, Change::Answer\\)\\.await",
         "admissions and exact provider sends invalidate the sampled revision": "(?s)Some\\(\\(Admission::Closed \\{ \\.\\. \\}, _\\)\\) => return Err\\(conflict\\(\\)\\).*?Admission::Open \\{ revision, sends, target \\}, tag.*?Change::Admit => \\(sends, target\\),.*?Change::Send => \\(sends\\.checked_add\\(1\\).*?Change::Answer => \\(sends\\.checked_sub\\(1\\).*?Change::Ship\\(bucket\\).*?RecoveryTarget::Bucket\\(name\\) if name == bucket.*?RecoveryTarget::Bucket\\(_\\) => return Err\\(conflict\\(\\)\\).*?revision: revision\\.checked_add\\(1\\).*?mount\\.replace\\(&key, &tag, bytes\\)"
       }
     },

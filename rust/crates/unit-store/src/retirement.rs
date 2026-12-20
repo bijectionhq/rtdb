@@ -5,7 +5,6 @@
 
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
-use sha2::{Digest, Sha256};
 
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
@@ -42,20 +41,20 @@ impl ObjectRetirement {
         }
         // Never sample a new revision here. The collector must close the
         // revision it observed before checking reachability and claims.
-        let target = if family.requires_close() {
-            let Some((Admission::Closed { target }, _)) = Admission::read(store, &admission_key(key)?).await? else {
+        let (target, unpaid) = if family.requires_close() {
+            let Some((Admission::Closed { target, settled }, tag)) = Admission::read(store, &admission_key(key)?).await? else {
                 return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
             };
-            target
+            (target, (!settled).then_some(tag))
         } else {
-            RecoveryTarget::Local
+            (RecoveryTarget::Local, None)
         };
         store.forget(key).await?;
         // A mount is not disposal authority. Only the durable transfer CAS
         // selects a destination, including when dispatch never returned.
-        if let RecoveryTarget::Bucket(bucket) = target {
+        if let RecoveryTarget::Bucket(bucket) = &target {
             if !family.ships_to_recovery() || bucket.is_empty() { return Err(Error::InvalidKey(key.to_string()).into()); }
-            store.retire_recovery_copy(key, &bucket).await?;
+            store.retire_recovery_copy(key, bucket).await?;
         }
         self.erase(key, family).await?;
         store.forget(key).await?;
@@ -64,6 +63,15 @@ impl ObjectRetirement {
                 Err(Error::MissingObject(_)) => {}
                 Ok(_) => return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
                 Err(error) => return Err(error.into()),
+            }
+        }
+        // The provider may have erased the last listed copy before a crash.
+        // Only this final CAS removes the name from the independent sweep.
+        if let Some(tag) = unpaid {
+            let register = admission_key(key)?;
+            let bytes = Admission::Closed { target, settled: true }.encode(&register)?;
+            if store.admission_mount().replace(&register, &tag, bytes).await? == ReplaceOutcome::Conflict {
+                return Err(Error::ConflictingObject(key.to_string()).into());
             }
         }
         Ok(())
@@ -119,8 +127,7 @@ pub(crate) fn protect_fence(key: &ObjectKey) -> StorageResult<()> {
 /// root digests and retirement records. Never remove it, even after completion.
 /// Changing the bytes on every admission also fences content-derived provider tags.
 fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
-    let digest = Sha256::digest(object.as_str().as_bytes());
-    ObjectKey::new(format!("collection/object-admission/{digest:x}"))
+    ObjectKey::new("collection/object-admission")?.join(object)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -134,7 +141,7 @@ enum RecoveryTarget {
 #[serde(deny_unknown_fields)]
 enum Admission {
     Open { revision: u64, sends: u64, target: RecoveryTarget },
-    Closed { target: RecoveryTarget },
+    Closed { target: RecoveryTarget, settled: bool },
 }
 
 impl Admission {
@@ -187,7 +194,7 @@ impl RetirementProbe {
         match self.observed {
             (Admission::Closed { .. }, _) => Ok(true),
             (Admission::Open { sends: 0, target, .. }, tag) => {
-                let bytes = Admission::Closed { target }.encode(&self.register)?;
+                let bytes = Admission::Closed { target, settled: false }.encode(&self.register)?;
                 Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
             }
             (Admission::Open { .. }, _) => Ok(false),
@@ -215,6 +222,26 @@ impl PendingCreate<'_> {
 }
 
 impl UnitStore {
+    /// Mirror the owned directory in the permanent register space. A failed
+    /// read cannot be treated as removal because these rows are never deleted.
+    pub async fn unsettled_admissions(&self, directory: &ObjectKey) -> StorageResult<Vec<ObjectKey>> {
+        let root = ObjectKey::new("collection/object-admission")?;
+        let mut owed = Vec::new();
+        for row in self.list(Some(&admission_key(directory)?)).await? {
+            let object = row.key.strip_prefix(&root).filter(|key| key.is_under(directory))
+                .ok_or_else(|| Error::InvalidKey(row.key.to_string()))?;
+            if !KeyFamily::of(&object)?.requires_close() {
+                return Err(Error::InvalidKey(row.key.to_string()));
+            }
+            let (state, _) = Admission::read(self, &row.key).await?
+                .ok_or_else(|| Error::MissingObject(row.key.to_string()))?;
+            if !matches!(state, Admission::Closed { settled: true, .. }) {
+                owed.push(object);
+            }
+        }
+        Ok(owed)
+    }
+
     pub(crate) fn shares_admission_mount(&self, other: &rtdb_blob::RegisterSpace) -> bool {
         let mount = self.admission_mount();
         mount.namespace() == other.namespace() && mount.prefix() == other.prefix()
@@ -317,7 +344,10 @@ mod tests {
             assert_eq!(reopened.get_tagged(&key).await.unwrap().unwrap().0, bytes);
         }
         assert!(reopened.admit_object(&object).await.is_err());
+        let directory = ObjectKey::new("catalog").unwrap();
+        assert_eq!(reopened.unsettled_admissions(&directory).await.unwrap(), [object.clone()]);
         retirement.retire(&reopened, &object).await.unwrap();
+        assert!(open().unsettled_admissions(&directory).await.unwrap().is_empty());
         assert!(reopened.begin_create(&object).await.is_err());
     }
 }

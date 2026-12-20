@@ -1210,6 +1210,43 @@ theorem transfer_survives_close (state : Nat → Gate × Option Nat)
   | available => simp [canRetire] at erase
   | closed => simpa [canRetire] using erase
 
+/-- The irreversible closed register pays only on the last CAS. A cut
+before its reply may expose either side of that CAS. The three observations
+come from the recovery tombstone, all-version erase and fresh local head. -/
+def paidAt (gate : Gate × Option Nat) (mounted : Option Nat)
+    (remote localErase absent installed : Bool) : Bool :=
+  (((canRetire mounted gate && (gate.2.isNone || remote)) && localErase) && absent) && installed
+
+/-- Prefix union, per physical name. An open send or an unpaid close is
+discoverable in the permanent register directory without any payload. -/
+def sweepNames (objects : List Nat) (rows : List (Nat × Bool)) : List Nat :=
+  objects ++ (rows.filter fun row => !row.2).map Prod.fst
+
+theorem omitted_transfer_paid (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket name : Nat} {mounted : Option Nat}
+    (sent : registerTransfer bucket (state t) = some (state (t + 1)))
+    (later : t + 1 ≤ finish) (objects : List Nat) (rows : List (Nat × Bool))
+    (remote localErase absent installed : Bool)
+    (listed : (name, paidAt (state finish) mounted remote localErase absent installed) ∈ rows)
+    (skipped : name ∉ sweepNames objects rows) :
+    mounted = some bucket ∧ remote = true ∧ localErase = true ∧ absent = true ∧ installed = true := by
+  have paid : paidAt (state finish) mounted remote localErase absent installed = true := by
+    cases h : paidAt (state finish) mounted remote localErase absent installed with
+    | true => rfl
+    | false =>
+      rw [h] at listed
+      exact False.elim (skipped (List.mem_append.mpr (Or.inr
+        (List.mem_map.mpr ⟨(name, false), List.mem_filter.mpr ⟨listed, rfl⟩, rfl⟩))))
+  have target := transfer_retained state steps sent later
+  simp only [paidAt, target, Option.isNone_some, Bool.false_or, Bool.and_eq_true] at paid
+  obtain ⟨⟨⟨⟨closed, tombstone⟩, erased⟩, missing⟩, recorded⟩ := paid
+  exact ⟨transfer_survives_close state steps sent later closed, tombstone, erased, missing, recorded⟩
+
+theorem interrupted_sweep_control :
+    sweepNames [] [(7, paidAt (.closed, some 2) (some 2) true true true false),
+                    (8, paidAt (.closed, some 2) (some 2) true true true true)] = [7] := by decide
+
 theorem transfer_remount_control :
     registerTransfer 7 (.available 4 0, none) = some (.available 5 0, some 7) ∧
     closeAt 4 (.available 5 0) = false ∧

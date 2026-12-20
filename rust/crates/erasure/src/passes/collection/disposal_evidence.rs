@@ -161,11 +161,13 @@ pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -
 }
 
 async fn list(store: &UnitStore, prefixes: impl IntoIterator<Item = String>) -> Result<Vec<ObjectKey>> {
-    let mut keys = Vec::new();
+    let mut keys = std::collections::BTreeSet::new();
     for prefix in prefixes {
-        keys.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+        let directory = ObjectKey::new(prefix)?;
+        keys.extend(store.unsettled_admissions(&directory).await?);
+        keys.extend(store.list(Some(&directory)).await?.into_iter().map(|object| object.key));
     }
-    Ok(keys)
+    Ok(keys.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -173,6 +175,20 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use logkeeper_contract::{EndCause, Head, Lsn, RootBasis};
+
+    #[tokio::test]
+    async fn absent_root_still_owes_its_registered_name() {
+        let store = rtdb_unit_store::memory::units();
+        let db = Uuid::from_u128(9);
+        let root = ObjectKey::new(format!("db/{db}/roots/1")).unwrap();
+        let sibling = ObjectKey::new(format!("db/{db}/roots/2")).unwrap();
+        store.admit_object(&root).await.unwrap();
+        store.admit_object(&sibling).await.unwrap();
+        let prefix = format!("db/{db}");
+        assert!(store.list(Some(&ObjectKey::new(&prefix).unwrap())).await.unwrap().is_empty());
+        assert_eq!(list(&store, [prefix]).await.unwrap(), [root, sibling]);
+        assert!(list(&store, [format!("db/{}", Uuid::nil())]).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn unsealed_fork_ending_uses_the_lineage_cut() {
