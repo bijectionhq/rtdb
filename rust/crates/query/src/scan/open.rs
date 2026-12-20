@@ -39,10 +39,9 @@ fn intersect_confined(
 }
 
 fn partition_read(
-    mut scan: Scan, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>, bounds: TemporalBounds,
-    candidates: Option<&CandidateIids>, pushdowns: Option<Arc<Pushdowns>>, canonical_entity_iids: bool,
+    scan: Scan, execution: &Execution, snapshot: &Snapshot, storage: &Arc<BufferPool>, bounds: TemporalBounds,
+    pushdowns: Option<Arc<Pushdowns>>, canonical_entity_iids: bool,
 ) -> Result<PartitionRead<Execution>> {
-    if candidates.is_some() { scan.access.clear_points(); }
     let mut read = bind_partition(snapshot.clone(), Arc::clone(storage), scan, execution.clone(), bounds)?;
     read.pushdowns = pushdowns.map(PushdownFilters);
     read.canonical_entity_iids = canonical_entity_iids;
@@ -164,12 +163,11 @@ impl ScanCursor {
                             snapshot,
                             storage,
                             bounds,
-                            Some(&candidates),
                             pushdowns.clone(),
                             canonical_entity_iids,
                         )?;
                         read.confined = confined;
-                        let part = PartitionScan::new(read, Arc::clone(&observation)).projected(Some(candidates), join_filter.clone());
+                        let part = PartitionScan::projected(read, Arc::clone(&observation), Some(candidates), join_filter.clone());
                         if matches!(claim.shape, ClaimShape::Ordered { .. }) {
                             exact_scans.push_back(part);
                         } else {
@@ -199,7 +197,7 @@ impl ScanCursor {
                 OpenedPartition::Primary => {},
             };
             let split_allowed = scan.access.points().is_none() && context.text_bindings.is_none();
-            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, None,
+            let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds,
                 pushdowns.clone(), canonical_entity_iids)?;
             read.confined = confined;
             // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
@@ -210,12 +208,15 @@ impl ScanCursor {
             };
             match split {
                 Some((depth, basis)) => for prefix in depth.prefixes() {
-                    let fallback = PartitionScan::new(PartitionRead { confined: Some(prefix.range()), ..read.clone() }, Arc::clone(&observation)).projected(None, join_filter.clone());
+                    let fallback = PartitionScan::projected(
+                        PartitionRead { confined: Some(prefix.range()), ..read.clone() },
+                        Arc::clone(&observation), None, join_filter.clone(),
+                    );
                     let origin = execution.context.catalog.fragment_origin.clone();
                     let request = Arc::new(ScanFragment::of(&scan, prefix, basis, origin, bounds, &execution.context.timezone));
                     parts.push_back(ScanPart::fragment(request, fallback));
                 },
-                None => parts.push_back(ScanPart::Local(PartitionScan::new(read, Arc::clone(&observation)).projected(None, join_filter.clone()))),
+                None => parts.push_back(ScanPart::Local(PartitionScan::projected(read, Arc::clone(&observation), None, join_filter.clone()))),
             }
         }
         if !ordered_heads.is_empty()
@@ -337,13 +338,13 @@ impl OrderedHeadSource for OrderedPartitionHead {
                 &self.snapshot,
                 &self.storage,
                 self.bounds,
-                Some(&candidates),
                 self.pushdowns.clone(),
                 self.canonical_entity_iids,
             )?;
             read.confined = self.confined;
-            let mut part = PartitionScan::new(read, Arc::clone(&self.observation))
-                .projected(Some(candidates), self.join_filter.clone());
+            let mut part = PartitionScan::projected(
+                read, Arc::clone(&self.observation), Some(candidates), self.join_filter.clone(),
+            );
             while let Some(batch) = part.next_batch().await? {
                 self.pending_batches.push_back(batch);
             }

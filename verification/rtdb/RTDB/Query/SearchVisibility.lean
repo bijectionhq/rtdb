@@ -163,6 +163,44 @@ def selected (scope : Key → Bool) (visible : Row Key Value → Bool)
     (predicate : Row Key Value → Truth) (row : Row Key Value) : Bool :=
   (scope row.iid && visible row) && accepts (predicate row)
 
+/-- The obligation is local to occurrences that survive the residual. -/
+def Covers {α : Type} (rows : List α) (keep nominate : α → Bool) : Prop :=
+  ∀ row ∈ rows, keep row = true → nominate row = true
+
+theorem filter_exact_iff {α : Type} (rows : List α) (keep nominate : α → Bool) :
+    (rows.filter nominate).filter keep = rows.filter keep ↔ Covers rows keep nominate := by
+  have commute : (rows.filter nominate).filter keep = (rows.filter keep).filter nominate := by
+    simp [List.filter_filter, Bool.and_comm]
+  rw [commute, List.filter_eq_self]
+  constructor
+  · intro retained row member pass
+    exact retained row (List.mem_filter.mpr ⟨member, pass⟩)
+  · intro covered row member
+    exact covered row (List.mem_filter.mp member).1 (List.mem_filter.mp member).2
+
+/-- Points.retain intersects two necessary conditions without multiplying their witnesses. -/
+theorem covers_intersection {α : Type} {rows : List α} {keep left right : α → Bool}
+    (l : Covers rows keep left) (r : Covers rows keep right) :
+    Covers rows keep (fun x => left x && right x) :=
+  fun x hx pass => Bool.and_eq_true.mpr ⟨l x hx pass, r x hx pass⟩
+
+/-- An OR may use a union only when each arm accounts for its own successes. -/
+theorem covers_union {α : Type} {rows : List α} {p q left right : α → Bool}
+    (l : Covers rows p left) (r : Covers rows q right) :
+    Covers rows (fun x => p x || q x) (fun x => left x || right x) := by
+  intro x hx pass
+  exact Bool.or_eq_true.mpr ((Bool.or_eq_true.mp pass).imp (l x hx) (r x hx))
+
+/-- Strict pruning on the upper timestamp keeps every possible tie.
+    The summary obligation concerns stored headers, before any residual. -/
+theorem prune_older {α : Type} (headers : List α) (stamp upper : α → Int) (anchor : Int)
+    (bounds : ∀ h ∈ headers, stamp h ≤ upper h) :
+    (headers.filter fun h => decide (anchor ≤ upper h)).filter (fun h => decide (anchor ≤ stamp h)) =
+      headers.filter (fun h => decide (anchor ≤ stamp h)) := by
+  apply (filter_exact_iff _ _ _).mpr
+  intro h member pass
+  exact decide_eq_true (Int.le_trans (of_decide_eq_true pass) (bounds h member))
+
 /-- Coverage is necessary as well as sufficient. A missing qualifying key cannot certify empty. -/
 theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
     {events : List (Event Key Value)} (basis : Basis) (window : Window)
@@ -173,24 +211,15 @@ theorem filtered_fold_exact_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key
     let expected := (capturedAnswer events basis window).filter keep
     (completeRead ready (fold (events.filter fun e => candidate e.iid) basis window)).map
       (fun rows => rows.filter keep) = .ok expected ↔
-      ready = .ok () ∧ ∀ row ∈ expected, candidate row.iid = true := by
+      ready = .ok () ∧ Covers (capturedAnswer events basis window) keep (fun r => candidate r.iid) := by
   dsimp only
   rw [fold_eq_rows basis window (ordered.filter (fun e => candidate e.iid)), scopedAnswer basis window candidate ordered]
   cases ready with
   | error failure => simp [completeRead, Except.map]
-  | ok issued =>
-    cases issued
-    have commute (rows : List (Row Key Value)) (keep : Row Key Value → Bool) :
-        (rows.filter fun r => candidate r.iid).filter keep =
-          (rows.filter keep).filter (fun r => candidate r.iid) := by
-      simp [List.filter_filter, Bool.and_comm]
-    simp only [completeRead, Except.mapError, Except.map, Except.ok.injEq,
-      commute _ (selected scope visible predicate)]
-    constructor
-    · intro same
-      exact ⟨trivial, List.filter_eq_self.mp same⟩
-    · intro h
-      exact List.filter_eq_self.mpr h.2
+  | ok unit =>
+    cases unit
+    simp only [completeRead, Except.mapError, Except.map, Except.ok.injEq, filter_exact_iff]
+    exact ⟨fun covered => ⟨trivial, covered⟩, fun h => h.2⟩
 
 /-- FilteredScan retains handles before gathering the payload. BatchFilter retains gathered rows. -/
 theorem before_gather (handles : List Handle) (gather : Handle → Row Key Value)
@@ -256,21 +285,101 @@ theorem grouped_filter (source : Handle → Nat) (pages : List Nat) (resolved : 
       exact (groupCons source pages row rest unique (covered row (by simp))).trans
         ((ih (fun r hr => covered r (by simp [hr]))).cons row)
 
+/-- resolve_task enumerates active slots, even if different slots name equal sources. -/
+theorem active_groups {n : Nat} (slot : Handle → Fin n) (resolved : List Handle)
+    (keep : Handle → Bool) :
+    ((byPage (fun h => (slot h).val) (List.range n) resolved).filter keep).Perm
+      (resolved.filter keep) :=
+  (grouped_filter (fun h => (slot h).val) (List.range n) resolved List.nodup_range
+    (fun h _ => List.mem_range.mpr (slot h).isLt) keep).2
+
 theorem pushed_conjunct (rows : List (Row Key Value)) (p q : Row Key Value → Truth) :
     ((rows.filter fun r => accepts (p r)).filter fun r => accepts (conjunction (p r) (q r))) =
       rows.filter (fun r => accepts (conjunction (p r) (q r))) := by
-  rw [List.filter_filter]
-  apply List.filter_congr
-  intro row _
-  cases hp : accepts (p row) <;> simp [accepts_conjunction, hp]
+  apply (filter_exact_iff _ _ _).mpr
+  intro row _ pass
+  rw [accepts_conjunction] at pass
+  exact (Bool.and_eq_true.mp pass).1
 
 theorem scope_covers_selected (rows : List (Row Key Value)) (scope : Key → Bool)
     (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth) :
-    ∀ row ∈ rows.filter (selected scope visible predicate), scope row.iid = true := by
-  intro row member
-  have accepted := (List.mem_filter.mp member).2
-  simp only [selected, Bool.and_eq_true] at accepted
-  exact accepted.1.1
+    Covers rows (selected scope visible predicate) (fun r => scope r.iid) := by
+  intro row _ accepted
+  exact (Bool.and_eq_true.mp (Bool.and_eq_true.mp accepted).1).1
+
+/-- Retaining in-scope points cannot repair a missing offer or require an out-of-scope hit. -/
+theorem intersect_scope_iff (rows : List (Row Key Value)) (scope offer : Key → Bool)
+    (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth) :
+    Covers rows (selected scope visible predicate) (fun r => scope r.iid && offer r.iid) ↔
+      Covers rows (selected scope visible predicate) (fun r => offer r.iid) := by
+  constructor
+  · exact fun both r hr pass => (Bool.and_eq_true.mp (both r hr pass)).2
+  · exact covers_intersection (scope_covers_selected rows scope visible predicate)
+
+/-- Required slots come from the plan, independently of the returned page stream.
+    An observed error survives even if no row would pass the residual. -/
+def slotsReady (load : Nat → Option (Except ReadFailure Unit)) : List Nat → Except ReadFailure Unit
+  | [] => .ok ()
+  | slot :: rest =>
+    match load slot with
+    | none => .error .unreadablePage
+    | some (.error failure) => .error failure
+    | some (.ok ()) => slotsReady load rest
+
+theorem slotsReady_iff (load : Nat → Option (Except ReadFailure Unit)) (slots : List Nat) :
+    slotsReady load slots = .ok () ↔ ∀ i ∈ slots, load i = some (.ok ()) := by
+  induction slots with
+  | nil => simp [slotsReady]
+  | cons i rest ih =>
+    cases h : load i with
+    | none => simp [slotsReady, h]
+    | some result =>
+      cases result with
+      | error failure => simp [slotsReady, h]
+      | ok unit => cases unit; simp [slotsReady, h, ih]
+
+theorem projected_fold_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {events : List (Event Key Value)} (basis : Basis) (window : Window)
+    (scope offer : Key → Bool) (visible : Row Key Value → Bool) (predicate : Row Key Value → Truth)
+    (count : Nat) (load : Nat → Option (Except ReadFailure Unit))
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
+    let keep := selected scope visible predicate
+    (completeRead (slotsReady load (List.range count))
+      (fold (events.filter fun e => scope e.iid && offer e.iid) basis window)).map
+        (fun rows => rows.filter keep) = .ok ((capturedAnswer events basis window).filter keep) ↔
+      (∀ i < count, load i = some (.ok ())) ∧
+        Covers (capturedAnswer events basis window) keep (fun r => offer r.iid) := by
+  simpa only [slotsReady_iff, List.mem_range, intersect_scope_iff] using
+    filtered_fold_exact_iff basis window (fun k => scope k && offer k) scope visible predicate
+      (slotsReady load (List.range count)) ordered
+
+/-- The selected_ids producer needs only the forward keying law on admitted rows.
+    The accepted SQL conjunct binds the ID, independently of any index offer. -/
+theorem identity_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {Id : Type} [DecidableEq Id] {events : List (Event Key Value)}
+    (basis : Basis) (window : Window) (scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (identity : Row Key Value → Id)
+    (literals : List Id) (key : Id → Key) (count : Nat) (load : Nat → Option (Except ReadFailure Unit))
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (keyed : ∀ r ∈ capturedAnswer events basis window, key (identity r) = r.iid)
+    (guarded : ∀ r ∈ capturedAnswer events basis window,
+      accepts (predicate r) = true → identity r ∈ literals) :
+    let keep := selected scope visible predicate
+    (completeRead (slotsReady load (List.range count))
+      (fold (events.filter fun e => scope e.iid && decide (e.iid ∈ literals.map key)) basis window)).map
+        (fun rows => rows.filter keep) = .ok ((capturedAnswer events basis window).filter keep) ↔
+      ∀ i < count, load i = some (.ok ()) := by
+  refine (projected_fold_iff basis window scope (fun k => decide (k ∈ literals.map key))
+    visible predicate count load ordered).trans ?_
+  refine ⟨fun h => h.1, fun ready => ⟨ready, ?_⟩⟩
+  intro r member pass
+  have found := guarded r member (Bool.and_eq_true.mp pass).2
+  exact decide_eq_true (List.mem_map.mpr ⟨identity r, found, keyed r member⟩)
+
+theorem interrupted_slots :
+    slotsReady (fun i => if i == 0 then some (.ok ()) else none) [0, 1] = .error .unreadablePage ∧
+    slotsReady (fun _ => some (.error .budget)) [0] = .error .budget := by
+  exact ⟨rfl, rfl⟩
 
 theorem confined_filtered_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
     {events : List (Event Key Value)} (basis : Basis) (window : Window)
@@ -332,6 +441,28 @@ theorem superseding_nonmatch_masks_the_old_match :
   rw [one, both, before, latest, replaced]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+theorem equal_page_maximum_cannot_be_pruned :
+    [(5, 2), (5, 1)].filter (fun h : Nat × Nat => decide (5 ≤ h.1)) = [(5, 2), (5, 1)] ∧
+    [(5, 2), (5, 1)].filter (fun h : Nat × Nat => decide (5 < h.1)) = [] := by decide
+
+theorem omitted_hit_and_repeated_slots :
+    ([1, 2, 1].filter (fun x : Nat => x == 2)).filter (fun x => x == 1) ≠
+      [1, 2, 1].filter (fun x : Nat => x == 1) ∧
+    byPage id [0, 1] [1, 0, 1] = [0, 1, 1] ∧
+    byPage id [0, 1, 1] [1, 0, 1] = [0, 1, 1, 1, 1] := by decide
+
+#print axioms slotsReady_iff
+#print axioms projected_fold_iff
+#print axioms interrupted_slots
+#print axioms equal_page_maximum_cannot_be_pruned
+#print axioms omitted_hit_and_repeated_slots
+#print axioms filter_exact_iff
+#print axioms covers_intersection
+#print axioms covers_union
+#print axioms identity_fold
+#print axioms prune_older
+#print axioms active_groups
+#print axioms intersect_scope_iff
 #print axioms superseding_nonmatch_masks_the_old_match
 #print axioms confined_filtered_fold
 #print axioms scope_covers_selected

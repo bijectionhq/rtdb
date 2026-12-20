@@ -1952,16 +1952,16 @@ rule CandidatesNarrowResolution {
     -- A compatible index may replace the first choice if it preserves every omitted prefix field and adds only singleton or empty pins.
     -- Selection depends on the admitted definition and predicate alone, independent of observed counts and the resume position.
     -- An incompatible section identity refuses continuation before scanning.
-    -- Side-index candidate narrowing: candidates returned by any side index are a superset of visible matching rows at the cut;
-    -- resolution at the cut alone decides visibility, uncovered partitions are scanned, and the answer is independent of artefact availability.
+    -- Successful exact resolution covers every visible match of the unrestricted reference within the admitted scope.
+    -- A point restriction and an index offer intersect before page planning, including each ordered window.
+    -- An identity disjunction can narrow by union only when every arm contributes its possible keys.
+    -- Unknown arms and unavailable readers leave the complete scoped path available.
+    -- A required page failure or exhausted grant cannot certify empty, even under a false residual.
+    -- A recall-only offer cannot justify exact resolution.
     when: ScanResolvedWithCandidates(snapshot, candidate_iids, visible_matching_iids, erased_filtered)
-    requires: (for iid in visible_matching_iids: candidate_iids.contains(iid))
-        and (for iid in visible_matching_iids: not snapshot.erased_iids.contains(iid))
-        and erased_filtered
-
     ensures:
-        for iid in visible_matching_iids:
-            candidate_iids.contains(iid) and not snapshot.erased_iids.contains(iid)
+        erased_filtered and (for iid in visible_matching_iids:
+            candidate_iids.contains(iid) and not snapshot.erased_iids.contains(iid))
 }
 
 rule RegisterInterest {

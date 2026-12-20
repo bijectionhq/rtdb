@@ -948,6 +948,29 @@ async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
 }
 
 #[tokio::test]
+async fn side_candidates_intersect_points_before_persisted_page_selection() {
+    let (state, table, events, store, _) = persisted_pages(false).await;
+    let snapshot = state.value().snapshot();
+    let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+    let (mut scan, execution, memory) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));
+    let [a, b, c] = [0usize, 1, 2].map(|i| events[i].iid);
+    let cut = snapshot.tx_basis().unwrap().system_time;
+    let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(cut).unwrap() };
+    for (points, expected) in [(vec![a, b], Some(2i64)), (vec![a], None), (vec![], None)] {
+        scan.access.restrict(points.into_iter().collect());
+        let offered = rtdb_query_scan::CandidateIids::from_set([b, c, b].into(), &memory).unwrap();
+        let read = bind_partition(snapshot.clone(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();
+        let mut part = PartitionScan::projected(read, execution.scan_observation(), Some(offered), None);
+        if let Some(value) = expected {
+            let batch = part.next_batch().await.unwrap().unwrap();
+            let [Column::Arrow { array, .. }] = batch.columns.as_slice() else { panic!("expected Arrow") };
+            assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().as_ref(), &[value]);
+        }
+        assert!(part.next_batch().await.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
 async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {
     let units = MemoryUnits::new();
     let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
@@ -1462,6 +1485,13 @@ async fn point_and_gap_reads_surface_a_missing_data_file_instead_of_declining() 
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let snapshot = value.snapshot();
     let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
+    let candidates = rtdb_query_scan::CandidateIids::from_set([events[0].iid].into(), &memory).unwrap();
+    let cut = snapshot.tx_basis().unwrap().system_time;
+    let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(cut).unwrap() };
+    let read = bind_partition(snapshot.clone(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();
+    let mut part = PartitionScan::projected(read, execution.scan_observation(), Some(candidates), None);
+    assert!(part.next_batch().await.is_err());
+    drop(part);
     let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None, partition: &snapshot,
         storage: &storage, observation: execution.scan_observation() };
     let point = Interval::at(Timestamp(150)).unwrap();

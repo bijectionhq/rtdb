@@ -22,7 +22,7 @@ use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelect
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
 use rtdb_format::table_keys::TrieKey;
 
-use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
+use crate::{invalid, CandidateIids, Head, IidScope, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,
     SCAN_LOOK_AHEAD_TASKS, ScanCounts, ScanObservation, ScanSource, ScanTask, ScanTaskPlan, check_page_order,
     file_iid_range, gather, gather_with_funded_columns, history_column, may_satisfy_not_null,
@@ -361,17 +361,27 @@ pub struct PartitionScan<W: ScanEvaluator> {
 
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
-        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
-        Self { read: Arc::new(read), visibility, candidate_iids: None, late_materialize: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
-            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
-            output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
-    }
-    pub fn projected(mut self, candidates: Option<CandidateIids>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
-        self.candidate_iids = candidates;
-        self.join_filter = join_filter;
-        self
+        Self::projected(read, observation, None, None)
     }
 
+    /// Bind one whole-IID restriction before planning pages or buffering any output.
+    pub fn projected(
+        mut read: PartitionRead<W>, observation: Arc<dyn ScanObservation>,
+        candidates: Option<CandidateIids>, join_filter: Option<Arc<dyn JoinFilterObservation>>,
+    ) -> Self {
+        let candidate_iids = match (&mut read.scan.access, candidates) {
+            (rtdb_plan::ScanAccess::Points { iids, .. }, Some(offered)) => {
+                iids.retain(|iid| offered.contains(*iid));
+                None
+            }
+            (rtdb_plan::ScanAccess::Full { .. }, offered) => offered,
+            (rtdb_plan::ScanAccess::Points { .. }, None) => None,
+        };
+        let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
+        Self { read: Arc::new(read), visibility, candidate_iids, late_materialize: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
+            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
+            output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter, read_any_rows: false }
+    }
     /// Attaches a [`crate::LateMaterializeSpec`] so persisted page decoding loads only the minimal unindexed
     /// base columns required for residual filters and output projection.
     pub fn with_late_materialize(mut self, spec: crate::LateMaterializeSpec) -> Self {
@@ -415,27 +425,13 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
     pub fn bounds(&self) -> TemporalBounds { self.read.bounds }
 
-    pub fn clear_candidates(&mut self) {
-        self.candidate_iids = None;
-    }
-
-    pub fn reset_candidates(&mut self, candidates: CandidateIids) {
-        debug_assert!(self.loaded.is_empty() && self.output.is_empty());
-        self.candidate_iids = Some(candidates);
-        self.initialized = false;
-        self.files = Arc::default();
-        self.pages = Arc::default();
-        self.tasks = None;
-        self.read_ahead = None;
-        self.prefetched.clear();
-        self.retry.clear();
+    fn iid_scope(&self) -> Option<IidScope<'_>> {
+        self.candidate_iids.as_ref().map(IidScope::Arrow)
+            .or_else(|| self.read.scan.access.points().map(IidScope::Set))
     }
 
     fn pruning(&self) -> PruningOptions {
-        let iid = match &self.candidate_iids {
-            Some(iids) if iids.len() == 1 => iids.iter().next(),
-            _ => self.read.scan.access.points().filter(|iids| iids.len() == 1).and_then(|iids| iids.first().copied()),
-        };
+        let iid = self.iid_scope().filter(|scope| scope.len() == 1).and_then(|scope| scope.iter().next());
         PruningOptions { bounds: self.read.bounds, projects_temporal_columns: self.read.scan.columns.iter().any(|field| matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")),
             clamp_valid_time: self.read.scan.clamp_valid_time,
             bypass_temporal_pruning: self.read.policy.bypass_temporal_pruning,
@@ -443,16 +439,15 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
     fn path_matches(&self, lower: Iid, upper: Iid) -> bool {
         if self.read.confined.is_some_and(|(first, last)| upper < first || last < lower) { return false; }
-        if let Some(iids) = &self.candidate_iids { return iids.intersects(lower, upper); }
-        match self.read.scan.access.points() {
-            Some(iids) => iids.range(lower..=upper).next().is_some(),
+        match self.iid_scope() {
+            Some(scope) => scope.intersects(lower, upper),
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
         }
     }
     pub async fn initialize(&mut self) -> Result<()> {
         self.read.evaluator.check_cancelled()?;
-        if self.candidate_iids.as_ref().is_some_and(CandidateIids::is_empty)
-            || self.read.scan.access.points().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
+        if self.iid_scope().is_some_and(IidScope::is_empty)
+            || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
             self.initialized = true;
             return Ok(());
         }
@@ -480,7 +475,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let (lower, upper) = path_range(leaf.path().as_slice())?;
                 if !self.path_matches(lower, upper) { return Ok(()); }
                 let rows = if let Some(iids) = self.read.scan.access.points()
-                    .filter(|iids| self.candidate_iids.is_none() && iids.len().saturating_mul(LOCATED_IID_FRACTION) < leaf.len())
+                    .filter(|iids| iids.len().saturating_mul(LOCATED_IID_FRACTION) < leaf.len())
                 {
                     // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
                     // contributes nothing, and an empty summary would stop the file pages' pruning.
@@ -710,8 +705,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
-        if !self.read_any_rows || self.read.confined.is_some() || self.read.scan.access.points().is_some()
-            || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
+        if !self.read_any_rows || self.read.confined.is_some() || self.iid_scope().is_some() || self.read.pushdowns.is_some()
         {
             return Ok(None);
         }
@@ -817,11 +811,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     }
 
     async fn prune_covered_iid_pages(&mut self, selected: &mut Vec<usize>, iid: Iid) -> Result<()> {
-        if selected.len() < 2
-            || self.candidate_iids.as_ref().is_some_and(|iids| iids.len() != 1)
-        {
-            return Ok(());
-        }
+        if selected.len() < 2 { return Ok(()); }
         let system_lower = self.read.bounds.system_time.lower();
         let page_time = |index: usize| self.pages.entries[index].summary.temporal;
         let Some((index, newest)) = selected.iter().copied().filter_map(|index| {
@@ -901,8 +891,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         const MIN_HEADROOM: usize = 8 << 20;
         let memory = self.read.evaluator.memory();
         if self.read_ahead.is_some() || !self.loaded.is_empty()
-            || self.read.confined.is_some() || self.read.scan.access.points().is_some()
-            || self.candidate_iids.is_some()
+            || self.read.confined.is_some() || self.iid_scope().is_some()
             || memory.limit_bytes().saturating_sub(memory.used_bytes()) < MIN_HEADROOM
         {
             return None;
@@ -1041,7 +1030,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         // Resolved rows name their batch by its place here, so a row costs no handle on its batch.
         let mut batches: Vec<Arc<IndexBatch>> = Vec::new();
         let mut handles: Vec<Vec<u32>> = vec![Vec::new(); active.len()];
-        let mut join_iids = if self.candidate_iids.is_none() && self.read.scan.access.points().is_none() {
+        let scope = self.iid_scope();
+        let mut join_iids = if scope.is_none() {
             self.read.pushdowns.as_ref().and_then(|filters| {
                 filters.sorted_iid_probe(&self.read.scan.columns, self.read.canonical_entity_iids, range_lower)
             })
@@ -1064,10 +1054,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 Some(following) => { heads.push(following); heads.pop() }
                 None => heads.pop(),
             };
-            if let Some(iids) = &self.candidate_iids {
-                if !iids.contains(head.header.iid) { continue; }
-            } else if let Some(iids) = self.read.scan.access.points() {
-                if !iids.contains(&head.header.iid) { continue; }
+            if let Some(scope) = scope {
+                if !scope.contains(&head.header.iid) { continue; }
             } else if let Some(probe) = &mut join_iids && !probe.matches(head.header.iid) {
                 if join_filter_headers.is_some() { rejected_iids = rejected_iids.saturating_add(1); }
                 continue;

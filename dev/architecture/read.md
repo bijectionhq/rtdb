@@ -14,7 +14,14 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 ## SQL scan filtering
 
 `ScanCursor::open` intersects a partition share with the requested IID range.
-An exact index can nominate a superset of matching keys, with one membership decision per IID even when several postings nominate it.
+`plan::access::selected_ids` uses an identity disjunction only when it can bind every arm within the selection limit.
+The key union can include collisions and repeated literals, so the SQL residual still checks identity.
+`PartitionScan::projected` intersects an exact index offer with the scan's own point set before selecting pages, including each `OrderedPartitionHead` window.
+It retains points in the existing scan copy with one binary search per point and drops the Arrow grant, or keeps the funded Arrow offer when there are no point constraints.
+For P points and C candidates this costs P binary searches over C keys plus at most P tree deletions, with no second intersection buffer.
+`iid_scope` supplies the same membership test to path pruning and header resolution.
+An empty intersection avoids opening base pages.
+A recall-only offer that can omit a qualifying key cannot justify this exact path.
 Without a reader the primary scan remains available, while a stale declaration or failed reader can refuse the scan.
 `select_pages_impl` keeps temporal dependencies of possible matches, including newer pages that fail the content test.
 A stored valid interval can split or be clipped, and a later page can supply the system end.
@@ -29,7 +36,13 @@ A mixed fragment predicate stays at the coordinator so a later portable conjunct
 An observed cancellation aborts the pull, including at a queued morsel or exhaustion.
 
 `RTDB.Query.SearchVisibility.filtered_fold_exact_iff` characterizes complete selection over ordered history.
-`grouped_filter` accounts for source grouping by active page index.
+`filter_exact_iff` characterizes occurrence-preserving pushdown and `projected_fold_iff` requires each planned slot to have succeeded as well as coverage of true visible rows.
+`identity_fold` derives coverage from literal membership and forward row keying, without needing injectivity.
+The plan supplies the slot count independently of returned pages.
+A short grouped read refuses, while a failed speculative allocation may instead lead to a funded individual read.
+`prune_older` uses a trustworthy upper timestamp and preserves ties after the scan has identified a history-covering anchor.
+Physical inventory, the anchor test, complete index producers and the correspondence of decoded headers to ordered history remain separate obligations.
+`active_groups` uses the enumerated slot of each handle, preserving repetitions even when source values coincide.
 Ranges follow the scan plan, but pages holding A,C and B can deliver A,C,B within a range.
 A global sort requires an ordering operator or an ordered access contract.
 Filtering costs one evaluation per reached occurrence per stage and linear selection space per batch, in addition to retained task pages and queued batches.

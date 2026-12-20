@@ -125,6 +125,14 @@ mod tests {
     }
 
     #[test]
+    fn unfunded_nomination_cannot_become_an_empty_selection() {
+        let memory = MemoryBudget::new(256);
+        assert!(CandidateIids::from_set([Iid([1; 16])].into(), &memory).is_err());
+        assert_eq!(memory.used_bytes(), 0);
+        assert!(CandidateIids::from_set(BTreeSet::new(), &memory).unwrap().is_empty());
+    }
+
+    #[test]
     fn visibility_keeps_the_grant_for_an_unchanged_arrow_scope() {
         let memory = MemoryBudget::new(4096);
         let first = Iid([1; 16]);

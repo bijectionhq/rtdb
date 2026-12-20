@@ -56,9 +56,12 @@ pub struct OrderedEntry {
 
 pub type OrderedStream = BoxStream<'static, Result<OrderedEntry>>;
 
-/// What a plug-in reader returns for a partition: IIDs or bound-ordered IIDs only, never rows, values or visibility.
+/// Exact SQL access only. A recall-only probe cannot supply either answer.
+/// Visibility and residual evaluation stay with the scan.
 pub enum IndexAnswer {
+    /// Covers every qualifying IID, allowing false positives. Empty certifies no match.
     Candidates(CandidateIids),
+    /// One nomination per IID across windows, with sound remaining bounds for the requested order.
     Ordered(OrderedStream),
 }
 
