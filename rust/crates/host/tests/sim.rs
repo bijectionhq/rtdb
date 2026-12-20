@@ -204,7 +204,7 @@ fn register_put_lose_ack_commits_storage_and_records_trace_outcome() {
 
 #[test]
 fn keeper_restart_retained_with_skew_and_node_kill_preserve_assembled_cell_lifecycle() {
-    let cell = CellMedia::with_epoch(Seed(101), sim_epoch(), FaultPlan::empty()).unwrap();
+    let cell = CellMedia::with_epoch(Seed(101), rtdb_effects::deterministic::DEFAULT_EPOCH, FaultPlan::empty()).unwrap();
     let cache = tempfile::tempdir().unwrap();
     let cache_path = cache.path().to_owned();
     cell.block_on(async {
@@ -1028,18 +1028,6 @@ fn build_chaos_plan(seed: u64, rng: &mut SimRng) -> FaultPlan {
         )
 }
 
-fn sim_epoch() -> WallTime {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    // Anchor 10 minutes before the current minute so MemoryMedia's 1-hour TLS certs
-    // (`not_before = virtual_now`, `not_after = virtual_now + 3600s`) always satisfy
-    // rustls's wall-clock `not_before <= SystemTime::now() <= not_after` even when
-    // virtual time advances across `:00`/`:01` minute boundaries.
-    WallTime::from_secs(((secs / 60) * 60).saturating_sub(600) as i64).unwrap()
-}
-
 async fn assemble_with_retry<F, Fut>(
     make_spec: impl Fn() -> ProcessSpec,
     make_providers: F,
@@ -1728,7 +1716,7 @@ fn configured_sim_seeds() -> Vec<u64> {
 #[test]
 fn full_cluster_pinned_wave1_to_3_regression_seeds() {
     // Historical failing seeds from DST Waves 1–3 that uncovered real RTDB bugs.
-    let epoch = sim_epoch();
+    let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     for seed in [1u64, 2, 7, 9, 11, 12, 40] {
         let outcome = run_full_cluster_chaos_seed(seed, epoch);
         assert!(
@@ -1741,7 +1729,7 @@ fn full_cluster_pinned_wave1_to_3_regression_seeds() {
 
 #[test]
 fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity() {
-    let epoch = sim_epoch();
+    let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     let seeds = configured_sim_seeds();
     let workers = std::env::var("RTDB_SIM_THREADS")
         .ok()
@@ -1907,7 +1895,7 @@ fn sim_storage_corrupt_object_bytes_fail_closed() {
     // MUST cause RTDB reads to fail closed (never silently returning corrupted rows), and healing
     // the storage corruption restores clean reads.
     let seed = 901u64;
-    let epoch = sim_epoch();
+    let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     let cell = CellMedia::with_epoch_and_clock_bounds(
         Seed(seed),
         epoch,
@@ -2179,109 +2167,53 @@ fn seeded_dynamic_faults_over_cell_media_replay_identical_trace_and_shrink() {
 }
 
 #[test]
-fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
-    fn normalize_detail(detail: &str) -> String {
-        // `logkeeper-contract` seals WAL records with OS AES-GCM nonces, so chained `SegmentId(...)`
-        // hashes (and adapter-seals pack names embedding that 128-bit SegmentId) vary across runs while
-        // all scheduling, fault decisions, versions, and timestamps stay bit-for-bit identical.
-        let mut out = detail.to_owned();
-        if let Some(pos) = out.find("SegmentId(") {
-            let start = pos + "SegmentId(".len();
-            if let Some(end_rel) = out[start..].find(')') {
-                out.replace_range(start..start + end_rel, "*");
-            }
-        }
-        if let Some(pos) = out.find("/packs/") {
-            // Format: `/packs/<16hex>-<16hex>-<32hex>`
-            let tail = &out[pos + "/packs/".len()..];
-            if tail.len() >= 16 + 1 + 16 + 1 + 32 {
-                let seg_start = pos + "/packs/".len() + 16 + 1 + 16 + 1;
-                if seg_start + 32 <= out.len()
-                    && out.as_bytes()[seg_start - 1] == b'-'
-                    && out[seg_start..seg_start + 32].bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    out.replace_range(seg_start..seg_start + 32, "*");
-                }
-            }
-        }
-        if let Some(pos) = out.find("/catalog/") {
-            // Format: `/catalog/<64hex>/c<15hex>-<64hex>` (catalog root content hash embeds WAL SegmentId)
-            if let Some(dash_rel) = out[pos..].rfind('-') {
-                let digest_start = pos + dash_rel + 1;
-                if digest_start + 64 == out.len()
-                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    out.replace_range(digest_start.., "*");
-                }
-            }
-        }
-        if let Some(pos) = out.find("/collection/retired/") {
-            // The final 16 hex digits are the root digest prefix.
-            if let Some(dash_rel) = out[pos..].rfind('-') {
-                let digest_start = pos + dash_rel + 1;
-                if digest_start + 16 == out.len()
-                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    out.replace_range(digest_start.., "*");
-                }
-            }
-        }
-        for prefix in ["/collection/segment-drops/", "/collection/segment-drop-senders/"] {
-            if let Some(pos) = out.find(prefix) {
-                // Format: `/collection/{segment-drops,segment-drop-senders}/<db>/<32hex SegmentId>`
-                if let Some(slash_rel) = out[pos..].rfind('/') {
-                    let seg_start = pos + slash_rel + 1;
-                    if seg_start + 32 == out.len()
-                        && out[seg_start..].bytes().all(|b| b.is_ascii_hexdigit())
-                    {
-                        out.replace_range(seg_start.., "*");
-                    }
-                }
-            }
-        }
-        if let Some(pos) = out.find("/roots/") {
-            // Format: `/roots/<ver>/<epoch>/<64hex>`
-            if let Some(slash_rel) = out[pos..].rfind('/') {
-                let digest_start = pos + slash_rel + 1;
-                if digest_start + 64 == out.len()
-                    && out[digest_start..].bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    out.replace_range(digest_start.., "*");
-                }
-            }
-        }
-        out
-    }
-    let normalize_trace = |trace: &[TraceEntry]| -> Vec<TraceEntry> {
-        trace
-            .iter()
-            .cloned()
-            .map(|mut e| {
-                e.detail = normalize_detail(&e.detail);
-                e
-            })
-            .collect()
+fn simulated_tls_slots_reuse_keys_and_certificates_only_with_matching_subject_and_time() {
+    let identity = |seed, pool: &str, epoch| {
+        let cell = CellMedia::with_epoch(Seed(seed), epoch, FaultPlan::empty()).unwrap();
+        cell.block_on(async {
+            let Providers::Node(first) = cell.providers(ProcessIdentity::new("first"), pool).await.unwrap() else {
+                panic!("expected node providers");
+            };
+            let Providers::Node(second) = cell.providers(ProcessIdentity::new("second"), pool).await.unwrap() else {
+                panic!("expected node providers");
+            };
+            assert_ne!(first.identity.node(), second.identity.node());
+            assert_ne!(first.identity.key_digest(), second.identity.key_digest());
+            first.identity
+        })
     };
+    let epoch = WallTime::from_secs(1_700_000_000).unwrap();
+    let first = identity(7, "tls-a", epoch);
+    let next = identity(8, "tls-a", epoch);
+    assert!(std::ptr::eq(first.key().spki().as_ptr(), next.key().spki().as_ptr()));
+    assert_eq!(first.certificate(), next.certificate());
+    let other = identity(7, "tls-b", epoch);
+    assert_eq!(other.scope().pool(), "tls-b");
+    assert_ne!(first.certificate(), other.certificate());
+    let later = identity(7, "tls-a", epoch.checked_add(Duration::from_secs(3601)).unwrap());
+    assert!(later.not_before() > first.not_after());
+    assert_eq!(identity(7, "tls-a", epoch).certificate(), first.certificate());
+}
 
-    let epoch = sim_epoch();
+#[test]
+fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
+    let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     let first = run_full_cluster_chaos_seed(7, epoch);
     let second = run_full_cluster_chaos_seed(7, epoch);
     assert_eq!(first.final_rows.get(&0).map(String::as_str), Some("boot-7"));
     assert!(!first.writes.is_empty());
     assert!(!first.reads.is_empty());
     assert!(first.trace.iter().any(|e| e.outcome != TraceOutcome::Proceed));
-    let norm_a = normalize_trace(&first.trace);
-    let norm_b = normalize_trace(&second.trace);
-    let first_divergence = norm_a
+    let first_divergence = first.trace
         .iter()
-        .zip(norm_b.iter())
+        .zip(second.trace.iter())
         .enumerate()
         .find(|(_, (a, b))| a != b);
     assert!(
-        first_divergence.is_none() && norm_a.len() == norm_b.len(),
+        first_divergence.is_none() && first.trace.len() == second.trace.len(),
         "port-boundary trace diverged across repeated runs of seed 7 (len {} vs {}): first diff = {first_divergence:#?}",
-        norm_a.len(),
-        norm_b.len(),
+        first.trace.len(),
+        second.trace.len(),
     );
     assert_eq!(
         first.final_rows, second.final_rows,
@@ -2307,7 +2239,7 @@ fn full_cluster_chaos_seed_replays_bit_for_bit_identically() {
 
 #[test]
 fn full_cluster_boundary_cut_fault_and_double_failover_dst() {
-    let epoch = sim_epoch();
+    let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     for seed in [41u64, 42u64] {
         let mut rng = SimRng::new(Seed(seed));
         let plan = build_chaos_plan(seed, &mut rng);

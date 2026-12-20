@@ -27,7 +27,7 @@ use crate::{
 
 /// Ordinary, always-compiled in-memory certificate authority bound to an injected [`WallClock`].
 pub struct LocalAuthority {
-    issuer: Issuer<'static, KeyPair>,
+    issuer: Arc<Issuer<'static, KeyPair>>,
     root: CertificateDer<'static>,
     trust: Trust,
     codec: Arc<dyn SubjectCodec>,
@@ -107,7 +107,7 @@ impl LocalAuthority {
         let codec: Arc<dyn SubjectCodec> = Arc::new(codec);
         let trust = Trust::new(std::slice::from_ref(&root), Arc::clone(&codec))?;
         Ok(Arc::new(Self {
-            issuer: Issuer::new(params, key),
+            issuer: Arc::new(Issuer::new(params, key)),
             root,
             trust,
             codec,
@@ -116,6 +116,21 @@ impl LocalAuthority {
             lifetime,
             serial: AtomicU64::new(2),
         }))
+    }
+
+    /// Reuse a simulation root without sharing its clock or serial sequence between runs.
+    #[cfg(feature = "sim")]
+    pub fn replay_at(&self, wall: Arc<dyn WallClock>, first_serial: u64) -> Arc<Self> {
+        Arc::new(Self {
+            issuer: self.issuer.clone(),
+            root: self.root.clone(),
+            trust: self.trust(),
+            codec: self.codec.clone(),
+            clients: self.clients.clone(),
+            wall,
+            lifetime: self.lifetime,
+            serial: AtomicU64::new(first_serial),
+        })
     }
 
     pub fn trust(&self) -> Trust {

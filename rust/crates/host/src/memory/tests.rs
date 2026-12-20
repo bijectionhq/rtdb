@@ -14,7 +14,7 @@ use crate::providers::{Keys, Providers, WorkerProviders};
 use crate::spec::{ControlSections, IngressSections, ProcessSpec, Role, WorkerSections};
 
 fn operator_dialer(media: &MemoryMedia, name: &str) -> (rtdb_adapter_server::admin::root_admin::OperatorDialer, rtdb_crypto::KeyDigest) {
-    let identity = media.authority.operator(rtdb_identity::OperatorSubject::new(MEMORY_CELL, name).unwrap()).unwrap();
+    let identity = media.authority.ca().operator(rtdb_identity::OperatorSubject::new(MEMORY_CELL, name).unwrap()).unwrap();
     let key = identity.key_digest();
     let dialer = rtdb_adapter_server::admin::root_admin::OperatorDialer::new(
         media.network(), identity, Duration::from_secs(5), media.effects.wall().clone(),

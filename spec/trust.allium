@@ -715,6 +715,9 @@ rule ChainNeedsNoLoginRule {
 }
 
 rule NodeIdentityRenewsBeforeTheCaLimit {
+    -- In deterministic simulation, issuance, peer validation and renewal use the cell's virtual wall clock.
+    -- Runs may share immutable bootstrap credentials for the same cluster slot, subject and validity window.
+    -- Each run owns its renewal state and serial sequence.
     -- A node or worker certificate lives T_cert (24 hours), inside the short-lived CA's 7-day limit.
     -- Renewal is over the same key; a renewed chain that changes the key or the names, ends earlier, or is not valid now is refused.
     -- It first tries between T_cert/3 and 5·T_cert/12, at a point seeded by the process key's digest, then backs off from 1 to 30 minutes with up to 50% jitter, and alarms at 2·T_cert/3.

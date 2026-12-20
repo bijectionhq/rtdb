@@ -59,11 +59,31 @@ struct Inner {
     current: RwLock<Current>,
 }
 
+#[cfg(feature = "sim")]
+struct SimulationTime(Arc<dyn logkeeper_contract::effects::WallClock>);
+
+#[cfg(feature = "sim")]
+impl fmt::Debug for SimulationTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("SimulationTime").field(&self.0.now()).finish()
+    }
+}
+
+#[cfg(feature = "sim")]
+impl rustls::time_provider::TimeProvider for SimulationTime {
+    fn current_time(&self) -> Option<rustls::pki_types::UnixTime> {
+        let since_epoch = self.0.now().to_system_time()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(rustls::pki_types::UnixTime::since_unix_epoch(since_epoch))
+    }
+}
+
 /// The certificate chain and private key of one process, which the keepers' transport presents
 /// (`logkeeper_logs::open_keepers` in the host).
 #[derive(Clone)]
 pub struct NodeIdentity {
     inner: Arc<Inner>,
+    #[cfg(feature = "sim")]
+    tls_time: Arc<dyn rustls::time_provider::TimeProvider>,
 }
 
 impl fmt::Debug for NodeIdentity {
@@ -90,12 +110,21 @@ impl NodeIdentity {
     pub fn new(key: NodeKey, certificate: Certificate, trust: Trust, now: SystemTime) -> Result<Self> {
         let current = current(&key, &trust, certificate, now)?;
         Ok(Self {
+            #[cfg(feature = "sim")]
+            tls_time: Arc::new(rustls::time_provider::DefaultTimeProvider),
             inner: Arc::new(Inner {
                 key,
                 trust,
                 current: RwLock::new(current),
             }),
         })
+    }
+
+    /// Validate peer certificates at the same virtual instant as local issuance and renewal.
+    #[cfg(feature = "sim")]
+    pub fn with_simulation_clock(mut self, wall: Arc<dyn logkeeper_contract::effects::WallClock>) -> Self {
+        self.tls_time = Arc::new(SimulationTime(wall));
+        self
     }
 
     /// Installs a renewed chain: the same key and the same names, expiring
@@ -191,6 +220,10 @@ impl NodeIdentity {
             .dangerous()
             .with_custom_certificate_verifier(self.inner.trust.server_verifier(admit))
             .with_client_cert_resolver(Arc::new(Resolver(self.clone())));
+        #[cfg(feature = "sim")]
+        {
+            config.time_provider = self.tls_time.clone();
+        }
         config.resumption = rustls::client::Resumption::disabled();
         Ok(Arc::new(config))
     }
@@ -227,6 +260,10 @@ impl NodeIdentity {
             .map_err(tls_error)?
             .with_client_cert_verifier(clients)
             .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        #[cfg(feature = "sim")]
+        {
+            config.time_provider = self.tls_time.clone();
+        }
         config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
         config.send_tls13_tickets = 0;
         Ok(config)
@@ -238,6 +275,10 @@ impl NodeIdentity {
             .map_err(tls_error)?
             .with_no_client_auth()
             .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        #[cfg(feature = "sim")]
+        {
+            config.time_provider = self.tls_time.clone();
+        }
         config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
         config.send_tls13_tickets = 0;
         Ok(config)

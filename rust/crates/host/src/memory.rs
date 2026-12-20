@@ -2,7 +2,7 @@
 //! process of the cell takes its own [`Providers`].
 //!
 //! Sharing is passing the same `MemoryMedia`, so a process over private media while its peers share is not expressible
-//! through it. The effects given to [`MemoryMedia::new`] are the one time source of the keeper set and the certificate
+//! through it. The effects given to [`MemoryMedia::new`] are the time source of the keeper set and the certificate
 //! authority. `MemoryMedia` takes no fault plan and names no decorator; `rtdb-deploy` never builds one.
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -52,9 +52,96 @@ const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 enum Keepers {
     /// Logkeeper's production keeper store over temporary media; the authority draws from the OS.
     OnDisk,
-    /// Virtual-clock keepers over `SimKeeperStore`; the authority's key is drawn from the media's seeded entropy.
-    #[cfg(any(test, feature = "sim"))]
+    /// Virtual-clock keepers over `SimKeeperStore`; a fixed simulation CA signs each cluster slot.
+    #[cfg(feature = "sim")]
     Simulated,
+}
+
+enum Authority {
+    Local(Arc<LocalAuthority>),
+    #[cfg(feature = "sim")]
+    Simulated(simulation::Cluster),
+}
+
+impl Authority {
+    fn ca(&self) -> &Arc<LocalAuthority> {
+        match self {
+            Self::Local(ca) => ca,
+            #[cfg(feature = "sim")]
+            Self::Simulated(cluster) => &cluster.ca,
+        }
+    }
+}
+
+#[cfg(feature = "sim")]
+mod simulation {
+    use std::sync::{LazyLock, atomic::{AtomicU64, Ordering}};
+
+    use logkeeper_contract::effects::WallTime;
+    use rtdb_effects::manual::FixedWall;
+    use rtdb_identity::{Certificate, IdentityPort, NodeKey};
+
+    use super::{
+        Arc, CERTIFICATE_LIFETIME, ClientDomain, Effects, LocalAuthority, MEMORY_CELL, NodeIdentity, NodeSubject,
+        PoolAddress, PoolRole, Result, SystemTime, UrnSubjectCodec,
+    };
+
+    /// Only immutable bootstrap material is shared. Each cell has its own slot counter, renewal
+    /// serials and virtual clock, and each process gets a fresh mutable identity.
+    pub(super) struct Cluster {
+        pub(super) ca: Arc<LocalAuthority>,
+        next: AtomicU64,
+    }
+
+    struct Slot {
+        subject: NodeSubject,
+        issued: i64,
+        key: NodeKey,
+        certificate: Certificate,
+    }
+
+    impl Cluster {
+        pub(super) fn new(effects: &Effects) -> Result<Self> {
+            static ROOT: LazyLock<Result<Arc<LocalAuthority>>> = LazyLock::new(|| {
+                LocalAuthority::serving_with_seed(
+                    FixedWall::at_micros(0), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(),
+                    ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &[0xCA; 32],
+                )
+            });
+            // Reserve the low half for initial certificates. Renewals never consume a bootstrap slot.
+            let ca = ROOT.as_ref().map_err(Clone::clone)?.replay_at(effects.wall().clone(), 1 << 63);
+            Ok(Self { ca, next: AtomicU64::new(2) })
+        }
+
+        pub(super) async fn issue(&self, scope: PoolAddress, role: PoolRole, now: SystemTime) -> Result<(NodeSubject, NodeIdentity)> {
+            static SLOTS: parking_lot::Mutex<Vec<Arc<Slot>>> = parking_lot::Mutex::new(Vec::new());
+            let serial = self.next.fetch_add(1, Ordering::Relaxed);
+            let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(u128::from(serial)))?;
+            let subject = NodeSubject::of_role(node, scope, role)?;
+            // X.509 validity has second precision. The serial is independent of cache insertion order.
+            let micros = WallTime::from_system_time(now).as_micros();
+            let issued = micros.div_euclid(1_000_000);
+            // Never await another seed's bootstrap. A pause on another runtime can advance the
+            // virtual clock. Concurrent cold misses issue identical bytes independently.
+            let cached = SLOTS.lock().iter().find(|s| s.subject == subject && s.issued == issued).cloned();
+            let slot = if let Some(slot) = cached {
+                slot
+            } else {
+                let mut seed = [0x51; 32];
+                seed[..8].copy_from_slice(&serial.to_be_bytes());
+                let key = NodeKey::from_ed25519_seed(&seed)?;
+                let issuer = self.ca.replay_at(FixedWall::at_micros(micros), serial);
+                let certificate = issuer.caller(subject.clone()).obtain(&key).await?;
+                let slot = Arc::new(Slot { subject: subject.clone(), issued, key, certificate });
+                let mut slots = SLOTS.lock();
+                slots.retain(|s| s.subject != subject);
+                slots.push(slot.clone());
+                slot
+            };
+            let identity = NodeIdentity::new(slot.key.clone(), slot.certificate.clone(), self.ca.trust(), now)?;
+            Ok((subject, identity))
+        }
+    }
 }
 
 /// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
@@ -68,7 +155,7 @@ pub struct MemoryMedia {
     keepers: KeeperSet,
     ports: KeeperPorts,
     network: Arc<MemoryNetwork>,
-    authority: Arc<LocalAuthority>,
+    authority: Authority,
     keys: LocalKeyService,
     key_home: KeyHomeMedia,
     #[cfg(feature = "sim")]
@@ -88,7 +175,7 @@ impl MemoryMedia {
         Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk)
     }
 
-    #[cfg(any(test, feature = "sim"))]
+    #[cfg(feature = "sim")]
     /// Fresh media on `effects` backed by pure virtual-clock, zero-thread, single-task deterministic
     /// in-process keepers (for paused-clock deterministic simulation).
     pub fn simulated(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
@@ -101,7 +188,7 @@ impl MemoryMedia {
             Keepers::OnDisk => {
                 rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
             }
-            #[cfg(any(test, feature = "sim"))]
+            #[cfg(feature = "sim")]
             Keepers::Simulated => {
                 rtdb_log::memory::in_process_simulated(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
             }
@@ -109,17 +196,11 @@ impl MemoryMedia {
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = match keepers {
-            #[cfg(any(test, feature = "sim"))]
-            Keepers::Simulated => {
-                let mut ca_seed = [0u8; 32];
-                effects.entropy().fill_bytes(&mut ca_seed).map_err(rtdb_effects::entropy_failed)?;
-                LocalAuthority::serving_with_seed(
-                    Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &ca_seed,
-                )?
-            }
-            Keepers::OnDisk => LocalAuthority::serving(
+            #[cfg(feature = "sim")]
+            Keepers::Simulated => Authority::Simulated(simulation::Cluster::new(&effects)?),
+            Keepers::OnDisk => Authority::Local(LocalAuthority::serving(
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
-            )?,
+            )?),
         };
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
@@ -235,21 +316,31 @@ impl MemoryMedia {
     /// The root every node identity chains to, for clients to trust: a node of pool `p` presents its own identity to
     /// clients, naming `p.memory.localhost`.
     pub fn client_root(&self) -> &CertificateDer<'static> {
-        self.authority.root()
+        self.authority.ca().root()
     }
 
     /// Issues and spawns renewal for a fresh identity in `pool`: a member's, a read follower's or an analytical reader's.
     async fn issue_identity(&self, pool: &str, role: PoolRole) -> Result<(NodeIdentity, Certification)> {
-        let mut node = [0; 16];
-        self.effects.entropy().fill_bytes(&mut node).map_err(rtdb_effects::entropy_failed)?;
-        let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
         let scope = PoolAddress::new(MEMORY_CELL, pool)?;
-        let subject = NodeSubject::of_role(node, scope, role)?;
         let wall = Arc::clone(self.effects.wall());
         let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
-        let identity = NodeIdentity::obtain(&self.authority.caller(subject.clone()), self.authority.trust(), now).await?;
+        let (subject, identity) = match &self.authority {
+            Authority::Local(ca) => {
+                let mut node = [0; 16];
+                self.effects.entropy().fill_bytes(&mut node).map_err(rtdb_effects::entropy_failed)?;
+                let node = rtdb_domain::names::NodeId::new(uuid::Builder::from_random_bytes(node).into_uuid())?;
+                let subject = NodeSubject::of_role(node, scope, role)?;
+                let identity = NodeIdentity::obtain(&ca.caller(subject.clone()), ca.trust(), now).await?;
+                (subject, identity)
+            }
+            #[cfg(feature = "sim")]
+            Authority::Simulated(cluster) => {
+                let (subject, identity) = cluster.issue(scope, role, now).await?;
+                (subject, identity.with_simulation_clock(wall.clone()))
+            }
+        };
         let renewal = Renewal::spawn(
-            identity.clone(), Arc::new(self.authority.caller(subject)), Policy::default(), wall, Arc::clone(self.effects.monotonic()),
+            identity.clone(), Arc::new(self.authority.ca().caller(subject)), Policy::default(), wall, Arc::clone(self.effects.monotonic()),
         );
         Ok((identity, Certification::Renewed(renewal)))
     }
