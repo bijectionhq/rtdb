@@ -40,10 +40,10 @@ impl ObjectRetirement {
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
-        // A root descriptor has no sealed writer reservation. Close its transfer
-        // admission here before deleting either copy, even when never shipped.
+        // A root has no sealed claim. Its local creates and transfers share
+        // this gate, even when it never shipped or never became reachable.
         if family == KeyFamily::RootOfPositions && !RetirementProbe::begin(store, key).await?.close(store).await? {
-            return Err(Anomaly::from_code(OBJECT_HELD, format!("Root {key} has a concurrent transfer")));
+            return Err(Anomaly::from_code(OBJECT_HELD, format!("Root {key} has an outstanding create or transfer")));
         }
         let target = if family.sealed() || family.ships_to_recovery() {
             let Some((Admission::Closed { target }, _)) = Admission::read(store, &admission_key(key)?).await? else {
@@ -62,7 +62,7 @@ impl ObjectRetirement {
         }
         self.erase(key, family).await?;
         store.forget(key).await?;
-        if family.sealed() {
+        if family.sealed() || family == KeyFamily::RootOfPositions {
             match store.head_fresh(key).await {
                 Err(Error::MissingObject(_)) => {}
                 Ok(_) => return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} remains after retirement"))),
@@ -209,7 +209,10 @@ pub(crate) struct PendingCreate<'a> {
 }
 
 impl PendingCreate<'_> {
-    pub(crate) async fn answer(self) -> StorageResult<()> {
+    pub(crate) async fn answer(self, error: Option<&Error>) -> StorageResult<()> {
+        if error.is_some_and(Error::is_unknown_write) {
+            return Ok(());
+        }
         self.store.change_admission(self.object, Change::Answer).await
     }
 }

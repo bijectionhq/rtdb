@@ -224,7 +224,7 @@ pub enum TagOrigin {
 }
 
 /// Publishes sealed bytes or an immutable birth object through the due-armed fork attempt.
-pub async fn publish_fork_staged_bytes(
+pub(crate) async fn publish_fork_staged_bytes(
     units: &ForkSpace<'_>,
     key: &ObjectKey,
     bytes: Bytes,

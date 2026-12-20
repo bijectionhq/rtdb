@@ -992,6 +992,16 @@ theorem closed_stays {g : Gate} (h : Change .closed g) : g = .closed := by
 theorem lost_send_blocks (r n : Nat) :
     closeAt r (.available r (n + 1)) = false := rfl
 
+/-- Unsealed roots also reserve a send. Even an identical retry that
+receives a definite occupied response can release only its own slot. -/
+theorem unanswered_root_retry (r n : Nat) :
+    Change (.available r n) (.available (r + 1) (n + 1)) ∧
+    Change (.available (r + 1) (n + 1)) (.available (r + 2) (n + 2)) ∧
+    Change (.available (r + 2) (n + 2)) (.available (r + 3) (n + 1)) ∧
+    (∀ observed, closeAt observed (.available (r + 3) (n + 1)) = false) ∧
+    (∀ next, Change .closed next → next = .closed) := by
+  exact ⟨.send _ _, .send _ _, .answer _ _, fun _ => rfl, fun _ step => closed_stays step⟩
+
 theorem other_root_invalidates (r n : Nat) :
     closeAt r (.available (r + 1) n) = false := by
   cases n <;> simp [closeAt]

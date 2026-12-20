@@ -532,10 +532,7 @@ impl UnitStore {
             SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
             SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
         };
-        if written.as_ref().is_err_and(Error::is_unknown_write) {
-            return written.map(|()| Some(unit.stored));
-        }
-        pending.answer().await?;
+        pending.answer(written.as_ref().err()).await?;
         match written {
             Ok(()) => Ok(Some(unit.stored)),
             Err(Error::ConflictingObject(_)) => Ok(None),
@@ -1011,7 +1008,16 @@ impl UnitStore {
     pub async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         raw_family(key)?;
         crate::retirement::protect_fence(key)?;
-        self.inner.create(key, bytes).await
+        if KeyFamily::of(key)? != KeyFamily::RootOfPositions {
+            return self.inner.create(key, bytes).await;
+        }
+        if self.fork_staging.is_some() {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        let pending = self.begin_create(key).await?;
+        let written = self.inner.create(key, bytes).await;
+        pending.answer(written.as_ref().err()).await?;
+        written
     }
 
     /// Publishes the plaintext-family object `key`, accepting an identical existing object as a completed retry; a
@@ -1023,9 +1029,21 @@ impl UnitStore {
             if !crate::unit_name::exclusive_database(key).is_some_and(|db| fork.is_for(db)) {
                 return Err(Error::InvalidKey(key.to_string()));
             }
-            return crate::publication::publish_fork_staged_bytes(
+            let pending = self.begin_create(key).await?;
+            let written = crate::publication::publish_fork_staged_bytes(
                 &self.inner.immutable.fork_uploads(), key, bytes, fork, self.keys.entropy().as_ref(),
             ).await.map(drop);
+            pending.answer(written.as_ref().err()).await?;
+            return written;
+        }
+        if KeyFamily::of(key)? == KeyFamily::RootOfPositions {
+            // ImmutableSpace::publish can resend after an unknown result.
+            // One root permit authorizes exactly one strict provider create.
+            return match self.create(key, bytes.clone()).await? {
+                CreateOutcome::Created(_) => Ok(()),
+                CreateOutcome::Occupied if self.read_fresh(key).await? == bytes => Ok(()),
+                CreateOutcome::Occupied => Err(Error::ConflictingObject(key.to_string())),
+            };
         }
         self.inner.publish(key, bytes).await
     }
@@ -1885,10 +1903,10 @@ mod tests {
         let old = RetirementProbe::begin(&store, &key).await.unwrap();
         let unknown = store.begin_create(&key).await.unwrap();
         assert!(!old.close(&store).await.unwrap());
-        store.begin_create(&key).await.unwrap().answer().await.unwrap();
+        store.begin_create(&key).await.unwrap().answer(None).await.unwrap();
         let restart = store.clone();
         assert!(!RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
-        unknown.answer().await.unwrap();
+        unknown.answer(None).await.unwrap();
         assert!(RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
         assert!(store.begin_create(&key).await.is_err());
     }
@@ -2038,6 +2056,39 @@ mod tests {
         let mounted = local.with_recovery_history(history.clone());
         retirement.retire(&mounted, &key).await.unwrap();
         assert!(matches!(history.ship(&key, Bytes::from_static(b"root")).await, Err(Error::ErasedUnderView)));
+    }
+
+    #[tokio::test]
+    async fn root_creation_invalidates_a_probe_and_cannot_reopen_after_retirement() {
+        use crate::retirement::{ObjectRetirement, RetirementProbe};
+        let (raw, store, _, handle) = provider_store().await;
+        let key = ObjectKey::new("db/d/roots/2").unwrap();
+        let body = Bytes::from_static(b"unpublished");
+        let probe = RetirementProbe::begin(&store, &key).await.unwrap();
+        store.put(&key, body.clone()).await.unwrap();
+        assert!(!probe.close(&store).await.unwrap());
+        let retirement = ObjectRetirement::new(Arc::new(handle));
+        retirement.retire(&store, &key).await.unwrap();
+        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        assert!(reopened.put(&key, body.clone()).await.is_err());
+        assert!(reopened.create(&key, body).await.is_err());
+        assert!(matches!(reopened.head_fresh(&key).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn an_unanswered_root_create_survives_an_identical_retry() {
+        use crate::retirement::ObjectRetirement;
+        let (_, store, _, handle) = provider_store().await;
+        let key = ObjectKey::new("db/d/roots/3").unwrap();
+        let body = Bytes::from_static(b"root");
+        let pending = store.begin_create(&key).await.unwrap();
+        store.inner.create(&key, body.clone()).await.unwrap();
+        let lost = Error::Remote { key: key.to_string(), message: "lost reply".into() };
+        pending.answer(Some(&lost)).await.unwrap();
+        store.put(&key, body).await.unwrap();
+        assert!(ObjectRetirement::new(Arc::new(handle)).retire(&store, &key).await.is_err());
+        assert!(store.head_fresh(&key).await.is_ok());
     }
 
     #[tokio::test]

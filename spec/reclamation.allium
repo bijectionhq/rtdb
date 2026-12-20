@@ -370,7 +370,10 @@ rule CollectUnreachableObjects {
     -- Before a checkpoint dependency, root descriptor or erase closure can ship, its admission register names the exact recovery bucket.
     -- Multiple readers and roots share that physical obligation.
     -- A failed or unanswered transfer leaves the same destination in the open and closed register.
-    -- A root descriptor closes transfer admission before removal even though its local publication is unsealed.
+    -- Each unsealed root create, including a fork-staged publication, reserves a send on the transfer gate before provider work.
+    -- A strict create sends once and compares occupied bytes without replaying an unknown attempt.
+    -- Interrupted or unknown sends block close through reopen and independent retries.
+    -- Close precedes retirement and fresh absence of the root descriptor.
     -- A closed local admission authorizes no recovery deletion, even at an identical name on a mounted bucket.
     -- A registered bucket is owed even if execution stopped before the first send.
     -- Retirement requires the original bucket's permanent tombstone before local deletion.
