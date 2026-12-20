@@ -376,7 +376,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
     assert!((2 * size_of::<i64>() + 1..width).contains(sparse_gathered));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query_scan::{ScanFragment, TriePrefix};
     use rtdb_query::evaluate_fragment;
@@ -405,7 +405,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
             let bytes = self.inner.read(key, range, ctx).await?;
             let gate = if ranged { self.gate.lock().unwrap().take() } else { None };
             let Some(gate) = gate else { return Ok(bytes) };
-            self.io.run_blocking(ctx, move || {
+            self.io.run(ctx, move || {
                 let _ = gate.started.send(());
                 let _ = gate.finish.recv();
                 Ok(bytes)
@@ -432,7 +432,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     persist(&state, units.writer()).await;
     let snapshot = state.snapshot();
     let basis = snapshot.tx_basis().unwrap();
-    let io = IoRegion::new();
+    let io = IoRegion::new(rtdb_effects::system::monotonic());
     let (started, reading) = oneshot::channel();
     let (resume, finish) = mpsc::channel();
     let gate = Arc::new(Mutex::new(Some(ReadGate { started, finish })));

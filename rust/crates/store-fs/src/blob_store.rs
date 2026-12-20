@@ -1036,7 +1036,7 @@ mod tests {
     #[tokio::test]
     async fn filesystem_blob_store_passes_contract_suite() {
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new())
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()))
             .await
             .unwrap();
         contract::exercise(store.as_ref(), "plain").await;
@@ -1047,7 +1047,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let effects = DeterministicEffects::new(Seed(10), FaultPlan::empty()).unwrap();
         effects.block_on(async {
-            let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new())
+            let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic()))
                 .await
                 .unwrap();
             let faulty = Faulty::new(store, effects.consultation(), ProcessIdentity::new("n1"));
@@ -1060,14 +1060,14 @@ mod tests {
     async fn open_refuses_missing_directory_and_sweeps_stale_stages() {
         let dir = tempfile::tempdir().unwrap();
         let missing = FsConfig::new(dir.path().join("does-not-exist"));
-        let err = missing.open(IoRegion::new(), &StorageRoot::root()).await.err().unwrap();
+        let err = missing.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.err().unwrap();
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let stale = dir.path().join(STAGE_DIR);
         fs::create_dir_all(&stale).unwrap();
         fs::write(stale.join("orphan"), b"uncommitted").unwrap();
 
-        let opened = FsConfig::new(dir.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(dir.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         assert!(!stale.join("orphan").exists());
         assert!(matches!(opened.profile.locality, Locality::LocalFiles(_)));
         assert!(matches!(opened.profile.versioning, Versioning::Unversioned { .. }));
@@ -1078,24 +1078,24 @@ mod tests {
     async fn a_handle_opening_beside_a_holder_in_another_process_leaves_its_staged_uploads() {
         let dir = tempfile::tempdir().unwrap();
         let config = FsConfig::new(dir.path());
-        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
         let in_flight = dir.path().join(STAGE_DIR).join("in-flight");
         let other_process = File::open(dir.path().join(HOLDERS_LOCK)).unwrap();
         other_process.lock_shared().unwrap();
         fs::write(&in_flight, b"staged by the other process").unwrap();
 
-        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
         assert!(in_flight.exists());
 
         drop(other_process);
-        drop(config.open(IoRegion::new(), &StorageRoot::root()).await.unwrap());
+        drop(config.open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap());
         assert!(!in_flight.exists(), "a handle opening alone sweeps");
     }
 
     #[tokio::test]
     async fn child_probe_reports_truncation_and_ignores_nested_and_unrelated_paths() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let registers = opened.registers;
         for name in ["members/a", "members/keys", "members/nested/c", "outside/d"] {
             registers.create(&ObjectKey::new(name).unwrap(), Bytes::from_static(b"record")).await.unwrap();
@@ -1119,7 +1119,7 @@ mod tests {
     #[tokio::test]
     async fn a_regular_file_at_the_member_prefix_cannot_supply_a_complete_listing() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let registers = directory.path().join("registers");
         fs::create_dir_all(&registers).unwrap();
         fs::write(registers.join("members"), b"malformed").unwrap();
@@ -1133,7 +1133,7 @@ mod tests {
     #[tokio::test]
     async fn a_dangling_member_path_is_unreadable_in_listing_and_exact_reads() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let members = directory.path().join("registers/members");
         fs::create_dir_all(&members).unwrap();
         std::os::unix::fs::symlink(members.join("missing"), members.join("member")).unwrap();
@@ -1150,7 +1150,7 @@ mod tests {
     #[tokio::test]
     async fn a_rebound_directory_cannot_certify_complete_membership() {
         let disk = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(disk.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let directory = disk.path().join("registers/members");
         fs::create_dir_all(&directory).unwrap();
         for name in ["a", "b"] {
@@ -1176,7 +1176,7 @@ mod tests {
     #[tokio::test]
     async fn child_listing_resumes_the_owned_directory_cursor() {
         let directory = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let path = directory.path().join("registers/members");
         fs::create_dir_all(&path).unwrap();
         let limit = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT;
@@ -1202,7 +1202,7 @@ mod tests {
     #[tokio::test]
     async fn a_directory_cursor_holds_the_windows_directory_until_exhaustion() {
         let disk = tempfile::tempdir().unwrap();
-        let opened = FsConfig::new(disk.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root()).await.unwrap();
         let directory = disk.path().join("registers/members");
         fs::create_dir_all(&directory).unwrap();
         for name in ["a", "b"] {
@@ -1228,8 +1228,8 @@ mod tests {
     async fn replacement_and_recreation_never_reuse_the_same_generation() {
         let directory = tempfile::tempdir().unwrap();
         let config = FsConfig::new(directory.path());
-        let (one, _) = open_probed(&config, IoRegion::new()).await.unwrap();
-        let two = open_store(&config, IoRegion::new()).await.unwrap();
+        let (one, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
+        let two = open_store(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         {
             let _held = one.cas_lock.lock().unwrap();
             let elsewhere = File::open(directory.path().join(CAS_LOCK)).unwrap();
@@ -1248,7 +1248,7 @@ mod tests {
         let CreateOutcome::Created(current) = one.create(&key, bytes).await.unwrap() else { panic!() };
         assert_ne!(current, old);
         drop((one, two));
-        let (reopened, _) = open_probed(&config, IoRegion::new()).await.unwrap();
+        let (reopened, _) = open_probed(&config, IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         assert_eq!(reopened.head(&key, &ReadContext::foreground()).await.unwrap().tag, current);
     }
 
@@ -1257,15 +1257,15 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let config = FsConfig::new(directory.path());
         let storage_root = StorageRoot::root();
-        let opened = config.open(IoRegion::new(), &storage_root).await.unwrap();
+        let opened = config.open(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
         let key = ObjectKey::new("upload").unwrap();
         let bytes = Bytes::from_static(b"same");
         let aborted = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::Revoked);
         assert_eq!(opened.immutable.abort(&aborted).await.unwrap(), AbortOutcome::AlreadyEnded { completed: None });
         let active = opened.immutable.stage(&key, StagePayload::Bytes(bytes.clone())).await.unwrap();
-        let _retirement = config.open_retirement(IoRegion::new(), &storage_root).await.unwrap();
-        let other_writer = config.open(IoRegion::new(), &storage_root).await.unwrap();
+        let _retirement = config.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
+        let other_writer = config.open(IoRegion::new(rtdb_effects::system::monotonic()), &storage_root).await.unwrap();
         let published = other_writer.immutable.complete_staged(&active, sha256(&bytes), 4).await.unwrap();
         let completed = opened.immutable.completed(&active).await.unwrap().unwrap();
         assert_eq!(completed.tag, published.tag);
@@ -1285,7 +1285,7 @@ mod tests {
     #[tokio::test]
     async fn inventory_refuses_in_scope_bad_entries_and_never_opens_siblings() {
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new()).await.unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         let prefix = ObjectKey::new("inventory").unwrap();
         let ctx = ReadContext::foreground();
         fs::create_dir(directory.path().join("unrelated")).unwrap();
@@ -1307,7 +1307,7 @@ mod tests {
         use std::{io::ErrorKind, os::unix::fs::PermissionsExt};
 
         let directory = tempfile::tempdir().unwrap();
-        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new()).await.unwrap();
+        let (store, _) = open_probed(&FsConfig::new(directory.path()), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
         let key = ObjectKey::new("protected/object").unwrap();
         store.create(&key, Bytes::from_static(b"x")).await.unwrap();
         let path = directory.path().join(key.as_str());
@@ -1328,9 +1328,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cfg = FsConfig::new(dir.path());
         let root = StorageRoot::parse("cell-a").unwrap();
-        let opened = cfg.open(IoRegion::new(), &root).await.unwrap();
+        let opened = cfg.open(IoRegion::new(rtdb_effects::system::monotonic()), &root).await.unwrap();
         let ((units, leases), spaces) = opened.open_units(|units, _, _, leases| Ok::<_, Error>((units, leases))).unwrap();
-        let retirement = cfg.open_retirement(IoRegion::new(), &root).await.unwrap();
+        let retirement = cfg.open_retirement(IoRegion::new(rtdb_effects::system::monotonic()), &root).await.unwrap();
 
         // Ephemeral custody: the same namespace, create-only and content-checked, retired by the durable erase.
         let held = ObjectKey::new("held-answers/db/0000000000000001/digest").unwrap();

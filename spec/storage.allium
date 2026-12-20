@@ -93,6 +93,10 @@
 -- A lost ETag precondition refuses retirement and an empty exact inventory settles without a delete.
 -- S3 full blob reads, register bodies and bucket versioning, lock and lifecycle configuration bodies require HTTP 200.
 -- Full S3, GCS and Azure object and register reads require HTTP 200 without Content-Range.
+-- A provider admission carries its opening runtime through child regions. Combined admissions
+-- retain both owners and dispatch on the initiating runtime. A cancelled synchronous operation
+-- holds admission through disposal of an undeliverable result. Only the lease judges its validity.
+-- The segment-key cache uses the same suspend-aware elapsed source as the storage domain.
 -- A conditional-write retry takes its jitter sequence from the open store shared by its views.
 -- The first attempt is immediate. Later delays use the store's monotonic port only for liveness.
 -- Neither a wakeup nor the retry count authorizes use of a leased key. Pool, lineage and unit

@@ -1884,7 +1884,7 @@ mod tests {
             let grant = Infrastructure::new(network, vec![origin], None).unwrap();
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.storage_account_endpoint = Some(endpoint);
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("fork").unwrap();
             let empty = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
             assert_eq!(store.cancel_fork(&empty).await.unwrap().open(&empty, ()).unwrap(), ForkCancellation::AllocationReleased);
@@ -1936,18 +1936,18 @@ mod tests {
         cfg.storage_account_endpoint = Some(endpoint);
         let mut unlisted = cfg.clone();
         unlisted.storage_account_endpoint = Some("http://unlisted.example:8080".into());
-        let error = unlisted.open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+        let error = unlisted.open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
             .await.err().unwrap();
         assert!(matches!(error, Error::ProbeRefused { .. }));
         let err = cfg
-            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
             .await
             .err()
             .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let opened = cfg
-            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
             .await
             .unwrap();
         assert!(matches!(opened.profile.holds, Holds::Retention(_)));
@@ -1995,7 +1995,7 @@ mod tests {
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.storage_account_endpoint = Some(endpoint);
             cfg.prefix = Some("base".into());
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
 
             let directory = ObjectKey::new("dir").unwrap();
             let key = ObjectKey::new("dir/key").unwrap();

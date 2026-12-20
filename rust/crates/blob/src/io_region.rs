@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use logkeeper_contract::effects::Monotonic;
 use parking_lot::Mutex;
 use tokio_util::{
     sync::CancellationToken,
@@ -260,6 +261,7 @@ impl HeldView {
 /// Passive I/O admission region tracking in-flight provider operations, read leases and lanes.
 /// Holds no task-local publication log (Pass L §3.3, decision 26).
 pub struct IoRegion {
+    runtime: Arc<dyn Monotonic>,
     closed: Mutex<bool>,
     tasks: TaskTracker,
     parent: Option<Arc<IoRegion>>,
@@ -275,12 +277,14 @@ struct ProviderLane {
 
 #[derive(Clone)]
 pub struct IoAdmission {
+    runtime: Arc<dyn Monotonic>,
     lifetimes: Vec<Arc<dyn Send + Sync>>,
     tokens: Vec<TaskTrackerToken>,
     lease: Option<Arc<ReadLease>>,
 }
 
 impl IoAdmission {
+    /// The initiating admission owns scheduling. Both regions retain the operation.
     pub fn and(mut self, other: Self) -> Self {
         self.tokens.extend(other.tokens);
         self.lifetimes.extend(other.lifetimes);
@@ -293,8 +297,8 @@ impl IoAdmission {
 }
 
 impl IoRegion {
-    pub fn new() -> Arc<Self> {
-        Self::region(None, None, None)
+    pub fn new(runtime: Arc<dyn Monotonic>) -> Arc<Self> {
+        Self::region(runtime, None, None, None)
     }
 
     pub fn child(self: &Arc<Self>) -> Arc<Self> {
@@ -302,11 +306,11 @@ impl IoRegion {
     }
 
     pub fn child_holding(self: &Arc<Self>, lifetime: Option<Arc<dyn Send + Sync>>) -> Arc<Self> {
-        Self::region(Some(Arc::clone(self)), lifetime, self.lane.clone())
+        Self::region(Arc::clone(&self.runtime), Some(Arc::clone(self)), lifetime, self.lane.clone())
     }
 
     pub fn child_in_lane(self: &Arc<Self>, lane: Arc<IoLane>) -> Arc<Self> {
-        Self::region(Some(self.clone()), None, Some(ProviderLane { lane, deployment: None }))
+        Self::region(Arc::clone(&self.runtime), Some(self.clone()), None, Some(ProviderLane { lane, deployment: None }))
     }
 
     pub fn child_in_deployment_lane(
@@ -315,6 +319,7 @@ impl IoRegion {
         deployment: Arc<str>,
     ) -> Arc<Self> {
         Self::region(
+            Arc::clone(&self.runtime),
             Some(self.clone()),
             None,
             Some(ProviderLane { lane, deployment: Some(deployment) }),
@@ -322,11 +327,13 @@ impl IoRegion {
     }
 
     fn region(
+        runtime: Arc<dyn Monotonic>,
         parent: Option<Arc<IoRegion>>,
         lifetime: Option<Arc<dyn Send + Sync>>,
         lane: Option<ProviderLane>,
     ) -> Arc<Self> {
         Arc::new(Self {
+            runtime,
             closed: Mutex::new(false),
             tasks: TaskTracker::new(),
             parent,
@@ -355,7 +362,7 @@ impl IoRegion {
                     }
                     lifetimes.push(view.clone());
                 }
-                IoAdmission { tokens: Vec::new(), lifetimes, lease }
+                IoAdmission { runtime: Arc::clone(&self.runtime), tokens: Vec::new(), lifetimes, lease }
             }
         };
         admission.tokens.push(self.tasks.token());
@@ -389,14 +396,6 @@ impl IoRegion {
     pub async fn close_and_wait(&self) {
         self.close();
         self.wait().await;
-    }
-
-    pub async fn run_blocking<T: Send + 'static>(
-        &self,
-        ctx: &ReadContext,
-        work: impl FnOnce() -> Result<T> + Send + 'static,
-    ) -> Result<T> {
-        self.run(ctx, work).await
     }
 
     pub async fn read<T, O, A>(
@@ -538,19 +537,16 @@ impl IoRegion {
         operation: IoAdmission,
         work: impl FnOnce() -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            let out = work();
-            drop(operation);
-            return out;
-        }
+        let runtime = Arc::clone(&operation.runtime);
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        tokio::task::spawn_blocking(move || {
-            let operation = operation;
-            drop(sender.send(work()));
+        runtime.offload(Box::new(move || {
+            // Cancellation drops the receiver. Destroy an undeliverable result while
+            // the admission still owns every lease, retained view and lane token.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                .unwrap_or_else(|_| Err(Error::Task("I/O worker panicked".into())));
+            drop(sender.send(result));
             drop(operation);
-        })
-        .await
-        .map_err(|error| Error::Task(error.to_string()))?;
+        })).await;
         receiver.await.map_err(|error| Error::Task(error.to_string()))?
     }
 
@@ -615,7 +611,7 @@ mod tests {
     #[tokio::test]
     async fn hosted_io_lane_keeps_a_provider_request_available_during_checkpoint_uploads() {
         let lane = IoLane::cell();
-        let owner = IoRegion::new();
+        let owner = IoRegion::new(rtdb_effects::system::monotonic());
         let region = owner.child_in_lane(lane.clone());
         let mut uploads = Vec::new();
         for _ in 0..13 {
@@ -631,9 +627,9 @@ mod tests {
         owner.close_and_wait().await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn raw_read_retains_its_opened_provider_and_exact_target_after_cancellation() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let owner = Arc::new(String::from("root"));
         let ownership = Arc::downgrade(&owner);
         let key = crate::key::ObjectKey::new("blocks/b00.binpb").unwrap();
@@ -661,9 +657,9 @@ mod tests {
         assert!(ownership.upgrade().is_none());
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn drain_waits_for_cancelled_result_destruction() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let retained = Arc::new(());
         let owner = Arc::downgrade(&retained);
         let (working, started) = tokio::sync::oneshot::channel();
@@ -671,7 +667,7 @@ mod tests {
         let (dropping, drop_started) = tokio::sync::oneshot::channel();
         let (finish_drop, drop_release) = std::sync::mpsc::channel();
         let ctx = ReadContext::foreground().with_retained_owner(retained);
-        let mut request = Box::pin(region.run_blocking(&ctx, move || {
+        let mut request = Box::pin(region.run(&ctx, move || {
             working.send(()).unwrap(); work_release.recv().unwrap();
             Ok(HeldDrop { entered: Some(dropping), release: drop_release })
         }));
@@ -685,11 +681,23 @@ mod tests {
         assert!(owner.upgrade().is_none());
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn child_io_obeys_the_injected_inline_port_even_on_a_parallel_executor() {
+        // Construct outside the executor so the port has no parallel owner.
+        let inline = std::thread::spawn(rtdb_effects::system::monotonic).join().unwrap();
+        assert!(!inline.parallel());
+        let root = IoRegion::new(inline);
+        let caller = std::thread::current().id();
+        let actual = root.child().run(&ReadContext::foreground(), || Ok(std::thread::current().id())).await.unwrap();
+        assert_eq!(actual, caller);
+        root.close_and_wait().await;
+    }
+
     #[tokio::test]
     async fn delivered_result_is_owned_by_the_caller_after_drain() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
-        let result = region.run_blocking(&ctx, || Ok(Arc::new(()))).await.unwrap();
+        let result = region.run(&ctx, || Ok(Arc::new(()))).await.unwrap();
         let weak = Arc::downgrade(&result);
         region.close_and_wait().await;
         assert!(weak.upgrade().is_some());
@@ -698,16 +706,16 @@ mod tests {
 
     #[tokio::test]
     async fn panicking_worker_releases_the_region_and_reports_the_join_failure() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
-        let result: Result<()> = region.run_blocking(&ctx, || panic!("injected I/O failure")).await;
+        let result: Result<()> = region.run(&ctx, || panic!("injected I/O failure")).await;
         assert!(matches!(result, Err(Error::Task(_))));
         region.close_and_wait().await;
     }
 
     #[tokio::test]
     async fn cancelled_async_waiter_keeps_admitted_work_until_its_final_effect() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, finish) = tokio::sync::oneshot::channel();
@@ -733,7 +741,7 @@ mod tests {
 
     #[tokio::test]
     async fn panicking_async_operation_releases_admission_and_reports_join_failure() {
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
         let result: Result<()> = region.run_async(&ctx, async { panic!("injected asynchronous I/O failure") }).await;
         assert!(matches!(result, Err(Error::Task(_))));
@@ -742,7 +750,7 @@ mod tests {
 
     #[tokio::test]
     async fn parent_close_rejects_descendants_without_waiting_for_idle_handles() {
-        let parent = IoRegion::new();
+        let parent = IoRegion::new(rtdb_effects::system::monotonic());
         let child = parent.child();
         let grandchild = child.child();
         let ctx = ReadContext::foreground();
@@ -755,7 +763,7 @@ mod tests {
 
     #[tokio::test]
     async fn child_drain_retains_cancelled_work_without_closing_siblings() {
-        let parent = IoRegion::new();
+        let parent = IoRegion::new(rtdb_effects::system::monotonic());
         let child = parent.child();
         let sibling = parent.child();
         let ctx = ReadContext::foreground();
@@ -777,10 +785,10 @@ mod tests {
         parent_close.await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn combined_admissions_retain_cancelled_result_destruction_in_both_regions() {
-        let first = IoRegion::new();
-        let second = IoRegion::new();
+        let first = IoRegion::new(rtdb_effects::system::monotonic());
+        let second = IoRegion::new(rtdb_effects::system::monotonic());
         let ctx = ReadContext::foreground();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (release, finish) = std::sync::mpsc::channel();
@@ -813,7 +821,7 @@ mod tests {
     async fn explicit_read_context_enforces_lease_cancellation_and_slot_release() {
         use std::sync::atomic::{AtomicI64, Ordering};
 
-        let region = IoRegion::new();
+        let region = IoRegion::new(rtdb_effects::system::monotonic());
         let now = Arc::new(AtomicI64::new(0));
         let clock = {
             let now = Arc::clone(&now);

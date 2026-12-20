@@ -177,8 +177,10 @@ impl KeyHomeMedia {
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
     /// this key home (IDEAL §0.1).
-    pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
-        Ok(Arc::new(keyhome::SegmentKeys::new(self.home().await?, Arc::clone(&self.kms))))
+    pub async fn segment_keys(&self, effects: &rtdb_effects::Effects) -> Result<Arc<keyhome::SegmentKeys>> {
+        Ok(Arc::new(keyhome::SegmentKeys::with_clock(
+            self.home().await?, Arc::clone(&self.kms), rtdb_keys::keyrings::UnitKeyrings::lease_clock(effects),
+        )))
     }
 }
 

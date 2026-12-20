@@ -1859,11 +1859,11 @@ mod tests {
         cfg.endpoint = Some(endpoint);
         let mut unlisted = cfg.clone();
         unlisted.endpoint = Some("http://unlisted.example:8080".into());
-        let error = unlisted.open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(), &StorageRoot::root())
+        let error = unlisted.open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
             .await.err().unwrap();
         assert!(matches!(error, Error::ProbeRefused { .. }));
         let opened = cfg
-            .open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(rtdb_effects::system::monotonic()), &StorageRoot::root())
             .await
             .unwrap();
         assert!(matches!(opened.profile.versioning, Versioning::Versioned(_)));
@@ -1905,7 +1905,7 @@ mod tests {
             let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
             cfg.endpoint = Some(endpoint);
             cfg.prefix = Some("base".into());
-            let (store, _) = open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
 
             let directory = ObjectKey::new("dir").unwrap();
             let key = ObjectKey::new("dir/key").unwrap();

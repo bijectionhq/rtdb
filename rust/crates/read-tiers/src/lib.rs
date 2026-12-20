@@ -131,7 +131,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let tiers = ReadTiers::new(Arc::clone(&cache), ns, provider, IoRegion::new());
+            let tiers = ReadTiers::new(Arc::clone(&cache), ns, provider, IoRegion::new(rtdb_effects::system::monotonic()));
             assert!(
                 tiers
                     .fill_from_peer(&good_key, good_bytes.len() as u64, &sha256(&good_bytes))
@@ -196,7 +196,7 @@ mod tests {
             Arc::clone(&cache),
             namespace,
             MemoryBlobStore::new("empty"),
-            IoRegion::new(),
+            IoRegion::new(rtdb_effects::system::monotonic()),
         );
         assert!(tiers.local(&key).await.is_none());
         let reservation = ReadReservation::funded(length, memory.reserve(length).unwrap(), None);

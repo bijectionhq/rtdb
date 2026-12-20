@@ -266,7 +266,7 @@ async fn fixture_store(endpoint: &str) -> (Arc<GcsBlobStore>, ProviderProfile) {
     let grant = Infrastructure::new(network, vec![origin], None).unwrap();
     let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(16 << 20));
     cfg.endpoint = Some(endpoint.to_owned());
-    open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new()).await.unwrap()
+    open_probed(&cfg, http, Arc::new(StaticGcsPort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap()
 }
 
 /// A `503` leaves a conditional write unknown. Controls: `412` and `429` refuse it, and a read answered `503` is busy.

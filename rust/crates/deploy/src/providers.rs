@@ -129,7 +129,7 @@ async fn node_providers(
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
-    let segment_keys = key_home.segment_keys().await?;
+    let segment_keys = key_home.segment_keys(&effects).await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
@@ -194,7 +194,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
-    let segment_keys = key_home.segment_keys().await?;
+    let segment_keys = key_home.segment_keys(&effects).await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
     if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
@@ -397,7 +397,7 @@ pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpac
             })?;
             let opened = rtdb_store_fs::FsConfig::new(dir)
                 .with_apple_sync(apple_sync()?)
-                .open(rtdb_blob::IoRegion::new(), &rtdb_blob::StorageRoot::root())
+                .open(rtdb_blob::IoRegion::new(Arc::clone(bound.effects().monotonic())), &rtdb_blob::StorageRoot::root())
                 .await?;
             Ok(opened.registers)
         }
@@ -418,7 +418,7 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = match bound.deployment() {
-        Deployment::Local(local) => local_objects(&local.directory, &root, true).await?,
+        Deployment::Local(local) => local_objects(&local.directory, &root, effects, true).await?,
         Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, true).await?,
     };
     let recovery_history = match bound.deployment() {
@@ -448,7 +448,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's worker storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
     let objects = match bound.deployment() {
-        Deployment::Local(local) => local_objects(&local.directory, &root, false).await?,
+        Deployment::Local(local) => local_objects(&local.directory, &root, effects, false).await?,
         Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, false).await?,
     };
     Ok(StorageMedia {
@@ -464,13 +464,13 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
 /// A local domain's objects through [`rtdb_store_fs::FsConfig`], under the domain's root, together with its
 /// retirement handle when `with_retirement` is true (nodes only; workers never delete).
 async fn local_objects(
-    directory: &Path, root: &rtdb_blob::StorageRoot, with_retirement: bool,
+    directory: &Path, root: &rtdb_blob::StorageRoot, effects: &Effects, with_retirement: bool,
 ) -> Result<OpenedObjects> {
     let dir = directory.join("objects");
     std::fs::create_dir_all(&dir).map_err(|error| {
         Anomaly::from_code(crate::errors::IO, format!("{}: {error}", dir.display()))
     })?;
-    let io = rtdb_blob::IoRegion::new();
+    let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
     let config = rtdb_store_fs::FsConfig::new(dir).with_apple_sync(apple_sync()?);
     let opened = config.open(Arc::clone(&io), root).await?;
     let retirement = if with_retirement { Some(Arc::new(config.open_retirement(io, root).await?)) } else { None };
@@ -482,7 +482,7 @@ async fn local_objects(
 async fn cloud_objects(
     objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, aws: &Aws, with_retirement: bool,
 ) -> Result<OpenedObjects> {
-    let io = rtdb_blob::IoRegion::new();
+    let io = rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic()));
     let wall = Arc::clone(effects.wall());
     match objects {
         CloudObjects::S3(location) => {

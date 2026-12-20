@@ -244,7 +244,7 @@ async fn fixture_store(endpoint: &str) -> (Arc<AzureBlobStore>, ProviderProfile)
     let grant = Infrastructure::new(network, vec![origin], None).unwrap();
     let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(16 << 20));
     cfg.storage_account_endpoint = Some(endpoint.to_owned());
-    open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new()).await.unwrap()
+    open_probed(&cfg, http, Arc::new(StaticAzurePort), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap()
 }
 
 #[test]

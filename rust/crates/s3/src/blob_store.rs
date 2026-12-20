@@ -1870,7 +1870,7 @@ mod tests {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
-            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("register").unwrap();
             let next = Bytes::from_static(b"next");
             let held = Tag("\"held\"".into());
@@ -2015,7 +2015,7 @@ mod tests {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
-            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("fork").unwrap();
             let id = ForkUploadId("00000000-0000-0000-0000-000000000001".parse().unwrap());
             let token = store.allocate_fork(&key, id, 4).await.unwrap();
@@ -2413,7 +2413,7 @@ mod tests {
                 let mut config = S3Config::new("test-bucket");
                 config.region = Some("us-east-1".into());
                 config.endpoint = Some(origin);
-                let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+                let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
                 let key = ObjectKey::new("staged/item").unwrap();
                 let payload = S3UploadTokenPayload {
                     operation_id: UploadOperationId::mint(),
@@ -2508,7 +2508,7 @@ mod tests {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
-            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("staged/item").unwrap();
             let payload = S3UploadTokenPayload {
                 operation_id: op,
@@ -2588,7 +2588,7 @@ mod tests {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
-            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("staged/item").unwrap();
             let empty = ForkUploadToken::mint(ForkUploadId(UploadOperationId::mint().0), store.namespace().clone(),
                 key.clone(), b"empty".to_vec());
@@ -2677,7 +2677,7 @@ mod tests {
             let mut config = S3Config::new("test-bucket");
             config.region = Some("us-east-1".into());
             config.endpoint = Some(origin);
-            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new()).await.unwrap();
+            let (store, _) = open_probed(&config, http, Arc::new(ForkTestCredentials), IoRegion::new(rtdb_effects::system::monotonic())).await.unwrap();
             let key = ObjectKey::new("staged/mp-item").unwrap();
             let token = ForkUploadToken::mint(fork_id, store.namespace().clone(), key, b"u-mp".to_vec());
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };

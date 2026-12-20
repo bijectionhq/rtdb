@@ -160,7 +160,7 @@ impl Sealer<'_> {
             assigned = self.keys.renewed(name.key(), assigned).await?;
             let object = name.key().clone();
             let source = source.clone();
-            let (attempt, assignment) = io.run_blocking(ctx, move || {
+            let (attempt, assignment) = io.run(ctx, move || {
                 let attempt = source.seal(&object, pager, &assigned)?;
                 Ok((attempt, assigned))
             }).await?;
@@ -278,6 +278,7 @@ impl UnitStore {
             });
             Ok(Self {
                 inner: backend,
+                local_io: rtdb_blob::IoRegion::new(Arc::clone(keys.monotonic())),
                 recovery_history: None,
                 recovery_digests: None,
                 keys,
@@ -287,7 +288,6 @@ impl UnitStore {
                 plaintext,
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
-                local_io: rtdb_blob::IoRegion::new(),
             })
         })
     }
@@ -347,7 +347,7 @@ impl UnitStore {
     /// store's underlying provider without exposing `UnitSpace`.
     pub fn with_disk_cache(self, cache: Arc<rtdb_read_tiers::DiskCache>, namespace: ObjectKey) -> Self {
         let blob: Arc<dyn rtdb_blob::BlobStore> = Arc::new(UnitInnerBlob(Arc::clone(&self.inner)));
-        let tiers = Arc::new(ReadTiers::new(cache, namespace, blob, rtdb_blob::IoRegion::new()));
+        let tiers = Arc::new(ReadTiers::new(cache, namespace, blob, self.local_io.child()));
         Self { tiers: Some(tiers), ..self }
     }
 

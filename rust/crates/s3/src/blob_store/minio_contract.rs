@@ -157,7 +157,7 @@ async fn blob_store_contract_over_minio() {
         eprintln!("PutBucketLifecycleConfiguration failed: {error}");
     }
 
-    let Err(error) = open_probed(&config, http, credentials, IoRegion::new()).await else {
+    let Err(error) = open_probed(&config, http, credentials, IoRegion::new(rtdb_effects::system::monotonic())).await else {
         panic!("RTDB S3 open unexpectedly accepted the MinIO bucket");
     };
     let Error::ProbeRefused { provider, reason } = error else {
@@ -234,7 +234,7 @@ async fn versioned_minio_store() -> S3BlobStore {
             region: Some(region.to_owned()),
         },
         bucket,
-        io: IoRegion::new(),
+        io: IoRegion::new(rtdb_effects::system::monotonic()),
     }
 }
 

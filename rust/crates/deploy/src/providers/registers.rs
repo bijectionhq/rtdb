@@ -104,7 +104,7 @@ async fn controls(
     let creds = Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(
         scope.credentials().clone(), Arc::clone(effects.wall()),
     ));
-    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(), &StorageRoot::root()).await?;
+    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic())), &StorageRoot::root()).await?;
     Ok(opened.registers)
 }
 
