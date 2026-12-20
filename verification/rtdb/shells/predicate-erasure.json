@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-core/src/erasure/policy.rs"
+      ],
+      "require": {
+        "the fresh upper bound must precede the cutoff less the margin": "let cutoff = deadline\\.0\\.checked_sub\\(micros\\(EraseInflight::DELIVERY_MARGIN\\)\\)\\.map\\(Timestamp\\);\\s*if cutoff\\.is_some_and\\(\\|cutoff\\| lapse::before\\(cutoff, witnessed_upper\\)\\) \\{ return Ok\\(\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "restore binds the erase section to the recorded head": "(?s)HeadCut::anchored\\(self\\.cut, lineage\\.bytes\\(\\), erasure\\.bytes\\(\\)\\).*?let erase_section = snapshots\\.section\\(Erasure::NAME\\).*?if HeadCut::anchored\\(cut, section\\.bytes\\(\\), erase_section\\.bytes\\(\\)\\) != anchor \\{\\s*return Err\\(invalid\\(.*?if erasure\\.last_erase\\(\\)\\.is_some_and\\(\\|last\\| last > cut\\.basis\\.position\\(\\)\\) \\{\\s*return Err\\(invalid\\("
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
@@ -44,8 +60,8 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "every missed own erase contributes its recorded bound": "let\\s+mut\\s+earliest\\s+=\\s+self\\.ledgers;\\s+for\\s+\\(position,\\s+t_e\\)\\s+in\\s+\\&self\\.own\\s+\\{\\s+let\\s+deadline\\s+=\\s+bound\\(\\*position\\)\\?\\.deadline\\(\\*t_e\\);\\s+earliest\\s+=\\s+Some\\(earliest\\.map_or\\(deadline,\\s+\\|earliest\\|\\s+earliest\\.min\\(deadline\\)\\)\\);\\s+\\}",
-        "work checks both masks and folded erases beyond its basis": "let\\s+masks\\s+=\\s+current\\.erase_masks\\(\\);\\s+let\\s+ledgers\\s+=\\s+if\\s+Arc::ptr_eq\\(\\&masks,\\s+\\&self\\.masks\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+masks\\.earliest_unheld_deadline\\(\\&self\\.masks,\\s+\\|t_e\\|\\s+unrecorded\\.deadline\\(t_e\\)\\)\\s+\\};\\s+let\\s+own\\s+=\\s+current\\.erases_above\\(self\\.position\\);"
+        "the fold supplies one paired suffix to the writer": "let own = head\\.erases_above\\(basis\\.position\\)\\?;\\s*let \\(current, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(own\\)\\.await\\?;",
+        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return None; \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks, \\|t_e\\| unrecorded\\.deadline\\(t_e\\)\\).*?let ledger = basis\\.ledger_deadline\\(head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), current\\);\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};"
       }
     },
     {
@@ -54,7 +70,7 @@
       ],
       "require": {
         "the applied head supplies read masks": "impl\\s+rtdb_fold_core::erasure::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\s+\\{\\s+crate::read::masks\\(self\\)\\s+\\}",
-        "the applied head supplies folded own erases beyond the captured position": "impl\\s+rtdb_fold_core::erasure::EraseHead\\s+for\\s+HeadState\\s+\\{\\s+fn\\s+erases_above\\(&self,\\s+position:\\s+u64\\)\\s+->\\s+Vec<\\(u64,\\s+Timestamp\\)>\\s+\\{\\s+self\\.meta\\.erasure\\(\\)\\.erases_above\\(position\\)\\s+\\}"
+        "the applied head supplies folded own erases beyond the captured position": "pub fn erases_above\\(&self, position: u64\\) -> Result<Vec<\\(u64, Timestamp\\)>> \\{\\s*self\\.meta\\.erasure\\(\\)\\.erases_above\\(position\\)\\s*\\}"
       }
     },
     {
@@ -62,7 +78,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "an erase closed above the work basis forces the earliest timestamp": "if\\s+let\\s+Some\\(closed\\)\\s+=\\s+self\\.closed_through\\.filter\\(\\|closed\\|\\s+\\*closed\\s+>\\s+position\\)\\s+\\{\\s+return\\s+vec!\\[\\(closed,\\s+Timestamp::MIN\\)\\];\\s+\\}"
+        "closed and straddling spans refuse delivery": "(?s)if self\\.closed_through\\.is_some_and\\(\\|closed\\| closed > position\\) \\{ return Err\\(incomplete\\(\\)\\); \\}.*?self\\.deadlines\\.range\\(\\.\\.position\\)\\.next_back\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.deadlines\\.range\\(position\\.\\.\\)\\) \\{\\s*if due\\.through\\(start\\) <= position \\{ continue; \\}\\s*match due\\.observation \\{\\s*Observation::Admitted\\(time\\) => own\\.push\\(\\(start, time\\)\\),\\s*Observation::CompactedThrough\\(_\\) => return Err\\(incomplete\\(\\)\\),"
       }
     },
     {
@@ -99,7 +115,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "let\\s+\\(current,\\s+bounds,\\s+keeper_time\\)\\s+=\\s+writes\\.erase_inflight\\(positions\\)\\.await\\?;[\\s\\S]*?let\\s+deadline\\s+=\\s+missed\\.deadline\\(\\|position\\|\\s+Ok\\(bounds\\[&position\\]\\)\\)\\?;[\\s\\S]*?Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.upper\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one": "(?s)let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let witnessed = match keeper_time \\{\\s*Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s*None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),.*?Ok\\(now\\) => require_within\\(deadline, now\\.upper\\(\\)\\),\\s*Err\\(error\\) => Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -123,7 +139,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s+let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s+let mut bounds = BTreeMap::new\\(\\);\\s+for position in positions \\{\\s+bounds\\.insert\\(position, erasure\\.recorded_inflight\\(position\\)\\.await\\?\\);\\s+\\}\\s+Ok\\(\\(current, bounds, witnesses\\)\\)"
+        "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s*let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_inflight\\(position\\)\\.await\\?\\.deadline\\(admitted\\);\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(current, earliest, witnesses\\)\\)"
       }
     },
     {

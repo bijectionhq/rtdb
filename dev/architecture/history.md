@@ -135,6 +135,11 @@ The hosted reader merges the signed positions into each table's positioned Chang
 A marker carries only its writer receipt and table, and a governed table admits the marker only under unrestricted visibility.
 With only table membership available, the marker matches an every-place interest with no row filter.
 In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`; cuts strictly inside `(cap, marker)` are refused with typed `Undone{marker, cap}`.
+The authenticated head section commits to the cut and both length-delimited lineage and erasure payloads.
+Restore compares those bytes before accepting even an individually valid empty erase register.
+The last exact, compacted or closed erase position must fit within the restored head.
+This detects section substitution under a retained head and relies on the enclosing root for the head's own authenticity.
+
 Restore links and undone intervals use versions.
 Each signed marker frame binds its version to its home LSN, which identifies the opened incarnation in named Heads and the floor inventory.
 The retained restore index resolves the previous marker version to an LSN, where the reader verifies the predecessor's signed opening against both coordinates.

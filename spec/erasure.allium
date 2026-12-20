@@ -404,6 +404,12 @@ rule FamilyReadAdmitsCommittedErase {
 -- Each path that hands on an answer captured under one closure judges the closure again before the answer leaves, in exactly one of five ways.
 -- A single protected answer rechecks the closure at release (FamilyReadRelease, or SpeculativeReadRelease comparing the whole admission fingerprint).
 -- A change page rechecks the closure after the page is read and before it returns (require_current_family).
+-- The fold holds up to 1024 open deadline entries in position order.
+-- On overflow the last entry keeps the earliest legal deadline and the last absorbed erase position instead of one admission time.
+-- Closure covers that entire span and restoration requires disjoint advancing entries with their exact observation kind.
+-- A basis below a closed or compacted endpoint refuses ErasedSinceBasis before any partial admission list can authorize delivery.
+-- Otherwise each own admission above the basis contributes its position-specific deadline to one minimum.
+-- A failed lookup yields no minimum and an empty own suffix still owes the independent family mask check.
 -- Work that may outlive one delivery window rechecks the closure and judges the recorded in-flight deadline of every erase it missed on fresh keeper time (check_erased_since).
 -- It is served only while the witness's upper bound lies strictly before the earliest such deadline less EraseInflight::DELIVERY_MARGIN, so its round provably began with enough margin for its delivery window to complete before the deadline whichever f answering keepers are faulty; a straddling, inside-margin, or unavailable witness refuses ErasedSinceBasis.
 -- A lower bound would not do: one slow faulty answer drags it arbitrarily far back.

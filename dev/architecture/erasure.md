@@ -145,6 +145,18 @@ Exact reads distinguish retirement from absence even before a retried collector 
 Single-owner collection takes the minimum floor from checkpoint-verified published roots of the whole lineage, including recursive forks and loss successors until their disposals settle.
 A member awaiting its first checked root holds the family minimum.
 An in-progress disposal retains a separate family edge after unlink so it still constrains the floor until the disposal receipt lands.
+The open erase register keeps at most 1024 entries.
+When full, the newest span retains its first key, minimum legal deadline and final position.
+A reader at 1024 can miss erase 1025 even when both share one deadline entry.
+An individual admission can no longer be reconstructed for that span, so delivery below its end refuses and closure retires through its end.
+A reader at or above the endpoint still owes the ledger check.
+The checkpoint records either an admission time or a strictly later endpoint, and the continuation digest includes each observation even after an earlier closure.
+`check_erased_since` takes one exact suffix from the held head and sends each position with its admission time.
+The writer resolves the existing positional lookup for every pair, returning only the earliest cutoff after all lookups finish.
+A failed lookup aborts the round.
+The independent mask deadline participates even for an empty suffix.
+A nonempty minimum requires a fresh keeper upper bound strictly before the cutoff less the delivery margin.
+
 Collection judges the witness window, decision lease plus skew and recorded in-flight bound against the keepers' witnessed lower bound.
 It preserves the joined protection-generation floors when retiring exact-generation evidence.
 For each protection, `GenerationFloors::of_arm` takes the maximum successor of the selected erase generations.

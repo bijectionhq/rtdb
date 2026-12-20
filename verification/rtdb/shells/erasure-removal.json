@@ -297,7 +297,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)": "let\\ deadline\\ =\\ Due\\ \\{\\ deadline:\\ erase_by,\\ admitted:\\ now\\ \\};"
+        "an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)": "self\\.deadlines\\.insert\\(position, Due \\{ deadline: erase_by, observation: Observation::Admitted\\(now\\) \\}\\);"
       }
     },
     {

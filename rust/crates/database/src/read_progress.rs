@@ -4,7 +4,7 @@ use logkeeper_contract::Lsn;
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
-use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_within};
+use rtdb_fold_core::erasure::{EraseBasis, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
@@ -282,7 +282,7 @@ fn activity_uncertain(head: &HeadState, after: u64) -> bool {
     use rtdb_value::schema::Schema;
 
     // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
-    !head.erases_above(after).is_empty()
+    head.has_erase_above(after)
         || head.meta.restores().last().is_some_and(|restore| restore.at > after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
         || !head.meta.admitted_schemas().schemas()
@@ -357,37 +357,9 @@ impl InflightBasis {
         Ok(())
     }
 
-    /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
-    /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
-    /// database's own folded above its position, whose recorded bounds its ledger holds.
-    fn missed(&self, current: &impl EraseHead, unrecorded: EraseInflight) -> Option<Missed> {
-        let masks = current.erase_masks();
-        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
-            masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
-        };
-        let own = current.erases_above(self.position);
-        (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
-    }
-}
-
-/// The erases a piece of work in flight misses.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Missed {
-    /// The earliest in-flight deadline of those its chain's ledgers hold.
-    pub ledgers: Option<Timestamp>,
-    /// Its own database's, by position, with their admission times.
-    pub own: Vec<(u64, Timestamp)>,
-}
-
-impl Missed {
-    /// The earliest deadline of every missed erase, `bound` giving each own erase's recorded bound by its position.
-    fn deadline(&self, mut bound: impl FnMut(u64) -> Result<EraseInflight>) -> Result<Timestamp> {
-        let mut earliest = self.ledgers;
-        for (position, t_e) in &self.own {
-            let deadline = bound(*position)?.deadline(*t_e);
-            earliest = Some(earliest.map_or(deadline, |earliest| earliest.min(deadline)));
-        }
-        earliest.ok_or_else(|| Anomaly::from_code(crate::errors::NO_MISSED_ERASE, "Work missed no erase"))
+    fn ledger_deadline(&self, masks: &Arc<LineageErasures>, unrecorded: EraseInflight) -> Option<Timestamp> {
+        if Arc::ptr_eq(masks, &self.masks) { return None; }
+        masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
     }
 }
 
@@ -407,10 +379,10 @@ pub(crate) async fn check_erased_since(
             return Err(retirement::erase_retired());
         }
     }
-    let positions = head.erases_above(basis.position).into_iter().map(|(position, _)| position).collect();
-    let (current, bounds, keeper_time) = writes.erase_inflight(positions).await?;
-    let Some(missed) = basis.missed(head, current) else { return Ok(()) };
-    let deadline = missed.deadline(|position| Ok(bounds[&position]))?;
+    let own = head.erases_above(basis.position)?;
+    let (current, own_deadline, keeper_time) = writes.erase_inflight(own).await?;
+    let ledger = basis.ledger_deadline(head.snapshot().lineage_erasures(), current);
+    let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return Ok(()) };
     let witnessed = match keeper_time {
         Some(time) => time.witness_scope().await,
         None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
@@ -497,10 +469,12 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
 
 #[cfg(test)]
 #[test]
-fn missed_erase_uses_the_bound_recorded_at_its_position() {
-    let hour = std::time::Duration::from_secs(60 * 60);
-    let missed = Missed { ledgers: None, own: vec![(7, Timestamp(100))] };
-    let recorded = EraseInflight::recorded(hour).unwrap();
-    assert_eq!(missed.deadline(|position| { assert_eq!(position, 7); Ok(recorded) }).unwrap(), Timestamp(100 + i64::try_from(hour.as_micros()).unwrap()));
-    assert_eq!(Missed { ledgers: Some(Timestamp(50)), ..missed }.deadline(|_| Ok(recorded)).unwrap(), Timestamp(50));
+fn a_new_closure_constrains_delivery_without_an_own_erase() {
+    let basis = InflightBasis { position: 7, masks: Arc::default() };
+    let current = EraseInflight::default();
+    assert_eq!(basis.ledger_deadline(&basis.masks, current), None);
+    let mut masks = LineageErasures::default();
+    masks.close_units([[1; 32]], Timestamp(50));
+    masks.close_units([[2; 32]], Timestamp(40));
+    assert_eq!(basis.ledger_deadline(&Arc::new(masks), current), Some(Timestamp(40)));
 }

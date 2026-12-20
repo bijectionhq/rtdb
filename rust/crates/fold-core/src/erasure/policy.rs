@@ -209,11 +209,6 @@ pub trait EraseBasis {
     fn erase_masks(&self) -> Arc<LineageErasures>;
 }
 
-/// Supplies the current ledger masks and local erase history when work is delivered.
-pub trait EraseHead: EraseBasis {
-    fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)>;
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

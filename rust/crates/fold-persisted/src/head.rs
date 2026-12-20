@@ -884,14 +884,19 @@ impl HeadState {
         )
     }
 
+    pub fn has_erase_above(&self, position: u64) -> bool {
+        self.meta.erasure().last_erase().is_some_and(|last| last > position)
+    }
+
+    pub fn erases_above(&self, position: u64) -> Result<Vec<(u64, Timestamp)>> {
+        self.meta.erasure().erases_above(position)
+    }
+
     pub fn erasure_fingerprint(&self) -> [u8; 32] {
-        use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
+        use rtdb_fold_core::erasure::EraseBasis;
         use sha2::{Digest, Sha256};
         let mut digest = Sha256::new_with_prefix(self.erase_masks().read_fingerprint());
-        for (position, time) in self.erases_above(0) {
-            digest.update(position.to_be_bytes());
-            digest.update(time.0.to_be_bytes());
-        }
+        self.meta.erasure().fingerprint_into(&mut digest);
         digest.finalize().into()
     }
 }
@@ -899,10 +904,6 @@ impl HeadState {
 impl rtdb_fold_core::erasure::EraseBasis for HeadState {
     fn erase_position(&self) -> u64 { self.cut().basis.position() }
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
-}
-
-impl rtdb_fold_core::erasure::EraseHead for HeadState {
-    fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
 }
 
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {

@@ -15,8 +15,9 @@ message BasisEntry {
 
 // The head's cut: the last transaction it folded, the version and system time its root image stands at.
 message HeadCutSnapshot {
-  // SHA-256 of the entire lineage section payload, including inherited intervals.
-  optional bytes lineage_digest = 3;
+  reserved 3;
+  // SHA-256 over the cut and length-delimited lineage and erasure sections.
+  optional bytes history_digest = 4;
   optional BasisEntry basis = 1;
   optional sint64 system_time = 2;
 }
@@ -143,8 +144,11 @@ message ClosedPin {
 message EraseDeadlineEntry {
   optional uint64 at = 1;
   optional sint64 deadline = 2;
-  // The erase's admission time. Absent in an entry recorded before it was kept, which was stamped under the default bound.
-  optional sint64 admitted = 3;
+  reserved 3;
+  oneof observation {
+    sint64 admitted = 4;
+    uint64 compacted_through = 5;
+  }
 }
 
 message ErasureSnapshot {

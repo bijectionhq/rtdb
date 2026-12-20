@@ -754,14 +754,15 @@ impl IndexHead {
 
     fn snapshots(&self) -> Result<Vec<Section>> {
         let lineage = Framed::encode(&self.lineage)?.into_untyped();
+        let erasure = Framed::encode(&self.erasure)?.into_untyped();
         let mut sections = vec![
-            Framed::encode(&HeadCut::anchored(self.cut, lineage.bytes()))?.into_untyped(),
+            Framed::encode(&HeadCut::anchored(self.cut, lineage.bytes(), erasure.bytes()))?.into_untyped(),
             self.admitted.section()?,
             Framed::encode(&self.witness)?.into_untyped(),
             lineage,
             Framed::encode(&self.definitions)?.into_untyped(),
             Framed::encode(&self.retention)?.into_untyped(),
-            Framed::encode(&self.erasure)?.into_untyped(),
+            erasure,
             Framed::encode(&self.text_epochs)?.into_untyped(),
             Framed::encode(&self.catalog)?.into_untyped(),
             Framed::encode(&self.live)?.into_untyped(),
@@ -819,8 +820,13 @@ impl IndexHead {
         let anchor: HeadCut = snapshot(snapshots)?;
         let cut = anchor.0;
         let section = snapshots.section(Lineage::NAME).ok_or_else(|| invalid("Missing lineage snapshot"))?;
-        if HeadCut::anchored(cut, section.bytes()) != anchor {
-            return Err(invalid("The lineage snapshot differs from the history bound to the head cut"));
+        let erase_section = snapshots.section(Erasure::NAME).ok_or_else(|| invalid("Missing erasure snapshot"))?;
+        if HeadCut::anchored(cut, section.bytes(), erase_section.bytes()) != anchor {
+            return Err(invalid("The lineage or erasure snapshot differs from the history bound to the head cut"));
+        }
+        let erasure: Erasure = snapshot(snapshots)?;
+        if erasure.last_erase().is_some_and(|last| last > cut.basis.position()) {
+            return Err(invalid("The erasure snapshot extends beyond the recorded head"));
         }
         let text_epochs: TextEpochs = match snapshots.decode_section()? {
             Some(epochs) => epochs,
@@ -869,7 +875,7 @@ impl IndexHead {
             definitions,
             retention,
             admitted,
-            erasure: snapshot(snapshots)?,
+            erasure,
             grouped_expiry_carries,
             total_clearance: Default::default(),
             text_epochs,
@@ -1611,6 +1617,22 @@ mod tests {
         let without_cut = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != HeadCut::NAME).cloned().collect()).unwrap();
         assert_eq!(Head::<()>::restore_base(&without_cut, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
+    }
+
+    #[test]
+    fn a_same_cut_empty_erase_register_cannot_replace_the_recorded_one() -> Result<()> {
+        let inventory = crate::catalog::roots::base_inventory();
+        let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) })?;
+        let absent = head.snapshots()?;
+        let present = head.record_erase(Timestamp(2000))?.snapshots()?;
+        let restored = DbHead::restore(&present, &inventory)?;
+        assert_eq!(restored.erasure().erases_above(8)?, vec![(9, Timestamp(900))]);
+        let replaced = Entry::new(present.sections().iter().map(|section| {
+            if section.family() == Erasure::NAME { absent.section(Erasure::NAME).unwrap().clone() }
+            else { section.clone() }
+        }).collect())?;
+        assert_eq!(DbHead::restore(&replaced, &inventory).unwrap_err().code, crate::errors::INVALID_FOLD);
+        Ok(())
     }
 
     #[test]

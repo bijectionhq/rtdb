@@ -1,4 +1,5 @@
 import RTDB.Erase.Forks
+import RTDB.Erase.Inflight
 import RTDB.Erase.Physical
 import RTDB.Erase.Views
 import RTDB.System.Assumptions
@@ -35,6 +36,23 @@ theorem inflight_served_round_began_before_deadline
   have upper := (shared.witnessed_round_sound verified).2
   have before : check.witnessed.latestBeginUs < deadline := inflightServed_iff.mp served
   omega
+
+open RTDB.Erase.Inflight in
+/-- X-7 applied to each actual missed admission after the actor returned a complete minimum.
+The threshold includes the delivery margin, as in require_within. -/
+theorem folded_delivery_round_precedes_each_cutoff
+    (shared : Assumptions params env) {check : KeeperRound} (verified : check ∈ env.keeperRounds)
+    (lookup : Nat → Option Nat) (history : List (Nat × Int)) (held : Nat) (ledger : Option Int)
+    (served : ∃ result, resolveOwn lookup (history.filter fun pair => decide (held < pair.1)) none = some result ∧
+      beforeEach (check.witnessed.latestBeginUs + deliveryMargin) result ∧
+      beforeEach (check.witnessed.latestBeginUs + deliveryMargin) ledger) :
+    ∀ pair ∈ history, held < pair.1 → ∃ micros, lookup pair.1 = some micros ∧
+      check.origin < acknowledgeBy ⟨pair.2, micros⟩ deliveryMargin := by
+  intro pair member missed
+  obtain ⟨micros, found, allowed⟩ := ((delivery_from_fold lookup history held ledger
+    check.witnessed.latestBeginUs).mp served).2 pair member missed
+  exact ⟨micros, found, shared.inflight_served_round_began_before_deadline verified
+    (inflightServed_iff.mpr (acknowledgeable_iff.mp allowed))⟩
 
 /-- The in-flight deadline runs from the erase's system time `t_e`, at or after its own round's witnessed upper bound
 (the writer's witnessed grant), so it lies at least `inflight` after the true start of that round. -/
@@ -88,7 +106,7 @@ theorem late_erasure_gate_exact
   rw [Erase.Views.withheld_iff, refused]
   simp
 
-/-- Work that missed several erases is judged against the earliest of their deadlines (`read_progress::Missed::deadline`),
+/-- Work that missed several erases is judged against the earliest of their deadlines (`read_progress::check_erased_since`),
 so a check late for any one of them withholds. -/
 theorem late_inherited_erasure_gate_exact
     (shared : Assumptions params env)

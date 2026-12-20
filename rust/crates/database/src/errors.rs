@@ -9,7 +9,6 @@ pub const DATABASE_NOT_HELD: Code = Code::new("rtdb.node/database-not-held", Kin
 pub const DB_EXISTS: Code = Code::new("rtdb.cell/db-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const FOLLOWER_SOURCE: Code = Code::new("rtdb/follower-source", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const MULTI_ATTACHMENT: Code = Code::new("rtdb/multi-attachment", Kind::Incorrect(IncorrectKind::Invalid));
-pub const NO_MISSED_ERASE: Code = Code::new("rtdb.index/no-missed-erase", Kind::Fault(FaultKind::Internal));
 pub const NO_SUCH_DB: Code = Code::new("rtdb.cell/no-such-db", Kind::NotFound(NotFoundKind::NotFound));
 pub const REPLICA_CLOSED: Code = Code::new("rtdb/replica-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decision", Kind::Unsupported(UnsupportedKind::Unsupported));

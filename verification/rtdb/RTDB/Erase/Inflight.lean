@@ -151,6 +151,100 @@ theorem acknowledgeable_iff {entry : Entry} {margin : Nat} {upper : Time} :
     acknowledgeable entry margin (some upper) ↔ upper < acknowledgeBy entry margin := by
   simp [acknowledgeable, canon, Witness.before]
 
+/-- The writer visits the entire ordered input from the fold.
+Outer none is an interrupted or failed bound lookup.
+A completed empty input alone leaves an initially empty accumulator empty. -/
+def resolveOwn (lookup : Nat → Option Nat) : List (Nat × Time) → Option Time → Option (Option Time)
+  | [], held => some held
+  | (position, admitted) :: rest, held =>
+    match lookup position with
+    | none => none
+    | some micros => resolveOwn lookup rest (some (recordEarlier held (deadline admitted micros)))
+
+def beforeEach (threshold : Time) (held : Option Time) : Prop :=
+  ∀ cutoff, held = some cutoff → threshold < cutoff
+
+private theorem before_record (threshold cutoff : Time) (held : Option Time) :
+    beforeEach threshold (some (recordEarlier held cutoff)) ↔
+      beforeEach threshold held ∧ threshold < cutoff := by
+  cases held <;> simp [beforeEach, recordEarlier, Int.lt_min, and_comm]
+
+/-- Every future threshold observes precisely the same decision as checking
+each original pair. No successful prefix can stand for a failed lookup. -/
+theorem resolve_own_iff (lookup : Nat → Option Nat) (own : List (Nat × Time))
+    (threshold : Time) (held : Option Time) :
+    (∃ result, resolveOwn lookup own held = some result ∧ beforeEach threshold result) ↔
+      beforeEach threshold held ∧ ∀ pair ∈ own, ∃ micros, lookup pair.1 = some micros ∧
+        threshold < deadline pair.2 micros := by
+  induction own generalizing held with
+  | nil => simp [resolveOwn]
+  | cons pair rest ih =>
+    obtain ⟨position, admitted⟩ := pair
+    cases found : lookup position with
+    | none => simp [resolveOwn, List.forall_mem_cons, found]
+    | some micros =>
+      simp only [resolveOwn, found, ih, before_record, List.forall_mem_cons]
+      simp [found, and_assoc]
+
+/-- The independent domain is the fold's exact admissions, prior to filtering
+by the held head. The ledger may still constrain an empty local suffix. -/
+theorem delivery_from_fold (lookup : Nat → Option Nat) (history : List (Nat × Time))
+    (held : Nat) (ledger : Option Time) (upper : Time) :
+    (∃ result, resolveOwn lookup (history.filter fun pair => decide (held < pair.1)) none = some result ∧
+      beforeEach (upper + deliveryMargin) result ∧ beforeEach (upper + deliveryMargin) ledger) ↔
+      beforeEach (upper + deliveryMargin) ledger ∧
+        ∀ pair ∈ history, held < pair.1 → ∃ micros, lookup pair.1 = some micros ∧
+          acknowledgeable ⟨pair.2, micros⟩ deliveryMargin (some upper) := by
+  have all := resolve_own_iff lookup (history.filter fun pair => decide (held < pair.1))
+    (upper + deliveryMargin) none
+  constructor
+  · rintro ⟨result, resolved, allowed, family⟩
+    refine ⟨family, ?_⟩
+    intro pair member missed
+    obtain ⟨micros, found, fits⟩ := (all.mp ⟨result, resolved, allowed⟩).2 pair
+      (List.mem_filter.mpr ⟨member, decide_eq_true missed⟩)
+    refine ⟨micros, found, acknowledgeable_iff.mpr ?_⟩
+    change upper < deadline pair.2 micros - (deliveryMargin : Int)
+    omega
+  · rintro ⟨family, allowed⟩
+    have result : ∃ cutoff, resolveOwn lookup (history.filter fun pair => decide (held < pair.1)) none =
+        some cutoff ∧ beforeEach (upper + deliveryMargin) cutoff := by
+      apply all.mpr
+      refine ⟨by simp [beforeEach], ?_⟩
+      intro pair selected
+      obtain ⟨member, missed⟩ := List.mem_filter.mp selected
+      obtain ⟨micros, found, fits⟩ := allowed pair member (of_decide_eq_true missed)
+      refine ⟨micros, found, ?_⟩
+      have bound := acknowledgeable_iff.mp fits
+      change upper < deadline pair.2 micros - (deliveryMargin : Int) at bound
+      omega
+    obtain ⟨cutoff, resolved, fits⟩ := result
+    exact ⟨cutoff, resolved, fits, family⟩
+
+/-- A compacted run has no individual admission times.
+An ordered append extends its endpoint even when the minimum legal deadline stays fixed. -/
+theorem compacted_span_refusal (start last held : Nat) (tail : List Nat)
+    (ordered : start ≤ last) (bounded : ∀ p ∈ tail, p ≤ last) :
+    held < last ↔ ∃ p ∈ start :: (tail ++ [last]), held < p := by
+  constructor
+  · intro missed
+    exact ⟨last, by simp, missed⟩
+  · rintro ⟨p, member, missed⟩
+    have le : p ≤ last := by
+      rcases List.mem_cons.mp member with first | rest
+      · exact Nat.le_trans (Nat.le_of_eq first) ordered
+      rcases List.mem_append.mp rest with mid | final
+      · exact bounded p mid
+      · exact Nat.le_of_eq (List.mem_singleton.mp final)
+    exact Nat.lt_of_lt_of_le missed le
+
+theorem a_span_start_alone_misses_the_next_erase :
+    ¬ (1024 : Nat) < 1024 ∧ (1024 : Nat) < 1025 := by decide
+
+theorem unresolved_second_erase_refuses (held : Option Time) :
+    resolveOwn (fun p => if p = 7 then some 60000000 else none) [(7, 100), (9, 100)] held = none := by
+  simp [resolveOwn]
+
 /-- The erase acknowledgement bound (formerly Premise ledger X-16), discharged by the check. The
 writer takes the witness round after the erase's entry, mark and ledger refresh made it visible,
 so visibility precedes the round's start, which the round's upper bound bounds (X-7: the witness is
@@ -210,6 +304,8 @@ theorem a_margin_below_the_window_admits_a_late_release :
 theorem the_delivery_window_fits_the_margin_and_the_margin_the_least_bound :
     deliveryWindow * 3 ≤ deliveryMargin * 2 ∧ deliveryMargin < 60000000 := by decide
 
+#print axioms delivery_from_fold
+#print axioms compacted_span_refusal
 #print axioms ledger_deadline_bounds_every_record_in_a_missed_range
 #print axioms combined_cutoff_bounds_each_missed_own_erase
 #print axioms acknowledged_erase_releases_every_missed_answer_before_its_cutoff

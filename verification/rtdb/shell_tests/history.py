@@ -579,8 +579,8 @@ class HistoryShellTests(ShellCase):
              'state.transactions.clone().with_legal_erasure_bound(self.database.options.legal_erasure_bound);',
              ('state.transactions.clone();',)),
             ("an erase's ledger entry holds the deadline its receipt stated, with its admission time, whatever bound a later erase runs under (K11)",
-             'let deadline = Due { deadline: erase_by, admitted: now };',
-             ('let deadline = Due { deadline: rtdb_history::erasure_time::legal_erase_by(now), admitted: now };',)),
+             'self.deadlines.insert(position, Due { deadline: erase_by, observation: Observation::Admitted(now) });',
+             ('self.deadlines.insert(position, Due { deadline: rtdb_history::erasure_time::legal_erase_by(now), observation: Observation::Admitted(now) });',)),
             ("a staged erase records the deadline its record's receipt stated (K11)",
              'Effect::FamilyErase { .. } => meta = meta.record_erase(erase_by()?)?,',
              ('Effect::FamilyErase { .. } => meta = meta.record_erase(rtdb_history::erasure_time::legal_erase_by(cut.system_time))?,',)),
@@ -2674,17 +2674,35 @@ class HistoryShellTests(ShellCase):
     def test_inflight_deadline_controls(self):
         shell = "predicate-erasure"
         self.check_rejected_replacements(
-            shell, "equality at the witnessed deadline is admitted", "if witnessed_lower <= deadline { return Ok(()); }",
-            ("if witnessed_lower < deadline { return Ok(()); }",),
+            shell, "restore binds the erase section to the recorded head",
+            "HeadCut::anchored(cut, section.bytes(), erase_section.bytes())",
+            ("HeadCut::anchored(cut, section.bytes(), &[])",),
         )
         self.check_rejected_replacements(
-            shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
-            "require_within(deadline, now.lower())", ("require_within(deadline, now.upper())",),
+            shell, "the fresh upper bound must precede the cutoff less the margin",
+            "lapse::before(cutoff, witnessed_upper)", ("witnessed_upper <= cutoff",),
         )
         self.check_rejected_replacements(
-            shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
-            "let deadline = missed.deadline(|position| Ok(bounds[&position]))?;",
-            ("let deadline = Timestamp(i64::MAX);",),
+            shell, "closed and straddling spans refuse delivery", "due.through(start) <= position",
+            ("start <= position", "due.through(start) < position"),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "erasure.recorded_inflight(position).await?.deadline(admitted)",
+            ("current.deadline(admitted)", "erasure.recorded_inflight(position + 1).await?.deadline(admitted)"),
+        )
+        self.check_rejected_replacements(
+            shell, "the actor resolves each missed erase at its recorded in-flight bound",
+            "for (position, admitted) in own {", ("for (position, admitted) in own.into_iter().take(1) {",),
+        )
+        self.check_rejected_replacements(
+            shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
+            "require_within(deadline, now.upper())", ("require_within(deadline, now.lower())",),
+        )
+        self.check_rejected_replacements(
+            shell, "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
+            "own_deadline.into_iter().chain(ledger).min()",
+            ("own_deadline", "ledger", "own_deadline.into_iter().chain(ledger).max()"),
         )
         self.check_rejected_replacements(
             shell, "an IID masked only through an earlier admission still misses the next one",
@@ -2727,8 +2745,8 @@ class HistoryShellTests(ShellCase):
             ".chain(missed_ledger).min()", (".min()",),
         )
         self.check_rejected_replacements(
-            shell, "an erase closed above the work basis forces the earliest timestamp",
-            "if let Some(closed) = self.closed_through.filter(|closed| *closed > position) { return vec![(closed, Timestamp::MIN)]; }",
+            shell, "closed and straddling spans refuse delivery",
+            "if self.closed_through.is_some_and(|closed| closed > position) { return Err(incomplete()); }",
             ("",),
         )
         self.check_rejected_replacements(

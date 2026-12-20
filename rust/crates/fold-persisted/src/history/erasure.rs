@@ -12,23 +12,36 @@ use crate::{history::DbHead, meta::Map};
 /// The kept counts of some logical places, keyed as a head holds them: projection section, place and admission coordinate.
 pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>;
 
-/// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
-/// earlier for every erase it then stands for.
-const OPEN_ERASURES: usize = 1024;
+pub(super) const OPEN_ERASURES: usize = 1024;
 
-/// One open erase's recorded due: the legal deadline its receipt stated, which stamps the bound in force at its commit, and its
-/// admission time. A later change of the deployment's bound never moves either (SHARD-v2 §5.1 K11).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Due {
-    pub(crate) deadline: Timestamp,
-    pub(crate) admitted: Timestamp,
+/// A compacted span retains its last position, since readers inside it can miss later erases.
+/// Its minimum legal deadline cannot supply the individual in-flight bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Observation {
+    Admitted(Timestamp),
+    CompactedThrough(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Due {
+    pub(super) deadline: Timestamp,
+    pub(super) observation: Observation,
+}
+
+impl Due {
+    pub(super) fn through(self, start: u64) -> u64 {
+        match self.observation {
+            Observation::Admitted(_) => start,
+            Observation::CompactedThrough(end) => end,
+        }
+    }
 }
 
 /// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Erasure {
     /// By the erase's position.
-    pub(crate) deadlines: Map<u64, Due>,
+    pub(super) deadlines: Map<u64, Due>,
     /// The newest erase dropped from `deadlines` once the head passed its deadline.
     pub(crate) closed_through: Option<u64>,
     /// Each issuer's reflected ledger prefixes and the receiving log version that took each one.
@@ -415,21 +428,46 @@ impl Erasure {
 
     fn record(&mut self, head: Cut, erase_by: Timestamp) {
         let (position, now) = (head.basis.position(), head.system_time);
-        if self.deadlines.contains_key(&position) { return; }
+        if self.last_erase().is_some_and(|last| position <= last) { return; }
         while let Some((oldest, due)) = self.deadlines.get_min().map(|(at, due)| (*at, *due)) {
             if due.deadline >= now { break; }
             self.deadlines.remove(&oldest);
-            self.closed_through = Some(self.closed_through.map_or(oldest, |closed| closed.max(oldest)));
+            self.closed_through = Some(due.through(oldest));
         }
-        let deadline = Due { deadline: erase_by, admitted: now };
-        if self.deadlines.len() >= OPEN_ERASURES && let Some(newest) = self.deadlines.get_max().map(|(at, _)| *at) {
-            self.deadlines = self.deadlines.clone().update_with(newest, deadline, std::cmp::min);
+        if self.deadlines.len() >= OPEN_ERASURES && let Some((&newest, &previous)) = self.deadlines.get_max() {
+            self.deadlines.insert(newest, Due {
+                deadline: previous.deadline.min(erase_by),
+                observation: Observation::CompactedThrough(position),
+            });
         } else {
-            self.deadlines.insert(position, deadline);
+            self.deadlines.insert(position, Due { deadline: erase_by, observation: Observation::Admitted(now) });
         }
     }
 
-    /// The legal deadline of the erase at `position`, δ_e itself.
+    pub(crate) fn last_erase(&self) -> Option<u64> {
+        self.deadlines.get_max().map(|(start, due)| due.through(*start)).or(self.closed_through)
+    }
+
+    /// Include the closed prefix and every live observation, even after the first closure.
+    pub(crate) fn fingerprint_into(&self, digest: &mut sha2::Sha256) {
+        use sha2::Digest;
+        digest.update(self.closed_through.unwrap_or(0).to_be_bytes());
+        for (start, due) in self.deadlines.iter() {
+            digest.update(start.to_be_bytes());
+            match due.observation {
+                Observation::Admitted(time) => {
+                    digest.update([0]);
+                    digest.update(time.0.to_be_bytes());
+                }
+                Observation::CompactedThrough(end) => {
+                    digest.update([1]);
+                    digest.update(end.to_be_bytes());
+                }
+            }
+        }
+    }
+
+    /// The legal deadline, tightened to the earliest in a compacted span.
     pub fn erase_by(&self, position: u64) -> EraseBy {
         if self.closed_through.is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
         match self.deadlines.range(..=position).next_back() {
@@ -438,11 +476,20 @@ impl Erasure {
         }
     }
 
-    /// Each erase this database folded above `position`, by position, with its admission time as recorded. Where one above it
-    /// has closed, the closed position at the earliest time there is.
-    pub fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> {
-        if let Some(closed) = self.closed_through.filter(|closed| *closed > position) { return vec![(closed, Timestamp::MIN)]; }
-        self.deadlines.range(position..).filter(|(at, _)| **at > position).map(|(at, due)| (*at, due.admitted)).collect()
+    /// One predecessor can straddle the held position. Never issue a partial list of admissions.
+    pub(crate) fn erases_above(&self, position: u64) -> Result<Vec<(u64, Timestamp)>> {
+        let incomplete = || Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+            "The held read predates a closed or compacted erase. Re-open it");
+        if self.closed_through.is_some_and(|closed| closed > position) { return Err(incomplete()); }
+        let mut own = Vec::new();
+        for (&start, &due) in self.deadlines.range(..position).next_back().into_iter().chain(self.deadlines.range(position..)) {
+            if due.through(start) <= position { continue; }
+            match due.observation {
+                Observation::Admitted(time) => own.push((start, time)),
+                Observation::CompactedThrough(_) => return Err(incomplete()),
+            }
+        }
+        Ok(own)
     }
 
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
@@ -675,18 +722,56 @@ mod tests {
         let second = erase_bounded(&first, 9, 200, std::time::Duration::from_secs(3_600));
         assert_eq!(second.erasure().erase_by(5), EraseBy::Due(Timestamp(100 + 60_000_000)), "a later, longer bound leaves the first deadline");
         assert_eq!(second.erasure().erase_by(9), EraseBy::Due(Timestamp(200 + 3_600_000_000)));
-        assert_eq!(second.erasure().erases_above(4), vec![(5, Timestamp(100)), (9, Timestamp(200))], "admission times are recorded, never derived from the default bound");
+        assert_eq!(second.erasure().erases_above(4).unwrap(), vec![(5, Timestamp(100)), (9, Timestamp(200))], "admission times are recorded, never derived from the default bound");
+    }
+
+    #[test]
+    fn a_full_fold_refuses_every_reader_inside_a_compacted_span_after_restore() -> Result<()> {
+        use rtdb_value::schema::Schema;
+        use sha2::Digest;
+
+        let mut history = Erasure::default();
+        let cut = |position| Cut { basis: Basis::new(INC, position), system_time: Timestamp(position as i64) };
+        let fingerprint = |history: &Erasure| {
+            let mut digest = sha2::Sha256::new();
+            history.fingerprint_into(&mut digest);
+            digest.finalize()
+        };
+        let held = OPEN_ERASURES as u64;
+        for at in 1..=held { history.record(cut(at), Timestamp(5000)); }
+        let retained = history.clone();
+        let before = fingerprint(&history);
+        history.record(cut(held + 1), Timestamp(4900));
+        assert_ne!(before, fingerprint(&history));
+        assert!(retained.erases_above(held)?.is_empty());
+        assert!(history.erases_above(held).is_err());
+        let next = fingerprint(&history);
+        history.record(cut(held + 3), Timestamp(5100));
+        assert_ne!(next, fingerprint(&history));
+        let mut restored = Erasure::try_decode(&history.encode()?)?;
+        assert_eq!(restored.deadlines.len(), OPEN_ERASURES);
+        assert_eq!(fingerprint(&restored), fingerprint(&history));
+        for position in [0, held - 1, held, held + 1, held + 2] {
+            assert_eq!(restored.erases_above(position).unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+        }
+        assert!(restored.erases_above(held + 3)?.is_empty());
+        assert_eq!(restored.erase_by(held + 3), EraseBy::Due(Timestamp(4900)));
+        restored.record(cut(6000), Timestamp(7000));
+        assert_eq!(restored.closed_through, Some(held + 3));
+        assert!(restored.erases_above(held).is_err());
+        assert_eq!(restored.erases_above(held + 3)?, vec![(6000, Timestamp(6000))]);
+        Ok(())
     }
 
     #[test]
     fn work_opened_below_an_erase_learns_its_admission_time_until_the_erase_closes() {
         let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap();
         let first = erase(&DbHead::genesis(INC), 5, 100);
-        assert_eq!(first.erasure().erases_above(4), vec![(5, Timestamp(100))]);
-        assert_eq!(first.erasure().erases_above(5), Vec::new(), "work opened at the erase holds it");
+        assert_eq!(first.erasure().erases_above(4).unwrap(), vec![(5, Timestamp(100))]);
+        assert_eq!(first.erasure().erases_above(5).unwrap(), Vec::new(), "work opened at the erase holds it");
         let second = erase(&first, 9, 100 + bound + 1);
-        assert_eq!(second.erasure().erases_above(6), vec![(9, Timestamp(100 + bound + 1))]);
-        assert_eq!(second.erasure().erases_above(4), vec![(5, Timestamp::MIN)], "a closed erase is past every deadline");
+        assert_eq!(second.erasure().erases_above(6).unwrap(), vec![(9, Timestamp(100 + bound + 1))]);
+        assert_eq!(second.erasure().erases_above(4).unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     }
 
     /// SHARD-v2 R44: a kept event settles its count once per place; settling it again (a replay, a repeated share, another

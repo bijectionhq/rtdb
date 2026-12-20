@@ -269,6 +269,8 @@ use "./history.allium" as history
 -- Installing private segments advances the transaction key and its cap even before the first row write.
 -- A statement takes its clock from that key and validates the installed cap before replay.
 -- The attachment and claim recorder remain those of the producing transaction.
+-- A held reader below the end of a compacted erase span must reopen even when it held the span's first position.
+-- Continuations bind the closed prefix and every exact admission or compacted endpoint alongside lineage masks.
 -- Loading table files preserves that metadata and propagates pending erasure or residency failures before exposing rows.
 -- The applied frontier may include later control records and cannot stand in for the row-fold version.
 -- An admitted cut at or above the row-fold version reads the whole row fold without a row-prefix cap.

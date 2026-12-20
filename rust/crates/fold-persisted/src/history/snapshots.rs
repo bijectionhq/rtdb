@@ -34,6 +34,7 @@ use rtdb_value::labels::Visibility;
 
 use rtdb_history::history_pin::HistoryPinState;
 
+use super::erasure::{Due, Observation, OPEN_ERASURES};
 use super::lineage::EvictedRestore;
 use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
 
@@ -43,9 +44,16 @@ use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, R
 pub struct HeadCut(pub TimedCut, pub [u8; 32]);
 
 impl HeadCut {
-    pub(super) fn anchored(cut: TimedCut, lineage: &[u8]) -> Self {
+    pub(super) fn anchored(cut: TimedCut, lineage: &[u8], erasure: &[u8]) -> Self {
         use sha2::{Digest, Sha256};
-        Self(cut, Sha256::digest(lineage).into())
+        let mut digest = Sha256::new_with_prefix(b"rtdb.fold/head-history/v1\0");
+        digest.update(cut.basis.to_bytes());
+        digest.update(cut.system_time.0.to_be_bytes());
+        for section in [lineage, erasure] {
+            digest.update((section.len() as u64).to_be_bytes());
+            digest.update(section);
+        }
+        Self(cut, digest.finalize().into())
     }
 }
 
@@ -56,7 +64,7 @@ impl Schema for HeadCut {
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HeadCutSnapshot {
             basis: Some(basis_entry(self.0.basis)), system_time: Some(self.0.system_time.0),
-            lineage_digest: Some(self.1.to_vec()),
+            history_digest: Some(self.1.to_vec()),
         }.encode_to_vec())
     }
 
@@ -66,7 +74,7 @@ impl Schema for HeadCut {
         Ok(Self(TimedCut {
             basis: basis(snapshot.basis)?,
             system_time: Timestamp(required(snapshot.system_time, "the head's system time")?),
-        }, id32(snapshot.lineage_digest, "the head lineage digest")?))
+        }, id32(snapshot.history_digest, "the head history digest")?))
     }
 }
 
@@ -445,7 +453,10 @@ impl Schema for Erasure {
             deadlines: self.deadlines.iter().map(|(at, due)| proto::EraseDeadlineEntry {
                 at: Some(*at),
                 deadline: Some(due.deadline.0),
-                admitted: Some(due.admitted.0),
+                observation: Some(match due.observation {
+                    Observation::Admitted(time) => proto::erase_deadline_entry::Observation::Admitted(time.0),
+                    Observation::CompactedThrough(end) => proto::erase_deadline_entry::Observation::CompactedThrough(end),
+                }),
             }).collect(),
             closed_through: self.closed_through,
             applied_lineage_erases: self.applied_lineage_erases.iter().map(|((issuer, through), at)| proto::LineageMaskEntry {
@@ -472,17 +483,23 @@ impl Schema for Erasure {
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::ErasureSnapshot::decode(bytes).map_err(malformed)?;
         let mut deadlines = Map::new();
+        if snapshot.closed_through == Some(0) { return Err(invalid("Genesis cannot close an erase")); }
+        let mut through = snapshot.closed_through.unwrap_or(0);
+        if snapshot.deadlines.len() > OPEN_ERASURES { return Err(invalid("Too many open erase deadlines")); }
         for entry in snapshot.deadlines {
             let at = required(entry.at, "an erase's position")?;
             let deadline = Timestamp(required(entry.deadline, "an erase's deadline")?);
-            // An entry recorded before admission times were kept was stamped under the default bound, the only one there was.
-            let admitted = entry.admitted.map_or_else(
-                || Timestamp(deadline.0.saturating_sub(i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX))),
-                Timestamp,
-            );
-            if deadlines.insert(at, crate::history::erasure::Due { deadline, admitted }).is_some() {
-                return Err(invalid("An erasure snapshot names an erase twice"));
-            }
+            let observation = match required(entry.observation, "an erase's observation")? {
+                proto::erase_deadline_entry::Observation::Admitted(time) => Observation::Admitted(Timestamp(time)),
+                proto::erase_deadline_entry::Observation::CompactedThrough(end) => {
+                    if end <= at { return Err(invalid("A compacted erase span must advance")); }
+                    Observation::CompactedThrough(end)
+                }
+            };
+            if at <= through { return Err(invalid("Erase spans must advance without overlap")); }
+            let due = Due { deadline, observation };
+            through = due.through(at);
+            deadlines.insert(at, due);
         }
         let mut applied_lineage_erases = Map::new();
         let mut previous: Option<(([u8; 16], u64), Version)> = None;
@@ -1249,6 +1266,22 @@ mod tests {
     }
 
     #[test]
+    fn erase_spans_require_ordered_complete_observations() {
+        use proto::erase_deadline_entry::Observation::{Admitted, CompactedThrough};
+        let entry = |at, observation| proto::EraseDeadlineEntry { at: Some(at), deadline: Some(900), observation };
+        for deadlines in [
+            vec![entry(4, None)],
+            vec![entry(4, Some(CompactedThrough(4)))],
+            vec![entry(4, Some(CompactedThrough(8))), entry(7, Some(Admitted(100)))],
+            vec![entry(4, Some(Admitted(100))), entry(4, Some(Admitted(100)))],
+            vec![entry(5, Some(Admitted(100))), entry(4, Some(Admitted(100)))],
+        ] {
+            let snapshot = proto::ErasureSnapshot { deadlines, ..Default::default() };
+            assert!(Erasure::try_decode(&snapshot.encode_to_vec()).is_err());
+        }
+    }
+
+    #[test]
     fn retention_erasure_witness_and_catalog_round_trip() -> Result<()> {
         let mut retention = Retention::default();
         retention.set_window(60_000_000)?;
@@ -1273,7 +1306,7 @@ mod tests {
         assert_eq!(decoded.closed, retention.closed);
 
         let mut erasure = Erasure::default();
-        erasure.deadlines.insert(4, crate::history::erasure::Due { deadline: Timestamp(400), admitted: Timestamp(100) });
+        erasure.deadlines.insert(4, Due { deadline: Timestamp(400), observation: Observation::Admitted(Timestamp(100)) });
         erasure.closed_through = Some(2);
         erasure.record_lineage_masks(Version(11), &[([5; 16], 7)]);
         let decoded = Erasure::try_decode(&erasure.encode()?)?;
@@ -1282,9 +1315,9 @@ mod tests {
 
         let witness = HeadWitness(Some(Timestamp(800)));
         assert_eq!(HeadWitness::try_decode(&witness.encode()?)?, witness);
-        let cut = HeadCut::anchored(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) }, b"lineage");
+        let cut = HeadCut::anchored(TimedCut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) }, b"lineage", b"erasure");
         assert_eq!(HeadCut::try_decode(&cut.encode()?)?, cut);
-        assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), lineage_digest: Some(cut.1.to_vec()), system_time: None }.encode_to_vec()).is_err(),
+        assert!(HeadCut::try_decode(&proto::HeadCutSnapshot { basis: Some(basis_entry(cut.0.basis)), history_digest: Some(cut.1.to_vec()), system_time: None }.encode_to_vec()).is_err(),
             "a head cut without its system time is refused");
         let mut catalog = CatalogHead::default();
         catalog.puncture(Punctured { issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2) });
