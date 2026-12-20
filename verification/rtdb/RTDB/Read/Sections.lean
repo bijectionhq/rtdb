@@ -314,6 +314,52 @@ theorem piece_weight (eligible : α → Bool) (pieces : List α) :
   | cons x xs ih =>
     cases h : eligible x <;> simp [weight, h, ih] <;> omega
 
+/-- Each event advances the entire timeline even when another output owns
+its signs. Fix one projection coordinate and one cut. The coordinate may
+include the valid slice, term, routing path or spatial cover cell.
+The weight may also select a source version and exclude a staged key. -/
+def outputSigns {ε : Type} (advance : List α → ε → List α) (owns : ε → Bool)
+    (w : α → Int) : List α → List ε → List (Bool × Int)
+  | _, [] => []
+  | held, e :: es =>
+    let next := advance held e
+    (owns e, weight w next - weight w held) :: outputSigns advance owns w next es
+
+/-- Subtracting the previous contribution requires only the touched
+pieces. This also covers a new assertion with an empty touched run. -/
+theorem output_delta (w : α → Int) (before touched after edges : List α) :
+    weight w (before ++ edges ++ after) - weight w (before ++ touched ++ after) =
+      weight w edges - weight w touched := by
+  have := signed_splice w before touched after edges
+  omega
+
+theorem output_net {ε : Type} (advance : List α → ε → List α) (owns : ε → Bool)
+    (w : α → Int) (held : List α) (events : List ε) :
+    weight Prod.snd (outputSigns advance owns w held events) =
+      weight w (events.foldl advance held) - weight w held := by
+  induction events generalizing held with
+  | nil => simp [outputSigns, weight]
+  | cons e es ih =>
+    simp only [outputSigns, weight, List.foldl_cons, ih]
+    omega
+
+/-- Emission follows output ownership of the writing event, independently
+of ownership of the version it ends. Netting the physical runs gives
+exactly the eligible multiplicity, even when both scans return empty. -/
+theorem output_candidates {ε : Type} (advance : List α → ε → List α)
+    (owns : ε → Bool) (eligible : α → Bool) (events : List ε) :
+    let signs := outputSigns advance owns (fun x => if eligible x then 1 else 0) [] events
+    weight Prod.snd (signs.filter Prod.fst) +
+      weight Prod.snd (signs.filter (fun x => !x.1)) =
+      Int.ofNat (((events.foldl advance []).filter eligible).length) := by
+  dsimp only
+  rw [repair_partition, output_net, piece_weight, weight, sub_zero]
+
+theorem omitted_assertion :
+    let signs := outputSigns (fun (_ : List Nat) e => [e]) (fun _ => true)
+      (fun x => if x = 7 then 1 else 0) [] [7]
+    weight Prod.snd signs = 1 ∧ weight Prod.snd (signs.drop 1) = 0 := by decide
+
 /-- The version seek is existential, while hydration is plural.
 For the primary timeline after a splice, derive the seek decision from
 the signed delta. Within this version the spatial tie is valid start.

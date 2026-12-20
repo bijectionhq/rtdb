@@ -315,6 +315,18 @@ pub(crate) async fn live_section_rows(
     section_histories(&reader, table.table(), events, charge, held).await
 }
 
+/// A history-preserving merge may own only part of an IID's timeline.
+/// Resolve before-images from the pinned input root for the exact events written to one output.
+pub async fn output_section_rows(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, events: Vec<StoredEvent>, cancellation: &CancellationToken,
+) -> Result<SectionRows> {
+    let mut reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    reader.cancellation = cancellation.clone();
+    // The merge retains admission for its output events until derivation finishes.
+    section_histories(&reader, table, events, memory.reserve(4096)?, 4096).await
+}
+
 pub(super) async fn section_histories(
     reader: &Reader<'_>, table: &TableRef, events: Vec<StoredEvent>, mut charge: Arc<MemoryReservation>, mut held: usize,
 ) -> Result<SectionRows> {

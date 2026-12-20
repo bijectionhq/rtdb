@@ -140,6 +140,14 @@ The writer derives them at apply from the row it writes and the before-image it 
 
 ## Physical maintenance (`rtdb-fold-persisted::index`)
 
+For a history-preserving merge, `SegmentCompactor::write_indexed_pages` derives maintained projections from the output page events.
+`output_section_rows` reads their complete IID histories at the captured input root once per task and recency output, shared by all projections.
+A predecessor can lie outside the merge, so replay advances across every event and emits only for the output's own matched pieces.
+A failed read or piece mismatch stops the merge before publication.
+This costs a history seek per nonempty output bucket and can revisit an entire timeline across buckets.
+Occupancy alone needs only the output puts.
+Only keys lacking a maintained derivation still use the input section carrier.
+A catalog digest binds bytes to the declared run, while completeness of the root, original histories and initial flush remains a producer obligation.
 When a complete-table merge prunes history, it derives output sections from the events actually retained by the merge.
 Each merge task has a disjoint IID range and derives a row's changes against that row's retained history across recency outputs.
 A signed change from a pruned intermediate event cannot survive as a dependency in an output.

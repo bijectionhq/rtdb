@@ -119,6 +119,12 @@ value PurgeLine {
 -- The successor applies iff the archive holds the predecessor's exact summary, no restore follows its planning frontier, it was planned after the table's latest erase and the predecessor's erasure settlement reaches that erase; it is already applied iff the archive holds the successor.
 -- S4 Fail closed: a manifest that reaches a key's generation without recording the key counts its runs as missing coverage, and every section read of the key refuses `rtdb.index/section-missing` until its successor lands.
 -- A run's status is one decision of its descriptor alone, the same for a hot file and a cold run: advertised, predates on a known earlier last position, otherwise missing (`index::section_status`, Lean `RTDB.Read.SectionStatus.status`, Link and Verus area `section_status`).
+-- Maintained projections of a history-preserving merge derive signs from each output's actual event pieces.
+-- Resolve their before-images from the pinned input root, including predecessors outside the merge.
+-- Apply every history event in precedence and valid-start order, emitting only the matched output pieces.
+-- A readable input section with a missing posting cannot certify a replacement section.
+-- Missing, duplicate or mismatched output pieces during replay abort publication, as does a failed history read.
+-- A run without an expected object digest supplies no postings until repaired from history or refused.
 -- S5 Caps: a cold run's sections are read under the cap and coordinate its rows are, and no publication re-admits a run under another coordinate, so fork-capped and restore-capped manifests need no rule of their own.
 -- S6 Erase overlays: an erase never edits a manifest; it records successors on the run's sealed metadata, whose view (the overlay and the rewritten section set) every reader of the run follows wherever the run lives, and the successor is the only owner of a cold run's erase overlay.
 -- Following a successor drops the sections the descriptor records, which its patch carries rewritten.

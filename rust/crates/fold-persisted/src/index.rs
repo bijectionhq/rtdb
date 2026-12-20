@@ -457,10 +457,7 @@ async fn read_section_cached(
     memory: &Arc<MemoryBudget>,
     range: Option<&KeyRange>,
 ) -> Result<Option<OpenedRun>> {
-    let Some(expected) = object.expected.as_ref() else {
-        let section = read_section_range(storage.object_store(), object, key, cap, owned, memory, range).await?;
-        return Ok(section.map(|section| OpenedRun::owning(section, range)));
-    };
+    let Some(expected) = object.expected.as_ref() else { return Ok(None); };
     let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
     let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
 
@@ -575,18 +572,8 @@ async fn read_section_cached(
 pub async fn read_section(
     store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>, owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Section>> {
-    read_section_range(store, object, key, cap, owned, memory, None).await
-}
-
-async fn read_section_range(
-    store: &UnitStore, object: &PublishedObject, key: &SectionKey, cap: Option<ForkCap>,
-    owned: Option<&rtdb_domain::cell::CellMask>, memory: &Arc<MemoryBudget>, range: Option<&KeyRange>,
-) -> Result<Option<Section>> {
-    // Clipping an inherited temporal suffix can move it into the requested range.
-    let decode_range = range.filter(|_| cap.is_none());
-    let read = object.expected.as_ref().map_or(ObjectRead::Whole, ObjectRead::Sealed);
-    let size = object.expected.as_ref().and_then(|expected| expected.length);
-    let size = match size {
+    let Some(expected) = object.expected.as_ref() else { return Ok(None); };
+    let size = match expected.length {
         Some(size) => size,
         None => match store.head(&object.key).await {
             Ok(head) => head.size,
@@ -596,8 +583,8 @@ async fn read_section_range(
     };
     let mut admission = Admission::read(memory)?;
     admission.charge(size)?;
-    match store.read_object(&object.key, read).await {
-        Ok(bytes) => match Section::decode_range(&bytes, decode_range, |extra| admission.charge(extra)) {
+    match store.read_object(&object.key, ObjectRead::Sealed(expected)).await {
+        Ok(bytes) => match Section::decode_charging(&bytes, |extra| admission.charge(extra)) {
             Ok(section) => cap_run(owned_only(section, owned), key, cap).map(Some),
             Err(error) if error.code.name == rtdb_index::errors::CORRUPT_SECTION.name => Ok(None),
             Err(error) => Err(error),
@@ -1241,6 +1228,10 @@ mod tests {
                 length: Some(stored.length),
             }),
         };
+
+        let unbound = PublishedObject { expected: None, ..object.clone() };
+        assert!(read_section_cached(&storage, &unbound, &key, None, None, &memory, None).await.unwrap().is_none());
+        assert!(read_section(&store, &unbound, &key, None, None, &memory).await.unwrap().is_none());
 
         let cold = read_section_cached(&storage, &object, &key, None, None, &memory, None)
             .await

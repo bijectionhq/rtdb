@@ -10,7 +10,7 @@ use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{PublishRecord, io::read_event_page};
 use rtdb_columnar::FundedBatch;
-use rtdb_fold_persisted::{PartitionValue, index::Maintained};
+use rtdb_fold_persisted::{PartitionValue, index::Maintained, snapshot::Snapshot};
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
@@ -133,6 +133,14 @@ impl SegmentCompactor {
     }
 }
 
+/// A task either contains the needed history (pruning or occupancy only),
+/// or resolves predecessors from the same root as the compaction inputs.
+struct OutputProjections<'a> {
+    maintained: &'a Maintained,
+    keys: std::collections::BTreeSet<&'a rtdb_index::section::SectionKey>,
+    retained: Option<(&'a Snapshot, &'a Arc<rtdb_unit_store::cache::BufferPool>)>,
+}
+
 pub(crate) struct MergeOutput {
     spill: Arc<SpillRegion>,
     part: Vec<u8>,
@@ -209,9 +217,10 @@ impl SegmentCompactor {
             primary_data_budget(&self.memory)
         };
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
+        let basis = snapshot.snapshot();
         let outputs = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
-            match self.merge_inputs(job, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
+            match self.merge_inputs(job, &basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -224,10 +233,10 @@ impl SegmentCompactor {
         if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
             self.monotonic.yield_now().await;
         }
-        self.publish_outputs(job, &entry, outputs, &snapshot.snapshot(), cancellation).await
+        self.publish_outputs(job, &entry, outputs, cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, label_column: Option<&str>, spill: &Arc<SpillRegion>,
+    async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
@@ -299,21 +308,27 @@ impl SegmentCompactor {
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
-        let rebuild = self.projections.as_ref().map(|(projections, _)| {
-            let keys = projections.keys.iter().filter(|key| key.table == job.table
-                && (job.horizon.is_some() || rtdb_index::occupancy::is_occupancy(key))).collect::<Vec<_>>();
-            (projections.as_ref(), keys)
-        }).filter(|(_, keys)| !keys.is_empty());
+        let masked = job.mask.as_deref().map(rtdb_fold_persisted::erasure::masked_router_sections).unwrap_or_default();
+        let rebuild = self.projections.as_ref().and_then(|(projections, storage)| {
+            let keys = projections.keys.iter().filter(|key| key.table == job.table && !masked.contains(&key.identity))
+                .collect::<std::collections::BTreeSet<_>>();
+            if keys.is_empty() { return None; }
+            let retained = (job.horizon.is_none() && keys.iter().any(|key| !rtdb_index::occupancy::is_occupancy(key)))
+                .then_some((basis, storage));
+            Some(OutputProjections { maintained: projections, keys, retained })
+        });
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
             initial.label_column = label_column.map(str::to_owned);
             initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
-            if rebuild.is_some() {
-                initial.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
+            if let Some(projections) = &rebuild {
+                let mut sections = crate::key_tables::PrunedSections::new(&self.memory)?;
+                for &key in &projections.keys {
+                    sections.extend(key.clone(), rtdb_index::section::Section::default())?;
+                }
+                initial.pruned_sections = Some(sections);
             }
-            if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && (job.carries_sections()
-                || self.projections.as_ref().is_some_and(|(projections, _)| projections.keys.iter().any(|key| key.table == job.table)))
-            {
+            if job.horizon.is_none() && job.recency_mode == RecencyMode::Partition && job.carries_sections() {
                 initial.written = Some(crate::key_tables::Written::new(&self.memory)?);
             }
             if !retain {
@@ -392,7 +407,7 @@ impl SegmentCompactor {
     }
 
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut Vec<InputSegment>, plan: &MergePlan, initial: MergeOutput,
-        rebuild: Option<&(&Maintained, Vec<&rtdb_index::section::SectionKey>)>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
+        rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
@@ -488,8 +503,8 @@ impl SegmentCompactor {
                 buckets.entry(target).or_default().push(event);
             }
             drop(step);
-            if let Some((projections, keys)) = rebuild {
-                self.write_pruned_pages(projections, keys, &mut outputs, buckets, &task.path, cancellation)?;
+            if let Some(projections) = rebuild {
+                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, &task.path, cancellation).await?;
             } else {
                 for (index, events) in buckets {
                     outputs[index].write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
@@ -500,10 +515,10 @@ impl SegmentCompactor {
         Ok(outputs)
     }
 
-    /// Merge tasks partition the IID space. Group the retained events across recency outputs within each task,
-    /// then derive each output's own contributions using that complete retained history.
-    fn write_pruned_pages(
-        &self, projections: &Maintained, keys: &[&rtdb_index::section::SectionKey], outputs: &mut [MergeOutput],
+    /// Pruning establishes a new history across the task's recency outputs.
+    /// Ordinary merges must also observe predecessors outside the merge.
+    async fn write_indexed_pages(
+        &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
         buckets: BTreeMap<usize, Vec<PageEvent>>, path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
@@ -515,8 +530,10 @@ impl SegmentCompactor {
             let batch = outputs[index].schema.batch(&events, &page_memory)?;
             let page = EventBatch::new(batch.as_record_batch().clone())?;
             let stored = (0..events.len()).map(|row| page.read_event(row)).collect::<Result<Vec<_>>>()?;
-            for event in &stored {
-                histories.entry(event.iid).or_default().push(event.clone());
+            if projections.retained.is_none() {
+                for event in &stored {
+                    histories.entry(event.iid).or_default().push(event.clone());
+                }
             }
             output_events.push((index, stored));
             drop(page);
@@ -527,9 +544,19 @@ impl SegmentCompactor {
             history.sort_by_key(|event| std::cmp::Reverse((event.system_from, event.header().version().transaction_version().0, event.header().ordinal())));
         }
         for (index, events) in output_events {
-            let output = outputs[index].pruned_sections.as_mut().expect("pruned outputs have section admission");
-            for &key in keys {
-                let section = projections.derivation.derive(key, &events, &histories)?;
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            let rows;
+            let (events, histories) = if let Some((basis, storage)) = projections.retained {
+                rows = rtdb_fold_persisted::persisted::output_section_rows(
+                    basis, storage, &self.memory, table, events, cancellation,
+                ).await?;
+                (&rows.events, &rows.histories)
+            } else {
+                (&events, &histories)
+            };
+            let output = outputs[index].pruned_sections.as_mut().expect("indexed outputs have section admission");
+            for &key in &projections.keys {
+                let section = projections.maintained.derivation.derive(key, events, histories)?;
                 output.extend(key.clone(), section)?;
             }
         }

@@ -1207,6 +1207,14 @@ mod tests {
         for cut in 1..=4 {
             assert_eq!(hits(&parts, cut, b"a"), hits(&[Section::new(written.clone())], cut, b"a"));
         }
+        let shortened = Section::new(parts[0].entries().iter()
+            .filter(|entry| entry.version != version_of(&older[1])).cloned().collect());
+        let readable = Section::decode(&shortened.encode()).unwrap();
+        assert!(hits(&[readable, parts[1].clone()], 3, b"a").is_empty());
+        assert_eq!(hits(&parts, 3, b"a"), [other.key()]);
+        let mut missing = histories.clone();
+        missing.remove(&older[1].iid);
+        assert!(derivation.derive(&key, &older, &missing).is_err());
         let unknown = SectionKey { identity: [9; 32], ..key };
         assert!(derivation.derive(&unknown, &older, &histories).is_err(), "a key naming no index of the table derives nothing");
     }
