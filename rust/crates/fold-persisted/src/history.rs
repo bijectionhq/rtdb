@@ -864,6 +864,7 @@ impl IndexHead {
         let cold_index: ColdArchiveIndex = snapshots.decode_section()?.unwrap_or_default();
         let instant_series: InstantSeriesManifest = snapshots.decode_section()?.unwrap_or_default();
         instant_series.require_history(
+            cut.basis.version(),
             retention.raised.map_or(0, |raised| raised.position),
             lineage.heritable_undone().into_iter().map(|span| (span.cap, span.marker)),
         )?;

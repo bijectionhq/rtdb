@@ -764,6 +764,8 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.ordered_reload` derives signed order and surviving occurrences from sorting and emitting those columns together.
 `Packed.restored_purge` stamps each correction from its commit, applies closure after the edit and reopens the surviving slots.
 `Packed.reopened_history` derives the pre-restore slots from the original commit fold and compares against logical reduction at the cap followed by the new suffix.
+`Packed.projected_bit` uses each emitted block and slot address for bitmap membership, with `crossing_mask` distinguishing equal indices in different blocks.
+`Packed.repacked_history` carries that history through a second packing at an admitted cut and `hidden_refuses` excludes every open restore interval.
 `Packed.same_grant` separates joint admission from joint resource refusal at fixed complete workspace peaks.
 An authentic complete root and suffix, distinct starts within a run, faithful native byte codec and bitmap projections, common policy, clock and page binding remain premises.
 The slot model does not certify the Rust decoder, the particular sort implementation or the workspace estimator.

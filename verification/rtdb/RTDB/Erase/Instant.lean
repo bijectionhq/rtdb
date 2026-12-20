@@ -212,23 +212,33 @@ The output block number is immaterial once its columns have been joined by slot.
 def stamp (s : Slot α) : Slot (Nat × α) :=
   ⟨(s.born, s.row), s.born, s.base, s.bits⟩
 
+/-- A second packing changes only physical creation and masks. The row
+already carries its transaction origin, even across a restore. -/
+def repack (floor : Nat) (upper : Nat → Nat) (s : Slot α) : Slot α :=
+  seal floor { s with born := max s.born (min floor (upper s.born)) }
+
+theorem repack_scan (floor cut : Nat) (upper : Nat → Nat) (kept : floor ≤ cut)
+    (ss : List (Slot α)) : scan cut (ss.map (repack floor upper)) = scan cut ss := by
+  induction ss with
+  | nil => rfl
+  | cons s rest ih =>
+    have same : (repack floor upper s).openAt cut = s.openAt cut := by
+      unfold repack
+      rw [seal_exact floor cut kept]
+      have h : min floor (upper s.born) ≤ cut := by omega
+      simp [Slot.openAt, Nat.max_le, h]
+    rw [List.map_cons, scan, scan, same, ih]
+
 /-- The last creation in a settled run lies between each origin and the floor.
 An unsettled creation stays in its own block. The upper bound need not survive purge as a row. -/
 def pack (floor : Nat) (upper : Nat → Nat) (s : Slot α) : Slot (Nat × α) :=
-  seal floor { stamp s with born := max s.born (min floor (upper s.born)) }
+  repack floor upper (stamp s)
 
 theorem pack_scan (floor cut : Nat) (upper : Nat → Nat) (retained : floor ≤ cut)
     (ss : List (Slot α)) :
     scan cut (ss.map (pack floor upper)) = scan cut (ss.map stamp) := by
-  induction ss with
-  | nil => rfl
-  | cons s ss ih =>
-    have same : (pack floor upper s).openAt cut = (stamp s).openAt cut := by
-      unfold pack
-      rw [seal_exact floor cut retained]
-      have h : min floor (upper s.born) ≤ cut := by omega
-      simp [Slot.openAt, stamp, Nat.max_le, h]
-    rw [List.map_cons, List.map_cons, scan, scan, same, ih] <;> rfl
+  simpa only [List.map_map, Function.comp_def, pack] using
+    repack_scan floor cut upper retained (ss.map stamp)
 
 /-- Rewind removes the whole suffix of blocks and truncates each surviving mask. -/
 def rewind (cap : Nat) (ss : List (Slot α)) : List (Slot α) :=
@@ -420,6 +430,59 @@ theorem reopened_history (floor cap cut : Nat) (retained : floor ≤ cap) (later
   have observed := congrFun (restored_purge floor cap cut retained later upper
     (fun i => before.foldl (write i) []) after keep) t
   simpa only [stamp_writes, correction_scan, List.map_nil, scan] using observed
+
+/-- At each emitted signed start the original block and slot select the
+bitmap column. Equal slot numbers in different blocks are independent. -/
+abbrev Address := Nat × Nat
+
+def projectedBits (ordered : List Address) (bits : List Address) : List Bool :=
+  ordered.map fun a => decide (a ∈ bits)
+
+theorem projected_bit (ordered bits : List Address) (i : Nat) (a : Address)
+    (emitted : ordered[i]? = some a) :
+    (projectedBits ordered bits)[i]? = some true ↔ a ∈ bits := by
+  simp [projectedBits, List.getElem?_map, emitted]
+
+theorem crossing_mask :
+    projectedBits [(9, 0), (3, 0)] [(3, 0)] = [false, true] ∧
+    projectedBits [(9, 0), (3, 0)] [(9, 0)] = [true, false] := by decide
+
+/-- Admission is judged on the selected head and all of its open intervals.
+Recompacting after a restore never reopens a hidden cut. -/
+def admitted (head floor cut : Nat) (holes : List (Nat × Nat)) : Bool :=
+  decide (floor ≤ cut ∧ cut ≤ head) &&
+    !holes.any (fun h => decide (h.1 < cut ∧ cut < h.2))
+
+theorem hidden_refuses (head floor cut cap marker : Nat) (holes : List (Nat × Nat))
+    (seen : (cap, marker) ∈ holes) (inside : cap < cut ∧ cut < marker) :
+    admitted head floor cut holes = false := by
+  have hit : holes.any (fun h => decide (h.1 < cut ∧ cut < h.2)) = true :=
+    List.any_eq_true.mpr ⟨(cap, marker), seen, decide_eq_true inside⟩
+  simp [admitted, hit]
+
+theorem repacked_history (floor cap marker nextFloor head cut : Nat)
+    (retained : floor ≤ cap)
+    (holes : List (Nat × Nat)) (seen : (cap, marker) ∈ holes)
+    (accepted : admitted head nextFloor cut holes = true) (fromCap : cap ≤ cut)
+    (upper : Int → Nat → Nat) (second : Nat → Nat) (before after : List (Commit α))
+    (keep : Nat × α → Bool) (t : Int) :
+    let source := before.foldl (write t) []
+    let restored := rewind cap (image floor (upper t) (fun _ => true) source)
+    let corrected := after.foldl (correction t) restored
+    (cut = cap ∨ marker ≤ cut) ∧
+      scan cut (reload ((corrected.filter fun s => keep s.row).map (repack nextFloor second))) =
+        (after.foldl (logicalCorrection t cut) (before.foldl (logicalCorrection t cap) [])).filter keep := by
+  have gate := accepted
+  unfold admitted at gate
+  have bound : nextFloor ≤ cut ∧ cut ≤ head := of_decide_eq_true (Bool.and_eq_true.mp gate).1
+  have outside : ¬ (cap < cut ∧ cut < marker) := by
+    intro inside
+    rw [hidden_refuses head nextFloor cut cap marker holes seen inside] at accepted
+    contradiction
+  dsimp only
+  refine ⟨by omega, ?_⟩
+  rw [reload_slots, repack_scan nextFloor cut second bound.1]
+  simpa only [reload_slots] using reopened_history floor cap cut retained fromCap upper before after keep t
 
 theorem purged_correction_keeps_mask :
     let old : Slot Nat := ⟨11, 1, false, []⟩

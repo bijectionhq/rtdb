@@ -560,6 +560,12 @@ mod tests {
         let raise = |v| crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(v), time: v as i64 });
         let reopen = |head: &DbHead| DbHead::restore(&head.snapshots()?, &crate::catalog::roots::base_inventory());
         let head = DbHead::genesis([1; 16]).advance(cut(4))?.with_instant_series(original.clone());
+        let mut future = original.clone();
+        let block = future.series.get_mut(&key).unwrap().blocks.last_mut().unwrap();
+        block.retract_at(Version(5), [0].into_iter().collect())?;
+        let detached = InstantSeriesManifest::decode_standalone(&future.encode_standalone()?)?;
+        assert!(reopen(&head.with_instant_series(detached.clone())).is_err());
+        reopen(&head.advance(cut(5))?.with_instant_series(detached))?;
         let raised = head.fold_control(&raise(3), 5)?;
         assert!(reopen(&raised.with_instant_series(original.clone())).is_err());
         assert!(reopen(&raised.with_instant_series(InstantSeriesManifest::default())).is_err());
@@ -606,7 +612,12 @@ mod tests {
         assert_eq!(live.keys().copied().collect::<Vec<_>>(), [10, 15, 30]);
         assert_eq!(live[&10].0, Version(2));
         let sealed = clean.fold_control(&raise(7), 9)?;
-        let mut bad = reopen(&sealed)?.instant_series().clone();
+        let repacked = reopen(&sealed)?;
+        for at in [Version(7), Version(8)] {
+            assert_eq!(repacked.instant_series().live_samples(&key, at, |_| false)?,
+                reference.live_samples(&key, at, |_| false)?);
+        }
+        let mut bad = repacked.instant_series().clone();
         let store = bad.series.get_mut(&key).unwrap();
         let last = store.blocks.last_mut().unwrap();
         assert_eq!(last.created_at, Version(7));
@@ -855,17 +866,19 @@ impl super::PersistedTimeSeriesStore {
     fn append_run(&mut self, run: &mut Vec<(Version, Vec<(Version, Sample)>, VersionedRetractions)>) -> Result<()> {
         let Some(&(created, _, _)) = run.last() else { return Ok(()) };
         let mut ordered = BTreeMap::new();
+        let mut positions = Vec::with_capacity(run.len());
         for (index, (_, rows, _)) in run.iter_mut().enumerate() {
+            positions.push(vec![0u32; rows.len()]);
             for (slot, (origin, row)) in rows.drain(..).enumerate() {
-                ordered.insert(row.at_micros, (index, slot as u32, origin, row));
+                if ordered.insert(row.at_micros, (index, slot, origin, row)).is_some() {
+                    return Err(invalid("Repeated start in settled transaction run"));
+                }
             }
         }
-        let mut positions = vec![Vec::new(); run.len()];
         let mut samples = Vec::with_capacity(ordered.len());
         let mut origins = Vec::with_capacity(ordered.len());
         for (index, slot, origin, row) in ordered.into_values() {
-            debug_assert_eq!(positions[index].len(), slot as usize);
-            positions[index].push(samples.len() as u32);
+            positions[index][slot] = samples.len() as u32;
             origins.push(origin.0 as i64);
             samples.push(row);
         }

@@ -1018,12 +1018,12 @@ pub struct InstantSeriesManifest {
 impl InstantSeriesManifest {
     /// Rewind physically discards undone starts and masks. A valid block
     /// descriptor alone cannot establish that its origins survived a restore.
-    pub(crate) fn require_history(&self, floor: u64, holes: impl Iterator<Item = (u64, u64)>) -> Result<()> {
+    pub(crate) fn require_history(&self, head: Version, floor: u64, holes: impl Iterator<Item = (u64, u64)>) -> Result<()> {
         if self.retained_floor != floor {
             return Err(invalid("Instant series floor differs from the raised history floor"));
         }
         let mut holes: Vec<_> = holes.collect();
-        if holes.is_empty() || self.is_empty() { return Ok(()); }
+        if self.is_empty() { return Ok(()); }
         // Prefix maxima handle nested restores, including inherited intervals.
         holes.sort_unstable();
         let mut end = 0;
@@ -1031,18 +1031,19 @@ impl InstantSeriesManifest {
             end = end.max(*marker);
             *marker = end;
         }
-        let undone = |v: Version| {
+        let outside = |v: Version| {
+            if v > head { return true; }
             let count = holes.partition_point(|&(cap, _)| cap < v.0);
             count > 0 && v.0 < holes[count - 1].1
         };
-        if self.events.keys().chain(self.registered_tables.values()).any(|&v| undone(v)) {
-            return Err(invalid("Instant series checkpoint retains an undone registration or event"));
+        if self.events.keys().chain(self.registered_tables.values()).any(|&v| outside(v)) {
+            return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
         for store in self.series.values() {
             let mut prior = 0u64;
             for block in store.blocks() {
-                if undone(block.created_at) || block.retractions.deltas().iter().any(|(at, _)| undone(*at)) {
-                    return Err(invalid("Instant series checkpoint retains an undone block or retraction"));
+                if outside(block.created_at) || block.retractions.deltas().iter().any(|(at, _)| outside(*at)) {
+                    return Err(invalid("Instant series checkpoint block or retraction outside selected history"));
                 }
                 // Above the floor admission already equates every origin with creation.
                 // Only reopen packed columns whose creation interval crosses a hole.
@@ -1054,7 +1055,7 @@ impl InstantSeriesManifest {
                     let Some(TimeSeriesColumn::Int64(origins)) = decoded.column("origin") else {
                         return Err(invalid("Missing transaction sample origins"));
                     };
-                    if origins.iter().any(|&v| undone(Version(v as u64))) {
+                    if origins.iter().any(|&v| outside(Version(v as u64))) {
                         return Err(invalid("Packed transaction sample belongs to an undone version"));
                     }
                 }
@@ -1868,10 +1869,10 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
             let block = decode_block_entry(entry)?;
-            if matches!(&block.source, BlockSource::Inline(_))
-                && store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at)
-            {
-                return Err(invalid("Invalid transaction block order"));
+            // A snapshot enumerates each physical descriptor once. Replay's
+            // idempotent append would silently union deltas and ignore a second base.
+            if store.by_id.contains_key(&block.block_id) {
+                return Err(invalid("Repeated instant series block identity"));
             }
             store.append_registered(block, *registered_at)?;
         }
@@ -2009,6 +2010,22 @@ mod tests {
                 .unwrap();
         }
         (store, storage, MemoryBudget::new(16 << 20))
+    }
+
+    #[tokio::test]
+    async fn checkpoint_cannot_merge_two_masks_for_one_physical_block() -> Result<()> {
+        let (store, _, _) = persist(&[TimeSeriesBlock::from_i64(vec![5], vec![17])?]).await;
+        let key = InstantSeriesKey::new(TableRef::new("s", "t"), vec![1], vec![2]);
+        let mut manifest = InstantSeriesManifest::new();
+        manifest.registered_tables.insert(key.table.clone(), Version(1));
+        manifest.series.insert(key, store);
+        let mut wire = encode_manifest_proto(&manifest)?;
+        let blocks = &mut wire.series[0].blocks;
+        let mut other = blocks[0].clone();
+        other.versioned_retractions = VersionedRetractions::new([0].into_iter().collect()).encode()?;
+        blocks.push(other);
+        assert!(decode_manifest_proto(wire).is_err());
+        Ok(())
     }
 
     #[tokio::test]

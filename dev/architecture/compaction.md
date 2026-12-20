@@ -15,6 +15,9 @@ This bounds run inputs independently of the full replacement manifest, retained 
 The source and replacement coexist until installation.
 Flush and floor advancement use the same whole-manifest fold, preserving a cursor partway through the floor commit.
 On reopen, the retention register supplies the floor and lineage supplies the open intervals removed by restores.
+The anchored head bounds every surviving registration, edit, creation and delta even without a restore.
+A repeated physical identity within one series refuses the checkpoint before replay can combine unrelated bitmap histories.
+A missing self-consistent root cannot be discovered by checking its surviving descriptors.
 Sorted caps and prefix maxima of their markers handle nested intervals in logarithmic time per lookup.
 Only settled inline blocks whose creation interval can intersect a hole need a second decode to inspect hidden origins.
 The per-store block identity index costs one entry per block and is rebuilt on rewind, replacement and reopen.
