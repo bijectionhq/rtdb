@@ -3676,6 +3676,10 @@ mod tests {
         }
     }
 
+    impl logkeeper_contract::LogNode for AuthenticTestClock {
+        fn log_node(&self) -> logkeeper_contract::NodeId { logkeeper_contract::NodeId(1) }
+    }
+
     impl logkeeper_contract::Heads for AuthenticTestClock {
         fn birth<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::Birth)
             -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::WriteResult<logkeeper_contract::Versioned<logkeeper_contract::Head>>> {

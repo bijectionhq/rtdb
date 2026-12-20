@@ -424,6 +424,12 @@ impl Hooked {
     }
 }
 
+impl logkeeper_contract::LogNode for Hooked {
+    fn log_node(&self) -> logkeeper_contract::NodeId {
+        logkeeper_contract::LogNode::log_node(&self.inner)
+    }
+}
+
 impl Heads for Hooked {
     fn birth<'a>(&'a self, db: &'a DbRef, birth: logkeeper_contract::Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
         Box::pin(async move {

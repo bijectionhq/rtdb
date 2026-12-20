@@ -79,7 +79,7 @@ impl Drop for WakeOnCancel<'_> {
 }
 
 /// Monitor Object: the served tails of every database this process served before its segment ended, as the Fold of its
-/// served log, and what their settlements still owe the log. One per node ([`crate::PoolLog::with_revocations`]);
+/// served log, and what their settlements still owe the log. One per node ([`crate::PoolLog::for_node`]);
 /// [`Self::settle_owed`] is the settler's pass that appends what is owed.
 pub struct Revocations {
     opener: Opener,
@@ -324,13 +324,13 @@ fn served_log_error(error: ServedLogError) -> Anomaly {
 /// The served log of the node named `node` in `pool` of `cell`: one database per node, the same across its restarts, so
 /// a restarted process replays what it served before it died. Its id is the first 16 bytes of
 /// `SHA-256("rtdb/served-log\0" ‖ cell ‖ "\0" ‖ node)`.
-pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: &str) -> DbRef {
+pub fn node_served_log(cell: logkeeper_contract::CellId, pool: logkeeper_contract::PoolId, node: logkeeper_contract::NodeId) -> DbRef {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(b"rtdb/served-log\0");
     hasher.update(cell.as_str().as_bytes());
     hasher.update(b"\0");
-    hasher.update(node.as_bytes());
+    hasher.update(Uuid::from_u128(node.0).to_string().as_bytes());
     let digest = hasher.finalize();
     let mut id = [0; 16];
     id.copy_from_slice(&digest[..16]);
@@ -356,6 +356,29 @@ mod tests {
         DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(id.as_u128()) }
     }
 
+    #[test]
+    fn reopening_uses_the_same_served_database_only_for_the_same_node() {
+        let cell = CellId::new("c").unwrap();
+        let pool = logkeeper_testkit::test_pool("p");
+        let world = world();
+        let address = |node: u8| {
+            let handle = MemoryLog::handle(
+                &world, [node; 32], NodeId(node.into()), cell.clone(), pool.clone(), Arc::new(NoRoots),
+            );
+            let keys = world.lock().unwrap().segment_keys();
+            let verifier = world.lock().unwrap().identities();
+            let log = crate::PoolLog::over(
+                rtdb_effects::system::monotonic(), Arc::new(logkeeper_testkit::FaultLog::new(handle)),
+                keys, verifier, crate::CellLimits::TEST_DEFAULT,
+                logkeeper_contract::Scope { cell: cell.clone(), pool: pool.clone() },
+            );
+            log.revocations().opener.db.clone()
+        };
+        let first = address(1);
+        assert_eq!(first, address(1));
+        assert_ne!(first, address(2));
+    }
+
     /// One memory world, shared by every process (restart) of the test.
     fn world() -> Arc<std::sync::Mutex<logkeeper_testkit::MemoryLogWorld>> {
         MemoryLog::world(std::time::Duration::from_millis(50))
@@ -366,7 +389,7 @@ mod tests {
         let cell = CellId::new("c").unwrap();
         let pool = logkeeper_testkit::test_pool("p");
         let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
-        let served = node_served_log(cell, pool, "node-1");
+        let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&log));
         (Revocations::over(Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served), log)
     }
 

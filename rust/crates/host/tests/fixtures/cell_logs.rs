@@ -132,7 +132,7 @@ impl CellLogs {
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let mut pool = rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
@@ -283,7 +283,7 @@ impl CellLogs {
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
     pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.open_writer(node, self.database_log(log, db_id), None).await
     }

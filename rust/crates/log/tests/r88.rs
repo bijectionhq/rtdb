@@ -36,6 +36,7 @@ impl KeeperHarness {
             self.keepers.port(self.key(n), NodeId(u128::from(n)), self.cell.clone(), pool.clone()),
             self.registers.clone(), self.keys.clone(), KeeperSet::new(self.keepers.members()),
             self.cell.clone(), pool, LogConfig::new(QUIET), self.keepers.identities(), roots,
+            rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap()
     }
 }
@@ -115,7 +116,7 @@ async fn a_returning_quorum_cannot_serve_above_a_recorded_loss_after_restart() {
     let journal = KeeperHarness::new();
     let reopen = || {
         let log = Arc::new(journal.node(2));
-        let served = node_served_log(journal.cell.clone(), journal.pool.clone(), "reader");
+        let served = node_served_log(journal.cell.clone(), journal.pool.clone(), log.node());
         Revocations::over(log.clone(), log, served)
     };
     let process = reopen();

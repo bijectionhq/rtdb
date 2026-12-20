@@ -337,7 +337,7 @@ impl LogkeeperLogs {
         let roles = tier.log().map_err(tier_error)?;
         let revocations = Arc::new(rtdb_log::served::Revocations::over(
             Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
-            rtdb_log::served::node_served_log(cell.clone(), own.clone(), &identity.node().to_string()),
+            rtdb_log::served::node_served_log(cell.clone(), own.clone(), logkeeper_contract::NodeId(identity.node().as_uuid().as_u128())),
         ));
         Ok(Arc::new(Self {
             tier,
@@ -378,10 +378,11 @@ impl PoolLogs for LogkeeperLogs {
         }
         let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
-        let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
+        let log = PoolLog::for_node(
+            log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool }, Arc::clone(&self.revocations),
+        )
             .with_scoped_heads(self.tier.scoped_heads())
-            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation))
-            .with_revocations(Arc::clone(&self.revocations));
+            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),
             _ => log,

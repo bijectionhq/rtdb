@@ -642,7 +642,7 @@ pub struct PoolLog {
     policy_floor: Arc<std::sync::Mutex<ClockBounds>>,
     observed_clock_bounds: Arc<std::sync::Mutex<Option<ClockBounds>>>,
     /// What this process served from unended tails, kept in its served log, and the incidents their settlements raised:
-    /// one per node, given by [`Self::with_revocations`]; a pool log built alone has its own.
+    /// one per node, given by [`Self::for_node`]; a pool log built alone has its own.
     revocations: Arc<crate::served::Revocations>,
 }
 
@@ -667,15 +667,32 @@ impl PoolLog {
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
     ) -> Self
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
-        // A pool log built alone keeps its claims in a served log of its own, in its pool; a node shares one, kept
-        // across restarts under the node's identity ([`Self::with_revocations`]).
-        let served = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(Uuid::new_v4().as_u128()) };
+        let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.log_node());
         let revocations = Arc::new(crate::served::Revocations::over(
             Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served,
         ));
+        Self::assemble(monotonic, log, segment_keys, verifier, limits, scope, revocations)
+    }
+
+    /// The host keeps one served log in its own pool across all routed pools.
+    pub fn for_node(
+        log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+        revocations: Arc<crate::served::Revocations>,
+    ) -> Self {
+        Self::assemble(log.monotonic().clone(), log.clone(), log.segment_keys().clone(), verifier, limits, scope, revocations)
+    }
+
+    fn assemble<L>(
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+        revocations: Arc<crate::served::Revocations>,
+    ) -> Self
+    where
+        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+    {
+        debug_assert!(limits.clock_bounds.is_valid(), "invalid X-7 ClockBounds on CellLimits");
         Self {
             heads: Arc::clone(&log) as Arc<dyn Heads>,
             head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
@@ -768,13 +785,6 @@ impl PoolLog {
 
     pub fn with_append_capacity(mut self, capacity: Arc<AppendCapacity>) -> Self {
         self.append_capacity = Some(capacity);
-        self
-    }
-
-    /// Shares `revocations` with every other pool log of the process, so a claim one seat kept is settled by any checked
-    /// head read of its database.
-    pub fn with_revocations(mut self, revocations: Arc<crate::served::Revocations>) -> Self {
-        self.revocations = revocations;
         self
     }
 
@@ -900,7 +910,7 @@ impl DatabaseLog {
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
     ) -> Self
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         PoolLog::over(monotonic, log, segment_keys, verifier, limits, scope.clone()).database(db)
     }

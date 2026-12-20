@@ -102,7 +102,7 @@ impl CellLogs {
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         DatabaseLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
     }
@@ -235,7 +235,7 @@ impl CellLogs {
     /// [`Self::writer`], with node `node` calling the register through `log`: its own handle, or one that wraps it.
     pub async fn writer_on<L>(&self, db_id: Uuid, node: u8, log: Arc<L>) -> Result<WriterHandle>
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         self.writer_on_with_grant(db_id, node, log, None).await
     }
@@ -244,7 +244,7 @@ impl CellLogs {
         &self, db_id: Uuid, node: u8, log: Arc<L>, grant: Option<rtdb_writer::SeatGrant>,
     ) -> Result<WriterHandle>
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         let log = self.database_log(log, db_id);
         let current = log.head().await.map_err(log_anomaly)?;

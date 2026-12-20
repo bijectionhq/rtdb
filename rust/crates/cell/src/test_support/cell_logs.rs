@@ -118,7 +118,7 @@ impl CellLogs {
     /// `db_id`'s log, as node `node` calls the register through `log`.
     pub fn database_log<L>(&self, log: Arc<L>, db_id: Uuid) -> DatabaseLog
     where
-        L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
+        L: logkeeper_contract::LogNode + Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
         DatabaseLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
     }
