@@ -299,7 +299,7 @@ fn binary<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a BinaryArray, Sta
 /// Decode one Arrow IPC stream of the table `def`'s rows. A row's columns are the declared columns it carries
 /// non-null; a column the table does not declare is refused.
 pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
-    let rows = decode_with(def, bytes, &[], |_, _| Ok(()))?;
+    let rows = decode_with(def, bytes, None, |_, _| Ok(()))?;
     Ok(rows.into_iter().map(|(row, ())| row).collect())
 }
 
@@ -307,11 +307,7 @@ pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
 pub(super) enum ReadLayout { Rows, Ranked }
 
 pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> Result<Vec<(Row, ReadExtra)>, Status> {
-    let mut fields = vec![(ORIGIN, DataType::UInt64), (ORIGIN_DATABASE, DataType::FixedSizeBinary(16))];
-    if matches!(layout, ReadLayout::Ranked) {
-        fields.push((SCORE, DataType::Float64));
-    }
-    decode_with(def, bytes, &fields, |batch, index| {
+    decode_with(def, bytes, Some(layout), |batch, index| {
         let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
         if origin.is_null(index) { return Err(invalid("a read row lacks its origin")); }
         let origin = origin.value(index);
@@ -347,26 +343,30 @@ pub(super) fn require_end(remaining: &[u8]) -> Result<(), Status> {
 }
 
 fn decode_with<T>(
-    def: &TableDef, bytes: &[u8], extra: &[(&str, DataType)], read_extra: impl Fn(&RecordBatch, usize) -> Result<T, Status>,
+    def: &TableDef, bytes: &[u8], layout: Option<ReadLayout>, read_extra: impl Fn(&RecordBatch, usize) -> Result<T, Status>,
 ) -> Result<Vec<(Row, T)>, Status> {
     let mut remaining = bytes;
     let reader = StreamReader::try_new(&mut remaining, None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let schema = reader.schema();
-    for (name, ty) in extra {
-        let field = schema.field_with_name(name).map_err(|_| invalid("a read answer lacks a required system column"))?;
-        if field.data_type() != ty { return Err(invalid("a read answer has an invalid system column type")); }
-    }
-    let mut names = std::collections::BTreeSet::new();
-    for field in schema.fields() {
-        if !names.insert(field.name()) {
-            return Err(invalid("typed rows repeat a column"));
+    if let Some(layout) = layout {
+        let native = rtdb_typed::read::arrow_read_schema(def);
+        let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
+        if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
+            return Err(invalid("read fields disagree with the answering definition"));
         }
-        let name = field.name().as_str();
-        if !system.contains(&name) && !extra.iter().any(|(extra, _)| *extra == name) {
-            let declared = def.column(name).ok_or_else(|| invalid("typed rows carry a column their table does not declare"))?;
-            if column_type(field)? != declared.ty {
-                return Err(invalid("typed rows disagree with the declared column type"));
+    } else {
+        let mut names = std::collections::BTreeSet::new();
+        for field in schema.fields() {
+            if !names.insert(field.name()) {
+                return Err(invalid("typed rows repeat a column"));
+            }
+            let name = field.name().as_str();
+            if !system.contains(&name) {
+                let declared = def.column(name).ok_or_else(|| invalid("typed rows carry a column their table does not declare"))?;
+                if column_type(field)? != declared.ty {
+                    return Err(invalid("typed rows disagree with the declared column type"));
+                }
             }
         }
     }
@@ -384,6 +384,10 @@ fn decode_with<T>(
                 (None, None) => ValidTime::ALWAYS,
                 (from, to) => ValidTime::new(from.unwrap_or(i64::MIN), to).ok_or_else(|| invalid("a typed row's valid time is empty"))?,
             };
+            let expires = micros(&batch, EXPIRES, index)?;
+            if layout.is_some() {
+                def.check_row_times(valid, expires).map_err(|_| invalid("read times disagree with the answering definition"))?;
+            }
             let mut columns = BTreeMap::new();
             for column in &def.columns {
                 if let Some(array) = batch.column_by_name(&column.name) {
@@ -396,7 +400,7 @@ fn decode_with<T>(
                 place: places.value(index).to_vec(),
                 units: rtdb_typed::submit::columnar::row_units(units, index).map_err(invalid)?,
                 valid,
-                expires: micros(&batch, EXPIRES, index)?,
+                expires,
                 columns,
             }, read_extra(&batch, index)?));
         }
@@ -436,7 +440,7 @@ impl SubmitRow {
 }
 
 pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
-    Ok(decode_with(&untyped_layout(bytes)?, bytes, &[], |batch, index| micros(batch, VALID_FROM, index))?
+    Ok(decode_with(&untyped_layout(bytes)?, bytes, None, |batch, index| micros(batch, VALID_FROM, index))?
         .into_iter().map(|(row, valid_from)| SubmitRow { row, valid_from }).collect())
 }
 

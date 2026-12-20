@@ -2048,6 +2048,8 @@ entity CertifiedOwnerPage {
 -- A typed IPC payload ends at its first stream terminator and refuses any suffix.
 -- Live list items and required custody unit lists cannot be null.
 -- Arrow layout inference admits only valid typed declarations, including vector dimension bounds.
+-- Even a zero-row read stream has the full ordered fields, nullability and typed markers of its answering definition.
+-- Projected read intervals and expiry must be legal for that definition.
 -- A typed Arrow stream names each column once and each submitted batch agrees with the stream schema.
 -- A supplied typed field must agree with its declared type including nested identity markers even when there are no rows.
 -- Sparse typed structs omit null members and refuse an explicit null map entry in place of omission.

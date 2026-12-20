@@ -1078,6 +1078,20 @@ mod tests {
         let decoded_row = answer(&def, &wire_row).unwrap();
         let decoded_col = answer(&def, &wire_col).unwrap();
         assert_eq!(decoded_col, decoded_row);
+        let mut other = def.clone();
+        other.valid_mode = rtdb_typed::model::ValidMode::None;
+        assert!(answer(&other, &wire_col).is_err());
+        other = def.clone();
+        other.expires = false;
+        assert!(answer(&other, &wire_row).is_err());
+        other = def.clone();
+        other.columns.swap(0, 1);
+        assert!(answer(&other, &wire_col).is_err());
+
+        let vacant = ColumnarRows { batch: RecordBatch::new_empty(arrow_read_schema(&def)), resume: None };
+        let empty = columnar_answer_to_wire(&empty_holder, &vacant, None, None).unwrap();
+        assert!(answer(&def, &empty).is_ok());
+        assert!(answer(&other, &empty).is_err());
     }
 
     #[test]
