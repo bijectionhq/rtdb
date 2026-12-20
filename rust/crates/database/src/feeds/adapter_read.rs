@@ -4991,11 +4991,7 @@ async fn eval_index_only_rows(
     })
     .peekable();
 
-    let mut probe_count = query.clone();
-    probe_count.shape = rtdb_typed::query::Shape::Count;
-    let ranges_enforce_filter = query.predicate.row_filter().is_none()
-        || rtdb_typed::seek::aggregate_index(&defined.def, &probe_count, None)
-            .is_some_and(|agg| agg.name == planned.index_name && agg.predicate_in_ranges);
+    let ranges_enforce_filter = page_plan.predicate_in_ranges();
     let project_keeps_all_index_cols = planned
         .index_columns
         .iter()
@@ -5329,11 +5325,7 @@ async fn eval_late_materialize_rows(
     let clearance = Some(section_label_mask(&INDEX_ZONE_MAP_SALT, &query.predicate.places));
     let valid_win = temporal.map(|(w, _)| w);
     let covered_cols = planned.descriptor.lossless_column_names();
-    let mut probe_count = query.clone();
-    probe_count.shape = rtdb_typed::query::Shape::Count;
-    let ranges_enforce_filter = query.predicate.row_filter().is_none()
-        || seek::aggregate_index(&defined.def, &probe_count, None)
-            .is_some_and(|agg| agg.name == planned.index_name && agg.predicate_in_ranges);
+    let ranges_enforce_filter = page_plan.predicate_in_ranges();
     // Classify once per request. Skip index-entry re-decoding when the sought key ranges already
     // enforce the entire filter (and no valid-time narrowing requires decoding each entry).
     let index_terms: Vec<_> = if ranges_enforce_filter && (!defined.def.valid_time || matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::All)) {
@@ -5571,6 +5563,7 @@ async fn eval_late_materialize_rows(
         .await?;
         source.record_zone_map_stats(local_stats);
 
+        page_plan.require_histories(batch_iids.len(), found_histories.len())?;
         let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
         let mut iid_ranges = Vec::with_capacity(batch_iids.len());
         for events in found_histories {

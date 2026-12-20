@@ -483,15 +483,7 @@ pub fn aggregate_index<'a>(
         // Every sought range must hold only admitted labels, including ranges visited by a sparse page.
         if let Some((label, _)) = labels && !columns[..pinned].iter().any(|column| column == label) { return None; }
         let bounded = !next.0.is_empty() || !next.1.is_empty();
-        let predicate_in_ranges = filter.is_none_or(|filter| conjuncts(filter).all(|term| {
-            match term {
-                Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
-                | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
-                Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
-                    ordered_comparison(value) && bounded && columns.get(pinned) == Some(name),
-                _ => false,
-            }
-        }));
+        let predicate_in_ranges = ranges_enforce(columns, pinned, &next, filter);
         if let Shape::LiveMin { index, column } = &query.shape
             && (name != index || !predicate_in_ranges || columns.get(pinned) != Some(column))
         {
@@ -671,6 +663,19 @@ fn ordered_comparison(value: &Value) -> bool {
     !value.is_null()
 }
 
+/// Only the constraints actually consumed by this window can discharge a term.
+/// In particular a prefix stopped by the product cap leaves later memberships residual.
+fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Option<&Filter>) -> bool {
+    filter.is_none_or(|filter| conjuncts(filter).all(|term| match term {
+        Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
+        | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
+        Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
+            columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty())
+                && ordered_comparison(value) && ordered_field(&value.field(), &mut Vec::new()),
+        _ => false,
+    }))
+}
+
 /// An order served directly by ordered sections at the selected places.
 /// The leading values are pinned and the order reads all the remaining indexed fields and the row id.
 pub struct OrderedPage {
@@ -680,6 +685,7 @@ pub struct OrderedPage {
     window: OrderedWindow,
     // Only columns omitted from ORDER BY disappear from the merge key.
     omitted: usize,
+    predicate_in_ranges: bool,
     cursor: Option<OrderedCursor>,
 }
 
@@ -712,6 +718,19 @@ impl OrderedRun<'_> {
 }
 
 impl OrderedPage {
+    /// Covers the row filter only. Visibility, valid time and continuation still apply.
+    pub fn predicate_in_ranges(&self) -> bool { self.predicate_in_ranges }
+
+    /// Each point owns one history slot, even when no visible version survives.
+    pub fn require_histories(&self, requested: usize, received: usize) -> rtdb_value::error::Result<()> {
+        if received != requested {
+            return Err(rtdb_value::error::Anomaly::from_code(
+                rtdb_index::errors::CORRUPT_SECTION, "Ordered point histories do not cover the candidate batch",
+            ));
+        }
+        Ok(())
+    }
+
     /// The logical suffix an admitted row contributes to an ordered run.
     pub(crate) fn candidate_suffix(&self, row: &super::model::Row) -> Option<Vec<u8>> {
         let mut key = ordered_row_key(&self.columns, row)?;
@@ -810,8 +829,9 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         {
             continue;
         }
+        let predicate_in_ranges = ranges_enforce(columns, sets.len(), &next, filter);
         let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
-        best = Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, omitted: leading, cursor: None });
+        best = Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, predicate_in_ranges, omitted: leading, cursor: None });
     }
     let mut page = best?;
     page.cursor = cursor;
@@ -1385,10 +1405,21 @@ mod tests {
         let cursor = Keyset(vec![Value::Int64(3), Value::Id(vec![5]), Value::Id(vec![5])]);
         for descending in [false, true] {
             let order = [Column::Field("rank".into()), Column::Id].map(|column| OrderKey { column, descending });
-            assert_eq!(ordered_page(&def, &multiple, &order, None).unwrap().index, "by_rank");
+            let residual = ordered_page(&def, &multiple, &order, None).unwrap();
+            assert_eq!(residual.index, "by_rank");
+            assert!(!residual.predicate_in_ranges());
+            assert!(residual.require_histories(0, 0).is_ok());
+            assert!(residual.require_histories(2, 1).is_err());
+            assert!(residual.require_histories(1, 2).is_err());
+            let bounded = every_place(Some(Filter::And(vec![
+                single.row_filter().unwrap().clone(),
+                Filter::Compare { column: Column::Field("rank".into()), op: Compare::Lt, value: Value::Int64(8) },
+            ])));
+            assert!(ordered_page(&def, &bounded, &order, None).unwrap().predicate_in_ranges());
             for after in [None, Some(&cursor)] {
                 let plan = ordered_page(&def, &single, &order, after).unwrap();
                 assert_eq!(plan.index, "by_part_rank");
+                assert!(plan.predicate_in_ranges());
                 let run = plan.ranges(b"one").next().unwrap();
                 for id in [4, 5, 6] {
                     let (mut key, _) = ordered_prefix(b"one", &[part.clone(), Value::Int64(3)]).unwrap();

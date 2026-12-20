@@ -362,6 +362,10 @@ entity TypedRead {
     -- Every direction restores original left then right ordinals before applying relationship semantics or resuming.
     -- Input lengths estimate comparison work only and cannot establish a match, absence or uniqueness.
     -- An ordered page seeks bounded membership prefixes even when the requested order includes those columns.
+    -- Only the chosen window can discharge a row filter, through consumed equality or membership columns and encoded comparisons on the next column.
+    -- A skipped conjunct remains residual even if a different index could answer it.
+    -- Each requested point returns one history slot in request order, possibly empty.
+    -- A missing or extra slot refuses the page before positional pairing, including on recorded reads.
     -- Only leading columns omitted from the requested order are removed from the merge key, lookahead and continuation.
     -- For unrestricted rows, a compatible order reads this suffix and id in order across explicit places and family members.
     -- A scope on the place label can use a compatible order over exact places it admits, opening the sections separately for each place.

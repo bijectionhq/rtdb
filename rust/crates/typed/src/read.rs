@@ -2687,6 +2687,7 @@ async fn ordered_answer<S: SectionSource>(
         if batch.is_empty() { break; }
         row_work.examined += batch.len();
         let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), None, budget).await?;
+        plan.require_histories(batch.len(), found.len())?;
         for ((entry, _, keys), histories) in batch.into_iter().zip(found) {
             {
                 let mut versions = histories;
