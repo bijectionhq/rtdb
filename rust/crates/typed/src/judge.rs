@@ -304,12 +304,12 @@ fn guard_conflict<V: Predecessor>(
     });
     match guard {
         Guard::Absent { predicate } => {
-            let predicate = if predicate.has_membership() {
-                let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };
-                data
-            } else { predicate };
-            // A present selection is judged at the commit's own instant.
+            let data = if predicate.has_membership() {
+                indexed(predicate, None)?.data.as_ref()
+            } else { Some(predicate) };
+            // The read clock belongs to the assertion even when its registry selected no places.
             if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
+            let Some(predicate) = data else { return Ok(None); };
             let judged = Predicate { valid: predicate.valid.at_commit(view.time), ..predicate.clone() };
             Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
         }
@@ -319,18 +319,17 @@ fn guard_conflict<V: Predecessor>(
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
-            let (predicate, registry_changed) = if predicate.has_membership() {
+            let (data, registry_changed) = if predicate.has_membership() {
                 let selection = indexed(predicate, Some(since))?;
                 if selection.registry_changed.is_some_and(|at| at <= since || at > predecessor) {
                     return Err(Refusal::EvidenceUnavailable);
                 }
-                let Some(data) = &selection.data else { return Ok(selection.registry_changed); };
-                (data, selection.registry_changed)
-            } else { (predicate, None) };
+                (selection.data.as_ref(), selection.registry_changed)
+            } else { (Some(predicate), None) };
+            if predicate.valid.before_present(view.time) { return Ok(Some(predecessor)); }
+            let Some(read) = data else { return Ok(registry_changed); };
             // A present selection is judged through the commit's own instant: a changed version that holds anywhere
             // from the read's present to it, or a stored one that holds at only one of them.
-            let read = predicate;
-            if read.valid.before_present(view.time) { return Ok(Some(predecessor)); }
             let predicate = &Predicate { valid: read.valid.through_commit(view.time), ..read.clone() };
             let changes = view.view.changes(read, since).map_err(retired(index))?;
             if changes.images.iter().any(|(at, _)| *at > predecessor)

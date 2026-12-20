@@ -3925,8 +3925,11 @@ class TransactionShellTests(ShellCase):
         shell = "adapter-judge-step"
         for law, original, replacement in (
             ("indexed absence checks only the resolved data destinations",
-             "let Some(data) = &indexed(predicate, None)?.data else { return Ok(None); };",
-             "let data = predicate;"),
+             "indexed(predicate, None)?.data.as_ref()", "Some(predicate)"),
+            ("indexed absence checks only the resolved data destinations",
+             "if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }", ""),
+            ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
+             "if predicate.valid.before_present(view.time) { return Ok(Some(predecessor)); }", ""),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
              "let selection = indexed(predicate, Some(since))?;", "let selection = indexed(predicate, None)?;"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",

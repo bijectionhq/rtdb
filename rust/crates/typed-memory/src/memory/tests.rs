@@ -6252,6 +6252,49 @@ fn a_moving_total_witness_and_answer_guard_net_handoffs() {
 }
 
 #[test]
+fn empty_registry_does_not_discharge_the_read_clock_or_hide_the_guard_ordinal() {
+    use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut data) = definition() else { unreachable!() };
+    data.valid_mode = true.into();
+    let grants = TableName::new("app", "grants").unwrap();
+    let catalog = TableDef {
+        table: grants.clone(),
+        columns: vec![
+            ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+            ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
+        ],
+        indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into(), "member".into()] } }],
+        valid_mode: false.into(), expires: false, place_by: None,
+        domain: None,
+    };
+    apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
+    let selected = Predicate {
+        table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::Present(10),
+        filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+            registry: MembershipRegistry {
+                table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                valid: None, member_column: "member".into(),
+            },
+            selector: MembershipSelector::Prefix(vec![Value::Utf8("cleared".into())]),
+        }, residual: None }),
+    };
+    for (key, guard) in [
+        (2, Guard::Absent { predicate: selected.clone() }),
+        (3, Guard::Unchanged { predicate: selected.clone(), since: 1 }),
+    ] {
+        let request = Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(key),
+            guards: vec![Guard::Absent { predicate: Predicate { valid: ValidSelect::Present(9), ..selected.clone() } }, guard],
+            ops: Vec::new(), alternative: None, within: None,
+        };
+        assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(9)),
+            Err(Refusal::AssertFailed { guard: 1, .. })));
+    }
+}
+
+#[test]
 fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
     use rtdb_typed::filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector};
 
