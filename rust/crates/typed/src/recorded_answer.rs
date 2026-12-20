@@ -566,7 +566,7 @@ impl RecordedAnswer {
         let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
         if !probe.is_region() {
             for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
-                if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
+                if let Some(rank) = probe.competitive_score(row, &window)? { window.add(row, &(), rank, &mut state)?; }
             }
             return Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest));
         }

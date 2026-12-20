@@ -465,6 +465,15 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     pub(super) fn page_size(&self) -> usize { self.limit }
 
+    /// Keep the stability chunk intact, but try to fill the page and its
+    /// lookahead before fetching the tail. Temporal slices can share a row
+    /// point across scores, so keep their point reads coalesced.
+    pub(crate) fn text_batches<'a, T>(&self, chunk: &'a [T], temporal: bool) -> [&'a [T]; 2] {
+        let first = if temporal { chunk.len() } else { (self.limit + 1).min(chunk.len()) };
+        let (head, tail) = chunk.split_at(first);
+        [head, tail]
+    }
+
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
     pub fn may_include(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
         let score = score.into();
@@ -911,6 +920,44 @@ mod tests {
         let next = page(Some(cursor));
         assert_eq!(next.rows[0].0.1, 9);
         assert!(next.resume.is_none());
+    }
+
+    #[test]
+    fn text_batches_match_full_hydration_through_holes_ties_and_refill() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let rows = ["a", "b", "c", "d", "e"].map(|id| row("p", id, 0));
+        let page = |after: Option<&RankedCursor>, scan: bool, hole: bool| {
+            let mut window = RankedWindow::<()>::new(
+                RankOrder::Descending, Cut::new([1; 16], 9), GENERATION, RANKING, after, &project, 1, footprint.clone(),
+            ).unwrap();
+            let mut fetched = 0;
+            for batch in window.text_batches(&rows, scan) {
+                let selected: Vec<_> = batch.iter().filter(|row| {
+                    scan || window.may_include_text(F64(1.0), &row.id, &row.place, None)
+                }).collect();
+                fetched += selected.len();
+                for row in selected {
+                    if hole && row.id.as_slice() == b"a" { continue; }
+                    window.add(row, &(), F64(1.0), &mut Workspace::unlimited()).unwrap();
+                }
+            }
+            (window.finish(), fetched)
+        };
+        for hole in [false, true] {
+            let mut cursor = None;
+            loop {
+                let (expected, _) = page(cursor.as_ref(), true, hole);
+                let (actual, fetched) = page(cursor.as_ref(), false, hole);
+                assert_eq!(actual, expected);
+                if cursor.is_none() { assert_eq!(fetched, if hole { 5 } else { 2 }); }
+                cursor = actual.resume;
+                if cursor.is_none() { break; }
+            }
+        }
     }
 
     #[test]

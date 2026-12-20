@@ -622,6 +622,8 @@ entity TypedRead {
     -- A resumed page starts strictly after the last returned hit under the same comparator that selected the page.
     -- Text hydration can skip an earlier logical slice on a prefix tie without removing it from the candidate or stability evidence.
     -- At equal start a captured cursor needs the originating version and ordinal, while replay consumes the logical slice or the whole point-selected row.
+    -- An untimed text chunk may hydrate the page size plus one first and reapply the page boundary to its tail.
+    -- Residual holes still require refill and the full ordered chunk remains certified.
     -- A physical commit slice alone cannot resolve logical start.
     -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
     -- Typed vector serving and replay reuse only the probe length, preserving the original component order, undefined distances, counters and closed ceiling.

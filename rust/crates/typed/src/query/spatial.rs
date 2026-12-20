@@ -285,9 +285,19 @@ impl<'a> SpatialProbe<'a> {
 
     /// The exact rank of a row: its point's, or its stored geometry's, which a region places at its first meeting leaf.
     pub fn row_score(&self, row: &Row) -> ReadResult<Option<Rank>> {
+        self.score_with_bound(row, None)
+    }
+
+    /// Only after visibility and work accounting. A tie still needs the
+    /// exact geodesic and identity, and a shape still needs its full residual.
+    pub(crate) fn competitive_score<R: Clone>(&self, row: &Row, window: &RankedWindow<'_, R>) -> ReadResult<Option<Rank>> {
+        self.score_with_bound(row, window.lookahead().map(|rank| rank.score.0))
+    }
+
+    fn score_with_bound(&self, row: &Row, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
         if !self.query.predicate.matches(row) { return Ok(None); }
         let Some(value) = row.columns.get(self.column) else { return Ok(None) };
-        score_geometry_value(&self.area, &self.full, value)
+        score_geometry_value(&self.area, &self.full, value, lookahead)
     }
 }
 
@@ -326,7 +336,7 @@ impl SpatialRowScorer {
     /// Score one stored geometry column value (`Value::Point` or `Value::Geometry`)
     /// using RTDB's exact spatial rank order.
     pub fn score_value(&self, value: &Value) -> ReadResult<Option<Rank>> {
-        score_geometry_value(&self.area, &self.full_leaves, value)
+        score_geometry_value(&self.area, &self.full_leaves, value, None)
     }
 
     /// Score one RTDB [`Row`] by reading `self.column` and delegating to [`Self::score_value`].
@@ -346,7 +356,7 @@ fn shape_cell_in(geometry: &Geometry, full: &[LeafRange]) -> Option<u64> {
     LeafRange::first_meeting(&cover, full)
 }
 
-fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value) -> ReadResult<Option<Rank>> {
+fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahead: Option<f64>) -> ReadResult<Option<Rank>> {
     let geometry = match value {
         Value::Point { lon, lat } => ground_point([lon.0, lat.0]),
         Value::Geometry(wkb) => {
@@ -356,7 +366,7 @@ fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value) -> ReadR
         _ => return Ok(None),
     };
     if let Coords::Point(position) = geometry.coords {
-        let score = area.score(position, None, &mut GeometryWork::default()).map_err(geometry_limit)?;
+        let score = area.score(position, lookahead, &mut GeometryWork::default()).map_err(geometry_limit)?;
         return Ok(score.map(|score| area.rank(score, || cells::leaf_of(position).raw())));
     }
     let cell = if area.is_region() {
@@ -637,6 +647,23 @@ mod tests {
         let polar = within(10.0, 80.0, 20.0, 90.0);
         assert_eq!(score(&polar, -123.0, 90.0), Some(0.0));
         assert_eq!(score(&polar, -123.0, 85.0), None);
+    }
+
+    #[test]
+    fn bounded_points_preserve_the_closed_scan_prefix_and_skip_remote_latitudes() {
+        let area = SpatialArea::Knn { lon: F64(179.0), lat: F64(0.0) }.prepare().unwrap();
+        let limit = score(&area, -179.0, 0.0).unwrap();
+        let rank = |lon, lat, bound| {
+            let value = Value::Point { lon: F64(lon), lat: F64(lat) };
+            score_geometry_value(&area, &[], &value, bound).unwrap()
+        };
+        for (lon, lat) in [(179.0, 0.0), (-179.0, 0.0), (0.0, 0.0), (179.0, 90.0), (179.0, 91.0)] {
+            let within = |rank: &Rank| rank.score.0 <= limit;
+            assert_eq!(rank(lon, lat, Some(limit)).filter(within), rank(lon, lat, None).filter(within));
+        }
+        assert!(rank(179.0, 90.0, None).is_some());
+        assert!(rank(179.0, 90.0, Some(limit)).is_none());
+        assert_eq!(rank(-179.0, 0.0, Some(limit)).unwrap().score, F64(limit));
     }
 
     #[test]

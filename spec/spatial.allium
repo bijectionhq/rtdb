@@ -72,6 +72,8 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
     -- Over a geometry column a read also seeks, for each leaf range, the first leaf of every larger cell that reaches into the range from before it.
     -- A shape stands in a region's leaf order at the first leaf where its cover meets the read's leaves before any continuation clips them; only the posting there reads its row, so a shape appears once per read and once across pages.
+    -- After charging a visible point, a conservative latitude distance strictly past the count or byte lookahead can exclude it.
+    -- Equality, invalid coordinates and non-point shapes keep their exact residual rules.
     -- A distance read judges each shape version once, whichever cell or ring finds it, and scores it by the geodesic distance to its nearest part.
     -- The fetched row's geometry decides a shape: a region meets it, or lies within its distance; a box meets it where a position of it lies between the box's meridians and parallels, sides included. Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- A region's hits score zero and rank by leaf cell, so it reads its leaves from its continuation's cell, merges the postings of every place and partition tuple in leaf, ID and place order, and stops at the first entry past its lookahead.

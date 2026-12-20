@@ -65,6 +65,9 @@ The fetched row decides a shape (`SpatialProbe::row_score`): a region intersects
 A box read over a geometry column keeps the shapes a position of which lies in the closed box (`rtdb_geometry::predicates::box_relation`). Meridian sides are great elliptic arcs. A shape edge lies in a plane through the centre, so its part between the box's meridians reaches the latitudes between its ends and the plane's vertex, which settles the parallel sides without densifying them. An area that no edge brings into the box holds the box or misses it, and one corner settles that. Poles and both names of the antimeridian follow the point rule.
 
 A distance read seeks rings: the first from the larger of 1 km and its continuation distance, each next four times wider and bounded by the radius, each seeking only leaves no earlier ring sought.
+For a charged point the minimum meridian curvature radius times absolute latitude separation bounds the distance from below.
+Only a strict miss after the numerical safety margin can skip the inverse geodesic against an existing lookahead.
+This shortcut does not apply to a non-point shape or remove any sought range.
 It stops when the page holds its lookahead hit within the current ring, since every point outside ranks after it, or when the ring reaches the radius.
 
 A posting must match a visible live row version before accounting or scoring.

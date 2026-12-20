@@ -271,4 +271,105 @@ theorem split_cosine {β γ : Type} (row : β → α × α → β) (probe : γ �
   | nil => rfl
   | cons x xs ih => exact ih (row r x) (probe q x.2)
 
+/- A prefix position is an ordinal in the finite order of this pin.
+Text uses descending score, ID and place. Distance uses just the score.
+The remaining identity and payload stay in α. A residual may leave a hole.
+Decode, label admission, work charges and witness construction precede this
+choice. The boundary comes from a real count lookahead or byte cutoff. -/
+variable {σ : Type}
+
+def reachesPrefix (bound : Option Nat) (rank : Nat) : Bool :=
+  match bound with
+  | none => true
+  | some last => decide (rank ≤ last)
+
+def scanHit (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (hit : Option (Nat × α)) : σ :=
+  match hit with
+  | none => s
+  | some (rank, row) => if reachesPrefix (bound s) rank then keep s row else s
+
+/-- A lower bound can replace exact scoring only for strict losers.
+No law about ordering of ties, monotonicity of the heap, or absence of holes
+is needed for this step. -/
+theorem prune_hit (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (lower : Nat) (hit : Option (Nat × α))
+    (safe : ∀ rank row, hit = some (rank, row) → lower ≤ rank) :
+    (if reachesPrefix (bound s) lower then scanHit bound keep s hit else s) =
+      scanHit bound keep s hit := by
+  cases h : bound s with
+  | none => simp [h, reachesPrefix]
+  | some last =>
+    by_cases ok : lower ≤ last
+    · simp [h, reachesPrefix, ok]
+    · cases hit with
+      | none => simp [scanHit]
+      | some pair =>
+        rcases pair with ⟨rank, row⟩
+        have lowerRank := safe rank row rfl
+        have later : ¬ rank ≤ last := by omega
+        simp [scanHit, h, reachesPrefix, ok, later]
+
+/-- Every residual in a strictly later ordered tail either fails or lies
+outside the standing prefix. The boundary cannot move while skipping it. -/
+theorem skip_tail (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (last : Nat) (full : bound s = some last)
+    (tail : List (Option (Nat × α)))
+    (later : ∀ rank row, some (rank, row) ∈ tail → last < rank) :
+    tail.foldl (scanHit bound keep) s = s := by
+  induction tail with
+  | nil => rfl
+  | cons x xs ih =>
+    have unchanged : scanHit bound keep s x = s := by
+      cases x with
+      | none => rfl
+      | some pair =>
+        rcases pair with ⟨rank, row⟩
+        have outside := Nat.not_le.mpr (later rank row (by simp))
+        simp [scanHit, full, reachesPrefix, outside]
+    rw [List.foldl_cons, unchanged]
+    exact ih (fun rank row mem => later rank row (List.mem_cons_of_mem _ mem))
+
+/-- Reloading a retained ordered chunk in two pieces preserves the entire
+observation, including its unshortened evidence and any subsequent use of
+the state. Future reads may inspect the retained tail again. -/
+theorem reload_page {δ : Type} (bound : σ → Option Nat) (keep : σ → α → σ)
+    (s : σ) (head tail : List (Option (Nat × α))) (last : Nat)
+    (full : bound (head.foldl (scanHit bound keep) s) = some last)
+    (later : ∀ rank row, some (rank, row) ∈ tail → last < rank)
+    (resume : List (Option (Nat × α)) → σ → δ) :
+    resume (head ++ tail) (head.foldl (scanHit bound keep) s) =
+      resume (head ++ tail) ((head ++ tail).foldl (scanHit bound keep) s) := by
+  rw [List.foldl_append, skip_tail bound keep _ last full tail later]
+
+/-- A repaired ordered run retains every posting, including coordinates
+and label evidence. Decode is total into the admitted representation, which
+may itself be a refusal. Only the storage round trip is a physical premise.
+The next operation gets the complete reloaded inputs as well as the window. -/
+theorem persisted_page {β γ δ : Type}
+    (store : β → γ) (load : γ → β) (roundTrip : ∀ x, load (store x) = x)
+    (bound : σ → Option Nat) (keep : σ → α → σ) (s : σ)
+    (residual : β → Option (Nat × α)) (head tail : List β) (last : Nat)
+    (full : bound ((head.map residual).foldl (scanHit bound keep) s) = some last)
+    (later : ∀ rank row, some (rank, row) ∈ tail.map residual → last < rank)
+    (next : List β → σ → δ) :
+    next ((head.map store ++ tail.map store).map load)
+      ((((head.map store).map load).map residual).foldl (scanHit bound keep) s) =
+    next (head ++ tail) (((head ++ tail).map residual).foldl (scanHit bound keep) s) := by
+  have reload (xs : List β) : (xs.map store).map load = xs := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => simp only [List.map_cons, roundTrip, ih]
+  rw [List.map_append, reload head, reload tail, List.map_append]
+  exact reload_page bound keep s (head.map residual) (tail.map residual) last full later
+    (fun _ state => next (head ++ tail) state)
+
+theorem tie_changes_winner :
+    scanHit (fun _ : Nat => some 3) min 9 (some (3, 2)) = 2 ∧
+    scanHit (fun _ : Nat => some 3) min 9 none = 9 := by decide
+
+theorem hole_needs_refill :
+    [none, some (4, 8)].foldl (scanHit (fun _ : Nat => none) min) 9 = 8 ∧
+    [none].foldl (scanHit (fun _ : Nat => none) min) 9 = 9 := by decide
+
 end RTDB.Read.Sections.Posting

@@ -2456,7 +2456,7 @@ async fn spatial_answer<S: SectionSource>(
                                 work.examined(1, true);
                                 work.ranked_candidates = work.ranked_candidates.saturating_add(1);
                             }
-                            if let Some(rank) = probe.row_score(&row)? {
+                            if let Some(rank) = probe.competitive_score(&row, &window)? {
                                 window.add_version(&row, &origin, rank, origin.rank_position(version.ordinal), budget)?;
                             }
                         }
@@ -3263,39 +3263,42 @@ async fn text_page<S: RankedPageSource>(
         let Some(first) = candidates.first() else { break; };
         if window.beyond_page(first.score, &first.id, &first.place) { break; }
         certified_prefix += candidates.len();
-        let candidates: Vec<_> = candidates.iter()
-            .filter(|hit| {
-                // Untimed postings carry physical commit slices, not logical row starts.
-                let start = match hit.document {
-                    Document::Stored { slice, .. } => defined.def.valid_time().then_some(slice.from),
-                    Document::Staged(row) => Some(row.valid.from),
-                };
-                window.may_include_text(hit.score, &hit.id, &hit.place, start)
-            }).collect();
-        let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
-        for hit in &candidates {
-            if let Document::Stored { partition, .. } = hit.document {
-                keys.entry(partition).or_default().insert(row_key(&hit.place, &hit.id));
-            }
-        }
-        let mut passing = BTreeMap::<_, Vec<_>>::new();
-        for (partition, keys) in keys {
-            let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
-            for (version, row) in found.into_iter().flatten() {
-                if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
-                    passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
+        for batch in window.text_batches(candidates, defined.def.valid_time()) {
+            if batch.is_empty() { break; }
+            let candidates: Vec<_> = batch.iter()
+                .filter(|hit| {
+                    // Untimed postings carry physical commit slices, not logical row starts.
+                    let start = match hit.document {
+                        Document::Stored { slice, .. } => defined.def.valid_time().then_some(slice.from),
+                        Document::Staged(row) => Some(row.valid.from),
+                    };
+                    window.may_include_text(hit.score, &hit.id, &hit.place, start)
+                }).collect();
+            let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
+            for hit in &candidates {
+                if let Document::Stored { partition, .. } = hit.document {
+                    keys.entry(partition).or_default().insert(row_key(&hit.place, &hit.id));
                 }
             }
-        }
-        for hit in candidates {
-            match hit.document {
-                Document::Stored { partition, version, slice } => {
-                    for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
-                        window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
+            let mut passing = BTreeMap::<_, Vec<_>>::new();
+            for (partition, keys) in keys {
+                let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+                for (version, row) in found.into_iter().flatten() {
+                    if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
+                        passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
                     }
                 }
-                Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
-                Document::Staged(_) => {}
+            }
+            for hit in candidates {
+                match hit.document {
+                    Document::Stored { partition, version, slice } => {
+                        for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
+                            window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
+                        }
+                    }
+                    Document::Staged(row) if query.predicate.matches(row) => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
+                    Document::Staged(_) => {}
+                }
             }
         }
     }

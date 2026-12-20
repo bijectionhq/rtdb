@@ -681,6 +681,27 @@ mod tests {
         assert_eq!(all.statistics, TextStatistics { documents: 3, length: 8, frequencies: vec![2] });
         let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();
         assert_ne!(hit_in_all.score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
+
+        let replacement = Staged::new(vec![hit.row.clone()], vec![]).unwrap();
+        let replaced = text.rank(
+            &[(&ranges, IndexRead::new(&sections, 2, &mask).with_admitted_versions(Some(&allowed)))],
+            &replacement, replacement.additions(2), "body",
+        ).unwrap();
+        assert_eq!(replaced.statistics, after.statistics);
+        assert_eq!(replaced.hits.len(), 1);
+        assert_eq!(ranked_key(&replaced.hits[0]), ranked_key(&after.hits[0]));
+        assert!(matches!(replaced.hits[0].document, Document::Staged(_)));
+        assert_ne!(replaced.ranking_digest(false), after.ranking_digest(false));
+
+        let mut damaged = Vec::new();
+        signed(&target, (1, 1), &hit, Sign::Plus, &[(0, i64::MAX)], true, &mut damaged);
+        let entry = damaged.iter_mut().find(|entry| posting(entry).is_ok()).unwrap();
+        entry.payload = i64::MAX.to_be_bytes().to_vec();
+        let damaged = [Section::new(damaged)];
+        assert!(text.rank(
+            &[(&ranges, IndexRead::new(&damaged, 2, &mask))],
+            &replacement, replacement.additions(2), "body",
+        ).is_err());
     }
 
     type Ranked = (Vec<u8>, Vec<u8>, u64);
