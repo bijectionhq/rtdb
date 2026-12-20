@@ -4753,6 +4753,8 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
 
     db.fire_due_deadlines(Timestamp(4)).unwrap();
     db.fire_due_deadlines(Timestamp(5)).unwrap();
+    // Firing updates the existing cut without a publication to refresh the family.
+    db.erasures.lock().unwrap().hold_versions(DatabaseId(db.id), &db.state, &[b"unit/one".to_vec()].into()).unwrap();
     let first = &db.fired_deadlines(rows, None, 1).unwrap()[0];
     assert_eq!(first.row.row_key, rtdb_value::place::row_key(b"one", &[1]));
     assert_eq!(first.slot.armed.event_id, event);
