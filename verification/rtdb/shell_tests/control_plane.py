@@ -3159,6 +3159,14 @@ class ControlPlaneShellTests(ShellCase):
     def test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation(self):
         shell = "floor-evidence"
         for law, original, mutant in (
+            ("the lease seal rejects late registration and preserves the bound before sweeping",
+             "if current.sealed {", "if false {"),
+            ("the lease seal rejects late registration and preserves the bound before sweeping",
+             "if next.pending_segments.is_empty() {", "if true {"),
+            ("the lease seal rejects late registration and preserves the bound before sweeping",
+             "next.sealed = true;", "next.sealed = false;"),
+            ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
+             "if !self.seal_disposal_leases(database, record).await? {", "if false {"),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              "if self.is_disposed(database).await?\n            || self.has_final_retirement(database).await?",
              "if self.has_final_retirement(database).await?"),

@@ -271,6 +271,11 @@ A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.
 It creates the permanent disposal receipt only after the tombstone, root objects, root register and final retirement are gone.
+A finisher seals the bounded lease row by conditional creation or tagged replacement only when no segment is pending.
+The terminal row retains one unbounded maximum, rejects later writes and survives journal removal.
+A finisher raises the prepared deadline before sweeping and rereads it afterwards, including after another finisher lost a reply.
+A failed CAS grants no authority.
+The store must preserve tags and the sealed name, and producers must register obligations before destructive work and stop on refusal.
 Disposal progress requires this receipt and a keeper witness past its lease deadline.
 
 A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.

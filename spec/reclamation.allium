@@ -280,7 +280,7 @@ rule EraseFrameDestruction {
     -- A failed key operation can advance only a dirty cursor and still returns its error.
     -- A dirty prefix prevents a clean suffix from certifying the namespace and forces a new round from the start.
     -- A terminal sweep with an unresolved residual identity restarts discovery and withholds whole-log evidence even if both regional listings are empty.
-    -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` and `RetiredKeyLeases` on disposal.
+    -- `LogKeysRetired` is recorded with a keeper-witnessed `L_KEY` lease deadline read after an uninterrupted clean two-region sweep from the start of the namespace to the end observes zero unretired keys, and `sweep_segment_journals` removes `KeySweepCursor` alongside `LogKeysRetired` on disposal while retaining the sealed lease row.
     -- A region that does not answer, a secondary-only tombstone (`Diverged`), or an absent reconciliation port records nothing and fails closed.
     -- Object versions and backups of either key-home bucket and of the keepers outlive the tombstone and are outside this evidence.
     when: EraseFrameReview(erase, member, frames_through, destroyed_through)
@@ -336,7 +336,9 @@ rule EraseImageRetirement {
     -- A parent visit attempts completion for every listed child and retries markers left after interruption.
     -- Missing preparation, remaining tombstones, final retirement, registered or listed roots and pending segments prevent fresh completion.
     -- A lost publication reply keeps the marker until a retry observes the receipt.
-    -- Publishing `DisposalSettled` folds every `RetiredKeyLeases` entry recorded since `DisposalReady` into its lease deadline before deleting them, and waits while a segment lease is pending.
+    -- Seal RetiredKeyLeases by CAS only with no pending segment, retaining the maximum deadline permanently.
+    -- A racing registration either precedes the seal or fails, including on retry after a stale observation.
+    -- Raise DisposalReady before sweeping journals and reread it before publishing DisposalSettled.
     -- ImagesRetired records the current swap digest and the witnessed lower bound for that review.
     -- A later registration or a greater recorded reader deadline beyond that lower bound reopens review.
     -- A settled disposal past its own lease deadline independently discharges the disposed member.

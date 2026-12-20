@@ -473,6 +473,40 @@ theorem release_requires_settled_child (d : Disposal) :
     holdSpec.proves d = true ↔ ∃ t, d = .settled t := by
   cases d <;> simp [holdSpec]
 
+/-- The order here is successful register linearization order. A lost
+reply can follow a landed CAS. A stale tag, a crash before CAS and a
+journal sweep do not change this row. Only a fresh non-pending row seals. -/
+inductive LeaseEvent where
+  | witness (until_ : Nat)
+  | register
+  | seal (ready : Nat)
+  | unchanged
+
+inductive LeaseRow where
+  | accepting (latest : Nat) (pending : Bool)
+  | closed (until_ : Nat)
+  deriving DecidableEq
+
+def LeaseRow.step : LeaseRow → LeaseEvent → LeaseRow
+  | .closed d, _ => .closed d
+  | .accepting d p, .witness u => .accepting (max d u) p
+  | .accepting d _, .register => .accepting d true
+  | .accepting d false, .seal ready => .closed (max ready d)
+  | row, _ => row
+
+theorem sealed_survives_sweep (d : Nat) (events : List LeaseEvent) :
+    events.foldl LeaseRow.step (.closed d) = .closed d := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih => exact ih
+
+theorem registration_blocks_seal (d ready : Nat) :
+    ((LeaseRow.accepting d false).step .register).step (.seal ready) =
+      .accepting d true := rfl
+
+example : ([LeaseEvent.witness 300, .seal 200, .unchanged, .register, .seal 200].foldl
+    LeaseRow.step (.accepting 120 false)) = .closed 300 := by decide
+
 /-- Observations at the child's key. The settled row is immutable. A prepared
 row can be published only after the remaining roots and segment obligations
 are gone. A lost create reply supplies no proof on this attempt. -/
@@ -485,6 +519,7 @@ structure ChildCut where
   roots : List Nat
   pendingSegments : List Nat
   latestLease : Nat
+  sealObserved : Bool
   journalsSwept : Bool
   publicationObserved : Bool
 
@@ -494,7 +529,7 @@ def finishChild (c : ChildCut) : Disposal :=
   | none, none => .gone 0
   | none, some deadline =>
     if c.tombstones.isEmpty && !c.finalRetirement && !c.registered &&
-        c.roots.isEmpty && c.pendingSegments.isEmpty && c.journalsSwept && c.publicationObserved
+        c.roots.isEmpty && c.pendingSegments.isEmpty && c.sealObserved && c.journalsSwept && c.publicationObserved
     then .settled (max deadline c.latestLease)
     else .absentPrepared deadline
 
@@ -502,7 +537,7 @@ theorem prepared_child_release (c : ChildCut) (deadline : Nat)
     (fresh : c.settled = none) (prepared : c.ready = some deadline) :
     holdSpec.proves (finishChild c) = true ↔
       c.tombstones = [] ∧ c.finalRetirement = false ∧ c.registered = false ∧
-      c.roots = [] ∧ c.pendingSegments = [] ∧ c.journalsSwept = true ∧
+      c.roots = [] ∧ c.pendingSegments = [] ∧ c.sealObserved = true ∧ c.journalsSwept = true ∧
       c.publicationObserved = true := by
   rw [release_requires_settled_child]
   simp only [finishChild, fresh, prepared]
@@ -516,11 +551,13 @@ theorem release_after_lost_reply (c : ChildCut) (deadline : Nat)
 theorem prepared_deadline_covers_late_leases (c : ChildCut) (deadline published : Nat)
     (fresh : c.settled = none) (prepared : c.ready = some deadline)
     (issued : finishChild c = .settled published) :
-    deadline ≤ published ∧ c.latestLease ≤ published := by
+    deadline ≤ published ∧ c.latestLease ≤ published ∧
+      ∀ later : List LeaseEvent, later.foldl LeaseRow.step
+        ((LeaseRow.accepting c.latestLease false).step (.seal deadline)) = .closed published := by
   simp only [finishChild, fresh, prepared] at issued
   split at issued
   · cases issued
-    exact ⟨Nat.le_max_left .., Nat.le_max_right ..⟩
+    exact ⟨Nat.le_max_left .., Nat.le_max_right .., sealed_survives_sweep _⟩
   · contradiction
 
 /-- Scenario 3, the disposing-child hold: a released hold rests only on proving evidence. -/
