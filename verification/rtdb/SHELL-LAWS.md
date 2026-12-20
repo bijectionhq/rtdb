@@ -589,6 +589,9 @@ The `window-pending` controls also change the strict horizon comparison, inclusi
 The staged and follower controls duplicate a staged write or drop checked effects.
 The `group-commit` handoff follows queue reservation through boxed prefetch, FIFO transfer and loss of the reply sender.
 Its applied-receipt controls remove the database, retry identity, original-receipt or mapped-position comparison.
+The serial and burst bindings compare the complete staged request.
+`seal-evidence` follows a supplied Home receipt through the durable row, optional entry disclosure and authenticated clock.
+`RecoveredImage.Run.physical_order` derives ordered coverage from physical replay without requiring a caller observation.
 `Writer.Outcome.poll_cannot_locate_handoff` separates this actor evidence from what the caller can observe.
 `RecoveredImage.granted_order` uses the sequencer step at the ordered predecessor and `packet_reply` covers the single-packet case under verified physical evidence.
 The corresponding Lean laws are `Retained.judge_append`, `ordered_read`, `System.Multi.serialized_ordered` and `serialized_mutations`.

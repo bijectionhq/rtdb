@@ -735,24 +735,25 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     effects_commit_beyond_erasure(request.as_ref(), tx.effects())
 }
 
-/// The write admission the committed `entry` carries with the application events of the decision whose receipt is
-/// under `key`: what an exact retry and `TxStatus` disclose. The log is the one authority for it; the receipt row never
-/// holds a copy (`spec/transaction.allium`). The entry must hold that decision, whole or as one owner's share.
+/// Disclose only the original decision's admission. The adapter evidence includes
+/// the selected branch and exact SubmitFrame digest. Replay and disclosure flags
+/// belong to the observer and are absent from the committed transaction.
 pub fn committed_write_admission(
-    record: &Record, sections: &HistoryEntry, key: &[u8], facts: &dyn RecordFacts,
+    record: &Record, sections: &HistoryEntry, receipt: &crate::transact::Receipt, facts: &dyn RecordFacts,
 ) -> Result<Option<rtdb_format::event::EventAdmission>> {
-    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)?
-        && tx.receipt().key.as_bytes() == key
-    {
+    let mismatch = || Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt does not identify one committed decision");
+    if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
+        if !tx.receipt().same_recorded_decision(receipt) { return Err(mismatch()); }
         return Ok(tx.into_write_admission());
     }
+    let mut found = None;
     for transaction in record_projection(record, facts)?.transactions() {
         let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
-        if tx.receipt().key.as_bytes() == key {
-            return Ok(tx.into_write_admission());
-        }
+        if tx.receipt().key != receipt.key { continue; }
+        if found.is_some() || !tx.receipt().same_recorded_decision(receipt) { return Err(mismatch()); }
+        found = Some(tx.into_write_admission());
     }
-    Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt's position holds no decision under its key"))
+    found.ok_or_else(mismatch)
 }
 
 /// Every transaction the committed entry `record`/`sections` holds: its application batch, else each share of its record.

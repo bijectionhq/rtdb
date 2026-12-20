@@ -96,12 +96,21 @@ Before binding an acknowledgement, the prepared record vector determines every p
 The sending seat checks adjacent signed chain transitions and live custody again before installation and acknowledgement.
 A terminal stamp cannot replace a missing interior reply.
 `ResolvedGroup::drain_bounded` keeps each staged caller paired with one append, while joined retries take no additional position.
-`publish_staged_burst` binds each scoped caller key to the staged transaction before consuming it.
+`Append::matches_request` binds the scoped key, database, granted version, canonical request bytes and any committed admission before serial submission or burst application.
+This costs one canonical encoding per fresh request, linear in total request bytes with one request's temporary encoding live at once.
+A retry with a changed second mutation can have the same scoped key but cannot receive the first decision.
+`Receipt::same_recorded_decision` compares the stored outcome including the adapter branch and SubmitFrame digest before `committed_write_admission` discloses a private section.
+A share lookup must exhaust the shares to exclude a second match.
+`ReopenAdapterFrame` reads one durable Home receipt and, only for a supplied admission, the original entry before returning the row's own Exact proof.
+The installed frame interpreter checks the receipt clock on the same verified opening that supplies its Home version.
+A retained fingerprint can still distinguish a retry after the body is trimmed, but a keyless opening alone cannot reproduce a client tag or establish caller delivery.
 The independent positions survive overlap, a reload returning no fresh answers, and receiver loss.
 `burst_receipts` requires strictly increasing original positions inside this interval before fanout, then advances the receipt cursor only on a match.
 For positions A and B with only B returned, A stays uncertain and B can answer its own waiter.
 A repeated B invalidates the projection before either answer is delivered.
 Control-only appends use the separate non-burst path and need no transaction callback.
+`RecoveredImage.Run.physical_order` derives the entire position sequence from an opened run even when no acceptance replies survive.
+`Run.physical_member` recovers the version of controls as well as transactions.
 `RecoveredImage.Run.packet_members` indexes replay by physical position for every authenticated sender input and applies `ReadPages.inquiry` to transaction members after checkpoint absorption.
 A missing opening or failed material replay grants no fresh authority.
 File publications, the dropped-sketch control and the idle park beacon are entries of the schedule.

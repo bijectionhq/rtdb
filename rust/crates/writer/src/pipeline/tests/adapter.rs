@@ -2632,12 +2632,67 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     assert!(matches!(first.adapter, Some(Evidence::Applied { .. })) && matches!(second.adapter, Some(Evidence::Applied { .. })));
     assert_eq!((first.key.clone(), second.key.clone()), keys);
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
+    let reopened = pipeline.reopen_adapter_frame(first.clone()).await.unwrap().unwrap();
+    assert_eq!(reopened.frame, first_seal.as_ref().unwrap().frame);
+    for wrong in [
+        Receipt { key: second.key.clone(), ..first.clone() },
+        Receipt { adapter: second.adapter.clone(), ..first.clone() },
+        Receipt { system_time: second.system_time, ..first.clone() },
+        Receipt { basis: second.basis, ..first.clone() },
+    ] {
+        assert!(pipeline.reopen_adapter_frame(wrong).await.unwrap_err().prior_use_unknown());
+    }
     let (first_frame, second_frame) = (first_seal.clone().unwrap().frame, second_seal.clone().unwrap().frame);
     assert_eq!(second_frame.path.index, first_frame.path.index + 1, "each reply proves its own frame of the batch");
     let first_seal = frame_sealed_exactly(first_seal, first.basis.position());
     let second_seal = frame_sealed_exactly(second_seal, second.basis.position());
     assert_eq!(first_seal, second_seal, "both frames are one group's batch, so one seal holds both");
     assert_eq!(first_seal.last.0, second.basis.position(), "the batch ends at the last submit of the group");
+}
+
+#[tokio::test]
+async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered_operations() {
+    use rtdb_tx::transact::ReceiptMatch;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let request = submission(&cell, &writer, 7, vec![], vec![put_value(b"a", b"one"), put_value(b"b", b"two")]);
+    let other = submission(&cell, &writer, 8, vec![], vec![put_value(b"c", b"three")]);
+    let (first, lost) = queued_submit(epoch, request.clone(), adapter::SubmitSeal::Exact);
+    let key = first.0.key.clone();
+    let (second, reply) = queued_submit(epoch, other, adapter::SubmitSeal::Exact);
+    let (retry, joined) = queued_submit(epoch, request.clone(), adapter::SubmitSeal::Exact);
+    let writer = crate::WriterHandle::new(writer);
+    writer.enqueue_ready_writes([first, second, retry]).await;
+    drop(lost);
+    let (sibling, right) = reply.await.unwrap().unwrap();
+    let (replay, left) = joined.await.unwrap().unwrap();
+    let (left, right) = (left.unwrap(), right.unwrap());
+    assert!(replay.replayed && !sibling.replayed);
+    assert_eq!(left.witness, right.witness);
+    assert_eq!(left.position().unwrap().0 + 1, right.position().unwrap().0);
+    let checkpoint = writer.retained_root(None).await.unwrap();
+    assert!(checkpoint.0 >= right.position().unwrap().0);
+    writer.shutdown().await.unwrap();
+
+    let successor = cell.writer(DATABASE, 2).await;
+    assert!(successor.seat_status().opened_checkpoint().unwrap().0 >= checkpoint.0);
+    let successor = crate::WriterHandle::new(successor);
+    let wanted = |submit: &adapter::Submit| ReceiptMatch::AdapterFingerprint(
+        rtdb_tx::adapter::submit_fingerprint(submit, &Default::default(), None, None).unwrap(),
+    );
+    let retained = successor.anchored_receipt(&key, None, Place::Home, wanted(&request)).await.unwrap();
+    assert!(retained.same_recorded_decision(&replay));
+    let opened = successor.reopen_adapter_frame(retained).await.unwrap().unwrap();
+    assert_eq!(opened.frame, left.frame);
+    assert_eq!(opened.witness.genesis, left.witness.genesis);
+    assert!(opened.witness.seal.unwrap().reseals(&left.witness.seal.unwrap()));
+    let mut reordered = request;
+    reordered.ops.reverse();
+    let conflict = successor.anchored_receipt(&key, None, Place::Home, wanted(&reordered)).await.unwrap_err();
+    assert_eq!(conflict.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
 }
 
 #[tokio::test]
@@ -3332,6 +3387,15 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
     let first = writer.write_view().adapter_exact_seal(&applied).await.unwrap().expect("a fresh submit is sealed");
+    let mut changed = applied.clone();
+    changed.system_time.0 += 1;
+    let Some(Evidence::Applied { head, .. }) = &mut changed.adapter else { panic!("applied submit") };
+    head.time = Some(changed.system_time);
+    assert!(writer.write_view().adapter_exact_seal(&changed).await.unwrap_err().prior_use_unknown());
+    let mut changed = applied.clone();
+    let Some(Evidence::Applied { batch_digest, .. }) = &mut changed.adapter else { panic!("applied submit") };
+    batch_digest[0] ^= 1;
+    assert!(writer.write_view().committed_admission(&changed).await.is_err());
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3342,7 +3406,7 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
         "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    assert_eq!(writer.write_view().adapter_exact_seal(&resent).await.unwrap(), Some(first), "the kept seal answers");
+    assert_eq!(writer.write_view().reopen_adapter_frame(&resent).await.unwrap(), Some(first), "the kept seal answers");
 }
 
 #[tokio::test]

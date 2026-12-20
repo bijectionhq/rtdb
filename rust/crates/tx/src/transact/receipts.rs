@@ -545,6 +545,15 @@ pub(super) fn replay(receipt: &Receipt) -> Receipt {
 }
 
 impl Receipt {
+    /// Compare the durable decision before projection. Replay, request-local
+    /// reservation guards and separately disclosed admission are observations.
+    pub fn same_recorded_decision(&self, other: &Self) -> bool {
+        self.key == other.key && self.basis == other.basis && self.system_time == other.system_time
+            && self.outcome == other.outcome && self.adapter == other.adapter
+            && self.erasure == other.erasure && self.extension == other.extension
+            && self.cancelled_deadlines == other.cancelled_deadlines
+    }
+
     /// Whether this receipt names the entry its own decision committed: an applied outcome, not a refusal, and for an
     /// adapter submission one that applied, never a validation answered at a cut without a record. Only such an entry
     /// can carry the write admission an exact retry and `TxStatus` disclose ([`crate::log_entry::committed_write_admission`]).

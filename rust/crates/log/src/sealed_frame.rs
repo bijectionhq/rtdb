@@ -56,8 +56,8 @@ impl FrameProof {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SealedFrames {
-    pub witness: WriterSeal,
-    pub frames: Vec<FrameProof>,
+    witness: WriterSeal,
+    frames: Vec<FrameProof>,
 }
 
 /// A stored pack carries openings, without the tree or per-frame paths.
@@ -68,6 +68,13 @@ fn pack_batch(witness: &WriterSeal, openings: &[FrameOpening]) -> Result<PlainBa
 }
 
 impl SealedFrames {
+    pub fn witness(&self) -> &WriterSeal { &self.witness }
+
+    /// The complete signed span in physical order, including control records.
+    pub fn frames(&self) -> &[FrameProof] { &self.frames }
+
+    pub fn into_parts(self) -> (WriterSeal, Vec<FrameProof>) { (self.witness, self.frames) }
+
     pub fn open(witness: WriterSeal, openings: Vec<FrameOpening>, replication: Replication) -> Result<Self> {
         let batch = pack_batch(&witness, &openings)?;
         Self::from_validated(witness, openings, &batch, replication)
@@ -100,7 +107,6 @@ impl SealedFrames {
         let seal = witness.seal.as_ref().ok_or_else(malformed)?;
         if !seal.holds(at) { return Err(malformed()); }
         let index = usize::try_from(at.0 - seal.previous_last.0 - 1).map_err(|_| malformed())?;
-        if index >= frames.len() { return Err(malformed()); }
         Ok(SealedFrame { frame: frames.swap_remove(index), witness })
     }
 }
@@ -146,19 +152,24 @@ impl SealedFrame {
     }
 
     /// Binds the opening to the database and physical position nominated by its reader.
-    pub fn checked_home_version(&self, database: DatabaseId, at: Lsn, facts: &dyn FrameFacts) -> Result<Version> {
+    fn checked_opening(&self, database: DatabaseId, at: Lsn) -> Result<VerifiedOpening> {
         if self.position()? != at || self.witness.genesis.db.db.0.to_be_bytes() != database.0 {
             return Err(malformed());
         }
-        facts.home_version(&self.frame.verify(&self.witness, at)?)
+        self.frame.verify(&self.witness, at)
+    }
+
+    pub fn checked_home_version(&self, database: DatabaseId, at: Lsn, facts: &dyn FrameFacts) -> Result<Version> {
+        facts.home_version(&self.checked_opening(database, at)?)
     }
 
     /// An original-outcome reference names one exact Home frame.
-    pub fn require_home_cut(&self, cut: Cut, at: Lsn, facts: &dyn FrameFacts) -> Result<()> {
-        if self.checked_home_version(cut.database, at, facts)? != cut.version() {
+    pub fn require_home_cut(&self, cut: Cut, at: Lsn, facts: &dyn FrameFacts) -> Result<VerifiedOpening> {
+        let opening = self.checked_opening(cut.database, at)?;
+        if facts.home_version(&opening)? != cut.version() {
             return Err(malformed());
         }
-        Ok(())
+        Ok(opening)
     }
 }
 
@@ -643,6 +654,13 @@ pub(crate) mod tests {
             let seal = sign(Lsn(0));
             let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
             let all = SealedFrames::open(witness.clone(), openings.clone(), policy).unwrap();
+            assert_eq!(all.frames().len(), count as usize);
+            if count == 5 {
+                for indices in [vec![], vec![0, 1, 3, 4], vec![0, 1, 1, 3, 4], vec![0, 2, 1, 3, 4], vec![0, 1, 2, 3, 4, 4]] {
+                    let changed = indices.into_iter().map(|i: usize| openings[i].clone()).collect();
+                    assert!(SealedFrames::open(witness.clone(), changed, policy).is_err());
+                }
+            }
             for at in [Lsn(1), Lsn(last.0 / 2 + 1), last] {
                 let one = SealedFrame::from_pack(witness.clone(), openings.clone(), at, policy).unwrap();
                 assert_eq!(one.frame, all.frames[at.0 as usize - 1]);

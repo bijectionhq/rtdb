@@ -393,7 +393,7 @@ fn seal_restore_entry(
     );
     let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
     let frames = SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
-    let [frame] = <[FrameProof; 1]>::try_from(frames.frames).unwrap();
+    let [frame] = <[FrameProof; 1]>::try_from(frames.into_parts().1).unwrap();
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     sealed_restore(&database_id, &SealedRestore { sealed: witness, frame, opening }).unwrap()
 }

@@ -218,7 +218,7 @@ pub fn sealed_restore_from_singleton(
 ) -> rtdb_log::sealed_frame::SealedRestore {
     let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
     let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening], logkeeper_contract::Replication::Standard).unwrap();
-    let [frame] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(batch.frames).unwrap();
+    let [frame] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(batch.into_parts().1).unwrap();
     rtdb_log::sealed_frame::SealedRestore { sealed: witness, frame, opening }
 }
 

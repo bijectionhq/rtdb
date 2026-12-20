@@ -356,7 +356,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::ReopenAdapterFrame { receipt, reply } => {
-                let result = db.write_view().adapter_exact_seal(&receipt).await;
+                let result = db.write_view().reopen_adapter_frame(&receipt).await;
                 finish(db, status, reply, result);
             }
             Self::ExactSeal { position, reply } => {
@@ -900,7 +900,7 @@ impl WriterHandle {
         self.call_control(WriterControl::AdapterTipSeal).await
     }
 
-    /// Opens the original frame for a retained adapter receipt, using the receipt's Xact opening when placed.
+    /// Opens a retained Home decision after comparing the nominated receipt with the durable row.
     pub async fn reopen_adapter_frame(&self, receipt: Receipt) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
         self.call_control(|reply| WriterControl::ReopenAdapterFrame { receipt, reply }).await
     }

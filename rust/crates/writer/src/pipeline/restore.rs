@@ -489,7 +489,7 @@ impl Forks<'_> {
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
         let frame_opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
         let sealed_batch = rtdb_log::sealed_frame::SealedFrames::open(marker.clone(), vec![frame_opening.clone()], log.verifier.replication())?;
-        let [frame_proof] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(sealed_batch.frames).map_err(|_| invalid_restore())?;
+        let [frame_proof] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(sealed_batch.into_parts().1).map_err(|_| invalid_restore())?;
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore {
             sealed: marker.clone(),
             frame: frame_proof,
@@ -1401,7 +1401,7 @@ impl ForkHistory<'_> {
         } else {
             let view = self.database.write_view();
             let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
-            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log)).await?
+            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, HomeFrameLookup::Parked(log), None).await?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(ExactRestoreCut {
                 frame: evidence.frame.encode()?,

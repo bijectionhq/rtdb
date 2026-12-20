@@ -241,7 +241,7 @@ impl<'a> Archive<'a> {
         let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
         let range = pack.range;
         let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1, SealedFrames::open).await? else { return Ok(None); };
-        let SealedFrames { witness, mut frames } = page.pop().ok_or_else(seal_pack::malformed)?;
+        let (witness, mut frames) = page.pop().ok_or_else(seal_pack::malformed)?.into_parts();
         let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.is_genesis())
             .ok_or_else(seal_pack::malformed)?;
         Ok(Some((frame, witness)))
@@ -295,7 +295,7 @@ impl<'a> Archive<'a> {
             if range.first > next || result.len() >= max { break; }
             let Some(seals) = self.page(range, &self.key(range)?, next, max - result.len(), SealedFrames::open).await? else { break; };
             for seal in seals {
-                let batch = seal.witness.seal.as_ref().ok_or_else(seal_pack::malformed)?;
+                let batch = seal.witness().seal.as_ref().ok_or_else(seal_pack::malformed)?;
                 after = batch.last;
                 result.push(seal);
                 if after >= through { return Ok(result); }

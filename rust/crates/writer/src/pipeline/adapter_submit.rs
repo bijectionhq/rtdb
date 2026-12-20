@@ -124,7 +124,7 @@ impl WriteView<'_> {
         let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
         let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, at, HomeFrameLookup::Retained).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
+        self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
@@ -180,6 +180,24 @@ impl WriteView<'_> {
         }
     }
 
+    /// A caller-supplied receipt is a nomination. Only the durable Home row
+    /// can select a frame, including after a checkpoint replaced the writer.
+    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
+        if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
+            return Ok(None);
+        }
+        let stored = self.current_tx_status(&receipt.key, None).await.map_err(Anomaly::with_prior_use_unknown)?;
+        if !stored.same_recorded_decision(receipt) {
+            return Err(super::missing_receipt());
+        }
+        if let Some(expected) = &receipt.admission
+            && self.committed_admission(&stored).await.map_err(Anomaly::with_prior_use_unknown)?.as_ref() != Some(expected)
+        {
+            return Err(super::missing_receipt());
+        }
+        self.adapter_exact_seal(&stored).await
+    }
+
     /// The receipt supplies the original frame position for both the live lookup and the packed archive.
     /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
@@ -190,7 +208,16 @@ impl WriteView<'_> {
         }
         let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
         let at = self.cut_lsn(receipt.basis.version()).map_err(Anomaly::with_prior_use_unknown)?;
-        let seal = self.original_home_frame(receipt.basis, at, lookup).await
+        let head = adapter::Head {
+            cut: rtdb_value::coord::LogCut {
+                log: rtdb_value::coord::LogId::of(receipt.basis.database), through: receipt.basis.version(),
+            },
+            time: Some(receipt.system_time),
+        };
+        if !receipt.adapter.as_ref().is_some_and(|answer| answer.matches_recorded_head(head)) {
+            return Err(super::missing_receipt());
+        }
+        let seal = self.original_home_frame(receipt.basis, at, lookup, head.time).await
             .map_err(Anomaly::with_prior_use_unknown)?;
         if !receipt.replayed && seal.is_none() {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it")

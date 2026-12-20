@@ -39,20 +39,28 @@ impl WriteView<'_> {
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
         let cut = Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Retained).await
+        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Retained, None).await
     }
 
     /// Reads an already-applied cut's frame, waiting briefly for keeper commit publication before
     /// returning `None` when the seal is still pending.
     pub async fn adapter_acknowledged_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
         let cut = Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Acknowledged).await
+        self.original_home_frame(cut, self.cut_lsn(cut.version())?, HomeFrameLookup::Acknowledged, None).await
     }
 
-    pub(super) async fn original_home_frame(&self, cut: Cut, at: Lsn, lookup: HomeFrameLookup<'_>) -> Result<Option<SealedFrame>> {
+    pub(super) async fn original_home_frame(
+        &self, cut: Cut, at: Lsn, lookup: HomeFrameLookup<'_>, time: Option<rtdb_value::timestamp::Timestamp>,
+    ) -> Result<Option<SealedFrame>> {
         let frame = self.cut_evidence(at, lookup).await?;
         if let Some(frame) = &frame {
-            frame.require_home_cut(cut, at, self.database.db_log.facts())?;
+            let facts = self.database.db_log.facts();
+            let opening = frame.require_home_cut(cut, at, facts)?;
+            if let Some(time) = time
+                && facts.clock(&opening)? != rtdb_history::frame_facts::FrameClock::Batch(time)
+            {
+                return Err(invalid_evidence());
+            }
         }
         Ok(frame)
     }
@@ -76,7 +84,7 @@ impl WriteView<'_> {
         if !receipt.names_committed_entry() { return Ok(None); }
         let facts = self.database.db_log.record_facts();
         Ok(self.with_committed_entry(receipt.basis.version(), |record, sections| {
-            rtdb_tx::log_entry::committed_write_admission(record, sections, receipt.key.as_bytes(), facts)
+            rtdb_tx::log_entry::committed_write_admission(record, sections, receipt, facts)
         }).await?.flatten())
     }
 

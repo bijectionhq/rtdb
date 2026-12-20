@@ -37,6 +37,17 @@ pub(in crate::pipeline) struct Append {
 }
 
 impl Append {
+    /// Compare the canonical ordered request, including both arms, operation order
+    /// and client admission commitment. A scoped retry key alone can collide.
+    pub(super) fn matches_request(&self, database: [u8; 16], request: &GuardedWrite, namespace: Option<[u8; 32]>) -> bool {
+        let Some(tx) = &self.staged_tx else { return false };
+        let original = tx.receipt();
+        original.basis == Basis::new(database, self.version.0)
+            && original.key == request.key && tx.receipt_namespace() == namespace
+            && tx.write_admission().is_none_or(|admission| request.write_admission.as_ref() == Some(admission))
+            && request.canonical_request().is_ok_and(|body| tx.canonical_request() == Some(&body))
+    }
+
     /// Materializes `entry.sections` if its `TxBatch` encoding was deferred off the writer actor.
     pub(in crate::pipeline) fn materialize_entry(&mut self) -> Result<()> {
         if let Some(deferred) = self.deferred_entry.take() {
@@ -725,8 +736,7 @@ impl Writes<'_> {
         // LoggedGroup proves cardinality and contiguity. Only the transaction still
         // has the receipt namespace, so bind it before Apply consumes the writes.
         if accepted.writes().iter().zip(&waiters).any(|(write, waiter)| {
-            write.staged_tx.as_ref().is_none_or(|tx| tx.tx_key() != waiter.key()
-                || tx.receipt().basis.version() != write.version)
+            !write.matches_request(self.database.database_id(), &waiter.request, waiter.key().namespace)
         }) {
             return Err((waiters, missing_receipt()));
         }

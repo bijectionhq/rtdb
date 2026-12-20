@@ -2328,9 +2328,9 @@ mod tests {
             assert_eq!(answers(rows), vec![(left, None), (right, None)]);
         }
         let view = writer.write_view();
-        let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged)
+        let first_frame = view.original_home_frame(first, view.cut_lsn(first.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
             .await.unwrap().unwrap();
-        let second_frame = view.original_home_frame(second, view.cut_lsn(second.version()).unwrap(), HomeFrameLookup::Acknowledged)
+        let second_frame = view.original_home_frame(second, view.cut_lsn(second.version()).unwrap(), HomeFrameLookup::Acknowledged, None)
             .await.unwrap().unwrap();
         assert_eq!(first_frame.witness, second_frame.witness);
     }

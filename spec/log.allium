@@ -159,6 +159,9 @@
 -- Verify the nominated database, segment, writer binding, replication, span, segment cutoff, committed or fenced bound, header, record commitment and positioned path before returning the frame.
 -- A reader keeps the actual signed commit even when a compatible later seal exists.
 -- Whole-packet history checks every record and opening against one validated tree before returning all paths.
+-- The signed predecessor end and last position determine the entire ordered domain, including controls.
+-- A reader cannot replace the witness or permute, duplicate or drop a path in a validated packet.
+-- Consuming one member relinquishes the whole-packet claim.
 -- Archived points reconstruct the tree from the packet's keyless openings and expose just the selected proof.
 -- History lookups (`segment_holding`, `seal_holding`, `retained_frame_batch`, `observed_frame`) classify keeper and key-home evidence into `Held`, `Uncommitted`, authentic `Released` (`BeforeChain`, valid advancing `Trimmed`, or `Dropped` on a non-empty fenced segment with a positively tombstoned `K_S`), explicit typed `Lost` (`rtdb/history-lost` for `QuorumMissing` or `Lapsed`), or fail-closed `Err` on outages and on trims past a fenced end.
 -- A zero trim base cannot identify a committed end and is refused as corrupt.

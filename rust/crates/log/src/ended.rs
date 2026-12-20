@@ -117,15 +117,15 @@ impl LogEnded {
             let at = Lsn(through.0 + 1);
             let batch = log.retained_frame_batch(&segment, at, Some(self.end)).await?
                 .into_option_or_loss()?.ok_or_else(|| crate::log_error(logkeeper_contract::Refusal::Busy))?;
-            let seal = batch.witness.seal.ok_or_else(invalid)?;
-            if batch.witness.genesis != segment.genesis || seal.previous_last != through || seal.previous != chain
-                || seal.last <= through || seal.last > self.end || seal.last.0 - through.0 != batch.frames.len() as u64
+            let seal = batch.witness().seal.ok_or_else(invalid)?;
+            if batch.witness().genesis != segment.genesis || seal.previous_last != through || seal.previous != chain
+                || seal.last <= through || seal.last > self.end
                 || (seal.last == self.end && !seal.reseals(held))
             {
                 return Err(invalid());
             }
-            for (offset, frame) in batch.frames.iter().enumerate() {
-                frame.verify(&batch.witness, Lsn(at.0 + offset as u64))?;
+            for (offset, frame) in batch.frames().iter().enumerate() {
+                frame.verify(batch.witness(), Lsn(at.0 + offset as u64))?;
             }
             (through, chain) = (seal.last, seal.chain);
         }

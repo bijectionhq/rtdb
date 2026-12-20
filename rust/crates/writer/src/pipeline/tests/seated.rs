@@ -548,8 +548,8 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     assert!(archive.contains(SegmentRange { first: Lsn(last + 1), last: Lsn(end), segment: segment.id.0 }).await.unwrap());
 
     let page = archive.seals_after(Lsn(last - 1), Lsn(end), 2).await.unwrap();
-    let before = page[0].witness.seal.unwrap();
-    let after = page[1].witness.seal.unwrap();
+    let before = page[0].witness().seal.unwrap();
+    let after = page[1].witness().seal.unwrap();
     assert_eq!((before.last, after.last), (Lsn(last), Lsn(last + 1)));
     assert!(after.links_onto(&before));
 }
@@ -1807,7 +1807,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let at = Lsn(fork.through.0 + 1);
     let original = writer.write_view().adapter_cut_evidence(at.0).await.unwrap().unwrap().witness;
     let segment = writer.db_log.seat().unwrap().segment();
-    let frame = child.frame_batch(&segment, at).await.unwrap().frames.pop().unwrap();
+    let frame = child.frame_batch(&segment, at).await.unwrap().take(at).unwrap().frame;
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = parked.root.through.0;
     let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
@@ -1816,7 +1816,7 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_some());
     writer.write_view().puncture_parked_records(&child, &segment, cold.value.checkpoint().unwrap()).await.unwrap();
     assert!(writer.db_log.open_frame(at, &available, &segment, &batch).await.unwrap().is_none());
-    assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames, vec![frame.clone()]);
+    assert_eq!(child.frame_batch(&segment, at).await.unwrap().frames(), &[frame.clone()]);
 
     let store = cell.store.as_ref();
     let units = cell.units();

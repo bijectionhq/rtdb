@@ -1488,6 +1488,11 @@ impl WriterCore {
             Planned::Append(write) => write,
         };
         let writer_epoch = self.authority()?;
+        let namespace = request.receipt_namespace(scope.map(|authority| authority.receipt_namespace));
+        if !write.matches_request(self.database_id(), request, namespace) {
+            let error = order_error("The staged decision belongs to another request");
+            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
         let original = write.at;
         // The firing gate's recorded refusal commits no effect, so it erases nothing however the Submit was written.
         let erases = request.uses_erasure() && firing.is_none();
@@ -2356,6 +2361,17 @@ mod tests {
             assert!(held.reserved() > 0);
             write.materialize_entry().unwrap();
             writes.push(write);
+        }
+        for (write, (request, _)) in writes.iter().zip(&batch) {
+            assert!(write.matches_request(db_id, request, None));
+            assert!(!write.matches_request([0xff; 16], request, None));
+            assert!(!write.matches_request(db_id, request, Some([1; 32])));
+            let (_, original) = request.adapter_submit().unwrap();
+            let mut changed = original.clone();
+            changed.ops.push(typed_put(b"p1", b"extra", b"different", 1));
+            let changed = GuardedWrite::adapter_admitted([4; 32], changed, vis.clone());
+            assert_eq!(request.key, changed.key);
+            assert!(!write.matches_request(db_id, &changed, None));
         }
         assert!(writes[0].entry.sections.section(<rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME).is_some());
 

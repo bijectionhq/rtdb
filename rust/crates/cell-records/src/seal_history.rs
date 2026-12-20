@@ -188,15 +188,15 @@ impl SealHistory {
             };
             if next.is_empty() { return Err(HistoryError::Unsealable); }
             for seal in next {
-                let signed = batch(&seal.witness)?;
+                let signed = batch(seal.witness())?;
                 let linked = match &after {
-                    Some(after) => links(log, after, &seal.witness)?,
-                    None => genesis.as_ref() == Some(&seal.witness.genesis)
-                        && signed.previous_last == at && signed.previous == chain_base(seal.witness.genesis.id()),
+                    Some(after) => links(log, after, seal.witness())?,
+                    None => genesis.as_ref() == Some(&seal.witness().genesis)
+                        && signed.previous_last == at && signed.previous == chain_base(seal.witness().genesis.id()),
                 };
                 if !linked { return Err(HistoryError::Discontinuous); }
                 at = signed.last;
-                after = Some(seal.witness.clone());
+                after = Some(seal.witness().clone());
                 result.push(seal);
                 if at >= through { return Ok(result); }
             }
@@ -211,7 +211,7 @@ impl SealHistory {
         let matches = |genesis: &SegmentGenesis| genesis.db.same_database(&log.db) && genesis.well_formed()
             && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
         let archived = || async {
-            Ok::<_, Anomaly>(archive.seals_after(position, first, 1).await?.pop().map(|entry| entry.witness.genesis))
+            Ok::<_, Anomaly>(archive.seals_after(position, first, 1).await?.pop().map(|entry| entry.into_parts().0.genesis))
         };
         if let Some(genesis) = archived().await? {
             return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);
@@ -265,7 +265,7 @@ impl SealHistory {
             let Some(frames) = log.retained_frame_batch(&segment, at, segment_end).await?.into_option_or_loss()? else {
                 break;
             };
-            if !frames.witness.seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }
+            if !frames.witness().seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }
             result.push(frames);
         }
         Ok(result)

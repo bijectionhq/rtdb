@@ -589,7 +589,13 @@ rule GroupCommitQueuedWrites {
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.
     -- Apply hands back the inclusive interval from the first accepted position to the confirmed tail.
-    -- Before Apply consumes the staged transactions, each must bind its waiter’s namespace and key at its granted version.
+    -- Each staged transaction must match its database, granted version, waiter namespace, key and canonical request including the ordered operations and client commitment.
+    -- Compare before serial submission or before Apply consumes a burst, including any admission carried by the decision.
+    -- A mismatch after append withholds the burst and leaves prior use unknown.
+    -- An Exact applied reply requires the adapter evidence head to agree with the receipt and its authenticated Home frame to carry that same committed time.
+    -- Reopening a supplied Home receipt selects the retained row by key and compares its decision before using that row's cut.
+    -- Any supplied admission must still be readable from that same entry.
+    -- Missing retained evidence cannot authorize a different request or a fresh execution.
     -- The ordered prepared records determine all packet positions, including controls without a waiting transaction.
     -- A joined retry, dropped receiver or omitted fresh receipt never changes that domain.
     -- Compare the entire fresh answer vector against the burst interval before delivery.

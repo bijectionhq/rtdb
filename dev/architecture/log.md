@@ -60,6 +60,10 @@ Backwards clock scans reuse a packet only within the same segment and certificat
 RTDB decodes one stored envelope and retains one path (8-byte index, one count byte and 32 bytes per sibling, at most 12 siblings) plus opening and witness.
 A pack has no path table, so a cut reads the header, genesis, index, seal window, packet offsets and all packet openings before constructing one path.
 Whole seal history still binds every opening and emits all paths.
+The passive `SealedFrames` owns the witness and ordered paths together until consumption.
+`PlainBatch::new` checks the signed count and root, and `PlainBatch::paths` iterates exactly the commitment indices.
+Only an immutable slice is exposed while the packet claim exists.
+This lets terminal certification rely on that count while still checking chain adjacency, the terminal bound and every positioned proof.
 The tree costs linear hashing once per packet, with logarithmic path copying per emitted proof.
 No keyless operation recovers erased business bytes or upgrades a compatible later signature into an earlier acknowledgement.
 An active nomination can outlive two rollovers.

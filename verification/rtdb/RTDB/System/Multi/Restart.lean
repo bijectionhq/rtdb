@@ -2245,6 +2245,93 @@ theorem hot_claim (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainIn
   exact ⟨⟨(line.prefixAt stop).tenure.ownerOf first, (line.prefixAt stop).tenure.epochOf current,
     g.base - 1⟩, ⟨first, g, opens, rfl, genesis, rfl⟩, rfl⟩
 
+/-- Index the independently recovered prefix, even with no surviving sender
+or acceptance replies. A control consumes its own position. A transaction
+identifies the exact ordered input and the complete effect list. -/
+theorem Run.physical_member (run : Run line src i n xs) (inj : ChainInjective H)
+    {stop current p : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current)
+    (positive : 0 < p) (covered : p ≤ n) :
+    ∃ (frame : Core.Framed V) (item : Multi.Record.Item V A Command),
+      openSlot src.basis src.openFrame (history (states stop) p, p) = some frame ∧
+      frame.pos = p ∧ src.codec.read src.basis frame = some item ∧ xs.flatten[p - 1]? = some item ∧
+      src.basis.position item.version = some p ∧
+      ∀ tx ops, item = .tx tx ops →
+        src.basis.position tx.pos = some p ∧ Multi.Record.writesAt tx.request.slot xs.flatten = ops ∧
+        ∃ input, src.producer.input tx.pos = some input ∧ input.turn.request = tx.request ∧
+          input.turn.sample = tx.admittedAt ∧ input.turn.assigned = tx.time ∧ input.selected = ops := by
+  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
+  have slot : (historySlots (states stop) 0 n)[p - 1]? = some (history (states stop) p, p) := by
+    have idx : p - 1 < (historySlots (states stop) 0 n).length := by
+      simp only [historySlots, List.length_map, List.length_range', Nat.sub_zero]
+      omega
+    rw [List.getElem?_eq_getElem idx]
+    simp [historySlots, List.getElem_range', show 1 + (p - 1) = p by omega]
+  obtain ⟨frame, atSlot, found⟩ := opened_at _ opened slot
+  obtain ⟨item, decoded, indexed⟩ := opened_at _ parsed found
+  have inside := List.mem_of_getElem? indexed
+  have pos : frame.pos = p := (openSlot_exact atSlot).1
+  have mapped : src.basis.position item.version = some p := by
+    apply (src.basis.position_iff _ _).mpr
+    rw [← pos]
+    cases item with
+    | tx tx ops => exact (Multi.Record.transaction decoded).1
+    | control version control =>
+      cases h : src.basis.version frame.pos with
+      | none => simp [Multi.Record.Codec.read, h] at decoded
+      | some v =>
+        have ok : src.codec.interpret v frame = some (.control version control) := by
+          simpa [Multi.Record.Codec.read, h] using decoded
+        unfold Multi.Record.Codec.interpret at ok
+        split at ok
+        all_goals try split at ok
+        all_goals cases ok <;> rfl
+  refine ⟨frame, item, atSlot, pos, decoded, indexed, mapped, ?_⟩
+  intro tx ops eq
+  subst item
+  refine ⟨mapped, run.valid.writes inside, ?_⟩
+  obtain ⟨front, back, split⟩ := List.append_of_mem inside
+  have legal := run.valid
+  rw [split] at legal
+  obtain ⟨input, producer, _, _, made, sample, _, selected, _⟩ := Multi.Record.original legal
+  obtain ⟨_, _, req, _, stamp, _⟩ := Retained.judge_append _ _ _ made
+  exact ⟨input, producer, req, sample, stamp, selected⟩
+
+private theorem opened_length {α β : Type} (f : α → Option β) {us : List α} {vs : List β}
+    (read : us.mapM f = some vs) : vs.length = us.length := by
+  induction us generalizing vs with
+  | nil => simp at read; subst vs; rfl
+  | cons a rest ih =>
+    cases h : f a with
+    | none => simp [List.mapM_cons, h] at read
+    | some b =>
+      cases more : rest.mapM f with
+      | none => simp [List.mapM_cons, h, more] at read
+      | some bs =>
+        simp [List.mapM_cons, h, more] at read
+        subst vs
+        simp only [List.length_cons, ih more]
+
+/-- Every recovered member maps back to the physical interval in order.
+The right hand side counts neither transactions nor callbacks. -/
+theorem Run.physical_order (run : Run line src i n xs) (inj : ChainInjective H)
+    {stop current : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current) :
+    xs.flatten.map (fun item => src.basis.position item.version) =
+      (List.range' 1 n).map some := by
+  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
+  have size : xs.flatten.length = n := by
+    rw [opened_length _ parsed, opened_length _ opened]
+    simp [historySlots]
+  apply List.ext_getElem
+  · simp [size]
+  intro k left right
+  have bound : k < n := by simpa using right
+  have inside : k < xs.flatten.length := by omega
+  obtain ⟨_, item, _, _, _, indexed, mapped, _⟩ :=
+    run.physical_member inj seen hot (p := k + 1) (by omega) (by omega)
+  rw [Nat.add_sub_cancel, List.getElem?_eq_getElem inside] at indexed
+  rw [List.getElem_map, List.getElem_map, List.getElem_range', Option.some.inj indexed, mapped]
+  simp [Nat.add_comm]
+
 /-- Historical evidence only. Every covered offset opens to an actual item,
 including controls. The application arm retains all operations in order.
 The applied endpoint is the run's physical end, never the queried slot. -/
@@ -2296,17 +2383,8 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
   obtain ⟨_, _, h, bytes⟩ := line.observedPosition inj later collisionFree ev kept lo hi
   have payload : history (states stop) p = sealPayload p (inputs[offset.val]'offset.isLt).message := by
     simpa [p] using bytes
-  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot seen
-  have slot : (historySlots (states stop) 0 n)[p - 1]? = some (history (states stop) p, p) := by
-    have bound : p ≤ n := covered
-    have idx : p - 1 < (historySlots (states stop) 0 n).length := by
-      simp only [historySlots, List.length_map, List.length_range', Nat.sub_zero]
-      omega
-    rw [List.getElem?_eq_getElem idx]
-    simp [historySlots, List.getElem_range', show 1 + (p - 1) = p by omega]
-  obtain ⟨frame, atSlot, found⟩ := opened_at _ opened slot
-  obtain ⟨item, decoded, indexed⟩ := opened_at _ parsed found
-  have inside := List.mem_of_getElem? indexed
+  obtain ⟨frame, item, atSlot, pos, decoded, indexed, _, applied⟩ :=
+    run.physical_member inj seen hot positive covered
   obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
   obtain ⟨group, _, sender, first, last, gate, _⟩ :=
     packet_reply line inj later collisionFree ev kept lo hi src.basis
@@ -2315,23 +2393,12 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
   rw [epoch] at gate opens changed
   rw [payload] at atSlot
   refine ⟨group, frame, item, sender, first, last, gate, ⟨opener, opens, ?_⟩, atSlot,
-    (openSlot_exact atSlot).1, decoded, indexed, ?_⟩
+    pos, decoded, indexed, applied⟩
   · intro fresh
     rcases changed with ⟨t, old⟩ | ⟨newer, _⟩
     · rw [fresh] at old
       contradiction
     · exact ⟨newer, fun ack => Nat.ne_of_lt newer (gate.mp ack).1.symm⟩
-  intro tx ops eq
-  subst item
-  have mapped := (Multi.Record.transaction decoded).1
-  rw [show frame.pos = p from (openSlot_exact atSlot).1] at mapped
-  refine ⟨(src.basis.position_iff _ _).mpr mapped, run.valid.writes inside, ?_⟩
-  obtain ⟨front, back, split⟩ := List.append_of_mem inside
-  have legal := run.valid
-  rw [split] at legal
-  obtain ⟨input, producer, _, _, made, sample, _, selected, _⟩ := Multi.Record.original legal
-  obtain ⟨_, _, req, _, stamp, _⟩ := Retained.judge_append _ _ _ made
-  exact ⟨input, producer, req, sample, stamp, selected⟩
 
 /-- The restarted observer has only the selected opening and actual page
 bytes. The target is independent of page length. Failed opening, decoding
@@ -2481,6 +2548,7 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
             Run line src j (n + bytes.length) ys → j ≤ stop → last ≤ stop →
             ∀ (request : Retained.Request) (duration target : Nat) (keys : List Retained.Slot),
               request.slot = tx.request.slot →
+              ref.db = src.db ∧ ref.through = n ∧
               Multi.Record.writesAt request.slot ys.flatten = ops ∧
               let answer := inquirePages src ref (some read.view) bytes request duration target keys
               answer ≠ some .miss ∧
@@ -2513,6 +2581,7 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
     pages.inquiry pub binding read run folded whole inj hot seen right seenPages request duration target keys
   have member := List.mem_of_getElem? indexed
   rw [eq] at member
+  refine ⟨by rw [pub.emitted] <;> rfl, by rw [pub.emitted]; exact pub.through, ?_⟩
   rw [material]
   exact absorbed tx ops member same
 
