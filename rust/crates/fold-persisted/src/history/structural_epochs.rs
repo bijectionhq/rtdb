@@ -100,10 +100,11 @@ impl StructuralEpochHistory {
     pub fn head(&self) -> &StructuralEpochs { &self.0.head }
 
     /// The epochs in force at `version`; `None` when the history no longer reaches back to it. Folds the kept changes
-    /// up to `version` onto one copy of the base.
+    /// up to `version` onto one copy of the base: a cut view's read whose floor is the base
+    /// ([`rtdb_value::cut_selection::cut_retired`]; Lean `RTDB.Read.EpochView.fresh`).
     pub fn at(&self, version: Version) -> Option<StructuralEpochs> {
         let line = &self.0;
-        if version < line.base_version {
+        if rtdb_value::cut_selection::cut_retired(line.base_version.0, version.0) {
             return None;
         }
         let mut epochs = line.base.clone();

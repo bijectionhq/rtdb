@@ -4,8 +4,14 @@
 //! read admission, `rtdb-history`'s basis selection, `rtdb-fold-persisted`'s raised history floor), so a head selector
 //! changes only which `head` it is given, never the rule.
 //!
-//! Lean: `RTDB.Read.CutView.select` (RTDB Link area `cut_view`), the carrier of Bijection's
-//! `Bijection.Laws.Boundary.CutView` (a selection of a kernel `Cut`). The `cut_view` Verus area mounts this file.
+//! Freshness is the same decision in another coordinate: an epoch expectation is a cut view whose coordinate is the
+//! epoch, its floor and its head the expected epoch and its position the epoch in force at the read's cut
+//! ([`select_epoch`]; `rtdb_value::epochs::StructuralEpochs::check` judges every epoch through it). Below the floor the
+//! cut is older than what the caller derived from; past the head a change advanced it since.
+//!
+//! Lean: `RTDB.Read.CutView.select` and `RTDB.Read.CutView.epochSelect` (RTDB Link area `cut_view`), the carrier of
+//! Bijection's `Bijection.Laws.Boundary.CutView` (a selection of a kernel `Cut`), an instance of
+//! `Logkeeper.Catalog.CutView.admitted` (`RTDB.Read.EpochView`). The `cut_view` Verus area mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -52,6 +58,10 @@ pub open spec fn select_cut_spec(floor: u64, head: u64, position: u64) -> CutSel
     }
 }
 
+pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {
+    select_cut_spec(expected, expected, observed)
+}
+
 }
 
 /// A foreign origin is local only through its authenticated common prefix.
@@ -88,6 +98,13 @@ pub fn select_cut(floor: u64, head: u64, position: u64) -> CutSelection {
     }
 }
 
+/// An epoch expectation as a cut view whose coordinate is the epoch: admitted exactly when the epoch `observed` at the
+/// read's cut is the `expected` one, retired when it is older, ahead when a change advanced it since.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == select_epoch_spec(expected, observed)))]
+pub fn select_epoch(expected: u64, observed: u64) -> CutSelection {
+    select_cut(expected, expected, observed)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -98,5 +115,14 @@ mod tests {
         assert_eq!(select_cut(10, 20, 10), CutSelection::Admitted);
         assert_eq!(select_cut(10, 20, 20), CutSelection::Admitted);
         assert_eq!(select_cut(10, 20, 21), CutSelection::Ahead);
+    }
+
+    #[test]
+    fn an_epoch_is_admitted_exactly_at_the_expected_epoch() {
+        assert_eq!(select_epoch(4, 3), CutSelection::Retired);
+        assert_eq!(select_epoch(4, 4), CutSelection::Admitted);
+        assert_eq!(select_epoch(4, 5), CutSelection::Ahead);
+        assert_eq!(select_epoch(0, 0), CutSelection::Admitted);
+        assert_eq!(select_epoch(u64::MAX, u64::MAX), CutSelection::Admitted);
     }
 }

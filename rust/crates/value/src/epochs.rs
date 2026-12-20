@@ -2,10 +2,15 @@
 //! erasure epochs, one epoch per declared dependency domain ([`crate::domain`]), the changes that advance them and the
 //! expectations a reader states over them. The persisted fold and the in-memory engine advance and check these same
 //! values; each keeps them at its retained cuts in its own way.
+//!
+//! They are RTDB's one freshness primitive: no committed position or request header stands in for an epoch. Each
+//! checked epoch is a cut view whose coordinate is the epoch ([`crate::cut_selection::select_epoch`], Lean
+//! `RTDB.Read.CutView.epochSelect`, an instance of `Logkeeper.Catalog.CutView.admitted` in `RTDB.Read.EpochView`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
+    cut_selection::{CutSelection, select_epoch},
     domain::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape},
     error::Anomaly,
 };
@@ -174,11 +179,14 @@ impl StructuralEpochs {
             }
         }).collect::<std::result::Result<Vec<_>, _>>()?;
         let observed = ObservedEpochs { catalog: self.catalog, erasure: complete_erasure.then_some(self.erasure), domains };
+        // An epoch it names differs unless the epoch view admits the epoch observed at the cut; one observed as none
+        // (an incomplete erasure epoch) is never admitted.
+        let differs = |want: u64, have: Option<u64>| !have.is_some_and(|have| matches!(select_epoch(want, have), CutSelection::Admitted));
         let changed = EpochChange {
-            catalog: expected.catalog.is_some_and(|want| want != observed.catalog),
-            erasure: expected.erasure.is_some_and(|want| Some(want) != observed.erasure),
+            catalog: expected.catalog.is_some_and(|want| differs(want, Some(observed.catalog))),
+            erasure: expected.erasure.is_some_and(|want| differs(want, observed.erasure)),
             domains: expected.domains.iter().zip(&observed.domains).enumerate()
-                .filter(|(_, (entry, have))| entry.epoch.is_some_and(|want| Some(want) != **have))
+                .filter(|(_, (entry, have))| entry.epoch.is_some_and(|want| differs(want, **have)))
                 .map(|(index, _)| index as u32).collect(),
         };
         if changed.is_empty() { Ok(observed) } else { Err(EpochRefusal::Mismatch(EpochMismatch { observed, changed })) }

@@ -1,5 +1,5 @@
 {
-  "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head.",
+  "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head. Freshness is the same view whose coordinate is the epoch: an expectation admits exactly the expected epoch.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -14,9 +14,11 @@
     "proof::production::cut_retired": "rust/crates/value/src/cut_selection.rs",
     "proof::production::cut_ahead": "rust/crates/value/src/cut_selection.rs",
     "proof::production::select_cut": "rust/crates/value/src/cut_selection.rs",
+    "proof::production::select_epoch": "rust/crates/value/src/cut_selection.rs",
     "proof::laws::below_the_floor_is_retired": "verification/verus/cut_view/laws.rs",
     "proof::laws::past_the_head_is_ahead": "verification/verus/cut_view/laws.rs",
-    "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs"
+    "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs",
+    "proof::laws::an_epoch_is_admitted_exactly_at_the_expected_epoch": "verification/verus/cut_view/laws.rs"
   },
   "controls": {
     "regrowth_admits_lost_receipt": {
@@ -62,6 +64,23 @@
         {
           "file": "rust/crates/value/src/cut_selection.rs",
           "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_admits_every_later_epoch": {
+      "defect": "The epoch view admits an epoch a change advanced since the expectation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "pub fn select_epoch(expected: u64, observed: u64) -> CutSelection {\n    select_cut(expected, expected, observed)",
+          "replace": "pub fn select_epoch(expected: u64, observed: u64) -> CutSelection {\n    select_cut(expected, observed, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "select_epoch",
           "category": "postcondition not satisfied"
         }
       ]

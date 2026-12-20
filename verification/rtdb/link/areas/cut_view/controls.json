@@ -28,9 +28,22 @@
     "theorem": "link_select_cut_spec"
   },
   {
+    "name": "epoch_selection_admits_every_later_epoch",
+    "file": "rust/crates/value/src/cut_selection.rs",
+    "find": "pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {\n    select_cut_spec(expected, expected, observed)",
+    "replace": "pub open spec fn select_epoch_spec(expected: u64, observed: u64) -> CutSelection {\n    select_cut_spec(expected, observed, observed)",
+    "theorem": "link_select_epoch_spec"
+  },
+  {
     "name": "lean_selects_above_the_floor_itself",
     "find": "select_cut_spec floor head position = select floor head position",
     "replace": "select_cut_spec floor head position = select (floor + 1) head position",
     "theorem": "link_select_cut_spec"
+  },
+  {
+    "name": "lean_epoch_selection_lowers_the_floor",
+    "find": "select_epoch_spec expected observed = epochSelect expected observed",
+    "replace": "select_epoch_spec expected observed = select 0 expected observed",
+    "theorem": "link_select_epoch_spec"
   }
 ]

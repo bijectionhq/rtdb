@@ -24,4 +24,11 @@ theorem link_select_cut_spec (floor head position : Nat) :
   unfold select_cut_spec select
   simp only [link_cut_retired_spec, link_cut_ahead_spec]
 
+-- The epoch selection is the cut selection whose floor and head are the expected epoch, read through the
+-- selection's own link.
+theorem link_select_epoch_spec (expected observed : Nat) :
+    select_epoch_spec expected observed = epochSelect expected observed := by
+  unfold select_epoch_spec epochSelect
+  exact link_select_cut_spec expected expected observed
+
 end RTDB.Link.cut_view

@@ -25,7 +25,11 @@ Laws:
 * `stricter_floor`: a higher floor admits only cuts a lower one admits, so a
   floor re-read after the replay (`h' ≥ h`) can only refuse more (CV6);
 * `Controls.unordered_needs_wellformed`: on an inverted interval the two
-  orders disagree, so `order_irrelevant` needs its premise.
+  orders disagree, so `order_irrelevant` needs its premise;
+* `epochSelect` (`select_epoch_spec`): freshness is the same selection whose
+  coordinate is the epoch, floor and head the expected epoch
+  (`epoch_admitted_iff`, `epoch_retired_iff`, `epoch_ahead_iff`); the catalog
+  instance and the composition with the epoch history are `RTDB.Read.EpochView`.
 -/
 
 namespace RTDB.Read.CutView
@@ -83,6 +87,37 @@ theorem longer_head {floor head head' position : Nat} (le : head ≤ head')
   rw [select_admitted_iff] at *
   omega
 
+/-- An epoch expectation is a cut view whose coordinate is the epoch
+(`select_epoch_spec`, `rtdb_value::epochs::StructuralEpochs::check`): the
+expected epoch is both its floor and its head, and its position is the epoch in
+force at the read's cut. -/
+def epochSelect (expected observed : Nat) : Selection := select expected expected observed
+
+/-- An epoch is admitted exactly at the expected epoch. -/
+theorem epoch_admitted_iff (expected observed : Nat) :
+    epochSelect expected observed = .admitted ↔ observed = expected := by
+  unfold epochSelect
+  rw [select_admitted_iff]
+  constructor
+  · intro h
+    omega
+  · intro h
+    omega
+
+/-- Below the floor: the cut is older than what the caller derived from. -/
+theorem epoch_retired_iff (expected observed : Nat) :
+    epochSelect expected observed = .retired ↔ observed < expected :=
+  select_retired_iff expected expected observed
+
+/-- Past the head: a change advanced the epoch since the caller derived. -/
+theorem epoch_ahead_iff (expected observed : Nat) :
+    epochSelect expected observed = .ahead ↔ expected < observed := by
+  unfold epochSelect select retired ahead
+  by_cases a : observed < expected
+  · have b : ¬ expected < observed := by omega
+    simp [a, b]
+  · by_cases b : expected < observed <;> simp [a, b]
+
 /-- A selected local row may have an ancestor origin only through the
 minimum birth cut on the path from that ancestor. -/
 def onHistory (same : Bool) (inherited : Option Nat) (position : Nat) : Prop :=
@@ -119,6 +154,13 @@ theorem below_floor_retired : select 10 20 9 = .retired := by decide
 
 /-- Elaborated completeness: the floor itself and the head itself are admitted. -/
 theorem ends_admitted : select 10 20 10 = .admitted ∧ select 10 20 20 = .admitted := by decide
+
+/-- Raising the epoch view's head past the expected epoch admits an epoch a
+change advanced since; lowering its floor admits an older one. `epochSelect`
+refuses both, so each of its bounds is needed. -/
+theorem epoch_needs_both_bounds :
+    select 4 5 5 = .admitted ∧ epochSelect 4 5 = .ahead ∧
+      select 3 4 3 = .admitted ∧ epochSelect 4 3 = .retired := by decide
 
 end Controls
 

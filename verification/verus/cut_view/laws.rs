@@ -1,4 +1,4 @@
-use crate::production::{CutSelection, on_history, select_cut};
+use crate::production::{CutSelection, on_history, select_cut, select_epoch};
 use vstd::prelude::*;
 
 verus! {
@@ -42,6 +42,15 @@ pub fn inside_the_interval_is_admitted(floor: u64, head: u64, position: u64)
 {
     let out = select_cut(floor, head, position);
     assert(out is Admitted);
+}
+
+// Freshness: an epoch expectation is a cut view whose coordinate is the epoch. It admits exactly the expected epoch,
+// retires an older one and refuses as ahead one a change advanced since.
+pub fn an_epoch_is_admitted_exactly_at_the_expected_epoch(expected: u64, observed: u64) {
+    let out = select_epoch(expected, observed);
+    assert((out is Admitted) == (observed == expected));
+    assert((out is Retired) == (observed < expected));
+    assert((out is Ahead) == (expected < observed));
 }
 
 }

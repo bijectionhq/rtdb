@@ -220,7 +220,8 @@
       "on_history_spec": "RTDB.Read.CutView.onHistory",
       "cut_retired_spec": "RTDB.Read.CutView.retired",
       "cut_ahead_spec": "RTDB.Read.CutView.ahead",
-      "select_cut_spec": "RTDB.Read.CutView.select"
+      "select_cut_spec": "RTDB.Read.CutView.select",
+      "select_epoch_spec": "RTDB.Read.CutView.epochSelect"
     }
   },
   "witness_selection": {
