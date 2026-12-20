@@ -467,7 +467,7 @@ theorem pending_turn (ahead tail arrivals : List Nat) (target turns : Nat)
     (eligible : Nat → Bool) (survives : eligible target = true)
     (service : ahead.length < turns) :
     target ∈ (((ahead ++ target :: tail).filter eligible) ++ arrivals).take turns := by
-  rw [List.filter_append, List.filter_cons, if_pos survives]
+  rw [List.filter_append, List.filter_cons, ite_eq_left survives]
   exact suffix_before_reinsertions _ _ _ _ _ (Nat.lt_of_le_of_lt (List.length_filter_le _ _) service)
 
 /-- Each step may contain any number of reviews before the next permit.
@@ -491,7 +491,7 @@ theorem pending_across_reviews (target : Nat) (turns : List ((Nat → Bool) × L
     have stays : keep target = true := stable (keep, arrivals) (by simp)
     have bound := List.length_filter_le keep ahead
     simp only [List.length_cons] at room
-    rw [nominations, List.filter_append, List.filter_cons, if_pos stays, List.append_assoc]
+    rw [nominations, List.filter_append, List.filter_cons, ite_eq_left stays, List.append_assoc]
     cases h : ahead.filter keep with
     | nil => simp
     | cons first rest =>

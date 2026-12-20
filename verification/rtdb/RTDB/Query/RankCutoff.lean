@@ -322,25 +322,25 @@ theorem insert_window (order : Order α) (image : α → Nat) (x : α)
   | nil => simp [window]
   | cons y ys ih =>
     cases n with
-    | zero => cases h : order.le x y <;> simp [window, List.merge, h]
+    | zero => cases h : order.le x y <;> simp [window, h]
     | succ n =>
       cases h : order.le x y with
       | false =>
         by_cases fits : image y ≤ b
-        · simp [window, fits, List.merge, h, ih n (b - image y)]
-        · simp [window, fits, List.merge, h]
+        · simp [window, fits, h, ih n (b - image y)]
+        · simp [window, fits, h]
       | true =>
         have head : List.merge [x] (window image (n + 1) b (y :: ys)) order.le =
             x :: window image (n + 1) b (y :: ys) := by
-          by_cases fits : image y ≤ b <;> simp [window, fits, List.merge, h]
+          by_cases fits : image y ≤ b <;> simp [window, fits, h]
         rw [head]
         have tail := shrink_window image (y :: ys) n (n + 1) (b - image x) b
           (Nat.le_succ n) (Nat.sub_le _ _)
         have full : List.merge [x] (y :: ys) order.le = x :: y :: ys := by
-          simp [List.merge, h]
+          simp [h]
         rw [full]
         by_cases fits : image x ≤ b
-        · simp only [window, if_pos fits] at tail ⊢
+        · simp only [window, ite_eq_left fits] at tail ⊢
           rw [tail]
         · simp [window, fits]
 
@@ -457,7 +457,7 @@ theorem worst_first_charge (image : α → Nat) (n b : Nat) (pops : List α) (pr
     popWorst image n b pops prior =
       ((chargedPrefix image n b pops.reverse).1, (chargedPrefix image n b pops.reverse).2.or prior) := by
   induction pops generalizing prior with
-  | nil => rfl
+  | nil => simp [popWorst, chargedPrefix]
   | cons x xs ih =>
     have len : xs.reverse.length = xs.length := by simp
     have sum : (xs.reverse.map image).sum = (xs.map image).sum := by
@@ -471,9 +471,9 @@ theorem worst_first_charge (image : α → Nat) (n b : Nat) (pops : List α) (pr
     · have all := all_charged image (xs.reverse ++ [x]) n b
         (by simpa using fits.1)
         (by rw [List.map_append, List.sum_append, sum]; simpa using fits.2)
-      simp only [popWorst, if_pos fits, List.reverse_cons, all, Option.or]
+      simp only [popWorst, ite_eq_left fits, List.reverse_cons, all, Option.or]
     · have step := pop_charge image xs.reverse x n b (by omega)
-      simp only [popWorst, if_neg fits, ih, List.reverse_cons, step]
+      simp only [popWorst, ite_eq_right fits, ih, List.reverse_cons, step]
       cases (chargedPrefix image n b xs.reverse).2 <;> rfl
 
 /-- Compose arbitrary arrivals with the eviction law. No distinguished
@@ -710,7 +710,7 @@ theorem tie_pages :
     page [c, d] = some ([d], some d) ∧
     page (afterPosition hitOrder (some d) [c, d]) = some ([c], none) ∧
     hitOrder.le (vectorKey 2 1 1 0 1 0) (vectorKey 3 0 0 0 1 0) = true ∧
-    hitOrder.le (textKey 2 1 1 0 1 0) (textKey 3 0 0 0 1 0) = false := by decide
+    hitOrder.le (textKey 2 1 1 0 1 0) (textKey 3 0 0 0 1 0) = false := by cbv
 
 /-- A failed opening or failed scoring pass has no candidate page.
 The scorer sees all admitted documents before residual selection. -/
@@ -835,7 +835,7 @@ theorem region_controls :
     page [(3, []), (8, [7])] = some ([], some 3) ∧
     page [(3, [])] = none ∧
     page [(3, [1,2]), (8, [])] = some ([1,2], some 3) ∧
-    page [(3, [1,2,3]), (8, [])] = some ([1,2], some 2) := by decide
+    page [(3, [1,2,3]), (8, [])] = some ([1,2], some 2) := by cbv
 
 /-- Non-strict ordered work counts drained suffix/place groups, including
 misses. Only an actual pending head permits a work continuation. -/
@@ -859,7 +859,7 @@ theorem ordered_ties :
     let c := key 4 2 0
     let d := key 3 0 0
     observePage (fun x => decide (x ≠ b)) (fun _ => 1) (fun _ => 1) 1 8
-      (mergeStreams order [[c,d], [a,b]]) = some ([a], some a, [a,b,c]) := by decide
+      (mergeStreams order [[c,d], [a,b]]) = some ([a], some a, [a,b,c]) := by cbv
 
 /-- The issued IDs can agree through the certified distance prefix
 even though an omitted tie changes the next page. -/
@@ -870,14 +870,16 @@ theorem recall_is_not_exact :
     let page := fun xs => eval hitOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 4 xs
     page [a,b] = page [a,b,c] ∧
     page (afterPosition hitOrder (some a) [a,b]) ≠
-      page (afterPosition hitOrder (some a) [a,b,c]) := by decide
+      page (afterPosition hitOrder (some a) [a,b,c]) := by
+  cbv
+  simp
 
 theorem charged_controls :
     let charge := fun x : Nat => if x = 4 then 8 else 3
     let keep := retainBest positionOrder charge 3 5
     keep [1,2,4] = [1,2] ∧ keep [4,2,1] = [1,2] ∧
     eval positionOrder (.ranked 1 0 none) charge (fun _ => 1) 1 4 [1] = some ([1], none) ∧
-    eval positionOrder (.ranked 1 0 none) charge (fun _ => 1) 1 4 [1,4] = none := by decide
+    eval positionOrder (.ranked 1 0 none) charge (fun _ => 1) 1 4 [1,4] = none := by cbv
 
 theorem ranked_controls :
     eval positionOrder (.ranked 1 0 none) (fun _ => 2) (fun _ => 1) 3 4 [3,1,2] =
@@ -885,7 +887,7 @@ theorem ranked_controls :
     eval positionOrder (.ranked 1 0 (some 2)) (fun _ => 4) (fun _ => 1) 3 4 [3] =
       some ([], some 2) ∧
     eval positionOrder (.ranked 1 0 (some 2)) (fun _ => 4) (fun _ => 1) 3 4 [1] =
-      none := by decide
+      none := by cbv
 
 /-- A held run cannot disappear during the owner merge.
 This includes an empty run and a run entirely removed by the mask.
@@ -1004,7 +1006,7 @@ theorem charged_delivery (order : Order α) (image cursor : α → Nat)
     have same : (eligible.take n, position n) = page := by simpa [found] using selected
     rw [← same]
     have paid : fits n = true := List.find?_some found
-    exact of_decide_eq_true (Bool.and_eq_true.mp paid).1
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp paid).1
 
 theorem ordered_heap_page (runs : List (List Nat)) (drained : List Nat)
     (heap : RTDB.Repr.Heap.Drain id runs drained) (sorted : RTDB.Repr.Heap.ordered id runs)
@@ -1027,7 +1029,7 @@ theorem signed_window_pages :
     read [] (some [[]]) = some ([2], none) ∧
     read [] (some [[(2, -1)]]) = some ([], none) ∧
     read [2] (some [[]]) = some ([], none) ∧
-    read [2] none = none ∧ read [] none = none := by decide
+    read [2] none = none ∧ read [] none = none := by cbv
 
 theorem native_controls :
     let scores := fun (bits : List Nat) => bits.mapM nativeScore
@@ -1036,7 +1038,7 @@ theorem native_controls :
     let image := fun x => if x = early then 9 else 1
     let page := fun hits => eval hitOrder (.ranked 0 0 none) image (fun _ => 1) 2 8 hits
     (scores [0, 0x7ff0000000000000]).map
-      (fun xs => page (xs.map (fun x => textKey x 2 3 1 9 0))) = none ∧
+      (fun xs => page (xs.map (fun (x : Nat) => textKey x 2 3 1 9 0))) = none ∧
     (scores [0, 0x8000000000000000]).map
       (fun xs => eval positionOrder (.ranked 0 0 none) (fun _ => 1) (fun _ => 1) 1 2 xs) =
       some (some ([0], some 0)) ∧
@@ -1047,6 +1049,6 @@ theorem native_controls :
       some ([], some early) ∧
     eval positionOrder (.ranked 1 0xffffffffffffffff none) id id 1 0xffffffffffffffff [] = none ∧
     encodedPage (fun n => List.replicate n 0) 3 (some 4) = none ∧
-    encodedPage (fun n => List.replicate n 0) 4 (some 4) = some 4 := by decide
+    encodedPage (fun n => List.replicate n 0) 4 (some 4) = some 4 := by cbv
 
 end RTDB.Query

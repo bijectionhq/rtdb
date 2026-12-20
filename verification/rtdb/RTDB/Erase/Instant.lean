@@ -28,12 +28,12 @@ def scan (cut : Nat) : List (Slot α) → List α
   | [] => []
   | s :: ss => if s.openAt cut then s.row :: scan cut ss else scan cut ss
 
-def seal (floor : Nat) (s : Slot α) : Slot α :=
+def «seal» (floor : Nat) (s : Slot α) : Slot α :=
   { s with base := s.base || s.bits.any (fun v => decide (v ≤ floor)),
            bits := s.bits.filter (fun v => decide (floor < v)) }
 
 theorem seal_exact (floor cut : Nat) (retained : floor ≤ cut) (s : Slot α) :
-    (seal floor s).openAt cut = s.openAt cut := by
+    («seal» floor s).openAt cut = s.openAt cut := by
   have split : (s.bits.any (fun v => decide (v ≤ floor)) ||
       (s.bits.filter (fun v => decide (floor < v))).any (fun v => decide (v ≤ cut))) =
       s.bits.any (fun v => decide (v ≤ cut)) := by
@@ -47,16 +47,17 @@ theorem seal_exact (floor cut : Nat) (retained : floor ≤ cut) (s : Slot α) :
       by_cases old : v ≤ floor
       · exact Or.inl ⟨v, h, old⟩
       · exact Or.inr ⟨v, ⟨h, Nat.lt_of_not_ge old⟩, le⟩
-  simp only [Slot.openAt, seal]
+  simp only [Slot.openAt, «seal»]
   rw [← split]
-  cases s.base <;> cases s.bits.any (fun v => decide (v ≤ floor)) <;> simp
+  cases s.base <;> cases s.bits.any (fun v => decide (v ≤ floor)) <;> simp <;> rfl
 
 theorem seal_scan (floor cut : Nat) (retained : floor ≤ cut) (ss : List (Slot α)) :
-    scan cut (ss.map (seal floor)) = scan cut ss := by
+    scan cut (ss.map («seal» floor)) = scan cut ss := by
   induction ss with
   | nil => rfl
   | cons s ss ih =>
     rw [List.map_cons, scan, scan, seal_exact floor cut retained, ih]
+    rfl
 
 /-- Every surviving row keeps its own history, including bits after a deleted slot. -/
 theorem rewrite_scan (cut : Nat) (keep : α → Bool) (ss : List (Slot α)) :
@@ -93,7 +94,7 @@ theorem persist_scan (cut v : Nat) (change : Option (Option α)) (ss : List (Slo
 theorem checkpoint_scan (cut floor : Nat) (retained : floor ≤ cut)
     (keep allowed : α → Bool) (covers : ∀ row, allowed row = true → keep row = true)
     (ss : List (Slot α)) :
-    (scan cut ((ss.filter (fun s => keep s.row)).map (seal floor))).filter allowed =
+    (scan cut ((ss.filter (fun s => keep s.row)).map («seal» floor))).filter allowed =
       (scan cut ss).filter allowed := by
   rw [seal_scan floor cut retained, rewrite_scan, List.filter_filter]
   apply List.filter_congr
@@ -154,7 +155,7 @@ theorem checkpoint_live (t : Int) (v : Logkeeper.Catalog.CutView.View)
     (kept openUnit label expiry : α → Bool)
     (monotone : ∀ row, openUnit row = true → kept row = true)
     (installed : decoded = (((prefixLog.foldl (write t) []).filter
-      (fun s => kept s.row)).map (seal v.floor)))
+      (fun s => kept s.row)).map («seal» v.floor)))
     (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head) :
     let allowed := fun row => openUnit row && label row && expiry row
     some ((scan v.cut (suffix.foldl (write t) decoded)).filter allowed) =
@@ -163,7 +164,7 @@ theorem checkpoint_live (t : Int) (v : Logkeeper.Catalog.CutView.View)
   rw [live_at_cut t v _ hf hh, installed]
   have covers : ∀ row, allowed row = true → kept row = true := by
     intro row h
-    exact monotone row (Bool.and_eq_true.mp (Bool.and_eq_true.mp h).1).1
+    exact monotone row (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
   have same := checkpoint_scan v.cut v.floor hf kept allowed covers
     (prefixLog.foldl (write t) [])
   have resumed := resume_scan v.cut allowed (delta t) suffix _ _ same
@@ -179,7 +180,7 @@ theorem staged_boundaries (v : Logkeeper.Catalog.CutView.View)
     (decoded : Int → List (Slot α)) (kept openUnit label expiry : α → Bool)
     (monotone : ∀ row, openUnit row = true → kept row = true)
     (installed : ∀ i, decoded i = (((prefixLog.foldl (write i) []).filter
-      (fun s => kept s.row)).map (seal v.floor)))
+      (fun s => kept s.row)).map («seal» v.floor)))
     (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head) (t x : Int) :
     let tailLog := suffix ++ [Commit.mk v.cut staged]
     let allowed := fun row => openUnit row && label row && expiry row
@@ -217,7 +218,7 @@ def stamp (s : Slot α) : Slot (Nat × α) :=
 /-- A second packing changes only physical creation and masks. The row
 already carries its transaction origin, even across a restore. -/
 def repack (floor : Nat) (upper : Nat → Nat) (s : Slot α) : Slot α :=
-  seal floor { s with born := max s.born (min floor (upper s.born)) }
+  «seal» floor { s with born := max s.born (min floor (upper s.born)) }
 
 theorem repack_scan (floor cut : Nat) (upper : Nat → Nat) (kept : floor ≤ cut)
     (ss : List (Slot α)) : scan cut (ss.map (repack floor upper)) = scan cut ss := by
@@ -230,6 +231,7 @@ theorem repack_scan (floor cut : Nat) (upper : Nat → Nat) (kept : floor ≤ cu
       have h : min floor (upper s.born) ≤ cut := by omega
       simp [Slot.openAt, Nat.max_le, h]
     rw [List.map_cons, scan, scan, same, ih]
+    rfl
 
 /-- The last creation in a settled run lies between each origin and the floor.
 An unsettled creation stays in its own block. The upper bound need not survive purge as a row. -/
@@ -239,7 +241,8 @@ def pack (floor : Nat) (upper : Nat → Nat) (s : Slot α) : Slot (Nat × α) :=
 theorem pack_scan (floor cut : Nat) (upper : Nat → Nat) (retained : floor ≤ cut)
     (ss : List (Slot α)) :
     scan cut (ss.map (pack floor upper)) = scan cut (ss.map stamp) := by
-  simpa only [List.map_map, Function.comp_def, pack] using
+  unfold pack
+  simpa only [List.map_map, Function.comp_def] using
     repack_scan floor cut upper retained (ss.map stamp)
 
 /-- Rewind removes the whole suffix of blocks and truncates each surviving mask. -/
@@ -403,7 +406,7 @@ theorem future_scan (t : Int) (cut : Nat) (suffix : List (Commit α)) (ss : List
   | nil => rfl
   | cons e rest ih =>
     rw [List.foldl_cons, List.foldl_cons, ih]
-    have one : scan cut (write t ss e) = advance t cut (scan cut ss) := by
+    have one : scan cut (write t ss e) = advance t cut (scan cut ss) e := by
       unfold write advance
       rw [persist_scan]
     rw [one]
@@ -456,7 +459,7 @@ theorem restored_purge (floor cap cut : Nat) (retained : floor ≤ cap) (later :
   dsimp only
   rw [reload_slots, rewrite_scan, correction_scan]
   rw [congrFun (restored_map floor cap cut retained later upper (fun _ => true) source) t]
-  simp
+  rw [List.filter_eq_self.mpr (fun _ _ => rfl)]
 
 /-- The mask observes marker identities and family-ticket contents.
     The ticket's issuer and position remain necessary to settle the debt. -/
@@ -546,7 +549,8 @@ theorem hidden_refuses (head floor cut cap marker : Nat) (holes : List (Nat × N
     admitted head floor cut holes = false := by
   have hit : holes.any (fun h => decide (h.1 < cut ∧ cut < h.2)) = true :=
     List.any_eq_true.mpr ⟨(cap, marker), seen, decide_eq_true inside⟩
-  simp [admitted, hit]
+  rw [admitted, hit]
+  simp
 
 theorem repacked_history (floor cap marker nextFloor head cut : Nat)
     (retained : floor ≤ cap)
@@ -562,7 +566,7 @@ theorem repacked_history (floor cap marker nextFloor head cut : Nat)
         (after.foldl (logicalCorrection t cut) (before.foldl (logicalCorrection t cap) [])).filter keep := by
   have gate := accepted
   unfold admitted at gate
-  have bound : nextFloor ≤ cut ∧ cut ≤ head := of_decide_eq_true (Bool.and_eq_true.mp gate).1
+  have bound : nextFloor ≤ cut ∧ cut ≤ head := of_decide_eq_true (Bool.and_eq_true_iff.mp gate).1
   have outside : ¬ (cap < cut ∧ cut < marker) := by
     intro inside
     rw [hidden_refuses head nextFloor cut cap marker holes seen inside] at accepted
@@ -682,7 +686,7 @@ theorem ordered_visibility (floor cut : Nat) (kept : floor ≤ cut) (upper : Nat
 A sealed start is invisible throughout the retained interval.
 Clipping physical creation leaves the independent origin in the row. -/
 def inventory (floor : Nat) (ss : List (Slot α)) : List (Slot α) :=
-  ((ss.map (seal floor)).filter fun s => !s.base).map fun s =>
+  ((ss.map («seal» floor)).filter fun s => !s.base).map fun s =>
     { s with born := max floor s.born, bits := firstBits s.bits }
 
 theorem inventory_scan (floor cut : Nat) (kept : floor ≤ cut) (ss : List (Slot α)) :
@@ -694,7 +698,7 @@ theorem inventory_scan (floor cut : Nat) (kept : floor ≤ cut) (ss : List (Slot
     | nil => rfl
     | cons s rest ih =>
       cases h : s.base <;> simp [h, scan, Slot.openAt, Nat.max_le, kept, firstBits_exact, ih]
-  exact (visible (ss.map (seal floor))).trans (seal_scan floor cut kept ss)
+  exact (visible (ss.map («seal» floor))).trans (seal_scan floor cut kept ss)
 
 /-- Per signed start the chain is newest first. A capture sees masked
 creations too, in reverse chain order, up to the selected root. -/
@@ -769,7 +773,7 @@ theorem Replacement.exact {t : Int} {floor : Nat} {p r : List (Slot (Nat × α))
         · have row : (emit s).row = s.row := rfl
           rw [List.map_cons, scan, scan, visible, tail.1, row]
         · simp only [List.map_cons, retainedRows, tail.2]
-          simp [emit, repack, seal, Nat.max_le, bound]
+          simp [emit, repack, «seal», Nat.max_le, bound]
     obtain ⟨live, held⟩ := ih cut (Nat.le_trans raised kept)
     exact ⟨(unchanged p).1.trans live, (unchanged p).2.trans held⟩
   | purge prior keep ih =>
@@ -833,8 +837,8 @@ theorem no_stale_leaf (s : Slot α) (rest : List (Slot α))
     have masked : (older.base || !older.bits.isEmpty) = true := by
       cases h : older.bits with
       | nil => simpa [h] using hit
-      | cons => simp [h]
-    rw [rebuilt, masked, if_pos rfl]
+      | cons => simp
+    rw [rebuilt, masked, ite_eq_left rfl]
     exact ih older prior
 
 /-- A retained historical cut uses the cursor below the fence.
@@ -1016,7 +1020,7 @@ theorem recovery_cases (published : Bool) (floor cut : Nat) (upper : Nat → Nat
   | false => simp [recovery]
   | true =>
     by_cases h : floor ≤ cut
-    · simp only [recovery, if_true, h, image]
+    · simp only [recovery, ite_true, h, image]
       rw [reload_slots, rewrite_scan, pack_scan floor cut upper h]
       simp [Nat.not_lt.mpr h]
     · simp [recovery, h, Nat.lt_of_not_ge h]

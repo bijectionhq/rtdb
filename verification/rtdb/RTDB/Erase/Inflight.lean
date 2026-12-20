@@ -37,7 +37,8 @@ theorem deadline_past_carrier {time : Time} {micros : Nat} (hgt : ¬ time + (mic
 theorem deadline_le (time : Time) (micros : Nat) : deadline time micros ≤ time + (micros : Int) := by
   by_cases hfit : time + (micros : Int) ≤ Logkeeper.DurableTime.i64Max
   · rw [deadline_of_fit hfit]; exact Int.le_refl _
-  · rw [deadline_past_carrier hfit]; omega
+  · rw [deadline_past_carrier hfit]
+    exact Int.le_add_of_nonneg_right (Int.natCast_nonneg _)
 
 /-- **The cutoff is judged from a bounded origin (R17, Phase 20 lane 01).** An admitted erase's `t_e` is a Logkeeper
 `Stamp` (`rtdb_tx::time_window::erase_stamp`), so its cutoff is at most the ceiling it was assigned under plus the
@@ -181,10 +182,10 @@ theorem resolve_own_iff (lookup : Nat → Option Nat) (own : List (Nat × Time))
   | cons pair rest ih =>
     obtain ⟨position, admitted⟩ := pair
     cases found : lookup position with
-    | none => simp [resolveOwn, List.forall_mem_cons, found]
+    | none => simp [resolveOwn, found]
     | some micros =>
       simp only [resolveOwn, found, ih, before_record, List.forall_mem_cons]
-      simp [found, and_assoc]
+      simp [and_assoc]
 
 /-- The independent domain is the fold's exact admissions, prior to filtering
 by the held head. The ledger may still constrain an empty local suffix. -/
@@ -205,7 +206,7 @@ theorem delivery_from_fold (lookup : Nat → Option Nat) (history : List (Nat ×
       (List.mem_filter.mpr ⟨member, decide_eq_true missed⟩)
     refine ⟨micros, found, acknowledgeable_iff.mpr ?_⟩
     change upper < deadline pair.2 micros - (deliveryMargin : Int)
-    omega
+    exact Int.lt_sub_right_of_add_lt fits
   · rintro ⟨family, allowed⟩
     have result : ∃ cutoff, resolveOwn lookup (history.filter fun pair => decide (held < pair.1)) none =
         some cutoff ∧ beforeEach (upper + deliveryMargin) cutoff := by
@@ -217,7 +218,7 @@ theorem delivery_from_fold (lookup : Nat → Option Nat) (history : List (Nat ×
       refine ⟨micros, found, ?_⟩
       have bound := acknowledgeable_iff.mp fits
       change upper < deadline pair.2 micros - (deliveryMargin : Int) at bound
-      omega
+      exact Int.add_lt_of_lt_sub_right bound
     obtain ⟨cutoff, resolved, fits⟩ := result
     exact ⟨cutoff, resolved, fits, family⟩
 

@@ -275,8 +275,8 @@ theorem journal_member {line : Log.Logkeeper.Timeline H d0 key states}
   | @extend i j xs page prior le frames groups read decoded legal ih =>
     apply List.mem_append.mpr
     by_cases earlier : p ≤ page.after
-    · exact .inl (ih (le.trans later) (fun S L lost =>
-        (Nat.le_add_right _ _).trans (keep S L lost)) earlier)
+    · exact .inl (ih (Nat.le_trans le later) (fun S L lost =>
+        Nat.le_trans (Nat.le_add_right _ _) (keep S L lost)) earlier)
     right
     let offset := p - (page.after + 1)
     have bound : offset < page.records.length := by unfold offset; omega
@@ -305,7 +305,7 @@ theorem ReadPages.occurrences (pages : ReadPages H d0 states first last after by
     intro later keep
     rw [List.length_append, ← Nat.add_assoc] at keep
     apply Logkeeper.Catalog.Factors.coverage_join (history (states t)) page.after page.records
-    · apply page_at_cut line inj page (le.trans (next.ordered.trans later))
+    · apply page_at_cut line inj page (Nat.le_trans le (Nat.le_trans next.ordered later))
       intro S L lost
       exact Nat.le_trans (Nat.le_add_right _ _) (keep S L lost)
     · exact ih later keep
@@ -563,7 +563,7 @@ private theorem body_origin (s : Retained.State A) (es : List (Retained.Event A)
       | some prior =>
         rw [present] at atStep
         cases atStep
-        exact .inr ⟨prior, present, kept_body intact⟩
+        exact .inr ⟨prior, rfl, kept_body intact⟩
 
 /-- No expected commit position or successful first send is an input.
 Trace an actual answer back through the ordered history of the opening. -/
@@ -573,19 +573,15 @@ theorem retry_origin (es : List (Retained.Event A)) (request : Retained.Request)
       .original pos decision) :
     ∃ tx, Retained.Event.tx tx ∈ es ∧ tx.request = request ∧ tx.pos = pos ∧ tx.decision = decision := by
   simp only [Retained.observe, Retained.Query.slot] at hit
-  split at hit
-  · contradiction
-  split at hit
-  · contradiction
-  split at hit
-  · contradiction
+  cases caughtUp <;> cases expired : Retained.reached (Retained.project es).floor request.slot.horizon <;>
+    cases available <;> simp [expired] at hit
   cases found : (Retained.project es).rows request.slot with
   | none => simp [found] at hit
   | some row =>
     rw [found] at hit
     dsimp only at hit
-    split at hit
-    · contradiction
+    cases elapsed : Retained.lapsed (Retained.project es).floor request.slot row.time duration <;>
+      simp [elapsed] at hit
     cases body : row.body with
     | none => simp [body] at hit
     | some tx =>
@@ -749,13 +745,13 @@ private theorem slot_after (r : Retained.State A) (e : Retained.Event A)
   | tx tx =>
     change Retained.admissible r tx.request.slot at enabled
     by_cases same : k = tx.request.slot <;>
-      simp only [Retained.step, if_pos enabled] <;> simp [Retained.admissible, same]
+      simp only [Retained.step, ite_eq_left enabled] <;> simp [Retained.admissible, same]
   | erase _ | restore _ _ =>
     cases row : r.rows k <;> simp [Retained.step, Retained.admissible, Retained.redact, row]
   | floor t =>
     cases lo : r.floor <;> cases deadline : k.horizon <;>
       simp [Retained.step, Retained.admissible, Retained.reached, lo, deadline,
-        Int.not_le, Int.max_lt, and_assoc, and_left_comm, and_comm]
+        Int.not_le, Int.max_lt, and_assoc, and_comm]
 
 /-- Work backwards through every admitted event, including floors and
 redactions. A missing body alone could never establish this exclusion. -/
@@ -817,7 +813,8 @@ theorem admission_minimal (x y : Retained.State A) :
     cases a with
     | tx tx =>
       simp only [orderedOk, slot_after r e hr, slot_after s e hs]
-      exact and_congr (agree (.tx tx)) Iff.rfl
+      apply and_congr (agree (.tx tx))
+      cases e <;> exact Iff.rfl
     | erase _ | restore _ _ | floor _ => exact Iff.rfl
   rw [Logkeeper.Catalog.Factors.guard_minimal orderedOk Retained.step stable]
   constructor
@@ -1048,7 +1045,7 @@ private theorem Directory.disabled {d : Directory A} {e : Retained.Event A}
   | tx tx =>
     change ¬ Retained.admissible (annotate d (Retained.project [])) tx.request.slot at h
     unfold Directory.step
-    rw [Retained.step, if_neg h]
+    rw [Retained.step, ite_eq_right h]
     have rows : (directory (annotate d (Retained.project []))).lookup = d.lookup := by
       funext k
       simp only [directory, annotate]
@@ -1151,11 +1148,11 @@ theorem restored_slot (s : Retained.State A) (tx : Retained.Tx A) (cap last : Co
       { directory (Retained.step s (.restore cap last)) with
         lookup := fun k => if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩
           else (directory (Retained.step s (.restore cap last))).lookup k } := by
-  simp only [directory, Retained.step, if_pos fresh, Retained.redact]
+  simp only [directory, Retained.step, ite_eq_left fresh, Retained.redact]
   congr 1
   funext k
   by_cases hit : k = tx.request.slot <;>
-    simp [Retained.step, fresh, Retained.redact, hit, keep, Option.filter_some, undo.1, undo.2]
+    simp [hit, keep, Option.filter_some, undo.1, undo.2]
 
 /-- A second installation cannot turn an unanswered original into a fresh
     slot. The two suffixes may erase or roll back the recorded decision. -/
@@ -1181,19 +1178,19 @@ theorem observe_restart (past warm delta : List (Retained.Event A))
 /-- Two replacements can return the original decision by key even
 when the retried intent conflicts. A failed resolution cannot promote that
 status observation to a successful replay. -/
-theorem status_not_intent (past warm delta prefix : List (Retained.Event A)) (tx : Retained.Tx A)
-    (cut : past ++ warm ++ delta = prefix ++ [.tx tx])
+theorem status_not_intent (past warm delta initial : List (Retained.Event A)) (tx : Retained.Tx A)
+    (cut : past ++ warm ++ delta = initial ++ [.tx tx])
     (retry : Retained.Request) (duration : Nat)
-    (fresh : Retained.admissible (Retained.project prefix) tx.request.slot)
-    (live : Retained.lapsed (Retained.project prefix).floor tx.request.slot tx.time duration = false)
+    (fresh : Retained.admissible (Retained.project initial) tx.request.slot)
+    (live : Retained.lapsed (Retained.project initial).floor tx.request.slot tx.time duration = false)
     (same : retry.slot = tx.request.slot) (changed : retry ≠ tx.request) :
     let rows := delta.foldl Directory.step (warm.foldl Directory.step
       (directory (Retained.project past)))
     rows.observe (.status retry.slot) duration true true = .original tx.pos tx.decision ∧
     rows.observe (.retry retry) duration true true = .conflict ∧
     rows.observe (.retry tx.request) duration true true = .original tx.pos tx.decision := by
-  simp only [observe_restart, cut, Retained.checkpoint prefix, List.foldl_cons, List.foldl_nil]
-  refine ⟨?_, Retained.changed _ tx retry duration fresh same changed, Retained.«exact» _ tx duration fresh live⟩
+  simp only [observe_restart, cut, Retained.checkpoint initial, List.foldl_cons, List.foldl_nil]
+  refine ⟨?_, Retained.changed _ tx retry duration fresh same changed live, Retained.«exact» _ tx duration fresh live⟩
   simp [Retained.observe, Retained.Query.slot, same, Retained.step, fresh, fresh.1, Retained.compareBody]
 
 structure Pages (A : Type) where
@@ -1724,8 +1721,8 @@ private theorem advance_owed (source : Source B V A) (items : Chunk V A)
       contradiction
     | some next =>
       rw [h] at ran
-      have tail := ih (before := { next with owed :=
-        outstanding source.db item.version source.ledger next.owed })
+      have tail := ih (before := { next with
+        owed := outstanding source.db item.version source.ledger next.owed })
         (fun i hi => bound i (List.mem_cons_of_mem _ hi)) ran
       exact tail.trans ((outstanding_absorb source.db (bound item (by simp)) source.ledger
         next.owed).trans (congrArg (outstanding source.db through source.ledger) (change_owed h)))
@@ -1837,7 +1834,7 @@ private theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
     (es.foldl Retained.step s).rows tx.request.slot =
       some ⟨tx.pos, tx.time, if es.any (masks tx) then none else body⟩ := by
   induction es generalizing s body with
-  | nil => rfl
+  | nil => exact found
   | cons e es ih =>
     have next : (Retained.step s e).rows tx.request.slot =
         some ⟨tx.pos, tx.time, if masks tx e then none else body⟩ := by
@@ -1853,7 +1850,7 @@ private theorem preserve_row (tx : Retained.Tx A) (es : List (Retained.Event A))
             simp [Retained.step, fresh, same, found, masks]
       | erase u =>
         rcases source with rfl | rfl <;> cases h : tx.units.contains u <;>
-          simp [Retained.step, Retained.redact, found, masks, Option.filter, h]
+          simp [Retained.step, Retained.redact, found, masks, Option.filter]
       | restore cap last =>
         rcases source with rfl | rfl <;> by_cases h : cap < tx.pos ∧ tx.pos ≤ last <;>
           simp [Retained.step, Retained.redact, found, masks, Option.filter, h]
@@ -2226,12 +2223,12 @@ theorem Suffix.loss_cut (tail : Suffix line src i n xs j k ys)
   · intro covered frame group tx opened decoded inside
     refine journal_member (tail.run prior).journal inj earlier ?_ positive covered ?_ decoded inside
     · intro other record declared
-      exact within.trans (Nat.le_of_eq (loss_rpo inj reached declared).2.1)
-    · rw [(kept p positive (covered.trans (within.trans (Nat.le_of_eq cut)))).1]
+      exact Nat.le_trans within (Nat.le_of_eq (loss_rpo inj reached declared).2.1)
+    · rw [(kept p positive (Nat.le_trans covered (Nat.le_trans within (Nat.le_of_eq cut)))).1]
       exact opened
   · intro above
     exact tail.short_read pub binding read prior folded (.retry request) duration available
-      (Nat.lt_of_le_of_lt (within.trans (Nat.le_of_eq cut)) above)
+      (Nat.lt_of_le_of_lt (Nat.le_trans within (Nat.le_of_eq cut)) above)
 
 /-- A requested occurrence at a loss cut cannot turn into a miss
 through replacement. Only the covered branch needs a physical opening.
@@ -2381,8 +2378,8 @@ theorem Run.physical (run : Run line src i n xs) (inj : ChainInjective H)
   | next prior page ih =>
     cases page with
     | @checked j response le frames items read decoded legal =>
-      obtain ⟨front, opened, parsed⟩ := ih (le.trans later)
-      have slots := ReadPages.occurrences (first := j) (last := j) (.last response) line inj later
+      obtain ⟨front, opened, parsed⟩ := ih (Nat.le_trans le later)
+      have slots := ReadPages.occurrences (.last response) line inj later
         (target := response.after + response.records.length) rfl (by
           intro S loss lost
           have done := ((reachable_inv inj (line.prefixAt t).rooted.syncTrace.reachable).lost_ok S loss lost).1
@@ -2414,7 +2411,7 @@ theorem Run.extension (first : Run line src i n xs) (second : Run line src j k y
     | none => simp [d] at decoded
     | some extra =>
       rw [d] at decoded
-      exact ⟨frames, extra, h, d, (Option.some.inj decoded).symm⟩
+      exact ⟨frames, extra, rfl, d, (Option.some.inj decoded).symm⟩
 
 theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)) :
     materialize source chunks = advance source (some source.birth) chunks.flatten := by
@@ -2545,13 +2542,13 @@ theorem resumePage_replay (source : Source B V A) (linked : Nat → List (Core.F
     (links : linked after frames = true) (decoded : frames.mapM (source.codec.read source.basis) = some items) :
     resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes =
       replay source base [items] := by
-  simp only [resumePage, if_pos terminal, opened, links, ite_true, decoded] <;> rfl
+  simp only [resumePage, ite_eq_left terminal, opened, links, ite_true, decoded] <;> rfl
 
 theorem interrupted_suffix (source : Source B V A) (linked : Nat → List (Core.Framed V) → Bool)
     (after target : Nat) (base : Material × Directory A)
     (bytes : List B) (wrong : after + bytes.length ≠ target) :
     resumePage source.basis source.openFrame source.codec (advance source) linked after target base bytes = none := by
-  simp only [resumePage, if_neg wrong]
+  simp only [resumePage, ite_eq_right wrong]
 
 def initialA (xs : Chunk V A) : Image A :=
   ⟨emptyMaterial, Retained.project (events [xs])⟩
@@ -3124,7 +3121,7 @@ theorem restored_pair :
       a.permits undo ∧ b.permits undo ∧ (a.step undo).joint = (b.step undo).joint ∧
       ¬ (a.step undo).permits (.tx (decision 90)) := by
   intro a b undo
-  refine ⟨by intro h; cases h, trivial, trivial, ?_, ?_⟩
+  refine ⟨(by intro h; cases h), trivial, trivial, ?_, ?_⟩
   · have same : a.step undo = b.step undo := by
       unfold a b undo
       rw [directory_step _ (coherent _), directory_step _ (coherent _)]
@@ -3151,7 +3148,8 @@ theorem pin_obligation :
 another. A restore masks just the later slot without deleting its order. -/
 theorem repeated_effects :
     let first := { decision 90 with decision := Retained.Decision.applied 9 }
-    let second := { first with pos := 46, time := 121,
+    let second := { first with
+      pos := 46, time := 121,
       request := { request with slot := { request.slot with ticket := [6] } } }
     let es : List (Retained.Event Nat) := [.tx first, .tx second, .restore 45 46]
     let rows := directory (Retained.project es)
@@ -3185,7 +3183,8 @@ theorem cancellation_and_floor :
 original comparison input, dependencies or recorded time. Probe the old
 incarnation, erase the unit, or advance to the earlier deadline. -/
 theorem retained_distinctions :
-    let owner := { request with slot := { request.slot with principal := some (Vector.replicate 32 1) },
+    let owner := { request with
+      slot := { request.slot with principal := some (Vector.replicate 32 1) },
       fences := [1] }
     let tx := { decision 90 with request := owner }
     let u : Core.Digest := Vector.replicate 32 7
@@ -3226,13 +3225,13 @@ theorem recorded_distinctions :
 of occupation here. A perpetual adapter still needs the recorded time
 even when neither body remains readable. -/
 theorem masked_distinctions :
-    let scoped := { request.slot with «namespace» := some (Vector.replicate 32 1) }
+    let tenant := { request.slot with «namespace» := some (Vector.replicate 32 1) }
     let adapter := { request.slot with principal := some (Vector.replicate 32 1) }
     let hidden := fun slot time => directory (Retained.project
       [.tx { decision 90 with request := { request with slot := slot }, time := time },
        .restore 44 45, .floor 130])
-    (hidden scoped 120).observe (.status scoped) 10 true true = .unverifiable 45 ∧
-    (hidden request.slot 120).observe (.status scoped) 10 true true = .miss ∧
+    (hidden tenant 120).observe (.status tenant) 10 true true = .unverifiable 45 ∧
+    (hidden request.slot 120).observe (.status tenant) 10 true true = .miss ∧
     (hidden adapter 120).observe (.retry { request with slot := adapter }) 10 true true = .expired ∧
     (hidden adapter 121).observe (.retry { request with slot := adapter }) 10 true true = .unverifiable 45 := by
   decide
@@ -3278,7 +3277,6 @@ theorem equal_guards_lose_debt :
           next.request.slot
       rw [slot_after initial (.tx (decision 90)) ⟨rfl, rfl⟩,
         slot_after initial (.tx { decision 90 with units := [Vector.replicate 32 7] }) ⟨rfl, rfl⟩]
-      exact Iff.rfl
     | erase _ | restore _ _ | floor _ => exact Iff.rfl
   · intro same
     have differs := congrFun same ([.erase (Vector.replicate 32 7)], some (.retry request, 10, true, true))
