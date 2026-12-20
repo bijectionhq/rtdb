@@ -1072,12 +1072,21 @@ pub mod replay {
 /// Passive virtual time source deriving every reading from the paused runtime owned by [`DeterministicEffects`].
 /// Has neither a setter nor a public constructor.
 struct VirtualTime {
+    executor: tokio::runtime::Handle,
     origin: tokio::time::Instant,
     epoch: WallTime,
 }
 
 #[cfg(any(test, feature = "deterministic"))]
 impl Monotonic for VirtualTime {
+    // Owned lease workers run on this same paused thread. Offload remains inline.
+    fn spawn(
+        &self, task: logkeeper_contract::effects::Task,
+    ) -> std::result::Result<logkeeper_contract::effects::Spawned, logkeeper_contract::effects::Task> {
+        let running = self.executor.spawn(task);
+        Ok(logkeeper_contract::effects::Spawned::aborting(move || running.abort()))
+    }
+
     fn now(&self) -> Tick {
         Tick::from_std(tokio::time::Instant::now().into_std())
     }
@@ -1256,7 +1265,7 @@ impl DeterministicEffects {
             Anomaly::from_code(crate::errors::DETERMINISTIC_RUNTIME, format!("Could not build paused deterministic runtime: {error}"))
         })?;
         let origin = runtime.block_on(async { tokio::time::Instant::now() });
-        let time = Arc::new(VirtualTime { origin, epoch });
+        let time = Arc::new(VirtualTime { origin, epoch, executor: runtime.handle().clone() });
         let entropy: Arc<dyn Entropy> = Arc::new(SeededEntropy::new(seed));
         let effects = Effects::new(
             Arc::clone(&time) as Arc<dyn Monotonic>,
@@ -1313,6 +1322,28 @@ impl DeterministicEffects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owned_tasks_share_the_paused_clock_and_abort_on_drop() {
+        let driver = DeterministicEffects::new(Seed(23), FaultPlan::empty()).unwrap();
+        let effects = driver.effects();
+        let clock = effects.monotonic();
+        assert!(!clock.parallel());
+        let (send, receive) = std::sync::mpsc::channel();
+        let wall = effects.wall().clone();
+        let worker = clock.spawn(Box::pin(async move {
+            send.send(wall.now()).unwrap();
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            send.send(wall.now()).unwrap();
+        })).unwrap_or_else(|_| panic!("the paused runtime accepts a lease worker"));
+        driver.block_on(async {
+            clock.sleep(Duration::from_secs(1)).await;
+            assert_eq!(receive.try_recv().unwrap(), DEFAULT_EPOCH);
+            drop(worker);
+            clock.sleep(Duration::from_secs(2)).await;
+            assert_eq!(receive.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+        });
+    }
 
     #[test]
     fn seed_component_derivation_is_deterministic_and_distinct() {

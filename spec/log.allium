@@ -21,6 +21,7 @@
 -- the single RTDB segment write fence (SeatWriter over writer epoch and handoff), and authenticated aligned framing.
 -- A fresh read may share a round only if the round is sent after the read is invoked.
 -- A pending fresh round stays registered only while an awaiting read depends on it.
+-- Owned simulation tasks share the paused executor and its timeline. Dropping their owner requests cancellation.
 -- Simulated admission pins a running process before yielding, including across retained restarts.
 -- Between calls maintenance precedes append injection. Only a matching segment and sealed record span consume the arm.
 -- The first attempt records ordered commitments even on refusal. Only the disk reports a reached barrier.
