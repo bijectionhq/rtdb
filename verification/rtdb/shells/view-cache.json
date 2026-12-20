@@ -2,6 +2,54 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
+      ],
+      "require": {
+        "one root cache cannot rebind its object store": "(?s)objects: OnceLock<Arc<UnitStore>>.*?pub fn read_objects\\(&self, store: Arc<UnitStore>\\) -> Result<\\(\\)> \\{\\s*self\\.objects\\.set\\(store\\)\\.map_err\\(.*?ROOT_STORE_BOUND"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "a second store binding refuses the opener": "parent_roots\\.read_objects\\(Arc::clone\\(&store\\)\\)\\?;\\s*Ok\\(Self \\{ interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "replacement detaches the old poll and selects the seated verifier": "(?s)pub fn seated\\(&self, seat: SeatedLog\\) -> Self \\{\\s*//[^\\n]*\\n\\s*Self \\{ seat: Some\\(seat\\), tail: Arc::default\\(\\), \\.\\.self\\.clone\\(\\) \\}.*?pub fn replication\\(&self\\) -> logkeeper_contract::Replication \\{\\s*self\\.seat\\.as_ref\\(\\)\\.map_or\\(self\\.replication, \\|seat\\| seat\\.log\\.verifier\\.replication\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/follower.rs"
+      ],
+      "require": {
+        "a cold follower opens under its own log verifier": "(?s)let own_log = logs\\.lifecycle_logs\\(\\)\\.pools\\.of\\(&pool\\)\\.await\\?;.*?let opener = follower_opener\\(.*?PoolSeat \\{ replication: own_log\\.verifier\\.replication\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the follower carries the seat profile into the opener": "(?s)fn follower_opener\\((?:(?!\\n\\}).)*?DatabaseOpener::new\\(OpenerParts \\{\\s*replication: seat\\.replication,\\s*interpreters: runtime\\.interpreters\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "the installed writer takes its new log seat": "database\\.db_log = database\\.db_log\\.seated\\(seat\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/view_cache.rs"
       ],
       "require": {
@@ -73,7 +121,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_keys::names::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let protection = options\\.record_keys\\.protection\\(db_id, founder\\);\\s*let db_log = SegmentLog::new\\(db_id\\)\\.with_frame_facts\\(self\\.frame_facts\\(\\)\\)\\s*\\.with_record_facts\\(self\\.interpreters\\.records\\)\\s*\\.with_replication\\(self\\.replication\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
+        "the domain opens a residence under its discovered fork family": "(?s)async fn open\\(&self, db_id: Uuid\\) -> Result<WriterCore> \\{\\s*let founder = lineage_secrets::lineage_of\\(self\\.store\\.as_ref\\(\\), db_id\\)\\.await\\?;(?:(?!\\n    \\}).)*?units: self\\.units\\.clone\\(\\)\\.confined_to\\(rtdb_keys::names::LineageId\\(founder\\.into_bytes\\(\\)\\)\\),(?:(?!\\n    \\}).)*?let protection = options\\.record_keys\\.protection\\(db_id, founder\\);\\s*let db_log = SegmentLog::new\\(db_id, self\\.replication, self\\.frame_facts\\(\\), self\\.interpreters\\.records\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
       }
     },
     {

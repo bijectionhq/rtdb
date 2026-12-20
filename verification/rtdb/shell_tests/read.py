@@ -558,6 +558,20 @@ class ReadShellTests(ShellCase):
              "let mark = MaskingMark { erase: *newest };"),
         )
 
+    def test_replacement_isolates_inflight_reads_and_keeps_the_profile(self):
+        for law, original, mutant in (
+            ("one root cache cannot rebind its object store", "self.objects.set(store)", "self.objects.replace(store)"),
+            ("a second store binding refuses the opener", "parent_roots.read_objects(Arc::clone(&store))?;", "let _ = parent_roots.read_objects(Arc::clone(&store));"),
+            ("replacement detaches the old poll and selects the seated verifier", "seat: Some(seat), tail: Arc::default(),", "seat: Some(seat),"),
+            ("a cold follower opens under its own log verifier", "replication: own_log.verifier.replication(),", "replication: logkeeper_contract::Replication::Standard,"),
+            ("the follower carries the seat profile into the opener", "replication: seat.replication,", "replication: logkeeper_contract::Replication::Standard,"),
+            ("the installed writer takes its new log seat", "database.db_log = database.db_log.seated(seat);", "database.db_log = database.db_log.clone();"),
+        ):
+            self.check_rejected_replacements(
+                "view-cache", law, original, (mutant,),
+                occurrences=3 if original == "replication: seat.replication," else 1,
+            )
+
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
         confinement = "units: self.units.clone().confined_to(rtdb_keys::names::LineageId(founder.into_bytes())),"
         self.check_rejected_replacements(

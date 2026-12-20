@@ -34,6 +34,8 @@ use crate::pipeline::{AppendAuthority, WriterCore};
 /// Each capture opens the family members under their own record protection and drops the readers after use.
 #[derive(Clone)]
 pub struct FamilyCapture {
+    frames: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    records: &'static dyn rtdb_format::log_record::RecordFacts,
     database: Uuid,
     store: Arc<UnitStore>,
     domain_objects: Arc<UnitStore>,
@@ -57,6 +59,8 @@ pub struct FamilyCapture {
 impl WriterCore {
     pub fn family_capture(&self) -> FamilyCapture {
         FamilyCapture {
+            frames: self.db_log.facts(),
+            records: self.db_log.record_facts(),
             database: self.options.database,
             store: Arc::clone(&self.store),
             domain_objects: Arc::clone(&self.options.domain_objects),
@@ -508,7 +512,7 @@ impl FamilyCapture {
                 let segment = head.segment().ok_or_else(hold_fence::fenced)?;
                 let (image, tail) = walk_for_read(&log, self.store.as_ref(), &segment).await?;
                 let monotonic = Arc::clone(&self.monotonic);
-                let reader = SegmentLog::new(member)
+                let reader = SegmentLog::new(member, log.verifier.replication(), self.frames, self.records)
                     .with_record_protection(Arc::new(
                         self.record_keys.protection(member, family),
                     ))

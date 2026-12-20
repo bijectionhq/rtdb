@@ -253,6 +253,7 @@ impl DifferentialCell {
     async fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>) -> Self {
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = rtdb_writer::DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
             wall: Arc::new(ClosureWall(clock)),
             limits: rtdb_catalog::Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -283,6 +284,7 @@ impl DifferentialCell {
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
@@ -291,8 +293,8 @@ impl DifferentialCell {
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: Arc::new(IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
-            ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::default() },
-        });
+            ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::isolated() },
+        }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), Arc::new(NoopCollection),
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,

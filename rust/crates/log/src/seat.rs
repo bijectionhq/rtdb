@@ -1813,7 +1813,7 @@ mod tests {
             let at = seat.segment().genesis.base;
             let wall = 1;
             clock.world.lock().unwrap().set_time(wall);
-            let log = SegmentLog::new(uuid::Uuid::from_u128(seat.log.db.db.0)).seated(seat);
+            let log = SegmentLog::aligned(uuid::Uuid::from_u128(seat.log.db.db.0), logkeeper_contract::Replication::Standard).seated(seat);
             let records = Arc::new(vec![(at, record().pop().unwrap())]);
             let send = |ceiling| log.send_shared_with_ceiling(Arc::clone(&records), AppendKind::Submits, Some(ceiling));
             let Claim::Sent(refused) = send(wall - 1).await.unwrap() else { panic!("idle seat") };
@@ -2218,7 +2218,7 @@ mod tests {
             let base = writer.segment().genesis.base;
             writer.append(base, record(), AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
             let witnessed = Arc::new(crate::WitnessedTime::new());
-            let segment = SegmentLog::new(database).seated(SeatedLog {
+            let segment = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
                 log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::clone(&witnessed),
             });
             let send = |offset: u64| segment.send(vec![(Lsn(base.0 + offset), record().pop().unwrap())], AppendKind::Submits);
@@ -2278,7 +2278,7 @@ mod tests {
                 .await.unwrap();
             assert_eq!(capacity.pipeline_depth().get(), 2);
             assert!(capacity.in_flight_byte_budget() > split_bytes as u64);
-            let segment = SegmentLog::new(database).seated(SeatedLog {
+            let segment = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
                 log, writer: Arc::new(writer), epoch: rtdb_value::coord::WriterEpoch(1), witnessed: Arc::default(),
             });
             let count = 2 * logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;

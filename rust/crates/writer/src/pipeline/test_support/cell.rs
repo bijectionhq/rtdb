@@ -253,6 +253,7 @@ impl Cell {
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
             limits,
@@ -278,6 +279,7 @@ impl Cell {
         );
         let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: domain_units.clone(),
@@ -288,10 +290,11 @@ impl Cell {
             reclaim: Arc::new(DomainCollection {
                 reach: ByReachability::without_retirement(), objects: objects.clone(), registers: registers.clone(),
             }),
-            ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::default() },
-        });
+            ports: PoolPorts { masking_marks: Some(masking_marks()), ..PoolPorts::isolated() },
+        }).expect("fresh root cache");
         let passes = erasure_storage(&passes_opener.parked_floor(), registers, objects.clone());
         let storage = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: faulty_units,
@@ -303,9 +306,9 @@ impl Cell {
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
-                ..PoolPorts::default()
+                ..PoolPorts::isolated()
             },
-        });
+        }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, storage.units().clone(), Arc::clone(storage.page_cache()), Arc::clone(&storage.settings().lineage_secrets),
             Arc::new(FixtureCollection(passes.clone())),

@@ -127,6 +127,7 @@ impl HostedCell {
         }
         let memory = MemoryBudget::new(memory_bytes);
         let settings = DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
             monotonic,
             wall: Arc::new(ClosureWall(clock)),
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -202,9 +203,10 @@ impl HostedCell {
             masking_marks: Some(masking_marks),
             fence_registers,
             row_deadline_store: Some(registers.objects().clone()),
-            ..PoolPorts::default()
+            ..PoolPorts::isolated()
         };
         let opener = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
@@ -214,7 +216,7 @@ impl HostedCell {
             incidents,
             reclaim: collection.clone(),
             ports,
-        });
+        }).expect("fresh root cache");
         let mut jobs = rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
@@ -243,7 +245,7 @@ impl HostedCell {
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
     pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
-        let logs = self.logs.with_storage(self.logs.storage().reconfigured(|settings| settings.erase_inflight = erase_inflight));
+        let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self {
             memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection), leaf: Arc::clone(&self.leaf),
             lease: Arc::clone(&self.lease), incidents: Arc::clone(&self.incidents),

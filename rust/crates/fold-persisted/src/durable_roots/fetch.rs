@@ -4,7 +4,7 @@
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 
@@ -28,7 +28,7 @@ pub struct ParentRoots {
     cached: Mutex<Lru<RootReference, FetchedRoot>>,
     read: Option<HeadSource>,
     /// The domain's object store, which root objects are read from once it is given.
-    objects: Mutex<Option<Arc<UnitStore>>>,
+    objects: OnceLock<Arc<UnitStore>>,
     reads: Semaphore,
 }
 
@@ -44,7 +44,7 @@ impl ParentRoots {
         Self {
             cached: Mutex::new(Lru::new(ROOT_CACHE_BYTES)),
             read: None,
-            objects: Mutex::new(None),
+            objects: OnceLock::new(),
             reads: Semaphore::new(MAX_READS),
         }
     }
@@ -55,14 +55,12 @@ impl ParentRoots {
         Self { read: Some(HeadSource { logs, verifier }), ..Self::cached() }
     }
 
-    /// Reads root objects from `store`, the domain's object store as its databases write through it.
-    pub fn read_objects(&self, store: Arc<UnitStore>) {
-        *self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(store);
-    }
-
-    /// The domain's currently attached object store, if any.
-    fn object_store(&self) -> Option<Arc<UnitStore>> {
-        self.objects.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    /// Bind once before serving. Clones share this store and its remembered roots.
+    /// A replacement store must start with its own empty cache, even during an in-flight read.
+    pub fn read_objects(&self, store: Arc<UnitStore>) -> Result<()> {
+        self.objects.set(store).map_err(|_| Anomaly::from_code(
+            crate::errors::ROOT_STORE_BOUND, "The parent root cache already belongs to a storage domain",
+        ))
     }
 
     /// Remembers `head`'s root as `db`'s when `head` is `Cold` and its basis admits its `through` and chain.
@@ -85,8 +83,8 @@ impl ParentRoots {
     }
 
     async fn read_once(&self, key: &RootReference) -> Result<Option<FetchedRoot>> {
-        if let Some(store) = self.object_store()
-            && let Some(root) = stored(&store, key).await?
+        if let Some(store) = self.objects.get()
+            && let Some(root) = stored(store, key).await?
         {
             return Ok(Some(root));
         }
@@ -315,7 +313,12 @@ mod tests {
                 .write(store.as_ref(), encoded).await.unwrap();
         }
         let reopened = ParentRoots::cached();
-        reopened.read_objects(store);
+        reopened.read_objects(store).unwrap();
+        let other_store = rtdb_unit_store::memory::writer();
+        assert!(reopened.read_objects(Arc::clone(&other_store)).is_err());
+        let isolated = ParentRoots::cached();
+        isolated.read_objects(other_store).unwrap();
+        assert!(matches!(isolated.fetch_root(&sealed.reference()).await, RootLookup::Absent));
         for cp in [sealed, &flush] {
             assert!(matches!(reopened.fetch_root(&cp.reference()).await, RootLookup::Found(_)));
             assert_eq!(cp.verify(verifier.as_ref(), &reopened).await.unwrap().reference(), Some(cp.reference()));

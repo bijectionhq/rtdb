@@ -65,6 +65,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let time = Arc::new(AtomicI64::new(10));
     let memory = MemoryBudget::new(64 << 20);
     let settings = DatabaseSettings {
+        staging_stock_bytes: 64 << 20,
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
         limits: rtdb_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
@@ -97,6 +98,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         rtdb_log::terminal_register::Registers::new(spaces.registers),
     ));
     let storage = DatabaseOpener::new(OpenerParts {
+        replication: logkeeper_contract::Replication::Standard,
         interpreters: rtdb_writer::OpenerInterpreters::aligned(),
         domain: domain.clone(),
         units: units.clone(),
@@ -105,8 +107,8 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
         incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         reclaim: collection.clone(),
-        ports: PoolPorts::default(),
-    });
+        ports: PoolPorts::isolated(),
+    }).expect("fresh root cache");
     let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
         domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection,
         Default::default(), Arc::clone(&memory), settings.erase_ledger_bytes,

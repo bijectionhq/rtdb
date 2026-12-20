@@ -148,6 +148,7 @@ impl FakeStorage {
             let memory = MemoryBudget::new(64 << 20);
             let effects = rtdb_effects::system::effects();
             let settings = DatabaseSettings {
+                staging_stock_bytes: 64 << 20,
                 monotonic: Arc::clone(effects.monotonic()),
                 wall: Arc::clone(effects.wall()),
                 limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
@@ -201,6 +202,7 @@ impl FakeStorage {
                 Arc::clone(units.keys().clock()),
             );
             let opener = DatabaseOpener::new(OpenerParts {
+                replication: logkeeper_contract::Replication::Standard,
                 interpreters: rtdb_writer::OpenerInterpreters::aligned(),
                 domain: domain.clone(),
                 units: units.clone(),
@@ -209,8 +211,8 @@ impl FakeStorage {
                 parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
                 incidents,
                 reclaim: collection.clone(),
-                ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },
-            });
+                ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
+            }).expect("fresh root cache");
             let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
                 domain,
                 units,

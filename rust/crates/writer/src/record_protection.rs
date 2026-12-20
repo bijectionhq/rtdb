@@ -232,7 +232,7 @@ mod tests {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         });
-        let log = SegmentLog::new(db).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
         let sections = rtdb_history::Entry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
@@ -291,7 +291,7 @@ mod tests {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: incidents.clone(),
         });
-        let log = SegmentLog::new(db).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
         let encoded_record = rtdb_tx::log_entry::encode_continuing(&Record::Beacon, &Default::default()).unwrap();
 

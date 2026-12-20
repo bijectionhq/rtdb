@@ -66,7 +66,7 @@ pub fn pool_ports(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
         census_fence_reader: Some(Arc::new(registers.control_records())),
-        reservation_limits: Some(Arc::new(registers.control_records())),
+        reservation_policy: rtdb_writer::ReservationPolicy::Controlled(Arc::new(registers.control_records())),
         row_deadline_store: Some(registers.directory().shared().objects().clone()),
         fence_registers: Some(Arc::new(rtdb_cell_records::fences::HostedFenceRegisters::new(registers.directory().shared().objects().clone()))),
         principal_revocations: Some(Arc::new(registers.control_records())),

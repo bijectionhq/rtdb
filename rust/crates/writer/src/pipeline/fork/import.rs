@@ -94,7 +94,7 @@ impl WriterCore {
 
         // The source's state at its base root, and its committed suffix above it, on the source's own stream.
         let mut state = Committed::from_root_object(source, &catalogs, self.options.adapter_receipt_retention, publish).await?;
-        let source_log = SegmentLog::new(source);
+        let source_log = SegmentLog::new(source, self.db_log.replication(), self.db_log.facts(), self.db_log.record_facts());
         let mut reached = (base.cut.basis.version(), base.cut.system_time);
         for record in image.suffix() {
             let at = Lsn(record.position);

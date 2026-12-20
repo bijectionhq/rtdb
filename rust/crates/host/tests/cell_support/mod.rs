@@ -871,6 +871,7 @@ impl Cell {
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
         let effects = rtdb_effects::system::effects();
         let settings = DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             limits: rtdb_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
@@ -903,6 +904,7 @@ impl Cell {
             },
         ));
         let opener = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_host::database_runtime::install().interpreters(),
             domain: domain.clone(),
             units: units.clone(),
@@ -912,7 +914,7 @@ impl Cell {
             incidents,
             reclaim: collection.clone(),
             ports: rtdb_host::database_runtime::install().pool_ports(&self.registers, pool, node, &domain, Arc::clone(keyrings.clock())),
-        });
+        })?;
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&settings.memory),

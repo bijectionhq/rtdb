@@ -2761,7 +2761,7 @@ mod idle_witness_replay_tests {
         .await
         .unwrap();
 
-        let log = SegmentLog::new(database);
+        let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         let segment = SegmentId(42);
         let epoch = WriterEpoch(1);
         let beacon_bytes = encode_continuing(&Record::Beacon, &HistoryEntry::default()).unwrap();

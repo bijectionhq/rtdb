@@ -2425,8 +2425,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
-        let logs = cell.logs().with_storage(cell.storage().clone().with_reservation_limits(ChargingLimits {
-            attempt_lease_micros: stock.lease_micros, stock,
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.reservation_policy = rtdb_writer::ReservationPolicy::Fixed(Some(ChargingLimits {
+                attempt_lease_micros: stock.lease_micros, stock,
+            }));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
@@ -2843,7 +2845,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
             ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
-        }).with_reservation_limits(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
+            ports.reservation_policy = rtdb_writer::ReservationPolicy::Fixed(Some(ChargingLimits {
+                attempt_lease_micros: stock.lease_micros, stock,
+            }));
+        }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;

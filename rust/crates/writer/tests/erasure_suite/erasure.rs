@@ -372,9 +372,7 @@ async fn a_patched_file_names_no_derived_file_so_a_search_reads_it_exactly() {
 #[tokio::test]
 async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_object() {
     let mut cell = Cell::new();
-    cell.logs = cell.logs.with_storage(cell.storage.reconfigured(|settings| {
-        settings.flush_max_age = std::time::Duration::from_secs(1);
-    }));
+    cell.logs = cell.logs.with_storage(cell.storage.clone().with_flush_max_age(std::time::Duration::from_secs(1)));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;

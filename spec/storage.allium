@@ -3,6 +3,8 @@
 -- Admission and transfer use this ciphertext identity, never the source length or a second asynchronous file scan.
 -- A swap at or below the inclusive floor refuses GenerationBelowFloor and retains closed_through for the erase retry.
 -- A positive missing key answer is final for that key but supplies neither retirement evidence nor a write outcome.
+-- A parent root cache accepts one object store attachment and refuses a second before serving another opener.
+-- A new store starts with fresh root, page and buffer caches, so late reads finish only on their original store.
 -- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
 -- A lost replacement supplies the current keyring as the next base and settles that revision first.
 -- KeyHome preserves the inclusive swap floor on every ordinary replacement.

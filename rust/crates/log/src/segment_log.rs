@@ -610,28 +610,22 @@ pub struct Framed {
 }
 
 impl SegmentLog {
-    pub fn new(database: Uuid) -> Self {
+    pub fn aligned(database: Uuid, replication: logkeeper_contract::Replication) -> Self {
+        Self::new(database, replication, &rtdb_history::frame_facts::AlignedFacts, &rtdb_format::log_record::AlignedRecordFacts)
+    }
+
+    pub fn new(
+        database: Uuid, replication: logkeeper_contract::Replication,
+        frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+        record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
+    ) -> Self {
         Self { database, tail: Arc::default(), seat: None, protection: None,
-            frame_facts: &rtdb_history::frame_facts::AlignedFacts,
-            record_facts: &rtdb_format::log_record::AlignedRecordFacts, fork_birth: None,
-            replication: logkeeper_contract::Replication::Standard }
-    }
-
-    pub fn with_replication(self, replication: logkeeper_contract::Replication) -> Self {
-        Self { replication, ..self }
-    }
-
-    pub fn with_frame_facts(self, frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
-        Self { frame_facts, ..self }
+            frame_facts, record_facts, fork_birth: None, replication }
     }
 
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.seat.as_ref().and_then(|seat| seat.log.scoped_heads.as_ref())
             .map_or(self.frame_facts, |registers| registers.facts)
-    }
-
-    pub fn with_record_facts(self, record_facts: &'static dyn rtdb_format::log_record::RecordFacts) -> Self {
-        Self { record_facts, ..self }
     }
 
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
@@ -707,8 +701,8 @@ impl SegmentLog {
 
     /// This log with its appends going to `seat`'s segment.
     pub fn seated(&self, seat: SeatedLog) -> Self {
-        let replication = seat.log.verifier.replication();
-        Self { seat: Some(seat), replication, ..self.clone() }
+        // Old polls may still finish. Only clones of this seat share its wakeups.
+        Self { seat: Some(seat), tail: Arc::default(), ..self.clone() }
     }
 
     pub fn seat(&self) -> Option<&SeatedLog> { self.seat.as_ref() }
@@ -2489,7 +2483,7 @@ mod tests {
         let stored = commitment::StoredFrame { opening, ciphertext: b"payload" }.encode().unwrap();
         let record = KeeperRecord::plain(stored, commit);
         let protection = Arc::new(ProbeProtection::default());
-        let log = SegmentLog::new(Uuid::from_u128(7)).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(Uuid::from_u128(7), logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
         assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
         assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
@@ -2538,7 +2532,7 @@ mod tests {
         let protection = Arc::new(ProbeProtection {
             record_refusal: Some(rtdb_format::log_record::extension_unsupported()), ..ProbeProtection::default()
         });
-        let log = SegmentLog::new(Uuid::from_u128(7)).with_record_protection(protection.clone());
+        let log = SegmentLog::aligned(Uuid::from_u128(7), logkeeper_contract::Replication::Standard).with_record_protection(protection.clone());
 
         let mut bad = record.clone();
         bad.plain_commit[0] ^= 1;
@@ -2911,7 +2905,7 @@ mod tests {
         let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
         let witnessed = Arc::new(crate::WitnessedTime::new());
         let s1 = seat_writer.segment();
-        let segment_log = SegmentLog::new(database).seated(SeatedLog {
+        let segment_log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log, writer: Arc::clone(&seat_writer), epoch: WriterEpoch(1), witnessed: Arc::clone(&witnessed),
         });
         let Claim::Sent(pending) = segment_log.send(
@@ -2981,7 +2975,7 @@ mod tests {
         let seat_a = Arc::new(crate::seat::Seat::new(writer_a, Vec::new(), std::time::Instant::now));
         let witnessed_a = Arc::new(crate::WitnessedTime::new());
         let s1 = seat_a.segment();
-        let seg_log_a = SegmentLog::new(database).seated(SeatedLog {
+        let seg_log_a = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log: log_a,
             writer: Arc::clone(&seat_a),
             epoch: WriterEpoch(head_a.version.0),
@@ -3070,7 +3064,7 @@ mod tests {
                 .database(database)
         };
         let seat = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
-        let seg_log = SegmentLog::new(database).seated(SeatedLog {
+        let seg_log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log,
             writer: Arc::clone(&seat),
             epoch: WriterEpoch(head.version.0),
@@ -3110,7 +3104,7 @@ mod tests {
             .unwrap();
         let _ = w0.observe();
 
-        let seg_log = SegmentLog::new(Uuid::from_u128(7)).seated(SeatedLog {
+        let seg_log = SegmentLog::aligned(Uuid::from_u128(7), logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log: fixture.log.clone(),
             writer: Arc::clone(&fixture.writer),
             epoch: WriterEpoch(1),
@@ -3149,7 +3143,7 @@ mod tests {
         };
         let epoch = WriterEpoch(head.version.0);
         let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
-        let segment_log = SegmentLog::new(database)
+        let segment_log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(SeatedLog {
                 log, writer: seat_writer, epoch, witnessed: Arc::default(),
@@ -3744,7 +3738,7 @@ mod tests {
             epoch,
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
-        let log = SegmentLog::new(db)
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(seat1.clone());
 
@@ -3835,7 +3829,7 @@ mod tests {
         ).await.unwrap() else { unreachable!() };
         let s2 = second.value.segment().unwrap();
         let epoch2 = WriterEpoch(second.version.0);
-        let log_reopen = SegmentLog::new(db)
+        let log_reopen = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(SeatedLog {
                 log: db_log_reopen.clone(),
@@ -3843,6 +3837,14 @@ mod tests {
                 epoch: epoch2,
                 witnessed: Arc::new(crate::WitnessedTime::new()),
             });
+        let replacement = log.seated(log_reopen.seat().unwrap().clone());
+        let observer = replacement.clone();
+        let wake = observer.tail.found.subscribe();
+        log.tail.found.send_replace(41);
+        assert!(!wake.has_changed().unwrap());
+        replacement.tail.found.send_replace(42);
+        assert!(wake.has_changed().unwrap());
+        assert_eq!(replacement.replication(), db_log_reopen.verifier.replication());
         let reopened_tail = log_reopen.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await.unwrap();
         assert_eq!(reopened_tail.records.len(), 2);
         assert_eq!(unframe(&reopened_tail.records[0].1).unwrap().witnessed[0].safe_lower().as_micros(), t1 - 3_000_000);
@@ -3897,7 +3899,7 @@ mod tests {
             w.skew(members[1].keeper, 3_000_000);
             w.skew(members[2].keeper, 6_000_000);
         }
-        let log_wide = SegmentLog::new(db)
+        let log_wide = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(SeatedLog {
                 log: db_log_wide,
@@ -3943,7 +3945,7 @@ mod tests {
         w2.send(Lsn(2), vec![logkeeper_contract::Record::plain(Bytes::from_static(b"r2"), [0; 32])])
             .unwrap().await.unwrap();
 
-        let log = SegmentLog::new(db).seated(SeatedLog {
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w2, vec![s1], std::time::Instant::now)),
             epoch: WriterEpoch(second.version.0),
@@ -4048,7 +4050,7 @@ mod tests {
             logkeeper_contract::Record::plain(Bytes::from_static(b"r5"), [0; 32]),
         ]).unwrap().await.unwrap();
 
-        let log = SegmentLog::new(db).seated(SeatedLog {
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log: db_log.clone(),
             writer: Arc::new(crate::seat::Seat::new(w3, vec![s1.clone(), s2.clone()], std::time::Instant::now)),
             epoch: WriterEpoch(h3.version.0),
@@ -4072,7 +4074,7 @@ mod tests {
             logkeeper_contract::SealEnvelope::new(&db_log.db, h3.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         assert_eq!(h4.value.segment().unwrap().genesis.base, Lsn(6));
-        let with_empty_tail = SegmentLog::new(db).seated(SeatedLog {
+        let with_empty_tail = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard).seated(SeatedLog {
             log: db_log,
             writer: Arc::new(crate::seat::Seat::new(w4, vec![s1, s2, s3], std::time::Instant::now)),
             epoch: WriterEpoch(h4.version.0),
@@ -4137,7 +4139,7 @@ mod tests {
             epoch,
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
-        let log = SegmentLog::new(db)
+        let log = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(seat1.clone());
 
@@ -4275,7 +4277,7 @@ mod tests {
             epoch: epoch2,
             witnessed: Arc::new(crate::WitnessedTime::new()),
         };
-        let log2 = SegmentLog::new(db)
+        let log2 = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
             .with_record_protection(Arc::new(PassthroughProtection))
             .seated(seat2.clone());
         {
@@ -4351,7 +4353,7 @@ mod tests {
                 unreachable!()
             };
             let next_seg = next_head.value.segment().unwrap();
-            let reopened = SegmentLog::new(db)
+            let reopened = SegmentLog::aligned(db, logkeeper_contract::Replication::Standard)
                 .with_record_protection(Arc::new(PassthroughProtection))
                 .seated(SeatedLog {
                     log: db_log_cfg,

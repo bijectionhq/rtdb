@@ -58,6 +58,7 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// A node's place in its pool, which its storage domain's databases report to and read from: the pool's registers,
 /// the pool, the node, and the cell whose terminal decisions retain roots.
 pub struct PoolSeat<'a> {
+    pub replication: logkeeper_contract::Replication,
     pub registers: &'a DueStore,
     pub pool: &'a rtdb_store::register::Pool,
     pub node: &'a rtdb_store::register::NodeId,
@@ -128,6 +129,7 @@ pub fn node_domain(
     // Every writer of a serving node re-authorizes a gated reaction arm against the cell's one grant-root observation.
     ports.firing_authority = Some(firing);
     let opener = DatabaseOpener::new(OpenerParts {
+        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain: domain.clone(),
         units: opened.units.clone(),
@@ -137,7 +139,7 @@ pub fn node_domain(
         incidents,
         reclaim: collection.clone(),
         ports,
-    });
+    })?;
     let removal = erasure_policy(&configuration.domain_storage)?;
     let cold_tier_policy = crate::maintenance::cold_tier_policy(configuration)?;
     let merge_config = crate::maintenance::merge_config(configuration)?;
@@ -237,7 +239,8 @@ pub(crate) fn follower_opener(
     }
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
-    Ok(DatabaseOpener::new(OpenerParts {
+    DatabaseOpener::new(OpenerParts {
+        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain,
         units: opened.units,
@@ -247,7 +250,7 @@ pub(crate) fn follower_opener(
         incidents,
         reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
         ports,
-    }))
+    })
 }
 
 /// Read-only storage opener for a disaggregated stateless analytical reader node: drops any retirement handles,
@@ -270,7 +273,8 @@ pub(crate) fn analytical_reader_opener(
     let OpenedObjects { opened, retirement: _ } = objects;
     let opened = open_domain(configuration, &domain, opened, keyrings, analytical_memory, cache, effects)?;
     let ports = runtime.pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
-    Ok(DatabaseOpener::new(OpenerParts {
+    DatabaseOpener::new(OpenerParts {
+        replication: seat.replication,
         interpreters: runtime.interpreters(),
         domain,
         units: opened.units,
@@ -280,7 +284,7 @@ pub(crate) fn analytical_reader_opener(
         incidents,
         reclaim: Arc::new(rtdb_cell::erasure_bridge::ReadOnlyReclaim::new()),
         ports,
-    }))
+    })
 }
 
 /// Synchronizes `directory` (Monitor Object) from `membership`'s current published `PoolView` for `pool`.
@@ -840,6 +844,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let NodeDomain { opener, collection, jobs, units, families, qos: _, cold_tier_policy } = node_domain(
                     &storage_configuration, storage, &settings.memory, cache, &effects,
                     PoolSeat {
+                        replication: own_log.verifier.replication(),
                         registers: &settings.registers, pool: &pool, node: &node_id,
                         cell: rtdb_store::register::Cell::new(own_log.scope.cell.as_str()),
                     },
@@ -849,7 +854,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     &settings.runtime,
                     firing,
                 )?;
-                let opener = opener.with_replication(own_log.verifier.replication());
                 // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
                 // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
@@ -1360,12 +1364,11 @@ async fn stateless_analytical_node(
                 let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;
                 let opener = analytical_reader_opener(
                     &storage_configuration, storage, &analytical_memory, cache, &effects,
-                    PoolSeat { registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
+                    PoolSeat { replication: own_log.verifier.replication(), registers: &settings.registers, pool: &pool, node: &node_id, cell: cell.clone() },
                     parent_roots,
                     crate::resources::reclaim_incidents(metrics)?,
                     &settings.runtime,
                 )?;
-                let opener = opener.with_replication(own_log.verifier.replication());
                 let cache_bytes = opener.settings().cache_bytes;
                 let views = rtdb_cell::cut_views::CutViews::new(
                     pool.clone(),

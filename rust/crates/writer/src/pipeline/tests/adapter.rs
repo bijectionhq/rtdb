@@ -2521,7 +2521,7 @@ async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
         stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() },
     };
     let policy = Arc::new(Policy(Mutex::new(Some(enabled))));
-    let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_limits = Some(policy.clone())));
+    let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_policy = crate::ReservationPolicy::Controlled(policy.clone())));
     let mut writer = logs.writer(DATABASE, 1).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
     let conflict_at = |writer: &crate::pipeline::WriterCore, attempt| {

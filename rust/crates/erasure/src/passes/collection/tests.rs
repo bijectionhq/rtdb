@@ -232,7 +232,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         ObjectRetirement::new(Arc::new(retirement)),
     );
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-    roots.read_objects(unit_store);
+    roots.read_objects(unit_store).unwrap();
     let world = MemoryLog::world(Duration::from_millis(100));
     world.lock().unwrap().set_time(10);
     (Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, erasure }, store)
@@ -1340,7 +1340,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
         ObjectRetirement::new(Arc::new(retirement)),
     );
     let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-    roots.read_objects(Arc::clone(&store));
+    roots.read_objects(Arc::clone(&store)).unwrap();
     let cell = Fixture { world, store: Arc::clone(&store), raw: Raw(blob), roots, erasure };
 
     cell.create(CHILD).await;

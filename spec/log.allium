@@ -1,4 +1,6 @@
 -- allium: 3
+-- Only clones of one seat share a long poll.
+-- Reseating detaches all earlier notifications and uses the new verifier for replication, while a cold log uses its installed profile.
 -- Stopped append diagnostics distinguish an unconfirmed append, register or keeper act from a reply ending at the wrong position.
 -- Diagnostics never confer authority to resend an uncertain group and expose no packet or seal payload.
 -- Continuing log frames use the sectioned entry encoding.

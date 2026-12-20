@@ -186,6 +186,46 @@ theorem retired_stays (start : Nat) (p q : List FloorEvent) (id : RootId)
   rw [floor_checkpoint]
   exact retired_mono (floor_monotone (floor start p) q) id h
 
+/- A slot stands for one root reference or one poll notification. Owner is the
+allocation captured by the read, not a counter attached to the key. A clone
+uses that allocation. Replacing the store or seat allocates another slot. -/
+namespace Residence
+
+abbrev Slots := Nat → Option Nat
+
+def finish (slots : Slots) (owner value : Nat) : Slots :=
+  fun observed => if observed = owner then some value else slots observed
+
+/-- Arbitrarily many old completions, including ones racing the replacement. -/
+theorem detached (old fresh : Nat) (apart : fresh ≠ old) (writes : List Nat) (slots : Slots) :
+    (writes.foldl (fun s v => finish s old v) slots) fresh = slots fresh := by
+  induction writes generalizing slots with
+  | nil => rfl
+  | cons v vs ih =>
+    rw [List.foldl_cons, ih]
+    simp [finish, apart]
+
+theorem clone_observes (slots : Slots) (owner v : Nat) :
+    finish slots owner v owner = some v := by simp [finish]
+
+/-- An installation supplies the unseated profile. Only a seated verifier overrides it. -/
+def effective (installed : Nat) (verifier : Option Nat) : Nat := verifier.getD installed
+
+theorem reopen (installed old fresh : Nat) (apart : fresh ≠ old) (writes : List Nat) :
+    effective installed none = installed ∧
+    (writes.foldl (fun s v => finish s old v) (fun _ => none) : Slots) fresh = none :=
+  ⟨rfl, detached old fresh apart writes (fun _ => none)⟩
+
+theorem replacement (installed verifier : Nat) :
+    effective installed (some verifier) = verifier := rfl
+
+/-- Reusing the old allocation lets a delayed poll wake a cold replacement. -/
+theorem shared_wakes : finish (fun _ => none) 0 41 0 ≠ none := by decide
+
+theorem default_loses_profile : effective 0 none ≠ effective 1 none := by decide
+
+end Residence
+
 namespace Control
 
 /-- The image-comparison rule the collapse deletes: a root's image carries the floor it was read under. -/

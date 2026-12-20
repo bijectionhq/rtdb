@@ -212,7 +212,7 @@ pub(crate) mod tests {
     #[test]
     fn new_follower_starts_empty_and_latches_regression() {
         let db = Uuid::from_u128(42);
-        let mut follower = Follower::new(SegmentLog::new(db), test_catalogs(), Duration::from_secs(60));
+        let mut follower = Follower::new(SegmentLog::aligned(db, logkeeper_contract::Replication::Standard), test_catalogs(), Duration::from_secs(60));
         assert_eq!(follower.position(), Lsn(0));
         assert_eq!(follower.epoch(), WriterEpoch(0));
         assert!(follower.head().is_none());

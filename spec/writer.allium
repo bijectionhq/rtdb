@@ -1,4 +1,7 @@
 -- allium: 3
+-- Each opener takes its replication profile, frame and record interpreters, staging stock and reservation policy at construction.
+-- Cold readers, family reads and recovery replay retain those interpreters.
+-- Changing flush age or inflight erase policy shares the same immutable cache inputs and budgets.
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.

@@ -14,7 +14,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "opening a hosted writer binds the control reader instead of a fixed reservation policy": "(?s)reservation_policy: match &self\\.ports\\.reservation_limits \\{\\s*Some\\(reader\\) => ReservationPolicy::Controlled\\(Arc::clone\\(reader\\)\\),\\s*None => ReservationPolicy::Fixed\\(self\\.reservation_limits\\),\\s*\\},"
+        "opening a hosted writer binds the control reader instead of a fixed reservation policy": "reservation_policy: self\\.ports\\.reservation_policy\\.clone\\(\\),"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the hosted opener receives the control records as its reservation policy reader": "reservation_limits: Some\\(Arc::new\\(registers\\.control_records\\(\\)\\)\\),"
+        "the hosted opener receives the control records as its reservation policy reader": "reservation_policy: rtdb_writer::ReservationPolicy::Controlled\\(Arc::new\\(registers\\.control_records\\(\\)\\)\\),"
       }
     },
     {

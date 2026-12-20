@@ -29,6 +29,7 @@ pub struct DatabaseSettings {
     pub limits: rtdb_catalog::Limits,
     pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     pub flush_max_age: Duration,
+    pub staging_stock_bytes: u64,
     /// The catalog page cache shared by the domain's opens on this node.
     pub cache_bytes: u64,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -67,6 +68,7 @@ impl DatabaseSettings {
             limits: rtdb_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
+            staging_stock_bytes: 64 << 20,
             cache_bytes: 64 << 20,
             memory,
             buffer_bytes: 256 << 20,
@@ -82,7 +84,7 @@ impl DatabaseSettings {
 }
 
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct PoolPorts {
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
@@ -92,7 +94,7 @@ pub struct PoolPorts {
     /// The census read fence the writers honour.
     pub census_fence_reader: Option<Arc<dyn CensusFenceReader>>,
     /// Control's live reservation charging limits, read when the writer admits a new grant.
-    pub reservation_limits: Option<Arc<dyn ReservationLimitsReader>>,
+    pub reservation_policy: ReservationPolicy,
     /// Where the writers stage Amendment 7 row-deadline index pages.
     pub row_deadline_store: Option<RegisterStore>,
     /// The cell authority used by rare, home-ordered tenure fence writes.
@@ -101,6 +103,22 @@ pub struct PoolPorts {
     /// The cell's grant-root observation every writer's firing gate decides through; a writer without it withholds
     /// every gated reaction arm.
     pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
+}
+
+impl PoolPorts {
+    /// An isolated store has no cell readers and issues no reservation grants.
+    pub fn isolated() -> Self {
+        Self {
+            due_reporter: None,
+            masking_marks: None,
+            census_fence_reader: None,
+            reservation_policy: ReservationPolicy::Fixed(None),
+            row_deadline_store: None,
+            fence_registers: None,
+            principal_revocations: None,
+            firing_authority: None,
+        }
+    }
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -123,6 +141,8 @@ impl OpenerInterpreters {
 }
 
 pub struct OpenerParts {
+    /// The pool verifier's profile, including before a reader has a seat.
+    pub replication: logkeeper_contract::Replication,
     pub interpreters: OpenerInterpreters,
     pub domain: StorageDomain,
     /// The domain's units as stored, read through the node's disk cache when it has one.
@@ -151,8 +171,6 @@ pub struct DatabaseOpener {
     keys: Arc<dyn KeyService>,
     settings: DatabaseSettings,
     fair_memory: Arc<rtdb_budget::fair::FairMemoryPool>,
-    staging_stock_bytes: u64,
-    reservation_limits: Option<rtdb_typed::reservation::ChargingLimits>,
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
     parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
@@ -172,14 +190,14 @@ impl DatabaseOpener {
         self.interpreters.frames
     }
 
-    pub fn new(parts: OpenerParts) -> Self {
-        let OpenerParts { interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
+    pub fn new(parts: OpenerParts) -> Result<Self> {
+        let OpenerParts { replication, interpreters, domain, units, keys, settings, parent_roots, incidents, reclaim, ports } = parts;
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), settings.buffer_bytes, Arc::clone(&settings.monotonic)));
         let page_cache = crate::page_cache(settings.cache_bytes, &settings.memory);
         let fair_memory = rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory));
-        parent_roots.read_objects(Arc::clone(&store));
-        Self { interpreters, domain, units, store, keys, settings, fair_memory, staging_stock_bytes: 64 << 20, reservation_limits: None, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication: logkeeper_contract::Replication::Standard }
+        parent_roots.read_objects(Arc::clone(&store))?;
+        Ok(Self { interpreters, domain, units, store, keys, settings, fair_memory, buffers, page_cache, parent_roots, incidents, reclaim, ports, replication })
     }
 
     /// The multi-tenant fair-share memory pool backing every database opened by this opener.
@@ -187,33 +205,16 @@ impl DatabaseOpener {
         &self.fair_memory
     }
 
-    pub fn with_replication(mut self, replication: logkeeper_contract::Replication) -> Self {
-        self.replication = replication;
+    /// Policy changes leave the domain, clocks, caches and memory budgets intact.
+    /// Changing any cache input requires assembling a fresh opener.
+    pub fn with_erase_inflight(mut self, policy: rtdb_fold_core::erasure::EraseInflight) -> Self {
+        self.settings.erase_inflight = policy;
         self
     }
 
-    /// Sets the durable staging stock of every database opened by this deployment.
-    pub fn with_staging_stock(mut self, bytes: u64) -> Self {
-        self.staging_stock_bytes = bytes;
+    pub fn with_flush_max_age(mut self, age: Duration) -> Self {
+        self.settings.flush_max_age = age;
         self
-    }
-
-    /// Sets the holder and tier stocks and attempt lease for each single-log database opened with this policy.
-    pub fn with_reservation_limits(mut self, limits: rtdb_typed::reservation::ChargingLimits) -> Self {
-        self.reservation_limits = Some(limits);
-        self
-    }
-
-    /// The same opener, whose databases opened from here on take the settings `configure` leaves.
-    pub fn reconfigured(&self, configure: impl FnOnce(&mut DatabaseSettings)) -> Self {
-        let mut settings = self.settings.clone();
-        configure(&mut settings);
-        let fair_memory = if Arc::ptr_eq(&self.settings.memory, &settings.memory) {
-            Arc::clone(&self.fair_memory)
-        } else {
-            rtdb_budget::fair::FairMemoryPool::new(Arc::clone(&settings.memory))
-        };
-        Self { settings, fair_memory, ..self.clone() }
     }
 
     /// The same opener, whose databases opened from here on use the pool ports `configure` leaves.
@@ -351,11 +352,8 @@ impl DatabaseOpener {
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
             limits: self.settings.limits,
-            staging_stock_bytes: self.staging_stock_bytes,
-            reservation_policy: match &self.ports.reservation_limits {
-                Some(reader) => ReservationPolicy::Controlled(Arc::clone(reader)),
-                None => ReservationPolicy::Fixed(self.reservation_limits),
-            },
+            staging_stock_bytes: self.settings.staging_stock_bytes,
+            reservation_policy: self.ports.reservation_policy.clone(),
             fold_meta_limits: self.settings.fold_meta_limits,
             flush_max_age: self.settings.flush_max_age,
             memory: self.fair_memory.tenant_budget(rtdb_value::coord::DatabaseId::from(db_id)),
@@ -386,9 +384,7 @@ impl DatabaseOpener {
             erase_inflight: self.settings.erase_inflight,
         };
         let protection = options.record_keys.protection(db_id, founder);
-        let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())
-            .with_record_facts(self.interpreters.records)
-            .with_replication(self.replication);
+        let db_log = SegmentLog::new(db_id, self.replication, self.frame_facts(), self.interpreters.records);
         WriterCore::open(options, db_log, protection)
     }
 
@@ -695,6 +691,41 @@ mod tests {
         assert_eq!(reader.database_id(), DATABASE.into_bytes());
         let writer = opener.writer_database(DATABASE).await.unwrap();
         assert_eq!(writer.database_id(), DATABASE.into_bytes());
+    }
+
+    #[tokio::test]
+    async fn cold_reader_and_replacement_keep_the_installed_profile_and_cache_owners() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let base = cell.storage;
+        let profile = logkeeper_contract::Replication::LocalSingleKeeper;
+        let opener = DatabaseOpener::new(OpenerParts {
+            replication: profile,
+            interpreters: base.interpreters,
+            domain: base.domain.clone(),
+            units: base.units.clone(),
+            keys: base.keys.clone(),
+            settings: DatabaseSettings { staging_stock_bytes: 12345, ..base.settings.clone() },
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
+            incidents: base.incidents.clone(),
+            reclaim: base.reclaim.clone(),
+            ports: base.ports.clone(),
+        }).unwrap();
+        assert!(!Arc::ptr_eq(base.page_cache(), opener.page_cache()));
+        assert!(!Arc::ptr_eq(&base.buffers(), &opener.buffers()));
+        let cold = opener.reader_state(DATABASE).await.unwrap();
+        assert_eq!(cold.segment_log().replication(), profile);
+        drop(cold);
+        let replacement = opener.clone().with_flush_max_age(Duration::from_secs(7));
+        assert!(Arc::ptr_eq(opener.page_cache(), replacement.page_cache()));
+        assert!(Arc::ptr_eq(&opener.buffers(), &replacement.buffers()));
+        assert!(Arc::ptr_eq(opener.fair_memory(), replacement.fair_memory()));
+        let writer = replacement.writer_state(DATABASE).await.unwrap();
+        assert_eq!(writer.segment_log().replication(), profile);
+        assert_eq!(writer.options().staging_stock_bytes, 12345);
+        assert_eq!(writer.options().flush_max_age, Duration::from_secs(7));
+        assert_eq!(base.reader_state(DATABASE).await.unwrap().segment_log().replication(),
+            logkeeper_contract::Replication::Standard);
     }
 
     #[tokio::test]

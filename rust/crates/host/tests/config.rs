@@ -566,6 +566,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
     let registers = rtdb_cell_due::due_store::DueStore::in_memory();
     let seat = rtdb_host::process::PoolSeat {
+        replication: logkeeper_contract::Replication::Standard,
         registers: &registers,
         pool: &rtdb_store::register::Pool::new("pool-a"),
         node: &rtdb_store::register::NodeId::new("node"),

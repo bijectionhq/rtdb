@@ -362,6 +362,7 @@ impl Cell {
         let time = Arc::new(AtomicI64::new(10));
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         let settings = DatabaseSettings {
+            staging_stock_bytes: 64 << 20,
             monotonic: rtdb_effects::system::monotonic(),
             wall: rtdb_effects::manual::SharedWall::over(Arc::clone(&time)),
             limits,
@@ -390,6 +391,7 @@ impl Cell {
         ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let storage = DatabaseOpener::new(OpenerParts {
+            replication: logkeeper_contract::Replication::Standard,
             interpreters: rtdb_writer::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
@@ -401,9 +403,9 @@ impl Cell {
             ports: PoolPorts {
                 masking_marks: Some(masking_marks),
                 row_deadline_store: Some(rtdb_store::register::RegisterStore::in_memory()),
-                ..PoolPorts::default()
+                ..PoolPorts::isolated()
             },
-        });
+        }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
             domain, units.clone(), Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,

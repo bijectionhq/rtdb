@@ -799,7 +799,7 @@ mod tests {
             epoch: WriterEpoch(2), record: ContinuingRecord::Beacon, sections,
             witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default(),
         };
-        let log = SegmentLog::new(uuid::Uuid::from_bytes([7; 16]));
+        let log = SegmentLog::aligned(uuid::Uuid::from_bytes([7; 16]), logkeeper_contract::Replication::Standard);
         let error = log.encode(Lsn(2), FrameCoordinates::aligned(1), &mut entry).await.unwrap_err();
         assert_eq!(error.code, crate::errors::INVALID_RESOLVED_TRANSACTION);
     }

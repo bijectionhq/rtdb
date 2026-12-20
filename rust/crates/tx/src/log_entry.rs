@@ -911,7 +911,7 @@ mod tests {
             from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter },
         }).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
-        let mut log = SegmentLog::new(database);
+        let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(at_point(Some(FilterDigest([5; 32]))), None);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = || GenesisAppend::Forked { catalog, opening: None };
@@ -1016,7 +1016,7 @@ mod tests {
         let (_, fork) = ForkGenesis::encode(birth, catalog, None)?;
         assert!(matches!(decode_body(&fork.encode()?, &header, Lsn(5))?, OpenedBody::Forked { .. }));
 
-        let mut log = SegmentLog::new(database);
+        let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(birth, None);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let error = log.encode_genesis(Lsn(1), FrameCoordinates::default(), &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
@@ -1057,7 +1057,7 @@ mod tests {
         let point = ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None };
         let successor = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: uuid::Uuid::from_bytes([2; 16]).into(), start: LossStart::At(point) }).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
-        let mut log = SegmentLog::new(database);
+        let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(successor, None);
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = || GenesisAppend::Forked { catalog, opening: None };
@@ -1706,7 +1706,7 @@ mod idle_witness_tests {
     #[test]
     fn idle_beacon_payload_body_and_check_idle_witness_enforce_exact_widened_lower_bound() {
         let database = Uuid::from_u128(55);
-        let log = SegmentLog::new(database);
+        let log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         let segment = SegmentId(9);
         let at = Lsn(4);
         let epoch = WriterEpoch(2);
