@@ -309,17 +309,16 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
 #[tokio::test]
 async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
     use std::sync::atomic::Ordering;
-    use rtdb_keys::keyrings::{KeyringRegions, PublicationKeys};
-    use rtdb_keys::names::LineageId;
+    use rtdb_keys::keyrings::KeyringRegions;
 
     let (keyrings, recovery) = keyrings_with_interruptible_recovery().await;
     let (cell, _) = fixture_with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
     let object = ObjectKey::new(format!("~objects/{}/expired-archive", DATABASE.simple())).unwrap();
-    cell.raw.plant(&object, Bytes::from_static(b"orphaned-object")).await;
-    let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
-    let seal = publication.assign(&object).await.unwrap().seal;
-    publication.publish().await.unwrap();
+    cell.publish_unit(DATABASE, DATABASE, &object, Bytes::from_static(b"orphaned-object")).await;
+    let seal = cell.store.seal_of(&object).await.unwrap();
+    let probe = rtdb_unit_store::retirement::RetirementProbe::begin(&cell.store, &object).await.unwrap();
+    assert!(probe.close(&cell.store).await.unwrap());
     recovery.refuse_writes.store(true, Ordering::SeqCst);
     assert!(keyrings.retire(seal.ring()).await.is_err());
     assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Behind);
@@ -390,15 +389,17 @@ async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
     let owner = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     let missing = ObjectKey::new(format!("~objects/{}/missing", DATABASE.simple())).unwrap();
     let live = ObjectKey::new(format!("~objects/{}/other", DATABASE.simple())).unwrap();
-    cell.raw.plant(&live, Bytes::from_static(b"still reachable")).await;
     let lineage = LineageId(DATABASE.into_bytes());
     let first = PublicationKeys::new(Arc::clone(store.keys()), lineage);
-    let second = PublicationKeys::new(Arc::clone(store.keys()), lineage);
+    let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), DATABASE, 1);
+    let (second, writer) = store.as_ref().clone().confined_to(lineage).publication(tag.clone());
     let a = first.assign(&missing).await.unwrap().seal.ring();
     let b = second.assign(&missing).await.unwrap().seal.ring();
-    second.assign(&live).await.unwrap();
+    let unit = rtdb_unit_store::unit_name::UnitName::new(live.clone()).unwrap();
+    writer.put_unit(&unit, &rtdb_layout::FIXED, Bytes::from_static(b"still reachable")).await.unwrap();
     first.publish().await.unwrap();
     second.publish().await.unwrap();
+    tag.release_all().await.unwrap();
     for (epoch, projected, ring) in [(1, 3, a), (2, 5, b), (3, 3, a)] {
         let claimant = Claimant::WriterEpoch { epoch, projected, expires: 1 };
         records.claim(DATABASE, claimant, Some(ring), missing.clone()).await.unwrap();
