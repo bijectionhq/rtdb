@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_temporal_scan_consumes_the_captured_admission(self):
+        for law, original, replacement in (
+            ("point and range resolvers use the same policy basis",
+             "point_resolver(bounds, self.read.scan.clamp_valid_time, admitted)",
+             "point_resolver(bounds, self.read.scan.clamp_valid_time, None)"),
+            ("only an admitted covering event can skip the remaining entity",
+             "== rtdb_fold_core::temporal::basis::Admission::Apply",
+             "== rtdb_fold_core::temporal::basis::Admission::Skip"),
+            ("only an applied erase masks later steps of the same entity",
+             "entity.erased |= step.applies && header.op == EventOp::Erase;",
+             "entity.erased |= header.op == EventOp::Erase;"),
+            ("point lookup skips unadmitted erases before testing for a terminal erase",
+             "if !applies {", "if !applies && header.op != EventOp::Erase {"),
+        ):
+            self.check_rejected_replacements("scan", law, original, (replacement,))
+
     def test_signed_slice_replacement_mutants(self):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"

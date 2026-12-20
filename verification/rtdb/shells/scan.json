@@ -39,8 +39,22 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
+        "point and range resolvers use the same policy basis": "(?s)let admitted = self\\.read\\.policy\\.basis;.*?match admitted \\{\\s*Some\\(basis\\) => HistoryResolver::new_with_basis\\(bounds, self\\.read\\.scan\\.clamp_valid_time, memory, basis\\),.*?let mut as_of = point_resolver\\(bounds, self\\.read\\.scan\\.clamp_valid_time, admitted\\)\\?;",
+        "only an admitted covering event can skip the remaining entity": "if covers_history\\(header, self\\.read\\.bounds\\)\\s*&& admitted\\.is_none_or\\(\\|basis\\| basis\\.admit\\(header\\.system_from, header\\.op == EventOp::Erase, false\\)\\s*== rtdb_fold_core::temporal::basis::Admission::Apply\\)\\s*\\{\\s*next = skip_entity\\(",
         "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,",
         "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-core/src/temporal/mod.rs"],
+      "require": {
+        "only an applied erase masks later steps of the same entity": "(?s)erased = same_entity && entity\\.erased;.*?let is_erase = header\\.op == EventOp::Erase;.*?match basis\\.admit\\(header\\.system_from, is_erase, erased\\) \\{\\s*Admission::Skip => false,\\s*Admission::Apply => true,.*?entity\\.erased \\|= step\\.applies && header\\.op == EventOp::Erase;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-core/src/temporal/repr/point_cell.rs"],
+      "require": {
+        "point lookup skips unadmitted erases before testing for a terminal erase": "(?s)let step = admitted\\.classify\\(&header\\)\\?;\\s*let applies = step\\.applies;\\s*admitted\\.advance\\(&header, step\\);\\s*if !applies \\{\\s*return Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\);.*?if header\\.op == EventOp::Erase \\{\\s*return Ok\\(ControlFlow::Break\\(None\\)\\);"
       }
     }
   ]

@@ -56,7 +56,7 @@ rust/crates/fold-core/src/select.rs	fold	verus	retire	r-w2-fold	classic replicat
 rust/crates/fold-core/src/temporal/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/fold-core/src/temporal/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/fold-core/src/temporal/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	retired
 rust/crates/fold-core/src/temporal/label_project.rs	label_projection	verus	keep	r-w4-query	RTDB.Read.Visibility scoped winning version (d1824f2539); moved into fold-core::temporal after deleting fold-persisted/src/meta/visibility.rs	design	active
 rust/crates/fold-core/src/temporal/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/fold-core/src/temporal/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -1009,12 +1009,12 @@ verification/verus/temporal/link_projection.rs	-	verus	keep	r-w4-temporal	RTDB.C
 verification/verus/temporal/link_projection.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 verification/verus/temporal/proof.rs	-	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 verification/verus/temporal/proof.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-verification/verus/temporal_admission/area.json	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/temporal_admission/area.json	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/temporal_admission/laws.rs	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/temporal_admission/laws.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/temporal_admission/proof.rs	-	verus	merge	r-w4-temporal	temporal	design	active
-verification/verus/temporal_admission/proof.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
+verification/verus/temporal_admission/area.json	-	verus	merge	r-w4-temporal	temporal	design	retired
+verification/verus/temporal_admission/area.json	temporal_admission	verus	merge	r-w4-temporal	temporal	design	retired
+verification/verus/temporal_admission/laws.rs	-	verus	merge	r-w4-temporal	temporal	design	retired
+verification/verus/temporal_admission/laws.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	retired
+verification/verus/temporal_admission/proof.rs	-	verus	merge	r-w4-temporal	temporal	design	retired
+verification/verus/temporal_admission/proof.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	retired
 verification/verus/trie_leaf_load/area.json	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_load/area.json	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 verification/verus/trie_leaf_load/proof.rs	-	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -1839,7 +1839,7 @@ verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals
 verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	keep	r-w2-fold	E.9 only the same coordinator may replace its old attempt [rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
 verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active
-verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	a captured database is masked by the erasures its admission admits [rtdb-fold-persisted, rtdb-query-scan]	design	active
+verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	point and range folds consume the captured basis and its admitted erasures [rtdb-fold-core, rtdb-fold-persisted, rtdb-query-scan]	design	active
 verification/rtdb/shells/scope-compaction-erase.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · placed anchor operation	design	retired
 verification/rtdb/shells/scope-due-pending-purge.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/scope-due-reseat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
