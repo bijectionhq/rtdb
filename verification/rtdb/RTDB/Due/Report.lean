@@ -777,6 +777,47 @@ theorem scanner_opportunity (target : Nat) (ahead tail polls : List Nat)
   obtain ⟨t, ht, rfl⟩ := List.mem_map.mp h
   exact survives t ht
 
+/-- The oldest registered wait, with no older queue ahead of it.
+The process ledger just before the last local drop is the independent
+population. Project its actual successor, including every other escaped
+charge. No assumption that those other workers ever return. -/
+theorem scanner_after_drop (slots : List (Nat × List BucketEvent)) (ticket target : Nat)
+    (tail arrivals : List Nat) (keep : Nat → Bool)
+    (unique : (slots.map Prod.fst).Nodup) (bound : slots.length ≤ 64)
+    (held : ticket ∈ slots.map Prod.fst) (eligible : keep target = true) :
+    target ∈ nominations (target :: tail)
+      (servicedReviews (fun _ => (slots.map Prod.fst, [ticket],
+        (slotStep slots (.lastDrop ticket)).map Prod.fst)) (fun _ => (keep, arrivals)) [0]) := by
+  refine scanner_opportunity target [] tail [0]
+    (fun _ => (slots.map Prod.fst, [ticket], (slotStep slots (.lastDrop ticket)).map Prod.fst))
+    (fun _ => (keep, arrivals)) (by decide) (fun _ _ => eligible) ?_
+  intro t _
+  have remaining : (slotStep slots (.lastDrop ticket)).map Prod.fst =
+      (slots.map Prod.fst).filter (fun k => k != ticket) := by
+    simp [slotStep, List.filter_map, Function.comp_def]
+  simp only [fifoBudget, remaining]
+  refine ⟨unique, List.Pairwise.filter _ unique, ?_, ?_⟩
+  · intro k hk
+    obtain ⟨old, ne⟩ := List.mem_filter.mp hk
+    exact ⟨old, by simpa using ne⟩
+  · have member : ticket ∈ (slots.map Prod.fst).filter [ticket].contains :=
+      List.mem_filter.mpr ⟨held, by simp⟩
+    rw [List.length_map]
+    cases h : (slots.map Prod.fst).filter [ticket].contains with
+    | nil => simp [h] at member
+    | cons => simp only [List.length_cons]; omega
+
+/-- Across batches each foreground really starts and returns. Its fresh
+offer does not retire the earlier standby or supply a scanner lastDrop.
+The same execution is possible independently at every occupied worker. -/
+theorem foreground_only (batches : Nat) :
+    (List.replicate batches [BucketEvent.offer 2, .release 2]).flatten.foldl bucketStep [1] = [1] := by
+  induction batches with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.flatten_cons, List.foldl_append]
+    exact ih
+
 /-- A nonreturning earlier foreground must cross the promotion branch.
 None denotes no observed reservation or surviving acquire poll. On direct
 reuse, the joined child's reserved unit is already excluded from charges
