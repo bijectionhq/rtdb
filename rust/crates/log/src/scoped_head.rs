@@ -518,7 +518,22 @@ impl HeadCensus {
 struct BoundLog {
     client: Weak<Log>,
     scope: Scope,
+    served: DbRef,
     root_time: Option<RootTime>,
+}
+
+enum CutSource<'a> {
+    Opaque,
+    Frames { log: &'a Weak<Log>, root_time: RootTime },
+}
+
+impl BoundLog {
+    fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
+        match self.root_time {
+            Some(root_time) if db != &self.served => CutSource::Frames { log: &self.client, root_time },
+            Some(_) | None => CutSource::Opaque,
+        }
+    }
 }
 
 impl ScopedHeadRegisters {
@@ -535,7 +550,8 @@ impl ScopedHeadRegisters {
     }
 
     pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
+        let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.node());
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, served, root_time });
     }
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
@@ -1363,7 +1379,7 @@ impl ScopedHeadRegisters {
         if let Some((current, _, cut, _)) = before {
             if current.head.recorded() == at { return Ok(*cut); }
         }
-        let Some(BoundLog { client: log, root_time: Some(root_time), .. }) = self.source.get()
+        let Some(CutSource::Frames { log, root_time }) = self.source.get().map(|bound| bound.cut_source(&next.db))
             else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
@@ -1883,6 +1899,66 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, RootBasis};
+
+    fn with_scoped_cell(run: impl AsyncFnOnce(crate::memory::KeeperCell)) {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+        let runtime = DeterministicEffects::new(Seed(20), FaultPlan::empty()).unwrap();
+        runtime.block_on(async {
+            let effects = runtime.effects();
+            let cell = crate::memory::KeeperCell::simulated(
+                std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+                effects.monotonic().clone(), effects.entropy().clone(),
+            ).unwrap();
+            run(cell).await;
+        });
+    }
+
+    #[test]
+    fn scoped_reopen_replays_served_records_without_opening_them_as_frames() {
+        use crate::served::{Revocations, node_served_log};
+        use logkeeper_contract::{NoRoots, ServedClaim};
+
+        with_scoped_cell(async |cell| {
+            let scope = cell.scope();
+            let served = node_served_log(scope.cell.clone(), scope.pool.clone(), NodeId(1));
+            let open = || {
+                let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+                (Revocations::over(log.clone(), log, served.clone()), registers)
+            };
+            let db = Uuid::from_u128(42);
+            let (first, _) = open();
+            first.serve(db, SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.unwrap();
+            drop(first);
+            tokio::time::advance(cell.quiet() * 2).await;
+
+            let (second, registers) = open();
+            assert_eq!(second.open().await.unwrap(), vec![db]);
+            let observed = registers.read(&served, None).await.unwrap();
+            assert_eq!(observed.head.value.recorded(), Lsn(1));
+            assert_eq!(observed.cut, RecordedCut::default());
+        });
+    }
+
+    #[test]
+    fn scoped_reopen_refuses_an_invalid_frame_outside_the_bound_served_log() {
+        use logkeeper_contract::{NoRoots, Record};
+
+        with_scoped_cell(async |cell| {
+            let scope = cell.scope();
+            let db = DbRef { cell: scope.cell, pool: scope.pool, db: DbId(42) };
+            let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+            let hot = |version| SealEnvelope::new(&db, version, Next::Hot { checkpoint: None, last_allowed: None });
+            let (head, writer) = log.seal(hot(cold.version)).await.unwrap().into_parts();
+            let record = Record::plain(Bytes::from_static(b"invalid frame"), [0; 32]);
+            writer.unwrap().send(Lsn(1), vec![record]).unwrap().await.unwrap();
+            tokio::time::advance(cell.quiet() * 2).await;
+            let error = log.seal(hot(head.version)).await.err().unwrap();
+            assert_eq!(crate::write_error(error).code, crate::errors::RECORD_OPENING);
+            assert_eq!(registers.read(&db, None).await.unwrap().head, head);
+        });
+    }
 
     #[test]
     fn head_and_private_restore_tags_draw_from_the_same_injected_stream() {
