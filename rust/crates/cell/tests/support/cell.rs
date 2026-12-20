@@ -852,7 +852,7 @@ fn node_with_logs<L>(
         node: node_id.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
-        config: DueRunnerConfig::default(),
+        config: DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
         registers: registers.clone(),
         executor,
         ownership: Arc::new(EveryShard),

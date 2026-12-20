@@ -1301,7 +1301,7 @@ fn due_harness_on(registers: rtdb_cell_due::due_store::DueStore) -> DueHarness {
         node: rtdb_store::register::NodeId::new("n1"),
         monotonic: rtdb_effects::system::monotonic(),
         wall: rtdb_effects::system::wall(),
-        config: rtdb_cell_due::due_runner::DueRunnerConfig::default(),
+        config: rtdb_cell_due::due_runner::DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap(),
         registers,
         executor: executor.clone(),
         ownership: Arc::new(EveryShard),

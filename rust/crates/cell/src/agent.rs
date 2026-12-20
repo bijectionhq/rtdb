@@ -431,7 +431,7 @@ impl Agent {
             node: presence.node().clone(),
             monotonic,
             wall,
-            config: DueRunnerConfig::default().with_clock_bounds(due_clock_bounds)?,
+            config: DueRunnerConfig::standard(due_clock_bounds)?,
             registers: registers.clone(),
             executor,
             ownership,

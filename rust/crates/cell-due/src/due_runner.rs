@@ -212,43 +212,34 @@ pub struct DueRunnerConfig {
 }
 
 impl DueRunnerConfig {
+    /// A due runner's cadence under the X-7 `clock_bounds` of its pool's log.
+    /// The bounds have no default, so a runner built without its pool's bounds does not exist (lane 14, wave-4 census D4).
     pub fn new(
         max_attempts: u32,
         initial_backoff: Duration,
         escalation_ceiling: Duration,
         max_wake_concurrency: usize,
+        clock_bounds: logkeeper_contract::ClockBounds,
     ) -> Result<Self> {
         if escalation_ceiling.is_zero() || initial_backoff.is_zero() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner backoff and escalation ceiling must be non-zero"));
+        }
+        if !clock_bounds.is_valid() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
         }
         Ok(Self {
             max_attempts: max_attempts.max(1),
             initial_backoff,
             escalation_ceiling,
             max_wake_concurrency: max_wake_concurrency.max(1),
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
+            clock_bounds,
         })
     }
 
-    /// Sets validated X-7 clock bounds on this due runner configuration.
-    pub fn with_clock_bounds(mut self, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
-        if !clock_bounds.is_valid() {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
-        }
-        self.clock_bounds = clock_bounds;
-        Ok(self)
-    }
-}
-
-impl Default for DueRunnerConfig {
-    fn default() -> Self {
-        Self {
-            max_attempts: 5,
-            initial_backoff: Duration::from_secs(1),
-            escalation_ceiling: Duration::from_secs(60),
-            max_wake_concurrency: 16,
-            clock_bounds: logkeeper_contract::ClockBounds::DEFAULT,
-        }
+    /// The standard cadence (five attempts, from one second to a one-minute ceiling, sixteen wakes at once) under
+    /// `clock_bounds`.
+    pub fn standard(clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
+        Self::new(5, Duration::from_secs(1), Duration::from_secs(60), 16, clock_bounds)
     }
 }
 
