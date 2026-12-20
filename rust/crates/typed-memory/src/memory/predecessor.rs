@@ -61,7 +61,7 @@ impl<'a> PredecessorView<'a> {
         let state = db.retained(at).map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?;
         let cut = db.timed_cut(at, state);
         let mut registry_rows = BTreeMap::new();
-        let mut replay = rtdb_typed::read::RegistryReplay::default();
+        let mut replay = rtdb_typed::read::RegistryReplay::for_predicate(predicate);
         let basis = IndexedGuardBasis::capture(predicate, cut, db.state.incarnation, scope, |family, operand| {
             let registry = operand.registry;
             let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
@@ -561,7 +561,7 @@ impl Predecessor for PredecessorView<'_> {
         let members = if memberships.peek().is_some() {
             let mut members = query.predicate.places.clone();
             let mut registry_rows = BTreeMap::new();
-            let mut registry_replay = rtdb_typed::read::RegistryReplay::default();
+            let mut registry_replay = rtdb_typed::read::RegistryReplay::for_ranges(witness.footprint().memberships());
             for membership in memberships {
                 let table = &membership.section.table;
                 let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict()); };

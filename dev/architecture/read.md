@@ -364,7 +364,9 @@ An index-served answer binds each selector's membership section, generation, ord
 The live matcher and `Guard.witnessed` invalidate on a membership change inside any selected interval, family and window.
 The selector retains its dependency when another selector admits the same member or the data range is empty.
 Hosted and embedded guard replay resolve rows once per registry table and place within the same cut, scope, owner and erase mask.
-For each section, arity, place, member column and fixed window, RegistryReplay projects those rows once and partitions ordered keys by destination family.
+RegistryReplay identifies repeated table and place pairs from the predicate or retained ranges before reading any rows, with O(I log(I + 1)) comparisons for I intervals.
+At a place used once it streams each eligible key through MembershipRange::member without retaining a key index.
+At repeated places it projects rows once per section, arity, member column and fixed window and partitions ordered keys by destination family.
 Taking a key removes it only from this transient union, so overlapping selectors still hold separate witnesses.
 For P projections and I intervals, charge I ordered projection lookups, the actual histories resolved, and the sum over projections of R row visits, encoding bytes and O((R + I_p) log(R + 2)) ordered comparisons for R candidates and I_p intervals there.
 Every matching key pays for at most one removal per projection, plus destination insertion and byte comparisons.

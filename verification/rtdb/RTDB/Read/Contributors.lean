@@ -277,6 +277,27 @@ theorem take_interval (bounds : Nat × Nat) (rest registry : List (Nat × Nat))
     · exact ⟨bounds, List.mem_cons.mpr (Or.inl rfl), e, he, lo, hi, dest⟩
     · exact ⟨b, List.mem_cons.mpr (Or.inr hb), e, (List.mem_filter.mp he).1, lo, hi, dest⟩
 
+/-- At a place used once the direct interval scan is the whole
+registry contribution. An unseen last grant can change that decision. -/
+theorem one_interval (direct : List Nat) (bounds : Nat × Nat) (registry : List (Nat × Nat))
+    (place : Row → Nat) (matchesRow : Row → Bool) (rows : List Row) (row : Row) :
+    row ∈ replayRows direct [bounds] registry place matchesRow rows ↔
+      row ∈ rows ∧ matchesRow row = true ∧ (place row ∈ direct ∨
+        ∃ e ∈ registry, bounds.1 ≤ e.1 ∧ e.1 < bounds.2 ∧ e.2 = place row) := by
+  rw [replayRows_exact]
+  simp
+
+theorem final_grant (prior : List (Nat × Nat)) (miss : ∀ e ∈ prior, e.2 ≠ 7) :
+    7 ∉ replayRows [] [(10, 20)] prior id (fun _ => true) [7] ∧
+    7 ∈ replayRows [] [(10, 20)] (prior ++ [(19, 7)]) id (fun _ => true) [7] := by
+  rw [one_interval, one_interval]
+  constructor
+  · intro shown
+    rcases shown with ⟨_, _, direct | ⟨e, he, _, _, dest⟩⟩
+    · simp at direct
+    · exact miss e he dest
+  · exact ⟨by simp, rfl, Or.inr ⟨(19, 7), by simp, by decide, by decide, rfl⟩⟩
+
 /-- Derive the checked tuple support from the two actual traversals.
 An overflow on a disappearing key must also discard the candidate. -/
 theorem replay_counter_refusal (key : Row → Key) (before after : List Row)

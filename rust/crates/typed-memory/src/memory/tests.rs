@@ -6694,7 +6694,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     assert_eq!(watch.0.evidence.footprint().memberships().count(), 3);
     let grants = &db.state.tables[&registry];
     let mut scans = 0;
-    let mut replay = read::RegistryReplay::default();
+    let mut replay = read::RegistryReplay::for_predicate(&query.predicate);
     let dependencies: Vec<_> = watch.0.evidence.footprint().memberships().collect();
     let mut union = BTreeSet::new();
     let rows = grants.rows.values().flat_map(|events| grants.visible(events, |_| false))
@@ -6706,6 +6706,13 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     }
     assert_eq!(scans, 3);
     assert_eq!(union, BTreeSet::from([a.to_vec(), b.to_vec()]));
+    let mut direct_union = BTreeSet::new();
+    for &dependency in &dependencies {
+        let mut single = read::RegistryReplay::for_ranges(std::iter::once(dependency));
+        direct_union.extend(single.take_members(&grants.def.def, grants.generation, dependency,
+            rows.iter(), RowAccess::All, None).unwrap());
+    }
+    assert_eq!(direct_union, union);
     let mut stale = (*dependencies[0]).clone();
     stale.section.generation += 1;
     assert!(replay.take_members(&grants.def.def, grants.generation, &stale,

@@ -693,21 +693,38 @@ type MembersByFamily = BTreeMap<Vec<u8>, BTreeMap<Vec<u8>, Vec<u8>>>;
 /// One destination union at a fixed cut, owner, reader scope and erase mask.
 /// An ordered key contributes at most once to this union. The caller still
 /// retains every interval in the witness, including empty and repeated ones.
-#[derive(Default)]
 pub struct RegistryReplay {
-    remaining: BTreeMap<RegistryProjection, MembersByFamily>,
+    repeated: BTreeMap<(TableRef, Vec<u8>), BTreeMap<RegistryProjection, MembersByFamily>>,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct RegistryProjection {
     section: SectionKey,
-    place: Vec<u8>,
     arity: usize,
     member_column: usize,
     valid: Option<rtdb_index::section::ValidSlice>,
 }
 
 impl RegistryReplay {
+    pub fn for_predicate(predicate: &Predicate) -> Self {
+        Self::new(predicate.memberships().map(|(_, operand)| {
+            (operand.registry.table.table_ref(), operand.registry.place.clone())
+        }))
+    }
+
+    pub fn for_ranges<'a>(ranges: impl Iterator<Item = &'a MembershipRange>) -> Self {
+        Self::new(ranges.map(|range| (range.section.table.clone(), range.place.clone())))
+    }
+
+    fn new(places: impl Iterator<Item = (TableRef, Vec<u8>)>) -> Self {
+        let mut seen = BTreeSet::new();
+        let mut repeated = BTreeMap::new();
+        for place in places {
+            if !seen.insert(place.clone()) { repeated.entry(place).or_default(); }
+        }
+        Self { repeated }
+    }
+
     /// Returns only contributions not already handed to this union.
     pub fn take_members<'a>(
         &mut self, def: &TableDef, generation: u64, membership: &MembershipRange, rows: impl Iterator<Item = &'a Row>,
@@ -717,23 +734,28 @@ impl RegistryReplay {
             return Err(invalid_predicate("No retained membership section"));
         }
         let projection = RegistryProjection {
-            section: membership.section.clone(), place: membership.place.clone(), arity: membership.arity,
+            section: membership.section.clone(), arity: membership.arity,
             member_column: membership.member_column, valid: membership.valid,
         };
-        let families = match self.remaining.entry(projection) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
+        let slot = self.repeated.get_mut(&(membership.section.table.clone(), membership.place.clone()))
+            .map(|projections| projections.entry(projection));
+        let families = match slot {
+            Some(std::collections::btree_map::Entry::Occupied(entry)) => entry.into_mut(),
+            vacant => {
                 let columns = def.indexes.iter().find_map(|index| {
                     let IndexKind::Ordered { columns } = &index.kind else { return None; };
                     (columns.len() == membership.arity
                         && section_key(def, &index.name, generation).as_ref() == Some(&membership.section)).then_some(columns)
                 }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
-                let families = entry.insert(BTreeMap::new());
-                for row in rows.filter(|row| row.place == membership.place
+                let keys = rows.filter(|row| row.place == membership.place
                     && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
                     && access.admits(visibility.and_then(|column| row.visibility_label(column))))
-                {
-                    let Some(key) = index::ordered_row_key(columns, row) else { continue };
+                    .filter_map(|row| index::ordered_row_key(columns, row));
+                let Some(entry) = vacant else {
+                    return Ok(keys.filter_map(|key| membership.member(&key)).collect());
+                };
+                let families = entry.or_default();
+                for key in keys {
                     let Some(member) = rtdb_index_witness::witness::ordered_member_value(&key, membership.member_column) else { continue };
                     families.entry(family_of(&member).to_vec()).or_default().insert(key, member);
                 }

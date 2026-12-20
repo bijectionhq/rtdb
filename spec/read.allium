@@ -616,6 +616,7 @@ entity TypedRead {
     -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.
     -- The union admits each destination once before applying one residual, ranking, pagination or aggregation.
     -- Within one destination union, consume a projected registry key once across selectors of the same family, section, place, column and fixed valid window.
+    -- A single selector at a registry place may stream the same eligible keys directly through its half-open interval.
     -- Preserve each original interval as a dependency even after all its matching keys have contributed.
     -- The membership table's reader scope applies independently of the data table's scope.
     -- The registry rows are admitted under the reader's registry scope at the same retained cut as the data read.

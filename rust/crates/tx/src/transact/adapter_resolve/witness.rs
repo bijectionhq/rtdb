@@ -124,7 +124,7 @@ fn indexed_guard_basis(
         Ok(((name.clone(), place.clone()), rows))
     }))?.into_iter().collect::<BTreeMap<_, _>>();
     let mut registry_rows = BTreeMap::new();
-    let mut replay = rtdb_typed::read::RegistryReplay::default();
+    let mut replay = rtdb_typed::read::RegistryReplay::for_predicate(predicate);
     let captured = IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
         let registry = operand.registry;
         let table = registry.table.table_ref();
@@ -252,7 +252,7 @@ pub(super) fn answer_changed(
     let members = if memberships.peek().is_some() {
         let mut members = query.predicate.places.clone();
         let mut registry_rows = BTreeMap::new();
-        let mut registry_replay = rtdb_typed::read::RegistryReplay::default();
+        let mut registry_replay = rtdb_typed::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
         for membership in memberships {
             let table = &membership.section.table;
             let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict(true)); };
