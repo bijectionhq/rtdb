@@ -438,7 +438,12 @@ rule FamilyReadAdmitsCommittedErase {
 -- Every relayed cutoff is monotonic-only: the scheduling clock and the suspend-counting clock that replaces the wall arm (DeliveryCutoff::relayed, DeliveryCutoff::relayed_window); a host that cannot count a suspend relays nothing.
 -- The cost is liveness, not safety: the hop counts the origin's work and both transits at the slowest rate on top of the round's ceiling, so a relayed answer whose request-to-reply time exceeds about two thirds of the origin's remaining window is refused, and a routed change feed, judged against the meet of its frames' witnesses from the instant it opened, is refused after about twice the answer window of stream age.
 -- An origin with no keeper round for the answer (a routed answer of an exact replica, or of a database this host does not serve) refuses to route it.
--- Every held query delivery carries the basis it was captured under: there is no delivery that skips the judgment.
+-- Every held query delivery carries the basis it was captured under.
+-- The writer derives the suffix from the refreshed fold above the captured head, including when the row cut is older.
+-- Each missed exact admission requires the ledger entry at that version with the same system time.
+-- An absent entry, mismatched time or missing recorded mask deadline refuses even after a successful prefix.
+-- Equal issuer frontiers alone cannot discharge newly observed boundaries.
+-- A repeated operation at one version contributes one admission, and equal-time deadlines combine by minimum.
 -- A refusal on a family advance carries no row content; its reported custody cover is the admitted closure's greatest custody dependency, the same for every reader of the database, so it discloses only that the closure advanced.
 -- The refusal fires on any advance of the closure, including an erase on a table the read never touched; the client re-opens from its first page, which is the availability cost of the refusal form.
 -- The release check rests on the acknowledgement check above, not on a premise: an acknowledged erase was visible before its in-flight deadline less the delivery margin, so an answer captured before it is released by that deadline (RTDB.Erase.Inflight.acknowledged_erase_releases_every_missed_answer_before_its_cutoff).

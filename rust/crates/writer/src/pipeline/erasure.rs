@@ -481,12 +481,6 @@ impl ErasureView<'_> {
 }
 
 impl ErasureView<'_> {
-    /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
-    /// which an erase records when its entry is written, and the keeper time its deadlines are judged by.
-    pub fn erase_inflight(&self) -> (rtdb_fold_core::erasure::EraseInflight, Option<rtdb_log::KeeperTime>) {
-        (self.database.options.erase_inflight, self.database.keeper_time_source())
-    }
-
     /// Checks the erase acknowledgement bound for the erase whose receipt sits at `position`, after its entry, masking mark
     /// and ledger refresh have made it visible: a fresh keeper round, started after that, must place the instant before
     /// the erase's recorded in-flight deadline less the delivery margin (`EraseInflight::require_acknowledged`). Refuses
@@ -503,17 +497,17 @@ impl ErasureView<'_> {
             .map_err(|refused| refused.with_context("position", position.into()))
     }
 
-    /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
-    /// for one whose entry is not written yet, which has answered no receipt.
-    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_fold_core::erasure::EraseInflight> {
-        let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
-        // A timed erase's receipt follows its record by one position.
-        for at in [position, position.saturating_sub(1)] {
-            if let Some(entry) = rtdb_erase_ledger::erase_ledger::written_entry(store, domain, database, at).await? {
-                return entry.inflight();
-            }
-        }
-        Ok(self.database.options.erase_inflight)
+    /// The fold and the ledger notice both use the transaction's receipt version and system time.
+    /// A missing entry, even for a no-op without a notice, cannot extend a held read.
+    pub(super) async fn recorded_deadline(&self, position: u64, admitted: Timestamp) -> Result<Timestamp> {
+        let options = &self.database.options;
+        let entry = rtdb_erase_ledger::erase_ledger::written_entry(
+            self.database.store.as_ref(), &options.domain, options.database, position,
+        ).await?.filter(|entry| entry.t_e == admitted).ok_or_else(|| {
+            Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The held read lacks a matching erase admission. Re-open it")
+        })?;
+        Ok(entry.inflight()?.deadline(entry.t_e))
     }
 
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a

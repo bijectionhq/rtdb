@@ -81,6 +81,9 @@
 -- A single-log census folds only its own head at the selected cut.
 -- A single-log read has only the durable admission floor.
 -- A single-log erase records no independent owner databases and arms its follow-ups on the single-log writer.
+-- A held delivery asks the writer for the erase minimum using the captured database cut and restore marker.
+-- Recovery in progress or a fenced refresh cannot justify an empty suffix.
+-- The actor resolves every exact admission before returning the minimum with that fold's ancestry and keeper time source.
 -- An anchored request forwarded by a pool peer reaches the seated writer only after checking home's placement and the running seat epoch.
 -- The queued command checks the epoch again and carries the authenticated principal's receipt namespace independently of the caller's decision visibility.
 -- The seated writer reads anchored receipt status at its fresh cut, under the same principal namespace as the forwarded decision.

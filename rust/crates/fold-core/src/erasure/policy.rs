@@ -203,9 +203,10 @@ impl Default for EraseInflight {
     fn default() -> Self { Self::DEFAULT }
 }
 
-/// The applied position and masks captured by work in flight.
+/// The applied head and masks captured by work in flight.
 pub trait EraseBasis {
-    fn erase_position(&self) -> u64;
+    /// Database, applied version and newest restore marker, independent of the selected row prefix.
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>);
     fn erase_masks(&self) -> Arc<LineageErasures>;
 }
 
@@ -293,16 +294,17 @@ mod tests {
 
     #[test]
     fn masks_miss_an_erase_they_hold_through_an_earlier_admission_or_not_at_all() {
-        let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + 1_000);
         let mut held = LineageErasures::default();
         held.add(&erased(10, &[1]));
         let mut current = held.clone();
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), None);
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), None);
         current.add(&erased(30, &[1]));
         current.add(&erased(20, &[2]));
-        current.read_own_through(Some(9));
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(1_020)));
-        assert_eq!(held.earliest_unheld_deadline(&current, unrecorded), None);
+        current.record_inflight_until(Timestamp(30), Timestamp(1_030));
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
+        current.record_inflight_until(Timestamp(20), Timestamp(1_020));
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), Some(Timestamp(1_020)));
+        assert_eq!(held.earliest_unheld_deadline(&current).unwrap(), None);
     }
 
     #[test]
@@ -316,13 +318,12 @@ mod tests {
         current.add(&erased(200, &[1]));
         current.record_inflight_until(Timestamp(200), Timestamp(200 + day));
         current.read_own_through(Some(3));
-        let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + day);
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)));
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), Some(Timestamp(100 + hour)));
         assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
 
         let mut through_first = held.clone();
         through_first.add(&erased(100, &[1]));
-        assert_eq!(current.earliest_unheld_deadline(&through_first, unrecorded), Some(Timestamp(200 + day)));
+        assert_eq!(current.earliest_unheld_deadline(&through_first).unwrap(), Some(Timestamp(200 + day)));
     }
 
     #[test]
@@ -334,8 +335,7 @@ mod tests {
         current.add(&erased(100, &[1]));
         current.record_inflight_until(Timestamp(100), Timestamp(100 + hour));
         current.read_own_through(Some(2));
-        let raised = EraseInflight::new(24 * HOUR, ERASE_REWRITE_BOUND).unwrap();
-        let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
+        let deadline = current.earliest_unheld_deadline(&held).unwrap().unwrap();
         assert_eq!(deadline, Timestamp(100 + hour));
         assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, crate::errors::ERASED_SINCE_BASIS);
     }

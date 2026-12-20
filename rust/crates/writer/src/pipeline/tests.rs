@@ -247,6 +247,13 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
     assert_eq!(receipt.basis.position(), predecessor.basis.position() + 1);
+    let at = receipt.basis.position();
+    let erasure = writer.erasure();
+    assert!(erasure.recorded_deadline(at, receipt.system_time).await.is_ok());
+    for (position, time) in [(at + 1, receipt.system_time), (at, predecessor.system_time)] {
+        assert_eq!(erasure.recorded_deadline(position, time).await.unwrap_err().code,
+            rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    }
     assert_eq!(receipt.erasure, rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
 }
 

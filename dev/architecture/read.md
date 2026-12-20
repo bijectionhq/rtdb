@@ -143,6 +143,14 @@ The name and tenure survive expiration of the weak reference so a same-tenure re
 A new tenure at the same name and cut cannot.
 A log guard observes the held head and family masks, while a transaction guard uses the batch base even after private writes.
 Release still checks current placement, erasure and lease validity.
+The retained row source and delivery observation have different lifetimes.
+The source guard holds the catalog generation through the last scan poll.
+A timer ready with the scan wins, and a poll that crosses any source cutoff or cancels either owner discards its result before materialization.
+A lazy delivery holds its own view through transport.
+A completed materialization can drop the catalog while retaining the original cutoff and the guard for fresh release.
+Neither can undo an earlier socket handoff.
+A reopened attachment must continue the placement and supply the same restore line under [the held erase judgment](erasure.md).
+A restore back to the selected version still changes that line.
 A successful open cannot renew an expired grant.
 A narrowed SQL capture selects the admitted partition itself and retains its exact share, including when another share uses the same snapshot.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.

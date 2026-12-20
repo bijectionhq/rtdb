@@ -424,11 +424,13 @@ impl QueryContext {
 
     async fn read_before_cutoff<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         let work = self.owner_cancellation.run_until_cancelled(self.cancellation.run_until_cancelled(work));
-        if let Some(lease) = self.catalog.read_lease() {
+        let completed = if let Some(lease) = self.catalog.read_lease() {
             lease.run_before_cutoff(self.effective_monotonic().as_ref(), work).await?
         } else {
             work.await
-        }.flatten().ok_or_else(cancelled)?
+        }.flatten().ok_or_else(cancelled)?;
+        self.check_cancelled()?;
+        completed
     }
 
     /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
@@ -656,6 +658,13 @@ async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog(
     catalog.read_lease = Some(Arc::new(rtdb_unit_store::ReadLease::new(cutoff, Arc::new(move || clock.load(Ordering::Relaxed)))));
     let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
 
+    let interrupted = context.execution_child();
+    let cancel = interrupted.cancellation.clone();
+    let partial = interrupted.materialize(async move {
+        cancel.cancel();
+        Ok(vec![1, 2])
+    }).await;
+    assert!(matches!(partial, Err(error) if error.code == cancelled().code));
     let lazy = context.delivery_grant().await?;
     let (_, delivery) = context.materialize(async { Ok(()) }).await?;
     assert!(source.upgrade().is_some());

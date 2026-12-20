@@ -1747,10 +1747,9 @@ mod tests {
         let remasked = member.remasked(&captured, &unraised, 1024 * SUBJECT_BYTES).await.unwrap().unwrap();
         let raised = member.refresh(&[fork, root], 1024 * SUBJECT_BYTES, AncestorMarks::Fresh).await.unwrap();
         assert!(raised.closes(&gone), "once the mark is raised, ahead of the acknowledgement, the member refuses the unit");
-        let unrecorded = |_| panic!("the erase's entry supplies the in-flight deadline");
-        assert_eq!(unraised.earliest_unheld_deadline(&unraised, unrecorded), None);
-        assert_eq!(raised.earliest_unheld_deadline(&unraised, unrecorded), Some(deadline));
-        assert_eq!(remasked.earliest_unheld_deadline(&unraised, unrecorded), Some(deadline));
+        assert_eq!(unraised.earliest_unheld_deadline(&unraised).unwrap(), None);
+        assert_eq!(raised.earliest_unheld_deadline(&unraised).unwrap(), Some(deadline));
+        assert_eq!(remasked.earliest_unheld_deadline(&unraised).unwrap(), Some(deadline));
     }
 
     #[tokio::test]

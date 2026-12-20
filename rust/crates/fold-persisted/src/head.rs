@@ -888,8 +888,16 @@ impl HeadState {
         self.meta.erasure().last_erase().is_some_and(|last| last > position)
     }
 
-    pub fn erases_above(&self, position: u64) -> Result<Vec<(u64, Timestamp)>> {
-        self.meta.erasure().erases_above(position)
+    /// Only an extension on the same restore line can supply a held reader's missing erase admissions.
+    pub fn erases_since(
+        &self, held: rtdb_value::coord::Cut, restore: Option<Version>,
+    ) -> Result<Vec<(u64, Timestamp)>> {
+        self.meta.require_applied(held)?;
+        if self.meta.last_restore_marker() != restore {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
+                "The held read crosses a restore marker. Re-open it"));
+        }
+        self.meta.erasure().erases_above(held.position())
     }
 
     pub fn erasure_fingerprint(&self) -> [u8; 32] {
@@ -902,7 +910,9 @@ impl HeadState {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for HeadState {
-    fn erase_position(&self) -> u64 { self.cut().basis.position() }
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+        (self.cut().basis, self.meta.last_restore_marker())
+    }
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> { crate::read::masks(self) }
 }
 

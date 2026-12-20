@@ -127,8 +127,12 @@ impl ReadLease {
         let (wakeup, cutoff) = self.local_wakeup(monotonic)?;
         tokio::select! {
             biased;
-            output = work => Ok(output),
             () = monotonic.sleep_until(wakeup) => Err(Error::ReadLeaseExpired { cutoff }),
+            output = work => {
+                // A single poll can run across a cutoff without yielding to the timer.
+                self.check()?;
+                Ok(output)
+            }
         }
     }
 
@@ -217,6 +221,20 @@ mod tests {
         fn cooperate(&self) -> logkeeper_contract::effects::Pause<'_> {
             self.yield_now()
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn completing_the_scan_at_a_secondary_cutoff_discards_the_result() {
+        let local = Arc::new(OffsetClock(Duration::ZERO));
+        let now = Arc::new(AtomicI64::new(0));
+        let clock = Arc::clone(&now);
+        let lease = Arc::new(ReadLease::until(local.now() + Duration::from_secs(10), local.clone()))
+            .earlier(Arc::new(ReadLease::new(100, Arc::new(move || clock.load(Relaxed)))));
+        let result = lease.run_before_cutoff(local.as_ref(), async {
+            now.store(100, Relaxed);
+            vec![1, 2]
+        }).await;
+        assert!(matches!(result, Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked })));
     }
 
     #[tokio::test(start_paused = true)]

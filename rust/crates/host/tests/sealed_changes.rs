@@ -691,7 +691,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
-    assert_eq!(follower.check_erased_since(&stale, &held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    assert_eq!(follower.check_erased_since(&held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert!(delivery.grant(&cancellation).await.is_err());
     drop(live);
     let parked = child.park_cold().await.unwrap();

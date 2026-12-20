@@ -257,7 +257,7 @@ def raiseMark : Option Nat → Nat → Nat
   | some masked, position => max masked position
 
 /-- The notice is recovered by folding the committed log, independently of the listing.
-An adjacent timed entry is useful to recorded_inflight but never pays this notice. -/
+An adjacent timed entry neither pays this notice nor supplies the held reader’s deadline. -/
 def recordOwed (store : LedgerStore) (position : Nat) : LedgerStore :=
   if position ∈ store.listed then store else { store with listed := store.listed ++ [position] }
 

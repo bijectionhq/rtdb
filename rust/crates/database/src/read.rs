@@ -246,10 +246,9 @@ impl DatabaseHandle {
         self.followed_handle()?.replica.progress().await
     }
 
-    pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {
-        let admitted = self.admit_replica_read(None).await?;
-        basis.require_family_unchanged(&admitted.masks)?;
-        read_progress::check_erased_since(&self.writes, admitted.mask(head).fold(), basis).await
+    /// The row source can be fixed or lagging. Delivery always judges the writer's refreshed erase history.
+    pub async fn check_erased_since(&self, basis: &InflightBasis) -> Result<()> {
+        read_progress::check_erased_since(self, basis).await
     }
 
     pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {

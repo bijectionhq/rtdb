@@ -4,10 +4,9 @@ use logkeeper_contract::Lsn;
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
-use rtdb_fold_core::erasure::{EraseBasis, EraseInflight, require_within};
+use rtdb_fold_core::erasure::{EraseBasis, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
-use rtdb_writer::WriterHandle;
 use rtdb_value::id::{Iid, TableRef};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -107,7 +106,8 @@ impl MirrorEvidence {
 /// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
 #[derive(Clone, Debug)]
 pub struct InflightBasis {
-    position: u64,
+    head: rtdb_value::coord::Cut,
+    restore: Option<rtdb_value::coord::Version>,
     masks: Arc<LineageErasures>,
 }
 
@@ -347,7 +347,8 @@ pub enum FeedAdvance {
 
 impl InflightBasis {
     pub fn of(basis: &impl EraseBasis) -> Self {
-        Self { position: basis.erase_position(), masks: basis.erase_masks() }
+        let (head, restore) = basis.erase_head();
+        Self { head, restore, masks: basis.erase_masks() }
     }
 
     pub(crate) fn require_family_unchanged(&self, masks: &LineageErasures) -> Result<()> {
@@ -358,31 +359,34 @@ impl InflightBasis {
         Ok(())
     }
 
-    fn ledger_deadline(&self, masks: &Arc<LineageErasures>, unrecorded: EraseInflight) -> Option<Timestamp> {
-        if Arc::ptr_eq(masks, &self.masks) { return None; }
-        masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
+    fn ledger_deadline(&self, masks: &Arc<LineageErasures>) -> Result<Option<Timestamp>> {
+        if Arc::ptr_eq(masks, &self.masks) { return Ok(None); }
+        masks.earliest_unheld_deadline(&self.masks)
     }
 }
 
 /// Checks outstanding in-flight erasures against fresh signed keeper time: the work is served only while the witnessed
-/// upper bound lies strictly before the earliest missed deadline less [`EraseInflight::DELIVERY_MARGIN`], so its round
+/// upper bound lies strictly before the earliest missed deadline less [`rtdb_fold_core::erasure::EraseInflight::DELIVERY_MARGIN`], so its round
 /// provably began with enough margin to finish delivery before the deadline (X-7, per answer).
 pub(crate) async fn check_erased_since(
-    writes: &WriterHandle, head: &HeadState, basis: &InflightBasis,
+    database: &crate::DatabaseHandle, basis: &InflightBasis,
 ) -> Result<()> {
     use rtdb_erase_ledger::retirement;
+    let writes = &database.writes;
+    let (meta, own_deadline, keeper_time) = writes.erase_inflight(basis.head, basis.restore).await?;
+    let admission = database.admit_replica_read(None).await?;
+    let masks = admission.family_closure();
+    basis.require_family_unchanged(masks)?;
     let site = writes.erase_site().await?;
-    retirement::require_basis(&site.store, &site.domain, site.database, basis.position).await?;
-    for ancestor in head.meta.ancestors() {
+    retirement::require_basis(&site.store, &site.domain, site.database, basis.head.position()).await?;
+    for ancestor in meta.ancestors() {
         let database = uuid::Uuid::from_bytes(ancestor.database_id);
         let retired = retirement::frontier(&site.store, &site.domain, database).await?.map(|record| record.through);
         if retired > basis.masks.ancestor_read_through_entry(ancestor.database_id) {
             return Err(retirement::erase_retired());
         }
     }
-    let own = head.erases_above(basis.position)?;
-    let (current, own_deadline, keeper_time) = writes.erase_inflight(own).await?;
-    let ledger = basis.ledger_deadline(head.snapshot().lineage_erasures(), current);
+    let ledger = basis.ledger_deadline(masks)?;
     let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return Ok(()) };
     let witnessed = match keeper_time {
         Some(time) => time.witness_scope().await,
@@ -471,11 +475,29 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
 #[cfg(test)]
 #[test]
 fn a_new_closure_constrains_delivery_without_an_own_erase() {
-    let basis = InflightBasis { position: 7, masks: Arc::default() };
-    let current = EraseInflight::default();
-    assert_eq!(basis.ledger_deadline(&basis.masks, current), None);
+    let basis = InflightBasis { head: rtdb_value::coord::Cut::new([1; 16], 7), restore: None, masks: Arc::default() };
+    assert_eq!(basis.ledger_deadline(&basis.masks).unwrap(), None);
     let mut masks = LineageErasures::default();
     masks.close_units([[1; 32]], Timestamp(50));
     masks.close_units([[2; 32]], Timestamp(40));
-    assert_eq!(basis.ledger_deadline(&Arc::new(masks), current), Some(Timestamp(40)));
+    assert_eq!(basis.ledger_deadline(&Arc::new(masks)).unwrap(), Some(Timestamp(40)));
+}
+
+#[cfg(test)]
+#[test]
+fn an_empty_erase_suffix_requires_the_captured_history() {
+    use rtdb_value::coord::{Cut, SpaceId, Version};
+    let store = rtdb_unit_store::memory::writer();
+    let head = HeadState::empty(SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]),
+        &store, rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
+        Default::default(), rtdb_keys::memory::lineage_keys());
+    let captured = InflightBasis::of(&head);
+    assert!(head.erases_since(captured.head, captured.restore).unwrap().is_empty());
+    for stale in [
+        InflightBasis { head: Cut::new([2; 16], 0), ..captured.clone() },
+        InflightBasis { head: Cut::new([1; 16], 1), ..captured.clone() },
+        InflightBasis { restore: Some(Version(1)), ..captured },
+    ] {
+        assert!(head.erases_since(stale.head, stale.restore).is_err());
+    }
 }

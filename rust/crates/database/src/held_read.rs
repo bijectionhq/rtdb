@@ -71,8 +71,8 @@ impl From<AdmittedCut> for HeldRead {
 }
 
 impl EraseBasis for HeldRead {
-    fn erase_position(&self) -> u64 {
-        self.0.erase_position()
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+        self.0.erase_head()
     }
 
     fn erase_masks(&self) -> Arc<LineageErasures> {

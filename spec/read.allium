@@ -264,6 +264,13 @@ use "./history.allium" as history
 -- Catalog binding and statement opening derive the row prefix from that same cut and captured fold metadata.
 -- Replay requires the producing attachment, and delivery keeps its name and tenure even after that attachment disappears.
 -- A same-tenure reopen may deliver subject to the live release and erasure checks.
+-- The delivering fold must cover the observed database and version with the same newest restore marker, including one evicted from the detailed restore list.
+-- A later ordinary correction leaves the held row prefix unchanged.
+-- A fixed view or lagging replica supplies rows only, and the writer refreshes the erase suffix independently at release.
+-- A ready timeout wins the final scan poll and completion rechecks every source cutoff and both cancellations before returning even an empty materialization.
+-- Interrupted work drops its source guard and produces no new result or delivery grant.
+-- A lazy grant retains its own view and a materialized grant keeps the original cutoff after source release.
+-- Earlier pages already handed off remain delivered.
 -- A fresh placement cannot deliver under its predecessor's guard.
 -- The transaction guard projects the base head position and lineage masks from the same private read it releases.
 -- Installing private segments advances the transaction key and its cap even before the first row write.

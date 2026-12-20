@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentRef, TenureEvidence, TenureSigner, Versioned};
-use rtdb_fold_core::erasure::EraseInflight;
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::{census::Aggregate, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
 use crate::recovery::{Withdrawn, Won};
 use rtdb_catalog::Decision;
@@ -59,8 +59,8 @@ pub(super) enum WriterControl {
     ReplayedHead(Reply<(Version, HeadState)>),
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
-        own: Vec<(u64, Timestamp)>,
-        reply: Reply<(EraseInflight, Option<Timestamp>, Option<rtdb_log::KeeperTime>)>,
+        held: rtdb_value::coord::Cut, restore: Option<Version>,
+        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)>,
     },
     KeeperTime(Reply<rtdb_log::KeeperTime>),
     AdapterWriter(Reply<AdapterWriter>),
@@ -329,16 +329,18 @@ impl WriterControl {
                 let result = db.open_replica_follower(&owner).await;
                 finish(db, status, reply, result);
             }
-            Self::EraseInflight { own, reply } => {
+            Self::EraseInflight { held, restore, reply } => {
                 let result = async {
+                    db.refresh_current().await?;
+                    let head = db.head();
+                    let own = head.erases_since(held, restore)?;
                     let erasure = db.erasure();
-                    let (current, witnesses) = erasure.erase_inflight();
                     let mut earliest: Option<Timestamp> = None;
                     for (position, admitted) in own {
-                        let deadline = erasure.recorded_inflight(position).await?.deadline(admitted);
+                        let deadline = erasure.recorded_deadline(position, admitted).await?;
                         earliest = Some(earliest.map_or(deadline, |held| held.min(deadline)));
                     }
-                    Ok((current, earliest, witnesses))
+                    Ok((Arc::clone(&head.meta), earliest, db.keeper_time_source()))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -878,9 +880,9 @@ impl WriterHandle {
     }
 
     pub async fn erase_inflight(
-        &self, own: Vec<(u64, Timestamp)>,
-    ) -> Result<(EraseInflight, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
-        self.call_control(|reply| WriterControl::EraseInflight { own, reply }).await
+        &self, held: rtdb_value::coord::Cut, restore: Option<Version>,
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Option<rtdb_log::KeeperTime>)> {
+        self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
 
     /// Captures the log's verified clock; the keeper round runs on the caller's task.

@@ -79,4 +79,187 @@ theorem delivered_missed_answer_precedes_inflight_cutoff
   have capped : entry.cutoff ≤ entry.time + (entry.recordedMicros : Int) := Erase.Inflight.deadline_le _ _
   exact Int.lt_of_lt_of_le released capped
 
+open Core.Temporal in
+/-- Retain the observed prefix, including markers above the selected row cut.
+Later corrections and erases cannot edit this answer.
+Their effect on release is a separate judgment. -/
+theorem held_prefix_after_growth {Value : Type}
+    {earlier later : Log.View (Compose.Database.Slot Value)} (grows : earlier.Grows later)
+    (valid : Core.WF (earlier.history.filterMap Core.frameEntry))
+    {cut seen : Pos} {cap : Time} (ordered : cut ≤ seen) (within : seen ≤ earlier.head)
+    (bounded : cap ≤ Execution.recordedTimeThrough earlier cut + 1)
+    (history : List (Event Iid Value)) (window : Window) :
+    let basis : Basis := ⟨Execution.recordedTimeThrough earlier cut, Execution.recordedTimeThrough earlier seen, cap⟩
+    let held := history.filter fun event => event.time ≤ basis.seen
+    Execution.physicalReadBasis later cut seen cap = some basis ∧
+      capturedAnswer held basis window = capturedAnswer history basis window := by
+  refine ⟨Execution.physical_read_basis_stable_at_old_pair grows
+    (Execution.physical_basis_from_positions earlier valid ordered within bounded), ?_⟩
+  let basis : Basis := ⟨Execution.recordedTimeThrough earlier cut, Execution.recordedTimeThrough earlier seen, cap⟩
+  exact Except.ok.inj (deterministic (events := history) (basis := basis) (window := window))
+
+open Core.Temporal in
+theorem held_scan_success_iff {Value : Type}
+    {earlier later : Log.View (Compose.Database.Slot Value)} (grows : earlier.Grows later)
+    (valid : Core.WF (earlier.history.filterMap Core.frameEntry))
+    {cut seen : Pos} {cap : Time} (ordered : cut ≤ seen) (within : seen ≤ earlier.head)
+    (bounded : cap ≤ Execution.recordedTimeThrough earlier cut + 1)
+    (history : List (Event Iid Value)) (window : Window)
+    (ready : Except ReadFailure Unit) (out : List (Row Iid Value)) :
+    let basis : Basis := ⟨Execution.recordedTimeThrough earlier cut, Execution.recordedTimeThrough earlier seen, cap⟩
+    let held := history.filter fun event => event.time ≤ basis.seen
+    completeRead ready (Core.Temporal.fold held basis window) = .ok out ↔
+      ready = .ok () ∧ held.Pairwise (fun prior next => orderedAfter next prior = true) ∧
+        out = capturedAnswer history basis window := by
+  dsimp only
+  rw [completeRead_fold_iff, (held_prefix_after_growth grows valid ordered within bounded history window).2]
+
+open Reclaim in
+/-- Derive the live root from registration, before relying on its decoded generation edges. -/
+theorem registered_history_protects_generations {before held : State} {epoch : Option Epoch}
+    {id : RootId} {root : Root}
+    (registered : Reclaim.apply before epoch (.retain root.owner id root.target) = .ok held) :
+    held.live id root ∧ ∀ key : KeyName, Reach held.edges (held.expand root.target) (.key key) →
+      ¬ held.closed (.key key) := by
+  classical
+  have sound := apply_sound registered
+  have live : held.live id root := by
+    have drafted := sound.2.2
+    unfold draft at drafted
+    cases active : before.ended root.owner with
+    | some why => simp [active] at drafted
+    | none =>
+      simp only [active] at drafted
+      split at drafted
+      · contradiction
+      · rename_i fresh
+        have unreleased : before.released id = none := by
+          by_contra used
+          exact fresh (Or.inr used)
+        split at drafted
+        · contradiction
+        · split at drafted
+          · contradiction
+          · cases drafted
+            exact ⟨put_here _ _ _, active, unreleased⟩
+  exact ⟨live, fun _ reached => Erase.Reclamation.recovery_root_keeps_its_keys sound.1 live reached⟩
+
+open Reclaim in
+theorem released_history_has_no_live_owner {held after : State} {epoch : Option Epoch}
+    {id : RootId} {root : Root} {why : Reason} (live : held.live id root)
+    (released : Reclaim.apply held epoch (.release id why) = .ok after) :
+    ∀ candidate, ¬ after.live id candidate := by
+  have drafted := (apply_sound released).2.2
+  simp [draft, live.1, live.2.2] at drafted
+  subst after
+  intro candidate active
+  have absent := active.2.2
+  simp at absent
+
+private def recordsErase {Value : Type} : Core.Op Value → Bool
+  | .erase .. => true
+  | _ => false
+
+/-- Erasure::record folds once per version even when several operations erase.
+Inert slots still occupy their original indices. -/
+def eraseTimeAt {Value : Type} (view : Log.View (Compose.Database.Slot Value)) (index : Nat) :
+    Option Time :=
+  match view.history[index]? with
+  | some (some frame) =>
+    match frame.stored.entry with
+    | .batch batch =>
+      if batch.ops.any recordsErase
+      then some batch.t_c else none
+    | _ => none
+  | _ => none
+
+def physicalEraseAdmissions {Value : Type} (view : Log.View (Compose.Database.Slot Value)) :
+    List (Pos × Time) :=
+  (List.range view.head).filterMap fun index =>
+    (eraseTimeAt view index).map fun time => (index + 1, time)
+
+/-- The indexed ledger object must carry the admission time of this very slot. -/
+def matchedInflight {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (entry : Pos → Option (Time × Nat)) (position : Pos) : Option Nat :=
+  match entry position with
+  | none => none
+  | some (time, micros) => if eraseTimeAt view (position - 1) = some time then some micros else none
+
+private theorem recorded_erase_at_index {Value : Type} {view : Log.View (Compose.Database.Slot Value)}
+    {table : Core.TableRef} {event : Event Iid Value} (marker : Execution.RecordedErasure view table event) :
+    eraseTimeAt view (marker.position - 1) = some event.time ∧
+      (marker.position, event.time) ∈ physicalEraseAdmissions view := by
+  obtain ⟨frame, found, stored⟩ := marker.located
+  have erased : marker.batch.ops.any recordsErase = true :=
+    List.any_eq_true.mpr ⟨_, List.mem_of_getElem? marker.operation, rfl⟩
+  have exactTime : eraseTimeAt view (marker.position - 1) = some event.time := by
+    simp [eraseTimeAt, found, stored, erased, marker.time]
+  refine ⟨exactTime, ?_⟩
+  unfold physicalEraseAdmissions
+  refine List.mem_filterMap.mpr ⟨marker.position - 1, ?_, ?_⟩
+  · exact List.mem_range.mpr (List.getElem?_eq_some_iff.mp found).1
+  · simp only [exactTime, Option.map_some, Nat.sub_add_cancel marker.positive]
+
+open Erase.Inflight in
+/-- Derive the obligation from the physical operation, without a supplied list of missed markers.
+An erase between cut and seen belongs to admission even when the ordinary correction there does not.
+An erase beyond seen needs its own recorded bound and the fresh round. -/
+theorem held_marker_covered_or_witnessed {Value : Type}
+    {params : Params} {env : Environment} (shared : Assumptions params env)
+    {check : KeeperRound} (verified : check ∈ env.keeperRounds)
+    {earlier later : Log.View (Compose.Database.Slot Value)} (grows : earlier.Grows later)
+    (valid : Core.WF (later.history.filterMap Core.frameEntry))
+    {cut seen : Pos} {cap : Core.Time} {basis : Basis}
+    (captured : Execution.physicalReadBasis earlier cut seen cap = some basis)
+    {table : Core.TableRef} {event : Event Iid Value} (marker : Execution.RecordedErasure later table event)
+    (entry : Pos → Option (Core.Time × Nat)) (ledger : Option Core.Time)
+    (served : ∃ result, resolveOwn (matchedInflight later entry)
+        ((physicalEraseAdmissions later).filter fun pair => decide (seen < pair.1)) none = some result ∧
+      beforeEach (check.witnessed.latestBeginUs + deliveryMargin) result ∧
+      beforeEach (check.witnessed.latestBeginUs + deliveryMargin) ledger) :
+    (marker.position ≤ seen ∧ Core.Temporal.atAdmission basis event = true) ∨
+      (seen < marker.position ∧ ∃ micros, entry marker.position = some (event.time, micros) ∧
+        check.origin < acknowledgeBy ⟨event.time, micros⟩ deliveryMargin) := by
+  by_cases observed : marker.position ≤ seen
+  · have stable := Execution.physical_read_basis_stable_at_old_pair grows captured
+    have horizon : basis.seen = Execution.recordedTimeThrough later seen := by
+      dsimp only [Execution.physicalReadBasis] at stable
+      split at stable
+      · cases stable
+        rfl
+      · contradiction
+    exact Or.inl ⟨observed, by
+      simp [Core.Temporal.atAdmission, marker.is_marker, horizon, (marker.time_matches_cut valid seen).mpr observed]⟩
+  · have missed := Nat.lt_of_not_ge observed
+    obtain ⟨atIndex, member⟩ := recorded_erase_at_index marker
+    obtain ⟨micros, found, before⟩ := folded_delivery_round_precedes_each_cutoff shared verified
+      (matchedInflight later entry) (physicalEraseAdmissions later) seen ledger served
+      (marker.position, event.time) member missed
+    refine Or.inr ⟨missed, micros, ?_, before⟩
+    change matchedInflight later entry marker.position = some micros at found
+    cases located : entry marker.position with
+    | none => simp [matchedInflight, located] at found
+    | some pair =>
+      obtain ⟨time, bound⟩ := pair
+      by_cases same : event.time = time
+      · subst time
+        simp [matchedInflight, located, atIndex] at found
+        rw [found]
+      · simp [matchedInflight, located, atIndex, same] at found
+
+theorem repeated_erase_in_one_slot_cannot_authorize_an_adjacent_or_mistimed_lookup :
+    let digest : Core.Digest := Vector.replicate 32 0
+    let scope : Core.EraseScope := ⟨⟨"public", "notes"⟩, [Vector.replicate 16 0]⟩
+    let batch : Core.Batch Unit := ⟨7, [.erase scope 2, .erase scope 2], none, none⟩
+    let frame : Core.Framed Unit := ⟨2, ⟨digest, none⟩, ⟨.batch batch, digest⟩⟩
+    let view : Log.View (Compose.Database.Slot Unit) := ⟨[none, some frame], 0, by decide⟩
+    let resolve := fun entry => Erase.Inflight.resolveOwn (matchedInflight view entry)
+      (physicalEraseAdmissions view) none
+    physicalEraseAdmissions view = [(2, 7)] ∧
+      resolve (fun p => if p = 1 then some (7, 60000000) else none) = none ∧
+      resolve (fun _ => some (6, 60000000)) = none ∧
+      resolve (fun _ => some (7, 60000000)) =
+        some (some (Erase.Inflight.deadline 7 60000000)) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 end RTDB.System.Assumptions

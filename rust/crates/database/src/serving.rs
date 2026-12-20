@@ -643,10 +643,7 @@ impl HostedDatabase {
     }
 
     pub async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
-        cancellation.run_until_cancelled(async {
-            let head = self.current_head().await?;
-            self.handle.check_erased_since(&head, basis).await
-        }).await.ok_or_else(interrupted)?
+        cancellation.run_until_cancelled(self.handle.check_erased_since(basis)).await.ok_or_else(interrupted)?
     }
 
     pub async fn release_read(

@@ -996,6 +996,33 @@ async fn a_continuation_resumed_after_an_erase_is_refused_before_it_reads_a_row(
 }
 
 #[tokio::test]
+async fn a_held_prefix_survives_correction_but_rewrite_cannot_renew_its_delivery() {
+    let (cell, clock, writer, seat) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let first = writer.write().transact(note(1, 1, "original").into(), &cancel).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    let held = writer.query().admit(ReadSelector::exact(first.basis), clock.now(), &cancel).await.unwrap();
+    let basis = InflightBasis::of(&held);
+    clock.advance_to(20);
+    writer.write().transact(note(2, 1, "corrected").into(), &cancel).await.unwrap();
+    seat.maintenance().retained_root(None).await.unwrap();
+    assert_eq!(titles(held.clone(), &cell).await, vec![Value::Utf8("original".into())]);
+    writer.placed().check_erased_since(&basis, &cancel).await.unwrap();
+    let latest = writer.query().admit(latest(), clock.now(), &cancel).await.unwrap();
+    assert_eq!(titles(latest, &cell).await, vec![Value::Utf8("corrected".into())]);
+
+    let erased = writer.write().transact(erase_note(3, 1).into(), &cancel).await.unwrap();
+    rewrite_erasures(&cell, Uuid::from_u128(1), &seat).await;
+    let cutoff = fixtures::lineage::erase_serve_cutoff(erased.system_time);
+    cell.set_keeper_interval(cutoff.0 - 1, cutoff.0);
+    assert_eq!(writer.placed().check_erased_since(&basis, &cancel).await.unwrap_err().code.name,
+        "rtdb/erased-since-basis");
+    drop(held);
+    let reopened = writer.query().admit(ReadSelector::exact(first.basis), clock.now(), &cancel).await.unwrap();
+    assert!(titles(reopened, &cell).await.is_empty());
+}
+
+#[tokio::test]
 async fn a_stream_crossing_an_erases_in_flight_deadline_is_refused_and_then_re_bases() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);
@@ -4718,6 +4745,10 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(value_at(&reader, Some(second.basis.position()), &cancel).await.unwrap(), "two");
     assert_eq!(value_at(&reader, Some(third.basis.position()), &cancel).await.unwrap(), "three");
 
+    let held = reader.query().admit(ReadSelector::exact(first.basis), first.system_time, &cancel).await.unwrap();
+    let delivery = InflightBasis::of(&held);
+    reader.placed().check_erased_since(&delivery, &cancel).await.unwrap();
+
     // First in-place restore back to `second`: positions in (second, m1) become undone.
     writer.restore_to(second.system_time).await.unwrap();
     let m1 = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
@@ -4733,6 +4764,8 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(rtdb_database::read_capture::resolve(&head1, &files1, ReadSelector::as_of(second.system_time)).await.unwrap().basis, second.basis);
 
     let reader_after_first = Attachment::new(HostedDatabase::new(handle1, Arc::clone(&cell.memory)));
+    assert_eq!(reader_after_first.placed().check_erased_since(&delivery, &cancel).await.unwrap_err().code.name,
+        "rtdb/erased-since-basis");
     let refused = value_at(&reader_after_first, Some(third.basis.position()), &cancel).await.unwrap_err();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE, "after restore, reading p in (cap, marker) refuses Undone and never returns S_cap");
     assert_eq!(refused.context["restored-marker"], m1);

@@ -286,7 +286,9 @@ impl Read {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for Read {
-    fn erase_position(&self) -> u64 { self.head().cut().basis.position() }
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+        rtdb_fold_core::erasure::EraseBasis::erase_head(self.head())
+    }
     fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
 }
 
@@ -398,7 +400,7 @@ mod tests {
             private.cut().require_floor(base.cut().basis)?;
             assert_eq!(private.cut().require_floor(Basis::new([7; 16], 1)).unwrap_err().code, crate::errors::BASIS_AHEAD);
             assert_eq!(private.cut().require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
-            assert_eq!(private.erase_position(), base.erase_position());
+            assert_eq!(private.erase_head(), base.erase_head());
             assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
             assert!(private.erase_masks().closes(&[1; 32]));
             assert_eq!(private.snapshot().tx_basis(), Some(key));

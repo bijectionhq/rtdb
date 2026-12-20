@@ -321,8 +321,8 @@ impl AdmittedCut {
 }
 
 impl rtdb_fold_core::erasure::EraseBasis for AdmittedCut {
-    fn erase_position(&self) -> u64 {
-        rtdb_fold_core::erasure::EraseBasis::erase_position(self.head())
+    fn erase_head(&self) -> (rtdb_value::coord::Cut, Option<rtdb_value::coord::Version>) {
+        rtdb_fold_core::erasure::EraseBasis::erase_head(self.head())
     }
 
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> {

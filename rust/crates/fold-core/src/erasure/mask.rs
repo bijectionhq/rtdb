@@ -728,22 +728,26 @@ impl LineageErasures {
 
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
     /// an earlier `t_e`, or not at all, or `held` has yet to close a unit digest. Each erase's own recorded deadline
-    /// counts, and `unrecorded` gives one for a coordinate erase that recorded none.
-    pub fn earliest_unheld_deadline(&self, held: &Self, unrecorded: impl Fn(Timestamp) -> Timestamp) -> Option<Timestamp> {
+    /// counts. Equal high water marks do not identify the contributing boundaries.
+    pub fn earliest_unheld_deadline(&self, held: &Self) -> rtdb_value::error::Result<Option<Timestamp>> {
         use std::ops::Bound::{Excluded, Included, Unbounded};
-        let missed_units = self.closed.iter().filter_map(|(unit, deadline)| {
+        let recorded = |time| self.inflight_until.get(&time).copied().ok_or_else(||
+            rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
+                "The missed erase has no recorded in-flight deadline. Re-open the read"));
+        let mut earliest = self.closed.iter().filter_map(|(unit, deadline)| {
             (!held.closes(unit)).then_some(*deadline)
-        });
-        if self.own_read_through == held.own_read_through && self.read_through == held.read_through {
-            return missed_units.min();
-        }
+        }).min();
         let missed_ledger = self.boundaries.iter().flat_map(|(table, rows)| {
             let known = held.boundaries(table);
             rows.iter().flat_map(move |(iid, boundaries)| {
                 let known = known.and_then(|rows| rows.get(iid));
                 boundaries.iter().filter(move |boundary| known.is_none_or(|known| !known.contains(*boundary)))
             })
-        }).map(|boundary| self.inflight_until.get(&boundary.time).copied().unwrap_or_else(|| unrecorded(boundary.time)));
+        });
+        for boundary in missed_ledger {
+            let deadline = recorded(boundary.time)?;
+            earliest = Some(earliest.map_or(deadline, |prior| prior.min(deadline)));
+        }
         let mut missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
             iids.marks().filter_map(move |(iid, mark)| {
@@ -757,11 +761,13 @@ impl LineageErasures {
             iids.exact().filter(move |(iid, version, _)| held.is_none_or(|held| held.tombstoned_at(*iid, version.time, version.version, version.ordinal).is_none()))
                 .map(|(_, _, (t_e, _))| (None, t_e))
         }));
-        missed.into_iter().filter_map(|(through, t_e)| {
+        for (through, t_e) in missed {
             let from = through.map_or(Unbounded, Excluded);
-            let retained = self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e));
-            self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()
-        }).chain(missed_units).chain(missed_ledger).min()
+            let deadline = self.inflight_until.range((from, Included(t_e)))
+                .fold(recorded(t_e)?, |prior, (_, until)| prior.min(*until));
+            earliest = Some(earliest.map_or(deadline, |prior| prior.min(deadline)));
+        }
+        Ok(earliest)
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
@@ -1057,9 +1063,8 @@ mod tests {
         current.record_boundaries(issuer(2), &subjects);
         current.read_through(issuer(2), Some(0));
         current.record_inflight_until(Timestamp(20), Timestamp(50));
-        let unrecorded = |_| panic!("a committed boundary carries a recorded deadline");
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(50)));
-        assert_eq!(current.earliest_unheld_deadline(&current, unrecorded), None);
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), Some(Timestamp(50)));
+        assert_eq!(current.earliest_unheld_deadline(&current).unwrap(), None);
     }
 
     #[test]
@@ -1075,9 +1080,8 @@ mod tests {
         let mut current = resolution.clone();
         current.extend_inherited(&ancestor);
         current.extend(&resolution);
-        let unrecorded = |_| panic!("a closed unit always has a recorded deadline");
-        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(40)));
-        assert_eq!(current.earliest_unheld_deadline(&current, unrecorded), None);
+        assert_eq!(current.earliest_unheld_deadline(&held).unwrap(), Some(Timestamp(40)));
+        assert_eq!(current.earliest_unheld_deadline(&current).unwrap(), None);
     }
 
     #[test]

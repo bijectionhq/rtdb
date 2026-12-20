@@ -101,7 +101,7 @@ async fn held_catalog_and_resident_tables_share_the_admitted_fold() {
         let read = capture.read();
         assert_eq!(read.cut(), cut.cut());
         assert!(Arc::ptr_eq(&read.head().meta, &cut.head().meta));
-        assert_eq!(read.erase_position(), cut.erase_position());
+        assert_eq!(read.erase_head(), cut.erase_head());
         assert!(Arc::ptr_eq(&read.erase_masks(), &cut.erase_masks()));
     }
 }

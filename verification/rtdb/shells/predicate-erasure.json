@@ -60,8 +60,8 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "the fold supplies one paired suffix to the writer": "let own = head\\.erases_above\\(basis\\.position\\)\\?;\\s*let \\(current, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(own\\)\\.await\\?;",
-        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return None; \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks, \\|t_e\\| unrecorded\\.deadline\\(t_e\\)\\).*?let ledger = basis\\.ledger_deadline\\(head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), current\\);\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};"
+        "the writer receives the held head and marker before fresh family admission": "let \\(meta, own_deadline, keeper_time\\) = writes\\.erase_inflight\\(basis\\.head, basis\\.restore\\)\\.await\\?;\\s*let admission = database\\.admit_replica_read\\(None\\)\\.await\\?;\\s*let masks = admission\\.family_closure\\(\\);\\s*basis\\.require_family_unchanged\\(masks\\)\\?;",
+        "work checks both masks and folded erases beyond its basis": "(?s)if Arc::ptr_eq\\(masks, &self\\.masks\\) \\{ return Ok\\(None\\); \\}\\s*masks\\.earliest_unheld_deadline\\(&self\\.masks\\).*?let ledger = basis\\.ledger_deadline\\(masks\\)\\?;\\s*let Some\\(deadline\\) = own_deadline\\.into_iter\\(\\)\\.chain\\(ledger\\)\\.min\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};"
       }
     },
     {
@@ -70,7 +70,7 @@
       ],
       "require": {
         "the applied head supplies read masks": "impl\\s+rtdb_fold_core::erasure::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold_core::erasure::LineageErasures>\\s+\\{\\s+crate::read::masks\\(self\\)\\s+\\}",
-        "the applied head supplies folded own erases beyond the captured position": "pub fn erases_above\\(&self, position: u64\\) -> Result<Vec<\\(u64, Timestamp\\)>> \\{\\s*self\\.meta\\.erasure\\(\\)\\.erases_above\\(position\\)\\s*\\}"
+        "the applied head supplies folded own erases beyond the captured position": "(?s)pub fn erases_since\\(.*?self\\.meta\\.require_applied\\(held\\)\\?;\\s*if self\\.meta\\.last_restore_marker\\(\\) != restore \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,.*?\\}\\s*self\\.meta\\.erasure\\(\\)\\.erases_above\\(held\\.position\\(\\)\\)"
       }
     },
     {
@@ -96,9 +96,9 @@
       "require": {
         "duplicate records preserve the earlier in-flight deadline": "let\\s+recorded\\s+=\\s+self\\.inflight_until\\.entry\\(t_e\\)\\.or_insert\\(until\\);\\s+\\*recorded\\s+=\\s+\\(\\*recorded\\)\\.min\\(until\\);",
         "an IID masked only through an earlier admission still misses the next one": "let\\s+through\\s+=\\s+held\\.and_then\\(\\|held\\|\\s+held\\.mark\\(iid\\)\\);\\s+through\\.is_none_or\\(\\|through\\|\\s+through\\s+<\\s+mark\\)\\.then_some\\(\\(through\\.map\\(\\|mark\\| mark\\.time\\),\\s+mark\\.time\\)\\)",
-        "the deadline spans all recorded admissions above the held mask": "let\\s+from\\s+=\\s+through\\.map_or\\(Unbounded,\\s+Excluded\\);\\s+let\\s+retained\\s+=\\s+self\\.inflight_until\\.get\\(\\&t_e\\)\\.copied\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+unrecorded\\(t_e\\)\\);\\s+self\\.inflight_until\\.range\\(\\(from,\\s+Included\\(t_e\\)\\)\\)\\.map\\(\\|\\(_,\\s+until\\)\\|\\s+\\*until\\)\\.chain\\(\\[retained\\]\\)\\.min\\(\\)\\s+\\}\\)\\.chain\\(missed_units\\)\\.chain\\(missed_ledger\\)\\.min\\(\\)",
-        "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked": "(?s)let missed_ledger = self\\.boundaries\\.iter\\(\\)\\.flat_map\\(\\|\\(table, rows\\)\\| \\{\\s*let known = held\\.boundaries\\(table\\);\\s*rows\\.iter\\(\\)\\.flat_map\\(move \\|\\(iid, boundaries\\)\\| \\{\\s*let known = known\\.and_then\\(\\|rows\\| rows\\.get\\(iid\\)\\);\\s*boundaries\\.iter\\(\\)\\.filter\\(move \\|boundary\\| known\\.is_none_or\\(\\|known\\| !known\\.contains\\(\\*boundary\\)\\)\\).*?self\\.inflight_until\\.get\\(&boundary\\.time\\)\\.copied\\(\\)\\.unwrap_or_else\\(\\|\\| unrecorded\\(boundary\\.time\\)\\).*?chain\\(missed_ledger\\)\\.min\\(\\)",
-        "a missed unit closure supplies its deadline even without an IID or a local erase position": "let missed_units = self\\.closed\\.iter\\(\\)\\.filter_map\\(\\|\\(unit, deadline\\)\\| \\{\\s+\\(!held\\.closes\\(unit\\)\\)\\.then_some\\(\\*deadline\\)\\s+\\}\\);\\s+if self\\.own_read_through == held\\.own_read_through \\&\\& self\\.read_through == held\\.read_through \\{\\s+return missed_units\\.min\\(\\);\\s+\\}",
+        "the deadline spans all recorded admissions above the held mask": "let from = through\\.map_or\\(Unbounded, Excluded\\);\\s*let deadline = self\\.inflight_until\\.range\\(\\(from, Included\\(t_e\\)\\)\\)\\s*\\.fold\\(recorded\\(t_e\\)\\?, \\|prior, \\(_, until\\)\\| prior\\.min\\(\\*until\\)\\);\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|prior\\| prior\\.min\\(deadline\\)\\)\\);",
+        "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked": "(?s)let missed_ledger = self\\.boundaries\\.iter\\(\\)\\.flat_map\\(\\|\\(table, rows\\)\\| \\{\\s*let known = held\\.boundaries\\(table\\);.*?let known = known\\.and_then\\(\\|rows\\| rows\\.get\\(iid\\)\\);\\s*boundaries\\.iter\\(\\)\\.filter\\(move \\|boundary\\| known\\.is_none_or\\(\\|known\\| !known\\.contains\\(\\*boundary\\)\\)\\).*?for boundary in missed_ledger \\{\\s*let deadline = recorded\\(boundary\\.time\\)\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|prior\\| prior\\.min\\(deadline\\)\\)\\);",
+        "a missed unit closure supplies its deadline even without an IID or a local erase position": "let mut earliest = self\\.closed\\.iter\\(\\)\\.filter_map\\(\\|\\(unit, deadline\\)\\| \\{\\s*\\(!held\\.closes\\(unit\\)\\)\\.then_some\\(\\*deadline\\)\\s*\\}\\)\\.min\\(\\);\\s*let missed_ledger =",
         "joining a closure preserves the earliest recorded deadline of each unit": "let earliest = self\\.closed\\.entry\\(unit\\)\\.or_insert\\(deadline\\);\\s*\\*earliest = \\(\\*earliest\\)\\.min\\(deadline\\);[\\s\\S]*?for \\(&unit, &deadline\\) in &other\\.closed \\{\\s*self\\.close_units\\(\\[unit\\], deadline\\);\\s*\\}"
       }
     },
@@ -107,7 +107,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+rtdb_erase_ledger::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)"
+        "the exact ledger admission supplies the bound or refuses": "(?s)let entry = rtdb_erase_ledger::erase_ledger::written_entry\\(\\s*self\\.database\\.store\\.as_ref\\(\\), &options\\.domain, options\\.database, position,\\s*\\)\\.await\\?\\.filter\\(\\|entry\\| entry\\.t_e == admitted\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,.*?\\}\\)\\?;\\s*Ok\\(entry\\.inflight\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\)"
       }
     },
     {
@@ -139,7 +139,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s*let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_inflight\\(position\\)\\.await\\?\\.deadline\\(admitted\\);\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(current, earliest, witnesses\\)\\)"
+        "the actor resolves each missed erase at its recorded in-flight bound": "db\\.refresh_current\\(\\)\\.await\\?;\\s*let head = db\\.head\\(\\);\\s*let own = head\\.erases_since\\(held, restore\\)\\?;\\s*let erasure = db\\.erasure\\(\\);\\s*let mut earliest: Option<Timestamp> = None;\\s*for \\(position, admitted\\) in own \\{\\s*let deadline = erasure\\.recorded_deadline\\(position, admitted\\)\\.await\\?;\\s*earliest = Some\\(earliest\\.map_or\\(deadline, \\|held\\| held\\.min\\(deadline\\)\\)\\);\\s*\\}\\s*Ok\\(\\(Arc::clone\\(&head\\.meta\\), earliest, db\\.keeper_time_source\\(\\)\\)\\)"
       }
     },
     {

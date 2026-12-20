@@ -178,9 +178,16 @@ A reader at 1024 can miss erase 1025 even when both share one deadline entry.
 An individual admission can no longer be reconstructed for that span, so delivery below its end refuses and closure retires through its end.
 A reader at or above the endpoint still owes the ledger check.
 The checkpoint records either an admission time or a strictly later endpoint, and the continuation digest includes each observation even after an earlier closure.
-`check_erased_since` takes one exact suffix from the held head and sends each position with its admission time.
-The writer resolves the existing positional lookup for every pair, returning only the earliest cutoff after all lookups finish.
-A failed lookup aborts the round.
+`check_erased_since` sends the database cut and last restore marker captured by `EraseBasis::erase_head`.
+`WriterControl::EraseInflight` refreshes even for fixed and followed row sources and rejects a fenced refresh or recovery in progress.
+`HeadState::erases_since` requires the same database, sufficient folded version and unchanged restore marker before asking the bounded register for its suffix.
+The fold and `taints` use the transaction receipt version and system time, so `recorded_deadline` reads only that version and compares the time.
+A missing entry, including an effect with no notice, requires reopening the read.
+A neighboring entry or a later policy increase cannot extend the window.
+The writer returns the minimum only after every lookup succeeds, together with the same metadata for ancestor retirement checks.
+Equal ledger frontiers do not replace boundary comparison, and a missed coordinate without a recorded deadline refuses.
+Beyond replay and fresh mask acquisition, one release visits at most 1024 open entries and checks retirement for each ancestor.
+For M mask contributions and D recorded times, comparing ordered masks and scanning overlapping deadline ranges costs up to O(M log(M + 1) + M D) time and O(M) temporary ranges, in addition to the held catalog, masks and provider work.
 The independent mask deadline participates even for an empty suffix.
 A nonempty minimum requires a fresh keeper upper bound strictly before the cutoff less the delivery margin.
 
