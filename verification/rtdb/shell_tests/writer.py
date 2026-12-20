@@ -828,11 +828,17 @@ class WriterShellTests(ShellCase):
         for original, replacement in (
             ("let seal = UnitHeader::parse(&key, &sealed)?.seal;\n            self.open_sealed(&key, &sealed).await?;",
              "let seal = UnitHeader::parse(&key, &sealed)?.seal;"),
+            ("self.ship_copy(&key, sealed).await?;", "self.ship_copy(&key, sealed).await.ok();"),
+            ("self.keys.cover(&units).await", "Ok(())"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
+
+        law = "coverage rejects conflicting objects and publishes only missing ordinals on the original ring"
+        for original, replacement in (
             ("rings.entry(seal.ring()).or_default().entry(seal.object)",
              "rings.entry(other_ring).or_default().entry(seal.object)"),
-            ("self.keys.publish_names(ring, &names).await?;",
-             "self.keys.publish_names(other_ring, &names).await?;"),
-            ("history.ship(&key, sealed).await?;", "history.ship(&key, sealed).await.ok();"),
+            ("self.publish_names(ring, &names).await?;",
+             "self.publish_names(other_ring, &names).await?;"),
         ):
             self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 

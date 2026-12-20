@@ -37,7 +37,15 @@
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
-        "republishing authenticates each stored unit and writes to the original keyring": "pub async fn publish_erase_closure\\(&self, names: impl IntoIterator<Item = ObjectKey>\\) -> Result<\\(\\)> \\{\\s*let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new\\(\\);\\s*for key in names \\{\\s*if KeyFamily::of\\(&key\\)\\? != KeyFamily::EraseLedger \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*let ctx = self\\.read_ctx\\.current\\(\\);\\s*let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh, &ctx\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open_sealed\\(&key, &sealed\\)\\.await\\?;\\s*if let Some\\(history\\) = &self\\.recovery_history \\{\\s*history\\.ship\\(&key, sealed\\)\\.await\\?;\\s*\\}\\s*match rings\\.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\) \\{\\s*std::collections::btree_map::Entry::Vacant\\(slot\\) => \\{ slot\\.insert\\(key\\.to_string\\(\\)\\); \\}\\s*std::collections::btree_map::Entry::Occupied\\(slot\\) if slot\\.get\\(\\) == key\\.as_str\\(\\) => \\{\\}\\s*std::collections::btree_map::Entry::Occupied\\(_\\) => return Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\),\\s*\\}\\s*\\}\\s*for \\(ring, names\\) in rings \\{\\s*self\\.keys\\.publish_names\\(ring, &names\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "republishing authenticates each stored unit and writes to the original keyring": "(?s)pub async fn publish_erase_closure\\(&self, names: impl IntoIterator<Item = ObjectKey>\\).*?for key in names \\{\\s*if KeyFamily::of\\(&key\\)\\? != KeyFamily::EraseLedger \\{\\s*return Err\\(Error::InvalidKey\\(key\\.to_string\\(\\)\\)\\);\\s*\\}\\s*let ctx = self\\.read_ctx\\.current\\(\\);\\s*let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh, &ctx\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open_sealed\\(&key, &sealed\\)\\.await\\?;\\s*self\\.ship_copy\\(&key, sealed\\)\\.await\\?;\\s*units\\.push\\(\\(key, seal\\)\\);\\s*\\}\\s*self\\.keys\\.cover\\(&units\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings.rs"
+      ],
+      "require": {
+        "coverage rejects conflicting objects and publishes only missing ordinals on the original ring": "(?s)pub async fn cover\\(&self, units: &\\[\\(ObjectKey, UnitSeal\\)\\]\\).*?for \\(object, seal\\) in units.*?rings\\.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\).*?slot\\.insert\\(object\\.to_string\\(\\)\\).*?slot\\.get\\(\\) == object\\.as_str\\(\\).*?return Err\\(Error::ConflictingObject.*?for \\(ring, mut names\\) in rings.*?self\\.named_objects\\(ring\\)\\.await\\?.*?return Err\\(Error::KeyPunctured.*?held != name.*?return Err\\(Error::ConflictingObject.*?names\\.retain\\(\\|ordinal, _\\| !held\\.contains_key\\(&u32::from\\(\\*ordinal\\)\\)\\);.*?self\\.publish_names\\(ring, &names\\)\\.await\\?;"
       }
     },
     {

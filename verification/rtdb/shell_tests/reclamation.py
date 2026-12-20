@@ -282,10 +282,17 @@ class ReclamationShellTests(ShellCase):
         custody = "the retained cut alone admits a catalog transfer before claim release"
         revision = "republication preserves captured seals and invalidates stale completion"
         for law, original, mutant in (
+            ("checkout refuses the wrong claim mount before tagging", "if !tag.covers(self) {", "if false {"),
+            ("transfer registers its original bucket before send and refuses a different mount at retirement",
+             "self.register_transfer(key, history.bucket_name()).await?;", ""),
+            ("transfer registers its original bucket before send and refuses a different mount at retirement",
+             "self.recovery_history.as_ref().map(|history| history.bucket_name()) != Some(bucket)", "false"),
+            ("only a quiescent observed revision can close",
+             "Admission::Closed { target }.encode(&self.register)?", "Admission::Closed { target: RecoveryTarget::Local }.encode(&self.register)?"),
             (custody, "for &(at, digest) in family.root_set.published.iter().rev() {", "for &(at, digest) in candidates.iter() {"),
             (custody, "if candidates.remove(&key) { rooted.insert(key); }", "rooted.insert(key);"),
             (custody, "self.storage.units().keys().cover(&sealed).await?;", ""),
-            ("an exact object the same record adds stays out of collection", "if !revision.reserve(&key).await? {", "if false {"),
+            ("an exact object the same record adds stays out of collection", "if !revision.reserve(probe).await? {", "if false {"),
             (revision, "if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {", "if false {"),
             (revision, "store.head_fresh(object.key()).await?;", ""),
             (revision, "if &current != observed { return Ok(None); }", ""),
