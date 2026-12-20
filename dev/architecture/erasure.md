@@ -56,6 +56,26 @@ The historical claim retains identities without images independently of catalog 
 Until disposal admission, an interrupted birth without an image refuses this pass without permanently marking the child retired.
 A settled member disposal still needs keeper time past its lease, and its log end remains distinct from the paying issuer position.
 
+A settled cut cannot replace the custody index.
+Compare a released child with no further registration to one with an interrupted registration under that child after the scan.
+The old archive is identical, but the next writer must include the new ID and the worker owes its review.
+A helper paused in `finish_child_edit` after reading the birth can repeat the custody write after disposal, before rechecking the child.
+A changed parent cannot cancel the old route.
+No atomic subtree seal against every helper exists.
+Even a sealed subtree would need its exact per-root reachable IDs for future masks and audits, including negative membership queries.
+Keeping the edges also leaves birth paths, restore cuts, old readers and disposal leases under their existing owners.
+
+`ErasureRecords::state` lists the issuer first and the other log keys in ascending order.
+`PurgeArchive::publish` checks the stored proposal against the entry and mounted medium before one CAS replaces it with `PublishedDelta`.
+A stop leaves either the full invisible proposal or the compact winner.
+A losing publisher reopens the winner and compares the entry again.
+The member map already supplies every discharged ID, but two receipts with identical discharges can differ by a loss predecessor requiring only log review.
+Retain precisely those extra IDs and the original Log line, whose count and digest are checked against the reconstructed order.
+For R reviewed databases and D member discharges, the published list shrinks from R to R−D identities.
+Publication and reopening use O(R log(R+1)) time and O(R) temporary space including receipt validation.
+The archive still needs O(R) identity and discharge state, plus the other receipt evidence.
+Ordered removal still requires current review, including later sources and reader deadlines.
+
 For a closure bound M the walk queues at most M distinct UUIDs and spends at most 2M LIST calls of at most 128 entries, including empty continuations.
 A stable tree with N nodes has N parent scans and N−1 edges, so even one entry per nonempty page plus one final page per parent fits that budget.
 A failed or over-budget walk supplies no partial authority.

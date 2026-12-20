@@ -1441,6 +1441,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delayed_link_write_and_later_registration_preserve_distinct_historical_routes() {
+        let store = rtdb_unit_store::memory::units();
+        let [issuer, child, other, later] = [1, 2, 3, 4].map(Uuid::from_u128);
+        record_child(&store, issuer, child, FORK, None).await.unwrap();
+        let delayed = child_entry(issuer, CUSTODY, child).unwrap();
+        hold_disposing_child(&store, issuer, child).await.unwrap();
+        forget_child(&store, issuer, child).await.unwrap();
+        remove(&store, child).await.unwrap();
+        release_disposing_child(&store, issuer, child).await.unwrap();
+        assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
+        delayed.write(&store, framed(FORMAT, &[])).await.unwrap();
+        assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
+        assert!(children(&store, issuer).await.unwrap().is_empty());
+
+        // At the lineage boundary an unplaced manifest has been removed.
+        record_child(&store, other, child, FORK, None).await.unwrap();
+        record_loss(&store, child, later, 7, None).await.unwrap();
+        assert_eq!(lineage(&store, child).await.unwrap().parent(), Some(other));
+        for root in [issuer, other] {
+            assert_eq!(descendants(&store, root).await.unwrap(), [child, later]);
+        }
+    }
+
+    #[tokio::test]
     async fn an_interrupted_unlink_keeps_the_parent_until_the_count_is_settled() {
         let store = rtdb_unit_store::memory::units();
         let [parent, child] = [1, 2].map(Uuid::from_u128);

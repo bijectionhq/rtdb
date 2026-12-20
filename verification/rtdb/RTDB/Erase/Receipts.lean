@@ -625,6 +625,99 @@ theorem child_survives_unlink (issuer child restored : Nat) (later : List Custod
       issuer restored := by
   exact Descends.step (parent := child) (Descends.step .root (by simp)) (by simp)
 
+/-- The order of the durable Log input matters, even when membership agrees. -/
+private theorem ascending_unique {xs ys : List Nat}
+    (left : xs.Pairwise (· < ·)) (right : ys.Pairwise (· < ·))
+    (same : ∀ db, db ∈ xs ↔ db ∈ ys) : xs = ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => rfl
+    | cons y ys => exact False.elim (by simpa using (same y).mpr (by simp))
+  | cons x xs ih =>
+    cases ys with
+    | nil => exact False.elim (by simpa using (same x).mp (by simp))
+    | cons y ys =>
+      obtain ⟨lx, tx⟩ := List.pairwise_cons.mp left
+      obtain ⟨ly, ty⟩ := List.pairwise_cons.mp right
+      have heads : x = y := by
+        by_contra different
+        have xy := lx y ((List.mem_cons.mp ((same y).mpr (by simp))).resolve_left (Ne.symm different))
+        have yx := ly x ((List.mem_cons.mp ((same x).mp (by simp))).resolve_left different)
+        omega
+      subst y
+      apply congrArg (List.cons x)
+      apply ih tx ty
+      intro db
+      by_cases head : db = x
+      · subst db
+        exact ⟨fun h => False.elim (Nat.lt_irrefl _ (lx _ h)),
+          fun h => False.elim (Nat.lt_irrefl _ (ly _ h))⟩
+      · simpa [head] using same db
+
+/-- Both lists exclude the issuer, whose position is fixed by the cut.
+    The input keys come from the discharge map, independently of the Log sequence. -/
+def extraReviews (keys tail : List Nat) : List Nat :=
+  tail.filter fun db => !decide (db ∈ keys)
+
+def reopenReviews (issuer : Nat) (keys extras : List Nat) : List Nat :=
+  issuer :: (keys ++ extras).mergeSort (fun a b => decide (a ≤ b))
+
+theorem published_reviews_exact {issuer : Nat} {keys tail : List Nat}
+    (mapOrder : keys.Pairwise (· < ·)) (logOrder : tail.Pairwise (· < ·))
+    (logged : ∀ db ∈ keys, db ∈ tail) :
+    reopenReviews issuer keys (extraReviews keys tail) = issuer :: tail := by
+  have selected : tail.filter (fun db => decide (db ∈ keys)) = keys := by
+    apply ascending_unique (logOrder.filter _) mapOrder
+    intro db
+    simp only [List.mem_filter, decide_eq_true_eq]
+    exact ⟨And.right, fun h => ⟨logged db h, h⟩⟩
+  have partition := List.filter_append_perm (fun db => decide (db ∈ keys)) tail
+  rw [selected] at partition
+  let le := fun a b : Nat => decide (a ≤ b)
+  have trans : ∀ a b c, le a b → le b c → le a c := by simp [le] <;> omega
+  have total : ∀ a b, le a b || le b a := by simp [le] <;> omega
+  unfold reopenReviews
+  apply congrArg (List.cons issuer)
+  exact List.Perm.eq_of_pairwise
+    (fun a b _ _ ab ba => Nat.le_antisymm (of_decide_eq_true ab) (of_decide_eq_true ba))
+    (List.pairwise_mergeSort trans total (keys ++ extraReviews keys tail))
+    (logOrder.imp (fun h => decide_eq_true (Nat.le_of_lt h)))
+    ((List.mergeSort_perm _ le).trans partition)
+
+theorem compact_retirement_reviews_history {history : List CustodyEvent} {issuer child : Nat}
+    {ledger scope keys tail : List Nat} {sealedRecovery mounted : Option Nat}
+    {replica : Bool} {winner kept : Archive}
+    (path : Descends history issuer child) (scan : Scanned history issuer scope)
+    (mapOrder : keys.Pairwise (· < ·)) (logOrder : tail.Pairwise (· < ·))
+    (noIssuer : issuer ∉ keys)
+    (removed : retireCovered ledger scope (issuer :: keys) (issuer :: tail)
+      sealedRecovery mounted replica winner = some kept) :
+    child ∈ issuer :: keys ∧ child ∈ reopenReviews issuer keys (extraReviews keys tail) ∧
+      (∀ observe : List Nat → Nat, observe (reopenReviews issuer keys (extraReviews keys tail)) =
+        observe (issuer :: tail)) := by
+  have logged : ∀ db ∈ keys, db ∈ tail := by
+    unfold retireCovered at removed
+    split at removed
+    · rename_i admitted
+      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at admitted
+      intro db member
+      have reviewed := admitted.1.1.2 db (List.mem_cons_of_mem _ member)
+      exact (List.mem_cons.mp reviewed).resolve_left (fun eq => noIssuer (eq ▸ member))
+    · contradiction
+  rw [published_reviews_exact mapOrder logOrder logged]
+  obtain ⟨paid, reviewed⟩ := historical_member_reviewed path scan removed
+  exact ⟨paid, reviewed, fun _ => rfl⟩
+
+theorem late_registration_separates_scopes :
+    let winner := publish (.prepared [7])
+    retireCovered [7] [1, 2] [1, 2] [1, 2, 4] none none false winner = some (.published [7]) ∧
+    retireCovered [7] [1, 2, 3] [1, 2] [1, 2, 4] none none false winner = none ∧
+    reopenReviews 1 [2] [] ≠ reopenReviews 1 [2] [4] ∧
+    Descends [.registered 1 2, .detached 2, .released 2, .registered 2 3] 1 3 := by
+  refine ⟨by simp [retireCovered, publish, retire], by simp [retireCovered, publish, retire], by decide, ?_⟩
+  exact Descends.step (parent := 2) (Descends.step .root (by simp)) (by simp)
+
 theorem interrupted_scope_controls :
     let winner := publish (.prepared [7])
     retireCovered [7] [1] [1] [1, 2] none none false winner = some (.published [7]) ∧

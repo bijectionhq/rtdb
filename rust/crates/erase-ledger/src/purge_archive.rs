@@ -33,6 +33,7 @@ impl ArchivedPurge {
         if self.erased.basis.database_id() != database.0 || self.erased.basis.position() != position
             || self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica)
             || self.evidence.databases.first() != Some(&database)
+            || !self.evidence.databases.iter().skip(1).is_sorted()
             || !self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Log
                 && line.settled.is_some_and(|at| *line == destroyed_log_line(
                     self.erased, self.evidence.audit, self.evidence.key_posture, &self.evidence.databases, at,
@@ -73,7 +74,22 @@ impl ArchivedPurge {
 #[derive(Serialize, Deserialize)]
 enum Receipt {
     Prepared(ArchivedPurge),
-    Published(ArchivedPurge),
+    // Only reviewed nonmembers remain in evidence.databases on disk.
+    PublishedDelta(ArchivedPurge),
+}
+
+impl Receipt {
+    // Called only after check_live on the installed proposal, never on a losing candidate.
+    fn compact(mut receipt: ArchivedPurge) -> Result<Self> {
+        let evidence = &mut receipt.evidence;
+        let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;
+        evidence.databases.retain(|db| !settlement.members.contains_key(db));
+        Ok(Self::PublishedDelta(receipt))
+    }
+}
+
+fn missing_settlement() -> Anomaly {
+    Anomaly::from_code(PURGE_ARCHIVE, "A published purge requires its member discharges")
 }
 
 /// Passive access to receipts. The first complete receipt wins, including its original observation time and counts.
@@ -98,6 +114,10 @@ impl<'a> PurgeArchive<'a> {
 
     fn check_live(&self, receipt: &ArchivedPurge, issuer: Uuid, position: u64, entry: &Entry) -> Result<()> {
         self.check(receipt, issuer, position)?;
+        Self::check_entry(receipt, entry)
+    }
+
+    fn check_entry(receipt: &ArchivedPurge, entry: &Entry) -> Result<()> {
         if !receipt.covers(entry) {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The purge does not cover the committed erase inventory"));
         }
@@ -109,13 +129,29 @@ impl<'a> PurgeArchive<'a> {
         Ok(format!("erase-receipt/{}/{}/{position:016x}", self.domain, issuer.simple()))
     }
 
+    // ErasureRecords::state emits issuer first, then the remaining log keys in database order.
+    // Keep the original Log line as an independent commitment to the expanded sequence.
+    fn reopen(&self, mut receipt: ArchivedPurge, issuer: Uuid, position: u64) -> Result<ArchivedPurge> {
+        let evidence = &mut receipt.evidence;
+        let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;
+        let database = DatabaseId::from_uuid(issuer);
+        if !evidence.databases.is_sorted() {
+            return Err(Anomaly::from_code(PURGE_ARCHIVE, "Unordered additional log reviews"));
+        }
+        evidence.databases.extend(settlement.members.keys().copied().filter(|db| *db != database));
+        evidence.databases.sort_unstable();
+        evidence.databases.insert(0, database);
+        // Overlap and duplicate extras remain duplicates and fail the whole receipt check.
+        self.check(&receipt, issuer, position)?;
+        Ok(receipt)
+    }
+
     pub async fn read(&self, issuer: Uuid, position: u64) -> Result<Option<ArchivedPurge>> {
         let Some(record) = read::<Receipt>(self.registers, &self.key(issuer, position)?).await? else {
             return Ok(None);
         };
-        let Receipt::Published(receipt) = record.value else { return Ok(None) };
-        self.check(&receipt, issuer, position)?;
-        Ok(Some(receipt))
+        let Receipt::PublishedDelta(receipt) = record.value else { return Ok(None) };
+        self.reopen(receipt, issuer, position).map(Some)
     }
 
     pub async fn prepare(&self, issuer: Uuid, position: u64, entry: &Entry, receipt: ArchivedPurge) -> Result<()> {
@@ -131,17 +167,19 @@ impl<'a> PurgeArchive<'a> {
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
         let record = read::<Receipt>(self.registers, &key).await?.ok_or_else(missing)?;
         match record.value {
-            Receipt::Published(receipt) => {
-                self.check_live(&receipt, issuer, position, entry)?;
+            Receipt::PublishedDelta(delta) => {
+                let receipt = self.reopen(delta, issuer, position)?;
+                Self::check_entry(&receipt, entry)?;
                 Ok(receipt)
             }
             Receipt::Prepared(receipt) => {
                 self.check_live(&receipt, issuer, position, entry)?;
-                if cas(self.registers, &key, Some(&record.tag), &Receipt::Published(receipt.clone())).await?.applied().is_some() {
+                let published = Receipt::compact(receipt.clone())?;
+                if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
                     return Ok(receipt);
                 }
                 let winner = self.read(issuer, position).await?.ok_or_else(missing)?;
-                self.check_live(&winner, issuer, position, entry)?;
+                Self::check_entry(&winner, entry)?;
                 Ok(winner)
             }
         }
@@ -233,6 +271,49 @@ mod tests {
         assert_eq!(reopened.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
         assert_eq!(archive.publish(issuer, 8, &entry(issuer)).await.unwrap(), original);
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
+    }
+
+    #[tokio::test]
+    async fn published_delta_preserves_log_only_reviews_and_rejects_a_changed_census() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let issuer = Uuid::from_u128(4);
+        let [lost, child, later] = [1, 2, 3].map(|id| DatabaseId::from_uuid(Uuid::from_u128(id)));
+        let mut scoped = entry(issuer);
+        scoped.scope.push(child.0);
+        let mut original = receipt(issuer, 8);
+        original.evidence.databases.extend([lost, child, later]);
+        original.evidence.durable_settlement.as_mut().unwrap().members.insert(child,
+            MemberDischarge::Disposed { at: 8, end: 12 });
+        let sign_log = |record: &mut ArchivedPurge| {
+            let evidence = &mut record.evidence;
+            let line = evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
+            *line = destroyed_log_line(record.erased, evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(80));
+        };
+        sign_log(&mut original);
+        let mut reordered = original.clone();
+        reordered.evidence.databases.swap(1, 2);
+        sign_log(&mut reordered);
+        assert!(archive.prepare(issuer, 8, &scoped, reordered).await.is_err());
+        let mut partial = original.clone();
+        partial.evidence.durable_settlement.as_mut().unwrap().members.remove(&child);
+        assert!(archive.prepare(issuer, 8, &scoped, partial).await.is_err());
+        archive.prepare(issuer, 8, &scoped, original.clone()).await.unwrap();
+        let changed = Entry { scope: vec![issuer.into_bytes(), lost.0], ..scoped.clone() };
+        assert!(archive.publish(issuer, 8, &changed).await.is_err());
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
+        assert_eq!(archive.publish(issuer, 8, &scoped).await.unwrap(), original);
+        let key = archive.key(issuer, 8).unwrap();
+        let stored = read::<Receipt>(registers.objects(), &key).await.unwrap().unwrap();
+        let Receipt::PublishedDelta(delta) = stored.value else { panic!("expected published receipt") };
+        assert_eq!(delta.evidence.databases, [lost, later]);
+        for extras in [vec![lost], vec![lost, lost], vec![lost, child, later], vec![later, lost]] {
+            let mut damaged = delta.clone();
+            damaged.evidence.databases = extras;
+            assert!(archive.reopen(damaged, issuer, 8).is_err());
+        }
+        assert!(archive.publish(issuer, 8, &changed).await.is_err());
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), Some(original));
     }
 
     #[tokio::test]

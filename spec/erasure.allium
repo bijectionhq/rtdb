@@ -1160,6 +1160,12 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Preparation and publication compare the entry with the candidate and installed winner respectively, including scopes, ordinals, carries and optional surfaces.
 -- Ordered retirement reopens each later discharge source under its current reader deadline and requires its own member coverage, dated reviews and judged landings.
 -- The immutable winner preserves the historical lines after retirement.
+-- The prepared proposal keeps the full issuer-first Log sequence with strictly increasing remaining database IDs.
+-- Only after checking that sequence, the original medium and the independent entry against the winning proposal may publication omit the IDs already named by the discharge map.
+-- Atomically replace that proposal with its discharges, additional reviewed IDs in order and the original lines.
+-- On reopen restore the issuer first and sort the union of the other members and additional reviews without suppressing duplicates.
+-- Refuse unordered extras, overlap, duplicates or any disagreement with the original Log line.
+-- This reduction never pays a later cut or removes an edge, including after a changed parent or a delayed link write.
 -- A malformed or duplicate inventory refuses decoding, while pending or undated work cannot settle.
 -- Durable Backups carries the pin count even at zero and shares the Objects verdict and time.
 -- A completed Replica shares the object settlement and puncture count.
