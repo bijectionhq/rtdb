@@ -43,6 +43,10 @@
 -- A whole branch can supply its ordered commitment only when all starts pass current label, expiry and closure policy.
 -- Resolve heterogeneous attachments down to exact runs and admit every distinct unit before returning evidence.
 -- Keep the authenticated selection bounds and staged recipe even when there are no leaves.
+-- For recording and replay, exclude the union of staged extents before testing committed runs, then interleave visible staged survivors at origin zero.
+-- Reopen a branch if a staged start can enter its radix prefix, even outside its occupied extrema.
+-- A withheld staged winner leaves a vacancy and every staged put retains its recipe dependencies, including displaced and out-of-window puts.
+-- An empty window contributes no leaves.
 -- Scan on insufficient coverage or unresolved edits and propagate admission refusal.
 -- An inline series indexes each signed instant by increasing creation version and immutable block slot.
 -- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject mixed object and inline series.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
 use sha2::{Digest, Sha256};
 
-use super::{Address, Admission, AnswerErasure, PLACE, Sample};
+use super::{Address, Admission, AnswerErasure, PLACE, Reduction, Sample};
 use crate::instant::Op;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +31,14 @@ impl Span {
 
     fn excludes(self, other: Self) -> bool { other.hi < self.lo || self.hi < other.lo }
     fn contains(self, other: Self) -> bool { self.lo <= other.lo && other.hi <= self.hi }
+
+    // A staged neighbour can split this prefix even outside its occupied
+    // extrema (e.g. inserting 3 beside the subtree [0, 2]).
+    fn intact_in(self, gap: Self, window: Self) -> bool {
+        gap.contains(self)
+            && (gap.lo == window.lo || (self.lo ^ (gap.lo - 1)).leading_zeros() < self.depth())
+            && (gap.hi == window.hi || (self.hi ^ (gap.hi + 1)).leading_zeros() < self.depth())
+    }
 
     fn depth(self) -> u32 { (self.lo ^ self.hi).leading_zeros() }
 }
@@ -169,13 +177,13 @@ impl Node {
 
     // Visit maximal covered nodes with a common dependency set. Mixed
     // attachments descend to smaller runs, never to stored sample payloads.
-    fn visit(&self, window: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
-        if window.excludes(self.piece.span) { return Ok(true); }
-        if window.contains(self.piece.span) && let Some(units) = &self.units {
+    fn visit(&self, window: Span, gap: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
+        if gap.excludes(self.piece.span) { return Ok(true); }
+        if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units {
             return visit(self, units);
         }
         let (left, right) = self.children.as_ref().expect("leaves have exact dependencies");
-        Ok(left.visit(window, visit)? && right.visit(window, visit)?)
+        Ok(left.visit(window, gap, visit)? && right.visit(window, gap, visit)?)
     }
 }
 
@@ -211,16 +219,34 @@ impl Index {
         }
     }
 
-    /// Only for the represented cut with no pending edits on this address.
-    /// A failed policy proof leaves custody untouched for the full scan.
+    // Each surviving append lies inside exactly one displaced interval.
+    // Walk the complement in order, even when a mask starts before the window.
+    fn gaps(&self, window: Span, overlay: &Reduction,
+        mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<bool>) -> Result<bool> {
+        let Some(root) = &self.0 else { return Ok(true) };
+        let mut lo = window.lo;
+        for (first, last) in overlay.displaced() {
+            if last < lo { continue; }
+            if first > window.hi { break; }
+            if lo < first && !root.visit(window, Span { lo, hi: first - 1 }, &mut visit)? {
+                return Ok(false);
+            }
+            if last >= window.hi { return Ok(true); }
+            lo = last + 1;
+        }
+        root.visit(window, Span { lo, hi: window.hi }, &mut visit)
+    }
+
+    /// The caller has already admitted every staged put and retained its units.
+    /// A failed committed policy proof leaves custody untouched for the full scan.
     #[allow(clippy::too_many_arguments)]
-    pub fn cover(
-        &self, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    pub(super) fn cover(
+        &self, overlay: &Reduction, lo: i64, hi: i64, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
         place: &[u8], closed: impl Fn(&UnitDigest) -> bool, erasure: &mut AnswerErasure, budget: &mut impl Admission,
     ) -> Result<Option<Stream>> {
         let mut stream = Stream::default();
-        let (Some(root), Some(window)) = (&self.0, Span::new(lo, hi)) else { return Ok(Some(stream)) };
-        let admitted = root.visit(window, &mut |node, units| {
+        let Some(window) = Span::new(lo, hi) else { return Ok(Some(stream)) };
+        let admitted = self.gaps(window, overlay, |node, units| {
             let label = match visibility {
                 None => None,
                 Some(PLACE) => Some(place),
@@ -230,11 +256,17 @@ impl Index {
                 && access.admits(label) && !units.iter().any(&closed))
         })?;
         if !admitted { return Ok(None); }
-        root.visit(window, &mut |node, units| {
+        let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
+            .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
+        self.gaps(window, overlay, |node, units| {
+            while let Some(row) = staged.next_if(|row| row.at_micros < node.piece.span.lo) {
+                stream.push(Version(0), row);
+            }
             for &unit in units { erasure.add_unit_digest(unit, budget)?; }
             stream.append(node.piece);
             Ok(true)
         })?;
+        for row in staged { stream.push(Version(0), row); }
         Ok(Some(stream))
     }
 }
@@ -258,7 +290,7 @@ mod tests {
     }
 
     fn cover(index: &Index, lo: i64, hi: i64) -> Stream {
-        index.cover(lo, hi, Timestamp(4), RowAccess::All, None, &[], |_| false,
+        index.cover(&Reduction::default(), lo, hi, Timestamp(4), RowAccess::All, None, &[], |_| false,
             &mut AnswerErasure::default(), &mut Workspace::unlimited()).unwrap().unwrap()
     }
 
@@ -281,7 +313,7 @@ mod tests {
                     assert_eq!(a.join(b), Some(span));
                     let mut joined = Stream::default();
                     for part in [a, b] {
-                        index.0.as_ref().unwrap().visit(part, &mut |node, _| {
+                        index.0.as_ref().unwrap().visit(span, part, &mut |node, _| {
                             joined.append(node.piece);
                             Ok(true)
                         }).unwrap();
@@ -316,7 +348,7 @@ mod tests {
         for at in 0..256 { index.put(Version(7), &sample(at)); }
         let visits = std::cell::Cell::new(0);
         let mut budget = Workspace::unlimited();
-        let held = index.cover(0, 255, Timestamp(5), RowAccess::All, None, &[], |_| {
+        let held = index.cover(&Reduction::default(), 0, 255, Timestamp(5), RowAccess::All, None, &[], |_| {
             visits.set(visits.get() + 1);
             false
         }, &mut AnswerErasure::default(), &mut budget).unwrap().unwrap();
@@ -350,15 +382,15 @@ mod tests {
         let mut held = AnswerErasure::default();
         let mut budget = Workspace::unlimited();
         for (now, access, close) in [(6, RowAccess::All, false), (5, RowAccess::Labels(&labels), false), (5, RowAccess::All, true)] {
-            assert!(index.cover(0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
+            assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(now), access, Some("label"), &[], |u| close && *u == unit,
                 &mut held, &mut budget).unwrap().is_none());
             assert_eq!(held, AnswerErasure::default());
             assert_eq!(budget.peak(), 0);
         }
-        assert!(index.cover(0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+        assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
             &mut held, &mut Workspace::new(0)).is_err());
         assert_eq!(held, AnswerErasure::default());
-        assert!(index.cover(0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
+        assert!(index.cover(&Reduction::default(), 0, 10, Timestamp(5), RowAccess::All, None, &[], |_| false,
             &mut held, &mut budget).unwrap().is_some());
         assert!(held.intersects(|u| *u == unit, |_, _| false));
         assert_eq!(budget.charged(), 2 * std::mem::size_of::<UnitDigest>() as u64);

@@ -466,6 +466,25 @@ mod tests {
             |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
         assert!(history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
             |unit| *unit == UnitDigest::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay).is_err());
+        let mut staged = query.clone();
+        staged.staged.instant_series.push(put(30, 4));
+        let issued = history.select_samples(&staged, Version(3), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), Purpose::Record)?;
+        let reopened = recovered.select_samples(&staged, Version(3), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), Purpose::Replay)?;
+        assert_ne!(issued.digest, recorded.digest);
+        assert_eq!(issued.digest, reopened.digest);
+        assert_eq!(issued.erasure, reopened.erasure);
+        for byte in [1, 4] {
+            assert!(reopened.erasure.intersects(|u| *u == UnitDigest::of(&[byte; 8]), |_, _| false));
+        }
+        assert!(recovered.select_samples(&staged, Version(2), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
+        staged.staged.instant_series.push(put(100, 5));
+        let replaced = recovered.select_samples(&staged, Version(3), Timestamp(1), RowAccess::All, None,
+            |u| *u == UnitDigest::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay)?;
+        assert!(!replaced.erasure.intersects(|u| *u == UnitDigest::of(&[1; 8]), |_, _| false));
+        assert!(replaced.erasure.intersects(|u| *u == UnitDigest::of(&[5; 8]), |_, _| false));
         let mut hidden = query.clone();
         hidden.predicate.valid = ValidSelect::At(100);
         let labels = [vec![2]].into();

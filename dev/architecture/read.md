@@ -230,7 +230,12 @@ The latter covers retained cuts from the maximum creation or remaining mask delt
 Rewind across that boundary rebuilds from retained blocks, and interrupted standalone mask changes discard evidence before suspension.
 Checkpoint admission and erasure rewrites derive fresh roots from validated inline samples.
 Ordered edits remove the reduced intervals before inserting surviving replacements.
-A staged address, an older cut or insufficient visibility evidence requires a full resolved scan through the same ordered commitment.
+Recording and replay walk the gaps between reduced masks and merge visible surviving puts at origin zero.
+A covered subtree can be reused only when its common radix prefix stays clear of neighbouring masks inside the selection.
+For example, inserting 3 after starts 0 and 2 must pair 2 with 3 before joining 0.
+The recipe retains units from all staged puts even when outside the window, superseded or withheld.
+Only unmasked visible committed runs add committed custody.
+An older uncovered cut or insufficient committed visibility evidence requires a full resolved scan through the same ordered commitment.
 The cursor restricts delivery alone, so every selected address contributes even after lookahead.
 Replay uses complete covered roots without decoding delivery rows and still consults the intervening event history.
 Only recorded observations can authorize replay.
@@ -238,7 +243,10 @@ Scratch holds one decoded block and one candidate alongside the staged reduction
 Individual seeks cost a tree descent plus a binary search in the creation chain and a check of the applicable mask deltas.
 A large block still needs a full column decode, interleaved starts can alternate blocks, and hidden runs, retracted starts, future-only chains and vacant prefixes can exhaust the addressed range.
 A homogeneous fully covered address requires one policy check per common unit and one custody merge per unit, plus delivery of at most the anchor, limit and one visible lookahead across covered addresses.
-Partial windows descend at most 64 levels on each boundary and the ordered commitment holds at most 65 pending pieces.
+For E staged edits, ordered reduction takes O(E log(E + 1)) map operations including removals, plus key comparisons, cloning, admission and unit hashing.
+Each of two passes walks at most E masks and descends at most 64 levels per gap boundary, plus the covered runs.
+The second pass seeks once into staged survivors and streams them in order, hashing visible staged bytes with at most 65 pending radix pieces.
+For U unit occurrences offered to custody and D distinct digests, union costs O(U log(D + 2)) comparisons and retains D digests.
 Heterogeneous attachments can require two visits to every leaf and repeated unit comparisons, with one digest charged per distinct retained unit.
 Index storage includes linear nodes, labels and attachment digests, with shared unchanged subtrees.
 Admission hashes sample bytes and replacements copy paths, while rewind can decode the entire retained series.

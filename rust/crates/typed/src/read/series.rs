@@ -119,6 +119,14 @@ fn candidate<'a, S: Seek>(
     Ok(staged)
 }
 
+fn visible(sample: &Sample, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    place: &[u8], closed: impl Fn(&UnitDigest) -> bool) -> bool {
+    let label = visibility.map(|column| if column == PLACE { place } else { sample.label.as_slice() });
+    access.admits(label) && !sample.is_erased(closed)
+        && sample.expires_micros.is_none_or(|end| time.0 < end)
+        && sample.expires_after_micros.is_none_or(|offset| offset > 0)
+}
+
 pub fn select<S: Seek>(
     query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
     time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
@@ -192,7 +200,10 @@ pub fn select<S: Seek>(
         let valid = query.predicate.valid;
         let probes = match valid {
             ValidSelect::All => [Some((i64::MIN, i64::MAX, false)), None],
-            ValidSelect::Overlaps(w) => [Some((w.from, w.to.map_or(i64::MAX, |end| end - 1), false)), None],
+            ValidSelect::Overlaps(w) => {
+                if w.to.is_some_and(|end| end <= w.from) { continue; }
+                [Some((w.from, w.to.map_or(i64::MAX, |end| end - 1), false)), None]
+            }
             ValidSelect::At(t) => [Some((i64::MIN, t, true)), None],
             ValidSelect::Present(t) => [Some((i64::MIN, t, true)), t.checked_add(1).map(|start| (start, i64::MAX, false))],
         };
@@ -201,8 +212,8 @@ pub fn select<S: Seek>(
             let mut stream = None;
             if !point && let Some(hash) = &mut digest {
                 let cover = match source.as_ref().and_then(Seek::index) {
-                    Some(index) if !overlays.contains_key(&key) && lo <= hi =>
-                        index.cover(lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?,
+                    Some(index) =>
+                        index.cover(overlay, lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?,
                     _ => None,
                 };
                 if let Some(cover) = cover {
@@ -220,11 +231,7 @@ pub fn select<S: Seek>(
             while lo <= hi {
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
                 let at = sample.at_micros;
-                let label = visibility.map(|column| if column == PLACE { place.as_slice() } else { sample.label.as_slice() });
-                let visible = access.admits(label)
-                    && !sample.is_erased(&closed) && sample.expires_micros.is_none_or(|end| time.0 < end)
-                    && sample.expires_after_micros.is_none_or(|offset| offset > 0);
-                if visible {
+                if visible(sample, time, access, visibility, place, &closed) {
                     let deliver = found && purpose != Purpose::Replay && rows.len() < limit;
                     if !found {
                         found = cursor.as_ref().is_some_and(|(address, instant)| address == &key && *instant == at);
@@ -591,11 +598,92 @@ mod tests {
             table: q.predicate.table.clone(), place: key.0.clone(), series_id: key.1.clone(),
             op: Op::Point(999), key_payload: vec![3], label: vec![1],
         });
-        let fallback = read(&q, Purpose::Replay, &mut Workspace::default())?;
-        assert_eq!(fallback.digest, indexed.digest);
-        assert_eq!(fallback.erasure, indexed.erasure);
-        assert_eq!(visits.get(), (850, 850 * 64));
-        assert_eq!(calls.get(), 850);
+        let outside = read(&q, Purpose::Replay, &mut Workspace::default())?;
+        assert_eq!(outside.digest, indexed.digest);
+        assert_eq!(outside.erasure, indexed.erasure);
+        assert_eq!(visits.get(), (0, 0));
+        assert!(calls.get() <= 2 * 64);
+
+        let mut staged = sample(905);
+        staged.units.insert(vec![8; 8]);
+        for op in [Op::Span { from: 903, to: Some(910) }, Op::Put(staged)] {
+            q.staged.instant_series.push(Edit { op, ..q.staged.instant_series[0].clone() });
+        }
+        let Shape::InstantSeries { after, limit, .. } = &mut q.shape else { panic!() };
+        *after = None;
+        *limit = 800;
+        let first = read(&q, Purpose::Record, &mut Workspace::default())?;
+        let (Answer::Rows { resume: Some(anchor), .. }, _) = first.page(&q, &cut)? else { panic!() };
+        let Shape::InstantSeries { after, limit, .. } = &mut q.shape else { panic!() };
+        *after = Some(anchor);
+        *limit = 1;
+        let page = read(&q, Purpose::Record, &mut Workspace::default())?;
+        assert_eq!(visits.get(), (3, 3 * 64));
+        assert_eq!(page.rows[0].0.valid.from, 900);
+        assert_ne!(page.digest, indexed.digest);
+        assert!(page.erasure.intersects(|u| *u == UnitDigest::of(&[8; 8]), |_, _| false));
+        let replay = read(&q, Purpose::Replay, &mut Workspace::default())?;
+        assert_eq!(visits.get(), (0, 0));
+        assert_eq!(page.digest, replay.digest);
+        assert_eq!(page.erasure, replay.erasure);
+        let scanned = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live.rows)),
+            Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay)?;
+        assert_eq!(replay.digest, scanned.digest);
+        assert_eq!(replay.erasure, scanned.erasure);
+        Ok(())
+    }
+
+    #[test]
+    fn overlay_seams_match_ordered_scan_including_vacancies_and_withheld_winners() -> Result<()> {
+        let key = (vec![1], vec![3]);
+        let mut live = IndexedTimeline::default();
+        let mut base = Reduction::default();
+        for at in [i64::MIN, -3, -1, 0, 2, i64::MAX] {
+            let mut row = sample(at);
+            row.units.insert(vec![if at == 2 { 0 } else { at as u8 }; 8]);
+            base.push(&Op::Put(row));
+        }
+        live.apply(Version(7), &base);
+        let labels = [vec![1]].into();
+        let mut q = query(ValidSelect::All);
+        let mut hidden = sample(2);
+        hidden.label = vec![2];
+        hidden.units.insert(vec![42; 8]);
+        let mut expired = sample(-1);
+        expired.expires_after_micros = Some(0);
+        for op in [
+            Op::Put(sample(3)), Op::Put(sample(-4)), Op::Put(hidden), Op::Put(expired),
+            Op::Span { from: i64::MIN, to: Some(2) }, Op::Put(sample(0)), Op::Point(0),
+            Op::Put(sample(i64::MIN)), Op::Span { from: 2, to: None }, Op::Put(sample(i64::MAX)),
+        ] {
+            q.staged.instant_series.push(Edit {
+                table: q.predicate.table.clone(), place: key.0.clone(), series_id: key.1.clone(),
+                op, key_payload: vec![3], label: vec![1],
+            });
+            for valid in [ValidSelect::All,
+                ValidSelect::Overlaps(ValidTime { from: -3, to: Some(3) }),
+                ValidSelect::Overlaps(ValidTime { from: i64::MIN, to: Some(i64::MIN) }),
+                ValidSelect::Overlaps(ValidTime { from: 4, to: Some(7) }),
+                ValidSelect::Overlaps(ValidTime { from: i64::MAX, to: None }),
+            ] {
+                q.predicate.valid = valid;
+                for purpose in [Purpose::Record, Purpose::Replay] {
+                    let indexed = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live)),
+                        Timestamp(0), RowAccess::Labels(&labels), Some("label"), |_| false,
+                        &mut Workspace::default(), purpose)?;
+                    let scanned = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live.rows)),
+                        Timestamp(0), RowAccess::Labels(&labels), Some("label"), |_| false,
+                        &mut Workspace::default(), purpose)?;
+                    assert_eq!(indexed.digest, scanned.digest);
+                    assert_eq!(indexed.erasure, scanned.erasure);
+                    assert_eq!(indexed.rows, scanned.rows);
+                    assert_eq!(indexed.more, scanned.more);
+                }
+            }
+        }
+        assert!(select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live)),
+            Timestamp(0), RowAccess::All, None, |u| *u == UnitDigest::of(&[42; 8]),
+            &mut Workspace::default(), Purpose::Replay).is_err());
         Ok(())
     }
 
