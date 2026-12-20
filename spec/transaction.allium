@@ -576,7 +576,10 @@ entity TypedRecord {
     sources_retired: Boolean
     frame_fingerprint: Bytes?
     -- Only a whole applied frame supplies the full put and delete domain, including the empty list.
-    -- Each element encodes a put with its cells including key and written basis or a deletion with key and units, plus table and valid interval.
+    -- Each element encodes a placement change, a put with cells including key and written basis, or a deletion with key and units.
+    -- Row operations include table and valid interval.
+    -- A deletion placed by another column must carry exactly the physical row identity derived from lineage keys and the lowered locality.
+    -- Home and placement by id require an ordinary deletion.
     -- Clip each put at the inherited table TTL and emit a deletion for the remaining interval, even when the entire interval expired.
     -- Lower the frame at the applied version and clock against the predecessor placement.
     applied_frame: Boolean

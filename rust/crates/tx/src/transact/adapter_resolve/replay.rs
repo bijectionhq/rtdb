@@ -1,6 +1,6 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
-use rtdb_value::coord::HOME_OWNER;
+use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered put and delete in order.
@@ -329,7 +329,8 @@ pub(in crate::transact) fn check_record(
             };
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             // Candidate::write may split a lowered put at the inherited table TTL.
-            let ordered_row = |effect: &Effect| matches!(effect, Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
+            let ordered_row = |effect: &Effect| matches!(effect,
+                Effect::Place { .. } | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
             let mut rows = tx.effects.iter().filter(|effect| ordered_row(effect));
             let next_put = |actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
                 cells.insert("_id".into(), id.as_value());
@@ -342,8 +343,27 @@ pub(in crate::transact) fn check_record(
             let mut written = BTreeSet::new();
             // The units each deleted row and span carries, which its effect must repeat.
             let mut removals = BTreeSet::new();
+            let mut declared = BTreeMap::<TableRef, PlacementClass>::new();
             for op in lowered {
+                let snapshot = view.snapshot();
+                let delete_iid = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<Option<Iid>> {
+                    let class = declared.get(table).unwrap_or_else(|| snapshot.placement(table));
+                    if class.column().is_none_or(|column| column == "_id") { return Ok(None); }
+                    rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells)
+                        .map(Some).map_err(|_| invalid_record())
+                };
                 match op {
+                    LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) }) => {
+                        let prior = declared.get(&table).unwrap_or_else(|| snapshot.placement(&table));
+                        if !partial && prior != &class {
+                            if !prior.is_home() || class.is_home()
+                                || rows.next() != Some(&Effect::Place { table: table.clone(), placement: class.clone() })
+                            {
+                                return Err(invalid_record());
+                            }
+                        }
+                        if !class.is_home() { declared.insert(table, class); }
+                    }
                     LoweredOp::Put { table, id, cells, valid, .. } => {
                         if !partial {
                             // Typed defines preserve the predecessor TTL and never declare a new one.
@@ -353,9 +373,10 @@ pub(in crate::transact) fn check_record(
                             let interval = replay_interval(valid, from_commit)?;
                             if interval.is_empty() { return Err(invalid_record()); }
                             let (live, expired) = super::super::candidate::put_intervals(interval, expires)?;
+                            let tail = expired.map(|span| delete_iid(&table, &id, Some(&cells)).map(|iid| (span, iid))).transpose()?;
                             if let Some(span) = live { next_put(rows.next(), &table, &id, span, cells)?; }
-                            if let Some(span) = expired {
-                                check_delete(rows.next(), &table, &id, span, &BTreeSet::new())?;
+                            if let Some((span, iid)) = tail {
+                                check_delete(rows.next(), &table, &id, iid, span, &BTreeSet::new())?;
                             }
                         } else if owns(&table, &id, Some(&cells))? {
                             written.insert((table, id, 0u8, None));
@@ -375,7 +396,8 @@ pub(in crate::transact) fn check_record(
                         let span = (interval.lower(), interval.upper());
                         let cells = locality.map(|locality| StructFields::from([(typed::PLACE.to_owned(), locality.as_value())]));
                         if !partial {
-                            check_delete(rows.next(), &table, &id, interval, &units)?;
+                            let iid = delete_iid(&table, &id, cells.as_ref())?;
+                            check_delete(rows.next(), &table, &id, iid, interval, &units)?;
                         } else if owns(&table, &id, cells.as_ref())? {
                             written.insert((table.clone(), id.clone(), 1, Some(span)));
                             if !units.is_empty() { removals.insert((table, id, span, units)); }
@@ -386,7 +408,8 @@ pub(in crate::transact) fn check_record(
                         let span = (interval.lower(), interval.upper());
                         for id in ids {
                             if !partial {
-                                check_delete(rows.next(), &table, &id, interval, &BTreeSet::new())?;
+                                let iid = delete_iid(&table, &id, None)?;
+                                check_delete(rows.next(), &table, &id, iid, interval, &BTreeSet::new())?;
                             } else if owns(&table, &id, None)? {
                                 written.insert((table.clone(), id, 1, Some(span)));
                             }
@@ -398,7 +421,8 @@ pub(in crate::transact) fn check_record(
                         for row in placed_rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
                             if !partial {
-                                check_delete(rows.next(), &table, &row.id, interval, &BTreeSet::new())?;
+                                let iid = delete_iid(&table, &row.id, Some(&cells))?;
+                                check_delete(rows.next(), &table, &row.id, iid, interval, &BTreeSet::new())?;
                             } else if owns(&table, &row.id, Some(&cells))? {
                                 written.insert((table.clone(), row.id, 1, Some(span)));
                             }
@@ -457,15 +481,6 @@ pub(in crate::transact) fn check_record(
                 Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events.clone())),
                 _ => None,
             }).collect::<Vec<_>>();
-            // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its
-            // index tables, and no other.
-            let declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = writes.iter().filter_map(|write| match write {
-                adapter::Write::Define { def, .. } => def.place_by.as_ref().map(|_| def),
-                _ => None,
-            }).flat_map(|def| {
-                std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
-                    .map(|table| (table, rtdb_value::id::PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.into() })).collect::<Vec<_>>()
-            }).collect();
             let effects_match = if partial && tx.kept_owner.is_none() {
                 // A handoff can retain a subset of a previously authenticated owner share.
                 effected.is_subset(&written) && removed.is_subset(&removals)
@@ -545,6 +560,21 @@ mod tests {
         BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
 
     #[test]
+    fn a_placed_delete_must_address_the_derived_row() {
+        let table = TableRef::new("app", "stock");
+        let id = entity_id(b"row");
+        let units = BTreeSet::new();
+        let iid = Iid([1; 16]);
+        let placed = Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid, valid: Interval::ALL, units: units.clone() };
+        let check = |expected| check_delete(Some(&placed), &table, &id, expected, Interval::ALL, &units);
+        assert!(check(Some(iid)).is_ok());
+        assert!(check(Some(Iid([2; 16]))).is_err());
+        assert!(check(None).is_err());
+        let ordinary = Effect::Delete { table: table.clone(), id: id.clone(), valid: Interval::ALL, units: units.clone() };
+        assert!(check_delete(Some(&ordinary), &table, &id, Some(iid), Interval::ALL, &units).is_err());
+    }
+
+    #[test]
     fn a_crossing_requires_a_refusable_group_at_its_exact_site() {
         let group = adapter::BoundGroup {
             table: TableName::new("app", "stock").unwrap(), index: "item_count".into(), scope: Vec::new(),
@@ -588,14 +618,17 @@ mod tests {
 }
 
 fn check_delete(
-    actual: Option<&Effect>, table: &TableRef, id: &EntityId, span: Interval, units: &BTreeSet<Vec<u8>>,
+    actual: Option<&Effect>, table: &TableRef, id: &EntityId, expected: Option<Iid>, span: Interval, units: &BTreeSet<Vec<u8>>,
 ) -> Result<()> {
-    match actual {
-        Some(Effect::Delete { table: target, id: key, valid, units: carried }
-            | Effect::DeletePlaced { table: target, id: key, valid, units: carried, .. })
-            if target == table && key == id && *valid == span && carried == units => Ok(()),
-        _ => Err(invalid_record()),
+    let (target, key, address, valid, carried) = match actual {
+        Some(Effect::Delete { table, id, valid, units }) => (table, id, None, valid, units),
+        Some(Effect::DeletePlaced { table, id, iid, valid, units }) => (table, id, Some(*iid), valid, units),
+        _ => return Err(invalid_record()),
+    };
+    if target != table || key != id || address != expected || *valid != span || carried != units {
+        return Err(invalid_record());
     }
+    Ok(())
 }
 
 fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<rtdb_value::time::Interval> {

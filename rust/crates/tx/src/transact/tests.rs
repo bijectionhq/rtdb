@@ -2007,6 +2007,12 @@ async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_
     let mut changed = tx.clone();
     changed.effects.swap(live, tail);
     assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+    let mut changed = tx.clone();
+    let Effect::Delete { table, id, valid, units } = tx.effects[tail].clone() else { unreachable!() };
+    let Effect::Delete { id: sibling, .. } = &tx.effects[only] else { unreachable!() };
+    let iid = seats.follower.head().snapshot().row_iid(&table, sibling, None)?;
+    changed.effects[tail] = Effect::DeletePlaced { table, id, iid, valid, units };
+    assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
     assert_eq!(seats.adopt_and_replay(&request, 4).await?.outcome, Outcome::Then);
     Ok(())
 }

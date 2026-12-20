@@ -42,7 +42,10 @@ Typed storage preserves an existing table TTL.
 Writer and replay share `candidate::put_intervals`, which clips the live interval at expiry and deletes the remaining interval.
 A put entirely beyond expiry emits only a delete.
 Replay consumes application and index puts, closure markers and deletions in order with their exact intervals, keys, cells and written basis or carried units.
-A remaining put or delete invalidates the record even when its key already appeared.
+Replay follows placement changes in lowering order from the predecessor snapshot.
+A Home or id-based deletion must address the logical key.
+For another placement column, replay derives the physical row id from lineage keys and the lowered locality or expiring put cells before accepting `DeletePlaced`.
+A remaining placement, put or delete invalidates the record even when its key already appeared.
 An owner share or handoff can omit effects and cannot establish the complete stream.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
