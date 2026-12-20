@@ -115,11 +115,25 @@ impl Sealed {
     }
 }
 
+/// Validate against the input span before projecting the sealed frames into parallel vectors.
+fn sealed_tail(first: Lsn, count: usize, sealed: &[Sealed]) -> Result<[u8; 32]> {
+    if sealed.len() != count || sealed.iter().enumerate().any(|(offset, frame)| {
+        first.0.checked_add(offset as u64) != Some(frame.write.at.0)
+    }) {
+        return Err(order_error("The sealed group does not cover the prepared positions in order"));
+    }
+    sealed.last().and_then(|frame| frame.tail)
+        .ok_or_else(|| order_error("The sealed group lacks its final read-back hash"))
+}
+
 /// Encodes one captured continuing frame, materializing any deferred `TxBatch` encoding and
 /// supplying precomputed `ContinuingHints` to avoid redundant `TxBatch` protobuf decodes.
 async fn encode_one_captured(
     mut write: Append, capture: CapturedFrame, last: Lsn,
 ) -> Result<Sealed> {
+    if capture.at() != write.at {
+        return Err(order_error("The captured frame belongs to another append position"));
+    }
     write.materialize_entry()?;
     let hints = match write.staged_tx.as_deref() {
         Some(tx) if matches!(write.entry.record, Record::Beacon) => {
@@ -382,7 +396,7 @@ impl Authority {
             },
         ).await;
         let sealed = sealed.map_err(AttemptError::Local)?;
-        let tail = sealed.last().and_then(|frame| frame.tail).expect("the last frame carries the read-back hash");
+        let tail = sealed_tail(self.next, group_size, &sealed).map_err(AttemptError::Local)?;
         let mut writes = Vec::with_capacity(group_size);
         let mut records = Vec::with_capacity(group_size);
         let mut frame_digests = Vec::with_capacity(group_size);
@@ -1074,6 +1088,33 @@ mod tests {
         ) -> Result<()> { unreachable!() }
 
         async fn fault(&self, _: &logkeeper_contract::SegmentRef, _: Lsn, _: logkeeper_contract::BatchSeal) { unreachable!() }
+    }
+
+    #[tokio::test]
+    async fn sealed_span_rejects_missing_duplicate_and_swapped_interiors_with_the_same_tip() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let log = Arc::new(authority.db_log.clone());
+        let mut inputs = Vec::new();
+        for _ in 0..4 {
+            let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+            let capture = rtdb_tx::log_entry::capture_continuing(&log, write.at, authority.stream, &write.entry).unwrap();
+            inputs.push((write, capture));
+        }
+        let first = inputs[0].0.at;
+        let last = inputs[3].0.at;
+        let mut sealed = encode_group(authority.runtime.as_ref(), inputs, last).await.unwrap();
+        assert!(sealed_tail(first, 4, &sealed).is_ok());
+        assert!(sealed_tail(first, 4, &[]).is_err());
+        sealed.swap(1, 2);
+        assert!(sealed_tail(first, 4, &sealed).is_err());
+        sealed[1].write.at = sealed[2].write.at;
+        assert!(sealed_tail(first, 4, &sealed).is_err());
+        sealed.remove(1);
+        assert!(sealed_tail(first, 4, &sealed).is_err());
     }
 
     #[tokio::test]

@@ -122,6 +122,14 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
         panic!("expected the committed application record");
     };
+    let basis = record.receipt().basis;
+    assert!(record.dated_units().is_empty());
+    assert_eq!(crate::log_entry::tx_continuing_hints(&record, basis)?.time,
+        crate::log_entry::sections_time(&entry, facts, basis)?);
+    for other in [Basis::new([5; 16], basis.position()), Basis::new(basis.database_id(), basis.position() + 1)] {
+        assert!(crate::log_entry::tx_continuing_hints(&record, other).is_err());
+        assert!(crate::log_entry::sections_time(&entry, facts, other).is_err());
+    }
     let staged = state.apply_staged(1, TransactionRecord::Tx(record))?.staged.unwrap();
     assert_eq!(staged.tables()[&table].batch().unwrap().view().read_event(0)?.admission.as_ref(), Some(&admission));
     assert!(staged.tables()[&receipts_table()].batch().unwrap().view().read_event(0)?.admission.is_none());

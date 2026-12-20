@@ -92,6 +92,12 @@ The roll installs its fresh segment before the boundary cut, and any event may r
 A root is its position, its floor, the metadata it froze and the oldest definition it keeps, which a raised floor prunes.
 Each writer fix since Phase 16 is a flag, and each pre-fix revision fails a named law on a concrete schedule (`Schedule.Control`).
 The writer records each entry it appends as a native frame: segment, position, version, kind, prior row and time, decision time and the end of its Logkeeper packet.
+`Authority::prepare_inner` fixes the start and count before encoding.
+`sealed_tail` checks the ordered output against that interval before any claim, including Beacon and trust-only traffic.
+`committed_time` checks each application receipt against the frame database and stream version during both encoding and reopening.
+A recorded refusal consumes a position even with no selected operations.
+An answer from an existing receipt, a skipped candidate or a pre-order refusal consumes none.
+Packet splits preserve physical positions while operation ordinals remain local to the same canonical transaction.
 Before binding an acknowledgement, the prepared record vector determines every packet range and plaintext root.
 The sending seat checks adjacent signed chain transitions and live custody again before installation and acknowledgement.
 A terminal stamp cannot replace a missing interior reply.

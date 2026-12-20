@@ -79,6 +79,9 @@
 -- Replay rechecks the binding predecessor before staging a binding creation.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.
 -- A Submit's claims and expected database incarnation enter its retry fingerprint.
+-- Every continuing application receipt names the frame database and the stream version of its physical position.
+-- Fast encoding and authenticated reopening enforce this even for a refusal or a decision without dated units.
+-- The selected operation list keeps the original turn's order and multiplicity within that position.
 -- Native Transact and typed Submit and Publish bind a present client admission tag's versioned payload commitment into their canonical retry comparison.
 -- An absent tag and a present empty tag name distinct requests.
 -- The canonical request retains only the commitment and a forwarded live request presents that commitment's original payload for verification.

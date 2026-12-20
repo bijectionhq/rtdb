@@ -227,6 +227,12 @@ def delta (run : Run (machine backend)) (db : DatabaseId) (t : Nat) :=
   indexed ((run.state t).database db).journal.view.head
     ((run.state (t+1)).database db).journal.view.history
 
+/-- Splitting at a packet or replay page boundary preserves every ordinal,
+including controls, holes and repeated payloads. -/
+theorem indexed_join (xs ys : List (Database.Slot V)) :
+    indexed 0 xs ++ indexed xs.length (xs ++ ys) = indexed 0 (xs ++ ys) := by
+  simp [indexed, List.zipIdx_append, List.drop_left]
+
 theorem indexed_iff (prior : Nat) (history : List (Database.Slot V)) (i : Nat)
     (slot : Database.Slot V) :
     (i, slot) ∈ indexed prior history ↔ prior ≤ i ∧ history[i]? = some slot := by

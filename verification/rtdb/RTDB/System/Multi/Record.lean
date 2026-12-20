@@ -287,6 +287,20 @@ theorem original {xs ys : List (Item V A C)}
     exact ⟨i, rfl, pred, guardPos, made, sample, fresh, selected,
       (valid.writes (List.mem_append.mpr (.inr (List.mem_cons_self ..)))).trans selected.symm⟩
 
+/-- The selected operation at each ordinal, including an absent ordinal,
+comes from the same turn as the opened issuer, tag and version.
+The split is by recorded items, before dropping control events. -/
+theorem original_operations {xs ys : List (Item V A C)}
+    (valid : Valid p s (xs ++ .tx tx ops :: ys))
+    (read : codec.read basis f = some (.tx tx ops)) :
+    ∃ i b, p.input tx.pos = some i ∧ i.turn.request = tx.request ∧
+      basis.version f.pos = some tx.pos ∧ f.stored.entry = .batch b ∧
+      ∀ n : Nat, b.ops[n]? = i.selected[n]? := by
+  obtain ⟨i, input, _, _, made, _, _, selected, _⟩ := original valid
+  obtain ⟨_, _, request, _⟩ := Retained.judge_append _ _ _ made
+  obtain ⟨version, _, b, entry, _, _, _, operations⟩ := transaction read
+  exact ⟨i, b, input, request, version, entry, fun n => by rw [selected, operations]⟩
+
 /-- Missing, joined, unrecorded and answered attempts cannot account
     for a transaction, even if the request and proposed grant match. -/
 theorem no_original (absent : ∀ i, p.input tx.pos = some i →

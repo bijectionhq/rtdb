@@ -1482,6 +1482,8 @@ guarantee BoundedResources {
 -- A replacement stream can start at physical zero with an imported frontier of forty.
 -- HistoryA takes singleton genesis before two transaction packets ending at three and six.
 -- The signed predecessor names the lost source of the imported image at version forty and recorded time zero.
+-- Concatenating the indexed physical deltas through a cut yields the entire indexed journal at that cut, including holes.
+-- Splitting a packet or replay page cannot restart the ordinal or omit a control.
 -- Each physical slot opens at its own observation and belongs to exactly one writer packet.
 -- In particular the grants at versions forty-two and forty-five are interior to packets ending at physical three and six.
 -- A suffix starts at the fetched checkpoint chain and preserves the authenticated masking coordinate.

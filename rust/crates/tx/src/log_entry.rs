@@ -233,13 +233,18 @@ pub struct ContinuingHints {
     pub masks: bool,
 }
 
-/// Computes exact `ContinuingHints` directly from an in-memory `ResolvedTransact`.
-pub fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
-    if !tx.dated_units().is_empty() && tx.receipt().basis != frame_basis {
+fn committed_time(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingTime> {
+    let receipt = tx.receipt();
+    if receipt.basis != frame_basis {
         return Err(crate::errors::invalid_record());
     }
+    Ok(ContinuingTime::Committed(receipt.system_time))
+}
+
+/// Computes exact `ContinuingHints` directly from an in-memory `ResolvedTransact`.
+pub fn tx_continuing_hints(tx: &crate::transact::ResolvedTransact, frame_basis: Basis) -> Result<ContinuingHints> {
     Ok(ContinuingHints {
-        time: ContinuingTime::Committed(tx.receipt().system_time),
+        time: committed_time(tx, frame_basis)?,
         masks: tx.effects().iter().any(effect_masks),
     })
 }
@@ -343,10 +348,7 @@ fn invalid_idle_witness() -> Anomaly {
 
 pub(crate) fn sections_time(sections: &HistoryEntry, facts: &dyn RecordFacts, frame_basis: Basis) -> Result<ContinuingTime> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(sections, facts)? {
-        if !tx.dated_units().is_empty() && tx.receipt().basis != frame_basis {
-            return Err(crate::errors::invalid_record());
-        }
-        return Ok(ContinuingTime::Committed(tx.receipt().system_time));
+        return committed_time(&tx, frame_basis);
     }
     Ok(ContinuingTime::Untimed)
 }

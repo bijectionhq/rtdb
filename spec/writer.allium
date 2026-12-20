@@ -290,6 +290,9 @@ rule ReleaseAbandonedPublication {
 -- A deadline-reserved append binds its send to the reserved segment via `SeatedLog::send_group_on` so a roll between reservation and send refuses unsent (`Expired`) and cancels the reservation; dropping a submitted claim or a multi-group deadline append after a verified prefix marks the sending stand unknown synchronously before releasing recovery control.
 -- A rejected, wrong-end or unbound deadline-reserved append leaves its head reservation unsettled for authoritative fenced recovery, while a definite unsent refusal cancels the reservation before retrying Busy or returning.
 -- An append answered as equivocation raises the incident, quarantines the writer and answers MAY_HAVE_APPLIED with no retry: the batch's positions may be held either way.
+-- Before any claim, the sealed frames cover the input group's nonempty physical interval in order, exactly once.
+-- Every continuing capture names its own write position, even when parallel chunks finish in another order.
+-- Missing, repeated or exchanged positions or a missing final read-back hash refuse preparation.
 -- Coalescing speculative layers preserves each ordered write, its timestamp and its individual receipt.
 -- Acknowledgement and withdrawal discard cached prefixes before another decision reads the suffix.
 -- A write refused before sending a frame abandons its speculative tail, discards carrying marks above the acknowledged head, and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
