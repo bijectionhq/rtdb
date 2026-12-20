@@ -1098,6 +1098,42 @@ where
     panic!("assemble({label}) exhausted retries: {last_err:?}");
 }
 
+async fn exercise_local_cache_faults(node: &HostHandle, seed: u64) {
+    use rtdb_blob::{BlobStore as _, IoRegion, ObjectKey, ReadContext, memory::MemoryBlobStore};
+    use rtdb_read_tiers::{ReadTiers, disk_cache::CacheIo};
+
+    let cache = node.server().unwrap().disk_cache().expect("node disk cache");
+    let namespace = ObjectKey::new("sim-cache").unwrap();
+    let key = ObjectKey::new(format!("sealed-{seed}")).unwrap();
+    let local = namespace.join(&key).unwrap();
+    let barrier = ObjectKey::new("sim-cache/barrier").unwrap();
+    let provider = MemoryBlobStore::new("sim-cache");
+    let bytes = Bytes::copy_from_slice(&seed.to_le_bytes());
+    provider.create(&key, bytes.clone()).await.unwrap();
+    let tiers = ReadTiers::new(Arc::clone(cache), namespace, provider, IoRegion::new(Arc::clone(cache.monotonic())));
+
+    // Invalidation of a different key waits behind queued writes on the same cache writer.
+    cache.fail_next_io(&local, CacheIo::Write);
+    let unkept = cache.traffic().unkept_bytes;
+    tiers.keep(&key, &bytes);
+    cache.invalidate(&barrier).await.unwrap();
+    assert!(!tiers.holds(&key));
+    assert!(cache.traffic().unkept_bytes >= unkept + bytes.len() as u64);
+
+    tiers.keep(&key, &bytes);
+    cache.invalidate(&barrier).await.unwrap();
+    assert_eq!(tiers.local(&key).await, Some(bytes.clone()));
+    cache.fail_next_io(&local, CacheIo::Read);
+    let misses = cache.traffic().misses;
+    assert_eq!(tiers.read_whole(&key, &ReadContext::foreground()).await.unwrap(), bytes);
+    assert!(cache.traffic().misses > misses);
+
+    cache.fail_next_io(&local, CacheIo::Sync);
+    assert!(matches!(cache.invalidate(&local).await, Err(rtdb_blob::Error::Io { .. })));
+    assert!(!tiers.holds(&key));
+    cache.invalidate(&local).await.unwrap();
+}
+
 fn run_full_cluster_chaos_seed(seed: u64, epoch: WallTime) -> ChaosRunOutcome {
     run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), shrink::Mask::All)
 }
@@ -1234,6 +1270,9 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         let faults = harsh_sim_disk_faults(&mut rng);
         let inject_disk = harsh_disk && mask.keeps(1);
         if inject_disk {
+            exercise_local_cache_faults(if seed % 2 == 0 { &node1 } else { &node2 }, seed).await;
+            sometimes_hits.insert("local_cache_io_faults_recovered".to_owned());
+
             // Use known-good boot images before any live disk can suffer a misdirected write.
             for member in &members {
                 let report = cell.keepers().verify_corrupt_controls(member.keeper).unwrap_or_else(|err| {
@@ -1946,6 +1985,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         "simdisk_disk_fault_injected",
         "simdisk_misdirected_io_injected",
         "simdisk_bitflip_rejected",
+        "local_cache_io_faults_recovered",
         "simdisk_torn_tail_recovered",
         "ordered_index_agreed",
         "bitemporal_history_tiled",

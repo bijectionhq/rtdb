@@ -203,7 +203,18 @@ impl IndexState {
     }
 }
 
+/// One failed operation on a specific key in one simulated node's disk cache.
+#[cfg(feature = "sim")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CacheIo {
+    Read,
+    Write,
+    Sync,
+}
+
 struct Shared {
+    #[cfg(feature = "sim")]
+    fault: Mutex<Option<(ObjectKey, CacheIo)>>,
     regions_dir: PathBuf,
     staging: PathBuf,
     tombstones_path: PathBuf,
@@ -213,6 +224,18 @@ struct Shared {
     state: Mutex<IndexState>,
     traffic: Arc<Traffic>,
     _lock: Arc<File>,
+}
+
+#[cfg(feature = "sim")]
+impl Shared {
+    fn check_io(&self, key: &ObjectKey, op: CacheIo) -> io::Result<()> {
+        let mut fault = self.fault.lock();
+        if fault.as_ref().is_some_and(|(target, operation)| target == key && *operation == op) {
+            *fault = None;
+            return Err(io::Error::other(format!("injected cache {op:?} failure")));
+        }
+        Ok(())
+    }
 }
 
 enum WriterCommand {
@@ -353,7 +376,7 @@ impl DiskWriter {
                 let _ = done.send(result);
             }
             WriterCommand::Invalidate { key, seq, done } => {
-                let _ = done.send(append_tombstone(&shared.tombstones_path, &key, seq));
+                let _ = done.send(append_tombstone(shared, &key, seq));
             }
         }
     }
@@ -414,7 +437,11 @@ impl DiskWriter {
         if let Err(error) = region
             .file
             .write_all(&header)
-            .and_then(|()| write_blocks(source, &mut region.file, length, block_bytes))
+            .and_then(|()| {
+                #[cfg(feature = "sim")]
+                shared.check_io(key, CacheIo::Write)?;
+                write_blocks(source, &mut region.file, length, block_bytes)
+            })
         {
             let error = Error::io(&region.path, error);
             let _ = region.file.set_len(region.size);
@@ -561,6 +588,8 @@ impl DiskCache {
                 recover_regions(&regions_dir, &mut state)?;
                 unlink_regions(state.evict_to_fit(maximum_bytes, None));
                 let shared = Arc::new(Shared {
+                    #[cfg(feature = "sim")]
+                    fault: Mutex::new(None),
                     regions_dir,
                     staging: staging.clone(),
                     tombstones_path,
@@ -649,6 +678,15 @@ impl DiskCache {
         self.traffic.unkept.fetch_add(bytes, Ordering::Relaxed);
     }
 
+    /// Fail exactly the next matching on-disk operation, leaving unrelated traffic untouched.
+    #[cfg(feature = "sim")]
+    pub fn fail_next_io(&self, key: &ObjectKey, op: CacheIo) {
+        let (shared, _) = self.keeping.as_ref().expect("disk cache has storage");
+        let mut fault = shared.fault.lock();
+        assert!(fault.is_none(), "unconsumed cache fault: {fault:?}");
+        *fault = Some((key.clone(), op));
+    }
+
     pub fn holds_object(&self, key: &ObjectKey) -> bool {
         let Some((shared, _)) = &self.keeping else {
             return false;
@@ -698,6 +736,8 @@ impl DiskCache {
             region.hot = true;
             (region.path.clone(), loc, range)
         };
+        #[cfg(feature = "sim")]
+        shared.check_io(key, CacheIo::Read).ok()?;
         let lock = Arc::clone(&self._lock);
         if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
             let _lock = lock;
@@ -978,7 +1018,8 @@ fn hash_skipped_bytes(
     Ok(())
 }
 
-fn append_tombstone(path: &Path, key: &ObjectKey, seq: u64) -> Result<()> {
+fn append_tombstone(shared: &Shared, key: &ObjectKey, seq: u64) -> Result<()> {
+    let path = &shared.tombstones_path;
     let key_bytes = key.as_str().as_bytes();
     let mut record = Vec::with_capacity(8 + 4 + key_bytes.len() + 4);
     record.extend_from_slice(&seq.to_le_bytes());
@@ -1000,6 +1041,8 @@ fn append_tombstone(path: &Path, key: &ObjectKey, seq: u64) -> Result<()> {
             .map_err(|error| Error::io(path, error))?;
         return Err(Error::io(path, error));
     }
+    #[cfg(feature = "sim")]
+    shared.check_io(key, CacheIo::Sync).map_err(|error| Error::io(path, error))?;
     file.sync_data().map_err(|error| Error::io(path, error))?;
     Ok(())
 }
