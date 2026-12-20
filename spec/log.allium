@@ -899,6 +899,9 @@ rule RecordDeclaredLoss {
     -- A point below a sealed predecessor's end is first recovered without a writer (RecoverWriterlessBoundary); LOSS_UNCOVERED is refused only when no sealed segment backs the gap.
     -- The loss evidence names only the hot segment's members, so a sealed predecessor's records, held by keepers no evidence names, are never discarded.
     -- A stored publication must match the complete object digest in its name, its database, position and exact inner root bytes.
+    -- Only a publisher encodable as a writer epoch participates in publication ordering.
+    -- A catalog lookup requires the inner publication to name both the requested digest and the physical position of the enclosing checkpoint.
+    -- A newer publisher carrying an earlier catalog position cannot hide an exact candidate or replace a missing owned root.
     -- Wake, fork, loss and covered puncture lookups select the entire checkpoint reference across all publishers at the physical position.
     -- Only a checkpoint backs an owned image, and a birth image must match its empty or fork basis and cut, including on a declared loss.
     -- A committed checkpoint has the encoded mask, while a sealed park may raise it through the cut.

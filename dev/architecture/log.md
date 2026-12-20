@@ -45,6 +45,13 @@ An interval that no longer covers the lower bound is discarded.
 
 `rtdb-log` owns ordered database segment operations, witnessed keeper time (`KeeperTime`), sealed frame headers, evidence verification, head feeds, declared loss (`lost_end`), restorable floor publication, and terminal records over the `LogContract` premise.
 `rtdb-history` shares writer signature, span and chain checks between native log operations and clients.
+Keeper checkpoint recovery selects a local WAL suffix and preserves its order under the storage assumptions in Logkeeper SPEC.
+A successful reopen gives no evidence that RTDB published a catalog.
+For handover and declared loss, `durable_roots::select_image` compares the catalog digest and its publication position against the requested cut before preferring a publisher.
+Only decimal publisher names in the u64 writer epoch range enter this order.
+An object certified at 4 carrying a catalog from 3 can still answer its own checkpoint lookup.
+It cannot cover a registration at 4 even if the top page digest is unchanged.
+An installed seal independently fixes the root bytes, so the selected object must also pass the catalog comparison.
 The passive domain root source serves exact reference hits from its bounded cache.
 On a miss it admits up to sixteen caller-owned reads, each with a ten-second deadline per attempt and one retry for timeouts or retryable outages.
 It consults the current Cold head only after a store miss or when no store is attached.

@@ -98,6 +98,33 @@ theorem projection_checkpoint (id : RootId) (start : Positioned) (p q : List Obs
       retained (replay id (replay id start p) q) required held := by
   rw [positioned_checkpoint]
 
+/-- The scan is already scoped to a database and outer checkpoint
+position. A publisher orders candidates only within the writer epoch
+encoding. The inner publication carries its own physical position. -/
+def catalogCandidate (id : RootId) (epoch : Nat) (inner : RootId) : Bool :=
+  decide (epoch < 2^64 ∧ inner.through = id.through ∧ inner.digest = id.digest)
+
+/-- Join the position lookup to replayed coverage. A matching object
+does not discharge a pending line. Resuming at any checkpoint gives
+the same permission as reading the entire ordered register history. -/
+theorem catalog_resume (id inner : RootId) (epoch : Nat) (start : Positioned)
+    (p q : List Observation) :
+    (project (replay id (replay id start p) q) && catalogCandidate id epoch inner) = true ↔
+      project (replay id start (p ++ q)) = true ∧ epoch < 2^64 ∧ inner = id := by
+  rw [positioned_checkpoint]
+  cases id
+  cases inner
+  simp [catalogCandidate]
+
+theorem catalog_controls :
+    let id : RootId := ⟨4, 3⟩
+    let history := [Observation.publish id 5, .cover id 5 6]
+    project (replay id {} history) = true ∧
+    catalogCandidate id 2 ⟨3, 3⟩ = false ∧
+    catalogCandidate id (2^64) id = false ∧
+    catalogCandidate id 1 id = true ∧
+    project (replay id {} [.publish id 5]) = false := by decide
+
 theorem coverage_exact (id target : RootId) (p ref pos : Nat) :
     project (observe id ⟨some p, none, none⟩ (.cover target ref pos)) = true ↔
       id.through < p ∧ id = target ∧ p = ref ∧ ref < pos := by

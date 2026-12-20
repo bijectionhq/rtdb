@@ -1103,6 +1103,8 @@ pub fn root_key_position(db: Uuid, key: &ObjectKey) -> Option<Lsn> {
     {
         return None;
     }
+    // A twenty-digit overflow would sort ahead of every possible writer.
+    publisher.parse::<u64>().ok()?;
     position.parse().ok().map(Lsn)
 }
 
@@ -1122,7 +1124,8 @@ impl RootNamed<'_> {
         Ok(match self {
             Self::Checkpoint(reference) => image.basis.checkpoint().is_some_and(|cp| &cp.reference() == reference),
             Self::Object(digest) => logkeeper_contract::root_digest(&image.root) == digest,
-            Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish.root == digest),
+            Self::Catalog(digest) => matches!(image.decode()?, ColdRoot::Root(root)
+                if root.root_publish.through.0 == image.through.0 && root.root_publish.root == digest),
             Self::Publication(publish) => matches!(image.decode()?, ColdRoot::Root(root) if root.root_publish == *publish),
         })
     }
@@ -1202,7 +1205,10 @@ async fn newest_owned_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<(
             }
             continue;
         };
-        if !catalog.names(&image)? { return Err(malformed("the selected seal names another catalog")); }
+        // An unsealed candidate already passed this exact catalog selector.
+        if matches!(selector, RootNamed::Object(_)) && !catalog.names(&image)? {
+            return Err(malformed("the selected seal names another catalog"));
+        }
         let root = image.root.clone();
         let checkpoint = carried_checkpoint(image, Lsn(through))?
             .ok_or_else(|| malformed("an owned root has no checkpoint"))?;
@@ -1905,6 +1911,10 @@ pub(crate) mod tests {
         assert!(nine.as_str() < ten.as_str());
         assert!(root_key(db, Lsn(10), 3, b"root").unwrap().as_str() < root_key(db, Lsn(10), 4, b"root").unwrap().as_str());
         assert_eq!(root_key_position(db, &ten), Some(Lsn(10)));
+        let last = root_key(db, Lsn(10), u64::MAX, b"root").unwrap();
+        assert_eq!(root_key_position(db, &last), Some(Lsn(10)));
+        let overflow = ObjectKey::new(last.as_str().replace("18446744073709551615", "18446744073709551616")).unwrap();
+        assert_eq!(root_key_position(db, &overflow), None);
         assert_ne!(ten, root_key(db, Lsn(10), 3, b"other").unwrap());
         let old = ObjectKey::new(publication_prefix(&ten)).unwrap();
         assert_eq!(root_key_position(db, &old), None);
@@ -2290,6 +2300,40 @@ pub(crate) mod tests {
             assert_eq!(point_of(store, db).await, Some((4, [3; 32])), "a birth refuses the pin, so the point is not it");
             assert!(pin.admit(store).await.unwrap());
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])), "control: the admitted pin is owned");
+        }
+
+        #[tokio::test]
+        async fn a_later_checkpoint_cannot_move_a_catalog_to_its_own_cut() {
+            use crate::durable_roots::publication::PublishedCheckpoint;
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+
+            let db = Uuid::from_u128(1);
+            let (store, _log, writer) = records(db, 4).await;
+            let exact = root_at(4, 3);
+            let checkpoint = certified(writer.as_ref(), &exact);
+            let mut older = exact.clone();
+            older.root_publish.through = rtdb_value::coord::Lsn(3);
+            let other = certified(writer.as_ref(), &older);
+            publication::put_root(&store, db, 1, &exact, checkpoint.clone()).await.unwrap();
+            publication::put_root(&store, db, 2, &older, other.clone()).await.unwrap();
+            let registered = (4, [3; 32]);
+            let mut history = rtdb_reclaim_ledger::root_history::RootHistory::default();
+            history.publish(5, registered).unwrap();
+            history.cover(6, 5, registered).unwrap();
+            CollectionRecords::new(&store).register_writer_roots(
+                db, 2, &history, Some(registered), None, &Default::default(),
+            ).await.unwrap();
+            let segment = writer.segment().id;
+            let handover = PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().unwrap();
+            assert_eq!(handover.checkpoint(), &checkpoint);
+            assert_eq!(durable_point(&store, db).await.unwrap().unwrap().0.checkpoint(), Some(&checkpoint));
+            let exact_image = object_at(&store, db, Lsn(4), RootNamed::Catalog([3; 32])).await.unwrap();
+            let bytes = exact_image.object().encode().unwrap();
+            store.delete(&root_key(db, Lsn(4), 1, &bytes).unwrap()).await.unwrap();
+            assert!(PublishedCheckpoint::newest_in(&store, db, segment).await.unwrap().is_none());
+            assert!(durable_point(&store, db).await.is_err());
+            // The other image remains readable under its own exact reference.
+            assert!(object_at(&store, db, Lsn(4), RootNamed::Checkpoint(&other.reference())).await.is_ok());
         }
 
         #[tokio::test]
