@@ -39,6 +39,8 @@ impl<'a> OrderedRanges<'a> {
         Ok(Self { head, storage, cut, erasures })
     }
 
+    pub(crate) fn head(&self) -> &HeadState { &self.head }
+
     pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<Vec<Vec<(EntityId, Vec<StoredEvent>)>>> {
         let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
         let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();

@@ -1,6 +1,7 @@
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::collections::BTreeMap;
+use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use {rtdb_keys::database_keys::DatabaseKeys, crate::crypt::tokens::{TokenKey, WrappedTokenKeys}};
@@ -13,13 +14,21 @@ pub struct StoredTokenKeys {
     database: String,
     domain: SpaceId,
     hint: AtomicU64,
+    /// Immutable create-only wrapped token keys cached by generation number (never caches absence).
+    cached: RwLock<BTreeMap<u64, TokenKey>>,
 }
 
 impl StoredTokenKeys {
     /// Token key `n` of `database` is wrapped under generation `n` of `domain`, so destroying a data generation retires
     /// its tokens.
     pub fn new(store: Arc<UnitStore>, database: String, domain: SpaceId, initial_generation: u64) -> Self {
-        Self { store, database, domain, hint: AtomicU64::new(initial_generation) }
+        Self {
+            store,
+            database,
+            domain,
+            hint: AtomicU64::new(initial_generation),
+            cached: RwLock::new(BTreeMap::new()),
+        }
     }
 
     fn write(&self, number: u64) -> Result<Passthrough> {
@@ -72,8 +81,15 @@ impl WrappedTokenKeys for StoredTokenKeys {
     }
 
     async fn get(&self, number: u64) -> Result<Option<TokenKey>> {
+        if let Some(key) = self.cached.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&number).cloned() {
+            return Ok(Some(key));
+        }
         match self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await {
-            Ok(bytes) => self.decode(number, &bytes).map(Some),
+            Ok(bytes) => {
+                let key = self.decode(number, &bytes)?;
+                self.cached.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(number, key.clone());
+                Ok(Some(key))
+            }
             Err(Error::MissingObject(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -92,4 +108,32 @@ fn invalid_metadata() -> Anomaly {
         crate::errors::TOKEN_AUTHORITY_METADATA,
         "Invalid database token authority metadata",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stored_token_keys_caches_present_generations_and_observes_new_installs() {
+        let store = crate::memory::writer();
+        let domain = SpaceId([9; 32]);
+        let kms = Arc::new(
+            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("token-keys-cache").unwrap())
+                .await
+                .unwrap(),
+        );
+        let db_keys = DatabaseKeys::new(kms, uuid::Uuid::from_u128(1), domain);
+        let keys = StoredTokenKeys::new(Arc::clone(&store), "db-cache".into(), domain, 1);
+
+        let gen1 = keys.install(&db_keys, 1).await.unwrap();
+        assert_eq!(keys.current().await.unwrap().generation(), gen1.generation());
+        assert_eq!(keys.get(1).await.unwrap().unwrap().generation(), gen1.generation());
+        assert!(keys.get(2).await.unwrap().is_none());
+
+        let gen2 = keys.install(&db_keys, 2).await.unwrap();
+        assert_eq!(keys.current().await.unwrap().generation(), gen2.generation());
+        assert_eq!(keys.get(1).await.unwrap().unwrap().generation(), gen1.generation());
+        assert_eq!(keys.get(2).await.unwrap().unwrap().generation(), gen2.generation());
+    }
 }

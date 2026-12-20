@@ -860,13 +860,24 @@ fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTre
     predicates.flat_map(Predicate::selected_tables).collect()
 }
 
+#[derive(Clone)]
+struct CachedTypedDefinitions {
+    definitions: Arc<BTreeMap<TableName, Defined>>,
+    charge_bytes: u64,
+    fill_generation: u64,
+    leases: Vec<(rtdb_fold_persisted::persisted::ObjectKey, rtdb_unit_store::cache::DecodedLease)>,
+}
+
 /// Snapshot-scoped passive memo of decoded `sys.definitions` keyed by `(database_id, position, system_time)`.
 ///
 /// Bound to an immutable [`rtdb_fold_persisted::Snapshot`] via `Snapshot::memo`, so any commit,
-/// schema change, overlay, or erasure update starts with a fresh memo automatically.
+/// schema change, overlay, or erasure update starts with a fresh memo automatically. For flushed
+/// `sys.definitions` tries, every hit additionally verifies live [`rtdb_unit_store::cache::DecodedLease`]s
+/// and the pool's `fill_generation`, so key revocation, lease expiry, cache clear, or unit invalidation
+/// immediately misses and re-verifies storage.
 #[derive(Default)]
 struct TypedDefinitionsMemo {
-    by_cut: parking_lot::Mutex<BTreeMap<([u8; 16], u64, i64), (Arc<BTreeMap<TableName, Defined>>, u64)>>,
+    by_cut: parking_lot::Mutex<BTreeMap<([u8; 16], u64, i64), CachedTypedDefinitions>>,
 }
 
 async fn open_typed_sections<'a>(
@@ -882,29 +893,51 @@ async fn open_typed_sections<'a>(
     opened.insert(defs_table.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let snap = head.fold().snapshot();
+    let pool = storage.engine_files();
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
-    // Memoize live-resident definitions per immutable snapshot and cut (zero storage key-loss risk).
-    let live_only_defs = snap.trie_entries(&defs_table).is_empty() && head.fold().unresident([&defs_table]).is_empty();
-    let cached_defs = if live_only_defs {
+    let defs_tries = snap.trie_entries(&defs_table);
+    let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
+    let cached_defs = if memoizable_defs {
         let memo = snap.memo(TypedDefinitionsMemo::default);
         let hit = memo.by_cut.lock().get(&cut_key).cloned();
-        hit
+        hit.filter(|entry| {
+            if defs_tries.is_empty() {
+                entry.leases.is_empty()
+            } else {
+                !entry.leases.is_empty()
+                    && pool.budget().fill_generation() == entry.fill_generation
+                    && entry.leases.iter().all(|(key, lease)| lease.admits(pool, key))
+            }
+        })
     } else {
         None
     };
 
-    let definitions = if let Some((defs, charge_bytes)) = cached_defs {
-        admission.charge(charge_bytes)?;
-        (*defs).clone()
+    let definitions = if let Some(entry) = cached_defs {
+        admission.charge(entry.charge_bytes)?;
+        (*entry.definitions).clone()
     } else {
         let charged_before = rtdb_typed::read::Admission::charged(admission);
         let definitions = registered(&captured, admission).await?;
-        if live_only_defs {
+        if memoizable_defs {
             let charged_delta = rtdb_typed::read::Admission::charged(admission).saturating_sub(charged_before);
-            let memo = snap.memo(TypedDefinitionsMemo::default);
-            let mut map = memo.by_cut.lock();
-            if map.len() < 8 {
-                map.insert(cut_key, (Arc::new(definitions.clone()), charged_delta));
+            let lease_state = if defs_tries.is_empty() {
+                Some((0, Vec::new()))
+            } else {
+                rtdb_fold_persisted::persisted::resident_trie_leases(pool, &defs_tries)
+                    .filter(|(_, leases)| !leases.is_empty())
+            };
+            if let Some((fill_generation, leases)) = lease_state {
+                let memo = snap.memo(TypedDefinitionsMemo::default);
+                let mut map = memo.by_cut.lock();
+                if map.len() < 8 || map.contains_key(&cut_key) {
+                    map.insert(cut_key, CachedTypedDefinitions {
+                        definitions: Arc::new(definitions.clone()),
+                        charge_bytes: charged_delta,
+                        fill_generation,
+                        leases,
+                    });
+                }
             }
         }
         definitions
@@ -1441,7 +1474,7 @@ impl SectionSource for DurableSections<'_> {
                     wanted: seek.wanted,
                 };
                 rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-                    self.head.fold(),
+                    self.range.head(),
                     self.storage.engine_files(),
                     &table,
                     self.cut,
@@ -1532,7 +1565,7 @@ async fn seek_rank_rows(
     let visibility = visibility_at_cut(head, &table, cut.basis);
     let access = scope.for_table(visibility.is_some());
     let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-        head.fold(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All,
+        captured.head(), storage.engine_files(), &table, cut, &seeks, rtdb_typed::filter::ValidSelect::All,
         shown_from(def, rtdb_typed::filter::ValidSelect::All, cut), &|_| true, None, &mut budget.0,
         zone_map, stats, typed_put(def, visibility, access), put_bytes,
     ).await?.entries;
@@ -2987,7 +3020,7 @@ async fn eval_primary_columnar(
         let keys = byte_range(range.keys.clone())?;
         let seek = rtdb_fold_persisted::persisted::KeySeek { range: &keys, reverse: range.reverse, wanted: Some(remaining.get()) };
         let found = rtdb_fold_persisted::persisted::seek_projected_with_zone_map(
-            source.head.fold(),
+            source.range.head(),
             source.storage.engine_files(),
             &table,
             source.cut,
@@ -4421,7 +4454,7 @@ async fn eval_late_materialize_exists(
 
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-            source.head.fold(),
+            source.range.head(),
             source.storage.engine_files(),
             &table,
             source.cut,
@@ -4592,7 +4625,7 @@ async fn eval_late_materialize_count(
         for chunk in all_iids.chunks(MAX_LATE_MATERIALIZE_BATCH) {
             let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
             let (histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-                source.head.fold(),
+                source.range.head(),
                 source.storage.engine_files(),
                 &table,
                 source.cut,
@@ -5514,7 +5547,7 @@ async fn eval_late_materialize_rows(
 
         let mut local_stats = rtdb_fold_persisted::persisted::ZoneMapPruningStats::default();
         let (found_histories, _) = rtdb_fold_persisted::persisted::seek_iids_projected_with_zone_map(
-            source.head.fold(),
+            source.range.head(),
             source.storage.engine_files(),
             &table,
             source.cut,
@@ -8855,5 +8888,349 @@ mod covering_scan_tests {
             refused.expect("exhausting persisted row allowance must refuse").code,
             rtdb_value::errors::ROW_PAGE_UNBOUNDED,
         );
+    }
+
+    #[tokio::test]
+    async fn post_flush_warm_point_reads_and_point_directory_hit_cache_with_zero_transfers() {
+        use rtdb_fold_persisted::persisted::{ObjectKey, read_point_directory};
+
+        let memory = MemoryBudget::new(64 << 20);
+        let db_id = [0x44u8; 16];
+        let lineage = rtdb_keys::memory::lineage_keys();
+        let store_backend = rtdb_unit_store::memory::writer();
+        let storage_pool = Arc::new(BufferPool::new(
+            Arc::clone(&store_backend),
+            16 << 20,
+            rtdb_effects::system::monotonic(),
+        ));
+
+        let def = TableDef {
+            table: TableName::new("app", "items").unwrap(),
+            columns: vec![
+                ColumnDef { name: "name".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
+                ColumnDef { name: "score".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
+            ],
+            indexes: vec![],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+            domain: None,
+        };
+        let defined = Defined::fresh(def.clone());
+        let table = def.table.table_ref();
+        let defs_table = cells::definitions();
+        let def_key = cells::definition_id(&def.table);
+        let def_value = cells::encode_definition(&defined).unwrap();
+        let def_value_ty = def_value.logical_type();
+        let def_iid = lineage.table(&defs_table).of(&EntityId::Binary(def_key.clone()));
+        let def_fields = StructFields::from([
+            ("_id".into(), Value::Binary(Vec::new()).logical_type()),
+            (cells::DEFINITION_CELL.into(), def_value_ty),
+        ]);
+        let def_event = StoredEvent {
+            admission: None,
+            position: Some(EventPosition { transaction: TxId(1), ordinal: 0 }),
+            origin: None,
+            commit_position: 1,
+            entity_key: None,
+            iid: def_iid,
+            system_from: Timestamp(10),
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::Binary(def_key)),
+                (cells::DEFINITION_CELL.into(), def_value),
+            ])),
+            recency: None,
+        };
+        let def_batch = build_event_batch(&[def_event], Some(def_fields), None).unwrap();
+        let def_data_bytes = write_file(&def_batch.schema(), std::slice::from_ref(&def_batch)).unwrap();
+        let mut def_meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[1u8; 32]));
+        def_meta_builder.write_leaf(&def_batch).unwrap();
+        let (def_meta, _) = def_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let def_dir = PageDirectory::capture_bytes_with_zone_maps(&def_data_bytes, &[0x41; 32], None, &memory).unwrap();
+        let (def_meta_bytes, def_run_index) = def_meta.write_run_index(&def_dir, Vec::new()).unwrap();
+
+        let mut item_events = Vec::with_capacity(64);
+        let mut item_fields = StructFields::new();
+        for i in 0..64usize {
+            let row = Row {
+                id: format!("k-{i:04}").into_bytes(),
+                place: b"p".to_vec(),
+                units: BTreeSet::new(),
+                valid: ValidTime::ALWAYS,
+                expires: None,
+                columns: BTreeMap::from([
+                    ("name".into(), TV::Utf8(format!("item-{i:04}"))),
+                    ("score".into(), TV::Int64(i as i64)),
+                ]),
+            };
+            let key = row.key();
+            let iid = lineage.table(&table).of(&EntityId::Binary(key.clone()));
+            let mut doc = cells::cells(&row).unwrap();
+            doc.insert(ID.to_owned(), Value::Binary(key));
+            doc.insert(
+                rtdb_format::SystemColumn::WrittenBasis.name().to_owned(),
+                Value::Binary(Basis::new(db_id, 2).to_bytes().to_vec()),
+            );
+            if i == 0 {
+                for (k, v) in &doc {
+                    item_fields.insert(k.clone(), v.logical_type());
+                }
+            }
+            item_events.push(StoredEvent {
+                admission: None,
+                position: Some(EventPosition { transaction: TxId(2), ordinal: i as u64 }),
+                origin: None,
+                commit_position: 2,
+                entity_key: None,
+                iid,
+                system_from: Timestamp(20),
+                valid_time: Interval::ALL,
+                operation: StoredOperation::Put(doc),
+                recency: None,
+            });
+        }
+        item_events.sort_by_key(|e| e.iid);
+        let mut buckets: [Vec<StoredEvent>; 4] = Default::default();
+        for ev in item_events {
+            buckets[(ev.iid.0[0] >> 6) as usize].push(ev);
+        }
+        let mut item_batches = Vec::new();
+        let mut branch_children: [Option<usize>; 4] = [None; 4];
+        let mut item_meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[2u8; 32]));
+        for (slot, bucket) in buckets.into_iter().enumerate() {
+            if !bucket.is_empty() {
+                let batch = build_event_batch(&bucket, Some(item_fields.clone()), None).unwrap();
+                let leaf = item_meta_builder.write_leaf(&batch).unwrap();
+                branch_children[slot] = Some(leaf);
+                item_batches.push(batch);
+            }
+        }
+        let item_data_bytes = write_file(&item_batches[0].schema(), &item_batches).unwrap();
+        item_meta_builder.write_iid_branch(branch_children).unwrap();
+        let (item_meta, _) = item_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
+        let item_dir = PageDirectory::capture_bytes_with_zone_maps(&item_data_bytes, &[0x42; 32], None, &memory).unwrap();
+        let (item_meta_bytes, item_run_index) = item_meta.write_run_index(&item_dir, Vec::new()).unwrap();
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
+        let def_data_name = PhysicalObjectName { sequence: 1, ..producer };
+        let def_meta_name = PhysicalObjectName { sequence: 2, ..producer };
+        let item_data_name = PhysicalObjectName { sequence: 3, ..producer };
+        let item_meta_name = PhysicalObjectName { sequence: 4, ..producer };
+        let def_data_key = ObjectKey::new(def_data_name.to_string()).unwrap();
+        let def_meta_key = ObjectKey::new(def_meta_name.to_string()).unwrap();
+        let item_data_key = ObjectKey::new(item_data_name.to_string()).unwrap();
+        let item_meta_key = ObjectKey::new(item_meta_name.to_string()).unwrap();
+
+        let stored_def_data = store_backend.put_unit(&UnitName::new(def_data_key).unwrap(), &ARROW_FILE, def_data_bytes.into()).await.unwrap();
+        let stored_def_meta = store_backend.put_unit(&UnitName::new(def_meta_key).unwrap(), &rtdb_layout::FIXED, def_meta_bytes.into()).await.unwrap();
+        let stored_item_data = store_backend.put_unit(&UnitName::new(item_data_key).unwrap(), &ARROW_FILE, item_data_bytes.into()).await.unwrap();
+        let stored_item_meta = store_backend.put_unit(&UnitName::new(item_meta_key.clone()).unwrap(), &rtdb_layout::FIXED, item_meta_bytes.into()).await.unwrap();
+
+        let empty = HeadState::empty(
+            SpaceId([0x44; 32]),
+            DbHead::genesis(db_id),
+            &store_backend,
+            PageCache::new(MemoryBudget::new(8 << 20)),
+            TrieConfig::default(),
+            lineage.clone(),
+        );
+        let table_catalog = empty.catalog().table_catalog().with_entries_for([defs_table.clone(), table.clone()]).unwrap();
+        let registered_cat = empty.catalog().with_allocations_of(&table_catalog).unwrap();
+        let cut3 = Cut { basis: Basis::new(db_id, 3), system_time: Timestamp(30) };
+        let meta = Arc::new(empty.meta.advance(cut3).unwrap());
+        let state = HeadState::from_parts(registered_cat, meta, empty.live().clone(), lineage).unwrap();
+
+        let def_oid = table_catalog.entry(&defs_table).unwrap().oid;
+        let item_oid = table_catalog.entry(&table).unwrap().oid;
+        let def_descriptor = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(def_data_name.history_name().into()),
+                sha256: Some(stored_def_data.sha256.to_vec()),
+                length: Some(stored_def_data.length),
+                version: None,
+                sealed: sealed_under(stored_def_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(def_meta_name.history_name().into()),
+                sha256: Some(stored_def_meta.sha256.to_vec()),
+                length: Some(stored_def_meta.length),
+                version: None,
+                sealed: sealed_under(stored_def_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(1)).unwrap().to_string()),
+            run_index: Some(def_run_index.into()),
+            ..Default::default()
+        };
+        let item_descriptor = publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(item_data_name.history_name().into()),
+                sha256: Some(stored_item_data.sha256.to_vec()),
+                length: Some(stored_item_data.length),
+                version: None,
+                sealed: sealed_under(stored_item_data.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            metadata: Some(publication::PhysicalObject {
+                name: Some(item_meta_name.history_name().into()),
+                sha256: Some(stored_item_meta.sha256.to_vec()),
+                length: Some(stored_item_meta.length),
+                version: None,
+                sealed: sealed_under(stored_item_meta.sealed.map(|s| (s.seal, s.pages))),
+            }),
+            trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),
+            run_index: Some(item_run_index.into()),
+            ..Default::default()
+        };
+        let def_pub = Publication {
+            table_oid: def_oid,
+            base: Lsn(0),
+            inputs: Vec::new(),
+            tail: Some((Version(0), Version(1))),
+            outputs: vec![ObjectRef { name: def_data_name.history_name(), digest: stored_def_data.sha256 }],
+            drop_markers_below: None,
+            absorbs_erase: None,
+            horizon: None,
+        };
+        let item_pub = Publication {
+            table_oid: item_oid,
+            base: Lsn(0),
+            inputs: Vec::new(),
+            tail: Some((Version(0), Version(2))),
+            outputs: vec![ObjectRef { name: item_data_name.history_name(), digest: stored_item_data.sha256 }],
+            drop_markers_below: None,
+            absorbs_erase: None,
+            horizon: None,
+        };
+        let state = state.step(
+            Version(2),
+            &CatalogEvent::Publish(PublishRecord::new(&def_pub, vec![def_descriptor]).unwrap()),
+        ).unwrap();
+        let head = CapturedHead::from(
+            state.step(
+                Version(3),
+                &CatalogEvent::Publish(PublishRecord::new(&item_pub, vec![item_descriptor]).unwrap()),
+            ).unwrap(),
+        );
+        assert!(!head.fold().snapshot().trie_entries(&defs_table).is_empty(), "sys.definitions must be flushed");
+        assert!(!head.fold().snapshot().trie_entries(&table).is_empty(), "app.items must be flushed");
+
+        let point_q = Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: BTreeSet::from([b"p".to_vec()]),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::Compare {
+                    column: Column::Id,
+                    op: Compare::Eq,
+                    value: TV::Id(b"k-0017".to_vec()),
+                }),
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            staged: Staged::default(),
+            section_after: None,
+        };
+        let scan_q = Query {
+            predicate: Predicate {
+                table: def.table.clone(),
+                places: BTreeSet::from([b"p".to_vec()]),
+                families: BTreeSet::new(),
+                valid: ValidSelect::All,
+                filter: None,
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 16, after: None },
+            staged: Staged::default(),
+            section_after: None,
+        };
+
+        // Cold point read warms flushed sys.definitions memo + keyed metadata + membership + data page.
+        let (cold_pool, cold_io) = storage_pool.observe_io();
+        let cold = AdapterRows::read_typed_columnar(
+            &head, &cold_pool.into(), std::slice::from_ref(&point_q), None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert!(cold_io.transfers() > 0);
+        assert_eq!(cold.columnar_answers[&0].batch.num_rows(), 1);
+        assert!(cold.recorded_answers.iter().all(Option::is_none));
+
+        // Warm point read hits TypedDefinitionsMemo + DecodedBatchCache with ZERO backing transfers.
+        let (warm_pool, warm_io) = storage_pool.observe_io();
+        let warm = AdapterRows::read_typed_columnar(
+            &head, &warm_pool.into(), std::slice::from_ref(&point_q), None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(warm_io.transfers(), 0, "post-flush warm point read must perform zero backing object-store transfers");
+        assert_eq!(warm_io.page_decodes(), 0);
+        assert!(warm_io.decoded_hits() > 0);
+        assert_eq!(warm.columnar_answers[&0], cold.columnar_answers[&0]);
+        assert!(warm.recorded_answers.iter().all(Option::is_none));
+
+        // Verify `record_answers = false` performs zero HeldAnswers PUTs, while `record_answers = true`
+        // produces the exact same columnar batch and seals/persists its HeldAnswers custody record.
+        let db_uuid = uuid::Uuid::from_bytes(db_id);
+        let held_prefix = ObjectKey::new(rtdb_reclaim_ledger::held_answers::HeldAnswers::prefix(db_uuid)).unwrap();
+        let kms: Arc<dyn rtdb_keys::KeyService> = Arc::new(
+            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("read-tokens-test").unwrap())
+                .await
+                .unwrap(),
+        );
+        let domain = SpaceId([0x44; 32]);
+        let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&kms), db_uuid, domain);
+        let stored_keys = Arc::new(rtdb_unit_store::crypt::token_keys::StoredTokenKeys::new(
+            Arc::clone(&store_backend),
+            db_uuid.simple().to_string(),
+            domain,
+            1,
+        ));
+        stored_keys.install(&db_keys, 1).await.unwrap();
+        let ring: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
+            rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(kms, domain, stored_keys),
+        );
+        let tokens = crate::read_tokens::ReadTokens::new(db_uuid, ring, Arc::clone(&store_backend));
+        assert!(store_backend.list(Some(&held_prefix)).await.unwrap().is_empty());
+
+        let (recorded_pool, recorded_io) = storage_pool.observe_io();
+        let recorded = AdapterRows::read_typed_columnar(
+            &head, &recorded_pool.into(), std::slice::from_ref(&point_q), None, &ReaderScope::Unrestricted, true, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(recorded_io.transfers(), 0);
+        assert_eq!(recorded.columnar_answers[&0], warm.columnar_answers[&0]);
+        let recorded_answer = recorded.recorded_answers[0].as_ref().expect("record_answers=true records answer");
+        let sealed = recorded.hold_answer(&tokens, recorded_answer).await.unwrap();
+        assert!(!sealed.sealed.is_empty());
+        assert!(!sealed.recipe.is_empty());
+        assert_eq!(store_backend.list(Some(&held_prefix)).await.unwrap().len(), 1);
+
+        // Warm prefix scan populates then hits cache with zero backing transfers and exact rows.
+        let (scan_cold_pool, _) = storage_pool.observe_io();
+        let scan_cold = AdapterRows::read_typed_columnar(
+            &head, &scan_cold_pool.into(), std::slice::from_ref(&scan_q), None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(scan_cold.columnar_answers[&0].batch.num_rows(), 16);
+        let (scan_warm_pool, scan_warm_io) = storage_pool.observe_io();
+        let scan_warm = AdapterRows::read_typed_columnar(
+            &head, &scan_warm_pool.into(), std::slice::from_ref(&scan_q), None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert_eq!(scan_warm_io.transfers(), 0);
+        assert_eq!(scan_warm_io.page_decodes(), 0);
+        assert_eq!(scan_warm.columnar_answers[&0], scan_cold.columnar_answers[&0]);
+
+        // Compact PointDirectory lookup caches in DecodedBatchCache with zero transfers on repeat.
+        let item_tries = head.fold().snapshot().trie_entries(&table);
+        let item_trie = item_tries[0];
+        let (pd_cold_pool, pd_cold_io) = storage_pool.observe_io();
+        let _ = read_point_directory(&pd_cold_pool, &item_meta_key, Some(item_trie), &memory).await.unwrap().unwrap();
+        assert!(pd_cold_io.transfers() > 0);
+        let (pd_warm_pool, pd_warm_io) = storage_pool.observe_io();
+        let _ = read_point_directory(&pd_warm_pool, &item_meta_key, Some(item_trie), &memory).await.unwrap().unwrap();
+        assert_eq!(pd_warm_io.transfers(), 0);
+        assert_eq!(pd_warm_io.decoded_hits(), 1);
+
+        // Clearing the decoded cache invalidates flushed sys.definitions memo and decoded pages immediately.
+        storage_pool.budget().clear_decoded_cache();
+        let (after_clear_pool, after_clear_io) = storage_pool.observe_io();
+        let after_clear = AdapterRows::read_typed_columnar(
+            &head, &after_clear_pool.into(), std::slice::from_ref(&point_q), None, &ReaderScope::Unrestricted, false, ReadReport::default(),
+        ).await.unwrap();
+        assert!(after_clear_io.transfers() > 0);
+        assert_eq!(after_clear.columnar_answers[&0], cold.columnar_answers[&0]);
     }
 }

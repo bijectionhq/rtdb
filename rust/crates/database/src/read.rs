@@ -175,6 +175,17 @@ impl DatabaseHandle {
         self.confirm_linearizable().await
     }
 
+    /// Confirms a head read here is linearizable and returns its captured head in a single round.
+    pub async fn confirm_head_read_captured(&self) -> Result<CapturedHead> {
+        if !self.is_seat() {
+            return Err(Anomaly::from_code(
+                crate::errors::DATABASE_NOT_HELD,
+                "A followed replica serves only a read bounded by a min cut or an exact position; a head read goes to the writer",
+            ));
+        }
+        self.linearizable_head().await
+    }
+
     /// Whether this handle follows its database through a replica rather than writing it.
     pub fn follows(&self) -> bool {
         self.followed().is_some()
@@ -248,10 +259,10 @@ impl DatabaseHandle {
     pub async fn check_current_family(
         &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>,
     ) -> Result<()> {
-        let admitted = self.admit_replica_read(None).await?;
-        let current = basis.require_family_unchanged(&admitted.masks);
+        let masks = self.writes.read_masks().await?;
+        let current = basis.require_family_unchanged(&masks);
         if current.is_err() && let Some(report) = report {
-            report.observe_cover(admitted.masks.admitted_custody_edeps().max())?;
+            report.observe_cover(masks.admitted_custody_edeps().max())?;
         }
         current
     }

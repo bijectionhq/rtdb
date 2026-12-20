@@ -498,6 +498,8 @@ pub struct DecodedRead {
     pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
     pub max_page_bytes: Option<u64>,
+    /// When true, omits recorded_answer / answer_recipe and skips HeldAnswers persistence.
+    pub omit_recorded_answers: bool,
 }
 
 impl DecodedRead {
@@ -545,6 +547,8 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
         require(!redeems_count || (query_count == 1 && at.exact().is_some()),
             "count contributor redemption requires one query at its exact cut")?;
+        require(!request.omit_recorded_answers || !redeems_count,
+            "count contributor redemption cannot omit recorded answers")?;
         let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
         require(!strict_scan || (query_count == 1 && at != ReadAt::Speculative),
             "a strict scan requires one committed query")?;
@@ -592,6 +596,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
             epochs,
             max_page_bytes: request.max_page_bytes,
+            omit_recorded_answers: request.omit_recorded_answers,
         })
     }
 }
@@ -1602,6 +1607,52 @@ mod tests {
             max_page_bytes: Some(32_768),
         };
         assert_eq!(DecodedSealedRead::try_from(bounded_sealed).unwrap().max_page_bytes, Some(32_768));
+    }
+
+    #[test]
+    fn read_request_omit_recorded_answers_defaults_false_and_refuses_count_contributors() {
+        let base_query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            ..Default::default()
+        };
+
+        let default_req = proto::ReadRequest {
+            queries: vec![base_query.clone()],
+            ..Default::default()
+        };
+        assert!(!DecodedRead::try_from(&default_req).unwrap().omit_recorded_answers);
+
+        let omit_req = proto::ReadRequest {
+            queries: vec![base_query],
+            omit_recorded_answers: true,
+            ..Default::default()
+        };
+        assert!(DecodedRead::try_from(&omit_req).unwrap().omit_recorded_answers);
+
+        let contributors_query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "app".into(), name: "docs".into() }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
+                witness: Bytes::from_static(b"witness"),
+                limit: 10,
+                after: None,
+            })),
+            ..Default::default()
+        };
+        let invalid_req = proto::ReadRequest {
+            database_id: Some(Bytes::from_static(&[1; 16])),
+            selector: Some(proto::read_request::Selector::At(1)),
+            queries: vec![contributors_query],
+            omit_recorded_answers: true,
+            ..Default::default()
+        };
+        assert_eq!(DecodedRead::try_from(&invalid_req).err().unwrap().code(), tonic::Code::InvalidArgument);
     }
 }
 

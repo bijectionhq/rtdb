@@ -100,6 +100,9 @@ pub struct ReadIo {
 }
 
 impl ReadIo {
+    pub fn transfers(&self) -> u64 { self.transfers.load(Ordering::Relaxed) }
+    pub fn transferred_bytes(&self) -> u64 { self.transferred_bytes.load(Ordering::Relaxed) }
+    pub fn decoded_hits(&self) -> u64 { self.decoded_hits.load(Ordering::Relaxed) }
     pub fn identity_rows(&self) -> u64 { self.identity_rows.load(Ordering::Relaxed) }
     pub fn history_rows(&self) -> u64 { self.history_rows.load(Ordering::Relaxed) }
     pub fn history_event_bytes(&self) -> u64 { self.history_event_bytes.load(Ordering::Relaxed) }

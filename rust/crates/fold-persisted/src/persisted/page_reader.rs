@@ -133,12 +133,101 @@ impl ResidentMembershipBlock {
     }
 }
 
+/// Immutable decoded compact run-index point directory cached inside `DecodedBatchCache`.
+struct ResidentPointDirectory {
+    point: Arc<PointDirectory>,
+    lease: rtdb_unit_store::cache::DecodedLease,
+    object_digest: [u8; 32],
+    length: u64,
+    prefix_length: u32,
+    charge_bytes: usize,
+}
+
 fn metadata_cache_fingerprint(object_digest: &[u8; 32], length: u64) -> u64 {
     // Domain tag 0x04 distinguishes decoded trie metadata from data pages (0x01/0x02) and index sections (0x03).
     // Exact collision resistance is enforced by full 32-byte `object_digest` + `length` checks in `get_decoded`.
     let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
     let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
     a.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b.rotate_left(17) ^ length.wrapping_mul(0xbf58_476d_1ce4_e5b9) ^ 0x0404_0404_0404_0404
+}
+
+fn point_directory_cache_fingerprint(object_digest: &[u8; 32], length: u64, prefix_length: u32) -> u64 {
+    // Domain tag 0x06 distinguishes compact run-index point directories.
+    // Exact collision resistance is enforced by full 32-byte `object_digest`, `length`, and `prefix_length`.
+    let a = u64::from_le_bytes(object_digest[..8].try_into().expect("digest prefix"));
+    let b = u64::from_le_bytes(object_digest[8..16].try_into().expect("digest prefix"));
+    a.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ b.rotate_left(29)
+        ^ length.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+        ^ u64::from(prefix_length).rotate_left(11)
+        ^ 0x0606_0606_0606_0606
+}
+
+/// Returns `(fill_generation, leases)` covering every flushed trie's metadata and data units
+/// currently resident in `storage`'s decoded cache under live [`rtdb_unit_store::cache::DecodedLease`]s.
+/// Returns `None` if any trie lacks a live cached metadata lease or (for non-empty tries) a live
+/// cached data-page lease, or if a cache invalidation raced during inspection.
+pub fn resident_trie_leases(
+    storage: &BufferPool,
+    tries: &[&CatalogTrie],
+) -> Option<(u64, Vec<(ObjectKey, rtdb_unit_store::cache::DecodedLease)>)> {
+    let generation = storage.budget().fill_generation();
+    let full_identity = data_projection_fingerprint(DataProjection::Full);
+    let full_fp = u64::from_le_bytes(full_identity[..8].try_into().expect("digest prefix"));
+    let id_col = ["_id".to_owned()];
+    let id_identity = data_projection_fingerprint(DataProjection::PutColumns(&id_col));
+    let id_fp = u64::from_le_bytes(id_identity[..8].try_into().expect("digest prefix"));
+
+    let mut leases = Vec::with_capacity(tries.len().saturating_mul(2));
+    for trie in tries {
+        let meta_key = trie.metadata_key();
+        let meta_digest = trie.metadata_file.expected.as_ref()?.sha256;
+        let meta_length = trie.metadata_file_size?;
+        let meta_fp = metadata_cache_fingerprint(&meta_digest, meta_length);
+        let cached_meta = storage.budget().get_decoded::<ResidentKeyedMetadata>(
+            &meta_key,
+            0,
+            meta_fp,
+            |cached| {
+                cached.lease.admits(storage, &meta_key)
+                    && cached.object_digest == meta_digest
+                    && cached.length == meta_length
+            },
+        )?;
+        leases.push((meta_key, cached_meta.lease.clone()));
+        if !cached_meta.pages.is_empty() {
+            let data_key = trie.data_key();
+            let data_digest = trie.data.expected.as_ref()?.sha256;
+            let data_lease = cached_meta.pages.iter().find_map(|page| {
+                storage.budget().get_decoded::<ResidentPage>(
+                    &data_key,
+                    page.page,
+                    full_fp,
+                    |cached| {
+                        cached.lease.admits(storage, &data_key)
+                            && cached.projection == full_identity
+                            && cached.object == Some(data_digest)
+                    },
+                ).or_else(|| {
+                    storage.budget().get_decoded::<ResidentPage>(
+                        &data_key,
+                        page.page,
+                        id_fp,
+                        |cached| {
+                            cached.lease.admits(storage, &data_key)
+                                && cached.projection == id_identity
+                                && cached.object == Some(data_digest)
+                        },
+                    )
+                }).map(|cached| cached.lease.clone())
+            })?;
+            leases.push((data_key, data_lease));
+        }
+    }
+    if storage.budget().fill_generation() != generation {
+        return None;
+    }
+    Some((generation, leases))
 }
 
 fn membership_cache_fingerprint(object_digest: &[u8; 32], page: usize, range: &std::ops::Range<u64>) -> u64 {
@@ -1033,11 +1122,68 @@ pub async fn read_point_directory(
     let Some((index, length)) = trie.and_then(|trie| trie.run_index.zip(trie.metadata_file_size)) else { return Ok(None); };
     index.validate_length(length)?;
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
+    let meta_digest = trie.and_then(|trie| trie.metadata_file.expected.as_ref().map(|expected| expected.sha256));
+    if let Some(digest) = meta_digest {
+        let fp = point_directory_cache_fingerprint(&digest, length, index.prefix_length);
+        if let Some(cached) = storage.budget().get_decoded::<ResidentPointDirectory>(
+            key,
+            0,
+            fp,
+            |cached| {
+                cached.lease.admits(storage, key)
+                    && cached.object_digest == digest
+                    && cached.length == length
+                    && cached.prefix_length == index.prefix_length
+            },
+        ) {
+            storage.record_decoded_hit();
+            let charge = memory.reserve(cached.charge_bytes)?;
+            return Ok(Some((Arc::clone(&cached.point), charge)));
+        }
+    }
     let charge = memory.reserve(bound)?;
-    let bytes = storage.scan_known_range(key, length, 0..u64::from(index.prefix_length), memory).await?;
+    let bytes = match storage.scan_known_range(key, length, 0..u64::from(index.prefix_length), memory).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let anomaly: Anomaly = error.into();
+            if anomaly.is(&Kind::Fault(FaultKind::KeyLost)) {
+                storage.budget().invalidate_decoded_unit(key);
+            }
+            return Err(anomaly);
+        }
+    };
+    let decoded_lease = bytes.decoded_lease().cloned();
     index.verify_prefix(bytes.as_slice(), length)?;
-    let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(&charge))?);
-    point.statistics_offset(length)?;
+    let cache_limit = storage.budget().decoded_cache().max_bytes();
+    let cache_bytes = bound.max(1).saturating_add(std::mem::size_of::<ResidentPointDirectory>());
+    let cacheable = meta_digest.zip(decoded_lease).filter(|_| cache_limit > 0 && cache_bytes <= cache_limit);
+    let point = if let Some((digest, decoded_lease)) = cacheable {
+        // Decode with an internal reservation so the cached PointDirectory retains zero charge on the
+        // caller's query `memory` budget after the read completes; its footprint is strictly accounted
+        // by `DecodedBatchCache` via `insert_decoded`, while `charge` bills the caller for this read.
+        let owned_budget = MemoryBudget::new(bound);
+        let owned_charge = owned_budget.reserve(bound)?;
+        let point = Arc::new(PointDirectory::decode(bytes.as_slice(), owned_charge)?);
+        point.statistics_offset(length)?;
+        drop(bytes);
+        let fp = point_directory_cache_fingerprint(&digest, length, index.prefix_length);
+        decoded_lease.publish(storage, key, || {
+            let resident = Arc::new(ResidentPointDirectory {
+                point: Arc::clone(&point),
+                lease: decoded_lease.clone(),
+                object_digest: digest,
+                length,
+                prefix_length: index.prefix_length,
+                charge_bytes: bound,
+            });
+            storage.budget().insert_decoded(key.clone(), 0, fp, resident, cache_bytes);
+        });
+        point
+    } else {
+        let point = Arc::new(PointDirectory::decode(bytes.as_slice(), Arc::clone(&charge))?);
+        point.statistics_offset(length)?;
+        point
+    };
     Ok(Some((point, charge)))
 }
 

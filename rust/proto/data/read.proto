@@ -489,6 +489,10 @@ message ReadRequest {
   // Does not cap internal corpus index scanning; an indivisible hit or page metadata exceeding
   // this ceiling is refused LimitExceeded { kind: LIMIT_KIND_PAGE_BYTES, limit }.
   optional uint64 max_page_bytes = 18;
+  // When true, the read omits recorded_answer and answer_recipe bytes and skips persisting
+  // HeldAnswers custody state. Defaults to false so OCC and watch callers retain recorded
+  // answers unchanged. Refused InvalidRequest when combined with CountContributors.
+  bool omit_recorded_answers = 19;
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.

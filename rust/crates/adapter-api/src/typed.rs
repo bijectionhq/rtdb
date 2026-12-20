@@ -1333,6 +1333,24 @@ mod tests {
         request.selector = ReadAt::Exact(18).to_wire();
         assert!(pin_typed_read(&mut request).is_err());
     }
+
+    #[test]
+    fn read_request_omit_recorded_answers_defaults_false_and_round_trips_wire() {
+        use prost::Message;
+
+        let default_req = proto::ReadRequest::default();
+        assert!(!default_req.omit_recorded_answers);
+
+        let omitted_req = proto::ReadRequest {
+            database: "orders".into(),
+            omit_recorded_answers: true,
+            ..Default::default()
+        };
+        let encoded = omitted_req.encode_to_vec();
+        let decoded = proto::ReadRequest::decode(encoded.as_slice()).unwrap();
+        assert!(decoded.omit_recorded_answers);
+        assert_eq!(decoded.database, "orders");
+    }
 }
 
 pub fn group_to_wire(group: &Group) -> proto::Group {

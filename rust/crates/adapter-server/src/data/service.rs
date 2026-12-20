@@ -3745,6 +3745,7 @@ mod tests {
             mismatch_report.clone(),
             None,
             Some(&stale_typed),
+            true,
         ).await.unwrap();
         match outcome {
             CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, .. } => {
@@ -3776,6 +3777,269 @@ mod tests {
         assert_eq!(page.cut, Some(expected_cut));
         assert_eq!(page.epochs.as_ref().map(|e| e.catalog), Some(observed.catalog));
         assert_eq!(page.work.len(), 1);
+        drop(seat);
+    }
+
+    #[tokio::test]
+    async fn read_omit_recorded_answers_skips_held_answers_and_flushed_warm_reads_zero_misses() {
+        use std::convert::Infallible;
+        use std::net::SocketAddr;
+        use std::pin::Pin;
+        use std::task::{Context, Poll};
+        use rtdb_adapter_api::data::v1::{data_client::DataClient, SubmitRequest};
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RequestOrigin, RightSet};
+        use rtdb_blob::key::ObjectKey;
+        use rtdb_cell::test_support::HostedCell;
+        use rtdb_cell_due::store::DueStore;
+        use rtdb_database::{AttachmentAccess, HostedDatabase};
+        use rtdb_grpc::router::GrpcPathRouter;
+        use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+        use rtdb_typed::{
+            filter::{Compare, Filter, Predicate, ValidSelect},
+            model::{Column, TableDef, TableName, Value as TV},
+            query::{Projection, Query, Shape},
+            submit::{Mutation, PutRow, Submit},
+        };
+        use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use tonic::body::Body;
+        use tower::Service;
+        use crate::admission::AdmissionLayer;
+        use crate::catalog::local::{AttachmentGeneration, LocalAttachment, LocalCatalog};
+        use crate::seat::Seat;
+
+        struct OneAttachment {
+            name: String,
+            generation: Arc<AttachmentGeneration>,
+            placed: HostedDatabase,
+            cancellation: CancellationToken,
+        }
+        impl LocalAttachment for OneAttachment {
+            fn name(&self) -> &str { &self.name }
+            fn generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+            fn cancellation(&self) -> CancellationToken { self.cancellation.clone() }
+            fn placed(&self) -> &HostedDatabase { &self.placed }
+        }
+
+        #[derive(Clone)]
+        struct LocalGrpcChannel {
+            router: GrpcPathRouter,
+        }
+        impl Service<http::Request<Body>> for LocalGrpcChannel {
+            type Response = http::Response<Body>;
+            type Error = Infallible;
+            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
+            }
+
+            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
+                let mut origin = RequestOrigin::default();
+                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
+                req.extensions_mut().insert(origin);
+                req.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
+                self.router.call(req)
+            }
+        }
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+        let registers = DueStore::in_memory();
+        let db_id = DatabaseId([45u8; 16]);
+        let db_uuid = Uuid::from_bytes(db_id.0);
+        cell.create(db_uuid).await;
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.row_deadline_store = Some(registers.directory().shared().objects().clone());
+            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
+        }));
+        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
+        let pool = seat.handle().files().engine_files().clone();
+        let store = Arc::clone(pool.object_store());
+        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+        let direct = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            .with_attachment_access(AttachmentAccess::Open);
+
+        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
+        let generation = Arc::new(AttachmentGeneration { database: db_uuid, writer_epoch: 1 });
+        catalog
+            .insert_open(Arc::new(OneAttachment {
+                name: "itemsdb".into(),
+                generation,
+                placed,
+                cancellation: CancellationToken::new(),
+            }))
+            .unwrap();
+
+        let service = DataService::new(
+            catalog,
+            rtdb_effects::system::monotonic(),
+            rtdb_effects::system::wall(),
+            DataRoutes::Catalog,
+            None,
+        );
+        let authenticator = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                rules: vec![MethodRule::any(Method::Trust)],
+                grants: [(
+                    "rtdb".to_owned(),
+                    [("itemsdb".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL))].into(),
+                )]
+                .into(),
+            },
+            Arc::clone(&cell.memory),
+            rtdb_effects::system::monotonic(),
+            None,
+        )
+        .await
+        .unwrap();
+        let admission = AdmissionLayer::new(
+            authenticator,
+            None,
+            &cell.memory,
+            rtdb_effects::system::wall(),
+            CancellationToken::new(),
+            16,
+        );
+        let mut router = GrpcPathRouter::default();
+        router.register_admitted(admission.admit(service));
+        let mut client = DataClient::new(LocalGrpcChannel { router });
+
+        const PLACE: &[u8] = b"p";
+        let items_table = TableName::new("app", "items").unwrap();
+        let submit = |retry: u8, ops: Vec<Mutation>| Submit {
+            fence_lineage: None,
+            database_id: LogId::of(db_id).bytes(),
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry.max(1); 16]).unwrap(),
+            guards: vec![],
+            ops,
+            alternative: None,
+            within: None,
+        };
+        let body = |submit: &Submit| {
+            rtdb_adapter_api::typed::submit_to_wire(submit, db_id, "itemsdb", None, proto::SealKind::Covering, None).unwrap()
+        };
+        let definition = Mutation::Define(TableDef {
+            table: items_table.clone(),
+            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: vec![], valid_time: false, expires: false, place_by: None, domain: None,
+        });
+        let ops = vec![
+            definition,
+            Mutation::Put {
+                table: items_table.clone(),
+                row: PutRow {
+                    id: b"k1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("alice".into())))]),
+                    bound_debits: Default::default(),
+                },
+            },
+            Mutation::Put {
+                table: items_table.clone(),
+                row: PutRow {
+                    id: b"k2".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("bob".into())))]),
+                    bound_debits: Default::default(),
+                },
+            },
+        ];
+        let mut replies = client.submit(Request::new(futures::stream::once(std::future::ready(body(&submit(1, ops)))))).await.unwrap().into_inner();
+        let mut applied = None;
+        while let Some(reply) = replies.message().await.unwrap() {
+            if let Some(proto::submit_reply::Outcome::Applied(a)) = reply.outcome {
+                applied = Some(a);
+            }
+        }
+        assert!(applied.is_some());
+
+        let point_query = Query {
+            predicate: Predicate {
+                table: items_table,
+                places: std::collections::BTreeSet::from([PLACE.to_vec()]),
+                families: Default::default(),
+                valid: ValidSelect::All,
+                filter: Some(Filter::Compare {
+                    column: Column::Id,
+                    op: Compare::Eq,
+                    value: TV::Id(b"k2".to_vec()),
+                }),
+            },
+            shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after: None },
+            staged: Default::default(),
+            section_after: None,
+        };
+        let wire_query = rtdb_adapter_api::typed::query_to_wire(&point_query, None).unwrap();
+        let held_prefix = ObjectKey::new(HeldAnswers::prefix(db_uuid)).unwrap();
+
+        // 1. `omit_recorded_answers: true` returns exact rows with empty recorded_answer/answer_recipe and ZERO HeldAnswers PUTs.
+        let omitted_reply = client.read(Request::new(proto::ReadRequest {
+            database: "itemsdb".into(),
+            database_id: Some(to_wire(db_id)),
+            queries: vec![wire_query.clone()],
+            omit_recorded_answers: true,
+            ..Default::default()
+        })).await.unwrap().into_inner().message().await.unwrap().unwrap();
+        let Some(proto::read_reply::Outcome::Page(omitted_page)) = omitted_reply.outcome else {
+            panic!("expected ReadPage");
+        };
+        assert_eq!(omitted_page.answers.len(), 1);
+        assert!(omitted_page.answers[0].recorded_answer.is_empty());
+        assert!(omitted_page.answers[0].answer_recipe.is_empty());
+        let held_after_omitted = store.list(Some(&held_prefix)).await.unwrap();
+        assert!(held_after_omitted.is_empty(), "omit_recorded_answers=true must perform zero HeldAnswers PUTs");
+
+        // 2. Default (`omit_recorded_answers: false`) returns identical rows AND records/holds answer custody state.
+        let default_reply = client.read(Request::new(proto::ReadRequest {
+            database: "itemsdb".into(),
+            database_id: Some(to_wire(db_id)),
+            queries: vec![wire_query.clone()],
+            ..Default::default()
+        })).await.unwrap().into_inner().message().await.unwrap().unwrap();
+        let Some(proto::read_reply::Outcome::Page(default_page)) = default_reply.outcome else {
+            panic!("expected ReadPage");
+        };
+        assert_eq!(default_page.answers.len(), 1);
+        assert_eq!(omitted_page.answers[0].answer, default_page.answers[0].answer);
+        assert!(!default_page.answers[0].recorded_answer.is_empty());
+        assert!(!default_page.answers[0].answer_recipe.is_empty());
+        let held_after_default = store.list(Some(&held_prefix)).await.unwrap();
+        assert_eq!(held_after_default.len(), 1);
+
+        // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new HeldAnswers PUTs.
+        assert!(direct.finish_block().await.unwrap());
+        let warm_seed = client.read(Request::new(proto::ReadRequest {
+            database: "itemsdb".into(),
+            database_id: Some(to_wire(db_id)),
+            queries: vec![wire_query.clone()],
+            omit_recorded_answers: true,
+            ..Default::default()
+        })).await.unwrap().into_inner().message().await.unwrap().unwrap();
+        let Some(proto::read_reply::Outcome::Page(seed_page)) = warm_seed.outcome else {
+            panic!("expected ReadPage after flush");
+        };
+        assert_eq!(seed_page.answers[0].answer, default_page.answers[0].answer);
+        assert!(seed_page.answers[0].recorded_answer.is_empty());
+
+        let misses_after_warm = pool.budget().misses();
+        let decodes_after_warm = pool.budget().page_decodes();
+        for _ in 0..3 {
+            let reply = client.read(Request::new(proto::ReadRequest {
+                database: "itemsdb".into(),
+                database_id: Some(to_wire(db_id)),
+                queries: vec![wire_query.clone()],
+                omit_recorded_answers: true,
+                ..Default::default()
+            })).await.unwrap().into_inner().message().await.unwrap().unwrap();
+            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else {
+                panic!("expected warm ReadPage");
+            };
+            assert_eq!(page.answers[0].answer, default_page.answers[0].answer);
+            assert!(page.answers[0].recorded_answer.is_empty());
+            assert!(page.answers[0].answer_recipe.is_empty());
+        }
+        assert_eq!(pool.budget().misses(), misses_after_warm, "warm post-flush reads must incur zero BufferPool misses");
+        assert_eq!(pool.budget().page_decodes(), decodes_after_warm, "warm post-flush reads must incur zero page decodes");
+        assert_eq!(store.list(Some(&held_prefix)).await.unwrap().len(), 1);
         drop(seat);
     }
 

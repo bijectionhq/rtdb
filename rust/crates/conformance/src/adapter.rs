@@ -509,6 +509,7 @@ impl Runner for Adapter {
             require_audit_proof: false,
             expect_epochs: None,
             max_page_bytes: None,
+            omit_recorded_answers: false,
         });
         let mut stream = match self.data.read(request).await {
             Ok(reply) => reply.into_inner(),

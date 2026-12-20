@@ -1068,20 +1068,22 @@ impl HostedDatabase {
     pub async fn adapter_read_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None, None)
+        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None, None, true)
             .await
             .map(CommittedReadOutcome::into_read)
     }
 
-    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling and pre-scan epoch expectation.
+    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, pre-scan epoch expectation,
+    /// and whether to record answers for `Guard::Answer` / `HeldAnswers`.
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read_with_epochs(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
@@ -1152,23 +1154,30 @@ impl HostedDatabase {
         let may_probe = request.may_probe_stats(request.stats_access(scope))?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let admission = match at {
+                let (admission, captured_head) = match at {
                     TypedCut::Head => {
-                        self.handle.confirm_head_read().await?;
-                        self.handle.admit_replica_read(None).await?
+                        let head = self.handle.confirm_head_read_captured().await?;
+                        let admission = self.handle.admit_replica_read(None).await?;
+                        (admission, Some(head))
                     }
-                    TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
+                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
                         let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                        admission
+                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                        (admission, Some(head))
                     }
                 };
                 let admission = &admission;
+                let capture = async {
+                    match captured_head {
+                        Some(head) => Ok(head),
+                        None => self.handle.current_head().await,
+                    }
+                };
                 let ((cut, choice, custody_edep), delivery) = self.handle.protected_answer(
                     Arc::clone(&self.memory),
                     admission,
-                    self.handle.current_head(),
+                    capture,
                     None,
                     Some(report),
                     |head, read_ctx| async move {
@@ -1257,27 +1266,32 @@ impl HostedDatabase {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 request.check_limit()?;
-                let (at, cursor) = match request.start {
+                let (at, cursor, captured_head) = match request.start {
                     Start::Head => {
-                        self.handle.confirm_head_read().await?;
-                        (None, None)
+                        let head = self.handle.confirm_head_read_captured().await?;
+                        (None, None, Some(head))
                     }
-                    Start::At(at) => (Some(at), None),
+                    Start::At(at) => (Some(at), None, None),
                     Start::Resume(token) => {
                         let cursor = self.tokens.open_place_census_cursor(&token).await?;
-                        let at = if request.hold.is_some() {
-                            self.handle.confirm_head_read().await?;
-                            None
+                        let (at, head) = if request.hold.is_some() {
+                            (None, Some(self.handle.confirm_head_read_captured().await?))
                         } else {
-                            Some(cursor.cut.basis.position())
+                            (Some(cursor.cut.basis.position()), None)
                         };
-                        (at, Some(cursor))
+                        (at, Some(cursor), head)
                     }
                 };
                 let admission = self.handle.admit_replica_read(at).await?;
                 let admission = &admission;
+                let capture = async {
+                    match captured_head {
+                        Some(head) => Ok(head),
+                        None => self.handle.current_head().await,
+                    }
+                };
                 let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    self.handle.current_head(), None, Some(report), |head, read_ctx| async move {
+                    capture, None, Some(report), |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
@@ -1303,7 +1317,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None, None)
+        self.adapter_read_at_least_columnar_bounded(queries, min_cut, evidence, authority, cancellation, work, None, None, true)
             .await
             .map(CommittedReadOutcome::into_read)
     }
@@ -1313,8 +1327,9 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
+        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -1324,7 +1339,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None)
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None, true)
             .await
             .map(CommittedReadOutcome::into_read)
     }
@@ -1333,7 +1348,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None)
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None, true)
             .await
             .map(CommittedReadOutcome::into_read)
     }
@@ -1344,8 +1359,9 @@ impl HostedDatabase {
         evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1353,6 +1369,7 @@ impl HostedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
@@ -1366,7 +1383,7 @@ impl HostedDatabase {
                 TypedCut::CertifiedApplied(min_cut)
             }
         };
-        self.typed_read_with_epochs(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -1441,7 +1458,7 @@ impl HostedDatabase {
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
-        self.typed_read_with_epochs(queries, globals, at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, None)
+        self.typed_read_with_epochs(queries, globals, at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
             .map(CommittedReadOutcome::into_read)
     }
@@ -1453,6 +1470,7 @@ impl HostedDatabase {
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
         enum TypedReadInner {
@@ -1478,20 +1496,26 @@ impl HostedDatabase {
         let work = &work;
         self.serve(async {
             let (inner, view) = cancellation.run_until_cancelled(async {
-                let admission = match at {
+                let (admission, captured_head) = match at {
                     TypedCut::Head => {
-                        self.handle.confirm_head_read().await?;
-                        self.handle.admit_replica_read(None).await?
+                        let head = self.handle.confirm_head_read_captured().await?;
+                        let admission = self.handle.admit_replica_read(None).await?;
+                        (admission, Some(head))
                     }
-                    TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
+                    TypedCut::Exact(position) => (self.handle.admit_replica_read(Some(position)).await?, None),
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
                         let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
-                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
-                        admission
+                        let head = self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                        (admission, Some(head))
                     }
                 };
                 let admission = &admission;
-                let capture = self.handle.current_head();
+                let capture = async {
+                    match captured_head {
+                        Some(head) => Ok(head),
+                        None => self.handle.current_head().await,
+                    }
+                };
                 self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
@@ -1539,7 +1563,7 @@ impl HostedDatabase {
                         ).await
                     } else {
                         let options = crate::feeds::TypedReadOptions {
-                            record_answers: true, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
+                            record_answers, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
                         };
                         read_typed_at(
                             &head, &storage, &queries, cut, register, authority.scope, options, Some(&self.tokens), work,

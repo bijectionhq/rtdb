@@ -669,6 +669,7 @@ impl ReadCall {
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
         let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
+        let record_answers = !request.omit_recorded_answers;
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
             (Reading::Catalog(_), typed_wire::ReadAt::Speculative) => {
@@ -683,7 +684,7 @@ impl ReadCall {
             (Reading::Replica { attachment, read, .. }, _) => {
                 match attachment.adapter_read_replica_bounded(
                     queries, *read, until, read_evidence, authority, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
@@ -707,7 +708,7 @@ impl ReadCall {
                 let min_cut = MinCut { position, until };
                 match self.attachment().adapter_read_at_least_columnar_bounded(
                     queries, min_cut, read_evidence, authority, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
@@ -730,7 +731,7 @@ impl ReadCall {
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
                 match self.attachment().adapter_read_columnar_bounded(
                     queries, at.exact(), read_evidence, authority, &self.cancellation,
-                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(),
+                    request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
                     CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery } => {
@@ -869,6 +870,8 @@ impl ReadCall {
                                 return Err(Reason::InvalidReadWitness(proto::Empty {}));
                             }
                         }
+                    } else if queries.iter().any(|query| query.predicate.has_membership()) {
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                 }
                 for (recorded, wire) in read.recorded_answers.iter().zip(&mut page.answers) {

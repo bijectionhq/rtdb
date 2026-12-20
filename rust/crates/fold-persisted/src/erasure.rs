@@ -137,6 +137,13 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
     stored_event_slot(masks, table, event).is_some()
 }
 
+/// Applies lineage erasure masks to a put header when the table has no active unit-mask columns.
+pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header: EventHeader) -> bool {
+    debug_assert_eq!(header.op, EventOp::Put);
+    debug_assert!(unit_mask_columns(masks, table).is_empty());
+    !matches!(event_mask::<std::convert::Infallible>(masks, table, header, |_| Ok(false)).unwrap(), EventMask::Retain)
+}
+
 /// A decoded event under the lineage mask.
 /// A masked assertion covers its original valid-time slice, and a masked delete keeps its removal.
 pub fn masked_stored_event(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {

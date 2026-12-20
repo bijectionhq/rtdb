@@ -1998,3 +1998,9 @@ entity ReadWithEpoch {
 
 -- ClockBoundsEvidence binds the fleet envelope to the returned cut on the authenticated route.
 -- Even a valid timed reply supplies neither a fresh nonce-bound keeper round nor post-sync evidence for an append deadline.
+-- Optional `omit_recorded_answers` on `ReadRequest` defaults to false so OCC and watch callers retain recorded answers unchanged.
+-- When `omit_recorded_answers` is true, the read skips answer recording and `HeldAnswers` custody persistence and returns empty `recorded_answer` and `answer_recipe` bytes.
+-- Combining `omit_recorded_answers` with `CountContributors` is refused `InvalidRequest`.
+-- Any query whose witness requires a recorded-answer fallback still fails closed with `InvalidReadWitness` when `omit_recorded_answers` is true.
+-- Linearizable head reads confirm and capture their head in a single round, bounded reads reuse their admitted head, and delivery family checks verify durable lineage masks without repeating a floor read.
+-- Flushed `sys.definitions` memos and compact `PointDirectory` cache entries bind to live `DecodedLease`s and cache fill generation so key destruction, lease expiry, unit invalidation, or cache clears force re-verification against storage.

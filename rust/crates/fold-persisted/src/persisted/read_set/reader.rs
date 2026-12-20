@@ -950,7 +950,32 @@ impl<'a> Reader<'a> {
                         }
                         let (events, _, _charge) = events_res?;
                         decoded.insert((trie, page), events.len() as u64);
+                        let fast_binary_bounds = (ordered_live && identity.len() == 1)
+                            .then(|| seek.binary_payload())
+                            .flatten();
                         for row in 0..events.len() {
+                            if let Some((lo, hi)) = fast_binary_bounds
+                                && let Some(id_bytes) = events.put_binary_cell(row, "_id")?
+                            {
+                                let Some(header) = tries[trie].clip_header(events.header(row)?) else { continue; };
+                                if header.op != rtdb_value::time::EventOp::Put
+                                    || header.system_from > self.cut.system_time
+                                    || header.position.is_some_and(|position| position.transaction.0 > self.position)
+                                    || crate::erasure::hides_put_header(erased, table, header)
+                                    || resolved.contains(&header.iid)
+                                    || id_bytes < lo
+                                    || (!hi.is_empty() && id_bytes >= hi)
+                                {
+                                    continue;
+                                }
+                                let mut handle = Vec::with_capacity(id_bytes.len() + 1);
+                                handle.push(binary_tag);
+                                handle.extend_from_slice(id_bytes);
+                                held = held.saturating_add(handle.len()).saturating_add(96);
+                                grow(&mut scratch, held)?;
+                                candidates.insert((handle, header.iid));
+                                continue;
+                            }
                             let Some(event) = tries[trie].clip_event(events.read_event(row)?) else { continue; };
                             if !admitted(&event) { continue; }
                             let StoredOperation::Put(cells) = &event.operation else { continue };
@@ -1028,7 +1053,32 @@ impl<'a> Reader<'a> {
                             s.record_decoded();
                         }
                         decoded.insert((*trie, *page), events.len() as u64);
+                        let fast_binary_bounds = (ordered_live && identity.len() == 1)
+                            .then(|| seek.binary_payload())
+                            .flatten();
                         for row in 0..events.len() {
+                            if let Some((lo, hi)) = fast_binary_bounds
+                                && let Some(id_bytes) = events.put_binary_cell(row, "_id")?
+                            {
+                                let Some(header) = tries[*trie].clip_header(events.header(row)?) else { continue; };
+                                if header.op != rtdb_value::time::EventOp::Put
+                                    || header.system_from > self.cut.system_time
+                                    || header.position.is_some_and(|position| position.transaction.0 > self.position)
+                                    || crate::erasure::hides_put_header(erased, table, header)
+                                    || resolved.contains(&header.iid)
+                                    || id_bytes < lo
+                                    || (!hi.is_empty() && id_bytes >= hi)
+                                {
+                                    continue;
+                                }
+                                let mut handle = Vec::with_capacity(id_bytes.len() + 1);
+                                handle.push(binary_tag);
+                                handle.extend_from_slice(id_bytes);
+                                held = held.saturating_add(handle.len()).saturating_add(96);
+                                grow(&mut scratch, held)?;
+                                candidates.insert((handle, header.iid));
+                                continue;
+                            }
                             let Some(event) = tries[*trie].clip_event(events.read_event(row)?) else { continue; };
                             if !admitted(&event) { continue; }
                             let StoredOperation::Put(cells) = &event.operation else { continue };
