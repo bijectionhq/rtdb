@@ -361,8 +361,8 @@ theorem birth_above_markers (spans : List (Nat × Nat)) (first : Nat) :
 theorem receipt_caps_after_materialization {Cap : Type} (keep : Cap → Bool) (restore birth : List Cap) :
     ((restore ++ birth).filter keep).drop (restore.filter keep).length = birth.filter keep := by
   rw [List.filter_append]
-  generalize restore.filter keep = prefix
-  induction prefix with
+  generalize restore.filter keep = priorMarks
+  induction priorMarks with
   | nil => rfl
   | cons _ rest ih => exact ih
 
@@ -476,14 +476,16 @@ theorem reload (m : Mark) (ms : List Mark) (p : Nat) :
   simp only [observe]
   by_cases hit : m.cap < p ∧ p < m.marker
   · simp [hit]
-  simp only [if_neg hit]
+  simp only [ite_eq_right hit]
   induction ms with
   | nil => rfl
   | cons old rest ih =>
     by_cases covered : m.cap ≤ old.cap ∧ old.marker ≤ m.marker
     · have miss : ¬ (old.cap < p ∧ p < old.marker) := by omega
-      simp [covered, miss, observe, ih]
-    · simp [covered, observe, ih]
+      rw [List.filter_cons_of_neg (by simp [covered]), ih]
+      simp only [observe, ite_eq_right miss]
+    · rw [List.filter_cons_of_pos (by simp [covered])]
+      simp only [observe, ih]
 
 /-- Every further publication may compact again. The same signed tip is
 installed in both histories, so the next predecessor test is unchanged. -/
@@ -495,8 +497,8 @@ theorem continuations (future : List Mark) (ms : List Mark) (p : Nat) :
   | cons m rest ih =>
     rw [List.foldl_cons, ih, List.reverse_cons, List.append_assoc]
     change observe p (rest.reverse ++ publish m ms) = observe p (rest.reverse ++ m :: ms)
-    generalize rest.reverse = prefix
-    induction prefix with
+    generalize rest.reverse = priorMarks
+    induction priorMarks with
     | nil => exact reload m ms p
     | cons a tail step => simp [observe, step]
 
@@ -521,14 +523,14 @@ theorem retained_ends_before_cap (m : Mark) (ms : List Mark)
     have tail := ih (fun x hx => ordered x (by simp [hx]))
     simp only [List.mem_cons, observe]
     by_cases hit : old.cap < m.cap ∧ m.cap < old.marker
-    · simp only [if_pos hit]
+    · simp only [ite_eq_left hit]
       constructor
       · intro all
         have := all old ⟨Or.inl rfl, by omega⟩
         omega
       · intro impossible
         cases impossible
-    · rw [if_neg hit, ← tail]
+    · rw [ite_eq_right hit, ← tail]
       constructor
       · exact fun all x hx => all x ⟨Or.inr hx.1, hx.2⟩
       · intro all x hx

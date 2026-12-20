@@ -208,13 +208,13 @@ theorem mask_preserves_order (allows : Label → Bool) (candidate : Winner Label
     have tail := ih (fun l v mem => covers l v (List.mem_cons_of_mem _ mem))
     unfold projectState at tail ⊢
     cases row with
-    | absent => cases h : candidate .absent <;> simp [h, projectWinner, tail]
+    | absent => cases h : candidate .absent <;> simp [h, List.filterMap_cons, projectWinner, tail]
     | put l v =>
       cases h : allows l with
       | false => cases k : candidate (.put l v) <;> simp [k, projectWinner, project, h, tail]
       | true =>
         have keep := covers l v (by simp) h
-        simp [keep, tail]
+        simp [keep, List.filterMap_cons, tail]
 
 /-- The suffix (including any lookahead) and page are the same in order. -/
 theorem mask_preserves_page (allows : Label → Bool) (candidate : Winner Label Version → Bool)
@@ -511,13 +511,13 @@ theorem omit_staged_tail (descending : Bool) (last : Position) (kept : List Posi
     (first :: rest).foldl (stage descending last) kept = kept := by
   let rank := fun x => if (if descending then keyBefore x last else keyBefore last x) then 1 else 0
   apply Logkeeper.Fold.machine_omit_after (stage descending last) kept rank first rest 0
-  · simp [rank, outside first (by simp)]
+  · simp only [rank, ite_eq_left (outside first (by simp)), Nat.zero_lt_one]
   · intro x hx
-    simp [rank, outside first (by simp), outside x (by simp [hx])]
+    simp only [rank, ite_eq_left (outside first (by simp)), ite_eq_left (outside x (by simp [hx])), Nat.le_refl]
   · intro x hx
     by_cases h : (if descending then keyBefore x last else keyBefore last x) = true
-    · simp [stage, h]
-    · simp [rank, h] at hx
+    · exact ite_eq_left h
+    · simp only [rank, ite_eq_right h, Nat.lt_irrefl] at hx
 
 theorem sparse_end_control :
     let a : Position := ⟨"p", "a", 1⟩

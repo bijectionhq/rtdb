@@ -53,14 +53,14 @@ theorem retry_after_removal (state next : State) (atPos : Pos) (names : List Nam
     servingView next.view = servingView state.view ∧
       (retry next pub = true ↔
         (∀ file ∈ pub.outputs, file.name ∉ names) ∧ (∀ name ∈ pub.inputs, name ∉ names)) := by
-  unfold step at removed
+  rw [step] at removed
   split at removed
   next =>
     cases removed
     refine ⟨rfl, ?_⟩
     simp only [retry, Bool.and_eq_true, List.all_eq_true, State.view, TableCat.bornNames,
       List.contains_iff_mem, List.mem_map, List.any_eq_true, beq_iff_eq,
-      List.mem_filter, Bool.not_eq_true', Bool.eq_false_iff] at seen ⊢
+      List.mem_filter, Bool.not_eq_true', Bool.eq_false_iff, ne_eq] at seen ⊢
     obtain ⟨⟨nonempty, outputs⟩, inputs⟩ := seen
     constructor
     · rintro ⟨⟨_, out⟩, ins⟩
@@ -81,7 +81,7 @@ theorem retry_after_removal (state next : State) (atPos : Pos) (names : List Nam
       · intro name h
         obtain ⟨life, mem, same, closed⟩ := inputs name h
         exact ⟨life, ⟨mem, by rw [same]; exact ins name h⟩, same, closed⟩
-  next => contradiction
+  next => cases removed
 
 theorem two_replacements_same_live_different_retry :
     let file := fun name => (⟨name, name, name, 1, 2, true⟩ : File)

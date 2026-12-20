@@ -227,7 +227,7 @@ def watchPlaces (ranges partitions epochs registry : List Nat) : List Nat :=
 theorem watch_places_exact (ranges partitions epochs registry : List Nat) (p : Nat) :
     p ∈ watchPlaces ranges partitions epochs registry ↔
       p ∈ ranges ∨ p ∈ partitions ∨ p ∈ epochs ∨ p ∈ registry := by
-  simp [watchPlaces, List.mem_eraseDups, or_assoc]
+  simp [watchPlaces, List.mem_eraseDups]
 
 theorem empty_hits_keep_corpus :
     2 ∉ ([1] : List Nat) ∧ 2 ∈ watchPlaces [1] [1, 2] [2] [] := by decide

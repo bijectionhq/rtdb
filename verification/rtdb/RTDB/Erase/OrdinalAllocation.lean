@@ -31,7 +31,7 @@ def setName {N : Type} (names : Nat → Option N) (o : Nat) (n : N) : Nat → Op
 theorem setName_ne {N : Type} {names : Nat → Option N} {o j : Nat} {n : N} (h : j ≠ o) :
     setName names o n j = names j := by
   unfold setName
-  rw [if_neg h]
+  rw [ite_eq_right h]
 
 /-- The revisions the control separates. -/
 inductive Revision where
@@ -80,14 +80,14 @@ theorem step_inv {N : Type} {s t : State N} (inv : Inv s) (step : Step .reserved
     show setName s.names o n p = some m
     rw [setName_ne hp]
     exact inv p m hm
-  | seal o n reserved _ =>
+  | «seal» o n reserved _ =>
     intro p m hm
     have hm' : (p, m) ∈ (o, n) :: s.sealed := hm
     rcases List.mem_cons.mp hm' with e | e
     · cases e
       exact reserved
     · exact inv p m e
-  | sealUnreserved _ _ _ _ h => cases h
+  | sealUnreserved _ _ _ h => cases h
   | publish o n _ free =>
     intro p m hm
     have hp : p ≠ o := by

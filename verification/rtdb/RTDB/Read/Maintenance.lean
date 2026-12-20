@@ -79,8 +79,7 @@ theorem quiet_exact (weight : Row → Key → Int) (group : Key → Group)
   · apply locality
     intro k member
     have same : derive weight d.added k = derive weight d.removed k := by
-      by_contra changed
-      exact hit ⟨k, member, changed⟩
+      exact Classical.byContradiction fun changed => hit ⟨k, member, changed⟩
     simp [patch, same]
 
 /-- Collapse adjacent complete intervals, allowing arbitrary interleaving
@@ -173,6 +172,6 @@ theorem no_payload_only_repair (repair : Int → List Unit → Int) :
        repair 1 [] = derive (fun (_ : Unit) (_ : Unit) => 1) [] ()) := by
   intro h
   have mismatch := h.1.symm.trans h.2
-  simpa [derive] using mismatch
+  simp [derive] at mismatch
 
 end RTDB.Read.Maintenance

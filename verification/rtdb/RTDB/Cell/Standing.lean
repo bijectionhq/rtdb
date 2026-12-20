@@ -337,15 +337,14 @@ theorem held_readback_exact (service : Service) (mark : Quarantine) (revision he
       | none => simp [heldReadback, h] at won
       | some value =>
         rcases value with ⟨prior, incident, opened, cut⟩
-        simp only [heldReadback, h, if_pos (Eq.refl sent)] at won
-        split at won
-        · rename_i matchesOrder
+        by_cases matchesOrder : prior = revision ∧ opened = batch
+        · simp [heldReadback, h, matchesOrder] at won
           obtain ⟨rfl, rfl⟩ := matchesOrder
           obtain ⟨ordered, exactCut, result⟩ := (held_drop_exact _ _ _ _ _ _ _).mp won
           simp only [Option.some.injEq, Prod.mk.injEq] at exactCut
           obtain ⟨rfl, rfl, rfl⟩ := exactCut
           exact ⟨rfl, rfl, ordered, by simp [h], result⟩
-        · cases won
+        · simp [heldReadback, h, matchesOrder] at won
     · simp [heldReadback, same] at won
 
 example (decode : List UInt8 → Option (Nat × Nat × Nat × Nat)) :

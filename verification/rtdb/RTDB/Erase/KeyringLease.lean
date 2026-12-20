@@ -239,7 +239,7 @@ theorem release_evidence {old wait deadline : Nat} {first last : Option Nat}
       | true =>
         have eq : max (max old (a + wait)) (b + wait) = deadline := by
           simpa [release, finish, prepare, write, ready] using ok
-        exact ⟨a, b, rfl, rfl, by omega, by omega, by omega, ready⟩
+        exact ⟨a, b, rfl, rfl, by omega, by omega, by omega, rfl⟩
 
 theorem missing_needs_every_ring {rings retired : List Nat}
     (ok : releasable (.missing rings) retired = true) :
@@ -280,7 +280,7 @@ theorem expiry_after_quiescence (old a b wait floor : Nat)
     (finish old (some a) (some b) wait).map (fun d => held d (some floor)) = some false := by
   change some (decide (floor < max (max old (a + wait)) (b + wait))) = some false
   have past : ¬ floor < max (max old (a + wait)) (b + wait) := by omega
-  simp [past]
+  rw [decide_eq_false past]
 
 theorem silence_keeps_the_lease (deadline : Nat) : held deadline none = true := rfl
 

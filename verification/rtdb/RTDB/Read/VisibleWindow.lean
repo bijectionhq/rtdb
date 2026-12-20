@@ -163,12 +163,10 @@ theorem spatial_sibling {α : Type} (version : α → Nat) (used next : Nat)
     (different : next ≠ used) (pieces : List α) :
     ((pieces.filter (fun p => decide (version p ≠ used))).filter
       (fun p => decide (version p = next))) = pieces.filter (fun p => decide (version p = next)) := by
-  induction pieces with
-  | nil => rfl
-  | cons p ps ih =>
-    by_cases h : version p = used
-    · simp [List.filter_cons, h, Ne.symm different, ih]
-    · by_cases eq : version p = next <;> simp [List.filter_cons, h, eq, ih, different]
+  rw [List.filter_filter]
+  congr 1
+  funext p
+  by_cases eq : version p = next <;> simp [eq, different]
 
 /-- The remaining gap between two covered runs closes when the next
 older edit spans it. No visibility of the edit's image is required. -/
