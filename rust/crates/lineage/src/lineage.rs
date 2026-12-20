@@ -21,6 +21,7 @@ use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod custody;
 pub mod hold_fence;
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
@@ -28,8 +29,6 @@ pub mod hold_fence;
 pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
 
 const FORMAT: u8 = 7;
-// Never removed with the mutable routing indexes or the child's manifest.
-const CUSTODY: &str = "custody";
 const CHILDREN: &str = "children";
 const DISPOSING_CHILDREN: &str = "disposing-children";
 const LOSSES: &str = "losses";
@@ -491,8 +490,7 @@ const CHILD_PAGE_SIZE: usize = 128;
 /// Bound on the evidence retained in-memory by the fast-path reachability pass.
 pub const REACH_ENTRIES: usize = 16_384;
 
-/// Member ceiling for collection and ancestry. Historical custody instead charges
-/// one credit per physical LIST, including at least one per distinct identity.
+/// Member ceiling for collection and ancestry. Historical inventory retains up to twice this many identities.
 pub const MAX_CLOSURE_MEMBERS: usize = 262_144;
 
 pub fn reach_limit() -> Anomaly {
@@ -628,7 +626,7 @@ pub async fn disposing_children(store: &UnitStore, parent: Uuid) -> Result<BTree
 
 /// Keeps the child visible to floor readers before its live child edge is unlinked.
 pub async fn hold_disposing_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<()> {
-    child_entry(parent, CUSTODY, child)?.write(store, framed(FORMAT, &[])).await?;
+    custody::register(store, parent, child).await?;
     child_entry(parent, DISPOSING_CHILDREN, child)?.write(store, framed(FORMAT, &[])).await?;
     Ok(())
 }
@@ -958,7 +956,7 @@ async fn finish_child_edit(store: &UnitStore, parent: Uuid, pending: ChildEdit) 
                     return Err(unlinked());
                 }
                 // Every helper records the immutable edge before either visible index or the birth object.
-                child_entry(parent, CUSTODY, child)?.write(store, framed(FORMAT, &[])).await?;
+                custody::register(store, parent, child).await?;
                 if born.birth == Birth::DeclaredLoss { loss.write(store, framed(FORMAT, b"")).await?; }
                 entry.write(store, framed(FORMAT, b"")).await?;
                 // A concurrent helper may have completed the link and let disposal finish during the writes above.
@@ -1039,37 +1037,7 @@ pub async fn exists(store: &UnitStore, database: Uuid) -> Result<bool> {
 
 /// The writer and worker both need every historical route, even through a removed parent.
 pub async fn descendants(store: &UnitStore, database: Uuid) -> Result<Vec<Uuid>> {
-    custody_scope(store, database, 2 * MAX_CLOSURE_MEMBERS).await
-}
-
-/// A parent occupies exactly one set. Each queued parent needs at least one
-/// remaining LIST, even if it is a leaf. Continuations spend only spare credits.
-async fn custody_scope(store: &UnitStore, database: Uuid, mut pages: usize) -> Result<Vec<Uuid>> {
-    let mut visited = BTreeSet::new();
-    let mut pending = BTreeSet::from([database]);
-    while let Some(parent) = pending.pop_first() {
-        visited.insert(parent);
-        let directory = ObjectKey::new(format!("{}/{}/{CUSTODY}", Register::Lineage.root(), parent.simple()))?;
-        let mut after = None;
-        loop {
-            if pages <= pending.len() { return Err(reach_limit()); }
-            pages -= 1;
-            // UnitStore rejects oversized pages and immediately repeated continuations.
-            let page = store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
-            for object in &page.entries {
-                let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
-                let child = Uuid::try_parse(name).map_err(|_| malformed())?;
-                if child_entry(parent, CUSTODY, child)?.key() != &object.key { return Err(malformed()); }
-                if visited.contains(&child) || pending.contains(&child) { continue; }
-                if pending.len() == pages { return Err(reach_limit()); }
-                pending.insert(child);
-            }
-            let Some(next) = page.next else { break };
-            after = Some(next);
-        }
-    }
-    visited.remove(&database);
-    Ok(visited.into_iter().collect())
+    custody::scope(store, database).await
 }
 
 /// The retained route to the actual catalog source, nearest loss first.
@@ -1427,31 +1395,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn custody_charges_pages_not_duplicate_routes_or_a_second_copy_of_the_frontier() {
+    async fn custody_collapses_aliases_cycles_and_repeated_registrations() {
         let store = rtdb_unit_store::memory::units();
         let [root, a, b, c] = [4, 1, 2, 3].map(Uuid::from_u128);
-        for (parent, child) in [(root, b), (root, a), (a, b), (b, a), (b, root)] {
-            child_entry(parent, CUSTODY, child).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
+        for (parent, child) in [(root, b), (root, a), (root, b), (a, b), (b, a), (b, root)] {
+            custody::register(&store, parent, child).await.unwrap();
         }
-        assert!(custody_scope(&store, root, 2).await.is_err());
-        let sealed = custody_scope(&store, root, 3).await.unwrap();
+        let sealed = descendants(&store, root).await.unwrap();
+        custody::register(&store, a, c).await.unwrap();
+        assert_eq!(descendants(&store, root).await.unwrap(), [a, b, c]);
         assert_eq!(sealed, [a, b]);
-        child_entry(a, CUSTODY, c).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
-        assert!(custody_scope(&store, root, 3).await.is_err());
-        assert_eq!(custody_scope(&store, root, 4).await.unwrap(), [a, b, c]);
-        assert_eq!(sealed, [a, b]);
-    }
-
-    #[tokio::test]
-    async fn custody_reserves_a_list_for_every_leaf_across_a_page_boundary() {
-        let store = rtdb_unit_store::memory::units();
-        let root = Uuid::nil();
-        let leaves: Vec<_> = (1..=CHILD_PAGE_SIZE as u128 + 1).map(Uuid::from_u128).collect();
-        for &leaf in &leaves {
-            child_entry(root, CUSTODY, leaf).unwrap().write(&store, framed(FORMAT, &[])).await.unwrap();
-        }
-        assert!(custody_scope(&store, root, leaves.len() + 1).await.is_err());
-        assert_eq!(custody_scope(&store, root, leaves.len() + 2).await.unwrap(), leaves);
     }
 
     #[tokio::test]
@@ -1476,13 +1429,12 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let [issuer, child, other, later] = [1, 2, 3, 4].map(Uuid::from_u128);
         record_child(&store, issuer, child, FORK, None).await.unwrap();
-        let delayed = child_entry(issuer, CUSTODY, child).unwrap();
         hold_disposing_child(&store, issuer, child).await.unwrap();
         forget_child(&store, issuer, child).await.unwrap();
         remove(&store, child).await.unwrap();
         release_disposing_child(&store, issuer, child).await.unwrap();
         assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
-        delayed.write(&store, framed(FORMAT, &[])).await.unwrap();
+        custody::register(&store, issuer, child).await.unwrap();
         assert_eq!(descendants(&store, issuer).await.unwrap(), [child]);
         assert!(children(&store, issuer).await.unwrap().is_empty());
 

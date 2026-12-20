@@ -9,8 +9,18 @@
     {
       "paths": ["rust/crates/lineage/src/lineage.rs"],
       "require": {
-        "custody precedes both live indexes": "(?s)fn finish_child_edit[(].*?ChildChange::Link[(]born[)] => .*?child_entry[(]parent, CUSTODY, child[)][?][.]write.*?[.]await[?];.*?loss[.]write.*?entry[.]write",
-        "each queued custody parent reserves one physical LIST": "(?s)fn descendants[(].*?custody_scope[(]store, database, 2 [*] MAX_CLOSURE_MEMBERS[)].*?while let Some[(]parent[)] = pending[.]pop_first[(][)].*?visited[.]insert[(]parent[)];.*?CUSTODY.*?if pages <= pending[.]len[(][)] [{] return Err[(]reach_limit[(][)][)].*?pages -= 1;.*?store[.]list_page.*?visited[.]contains[(]&child[)] [|][|] pending[.]contains[(]&child[)].*?if pending[.]len[(][)] == pages [{] return Err[(]reach_limit[(][)][)].*?pending[.]insert[(]child[)];.*?visited[.]remove[(]&database[)]"
+        "custody precedes both live indexes": "(?s)fn finish_child_edit[(].*?ChildChange::Link[(]born[)] => .*?custody::register[(]store, parent, child[)][.]await[?];.*?loss[.]write.*?entry[.]write",
+        "the disposal hold registers before unlink": "(?s)fn hold_disposing_child[(].*?custody::register[(]store, parent, child[)][.]await[?];.*?DISPOSING_CHILDREN",
+        "the writer and worker use the validated inventory": "(?s)fn descendants[(].*?custody::scope[(]store, database[)][.]await"
+      }
+    },
+    {
+      "paths": ["rust/crates/lineage/src/lineage/custody.rs"],
+      "require": {
+        "each predecessor must match the next ordinal and committed digest": "(?s)fn predecessor[(].*?ordinal[.]checked_sub[(]1[)].*?get_tagged.*?sha256[(]&bytes[)] != self[.]previous.*?page[.]ordinal != ordinal.*?page[.]children[.]len[(][)] != CHILD_PAGE_SIZE",
+        "rollover freezes the prior page before replacing the head": "(?s)fn register[(].*?store[.]create.*?tail[.]predecessor.*?block[(]parent, tail[.]ordinal[)][?][.]write.*?previous: sha256[(]&bytes[)].*?tail[.]children[.]push[(]child[)].*?store[.]replace[(]entry[.]key[(][)], &tag",
+        "discovery charges every page and compares every generation before returning": "(?s)fn scope[(].*?bounded_scope[(]store, root, 2 [*] MAX_CLOSURE_MEMBERS[)].*?pending[.]pop_first.*?charge.*?get_tagged.*?observed[.]insert[(]parent, None[)].*?observed[.]insert[(]parent, Some[(]tag[)][)].*?== capacity.*?return Err[(]reach_limit.*?pending[.]insert.*?!edges[.]insert.*?page[.]ordinal == 0.*?charge.*?page[.]predecessor.*?for [(]parent, generation[)] in observed.*?charge.*?get_tagged.*?!= generation.*?return Err.*?Ok[(]result[)]",
+        "turns renew only after yielding": "(?s)READS_PER_TURN: usize = 128;.*?fn charge[(].*?if [*]remaining == 0.*?yield_now[(][)][.]await;.*?[*]remaining = READS_PER_TURN;.*?[*]remaining -= 1;"
       }
     },
     {

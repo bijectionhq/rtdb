@@ -44,13 +44,13 @@ A name identifying one immutable physical medium remains a provider premise.
 The pool signature attests the resulting surfaces and discharges, without exposing bucket names or certifying copies outside the domain.
 
 The durable birth path in `put_birth_root` calls `record_child` or `record_loss` before publishing a dependent birth object.
-Each link helper records `lineage/<parent>/custody/<child>` before its live indexes.
+Each link helper calls `custody::register` before its live indexes.
 A stopped link can leave an obligation, and no retry can publish a child while skipping registration.
 Split verifies reserved forks against the source cut, movement keeps the UUID, and router detachment changes no custody identity.
 A replacement founded in another Cell starts a local tree and cannot certify remote destruction.
-The empty edge survives disposal of both manifests and removal of the floor hold.
+The permanent register survives disposal of both manifests and removal of the floor hold.
 The writer and erase plan walk those edges, so an already released parent still leads to its restored descendants.
-Each completed scan assumes complete paged enumeration of keys present at its start.
+Each completed scan depends on authentic linearizable tagged reads, conditional writes, permanent storage and SHA-256 binding of predecessor bytes.
 A racing registration may also be seen, while later births owe the inherited mask and their own reviews.
 The historical claim retains identities without images independently of catalog selection.
 Until disposal admission, an interrupted birth without an image refuses this pass without permanently marking the child retired.
@@ -80,21 +80,34 @@ Including receipt validation, publication and reopening still use O(R log(R+1)) 
 The archive still needs O(R) identity and discharge state, plus the other receipt evidence.
 Ordered removal still requires current review, including later sources and reader deadlines.
 
-The historical walk stores each discovered UUID once across two disjoint ordered sets, pending and visited.
-Moving a parent before LIST absorbs self-links, cycles and aliases to either set.
-The sorted result excludes the root, which the writer prepends and the loss-aware worker appends.
-For M = 262144, retain the original 2M LIST budget of pages with at most 128 entries, including empty continuations.
-Every visited parent spends at least one call and every pending parent needs at least one more, so refusing to steal a reservation cannot exclude a scan that would fit.
-For example, 262144 leaves with 128 entries per root page need 2048 root calls and 262144 leaf calls, even though the root makes 262145 identities.
-At the frontier this uses 262145 UUIDs instead of a seen set plus 262144 duplicate worklist slots.
-Allocator overhead and downstream receipt size remain separate costs.
-For N distinct names and E returned entries, the walk uses O(N) space and O((N + E) log(N + 1)) local work, with N ≤ 2M and E ≤ 128 × 2M.
-UnitStore rejects oversized pages and immediate cursor repetition, while longer cursor loops exhaust the call budget.
-An interrupted walk has no durable cursor or partial authority and starts over from the root.
-A completed stable scan covers exactly the reachable set assuming authentic, complete listing.
-During concurrent registration it includes the start closure and stays inside the end closure, without promising an atomic snapshot.
-The durable cost is one edge per historical parent-child pair, one binding per founder, one UUID per scoped member per ledger entry and the existing signed discharges plus the medium per archive.
-No finite progress bound follows for a permanently oversized family, unavailable storage or a fork that never publishes or settles disposal.
+The permanent register at `lineage/<parent>/history/head` holds the latest one to 128 distinct children in registration order.
+A frame has a format byte, parent UUID, big-endian u64 ordinal, 32-byte predecessor digest (zero at ordinal zero) and packed UUIDs, at most 2105 bytes.
+A registration attempt reads the head and searches older pages for an existing child, at most max(1, ceil(d/128)) tagged reads for d existing children.
+A new child costs one create or conditional replacement plus one identical-byte publication at `history/<ordinal>` when rolling a full head.
+A stop before the CAS leaves at most a redundant copy of the full head, and concurrent helpers can only freeze identical bytes.
+A lost CAS reply leaves the new edge discoverable if it landed, and retry searches again without deleting anything.
+Building d children can cost quadratic work and contention can force unbounded retries.
+A never-created head means no registrations only under the provider's durable, non-rollback contract.
+
+The passive `custody::scope` future walks each parent newest first, rejecting duplicates within a parent while allowing aliases and cycles across parents.
+It follows the next lower ordinal with the digest supplied by the successor, including across yields.
+After discovery it rereads every head, including absent leaves, and refuses a changed generation.
+Each matching interval contains the end of discovery, so the accepted closure is exact there.
+A registration after its parent's validation can affect a later pass and the inherited mask still applies.
+Only the complete sorted vector excluding the root escapes to the writer or loss-aware worker.
+Cancellation destroys the continuation, and a replacement needs a new complete pass.
+
+For N reached identities and outdegrees d(p), a successful pass issues zero LISTs and exactly R = 2N + Σ max(0, ceil(d(p)/128) − 1) UnitStore tagged reads.
+Provider retries and physical transport requests remain external.
+A cooperative turn issues at most 128 reads and decodes at most 16384 children.
+For fixed returning reads and resumed polling the pass needs ceil(R/128) such batches, independent of I/O suspensions.
+For example 524287 leaves need 4096 root pages and 524287 leaf probes before validation, exceeding the former 524288-call limit.
+The identity ceiling remains 524288 including the root, with one observed generation per reached parent, one current parent's duplicate set and O(N) total transient storage plus provider tag bytes.
+For E distinct edges the local cost is O((N + E) log(N + 1)), including ordered result construction, with E at most N squared.
+Persistent storage holds O(E) edge data plus the existing ledger and archive evidence.
+A limit refusal, failed read or concurrent change yields no scope.
+Permanent stalls, repeated changes or cancellations have no cumulative completion bound.
+Selection and completed discovery cannot settle a disposal, replace a lease review or acknowledge an erase.
 A backup count comes from the captured head's pre-erase pins and never substitutes for the dated image review.
 A positive sweep or puncture base needs the exact logged sibling even when a listing loses the base.
 Loss links add reviewed logs independently of the member discharges.

@@ -591,35 +591,139 @@ private theorem mem_additions (db : Nat) (known listed : List Nat) :
         simp [old]
       · simp [same]
 
-/-- LIST must include edges present at start and may see registrations up to
-finish. Permutation abstracts the choice of the next parent, never membership.
-Each completed parent uses a first page and possibly more continuations. -/
-inductive Walk (start finish : List CustodyEvent) : List Nat → List Nat → List Nat → Nat → Prop where
-  | done (seen : List Nat) : Walk start finish [] seen seen 0
+/-- The successful registration CAS inserts at the newest end once.
+Detached and released identities never edit this register. -/
+def registerEdge (parent : Nat) (children : List Nat) : CustodyEvent → List Nat
+  | .registered owner child => if owner = parent then children.insert child else children
+  | .detached _ | .released _ => children
+
+theorem registered_mem (parent child : Nat) (history : List CustodyEvent) (initial : List Nat) :
+    child ∈ history.foldl (registerEdge parent) initial ↔
+      child ∈ initial ∨ CustodyEvent.registered parent child ∈ history := by
+  induction history generalizing initial with
+  | nil => simp
+  | cons event rest ih =>
+    rw [List.foldl_cons, ih]
+    cases event with
+    | registered owner member =>
+      by_cases same : owner = parent
+      · subst owner
+        simp [registerEdge, List.mem_insert_iff, or_assoc, or_left_comm, or_comm]
+      · simp [registerEdge, same, Ne.symm same]
+    | detached | released => simp [registerEdge]
+
+/-- At the authenticated page boundary a read consumes only the next
+ordered slice. The empty remainder is the sole terminal state. -/
+def consumePages : List Nat → List (List Nat) → Bool
+  | remaining, [] => remaining.isEmpty
+  | remaining, page :: rest =>
+    decide (remaining.take page.length = page) &&
+      consumePages (remaining.drop page.length) rest
+
+theorem consumed_exact {pages : List (List Nat)} {remaining : List Nat}
+    (finished : consumePages remaining pages = true) : pages.flatten = remaining := by
+  induction pages generalizing remaining with
+  | nil => cases remaining <;> simp_all [consumePages]
+  | cons page rest ih =>
+    simp only [consumePages, Bool.and_eq_true, decide_eq_true_eq] at finished
+    rw [List.flatten_cons, ih finished.2]
+    exact (congrArg (fun xs => xs ++ remaining.drop page.length) finished.1.symm).trans
+      (List.take_append_drop _ _)
+
+theorem custody_page_controls :
+    consumePages [3, 2, 1] [[3], [2, 1]] = true ∧
+    consumePages [3, 2, 1] [[3]] = false ∧
+    consumePages [3, 2, 1] [[3], [1, 2]] = false ∧
+    consumePages [3, 2, 1] [[3], [2, 2]] = false := by decide
+
+/-- The first head read precedes the cut and its matching generation
+is reread afterwards. Equal tags imply equal contents at those endpoints. -/
+def Validated (parent : Nat) (cut : List CustodyEvent) (pages : List (List Nat)) : Prop :=
+  ∃ before between later : List CustodyEvent, cut = before ++ between ∧
+    consumePages (before.foldl (registerEdge parent) []) pages = true ∧
+    (cut ++ later).foldl (registerEdge parent) [] = before.foldl (registerEdge parent) []
+
+theorem validated_member {parent : Nat} {cut : List CustodyEvent} {pages : List (List Nat)}
+    (validated : Validated parent cut pages) (child : Nat) :
+    child ∈ pages.flatten ↔ CustodyEvent.registered parent child ∈ cut := by
+  obtain ⟨before, between, later, splitCut, consumed, same⟩ := validated
+  rw [consumed_exact consumed]
+  constructor
+  · intro found
+    rw [registered_mem] at found
+    rw [splitCut]
+    exact List.mem_append.mpr (.inl (found.resolve_left (by simp)))
+  · intro edge
+    rw [← same, registered_mem]
+    exact .inr (List.mem_append.mpr (.inl edge))
+
+theorem stale_leaf_refused :
+    ¬ Validated 1 [.registered 1 2] [[]] := by
+  intro observed
+  have found := (validated_member observed 2).mpr (by simp)
+  simp at found
+
+/-- Charge the fixed read trace only under returning reads and resumed polling. -/
+theorem custody_turn (reads : Nat) (pending : 0 < reads) :
+    min reads 128 ≤ 128 ∧ reads - min reads 128 < reads ∧
+    min reads 128 + (reads - min reads 128) = reads := by omega
+
+/-- Each visited parent costs two head reads plus its immutable predecessors.
+The common cut lies between discovery and the first validation read. -/
+inductive Walk (cut : List CustodyEvent) : List Nat → List Nat → List Nat → Nat → Prop where
+  | done (seen : List Nat) : Walk cut [] seen seen 0
   | visit {parent cost : Nat} {pending seen listed next scope first : List Nat}
       {more : List (List Nat)}
-      (bounded : ∀ page ∈ first :: more, page.length ≤ 128)
+      (bounded : first.length ≤ 128 ∧ (∀ page ∈ more, page.length = 128))
       (contents : listed = (first :: more).flatten)
-      (read : ∀ child, CustodyEvent.registered parent child ∈ start → child ∈ listed)
-      (sound : ∀ child ∈ listed, CustodyEvent.registered parent child ∈ finish)
+      (finished : Validated parent cut (first :: more))
       (order : next.Perm (additions (parent :: (seen ++ pending)) listed ++ pending))
-      (rest : Walk start finish next (parent :: seen) scope cost) :
-      Walk start finish (parent :: pending) seen scope (cost + more.length + 1)
+      (room : next.length + seen.length + 1 ≤ 524288)
+      (rest : Walk cut next (parent :: seen) scope cost) :
+      Walk cut (parent :: pending) seen scope (cost + more.length + 2)
 
 def Scanned (history later : List CustodyEvent) (issuer : Nat) (scope : List Nat) : Prop :=
-  ∃ cost, Walk history (history ++ later) [issuer] [] scope cost ∧ cost ≤ 2 * 262144
+  ∃ during after cost, later = during ++ after ∧ Walk (history ++ during) [issuer] [] scope cost
 
-/-- Charging a continuation against the reservation of a queued parent
-could never yield a complete scan within budget. -/
-theorem custody_reservation {start finish : List CustodyEvent} {pending seen scope : List Nat}
-    {cost : Nat} (walk : Walk start finish pending seen scope cost) :
-    pending.length ≤ cost ∧ scope.length ≤ seen.length + cost := by
+theorem custody_reservation {cut : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk cut pending seen scope cost) :
+    2 * pending.length ≤ cost ∧ 2 * scope.length ≤ 2 * seen.length + cost ∧
+      (pending.length + seen.length ≤ 524288 → scope.length ≤ 524288) := by
   induction walk with
-  | done => simp
-  | visit _ _ _ _ order _ ih =>
+  | done seen => simp
+  | visit _ _ _ order room _ ih =>
     have lengths := order.length_eq
     simp only [List.length_append, List.length_cons] at lengths ih ⊢
     omega
+
+/-- A batch counts only reads which actually returned. Restarting a
+different walk cannot carry a batch across the generation boundary. -/
+def remainingReads (reads : Nat) : Nat → Nat
+  | 0 => reads
+  | turns + 1 =>
+    let left := remainingReads reads turns
+    left - min left 128
+
+theorem custody_resume {cut : List CustodyEvent} {issuer cost : Nat} {scope : List Nat}
+    (walk : Walk cut [issuer] [] scope cost) (turns : Nat) :
+    (remainingReads cost turns = 0 ↔ cost ≤ 128 * turns) ∧
+    (128 * turns < 2 * scope.length → remainingReads cost turns ≠ 0) := by
+  have exactCost : remainingReads cost turns = cost - 128 * turns := by
+    induction turns with
+    | zero => simp [remainingReads]
+    | succ turns ih =>
+      simp only [remainingReads, ih, Nat.mul_succ]
+      omega
+  have lower := (custody_reservation walk).2.1
+  simp only [List.length_nil] at lower
+  omega
+
+private theorem listed_iff {cut : List CustodyEvent} {parent : Nat} {listed : List Nat}
+    {pages : List (List Nat)} (contents : listed = pages.flatten)
+    (finished : Validated parent cut pages) (child : Nat) :
+    child ∈ listed ↔ CustodyEvent.registered parent child ∈ cut := by
+  rw [contents]
+  exact validated_member finished child
 
 private theorem additions_unique (known listed : List Nat) : (additions known listed).Nodup := by
   induction listed with
@@ -633,13 +737,13 @@ private theorem additions_unique (known listed : List Nat) : (additions known li
     · rw [List.insert_of_not_mem repeatName, List.nodup_cons]
       exact ⟨repeatName, ih⟩
 
-private theorem walk_unique {start finish : List CustodyEvent} {pending seen scope : List Nat}
-    {cost : Nat} (walk : Walk start finish pending seen scope cost)
+private theorem walk_unique {cut : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk cut pending seen scope cost)
     (queue : pending.Nodup) (visited : seen.Nodup)
     (apart : ∀ db ∈ pending, db ∉ seen) : scope.Nodup := by
   induction walk with
   | done => exact visited
-  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
+  | @visit parent cost pending seen listed next scope first more bounded contents finished order room rest ih =>
     obtain ⟨absent, tail⟩ := List.nodup_cons.mp queue
     apply ih
     · apply order.nodup_iff.mpr
@@ -661,17 +765,17 @@ private theorem walk_unique {start finish : List CustodyEvent} {pending seen sco
 
 theorem custody_unique {history later : List CustodyEvent} {issuer : Nat} {scope : List Nat}
     (scan : Scanned history later issuer scope) : scope.Nodup := by
-  obtain ⟨_, walk, _⟩ := scan
+  obtain ⟨_, _, _, _, walk⟩ := scan
   exact walk_unique walk (by simp) (by simp) (by simp)
 
-private theorem walk_closed {history finish : List CustodyEvent} {pending seen scope : List Nat}
-    {cost : Nat} (walk : Walk history finish pending seen scope cost) :
+private theorem walk_closed {history : List CustodyEvent} {pending seen scope : List Nat}
+    {cost : Nat} (walk : Walk history pending seen scope cost) :
     (∀ db ∈ pending, db ∈ scope) ∧ (∀ db ∈ seen, db ∈ scope) ∧
     (∀ parent ∈ scope, parent ∈ seen ∨
       ∀ child, CustodyEvent.registered parent child ∈ history → child ∈ scope) := by
   induction walk with
   | done seen => exact ⟨by simp, fun _ h => h, fun _ h => Or.inl h⟩
-  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
+  | @visit parent cost pending seen listed next scope first more bounded contents finished order room rest ih =>
     obtain ⟨queued, visited, closed⟩ := ih
     have waiting : ∀ db ∈ pending, db ∈ scope :=
       fun db h => queued db (order.mem_iff.mpr (List.mem_append.mpr (.inr h)))
@@ -693,23 +797,23 @@ private theorem walk_closed {history finish : List CustodyEvent} {pending seen s
             · exact visited child (List.mem_cons_of_mem _ old)
             · exact waiting child queuedAlready
           · exact queued child (order.mem_iff.mpr (List.mem_append.mpr
-              (.inl ((mem_additions _ _ _).mpr ⟨read child edge, known⟩))))
+              (.inl ((mem_additions _ _ _).mpr ⟨(listed_iff contents finished child).mpr edge, known⟩))))
         · exact Or.inl prior
       · exact Or.inr complete
 
-private theorem walk_sound {start finish : List CustodyEvent} {pending seen scope : List Nat}
-    {issuer cost : Nat} (walk : Walk start finish pending seen scope cost)
-    (reachable : ∀ db ∈ pending, Descends finish issuer db)
-    (prior : ∀ db ∈ seen, Descends finish issuer db) :
-    ∀ db ∈ scope, Descends finish issuer db := by
+private theorem walk_sound {cut : List CustodyEvent} {pending seen scope : List Nat}
+    {issuer cost : Nat} (walk : Walk cut pending seen scope cost)
+    (reachable : ∀ db ∈ pending, Descends cut issuer db)
+    (prior : ∀ db ∈ seen, Descends cut issuer db) :
+    ∀ db ∈ scope, Descends cut issuer db := by
   induction walk with
   | done => exact prior
-  | @visit parent cost pending seen listed next scope first more bounded contents read sound order rest ih =>
+  | @visit parent cost pending seen listed next scope first more bounded contents finished order room rest ih =>
     have here := reachable parent (by simp)
     apply ih
     · intro db h
       rcases List.mem_append.mp (order.mem_iff.mp h) with fresh | waiting
-      · exact Descends.step here (sound db ((mem_additions _ _ _).mp fresh).1)
+      · exact Descends.step here ((listed_iff contents finished db).mp ((mem_additions _ _ _).mp fresh).1)
       · exact reachable db (List.mem_cons_of_mem _ waiting)
     · intro db h
       rcases List.mem_cons.mp h with rfl | old
@@ -720,20 +824,22 @@ theorem custody_interval {history later : List CustodyEvent} {issuer : Nat} {sco
     (scan : Scanned history later issuer scope) :
     (∀ db, Descends history issuer db → db ∈ scope) ∧
     (∀ db ∈ scope, Descends (history ++ later) issuer db) ∧ scope.length ≤ 524288 := by
-  obtain ⟨cost, walk, budget⟩ := scan
+  obtain ⟨during, after, cost, rfl, walk⟩ := scan
   obtain ⟨queued, _, closed⟩ := walk_closed walk
-  refine ⟨?_, walk_sound walk ?_ (by simp), ?_⟩
+  refine ⟨?_, ?_, (custody_reservation walk).2.2 (by decide)⟩
   · intro db path
     induction path with
     | root => exact queued issuer (by simp)
     | @step parent child _ edge ih =>
-      exact ((closed parent ih).resolve_left (by simp)) child edge
-  · intro db h
-    obtain rfl := List.mem_singleton.mp h
-    exact .root
-  · have size := (custody_reservation walk).2
-    simp only [List.length_nil] at size
-    omega
+      exact ((closed parent ih).resolve_left (by simp)) child (List.mem_append.mpr (.inl edge))
+  · intro db member
+    have path := walk_sound (issuer := issuer) walk
+      (by intro x h; obtain rfl := List.mem_singleton.mp h; exact .root) (by simp) db member
+    rw [← List.append_assoc]
+    clear member
+    induction path with
+    | root => exact .root
+    | step _ edge ih => exact .step ih (List.mem_append.mpr (.inl edge))
 
 /-- Detach, release, reordered registrations and repeated late writes with the
 same edge set are indistinguishable to every future descendant query. -/
@@ -765,11 +871,11 @@ theorem custody_nonempty_control :
     Scanned [.registered 1 2, .released 2] [] 1 [2, 1] ∧
     ¬ Scanned [.registered 1 2, .released 2] [] 1 [1] := by
   constructor
-  · refine ⟨2, ?_, by decide⟩
-    refine Walk.visit (first := [2, 2]) (more := []) (cost := 1) (listed := [2, 2]) (next := [2])
-      (by simp) rfl (by simp) (by simp) (.refl _) ?_
+  · refine ⟨[], [], 4, rfl, ?_⟩
+    refine Walk.visit (first := [2]) (more := []) (cost := 2) (listed := [2]) (next := [2])
+      (by simp) rfl ⟨[.registered 1 2, .released 2], [], [], rfl, by decide, rfl⟩ (.refl _) (by decide) ?_
     exact Walk.visit (first := []) (more := []) (cost := 0) (listed := []) (next := [])
-      (by simp) rfl (by simp) (by simp) (.refl _) (.done _)
+      (by simp) rfl ⟨[.registered 1 2, .released 2], [], [], rfl, by decide, rfl⟩ (.refl _) (by decide) (.done _)
   · intro scan
     have found := (custody_interval scan).1 2 (.step (parent := 1) .root (by simp))
     simp at found

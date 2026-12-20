@@ -1032,13 +1032,17 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The disposal hold also registers that identity before unlink.
 -- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
 -- The create-only entry freezes the issuer and recursive custody closure, including a child released before the first observation.
--- Enumerate each reached parent once, even after manifest disposal, assuming complete listing of immutable keys present when traversal starts.
--- Keep pending and visited identities disjoint, moving a parent before its first page and ignoring edges into either set.
--- Spend at most 2 * MAX_CLOSURE_MEMBERS physical LIST calls of at most 128 entries, including empty pages.
--- Reserve one call per pending parent, refusing before a continuation or a new identity would consume another parent's reservation.
--- Unreadable evidence, malformed keys, oversized pages, immediate continuation repetition and exhausted reservations refuse the entire walk.
--- No partial scope can seal an entry or establish absence.
--- Each new scan starts at the root, including after failure or a change of winner.
+-- Record each distinct child once by create or tag CAS on the permanent parent head.
+-- Before rolling a full 128-child head forward, publish its exact bytes at its immutable ordinal.
+-- A stopped rollover leaves the full head authoritative until the successful CAS binds its digest.
+-- Read the head and all predecessor pages through ordinal zero, checking parent, digest, adjacent ordinal, fullness and distinct children.
+-- After discovery, reopen every reached head including absent leaves and require the same generation.
+-- Authentic linearizable point reads, durable registrations and stable object identities place the common cut at the end of discovery.
+-- Use zero historical LIST calls and yield after 128 tagged reads when another read remains.
+-- Keep at most 524288 distinct identities including the root across pending and observed, independently of cumulative read count.
+-- Exhaustion, changed generations, malformed, missing or unreadable evidence refuse the whole pass.
+-- A suspended pass belongs to its original future, store and issuer and cancellation or replacement restarts at the root.
+-- No partial scope can seal an entry or establish absence and a complete scope grants no disposal authority.
 -- Concurrent births can join this scan or a subsequent claim and still inherit the committed family mask.
 -- The worker carries the historical identities separately from readable catalogs.
 -- An absent image alone cannot classify a new claim as retired.
