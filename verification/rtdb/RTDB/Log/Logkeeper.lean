@@ -3,6 +3,7 @@ import RTDB.Log.Settle
 import RTDB.Writer.Safety
 import Logkeeper.Ideal.Durability
 import Logkeeper.Composition
+import Logkeeper.QuorumDurability
 import Logkeeper.Ideal.Theorems
 
 set_option autoImplicit false
@@ -254,6 +255,40 @@ theorem page_record_committed [DecidableEq K]
   have available := response.available
   exact p1_proof_walk_sound injective reachable response.verified (by omega) (by omega)
     previous response.records[i] extension walk
+
+/-- The original writer may have disappeared before delivering any reply.
+An actual successor installation and original keeper responses suffice for
+replay at the derived offset. Without packet readback recovery still waits. -/
+theorem Timeline.campaign_page (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j S T ti r first last : Nat} (later : i ≤ j)
+    {source : Sys Nat W R X} (prior : Prefix H d0 key source)
+    (install : HistoryStep H d0 source prior.tenure prior.sync
+      (states i) (line.prefixAt i).tenure (line.prefixAt i).sync)
+    (before : source.head = .hot S) (fresh : source.installed T = none)
+    (after : (states i).head = .hot T) (installed : (states i).installed T = some ti)
+    {g : Genesis Nat W} (gen : source.gen S = some g)
+    (base : g.base ≤ first) (span : first ≤ last)
+    (votes : Quorum g.members (fun k =>
+      _root_.Logkeeper.QuorumDurability.originalThrough S last (source.resp r k))) :
+    ∃ (sr : SealRec Nat) (next : Genesis Nat W), (states i).sealed S = some sr ∧ (states i).gen T = some next ∧
+      next.base = sr.E + 1 ∧ last ≤ sr.E ∧
+      Settle.releases sr.E (first, last, Settle.readVerdict none, none) = false ∧
+      (∀ own, _root_.Logkeeper.Settlement.Append.settle
+        (.installed (.read sr.E first last own)) = .admitted ↔ own = true) ∧
+      ∀ page : VerifiedPage H d0 (states j), ∀ p, first ≤ p → p ≤ last →
+        page.after < p → p ≤ page.after + page.records.length →
+        ∃ h : p - page.after - 1 < page.records.length,
+          page.records[p - page.after - 1]'h = source.log S p := by
+  obtain ⟨sr, next, sealed, named, _, _, start, covered, kept, _, settles⟩ :=
+    _root_.Logkeeper.QuorumDurability.campaign inj prior.rooted
+      install (line.interval later) before fresh after installed gen base span votes
+  refine ⟨sr, next, sealed, named, start, covered, rfl, settles, ?_⟩
+  intro page p lo hi startPage endPage
+  have inside : p - page.after - 1 < page.records.length := by omega
+  have read := (page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable
+    page (p - page.after - 1) inside).1
+  rw [show page.after + (p - page.after - 1) + 1 = p by omega] at read
+  exact ⟨inside, read.symm.trans (kept p lo hi).1⟩
 
 /-- For an effective slot recover its actual segment and original bytes.
 The page offset is derived, never supplied. A declared loss can instead
