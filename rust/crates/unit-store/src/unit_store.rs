@@ -512,6 +512,9 @@ impl UnitStore {
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 if let Some(tag) = &sealing.tag {
+                    if !tag.covers(self) {
+                        return Err(Error::UntaggedUpload { key: key.to_string() });
+                    }
                     if let Some(staging) = &self.fork_staging {
                         staging.ensure_open_for(tag.database()).await.map_err(|error| Error::Remote {
                             key: key.to_string(),
@@ -1846,6 +1849,35 @@ mod tests {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
+    }
+
+    #[tokio::test]
+    async fn a_sibling_provider_root_cannot_claim_a_checkpoint_page_for_this_mount() {
+        use crate::publication::WriterEpoch;
+        let (raw, store, _, _) = provider_store().await;
+        let root = rtdb_blob::StorageRoot::prefixed(ObjectKey::new("other").unwrap());
+        let (opened, _) = raw.open_with_retirement(&root).unwrap();
+        let (other, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let database = uuid::Uuid::from_u128(17);
+        let page = ObjectKey::new(format!("catalog/{}/page", database.simple())).unwrap();
+        let publication = store.clone().confined_to(LINEAGE);
+        let foreign = UploadTag::writer(Arc::new(other), database, WriterEpoch::new(1)).fresh_tracked();
+        let (_, writer) = publication.publication(foreign.clone());
+        let bytes = Bytes::from_static(b"checkpoint");
+        assert!(matches!(writer.put_unit(&name(&page), &rtdb_layout::FIXED, bytes.clone()).await,
+            Err(Error::UntaggedUpload { .. })));
+        assert!(foreign.claimed().unwrap().is_empty());
+        assert!(matches!(store.head_fresh(&page).await, Err(Error::MissingObject(_))));
+
+        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (same, _) = UnitStore::open_provider(opened, Arc::clone(store.keys()), PlaintextTier::Off).unwrap();
+        let tag = UploadTag::writer(Arc::new(same), database, WriterEpoch::new(1)).fresh_tracked();
+        let (_, writer) = publication.publication(tag.clone());
+        let stored = writer.put_unit(&name(&page), &rtdb_layout::FIXED, bytes).await.unwrap();
+        let claims = tag.claimed().unwrap();
+        assert_eq!(claims.len(), 1);
+        assert_eq!(claims[0].object, page);
+        assert_eq!(claims[0].ring, Some(stored.sealed.unwrap().seal.ring()));
     }
 
     #[tokio::test]

@@ -353,6 +353,9 @@ rule CollectUnreachableObjects {
     -- The writer checks each addition before staging, then admits the entire physical catalog after installing the pending hold.
     -- The same reach walk covers files, staging, cold manifests, pages and successors even if the added delta missed a name.
     -- Sealed boundary recovery uses the same post-staging admission before promotion.
+    -- Claim checkout and retirement compare the same provider namespace and mounted register prefix.
+    -- A sibling mount cannot protect an upload even when the object name, claimant and publication keyring match.
+    -- The checked name selects the seal, provider send and adoption of an existing immutable winner.
     -- A claim is admitted after its durable write and before it can authorize an upload.
     -- In one storage root, the physical unit name selects a single permanent admission register across databases and catalog identities.
     -- Every admitted change of an existing open register advances its revision, including a retry of the same name.

@@ -163,6 +163,10 @@ impl UploadTag {
         self.origin
     }
 
+    pub(crate) fn covers(&self, destination: &UnitStore) -> bool {
+        destination.shares_admission_mount(self.store.admission_mount())
+    }
+
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
         let (database, claimant) = match self.origin {
             TagOrigin::Writer { epoch } => (

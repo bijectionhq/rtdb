@@ -185,7 +185,7 @@ impl RetirementProbe {
 
     pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
         let mount = store.admission_mount();
-        if self.mount.namespace() != mount.namespace() || self.mount.prefix() != mount.prefix() {
+        if !store.shares_admission_mount(&self.mount) {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         match self.observed {
@@ -216,6 +216,11 @@ impl PendingCreate<'_> {
 }
 
 impl UnitStore {
+    pub(crate) fn shares_admission_mount(&self, other: &rtdb_blob::RegisterSpace) -> bool {
+        let mount = self.admission_mount();
+        mount.namespace() == other.namespace() && mount.prefix() == other.prefix()
+    }
+
     pub(crate) async fn begin_create<'a>(&'a self, object: &'a ObjectKey) -> StorageResult<PendingCreate<'a>> {
         self.change_admission(object, Change::Send).await?;
         Ok(PendingCreate { store: self, object })

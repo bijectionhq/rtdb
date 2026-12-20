@@ -1175,6 +1175,36 @@ theorem transfer_remount_control :
     canRetire (some 8) (.closed, some 7) = false ∧
     canRetire (some 7) (.closed, some 7) = true := by decide
 
+/-- The gate belongs to one object key. Checkout compares the provider
+namespace and the register prefix before publishing its claim. The send CAS
+can follow other roots' intervening admissions on the same gate. -/
+def checkout (claim destination : Nat × Nat) (key : Nat) (published : Bool) :
+    Gate → Option (Nat × Gate)
+  | .closed => none
+  | .available r n =>
+    if claim = destination ∧ published = true then some (key, .available (r + 1) (n + 1))
+    else none
+
+theorem checkout_debt {claim destination key published before sent after}
+    (issued : checkout claim destination key published before = some (sent, after)) :
+    claim = destination ∧ published = true ∧ key = sent ∧
+      Change before after ∧ ∀ sample, closeAt sample after = false := by
+  cases before with
+  | closed => simp [checkout] at issued
+  | available r n =>
+    simp only [checkout] at issued
+    split at issued
+    · rename_i allowed
+      obtain ⟨same, gate⟩ := Prod.mk.inj (Option.some.inj issued)
+      subst after
+      exact ⟨allowed.1, allowed.2, same, .send r n, fun _ => rfl⟩
+    · contradiction
+
+theorem sibling_mount_refused (provider root sibling key : Nat) (different : root ≠ sibling)
+    (before : Gate) :
+    checkout (provider, root) (provider, sibling) key true before = none := by
+  cases before <;> simp [checkout, different]
+
 theorem record_only_misses_another_root :
     publish .available = true ∧ closeAt 4 (.available 4 0) = true ∧
     closeAt 4 (.available 5 0) = false ∧ closeAt 5 (.available 5 1) = false := by decide
