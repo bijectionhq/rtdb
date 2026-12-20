@@ -162,17 +162,21 @@ theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
     (hok : Overlap.rtdbAdvance retained lo hi = some (m, h)) : keeperAdvance retained lo hi = (m, h) := by
   have agreed := Overlap.rtdbAdvance_eq_meet retained lo hi m h hok
   rw [canon_meet_forget] at agreed
-  have floor : (match retained with | some r => max r lo | none => lo) = m :=
+  have floor : (keeperAdvance retained lo hi).1 = m :=
     Option.some.inj (congrArg Witness.floor agreed)
   have ceiling : hi = h := Option.some.inj (congrArg Witness.ceiling agreed)
   have ordered : m ≤ h := by
-    by_contra reversed
-    have crosses : hi < (match retained with | some r => max r lo | none => lo) := by
-      rw [floor, ceiling]
-      exact lt_of_not_ge reversed
-    simp [Overlap.rtdbAdvance, crosses] at hok
-  unfold keeperAdvance
-  rw [floor, ceiling, max_eq_left ordered]
+    change (if hi < (keeperAdvance retained lo hi).1 then none
+            else some ((keeperAdvance retained lo hi).1, hi)) = some (m, h) at hok
+    rw [floor, ceiling] at hok
+    by_cases crossed : h < m
+    · rw [if_pos crossed] at hok
+      contradiction
+    · exact le_of_not_gt crossed
+  apply Prod.ext
+  · exact floor
+  · change max hi (keeperAdvance retained lo hi).1 = h
+    rw [floor, ceiling, max_eq_left ordered]
 
 open Logkeeper.WitnessedTime in
 /-- The origin caps delivery at floor + remaining, while the hop carries
@@ -185,7 +189,8 @@ theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining
       0 < remaining ∧ hi + elapsed < lo + remaining := by
   have armed : Witness.arm ⟨none, some lo⟩ remaining = some deadline := cap
   obtain ⟨origin, same, _, eq⟩ := Witness.arm_eq_some armed
-  obtain rfl := Option.some.inj same
+  have origin_eq : lo = origin := Option.some.inj same
+  subst origin
   rw [Relay.judge, Relay.carry_some fit, canon_judge]
   by_cases past : deadline ≤ lo
   · rw [if_pos past]
