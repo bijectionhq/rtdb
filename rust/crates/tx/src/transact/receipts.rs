@@ -181,9 +181,9 @@ pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdent
             "Receipt lookup requires the selected predecessor's read set").with_prior_use_unknown());
     }
     let Some(row) = reads.receipt_at(anchor, namespace, key)? else { return Ok(None) };
-    let retained = row.try_map(|(row, position, system_time)| {
-        let stored = StoredReceipt::decode(&row.encoded, row.anchor, reads.record_facts())?;
-        if stored.receipt.key != row.key || stored.receipt_namespace != row.namespace
+    let retained = row.try_map(|(body, position, system_time)| {
+        let stored = StoredReceipt::decode(body, anchor, reads.record_facts())?;
+        if &stored.receipt.key != key || stored.receipt_namespace != namespace
             || !meta.contains_origin(stored.receipt.basis)
         {
             return Err(invalid_record());

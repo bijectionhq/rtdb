@@ -40,11 +40,6 @@ Ledger rules:
 - Link the model to the live Control CAS, deciding receipt owner, and current recovery admission after those ports are connected.
 - Verify: `lake env lean RTDB/Trust/ReceiptScope.lean` from `verification/rtdb` and the registered `lean-authz-receipt-scope-*` controls.
 
-## Source citation for anchored receipt IIDs
-
-- status: todo
-- In `verification/rtdb/RTDB/Writer/AnchoredReceipts.lean`, change the source citation for `TableIids::at` from `keys/src/lineage.rs` to `value/src/id.rs`.
-
 ## P1 Catalog per-file custody taint
 
 - status: written 38fb692767
@@ -1214,12 +1209,15 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
 ## Anchored receipts are read where they are written
 
 - status: written 017ce9d628
-- files: `rust/crates/tx/src/transact.rs` (`ANCHOR_CANONICAL`, `split_anchor`, `canonical_request`, `decode_canonical_request`, `ResolvedTransact::anchor`), `rust/crates/tx/src/transact/db_writer.rs` (`ReceiptRow::{id, from_cells, append}`, `Reads::receipt_at`), `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{of, row}`), `rust/crates/fold-core/src/temporal/time_map.rs` (`anchored_receipt_id`, `receipt_anchor`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::Receipt`), and the `ordered_effect_composition` Lean binding.
+- files: `rust/crates/tx/src/transact.rs` (`ANCHOR_CANONICAL`, `split_anchor`, `canonical_request`, `decode_canonical_request`, `ResolvedTransact::anchor`), `rust/crates/tx/src/transact/db_writer.rs` (`ReceiptRow::{id, columns, from_cells, append}`, `Reads::receipt_at`), `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{of, row}`), `rust/crates/fold-core/src/temporal/time_map.rs` (`anchored_receipt_id`, `receipt_anchor`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::Receipt`), and `RTDB.Writer.AnchoredReceipts`.
 - obligation: the iid a decision reads a request's receipt under (`ReadKey::Receipt` at the request's anchor) is the iid staging writes its row under (`ReceiptRow::append` at the anchor `from_cells` recovers from `_id`), for every anchor; a record's anchor is recovered from its canonical request alone, so replay keys the row as the leader did; at `Home` both reduce to today's `receipt_id` and `TableIids::of`, and a home request's canonical bytes are unchanged.
 - maps-to: SHARD-v1 §11 F8.
 - mutation-controls: key an anchored row at its home iid, recover the anchor from the stored body instead of `_id`, or drop the anchor prefix from the canonical bytes the digest covers.
-- note (RT-A): the `ordered_effect_composition` Lean binding was deleted with the ordered-Store engine; the obligation is proved in `RTDB.Writer.AnchoredReceipts` and bound in `shells/anchored-receipts.json`. The home payload never begins with `ANCHOR_CANONICAL` because its first byte is the bincode varint length tag of `key`, never `0xff`; this is bound in the shell, not proved over bincode.
-- finding (RT-A): `receipt_anchor` reads `Home` whenever the `_id` equals the home id, so recovery assumes `place ‖ receipt_id[..12] ≠ receipt_id` (stated as `Separated`, a SHA-256 premise of probability about 2^-96). If it failed, staging would key the row at the home iid while the decision reads at the placed one.
+
+The source binding in `shells/anchored-receipts.json` follows the borrowed body and selected event through `Reads::receipt_at`.
+`RTDB.Writer.AnchoredReceipts.an_id_names_its_anchor` uses the unchanged home ID followed by zero or four bytes.
+This argument needs no separation premise for the two encodings of one scoped key.
+Canonical request framing and the correspondence to Rust remain source obligations.
 
 ## SHARD-v1 F6: `image_complete` per shard root of the root of roots
 

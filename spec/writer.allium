@@ -743,6 +743,9 @@ rule DeferBeforeWindowOpens {
 }
 
 rule ReplayRecordedReceipt {
+    -- The scoped home identity supplies the entire prefix and only an empty suffix or a four-byte place is valid.
+    -- The selected event supplies its body only after its row anchor, namespace and retry key agree with the requested slot.
+    -- Decoding still checks the body key and namespace independently of the row.
     -- For adapter decisions the visible receipt event supplies its transaction position and system time independently of the body.
     -- A different body origin, even another valid predecessor under the same key and fingerprint, leaves prior use unknown.
     -- This comparison includes recorded firing refusals and survives repacking without retaining the old physical page.

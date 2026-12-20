@@ -350,7 +350,7 @@ impl<'a> Reads<'a> {
 
     /// The receipt row under `(namespace, key)` at `anchor`, if one was ever recorded: its body, or the occupancy a family
     /// erase left of it once it covered a unit the receipt depends on.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<(ReceiptRow, u64, Timestamp)>>> {
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<super::receipts::Retained<(&[u8], u64, Timestamp)>>> {
         use rtdb_fold_persisted::persisted::ReceiptVersion;
         use super::receipts::Retained;
         self.held(ReadKey::Receipt { anchor, namespace, key: key.as_bytes().to_vec() })?;
@@ -359,11 +359,11 @@ impl<'a> Reads<'a> {
             Some(ReceiptVersion::Redacted { position, system_time }) => return Ok(Some(Retained::Redacted { position, system_time })),
             Some(ReceiptVersion::Body { cells, position, system_time }) => (cells, position, system_time),
         };
-        let row = ReceiptRow::from_cells(cells)?;
-        if (row.anchor, row.namespace, &row.key) != (anchor, namespace, key) {
+        let (place, scope, identity, body) = ReceiptRow::columns(cells)?;
+        if (place, scope, &identity) != (anchor, namespace, key) {
             return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
         }
-        Ok(Some(Retained::Body((row, position, system_time))))
+        Ok(Some(Retained::Body((body, position, system_time))))
     }
 
     /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.
@@ -1182,7 +1182,8 @@ impl ReceiptRow {
 
     pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, self.key.as_bytes()) }
 
-    pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
+    /// The read set owns the selected body. Only a writer rebuilding the row needs its attachment set.
+    pub(super) fn columns(cells: &StructFields<Value>) -> Result<(Place, Option<[u8; 32]>, rtdb_value::retry_identity::RetryIdentity, &[u8])> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
         let namespace = match cells.get(RECEIPT_NAMESPACE) {
             Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
@@ -1190,17 +1191,22 @@ impl ReceiptRow {
             Some(_) => return Err(invalid()),
         };
         let binary = |column| match cells.get(column) {
-            Some(Value::Binary(bytes)) => Ok(bytes.clone()),
+            Some(Value::Binary(bytes)) => Ok(bytes.as_slice()),
             _ => Err(invalid()),
         };
         let key_bytes = binary(RECEIPT_KEY)?;
-        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&key_bytes).map_err(|_| invalid())?;
+        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key_bytes).map_err(|_| invalid())?;
         let anchor = match cells.get("_id") {
             Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, key.as_bytes()),
             _ => None,
         }.ok_or_else(invalid)?;
+        Ok((anchor, namespace, key, binary(RECEIPT_BODY)?))
+    }
+
+    pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
+        let (anchor, namespace, key, body) = Self::columns(cells)?;
         let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
-        Ok(Self { namespace, key, encoded: binary(RECEIPT_BODY)?, anchor, units })
+        Ok(Self { namespace, key, encoded: body.to_vec(), anchor, units })
     }
 
     pub(crate) fn cells(self) -> StructFields<Value> {

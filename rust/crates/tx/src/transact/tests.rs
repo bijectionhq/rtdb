@@ -223,6 +223,10 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     assert!(matches!(cells.get(RECEIPT_BODY), Some(Value::Binary(_))));
     assert_eq!(crate::erased_units::row_units(cells.get(RECEIPT_UNITS)), units.iter().cloned().collect::<Vec<_>>(),
         "the receipt row attaches the units it depends on, so the family mask redacts it");
+    let (anchor, namespace, key, body) = ReceiptRow::columns(&cells).unwrap();
+    assert_eq!((anchor, namespace, key), (Place::Home, Some([1; 32]), test_key(&[4; 16])));
+    let Some(Value::Binary(encoded)) = cells.get(RECEIPT_BODY) else { panic!("missing body") };
+    assert!(std::ptr::eq(body, encoded.as_slice()));
     assert_eq!(ReceiptRow::from_cells(&cells).unwrap().units, units);
 }
 
@@ -277,6 +281,15 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     let anchored_vector = rtdb_fold_core::temporal::time_map::anchored_receipt_id(anchor, Some([1; 32]), b"attempt");
     assert_eq!(anchored_vector, EntityId::Binary(hex_bytes("74e028198f06e88021d28ad647cbaec815b7459a")));
     assert_eq!(&table.at(anchor, &anchored_vector).0[..4], &[0x15, 0xb7, 0x45, 0x9a]);
+
+    let EntityId::Binary(prefix) = home_vector else { panic!("binary receipt id") };
+    for width in [1, 2, 3, 5] {
+        let mut malformed = prefix.clone();
+        malformed.extend(vec![0; width]);
+        assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(
+            &EntityId::Binary(malformed), Some([1; 32]), b"attempt",
+        ), None);
+    }
 
     let key = test_key(b"attempt");
     let row = |anchor| ReceiptRow { namespace: Some([1; 32]), key: key.clone(), encoded: vec![1], anchor, units: BTreeSet::new() };
