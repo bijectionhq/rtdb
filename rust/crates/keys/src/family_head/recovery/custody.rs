@@ -10,7 +10,7 @@ use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
 use super::{
-    Bucket, CertificateBody, RecoveryCustody, canonical, fault,
+    Bucket, CertificateBody, RecoveryCustody, RegisteredDestination, canonical, fault,
     family_state::RegionalMedium,
 };
 
@@ -71,8 +71,8 @@ impl RecoveryCustody for RegionalCustody {
         Ok(())
     }
 
-    async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()> {
-        self.medium(bucket, region)?.create(locator, sealed).await
+    async fn create(&self, destination: RegisteredDestination<'_>, sealed: &[u8]) -> Result<()> {
+        self.medium(destination.bucket(), destination.region())?.create(destination.locator(), sealed).await
     }
 
     async fn read_sealed(&self, bucket: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>> {
@@ -132,6 +132,11 @@ mod tests {
         east.create_exact(&RegionalCustody::registration_key(locator), &record).await.unwrap();
         assert_eq!(first.registered_shipments().await.unwrap(), [(locator.to_owned(), body(7))]);
         assert!(partner.registered_shipments().await.unwrap().is_empty());
+        custody.register_shipment(&body(7), locator).await.unwrap();
+        custody.register_shipment(&body(7), locator).await.unwrap();
+        assert!(custody.register_shipment(&body(8), locator).await.is_err());
+        assert_eq!(first.registered_shipments().await.unwrap(), [(locator.to_owned(), body(7))]);
+        assert_eq!(partner.registered_shipments().await.unwrap(), [(locator.to_owned(), body(7))]);
         east.create_exact(&RegionalCustody::registration_key("p/c/2/certificate"), &record).await.unwrap();
         assert!(first.registered_shipments().await.is_err());
     }
@@ -145,12 +150,15 @@ mod tests {
             "another body for a registered locator is refused");
 
         let bucket = body(7).bucket;
-        custody.create(&bucket, "east", "p/c/1/base", b"east seal").await.unwrap();
-        assert!(custody.create(&bucket, "east", "p/c/1/base", b"other seal").await.is_err());
-        custody.create(&bucket, "west", "p/c/1/base", b"west seal").await.unwrap();
+        let destination = |index: usize| RegisteredDestination {
+            bucket: &bucket, regional: &bucket.regional_keys[index], locator: "p/c/1/base",
+        };
+        custody.create(destination(0), b"east seal").await.unwrap();
+        assert!(custody.create(destination(0), b"other seal").await.is_err());
+        custody.create(destination(1), b"west seal").await.unwrap();
         assert_eq!(custody.read_sealed(&bucket, "east", "p/c/1/base").await.unwrap(), b"east seal");
         assert_eq!(custody.read_sealed(&bucket, "west", "p/c/1/base").await.unwrap(), b"west seal");
         assert!(custody.read_sealed(&bucket, "east", "p/c/1/absent").await.is_err());
-        assert!(custody.create(&bucket, "north", "p/c/1/base", b"seal").await.is_err());
+        assert!(custody.read_sealed(&bucket, "north", "p/c/1/base").await.is_err());
     }
 }

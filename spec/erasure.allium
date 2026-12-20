@@ -1214,6 +1214,9 @@ rule FamilyEraseCompletesInTwoPhases {
 
 -- The quorum-selected family head and exact erase freeze the shipment boundary.
 -- Before the first base or suffix create, both family media must open the immutable registration for the certificate locator and exact body.
+-- The write port consumes a borrowed destination from that checked inventory or its certificate publication.
+-- No data or certificate locator may occupy custody/v1/, even when all locators share that prefix.
+-- A create-only registration survives every later create at any locator, including exact retry and refused replacement.
 -- Publication keeps the same custody and recovery reopens the surviving registration against the signed body before reconstructing the image.
 -- The Replica owner unions both regional registration namespaces, including interrupted registrations and unpublished attempts.
 -- Compare both bodies at a shared locator before filtering by family because its storage key omits the family.

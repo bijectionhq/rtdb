@@ -576,19 +576,62 @@ def dispatch (east west : List (Shipment α)) (s : Shipment α) : List Nat :=
 
 def Shipment.birth (s : Shipment α) : Birth α := ⟨.snapshot, s.bucket⟩
 
-/-- Neither a create response nor selection of the manifest is an input.
-Later attempts may reuse the same base or replace the selected snapshot. -/
+/-- RegionalMedium.create_exact linearizes at put_if(Absent). An interrupted
+call with no effect contributes nothing. A landed create contributes its body
+even without a reply. A conflict or retry leaves the first binding intact. -/
+def register (held : List (Shipment α)) (offer : Shipment α) : List (Shipment α) :=
+  if offer.certificate ∈ held.map Shipment.certificate then held else offer :: held
+
+def registrations (offers : List (Shipment α)) := offers.foldl register []
+
+theorem registration_retained (offers : List (Shipment α)) (cut : Nat) :
+    registrations (offers.take cut) ⊆ registrations offers := by
+  have keep (tail held : List (Shipment α)) : held ⊆ tail.foldl register held := by
+    induction tail generalizing held with
+    | nil => intro s present; exact present
+    | cons offer rest ih =>
+      intro s present
+      have step : s ∈ register held offer := by
+        unfold register
+        split
+        · exact present
+        · exact List.mem_cons_of_mem _ present
+      exact ih (register held offer) step
+  have extension := keep (offers.drop cut) (registrations (offers.take cut))
+  unfold registrations at extension ⊢
+  rw [← List.foldl_append, List.take_append_drop] at extension
+  exact extension
+
+/-- Separate observations can occur at different cuts. A replacement writer
+can race either observation, but cannot overwrite an occupied locator. -/
 theorem dispatched_covered {east west : List (Shipment α)} {s : Shipment α} {object : Nat}
-    (sent : object ∈ dispatch east west s) (later : List (Shipment α)) {report : List α}
-    (accepted : admit ((east ++ west ++ later).map Shipment.birth) report = true) :
-    s ∈ east ∧ s ∈ west ∧ object ∈ s.destinations ∧ s.bucket ∈ report := by
+    (i j : Nat)
+    (sent : object ∈ dispatch (registrations (east.take i)) (registrations (west.take j)) s) :
+    s ∈ registrations east ∧ s ∈ registrations west ∧ object ∈ s.destinations := by
   unfold dispatch at sent
   split at sent
   · rename_i registered
-    refine ⟨registered.1, registered.2, sent, ?_⟩
-    exact covered_birth (event := s.birth) accepted
-      (List.mem_map.mpr ⟨s, by simp [registered.1], rfl⟩)
+    exact ⟨registration_retained east i registered.1, registration_retained west j registered.2, sent⟩
   · simp at sent
+
+theorem dispatched_bucket_covered {east west : List (Shipment α)} {s : Shipment α} {object : Nat}
+    (i j : Nat)
+    (sent : object ∈ dispatch (registrations (east.take i)) (registrations (west.take j)) s)
+    {report : List α}
+    (accepted : admit ((registrations east ++ registrations west).map Shipment.birth) report = true) :
+    s.bucket ∈ report := by
+  have first := (dispatched_covered i j sent).1
+  exact covered_birth (event := s.birth) accepted
+    (List.mem_map.mpr ⟨s, List.mem_append.mpr (Or.inl first), rfl⟩)
+
+theorem interrupted_registration_control :
+    let first : Shipment Nat := ⟨1, 11, 7, [8]⟩
+    let conflict : Shipment Nat := ⟨2, 11, 7, [9]⟩
+    let next : Shipment Nat := ⟨2, 12, 7, [9]⟩
+    registrations [first, first, conflict, next] = [next, first] ∧
+      dispatch (registrations [first]) [] first = [] ∧
+      dispatch (registrations [first]) (registrations [conflict]) first = [] ∧
+      dispatch (registrations [first, next]) (registrations [first]) first = [7, 8, 11] := by decide
 
 theorem independent_snapshot_control :
     let old : Shipment Nat := ⟨1, 11, 7, []⟩

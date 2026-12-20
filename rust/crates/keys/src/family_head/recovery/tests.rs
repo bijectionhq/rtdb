@@ -179,6 +179,11 @@ fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     assert!(body.check(window(), "certificate").is_err());
     assert!(body.check(window(), "recovery/family/other/certificate").is_err());
 
+    let mut alias = body.clone();
+    alias.base.locator = "custody/v1/base".into();
+    alias.suffix[0].locator = "custody/v1/first".into();
+    assert!(alias.check(window(), "custody/v1/certificate").is_err());
+
     for locator in ["recovery/family/window-other/first", "recovery/family/window/../first", CERTIFICATE_LOCATOR] {
         body.suffix[0].locator = locator.to_owned();
         assert!(body.check(window(), CERTIFICATE_LOCATOR).is_err(), "{locator}");
@@ -201,8 +206,9 @@ async fn certificate_retry_reseals_the_first_regions_signed_winner_under_the_par
     impl RecoveryCustody for Custody {
         async fn register_shipment(&self, _: &CertificateBody, _: &str) -> Result<()> { unreachable!() }
 
-        async fn create(&self, _: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()> {
-            assert_eq!(locator, PUBLISHED_CERTIFICATE);
+        async fn create(&self, destination: RegisteredDestination<'_>, sealed: &[u8]) -> Result<()> {
+            let region = destination.region();
+            assert_eq!(destination.locator(), PUBLISHED_CERTIFICATE);
             if region == "west" && !self.partner_available.load(Ordering::SeqCst) {
                 return Err(fault("Test region unavailable"));
             }

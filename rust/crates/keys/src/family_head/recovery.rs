@@ -227,6 +227,9 @@ impl CertificateBody {
         let mut names = BTreeSet::new();
         for locator in inventory {
             let key = ObjectKey::new(locator).map_err(|_| fault("Recovery inventory has an invalid object key"))?;
+            if locator.starts_with(custody::REGISTRATION_PREFIX) {
+                return Err(fault("A recovery object cannot occupy the create-only registration namespace"));
+            }
             if !key.is_under(&prefix) || key == prefix {
                 return Err(fault("Recovery inventory leaves the certificate prefix"));
             }
@@ -313,7 +316,7 @@ impl CertifiedShipment<'_> {
         live.check_cut(bucket, through)?;
         let sealed = seal_object(active, bucket, &self.locator, &live.key, &self.signed)?;
         drop(live);
-        let put = custody.create(bucket, &first.region, &self.locator, &sealed).await;
+        let put = custody.create(RegisteredDestination { bucket, regional: first, locator: &self.locator }, &sealed).await;
         let stored = match custody.read_sealed(bucket, &first.region, &self.locator).await {
             Ok(stored) => stored,
             Err(error) => { put?; return Err(error); }
@@ -326,7 +329,8 @@ impl CertifiedShipment<'_> {
         if winner != self.body {
             return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
-        ship_regional(active, custody, authority, bucket, partner, through, &self.locator, &signed).await?;
+        let destination = RegisteredDestination { bucket, regional: partner, locator: &self.locator };
+        ship_regional(active, custody, authority, destination, through, &signed).await?;
         authority.eligible_bucket(bucket).await?.check_cut(bucket, through)?;
         Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
             bucket: self.body.bucket.clone(),
@@ -415,7 +419,8 @@ pub async fn prepare_shipment<'a, B: RecoveryImageBuilder>(
     }
     for region in &body.bucket.regional_keys {
         for (object, plain) in &inventory {
-            ship_regional(active, custody, authority, &body.bucket, region, body.through, &object.locator, plain).await?;
+            let destination = RegisteredDestination { bucket: &body.bucket, regional: region, locator: &object.locator };
+            ship_regional(active, custody, authority, destination, body.through, plain).await?;
         }
     }
     let live = authority.eligible_bucket(&body.bucket).await?;
@@ -449,13 +454,28 @@ fn open_certificate(
     Ok((body, opened.to_vec()))
 }
 
+/// A single borrowed write address issued by the shipping protocol after
+/// both exact registration reads. Only publication can issue the certificate
+/// address. The provider cannot substitute coordinates through this port.
+pub struct RegisteredDestination<'a> {
+    bucket: &'a Bucket,
+    regional: &'a RegionalKey,
+    locator: &'a str,
+}
+
+impl RegisteredDestination<'_> {
+    pub fn bucket(&self) -> &Bucket { self.bucket }
+    pub fn region(&self) -> &str { &self.regional.region }
+    pub fn locator(&self) -> &str { self.locator }
+}
+
 #[async_trait]
 pub trait RecoveryCustody: Send + Sync {
     /// Record every exact destination durably before any bytes are copied.
     /// An exact retry reopens the original registration for this certificate locator.
     async fn register_shipment(&self, body: &CertificateBody, certificate_locator: &str) -> Result<()>;
     /// Create absent bytes in the admitted bucket. An existing object is immutable.
-    async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()>;
+    async fn create(&self, destination: RegisteredDestination<'_>, sealed: &[u8]) -> Result<()>;
     /// Read the exact sealed bytes from the named durable regional medium.
     async fn read_sealed(&self, bucket: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>>;
 }
@@ -469,15 +489,15 @@ pub trait RecoveryRead: Send + Sync {
 /// Seal `plain` under `regional`'s own bucket generation, create it in that region and read it back.
 /// The copy counts only once the stored bytes open under that same generation to exactly `plain`, so a create that
 /// met an earlier attempt's seal of the same plaintext counts as that attempt's copy, and any other bytes refuse.
-#[allow(clippy::too_many_arguments)]
 async fn ship_regional(
-    active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, bucket: &Bucket,
-    regional: &RegionalKey, through: u64, locator: &str, plain: &[u8],
+    active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+    destination: RegisteredDestination<'_>, through: u64, plain: &[u8],
 ) -> Result<()> {
+    let RegisteredDestination { bucket, regional, locator } = destination;
     let live = authority.open_regional_bucket(bucket, regional).await?;
     live.check_cut(bucket, through)?;
     let sealed = seal_object(active, bucket, locator, &live.key, plain)?;
-    let put = custody.create(bucket, &regional.region, locator, &sealed).await;
+    let put = custody.create(destination, &sealed).await;
     let stored = match custody.read_sealed(bucket, &regional.region, locator).await {
         Ok(stored) => stored,
         Err(error) => { put?; return Err(error); }
