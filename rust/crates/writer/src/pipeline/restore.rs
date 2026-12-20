@@ -1202,7 +1202,7 @@ impl ForkHistory<'_> {
         let Some(root_lsn) = root_lsn else { return Ok((floor, None)); };
         if self.unwoken_birth(observed, root_lsn) {
             let version = meta.inherited_birth_version().ok_or_else(invalid_restore)?;
-            return self.unwoken_fork_floor(version).await;
+            return self.unwoken_fork_floor(observed, version).await;
         }
         let birth = self.fork_birth_proof(log, observed, root_lsn).await?;
         let fork = birth.forked(log.facts())?.ok_or_else(invalid_restore)?;
@@ -1227,27 +1227,23 @@ impl ForkHistory<'_> {
         ) && observed.head.value.recorded() == root_lsn && state.head == root_lsn
     }
 
-    async fn unwoken_fork_floor(&self, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
+    async fn unwoken_fork_floor(&self, observed: &HeadObservation, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         use rtdb_fold_persisted::durable_roots::{ForkCut, retained::RegisteredForkBirth};
-        let store = self.database.store.as_ref();
-        let birth = RegisteredForkBirth::current(store, self.database.options.database).await?
+
+        let image = ColdImage::of_cold_head(&observed.head.value).ok_or_else(invalid_restore)?;
+        let birth = RegisteredForkBirth::current(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(birth_evidence_missing)?;
-        let fork = birth.fork();
-        let time_micros = match fork.cut {
-            ForkCut::Exact { position, time, .. } if Version(position) == version =>
-                (time != Timestamp::MIN).then_some(time.0),
-            ForkCut::Head => {
-                if let Some(projected) = &fork.filtered {
-                    if Version(projected.position) != version { return Err(invalid_restore()); }
-                    (projected.time != Timestamp::MIN).then_some(projected.time.0)
-                } else {
-                    let opened = rtdb_fold_persisted::catalog::roots::open_fork_birth_head_basis(&birth, &self.database.catalogs).await?;
-                    if opened.cut().version() != version { return Err(invalid_restore()); }
-                    opened.recorded_time().map(|time| time.0)
-                }
-            }
-            _ => return Err(invalid_restore()),
-        };
+        if birth.image() != &image || matches!(birth.fork().cut, ForkCut::DeclaredLoss { .. }) {
+            return Err(invalid_restore());
+        }
+        let (opened, selected) = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, &self.database.catalogs).await?;
+        let installed = &self.database.state().transactions.head().meta;
+        if selected.basis.version() != version || opened.meta.birth_edge() != installed.birth_edge()
+            || opened.meta.lineage_id() != installed.lineage_id()
+        {
+            return Err(invalid_restore());
+        }
+        let time_micros = (selected.system_time != Timestamp::MIN).then_some(selected.system_time.0);
         Ok((RestorableFloor { position: version.0, time_micros }, None))
     }
 

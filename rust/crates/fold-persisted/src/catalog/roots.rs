@@ -323,22 +323,6 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     Ok((head, selected))
 }
 
-/// Opens the selected basis of an unprojected child through its registered birth reference.
-pub async fn open_fork_birth_head_basis(
-    registered: &RegisteredForkBirth, catalogs: &Catalogs,
-) -> Result<rtdb_history::basis::OpenedBasis<()>> {
-    let parent = registered.inherited_parent_root()?.ok_or_else(|| {
-        Anomaly::from_code(crate::errors::ROOT_MISMATCH, "An unprojected fork birth must name its parent catalog")
-    })?;
-    let (_, root) = parent.image(&catalogs.store).await?;
-    if root.owed != registered.fork().owed {
-        return Err(install_refused("The fork changed the obligations of its registered checkpoint"));
-    }
-    let (_, _, basis) = open_published_basis(parent.database(), root.root_publish, BasisRequest::Head, None, catalogs).await?;
-    registered.losses_at(&catalogs.store, basis.cut().version()).await?;
-    Ok(basis)
-}
-
 async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;

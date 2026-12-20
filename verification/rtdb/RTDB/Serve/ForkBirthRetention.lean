@@ -227,4 +227,21 @@ theorem a_missing_or_shifted_loss_cannot_reach_the_catalog :
     birthPath 1 7 3 [⟨3, 2, 7, true⟩, ⟨2, 1, 7, false⟩] = some [2] := by
   decide
 
+/-- The observed cold image must be the one whose retained manifests the writer opened. -/
+def unwokenPath {Image : Type} [DecidableEq Image] (observed registered : Image)
+    (source cut child : Nat) (path : List Hop) : Option (List Nat) :=
+  if observed = registered then birthPath source cut child path else none
+
+theorem unwoken_reaches_observed_source {Image : Type} [DecidableEq Image] {observed registered : Image}
+    {source cut child : Nat} {path : List Hop} {losses : List Nat}
+    (opened : unwokenPath observed registered source cut child path = some losses) :
+    observed = registered ∧ ∃ hop ∈ path, hop.parent = source ∧ hop.through = cut := by
+  unfold unwokenPath at opened
+  split at opened
+  · exact ⟨by assumption, birthPath_reaches_source opened⟩
+  · contradiction
+
+theorem same_version_another_image_refused :
+    unwokenPath 1 2 3 7 4 [⟨4, 3, 7, false⟩] = none := by decide
+
 end RTDB.Serve.ForkBirthRetention

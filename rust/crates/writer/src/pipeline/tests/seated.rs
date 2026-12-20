@@ -2138,6 +2138,10 @@ async fn an_unwoken_exact_fork_records_the_time_of_its_restore_floor() {
         let (floor, _) = reader.fork_history().restore_floor(&log, &observed).await.unwrap();
         assert_eq!((floor.position, floor.time_micros), (first.basis.position(), Some(first.system_time.0)));
         assert_eq!(observed.cut.time_micros, floor.time_micros, "{from:?}");
+        let mut stale = observed;
+        let logkeeper_contract::Head::Cold(image) = &mut stale.head.value else { unreachable!() };
+        image.root = Default::default();
+        assert!(reader.fork_history().restore_floor(&log, &stale).await.is_err());
     }
 }
 

@@ -900,6 +900,8 @@ rule CursorRefusesBrokenChain {
 -- The recovered time and the hiding digest at the fenced cut publish in the same head observation.
 
 rule RecordInPlaceRestore {
+    -- Before first wake the restore floor opens the observed cold image through the current fork registration.
+    -- The selected version, birth edge and lineage must agree with the installed child, including for exact and filtered cuts.
     -- Only the first restore omits its predecessor, and each later marker and commit instant strictly advances.
     -- Feed eviction preserves the original predecessor alongside the compact link.
     -- Snapshot opening checks the compact and whole records as one chain from birth and rejects a cap inside any earlier undone interval.
