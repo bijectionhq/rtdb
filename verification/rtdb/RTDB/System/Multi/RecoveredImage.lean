@@ -1,4 +1,5 @@
 import Logkeeper.Fold
+import Logkeeper.SealPlan
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
@@ -2455,6 +2456,47 @@ theorem boundary_payment :
 def maskedDebts (member through : Nat) (ledger : Ledger) (owed : List Closure) :=
   (owed.flatMap Closure.units, outstanding member through ledger owed)
 
+/-- The scan starts in the selected predecessor. The actual page gives
+the cursor bound, including an empty suffix at the end. Ledger samples
+carry logical versions, independent of the physical scan positions.
+The stored queue is inspected before another root can discharge it. -/
+theorem boundary_summary {H C : Type} {bound : Nat} (db hot : Nat)
+    (room : bound < 18446744073709551615)
+    (cut : H → Nat × Nat) (image : H → Material) (save : H → C)
+    (opened : ∀ h, ∃ floor start rows, start ≤ bound + 1 ∧
+      Logkeeper.SealPlan.maskingPage bound rows floor start = some (cut h)) :
+    Logkeeper.Catalog.Factors.Preserves save (fun h =>
+      (Logkeeper.SealPlan.Boundary.view bound hot (cut h),
+       fun samples : List (Nat × Ledger) =>
+         samples.foldl (fun ds sample => (maskedDebts db sample.1 sample.2 ds).2) (image h).owed)) ↔
+    Logkeeper.Catalog.Factors.Preserves save
+      (fun h => ((cut h).2, max (cut h).1 hot, (image h).owed)) := by
+  have within : ∀ h, (cut h).2 ≤ bound + 1 := by
+    intro h
+    obtain ⟨floor, start, rows, initial, page⟩ := opened h
+    obtain ⟨_, legal, result⟩ := (Logkeeper.SealPlan.Boundary.page_iff _ _ _ _ _).mp page
+    have range := ((Logkeeper.SealPlan.Boundary.preflight _ _ _).mp legal).1
+    rcases range with empty | bounds
+    · subst rows
+      rw [← result]
+      exact initial
+    · have pair : Logkeeper.SealPlan.maskingPage bound rows floor start =
+          some ((cut h).1, (cut h).2) := page
+      have count := (Logkeeper.SealPlan.maskingPage_result pair).2.2.2.2
+      rw [count]
+      exact bounds.1
+  exact Logkeeper.SealPlan.Boundary.summary_iff hot room cut within (fun h => (image h).owed)
+    save (fun (sample : Nat × Ledger) d => sample.2.entries.any (pays db sample.1 sample.2 d))
+
+/-- Identical sealed positions, resolution entries and masked units.
+Only the observed mark changes which work the new root must carry. -/
+theorem hidden_boundary_work :
+    let unpaid := maskedDebts 1 45 (capture (some 44)) [debt]
+    let paid := maskedDebts 1 45 (capture (some 45)) [debt]
+    (capture (some 44)).entries = (capture (some 45)).entries ∧
+      unpaid.1 = paid.1 ∧ unpaid.2 = [debt] ∧ paid.2 = [] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem local_resolution {member through : Nat} {ledger : Ledger}
     {owed : List Closure} {debt : Closure} (held : debt ∈ owed) :
     debt ∉ (maskedDebts member through ledger owed).2 ↔
@@ -2682,6 +2724,8 @@ end Witnesses
 #print axioms Surviving.future
 #print axioms Surviving.retry_not_fresh
 #print axioms recovered_example
+#print axioms boundary_summary
+#print axioms hidden_boundary_work
 #print axioms inherited_restart
 #print axioms observe_restart
 
