@@ -49,6 +49,7 @@ struct Trace {
     place: Mutex<Option<Place>>,
     verified_bound: Mutex<Option<u64>>,
     successor_outside_bound: Mutex<bool>,
+    quarantine_after_roll: Mutex<Option<Quarantine>>,
 }
 
 impl DueReporter for Trace {
@@ -337,6 +338,12 @@ impl HeadAuthority for Trace {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, "no exact successor"));
         }
         self.events.lock().push(format!("install-successor:@{verified_through}"));
+        if let Some(replacement) = self.quarantine_after_roll.lock().take() {
+            let mut state = self.standing.lock();
+            state.2 = state.2.step(StandingEvent::ClearQuarantine).unwrap()
+                .step(StandingEvent::RecordQuarantine(replacement)).unwrap();
+            state.0 += 2;
+        }
         Ok(())
     }
 
@@ -976,6 +983,22 @@ async fn accepting_a_quarantine_verifies_the_held_bound_installs_its_successor_t
     trace.events.lock().clear();
     assert_eq!(acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap(), cleared);
     assert!(trace.events.lock().is_empty(), "a retry after the clearance replays it");
+}
+
+#[tokio::test]
+async fn a_delayed_clearance_cannot_clear_a_second_incident_at_the_same_position() {
+    let db = Db(Uuid::from_u128(55));
+    let evidence = quarantine_evidence(db);
+    let (trace, acts, _) = quarantined_harness(&evidence).await;
+    let second = QuarantineEvidenceRecord { sent: vec![4], ..evidence };
+    let replacement = Quarantine { evidence_digest: second.digest(), verified_through: None };
+    *trace.verified_bound.lock() = Some(10);
+    *trace.quarantine_after_roll.lock() = Some(replacement);
+
+    let error = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
+    assert_eq!(error.code, rtdb_log::errors::HEAD_MOVED);
+    assert_eq!(*trace.events.lock(), vec!["verify-bound", "seal:v5", "install-successor:@10"]);
+    assert!(matches!(trace.standing.lock().2, Standing::Live { quarantine: Some(mark), .. } if mark == replacement));
 }
 
 #[tokio::test]

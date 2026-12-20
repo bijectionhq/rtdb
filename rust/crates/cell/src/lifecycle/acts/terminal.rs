@@ -326,8 +326,11 @@ impl LifecycleActs {
             }
         }
         self.heads.install_quarantine_successor(db, &evidence, seal, verified_through).await?;
-        let (version, _, _) = self.heads.read_standing(db).await?;
-        let next_standing = verified.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
+        let (version, _, installed) = self.heads.read_standing(db).await?;
+        if installed != verified {
+            return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s standing changed during quarantine clearance")));
+        }
+        let next_standing = installed.step(StandingEvent::ClearQuarantine).map_err(|refusal| refusal.into_anomaly())?;
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::unbracketed(SealOp::CommitStanding { expected_version: version, next_standing }, exact, version + 1);
         if let SealOutcome::Equivocated(_) = self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {

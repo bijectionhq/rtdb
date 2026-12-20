@@ -244,6 +244,24 @@ theorem a_quarantine_blocks_a_resume (service : Service) (mark : Quarantine) (ex
     (retireThrough : Nat) : liveStep service (some mark) (.beginResume expected retireThrough) = .refused .quarantined := by
   simp [liveStep]
 
+/-- The revision and standing are one post-roll read.
+A stale verifier cannot borrow the revision of a replacement incident. -/
+def clearAfterRoll (verified : Standing) (read : Nat × Standing) : Option (Nat × Outcome Refusal) :=
+  if read.2 = verified then some (read.1, step read.2 .clearQuarantine) else none
+
+theorem clearance_uses_verified_read (verified installed : Standing) (revision expected : Nat)
+    (out : Outcome Refusal)
+    (issued : clearAfterRoll verified (revision, installed) = some (expected, out)) :
+    installed = verified ∧ expected = revision ∧ out = step verified .clearQuarantine := by
+  by_cases same : installed = verified
+  · subst installed
+    simp [clearAfterRoll] at issued
+    exact ⟨rfl, issued.1.symm, issued.2.symm⟩
+  · simp [clearAfterRoll, same] at issued
+
+example : clearAfterRoll (.live (.serving 0) (some ⟨1, some 10⟩))
+    (7, .live (.serving 0) (some ⟨2, some 10⟩)) = none := by decide
+
 /-- Only an operator clearance lifts a quarantine. -/
 theorem only_a_clearance_lifts_a_quarantine (service service' : Service) (mark : Quarantine) (event : Event)
     (h : liveStep service (some mark) event = .ok (.live service' none)) : event = .clearQuarantine := by
