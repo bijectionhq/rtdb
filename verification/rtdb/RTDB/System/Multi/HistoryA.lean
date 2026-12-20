@@ -163,6 +163,102 @@ private def commit (x : Path a) (p : Nat) (hg : x.b.s.gen 1 = some genesis)
 
 variable (row : Nat → R)
 
+/- A one-record append on segment 1. Grant the observer even a durable
+admission by 3 (the injected sync error alone promises less). No reply
+from 3 counts toward the writer's commit. The same signed packet is sent
+before either of the other members runs. -/
+private def hit : Path (initial row) :=
+  let m := member (wake row) 3 rfl (by decide) rfl rfl
+  let w := write m (row 1) rfl rfl (show 1 ≤ 6 by decide)
+  accept w 3 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
+
+private def secondVote : Path (initial row) :=
+  accept (hit row) 1 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
+
+private def answered : Path (initial row) :=
+  let both := accept (secondVote row) 2 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
+  commit both 1 rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
+
+private def minority : Path (initial row) :=
+  let w := write (answered row) (row 2) rfl rfl (show 2 ≤ 6 by decide)
+  accept w 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 2)
+
+def survivors (k : Nat) := decide (k = 2 ∨ k = 3)
+
+private theorem survivingQuorum : Quorum genesis.members survivors := by
+  unfold Quorum
+  decide
+
+/-- Give the reader the entire first record, including its opening, and
+both fence lengths. Only member 1's private suffix is out of view. -/
+def fenceView (s : Sys Nat Nat R Nat) := (s.log 1 1, s.acc 2 1, s.acc 3 1)
+
+private theorem fencePair (x : Path (initial row))
+    (hg : x.b.s.gen 1 = some genesis)
+    (two : x.b.s.Present 2 1) (three : x.b.s.Present 3 1)
+    (lo : x.b.s.aacc 2 1 ≤ 1) (hi : x.b.s.aacc 3 1 ≤ 1) (held : 1 ≤ x.b.s.acc 3 1) :
+    ∃ s, Reachable hash [] s ∧ Cert s 1 survivors 1 ∧ fenceView s = fenceView x.b.s ∧
+      s.aacc = x.b.s.aacc ∧ s.gen = x.b.s.gen ∧ s.wcommit = x.b.s.wcommit ∧ s.log = x.b.s.log := by
+  have twoDone := x.b.run.syncTrace.reachable.step (Step.fence _ 2 1 genesis hg (by decide) two)
+  have both := twoDone.step (Step.fence _ 3 1 genesis hg (by decide) three)
+  refine ⟨_, both, ⟨genesis, hg, survivingQuorum, ?_, 3, by decide, rfl, held⟩, rfl, rfl, rfl, rfl, rfl⟩
+  intro k _ h
+  unfold survivors at h
+  rcases of_decide_eq_true h with rfl | rfl
+  · exact ⟨rfl, lo⟩
+  · exact ⟨rfl, hi⟩
+
+/-- Two independent ambiguities. First, a quorum may have admitted the
+hit even though the writer never counted a commit. Second, if the hit
+was another command, the target can have reached member 1 at the next
+slot or never have been appended. Both fences recover exactly slot 1.
+No assumption of successful installation, availability or client reply. -/
+def AfterSyncCuts : Prop :=
+  ∃ a b c d : Sys Nat Nat R Nat,
+    (∀ s ∈ [a,b,c,d], Reachable hash [] s ∧ Cert s 1 survivors 1) ∧
+    fenceView a = (row 1, 0, 1) ∧ fenceView b = fenceView a ∧
+    a.wcommit 1 = 0 ∧ b.wcommit 1 = 0 ∧ ¬ Committed a 1 1 ∧ Committed b 1 1 ∧
+    fenceView c = (row 1, 1, 1) ∧ fenceView d = fenceView c ∧
+    c.aacc 1 1 = 1 ∧ d.aacc 1 1 = 2 ∧ d.log 1 2 = row 2
+
+theorem after_sync_cuts : AfterSyncCuts row := by
+  obtain ⟨a, ra, ca, va, aa, ga, wa, _⟩ := fencePair row (hit row) rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩
+    (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
+  obtain ⟨b, rb, cb, vb, ab, gb, wb, _⟩ := fencePair row (secondVote row) rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩
+    (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
+  obtain ⟨c, rc, cc, vc, ac, _, _, _⟩ := fencePair row (answered row) rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩
+    (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
+  obtain ⟨d, rd, cd, vd, ad, _, _, ld⟩ := fencePair row (minority row) rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩
+    (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
+  refine ⟨a,b,c,d,?_,va,vb.trans va.symm,?_,?_,?_,?_,vc,vd.trans vc.symm,?_,?_,?_⟩
+  · intro s hs
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    rcases hs with rfl | rfl | rfl | rfl
+    · exact ⟨ra,ca⟩
+    · exact ⟨rb,cb⟩
+    · exact ⟨rc,cc⟩
+    · exact ⟨rd,cd⟩
+  · rw [wa]; rfl
+  · rw [wb]; rfl
+  · rintro ⟨g, hg, q, quorum, counted⟩
+    rw [ga] at hg
+    have same : genesis = g := Option.some.inj hg
+    subst g
+    obtain ⟨k, hk, yes, firstTwo⟩ := quorum_intersect quorum majority
+    have bound := counted k hk yes
+    rw [aa] at bound
+    unfold votes at firstTwo
+    rcases of_decide_eq_true firstTwo with rfl | rfl <;> exact Nat.not_succ_le_zero 0 bound
+  · refine ⟨genesis, by rw [gb]; rfl, fun k => decide (k = 1 ∨ k = 3), ?_, ?_⟩
+    · unfold Quorum
+      decide
+    · intro k _ h
+      rw [ab]
+      rcases of_decide_eq_true h with rfl | rfl <;> exact Nat.le_refl 1
+  · rw [ac]; rfl
+  · rw [ad]; rfl
+  · rw [ld]; rfl
+
 /-- An uninterrupted acceptance sequence per holder, then one writer
     observation at the packet end. No fence or fact between acceptances. -/
 private def first : Path (initial row) :=
