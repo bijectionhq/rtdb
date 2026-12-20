@@ -386,6 +386,25 @@ theorem retired_keyring_stays_retired {rev : Revision} {s t : State R O} {k : R}
 
 section Controls
 
+/-- Only the drop guard is removed. The prefix uses the fixed adoption and publication rules,
+and the final destruction still requires both ordinary emptiness tests. -/
+theorem unchecked_drop_retires_a_referenced_keyring :
+    ∃ s t : State Nat Unit, Reachable .fixed s ∧ s.claim () 1 = .live ∧
+      ¬ (s.stored () = some 1 → s.named 1 () = true) ∧
+      Step .fixed { s with claim := setClaim s.claim () 1 .free } t ∧ ¬ Readable t := by
+  have r1 := Reachable.step (Reachable.init (rev := .fixed) (R := Nat) (O := Unit))
+    (Step.create _ 1)
+  have r2 := Reachable.step r1 (Step.claim _ () 1 (by decide))
+  have r3 := Reachable.step r2 (Step.upload _ () 1 (by decide) (by decide) (by decide))
+  have r4 := Reachable.step r3 (Step.create _ 2)
+  have r5 := Reachable.step r4 (Step.claim _ () 2 (by decide))
+  have r6 := Reachable.step r5 (Step.adopt _ () 2 1 (by decide) (by decide) (by decide))
+  have r7 := Reachable.step r6 (Step.publish _ () 2 1 (by decide) (by decide) (by decide))
+  refine ⟨_, _, r7, by decide, by decide,
+    Step.retire _ 1 (fun o => by cases o; decide) (fun o => by cases o; decide), ?_⟩
+  intro readable
+  exact absurd (readable () 1 (by decide) (by decide)) (by decide)
+
 /-- RTDB #6. Writer 1 seals object `()` under keyring 1 and dies before `publish()`; writer 2 adopts it and
 publishes a root referencing it; collection releases writer 1's ended claim because that root reaches the
 object, and then retires keyring 1, which names nothing and which no claim names. Rejected by 5ce2b273ee's
