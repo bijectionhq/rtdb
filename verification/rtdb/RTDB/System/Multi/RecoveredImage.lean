@@ -283,14 +283,21 @@ theorem observe_directory (r : Retained.State A) (h : Coherent r)
     | none => simp [body, annotate, directory]
     | some tx => cases q <;> simp [body, annotate, directory, Retained.compareBody]
 
+/-- The order guard needs only the floor and row presence. Even a row
+    whose body was removed by rollback occupies its original slot. -/
+theorem directory_admissible (r : Retained.State A) (k : Retained.Slot) :
+    Retained.admissible (annotate (directory r) (Retained.project [])) k ↔
+      Retained.admissible r k := by
+  unfold Retained.admissible
+  simp only [annotate, directory]
+  cases r.rows k <;> rfl
+
 theorem directory_step (r : Retained.State A) (h : Coherent r) (e : Retained.Event A) :
     (directory r).step e = directory (Retained.step r e) := by
   let base := annotate (directory r) (Retained.project [])
   have rows := annotate_rows r (Retained.project []) h
-  have admissible (k : Retained.Slot) : Retained.admissible base k ↔ Retained.admissible r k := by
-    unfold Retained.admissible base
-    rw [rows]
-    cases r.rows k <;> rfl
+  have admissible (k : Retained.Slot) : Retained.admissible base k ↔ Retained.admissible r k :=
+    directory_admissible r k
   change directory (Retained.step base e) = _
   cases e with
   | tx grant =>
@@ -326,6 +333,38 @@ theorem directory_step (r : Retained.State A) (h : Coherent r) (e : Retained.Eve
     | some row =>
       cases body : row.body <;> simp [keep, body, Option.filter] <;> split <;> rfl
 
+/-- Use the same ordering guard as the journal. This is slot admission,
+    not authority to submit a turn or evidence of writer clock order. -/
+def Directory.permits (d : Directory A) (e : Retained.Event A) : Prop :=
+  orderedOk (annotate d (Retained.project [])) e
+
+instance (d : Directory A) (e : Retained.Event A) : Decidable (d.permits e) := by
+  unfold Directory.permits
+  infer_instance
+
+theorem directory_permits (r : Retained.State A) (e : Retained.Event A) :
+    (directory r).permits e ↔ orderedOk r e := by
+  cases e with
+  | tx tx => exact directory_admissible r tx.request.slot
+  | erase _ | restore _ _ | floor _ => exact Iff.rfl
+
+/-- Unlike a total fold, the empty probe distinguishes rejection from an
+    admitted event that leaves the directory unchanged. Availability and
+    catch-up are inputs to the final read, independent of slot admission. -/
+theorem directory_future (r : Retained.State A) (h : Coherent r)
+    (duration : Nat) (available caughtUp : Bool) :
+    Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        (fun d q => some (d.observe q duration available caughtUp)) (some (directory r)) =
+      Logkeeper.Catalog.Factors.future (Logkeeper.Fold.guardStep orderedOk Retained.step)
+        (fun s q => some (Retained.observe s q duration available caughtUp)) (some r) := by
+  exact Logkeeper.Catalog.Factors.future_guarded orderedOk Retained.step Directory.permits
+    Directory.step directory Coherent
+    (fun s q => some (Retained.observe s q duration available caughtUp))
+    (fun d q => some (d.observe q duration available caughtUp))
+    (fun s _ => directory_permits s)
+    (fun s hs e _ => ⟨coherent_step hs e, directory_step s hs e⟩)
+    (fun s hs q => congrArg some (observe_directory s hs q duration available caughtUp)) r h
+
 theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Retained.Event A)) :
     es.foldl Directory.step (directory r) = directory (es.foldl Retained.step r) := by
   induction es generalizing r with
@@ -341,6 +380,20 @@ theorem directory_restart (past warm delta : List (Retained.Event A)) :
       directory (Retained.project (past ++ warm ++ delta)) := by
   rw [← Logkeeper.Fold.machine_checkpoint, List.append_assoc, Retained.checkpoint past,
     directory_suffix _ (coherent past)]
+
+/-- A second installation cannot turn an unanswered original into a fresh
+    slot. The two suffixes may erase or roll back the recorded decision. -/
+theorem occupied_restart (past warm delta : List (Retained.Event A))
+    (first later : Retained.Tx A)
+    (fresh : Retained.admissible (Retained.project past) first.request.slot)
+    (same : later.request.slot = first.request.slot) :
+    ¬ (delta.foldl Directory.step (warm.foldl Directory.step
+      (directory (Retained.project (past ++ [.tx first]))))).permits (.tx later) := by
+  rw [directory_restart, directory_permits, List.append_assoc, List.append_assoc, Retained.checkpoint past]
+  change ¬ Retained.admissible ((warm ++ delta).foldl Retained.step
+    (Retained.step (Retained.project past) (.tx first))) later.request.slot
+  rw [same]
+  exact Retained.not_fresh_again _ first _ fresh
 
 theorem observe_restart (past warm delta : List (Retained.Event A))
     (q : Retained.Query) (duration : Nat) (available caughtUp : Bool) :

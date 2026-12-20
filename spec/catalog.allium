@@ -15,6 +15,9 @@
 -- Only a sealed checkpoint may raise the marker encoded in the root, never above the cut.
 -- After trim a reader authenticates the selected header and catalog and resumes strictly above its physical cut.
 -- Each numbered frame yields one interpretation for the receipt directory, selected operations and catalog changes.
+-- At each replay prefix the receipt floor and occupied slots determine eligibility for a new original.
+-- Erasure and rollback may remove the body but leave the slot occupied, including for a recorded refusal.
+-- Eligibility alone supplies neither route authority nor a valid ordering turn.
 -- A boundary root includes the frozen material and receipt pages at the covered tip.
 -- Replay consumes the boundary cut, file publications and root publication above that tip in order, applying already incorporated catalog effects only once.
 -- Row origins and transaction time survive maintenance positions that advance the ordering predecessor.
