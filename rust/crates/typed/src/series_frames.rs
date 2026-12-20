@@ -249,7 +249,8 @@ mod tests {
         assert!(of(2, Spacing::Offsets(vec![0])).is_err());
         assert!(of(2, Spacing::Offsets(vec![1, 2])).is_err());
         assert!(of(2, Spacing::Offsets(vec![0, 0])).is_err());
-        assert!(of(3, Spacing::Step(i64::MAX / 2)).is_err());
+        assert_eq!(of(3, Spacing::Step(i64::MAX / 2)).unwrap().instant(2), i64::MAX - 1);
+        assert!(of(3, Spacing::Step(i64::MAX / 2 + 1)).is_err());
         assert!(Frame::new(i64::MAX - 1, 1, Spacing::Step(1), BTreeMap::new()).is_ok());
         assert!(Frame::new(i64::MAX - 1, 2, Spacing::Step(1), BTreeMap::new()).is_err());
         assert!(Frame::new(0, 2, Spacing::Step(1), BTreeMap::from([("g".into(), vec![1.0])])).is_err());
