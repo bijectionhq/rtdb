@@ -3698,6 +3698,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
     The installed predecessor fixes the staged interval, and a fresh observation checks the active seat after replay.
     `System.Multi.RecoveredImage.Election.cut` derives freshness from a changed Hot identity.
     `Suffix.between_heads` derives the intervening decoded fold across a finite Hot history, including equal cuts.
+    `Directory.selected_split` locates either a denied decoded transaction or a distinguishing common continuation after installation.
+    `Suffix.selected_summary` and `replay_boundary` relate the writerless opening-root filter to the replayed queue for one ledger sample and a mapped version bound.
+    `restored_pair` and `pin_obligation` separate old readers and held catalogs from the new receipt observer.
     Directory.cuts_iff derives matching admission and partial observations from readable status, retry, publish and work probes along the installed paths.
     `Suffix.successors` locates a committed occurrence inside the protected prefix and `Suffix.absorbed` excludes a miss through masking and repeated takeover.
     `SeatStatus::opened_checkpoint` captures the hydrated catalog and physical suffix start before catch-up and reports them only after a serving open.

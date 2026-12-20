@@ -891,6 +891,61 @@ theorem Directory.distinguish {x y : Directory A} (different : x.joint ≠ y.joi
   intro q n
   exact Classical.byContradiction fun h => absent ⟨path, l, r, q, n, h⟩
 
+/-- The selected suffix is fixed before the new reader is installed.
+Only admission matters along that suffix. After it, compare all readable
+probes on legal continuations of the actual endpoint. This does not
+replace a reader still pinned to the old cut. -/
+theorem Directory.selected_iff (actual replacement : Directory A)
+    (delta : List (Retained.Event A)) :
+    (∃ other, delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        replacement = some other ∧ actual.joint = other.joint) ↔
+    Logkeeper.Fold.guarded Directory.permits Directory.step replacement delta ∧
+      ∀ path : List (Retained.Event A),
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path →
+        ∀ q n, (path.foldl Directory.step actual).probe (q, n, true, true) =
+          (path.foldl Directory.step (delta.foldl Directory.step replacement)).probe
+            (q, n, true, true) := by
+  constructor
+  · rintro ⟨other, ran, same⟩
+    obtain ⟨ok, rfl⟩ := (Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp ran
+    exact ⟨ok, (Directory.cuts_iff _ _).mp same⟩
+  · rintro ⟨ok, probes⟩
+    exact ⟨_, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp ok,
+      (Directory.cuts_iff _ _).mpr probes⟩
+
+/-- Failure has a readable witness. An earlier denial must be the
+actual transaction at that occurrence. Otherwise both installations
+finish and a common legal continuation distinguishes their readers. -/
+theorem Directory.selected_split {start actual : Directory A}
+    {delta : List (Retained.Event A)}
+    (ran : delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+      start = some actual) (replacement : Directory A) :
+    (∃ front tx tail, delta = front ++ Retained.Event.tx tx :: tail ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step start front ∧
+      Logkeeper.Fold.guarded Directory.permits Directory.step replacement front ∧
+      (front.foldl Directory.step start).observe (.retry tx.request) 0 true true = .miss ∧
+      (front.foldl Directory.step replacement).observe (.retry tx.request) 0 true true ≠ .miss) ∨
+    ∃ other, delta.foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+      replacement = some other ∧
+      ((∃ path : List (Retained.Event A),
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path ∧
+        Logkeeper.Fold.guarded Directory.permits Directory.step other path ∧
+        ∃ q n, (path.foldl Directory.step actual).probe (q, n, true, true) ≠
+          (path.foldl Directory.step other).probe (q, n, true, true)) ∨
+        actual.joint = other.joint) := by
+  by_cases ok : Logkeeper.Fold.guarded Directory.permits Directory.step replacement delta
+  · refine Or.inr ⟨_, (Logkeeper.Fold.guarded_iff_machineM _ _ _ _).mp ok, ?_⟩
+    by_cases same : actual.joint = (delta.foldl Directory.step replacement).joint
+    · exact Or.inr same
+    · exact Or.inl (Directory.distinguish same)
+  · have legal := ((Logkeeper.Catalog.Factors.run_iff _ _ _ _ _).mp ran).1
+    obtain ⟨p, e, tail, split, left, right, yes, no⟩ :=
+      Logkeeper.Catalog.Factors.first_denial _ _ legal ok
+    cases e with
+    | tx tx => exact Or.inl ⟨p, tx, tail, split, left, right,
+        (permits_iff_miss _ tx 0).mp yes, mt (permits_iff_miss _ tx 0).mpr no⟩
+    | erase _ | restore _ _ | floor _ => exact False.elim (no trivial)
+
 /-- The total receipt fold used by replay ignores an occupied grant.
 This says nothing about permission to order that grant. -/
 private theorem Directory.disabled {d : Directory A} {e : Retained.Event A}
@@ -1487,6 +1542,97 @@ private theorem advance_failed (source : Source B V A) (chunk : Chunk V A) :
   | nil => rfl
   | cons _ _ ih => exact ih
 
+/-- The sealed root uses one sample of the ledger. Absorption requires
+the same mark and member and a later or equal logical version. -/
+theorem outstanding_absorb (db : Nat) {early through : Nat} (le : early ≤ through)
+    (ledger : Ledger) (ds : List Closure) :
+    outstanding db through ledger (outstanding db early ledger ds) =
+      outstanding db through ledger ds := by
+  unfold outstanding
+  rw [List.filter_filter]
+  apply congrArg (fun f => ds.filter f)
+  funext d
+  have monotone : ledger.entries.any (pays db early ledger d) = true →
+      ledger.entries.any (pays db through ledger d) = true := by
+    intro hit
+    obtain ⟨e, member, paid⟩ := List.any_eq_true.mp hit
+    refine List.any_eq_true.mpr ⟨e, member, ?_⟩
+    simp only [pays, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at paid ⊢
+    exact ⟨paid.1, Nat.le_trans paid.2.1 le, paid.2.2⟩
+  cases h : ledger.entries.any (pays db early ledger d) with
+  | false => simp
+  | true => simp [monotone h]
+
+private theorem change_owed {db table : Nat} {before after : Material} {c : Change}
+    (ran : change db table before c = some after) : after.owed = before.owed := by
+  obtain ⟨v, cmd⟩ := c
+  cases cmd with
+  | catalog r =>
+    simp only [change] at ran
+    split at ran <;> cases ran <;> rfl
+  | offload r =>
+    cases h : Cold.replayCold db table before.catalog v r <;>
+      simp [change, h] at ran
+    subst after
+    rfl
+  | pin child cap =>
+    simp only [change] at ran
+    split at ran <;> cases ran <;> rfl
+  | release _ | unchanged => cases ran; rfl
+
+/-- Pin and catalog changes may fail, and new pins retain a held image.
+They cannot themselves discharge birth debt. Project only after success. -/
+private theorem advance_owed (source : Source B V A) (items : Chunk V A)
+    {before after : Material} {through : Nat}
+    (bound : ∀ item ∈ items, item.version ≤ through)
+    (ran : advance source (some before) items = some after) :
+    outstanding source.db through source.ledger after.owed =
+      outstanding source.db through source.ledger before.owed := by
+  induction items generalizing before with
+  | nil =>
+    change some before = some after at ran
+    cases ran
+    rfl
+  | cons item rest ih =>
+    change advance source ((change source.db source.table before
+      ⟨item.version, item.command.getD .unchanged⟩).bind (fun next =>
+        some { next with owed := outstanding source.db item.version source.ledger next.owed }))
+      rest = some after at ran
+    cases h : change source.db source.table before ⟨item.version, item.command.getD .unchanged⟩ with
+    | none =>
+      rw [h] at ran
+      change advance source none rest = some after at ran
+      rw [advance_failed] at ran
+      contradiction
+    | some next =>
+      rw [h] at ran
+      have tail := ih (before := { next with owed :=
+        outstanding source.db item.version source.ledger next.owed })
+        (fun i hi => bound i (List.mem_cons_of_mem _ hi)) ran
+      exact tail.trans ((outstanding_absorb source.db (bound item (by simp)) source.ledger
+        next.owed).trans (congrArg (outstanding source.db through source.ledger) (change_owed h)))
+
+/-- The writer filters opening.root.owed at the mapped sealed end.
+No need to assume an independently matching closing queue. Even an
+empty suffix still requires the final filter. -/
+theorem replay_boundary (source : Source B V A) (base : Material × Directory A)
+    (chunks : List (Chunk V A)) {through : Nat} {result : Material × Directory A}
+    (bound : ∀ item ∈ chunks.flatten, item.version ≤ through)
+    (ran : replay source base chunks = some result) :
+    outstanding source.db through source.ledger result.1.owed =
+      outstanding source.db through source.ledger base.1.owed := by
+  unfold replay at ran
+  rw [← show advance source (some base.1) chunks.flatten =
+      chunks.foldl (advance source) (some base.1) by
+        unfold advance applyChunk
+        rw [List.foldl_flatten]] at ran
+  cases h : advance source (some base.1) chunks.flatten with
+  | none => rw [h] at ran; contradiction
+  | some m =>
+    rw [h] at ran
+    cases ran
+    exact advance_owed source _ bound h
+
 /-- Derive the placement only on the successful arm of the material fold.
 A later page cannot repair a refused command. -/
 theorem Suffix.place (tail : Suffix line src i n xs j k ys)
@@ -1834,6 +1980,40 @@ theorem Suffix.summary (tail : Suffix line src i n xs j k ys)
   rw [(tail.installed pub binding read prior folded).2.1, Retained.checkpoint,
     ← directory_suffix _ (coherent _)]
   cases materialize src (xs ++ ys) <;> rfl
+
+/-- Fixed physical selection and successful material replay. For the
+receipt and birth-work observers the next checkpoint must expose just
+the residual reader and the ordered survivors. The empty continuation
+inspects those survivors before any later payment. Held catalogs remain
+separate. No claim is made for a failed or unpublished root. -/
+theorem Suffix.selected_summary (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    {result : Material} (installed : materialize src (xs ++ ys) = some result)
+    {through : Nat} (bound : ∀ item ∈ ys.flatten, item.version ≤ through)
+    (replacement : Directory A) (queue : List Closure) :
+    let actual := directory (Retained.project (events (xs ++ ys)))
+    let survivors := outstanding src.db through src.ledger result.owed
+    let pay := fun ds (sample : Nat × Ledger) => outstanding src.db sample.1 sample.2 ds
+    ((∃ other, (events ys).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+        replacement = some other ∧ actual.joint = other.joint) ∧
+      ∀ samples : List (Nat × Ledger), samples.foldl pay survivors = samples.foldl pay queue) ↔
+    (Logkeeper.Fold.guarded Directory.permits Directory.step replacement (events ys) ∧
+      ∀ path : List (Retained.Event A),
+        Logkeeper.Fold.guarded Directory.permits Directory.step actual path →
+        ∀ q n, (path.foldl Directory.step actual).probe (q, n, true, true) =
+          (path.foldl Directory.step ((events ys).foldl Directory.step replacement)).probe
+            (q, n, true, true)) ∧
+      outstanding src.db through src.ledger read.view.1.owed = queue := by
+  intro actual survivors pay
+  have ran : replay src read.view ys = some (result, actual) := by
+    rw [(tail.installed pub binding read prior folded).2.1, installed]
+    rfl
+  have paid : survivors = outstanding src.db through src.ledger read.view.1.owed :=
+    replay_boundary src read.view ys bound ran
+  rw [Directory.selected_iff, ← paid]
+  exact and_congr Iff.rfl ⟨fun h => h [], fun eq samples => congrArg (samples.foldl pay) eq⟩
 
 /-- A new suffix order implies a vacant checkpoint slot, even if its
 mutation bytes equal a previous slot's. The converse needs a real turn. -/
@@ -2704,6 +2884,40 @@ theorem hidden_grant :
     congrArg Prod.fst (Option.some.inj read)
   cases impossible
 
+/-- Restoration merges two different refusals only for readers
+installed afterwards. The vacant slot still admits a transaction that
+both restored slots deny. -/
+theorem restored_pair :
+    let a := directory (Retained.project [.tx (decision 90)])
+    let b := directory (Retained.project [.tx { decision 90 with decision := .refused 8 }])
+    let undo := Retained.Event.restore (A := Nat) 44 45
+    a.observe (.retry request) 10 true true ≠ b.observe (.retry request) 10 true true ∧
+      a.permits undo ∧ b.permits undo ∧ (a.step undo).joint = (b.step undo).joint ∧
+      ¬ (a.step undo).permits (.tx (decision 90)) := by
+  intro a b undo
+  refine ⟨by intro h; cases h, trivial, trivial, ?_, ?_⟩
+  · have same : a.step undo = b.step undo := by
+      unfold a b undo
+      rw [directory_step _ (coherent _), directory_step _ (coherent _)]
+      let initial := Retained.project ([] : List (Retained.Event Nat))
+      exact (restored_slot initial (decision 90) 44 45 ⟨rfl, rfl⟩ (by decide)).trans
+        (restored_slot initial { decision 90 with decision := .refused 8 }
+          44 45 ⟨rfl, rfl⟩ (by decide)).symm
+    exact congrArg Directory.joint same
+  · rw [permits_iff_miss _ _ 10]
+    intro h
+    cases h
+
+/-- A new pin changes the next permission without changing the queue.
+Checking just birth debts cannot justify dropping the held catalog. -/
+theorem pin_obligation :
+    let add : Change := ⟨43, .pin 2 42⟩
+    let pinned := change 1 9 start add
+    pinned.map Material.owed = some start.owed ∧
+      pinned.map (fun m => m.pins.map Pin.held) = some [start.catalog] ∧
+      pinned.bind (fun m => change 1 9 m add) = none ∧ pinned.isSome = true := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Equal emitted values at different occurrences cannot discharge one
 another. A restore masks just the later slot without deleting its order. -/
 theorem repeated_effects :
@@ -2852,6 +3066,12 @@ end Witnesses
 #print axioms Suffix.miss
 #print axioms Run.physical
 #print axioms Run.extension
+#print axioms Directory.selected_iff
+#print axioms Directory.selected_split
+#print axioms restored_pair
+#print axioms pin_obligation
+#print axioms outstanding_absorb
+#print axioms replay_boundary
 #print axioms Directory.cuts_iff
 #print axioms Directory.distinguish
 #print axioms Suffix.between_heads
@@ -2865,6 +3085,7 @@ end Witnesses
 #print axioms Suffix.unavailable
 #print axioms Suffix.short_read
 #print axioms Suffix.successor_lookup
+#print axioms Suffix.selected_summary
 #print axioms Suffix.summary
 #print axioms Suffix.new_order
 #print axioms Suffix.loss_cut

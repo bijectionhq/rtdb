@@ -1352,6 +1352,9 @@ guarantee DefiniteOutcome {
     -- premises: LogSegment.PrefixDurable, LogSegment.LostEndCertified, LossDeclaration.QuorumGoneAfterDeclaration, StablePrincipal.
     -- class: safety.
     -- law: C5; transaction, control-plane, writer, session.
+    -- A replacement at a fixed target must admit every decoded transaction at its own predecessor.
+    -- Compare retry, status, publish and receipt-side release on legal continuations from the installed target.
+    -- Earlier held readers keep their own cuts even if a later restore hides the difference.
     -- An interrupted retry can recover a decision only from the matching retained request and original occurrence.
     -- A later fresh order has its own predecessor, position and assigned time and proves no earlier delivery.
     -- A delayed or dropped caller cannot observe the distinction between an abandoned queue entry and a held append without further evidence.
