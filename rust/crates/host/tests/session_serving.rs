@@ -4984,8 +4984,27 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         assert_eq!(projection(&recovered), vec![(14, vec![5], applied), (20, vec![2], original)]);
         let mut all = query.clone();
         all.predicate.valid = ValidSelect::All;
-        let (timeline, _) = reader.adapter_read(vec![all], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        let (timeline, _) = reader.adapter_read(vec![all.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
         assert_eq!(projection(&timeline), vec![(10, vec![1], original), (14, vec![5], applied), (20, vec![2], original)]);
+        // Re-seek between the flushed starts and the recovered edit. Pin
+        // every page to the decision even when takeover advanced the head.
+        successor.flush().await.unwrap();
+        let (full, _) = answered_rows(&timeline);
+        let mut paged = Vec::new();
+        let Shape::InstantSeries { limit, .. } = &mut all.shape else { unreachable!() };
+        *limit = 1;
+        for index in 0..full.len() {
+            let (page, _) = reader.adapter_read(vec![all.clone()], Some(decision.basis.position()),
+                AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+            assert_eq!(page.cut.basis.position(), decision.basis.position());
+            let (rows, resume) = answered_rows(&page);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(resume.is_some(), index + 1 < full.len());
+            paged.extend(rows);
+            let Shape::InstantSeries { after, .. } = &mut all.shape else { unreachable!() };
+            *after = resume;
+        }
+        assert_eq!(paged, full);
         assert_eq!(projection(&read(Some(cap.basis.position())).await.unwrap().0), expected);
         let replay = submit_typed!(&successor, next, 3, mutations(edits));
         assert_eq!((replay.basis, replay.adapter), (decision.basis, decision.adapter));
