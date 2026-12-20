@@ -387,7 +387,7 @@ async fn private_restore_retry() {
     let scope = Scope { cell: cell_id(), pool: pool_id() };
     let keys = Arc::new(MemorySegmentKeys::new());
     let connect = |node| {
-        let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
+        let registers = Arc::new(ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
         let roots = storage.parent_roots();
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),

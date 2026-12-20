@@ -203,7 +203,7 @@ impl LogTier {
                 return Err(TierRefusal::LocalScope);
             }
         }
-        let mut registers = ScopedHeadRegisters::new(registers);
+        let mut registers = ScopedHeadRegisters::new(ports.entropy.clone(), registers);
         registers.replication = match &keepers {
             KeeperBoundary::Standard { .. } => Replication::Standard,
             KeeperBoundary::LocalSingleKeeper { .. } => Replication::LocalSingleKeeper,

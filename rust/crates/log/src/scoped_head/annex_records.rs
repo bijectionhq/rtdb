@@ -275,7 +275,7 @@ mod tests {
     #[tokio::test]
     async fn both_annex_objects_share_the_head_identity_and_stay_outside_its_census() {
         let store = Arc::new(logkeeper::MemoryRegisters::new());
-        let registers = ScopedHeadRegisters::new(store.clone());
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store.clone());
         let db = DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
             pool: logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("d1").unwrap(), "p1"),
@@ -310,7 +310,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex() {
-        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(logkeeper::MemoryRegisters::new()));
         let db = DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
             pool: logkeeper_testkit::test_pool("pool"),
@@ -348,7 +348,7 @@ mod tests {
 
     #[tokio::test]
     async fn bounded_annex_opens_large_neutral_state_and_rejects_a_swapped_control_kind() {
-        let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(logkeeper::MemoryRegisters::new()));
         let db = DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
             pool: logkeeper_testkit::test_pool("pool"),

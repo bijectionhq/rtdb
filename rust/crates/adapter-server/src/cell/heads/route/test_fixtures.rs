@@ -320,7 +320,7 @@ impl Fixture {
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default(), reads: Default::default() });
         let head_registers = CountingRegisters::new(changing.clone());
-        let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
+        let scoped_heads = Arc::new(ScopedHeadRegisters::new(rtdb_effects::system::entropy(), head_registers.clone()));
         let segment_keys = Arc::new(MemorySegmentKeys::new());
         let roots = Arc::new(WatchRoots::default());
         let root_fetch = root_fetch.unwrap_or_else(|| roots.clone());

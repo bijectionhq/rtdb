@@ -1,4 +1,6 @@
 -- allium: 3
+-- Scoped head writes and private restore envelopes draw independent write tags from the log node's entropy port.
+-- If the port fails, encoding fails before the register write.
 -- A shared tail waiter honours its deadline before processing another poll notification.
 -- Tail backoff and held keeper reads spend the monotonic budget of their log and keeper respectively.
 -- Keeper placement compares all hints in a refresh to one sample of the directory wall clock.
