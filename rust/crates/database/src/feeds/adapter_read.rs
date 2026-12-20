@@ -50,7 +50,7 @@ use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 /// `work` is read off the same view as the answers, in request order when asked for.
 #[derive(Debug)]
 pub struct AdapterRows {
-    custody: Option<(rtdb_unit_store::ephemeral::WitnessAdmission, BTreeSet<rtdb_index::read_token::AnswerHandle>)>,
+    custody: Option<rtdb_unit_store::ephemeral::WitnessBatch>,
     pub cut: Cut,
     /// The serving head's keeper-witnessed lower bound on now, whatever `cut` is.
     pub witnessed_lo: Option<Timestamp>,
@@ -116,15 +116,21 @@ pub struct TypedReadOptions {
 impl AdapterRows {
     /// Bind the admission to the outputs of this evaluation, including fused components.
     /// The public rows may subsequently be projected or rearranged for the wire.
-    pub(crate) fn bind_answers(
-        &mut self, admission: rtdb_unit_store::ephemeral::WitnessAdmission, head: &CapturedHead,
+    pub(crate) async fn bind_answers(
+        &mut self, tokens: &crate::read_tokens::ReadTokens, admission: rtdb_unit_store::ephemeral::WitnessAdmission, head: &CapturedHead,
     ) -> Result<()> {
         let mut handles = BTreeSet::new();
         for answer in self.recorded_answers.iter().chain(self.fuse_records.values().flatten()).flatten() {
             head.fold().check_answer_erasure(answer.erasure())?;
             handles.insert(answer.record_parts()?.0);
         }
-        self.custody = Some((admission, handles));
+        if !handles.is_empty() { self.custody = Some(tokens.reserve_answers(admission, handles).await?); }
+        Ok(())
+    }
+
+    /// Confirm the generation and floor after all conditional fills and before replying.
+    pub async fn confirm_answers(&self, tokens: &crate::read_tokens::ReadTokens) -> Result<()> {
+        if let Some(batch) = &self.custody { tokens.confirm_answers(batch).await?; }
         Ok(())
     }
 
@@ -132,8 +138,8 @@ impl AdapterRows {
         &self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed::recorded_answer::RecordedAnswer,
     ) -> Result<rtdb_typed::recorded_answer::AnswerObservation> {
         use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
-        let (admission, handles) = self.custody.as_ref().ok_or_else(AnswerReadToken::invalid)?;
-        tokens.seal_answer(admission, handles, answer).await
+        let admission = self.custody.as_ref().ok_or_else(AnswerReadToken::invalid)?;
+        tokens.seal_answer(admission, answer).await
     }
 
     /// Answers `queries` at the head or at `at` using the direct zero-copy Arrow columnar pipeline
@@ -9215,9 +9221,10 @@ mod covering_scan_tests {
         assert_eq!(recorded.columnar_answers[&0], warm.columnar_answers[&0]);
         let recorded_answer = recorded.recorded_answers[0].as_ref().unwrap();
         assert!(recorded.hold_answer(&tokens, recorded_answer).await.is_err());
-        recorded.bind_answers(admission, &head).unwrap();
+        recorded.bind_answers(&tokens, admission, &head).await.unwrap();
         let recorded_answer = recorded.recorded_answers[0].as_ref().expect("record_answers=true records answer");
         let sealed = recorded.hold_answer(&tokens, recorded_answer).await.unwrap();
+        recorded.confirm_answers(&tokens).await.unwrap();
         assert!(!sealed.sealed.is_empty());
         assert!(!sealed.recipe.is_empty());
         assert_eq!(store_backend.list(Some(&held_prefix)).await.unwrap().len(), 1);

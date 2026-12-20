@@ -423,6 +423,9 @@ entity PublicationReceipt {
 -- A stale floor or generation observed before reservation refuses without creating a marker.
 -- This preflight confers no right to fill and a concurrent rotation can still leave a payload-free marker.
 -- A single-send create reserves the exact witness key with generation and fresh nonce before the writer rechecks this fence.
+-- A read reserves all distinct answer keys before one shared fence check, caching the observed floor and exact tags for this batch.
+-- The generation preflight and final acknowledgement each check the durable fence once for the entire batch.
+-- A fill reads no register, and redemption checks the current durable fence even if it advanced after reservation.
 -- Only a conditional replacement of the observed marker may publish the body.
 -- An occupied whole record succeeds only on exact equality.
 -- A delayed conditional send cannot match a recreated reservation, even on a content-tagged provider.

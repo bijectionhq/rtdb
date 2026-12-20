@@ -11,7 +11,7 @@
 //! held without a barrier, while the floor that ends it is a durable Settlement fact
 //! ([`CollectionRecords::raise_held_answer_floor`]).
 
-use rtdb_unit_store::{ephemeral::{WitnessAdmission, witness_key}, unit_store::UnitStore};
+use rtdb_unit_store::{ephemeral::{WitnessAdmission, WitnessBatch, witness_key}, unit_store::UnitStore};
 
 use rtdb_blob::{error::Error, key::ObjectKey};
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
@@ -72,11 +72,21 @@ impl HeldAnswers {
         Ok(self.custody.admit(self.database).await?)
     }
 
-    pub async fn hold(&self, admission: &WitnessAdmission, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
-        if body.len() > MAX_HELD_ANSWER_BYTES {
+    pub async fn reserve(
+        &self, admission: WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
+    ) -> Result<WitnessBatch> {
+        self.custody.reserve(admission, handles).await
+    }
+
+    pub async fn hold(&self, admission: &WitnessBatch, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
+        if body.len() > MAX_HELD_ANSWER_BYTES || !witness_usable(handle.position, admission.floor(), true) {
             return Err(AnswerReadToken::invalid());
         }
         self.custody.hold(admission, self.database, handle, body.into()).await
+    }
+
+    pub async fn confirm(&self, batch: &WitnessBatch) -> Result<()> {
+        self.custody.confirm(batch).await
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
@@ -199,6 +209,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fills_do_not_read_the_register_but_redemption_requires_it() {
+        use rtdb_blob::{BlobStore, memory::MemoryBlobStore};
+        use rtdb_unit_store::{ephemeral::WitnessFence, unit_name::stored_key};
+
+        let leaf = MemoryBlobStore::new("batch-fence");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let db = Uuid::nil();
+        let holds = HeldAnswers::new(store.ephemeral_custody(), db);
+        let handles = [1, 2].map(|cut| AnswerHandle::from_body(cut, b"body"));
+        let batch = holds.reserve(holds.admit().await.unwrap(), handles.into()).await.unwrap();
+        let key = stored_key(&WitnessFence::key(db).unwrap()).unwrap();
+        leaf.create(&key, bytes::Bytes::from_static(b"corrupt")).await.unwrap();
+        assert!(holds.floor().await.is_err());
+        for handle in handles {
+            holds.hold(&batch, handle, b"body".to_vec()).await.unwrap();
+            assert!(holds.get(handle).await.is_err());
+        }
+        assert!(holds.confirm(&batch).await.is_err());
+    }
+
+    #[tokio::test]
     async fn a_torn_witness_is_lost_and_only_its_mount_can_retire_it() {
         use rtdb_blob::{BlobStore, StorageRoot, memory::MemoryBlobStore};
         use rtdb_unit_store::unit_name::stored_key;
@@ -216,7 +247,7 @@ mod tests {
         let key = holds.key(handle).unwrap();
         leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"torn")).await.unwrap();
         assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
-        assert!(holds.hold(&holds.admit().await.unwrap(), handle, b"intact".to_vec()).await.is_err());
+        assert!(holds.hold(&holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, b"intact".to_vec()).await.is_err());
         assert!(holds.purge_matching(&store, &wrong, |_| panic!("judged torn bytes")).await.is_err());
         assert!(store.head_fresh(&key).await.is_ok());
         holds.purge_matching(&store, &retirement, |_| panic!("judged torn bytes")).await.unwrap();
@@ -229,9 +260,11 @@ mod tests {
         let holds = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
         let old = holds.admit().await.unwrap();
         let address = AnswerHandle::from_body(1, b"matching");
-        holds.hold(&old, address, b"matching".to_vec()).await.unwrap();
+        let batch = holds.reserve(old.clone(), [address].into()).await.unwrap();
+        holds.hold(&batch, address, b"matching".to_vec()).await.unwrap();
         holds.purge_matching(&objects, &retirement, |body| Ok(body == b"matching")).await.unwrap();
-        assert!(holds.hold(&old, address, b"matching".to_vec()).await.is_err());
+        assert!(holds.hold(&batch, address, b"matching".to_vec()).await.is_err());
+        assert!(holds.reserve(old, [address].into()).await.is_err());
         assert!(holds.get(address).await.is_err());
         assert!(matches!(objects.head_fresh(&holds.key(address).unwrap()).await, Err(Error::MissingObject(_))));
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(42));
@@ -246,17 +279,21 @@ mod tests {
         let holds = HeldAnswers::new(store.ephemeral_custody(), db);
         let old = holds.admit().await.unwrap();
         let reached = AnswerHandle::from_body(7, b"reached");
-        holds.hold(&old, reached, b"reached".to_vec()).await.unwrap();
+        let batch = holds.reserve(old.clone(), [reached].into()).await.unwrap();
+        holds.hold(&batch, reached, b"reached".to_vec()).await.unwrap();
         CollectionRecords::new(&store).fence_purge(db).await.unwrap();
-        assert!(holds.hold(&old, reached, b"reached".to_vec()).await.is_err());
+        assert!(holds.confirm(&batch).await.is_err());
+        assert!(holds.reserve(old, [reached].into()).await.is_err());
         let late = holds.admit().await.unwrap();
         let clean = AnswerHandle::from_body(8, b"clean");
-        holds.hold(&late, clean, b"clean".to_vec()).await.unwrap();
+        let batch = holds.reserve(late.clone(), [clean].into()).await.unwrap();
+        holds.hold(&batch, clean, b"clean".to_vec()).await.unwrap();
         let retry = HeldAnswers::new(store.ephemeral_custody(), db);
         retry.purge_matching(&store, &retirement, |body| Ok(body == b"reached")).await.unwrap();
         assert!(retry.get(reached).await.is_err());
         assert_eq!(retry.get(clean).await.unwrap().as_ref(), b"clean");
-        assert!(retry.hold(&late, clean, b"clean".to_vec()).await.is_err());
+        assert!(retry.confirm(&batch).await.is_err());
+        assert!(retry.reserve(late, [clean].into()).await.is_err());
     }
 
     /// The witness lease (`Lease::pending_at` past its cut): usable at and above the floor while held, ended by the floor
@@ -282,10 +319,10 @@ mod tests {
         let retained = AnswerHandle::from_body(2, b"range-b");
         let holds = HeldAnswers::new(objects.ephemeral_custody(), db);
         let other = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(43));
-        let admitted = holds.admit().await.unwrap();
+        let admitted = holds.reserve(holds.admit().await.unwrap(), [before, retained].into()).await.unwrap();
         holds.hold(&admitted, before, b"range-a".to_vec()).await.unwrap();
         holds.hold(&admitted, retained, b"range-b".to_vec()).await.unwrap();
-        other.hold(&other.admit().await.unwrap(), before, b"range-a".to_vec()).await.unwrap();
+        other.hold(&other.reserve(other.admit().await.unwrap(), [before].into()).await.unwrap(), before, b"range-a".to_vec()).await.unwrap();
 
         let reopened = HeldAnswers::new(objects.ephemeral_custody(), db);
         let before_key = reopened.key(before).unwrap();
@@ -293,7 +330,7 @@ mod tests {
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 2).await.unwrap();
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 1).await.unwrap();
         assert!(reopened.get(before).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
-        assert!(reopened.hold(&admitted, before, b"range-a".to_vec()).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(reopened.reserve(reopened.admit().await.unwrap(), [before].into()).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
         assert!(objects.head_fresh(&before_key).await.is_ok());
         assert_eq!(reopened.collect_retired(&retirement).await.unwrap(), 1);
         assert!(matches!(objects.head_fresh(&before_key).await, Err(Error::MissingObject(_))));
@@ -308,7 +345,7 @@ mod tests {
         let (store, retirement) = answer_store();
         let db = Uuid::nil();
         let holds = HeldAnswers::new(store.ephemeral_custody(), db);
-        let before = holds.admit().await.unwrap();
+        let before = holds.reserve(holds.admit().await.unwrap(), [4, 5].map(|p| AnswerHandle::from_body(p, b"unrelated")).into()).await.unwrap();
         for position in [4, 5] {
             holds.hold(&before, AnswerHandle::from_body(position, b"unrelated"), b"unrelated".to_vec()).await.unwrap();
         }
@@ -326,10 +363,11 @@ mod tests {
         let home = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(1));
         let owner = HeldAnswers::new(objects.ephemeral_custody(), Uuid::from_u128(2));
         for holds in [&home, &owner] {
-            let admission = holds.admit().await.unwrap();
             for position in 0..130 {
                 let body = if position == 129 { b"keep".as_slice() } else { b"rtdb.held-set/part\x01orphan" };
-                holds.hold(&admission, AnswerHandle::from_body(position, body), body.to_vec()).await.unwrap();
+                let handle = AnswerHandle::from_body(position, body);
+                let admission = holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap();
+                holds.hold(&admission, handle, body.to_vec()).await.unwrap();
             }
             holds.purge_matching(&objects, &retirement, |body| Ok(body != b"keep")).await.unwrap();
             let remaining = objects.list(Some(&holds.directory().unwrap())).await.unwrap();

@@ -1251,7 +1251,7 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
-                    if let Some(custody) = custody { rows.bind_answers(custody, &head)?; }
+                    if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
                     let position = rows.cut.basis.position();
                     if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_acknowledged_cut_evidence(position).await?

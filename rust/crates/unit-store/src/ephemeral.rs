@@ -27,7 +27,7 @@
 //! [`Custody`]: crate::unit_name::Custody
 //! [`UnitStore`]: crate::unit_store::UnitStore
 
-use std::{fmt::Write as _, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, sync::{Arc, Weak}};
 use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use uuid::Uuid;
 
@@ -108,11 +108,23 @@ impl crate::unit_store::UnitStore {
 }
 
 /// Captured before opening the read's masks. A different mount cannot borrow this admission.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WitnessAdmission {
     provider: Weak<ProviderBackend>,
     database: Uuid,
-    generation: u64,
+    fence: WitnessFence,
+}
+
+/// Exact reservation tags authorized together against one post-reservation fence.
+/// Retirement revokes outstanding fills by removing their tags.
+#[derive(Debug)]
+pub struct WitnessBatch {
+    admission: WitnessAdmission,
+    tags: BTreeMap<AnswerHandle, Option<rtdb_blob::Tag>>,
+}
+
+impl WitnessBatch {
+    pub fn floor(&self) -> u64 { self.admission.fence.floor }
 }
 
 pub fn witness_key(database: Uuid, handle: AnswerHandle) -> Result<ObjectKey> {
@@ -140,8 +152,8 @@ impl EphemeralCustody {
     }
 
     pub async fn admit(&self, database: Uuid) -> Result<WitnessAdmission> {
-        let generation = self.fence(database).await?.generation;
-        Ok(WitnessAdmission { provider: Arc::downgrade(&self.inner), database, generation })
+        let fence = self.fence(database).await?;
+        Ok(WitnessAdmission { provider: Arc::downgrade(&self.inner), database, fence })
     }
 
     /// The lease `key` names, refusing any key in durable custody.
@@ -152,53 +164,71 @@ impl EphemeralCustody {
         }
     }
 
-    /// Reject known stale requests before creating an orphan. Only the
-    /// second validation, after announcement, can authorize the send.
-    /// A random suffix distinguishes recreations on stores whose tags depend on content.
-    async fn authorize(
-        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle, bytes: &[u8],
-    ) -> rtdb_value::error::Result<(ObjectKey, Option<rtdb_blob::Tag>)> {
-        if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
-            || AnswerHandle::from_body(handle.position, bytes) != handle || handle.position >= i64::MAX as u64
+    async fn check_fence(
+        &self, admission: &WitnessAdmission, minimum: u64,
+    ) -> rtdb_value::error::Result<WitnessFence> {
+        let fence = self.fence(admission.database).await?;
+        if fence.generation != admission.fence.generation || minimum < fence.floor {
+            return Err(AnswerReadToken::invalid());
+        }
+        Ok(fence)
+    }
+
+    /// Announce every key before checking the generation, so even a purge on
+    /// another mount must see or revoke every authorized conditional fill.
+    pub async fn reserve(
+        &self, admission: WitnessAdmission, handles: BTreeSet<AnswerHandle>,
+    ) -> rtdb_value::error::Result<WitnessBatch> {
+        if !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
+            || handles.iter().any(|handle| handle.position < admission.fence.floor || handle.position >= i64::MAX as u64)
         {
             return Err(AnswerReadToken::invalid());
         }
-        self.validate(admission, database, handle).await?;
-        let key = witness_key(database, handle)?;
-        let mut nonce = [0; 32];
-        nonce[..8].copy_from_slice(&admission.generation.to_be_bytes());
-        self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
-        let reserved = match self.inner.leases.reserve(&key, nonce).await? {
-            rtdb_blob::CreateOutcome::Created(tag) => Some(tag),
-            rtdb_blob::CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?,
-        };
-        self.validate(admission, database, handle).await?;
-        Ok((key, reserved))
+        let minimum = handles.iter().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
+        self.check_fence(&admission, minimum).await?;
+        let mut tags = BTreeMap::new();
+        for handle in handles {
+            let key = witness_key(admission.database, handle)?;
+            let mut nonce = [0; 32];
+            nonce[..8].copy_from_slice(&admission.fence.generation.to_be_bytes());
+            self.entropy.fill_bytes(&mut nonce[8..]).map_err(rtdb_effects::entropy_failed)?;
+            let reserved = match self.inner.leases.reserve(&key, nonce).await? {
+                CreateOutcome::Created(tag) => Some(tag),
+                CreateOutcome::Occupied => self.inner.leases.pending(&key, &self.read_ctx.current()).await?,
+            };
+            tags.insert(handle, reserved);
+        }
+        let fence = self.check_fence(&admission, minimum).await?;
+        Ok(WitnessBatch { admission: WitnessAdmission { fence, ..admission }, tags })
     }
 
-    async fn validate(
-        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle,
-    ) -> rtdb_value::error::Result<()> {
-        let fence = self.fence(database).await?;
-        if fence.generation != admission.generation || handle.position < fence.floor {
+    /// Acknowledge the complete batch only while all of its leases are live.
+    pub async fn confirm(&self, batch: &WitnessBatch) -> rtdb_value::error::Result<()> {
+        if !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(AnswerReadToken::invalid());
         }
-        Ok(())
+        let minimum = batch.tags.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
+        self.check_fence(&batch.admission, minimum).await.map(drop)
     }
 
     pub async fn hold(
-        &self, admission: &WitnessAdmission, database: Uuid, handle: AnswerHandle, bytes: Bytes,
+        &self, batch: &WitnessBatch, database: Uuid, handle: AnswerHandle, bytes: Bytes,
     ) -> rtdb_value::error::Result<()> {
-        let (key, reserved) = self.authorize(admission, database, handle, &bytes).await?;
-        if let Some(tag) = reserved {
-            match self.inner.leases.fill(&key, &tag, bytes.clone()).await? {
-                rtdb_blob::ReplaceOutcome::Replaced(_) => return self.validate(admission, database, handle).await,
+        if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
+            || AnswerHandle::from_body(handle.position, &bytes) != handle
+        {
+            return Err(AnswerReadToken::invalid());
+        }
+        let key = witness_key(database, handle)?;
+        if let Some(tag) = batch.tags.get(&handle).ok_or_else(AnswerReadToken::invalid)? {
+            match self.inner.leases.fill(&key, tag, bytes.clone()).await? {
+                rtdb_blob::ReplaceOutcome::Replaced(_) => return Ok(()),
                 rtdb_blob::ReplaceOutcome::Conflict => {}
             }
         }
         // A concurrent winner is a completed retry only on exact equality. Never resend after conflict.
         match self.read_exact(&key, bytes.len()).await {
-            Ok(found) if found == bytes => self.validate(admission, database, handle).await,
+            Ok(found) if found == bytes => Ok(()),
             Ok(_) | Err(Error::MissingObject(_) | Error::CorruptUnit { .. }) => Err(AnswerReadToken::invalid()),
             Err(error) => Err(error.into()),
         }
@@ -227,6 +257,8 @@ impl EphemeralCustody {
     /// The bytes of the durable register `key`, read and never written: the Settlement fact a lease is judged at (its
     /// floor).
     pub async fn read_register(&self, key: &ObjectKey) -> Result<Option<Bytes>> {
+        #[cfg(test)]
+        tests::REGISTER_READS.set(tests::REGISTER_READS.get() + 1);
         if KeyFamily::of(key)?.space() != FamilySpace::Register {
             return Err(Error::InvalidKey(key.to_string()));
         }
@@ -238,6 +270,10 @@ impl EphemeralCustody {
 mod tests {
     use super::*;
 
+    thread_local! {
+        pub(super) static REGISTER_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
     #[tokio::test]
     async fn ephemeral_custody_holds_only_leases_and_the_durable_store_refuses_them() {
         let store = crate::memory::units();
@@ -247,8 +283,16 @@ mod tests {
         let key = witness_key(db, lease).unwrap();
         let admission = custody.admit(db).await.unwrap();
         let bytes = Bytes::from_static(b"witness");
+        let before = REGISTER_READS.get();
+        let other = AnswerHandle::from_body(2, b"witness");
+        let admission = custody.reserve(admission, BTreeSet::from([lease, other])).await.unwrap();
+        assert_eq!(REGISTER_READS.get(), before + 2);
+        custody.hold(&admission, db, other, bytes.clone()).await.unwrap();
         custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
         custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
+        assert_eq!(REGISTER_READS.get(), before + 2);
+        custody.confirm(&admission).await.unwrap();
+        assert_eq!(REGISTER_READS.get(), before + 3);
         assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
         assert!(custody.hold(&admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
         assert!(crate::memory::units().ephemeral_custody().hold(&admission, db, lease, bytes.clone()).await.is_err());
@@ -269,20 +313,23 @@ mod tests {
         let custody = store.ephemeral_custody();
         let bytes = Bytes::from_static(b"delayed");
         let handle = AnswerHandle::from_body(7, &bytes);
+        let stale = custody.admit(db).await.unwrap();
         let old = custody.admit(db).await.unwrap();
-        let (key, old_tag) = custody.authorize(&old, db, handle, &bytes).await.unwrap();
-        let old_tag = old_tag.unwrap();
+        let key = witness_key(db, handle).unwrap();
+        let old = custody.reserve(old, BTreeSet::from([handle])).await.unwrap();
+        let old_tag = old.tags[&handle].clone().unwrap();
         store.change_witness_fence(db, WitnessChange::Raise(7)).await.unwrap();
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
-        assert!(custody.validate(&old, db, handle).await.is_err());
+        assert!(custody.reserve(stale, BTreeSet::from([handle])).await.is_err());
         retirement.retire_lease(&custody, &key).await.unwrap();
 
         let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
         let fresh = reopened.admit(db).await.unwrap();
-        let (_, new_tag) = reopened.authorize(&fresh, db, handle, &bytes).await.unwrap();
+        let fresh = reopened.reserve(fresh, BTreeSet::from([handle])).await.unwrap();
+        let new_tag = fresh.tags[&handle].clone();
         assert_ne!(new_tag.as_ref(), Some(&old_tag));
         assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
-        assert!(custody.authorize(&old, db, handle, &bytes).await.is_err());
+        assert!(custody.hold(&old, db, handle, bytes.clone()).await.is_err());
         reopened.hold(&fresh, db, handle, bytes.clone()).await.unwrap();
         assert_eq!(reopened.read_exact(&key, bytes.len()).await.unwrap(), bytes);
     }
@@ -301,7 +348,9 @@ mod tests {
         let bytes = Bytes::from_static(b"lost reply");
         let handle = AnswerHandle::from_body(7, &bytes);
         let admission = custody.admit(db).await.unwrap();
-        let (key, tag) = custody.authorize(&admission, db, handle, &bytes).await.unwrap();
+        let key = witness_key(db, handle).unwrap();
+        let admission = custody.reserve(admission, BTreeSet::from([handle])).await.unwrap();
+        let tag = admission.tags[&handle].clone();
         store.change_witness_fence(db, WitnessChange::Raise(8)).await.unwrap();
         retirement.retire_lease(&custody, &key).await.unwrap();
         assert_eq!(custody.inner.leases.fill(&key, &tag.unwrap(), bytes).await.unwrap(), ReplaceOutcome::Conflict);

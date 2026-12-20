@@ -493,6 +493,8 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let custody = self.custody;
         self.io.run(&ReadContext::foreground(), move || {
+            #[cfg(test)]
+            let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
             let generation = Uuid::new_v4();
             let dest = root.join(key.as_str());
             let created = match custody {
@@ -519,6 +521,8 @@ impl BlobStore for FsBlobStore {
         let lock = self.cas_lock.clone();
         let custody = self.custody;
         self.io.run(&ReadContext::foreground(), move || {
+            #[cfg(test)]
+            let _barrier = (custody == Custody::Ephemeral).then(crate::durability::NoLeaseBarrier::start);
             let generation = Uuid::new_v4();
             let durable = match custody {
                 Custody::Durable => Some(prepare_stage(&root, generation, StagePayload::Bytes(bytes.clone()), apple_sync)?.0),

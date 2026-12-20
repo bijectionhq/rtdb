@@ -192,15 +192,23 @@ impl ReadTokens {
         self.answers.home.admit().await
     }
 
+    pub(crate) async fn reserve_answers(
+        &self, admission: rtdb_unit_store::ephemeral::WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
+    ) -> Result<rtdb_unit_store::ephemeral::WitnessBatch> {
+        self.answers.home.reserve(admission, handles).await
+    }
+
+    pub(crate) async fn confirm_answers(&self, batch: &rtdb_unit_store::ephemeral::WitnessBatch) -> Result<()> {
+        self.answers.home.confirm(batch).await
+    }
+
     pub(crate) async fn seal_answer(
-        &self, admission: &rtdb_unit_store::ephemeral::WitnessAdmission,
-        handles: &std::collections::BTreeSet<AnswerHandle>, evidence: &RecordedAnswer,
+        &self, admission: &rtdb_unit_store::ephemeral::WitnessBatch, evidence: &RecordedAnswer,
     ) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
         let (handle, body, recipe) = evidence.record_parts()?;
-        if !handles.contains(&handle) { return Err(AnswerReadToken::invalid()); }
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
         self.answers.home.hold(admission, handle, body).await?;

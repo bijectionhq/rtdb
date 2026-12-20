@@ -884,6 +884,7 @@ impl ReadCall {
                         wire.answer_recipe = observation.recipe.into();
                     }
                 }
+                read.confirm_answers(&tokens).await.map_err(|error| refusal_of(&error))?;
                 for ((answer, wire), witness) in read.answers.iter().zip(&page.answers).zip(&witnesses) {
                     if !redeems_count && witness.is_none() && wire.recorded_answer.is_empty()
                         && answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())

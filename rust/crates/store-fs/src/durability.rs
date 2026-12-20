@@ -58,10 +58,32 @@ pub fn probe_full_sync(root: &Path, demanded: AppleSync) -> Result<Durability> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static BARRIERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) struct NoLeaseBarrier(u64);
+
+#[cfg(test)]
+impl NoLeaseBarrier {
+    pub(crate) fn start() -> Self { Self(BARRIERS.get()) }
+}
+
+#[cfg(test)]
+impl Drop for NoLeaseBarrier {
+    fn drop(&mut self) {
+        assert_eq!(self.0, BARRIERS.get(), "lease write issued a durability barrier");
+    }
+}
+
 /// Flushes a file's data and metadata to stable storage.
 /// On Apple platforms under [`AppleSync::Full`], invokes `F_FULLFSYNC` and refuses if unsupported
 /// rather than silently downgrading (Pass L invariant 18).
 pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
+    #[cfg(test)]
+    BARRIERS.set(BARRIERS.get() + 1);
     #[cfg(target_vendor = "apple")]
     {
         use std::os::fd::AsRawFd;
@@ -87,6 +109,8 @@ pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
 
 #[cfg(target_vendor = "apple")]
 pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
+    #[cfg(test)]
+    BARRIERS.set(BARRIERS.get() + 1);
     use std::os::fd::AsRawFd;
     // SAFETY: the descriptor is owned by `file`, which outlives the call.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 {
@@ -139,6 +163,8 @@ fn sync_parents(mut current: &Path, root: &Path, apple_sync: AppleSync) -> Resul
 }
 
 pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    #[cfg(test)]
+    BARRIERS.set(BARRIERS.get() + 1);
     use std::path::Component;
 
     let invalid = || Error::InvalidKey(path.display().to_string());
