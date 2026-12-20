@@ -227,6 +227,8 @@ struct Sealing {
 /// Independent regional custody for the original sealed bytes of an immutable object.
 #[async_trait]
 pub trait RecoveryCopies: Send + Sync {
+    /// This name must identify one immutable, never-versioned bucket across remounts.
+    fn bucket_name(&self) -> &str;
     async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()>;
     async fn retire(&self, key: &ObjectKey) -> Result<()>;
 }
@@ -322,7 +324,7 @@ impl UnitStore {
     /// Sends the original stored bytes of an immutable object in a checked recovery image.
     /// A sealed family retains its existing unit header and ciphertext.
     pub async fn ship_recovery_object(&self, key: &ObjectKey) -> Result<()> {
-        let Some(history) = &self.recovery_history else { return Ok(()) };
+        if self.recovery_history.is_none() { return self.require_local_history(key).await; }
         let family = KeyFamily::of(key)?;
         if !family.ships_to_recovery() {
             return Err(Error::InvalidKey(key.to_string()));
@@ -331,13 +333,22 @@ impl UnitStore {
         if family.space() == FamilySpace::Unit {
             UnitHeader::parse(key, &stored)?;
         }
-        history.ship(key, stored).await
+        self.ship_copy(key, stored).await
     }
 
-    pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, family: KeyFamily) -> Result<()> {
-        if let Some(history) = &self.recovery_history
-            && family.ships_to_recovery()
+    async fn ship_copy(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
+        let Some(history) = &self.recovery_history else { return self.require_local_history(key).await };
+        self.register_transfer(key, history.bucket_name()).await?;
+        history.ship(key, bytes).await
+    }
+
+    pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, registered: Option<&str>) -> Result<()> {
+        if let Some(bucket) = registered
+            && self.recovery_history.as_ref().map(|history| history.bucket_name()) != Some(bucket)
         {
+            return Err(Error::Remote { key: key.to_string(), message: "Original recovery bucket is not mounted".into() });
+        }
+        if let Some(history) = &self.recovery_history {
             history.retire(key).await?;
         }
         Ok(())
@@ -620,9 +631,7 @@ impl UnitStore {
             let sealed = self.inner.read_object(&key, ObjectRead::Fresh, &ctx).await?;
             let seal = UnitHeader::parse(&key, &sealed)?.seal;
             self.open_sealed(&key, &sealed).await?;
-            if let Some(history) = &self.recovery_history {
-                history.ship(&key, sealed).await?;
-            }
+            self.ship_copy(&key, sealed).await?;
             units.push((key, seal));
         }
         self.keys.cover(&units).await
@@ -1872,6 +1881,8 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct RecoveryBucket {
+        name: Option<&'static str>,
+        lose_reply: bool,
         copies: Arc<parking_lot::Mutex<std::collections::BTreeMap<ObjectKey, Bytes>>>,
         unavailable: Arc<std::sync::atomic::AtomicBool>,
     }
@@ -1889,6 +1900,8 @@ mod tests {
 
     #[async_trait]
     impl RecoveryCopies for RecoveryBucket {
+        fn bucket_name(&self) -> &str { self.name.unwrap_or("history") }
+
         async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
             self.check_available(key)?;
             let mut copies = self.copies.lock();
@@ -1897,6 +1910,9 @@ mod tests {
                 std::collections::btree_map::Entry::Occupied(slot) if slot.get().is_empty() => return Err(Error::ErasedUnderView),
                 std::collections::btree_map::Entry::Occupied(slot) if slot.get() != &sealed => return Err(Error::ConflictingObject(key.to_string())),
                 std::collections::btree_map::Entry::Occupied(_) => {}
+            }
+            if self.lose_reply {
+                return Err(Error::Remote { key: key.to_string(), message: "Recovery transfer reply lost".into() });
             }
             Ok(())
         }
@@ -1937,6 +1953,60 @@ mod tests {
         assert!(replica.get(&key).is_empty());
         assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
         assert!(matches!(replica.ship(&key, sealed).await, Err(Error::ErasedUnderView)));
+    }
+
+    #[tokio::test]
+    async fn lost_checkpoint_transfer_binds_retirement_to_the_original_bucket_across_reopen() {
+        use crate::retirement::{ObjectRetirement, RetirementProbe};
+
+        let (raw, local, _, handle) = provider_store().await;
+        let history = RecoveryBucket { lose_reply: true, ..Default::default() };
+        let writer = local.clone().with_recovery_history(history.clone());
+        let key = ObjectKey::new("catalog/shared").unwrap();
+        writer.untagged_publication(LINEAGE).put_unit(
+            &name(&key), &rtdb_layout::FIXED, Bytes::from_static(b"shared page"),
+        ).await.unwrap();
+        let stale = RetirementProbe::begin(&local, &key).await.unwrap();
+        assert!(writer.ship_recovery_object(&key).await.is_err());
+        let copy = history.get(&key);
+        assert!(!copy.is_empty());
+        assert!(!stale.close(&local).await.unwrap());
+        drop(writer);
+
+        let (opened, _) = raw.open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+        let (reopened, _) = UnitStore::open_provider(opened, Arc::clone(local.keys()), PlaintextTier::Off).unwrap();
+        let replacement = RecoveryBucket { name: Some("replacement"), ..Default::default() };
+        let wrong = reopened.clone().with_recovery_history(replacement.clone());
+        assert!(wrong.ship_recovery_object(&key).await.is_err());
+        assert!(reopened.ship_recovery_object(&key).await.is_err());
+        let original = reopened.clone().with_recovery_history(RecoveryBucket { lose_reply: false, ..history.clone() });
+        original.ship_recovery_object(&key).await.unwrap();
+        assert!(RetirementProbe::begin(&original, &key).await.unwrap().close(&original).await.unwrap());
+        let retirement = ObjectRetirement::new(Arc::new(handle));
+        assert!(retirement.retire(&reopened, &key).await.is_err());
+        assert!(retirement.retire(&wrong, &key).await.is_err());
+        assert!(replacement.copies.lock().is_empty());
+        assert_eq!(history.get(&key), copy);
+        assert!(original.ship_recovery_object(&key).await.is_err());
+        retirement.retire(&original, &key).await.unwrap();
+        assert!(history.get(&key).is_empty());
+        assert!(matches!(original.head_fresh(&key).await, Err(Error::MissingObject(_))));
+    }
+
+    #[tokio::test]
+    async fn root_transfer_closes_before_source_deletion_even_without_a_sealed_unit() {
+        let (_, local, _, handle) = provider_store().await;
+        let history = RecoveryBucket::default();
+        let store = local.clone().with_recovery_history(history.clone());
+        let key = ObjectKey::new("db/d/roots/1").unwrap();
+        store.put(&key, Bytes::from_static(b"root")).await.unwrap();
+        store.ship_recovery_object(&key).await.unwrap();
+        let retirement = crate::retirement::ObjectRetirement::new(Arc::new(handle));
+        assert!(retirement.retire(&local, &key).await.is_err());
+        assert_eq!(&history.get(&key)[..], b"root");
+        assert!(store.ship_recovery_object(&key).await.is_err());
+        retirement.retire(&store, &key).await.unwrap();
+        assert!(history.get(&key).is_empty());
     }
 
     #[tokio::test]

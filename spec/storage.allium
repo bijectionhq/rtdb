@@ -457,6 +457,8 @@ entity PublicationReceipt {
 -- An absence claim requires exhaustive coverage and no unreadable entries.
 -- A member withdrawal can use an independent tagged miss only when its provider can certify that absence.
 
+-- Within the mounted provider namespace the recovery bucket name denotes one never-versioned bucket across restarts.
+-- Replacing a bucket under its old name or rolling back admission registers violates this premise.
 -- The recovery history bucket uses the cell's recovery region and domain KMS replica.
 -- Ordinary object access belongs to the cell's node roles, subject to the member OU and pool-tag gates.
 -- Exactly one node per cell, the one node of its designated recovery pool, coordinates recovery image passes and owns the recovery buckets.

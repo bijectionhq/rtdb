@@ -1095,6 +1095,86 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
   exact Logkeeper.Admission.retired (admit := admit) (conflicts := acquired)
     (settled := settled) (fence := fence) excludes drain i live
 
+/-- The second field is the recovery namespace in this physical name's
+admission register. Only a successful transfer CAS permits a provider send. -/
+def registerTransfer (bucket : Nat) : Gate × Option Nat → Option (Gate × Option Nat)
+  | (.closed, _) => none
+  | (.available r n, prior) =>
+    if prior = none ∨ prior = some bucket then some (.available (r + 1) n, some bucket)
+    else none
+
+inductive CustodyChange : Gate × Option Nat → Gate × Option Nat → Prop where
+  | ordinary {before after target} (step : Change before after) :
+      CustodyChange (before, target) (after, target)
+  | ship {before after bucket} (cas : registerTransfer bucket before = some after) :
+      CustodyChange before after
+
+theorem transfer_installs {before after : Gate × Option Nat} {bucket : Nat}
+    (cas : registerTransfer bucket before = some after) :
+    Change before.1 after.1 ∧ after.2 = some bucket ∧
+      (before.2 = none ∨ before.2 = some bucket) := by
+  obtain ⟨gate, target⟩ := before
+  cases gate with
+  | closed => simp [registerTransfer] at cas
+  | available r n =>
+    simp only [registerTransfer] at cas
+    split at cas
+    · rename_i allowed
+      cases Option.some.inj cas
+      exact ⟨.admit r n, rfl, allowed⟩
+    · contradiction
+
+/-- All the same-revision and reach arguments still apply after adding transfers. -/
+theorem CustodyChange.gate {a b} (step : CustodyChange a b) : Change a.1 b.1 := by
+  cases step with
+  | ordinary change => exact change
+  | ship cas => exact (transfer_installs cas).1
+
+def canRetire (mounted : Option Nat) : Gate × Option Nat → Bool
+  | (.closed, none) => true
+  | (.closed, some bucket) => decide (mounted = some bucket)
+  | (.available _ _, _) => false
+
+/-- Includes cancellation, lost replies, another root's admission, pending
+local writes, restart and retries after a partial purge. Only the successful
+registration is needed. A matching mount still owes the actual tombstone. -/
+theorem transfer_survives_close (state : Nat → Gate × Option Nat)
+    (steps : ∀ t, CustodyChange (state t) (state (t + 1)))
+    {t finish bucket : Nat} {mounted : Option Nat}
+    (sent : registerTransfer bucket (state t) = some (state (t + 1)))
+    (later : t + 1 ≤ finish) (erase : canRetire mounted (state finish) = true) :
+    mounted = some bucket := by
+  have kept : (state finish).2 = some bucket := by
+    clear erase
+    induction later with
+    | refl => exact (transfer_installs sent).2.1
+    | @step i _ ih =>
+      have retain : ∀ {a b}, CustodyChange a b → a.2 = some bucket → b.2 = some bucket := by
+        intro a b step prior
+        cases step with
+        | ordinary => exact prior
+        | ship cas =>
+          obtain ⟨_, installed, allowed⟩ := transfer_installs cas
+          rcases allowed with empty | same
+          · simp [prior] at empty
+          · exact installed.trans (same.symm.trans prior)
+      exact retain (steps i) ih
+  generalize state finish = finalState at kept erase
+  obtain ⟨gate, target⟩ := finalState
+  change target = some bucket at kept
+  subst target
+  cases gate with
+  | available => simp [canRetire] at erase
+  | closed => simpa [canRetire] using erase
+
+theorem transfer_remount_control :
+    registerTransfer 7 (.available 4 0, none) = some (.available 5 0, some 7) ∧
+    closeAt 4 (.available 5 0) = false ∧
+    registerTransfer 8 (.available 5 0, some 7) = none ∧
+    canRetire none (.closed, some 7) = false ∧
+    canRetire (some 8) (.closed, some 7) = false ∧
+    canRetire (some 7) (.closed, some 7) = true := by decide
+
 theorem record_only_misses_another_root :
     publish .available = true ∧ closeAt 4 (.available 4 0) = true ∧
     closeAt 4 (.available 5 0) = false ∧ closeAt 5 (.available 5 1) = false := by decide

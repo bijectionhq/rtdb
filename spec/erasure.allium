@@ -308,6 +308,8 @@ rule LedgerEntryCreateOnly {
 -- The family follows lineage across pools within the storage domain.
 -- Each member consults its own, ancestor and loss-predecessor ledgers.
 -- In deployments without masking registers, the sealed entry supplies the commit boundary.
+-- Every attempted recovery transfer of an erase closure binds the physical name to its original bucket before sending.
+-- Losing the reply cannot authorize publication through a different or absent recovery mount.
 -- The issuer publishes its sealed entry and pages to recovery history and settles their names in both key homes before advancing its one monotone mask mark.
 -- It verifies the advanced mark before acknowledgement.
 -- It acknowledges only when a keeper round started after the entry, mark and ledger refresh places that instant strictly before the recorded in-flight deadline less EraseInflight::DELIVERY_MARGIN (fold-core EraseInflight::require_acknowledged, writer ErasureView::require_acknowledgeable).

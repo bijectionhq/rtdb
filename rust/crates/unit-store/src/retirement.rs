@@ -40,13 +40,27 @@ impl ObjectRetirement {
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
-        if family.sealed() && !matches!(
-            Admission::read(store, &admission_key(key)?).await?, Some((Admission::Closed, _))
-        ) {
-            return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
+        // A root descriptor has no sealed writer reservation. Close its transfer
+        // admission here before deleting either copy, even when never shipped.
+        if family == KeyFamily::RootOfPositions && !RetirementProbe::begin(store, key).await?.close(store).await? {
+            return Err(Anomaly::from_code(OBJECT_HELD, format!("Root {key} has a concurrent transfer")));
         }
+        let target = if family.sealed() || family.ships_to_recovery() {
+            let Some((Admission::Closed { target }, _)) = Admission::read(store, &admission_key(key)?).await? else {
+                return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
+            };
+            target
+        } else {
+            RecoveryTarget::Local
+        };
         store.forget(key).await?;
-        store.retire_recovery_copy(key, family).await?;
+        if family.ships_to_recovery() {
+            let registered = match &target {
+                RecoveryTarget::Local => None,
+                RecoveryTarget::Bucket(name) => Some(name.as_str()),
+            };
+            store.retire_recovery_copy(key, registered).await?;
+        }
         self.erase(key, family).await?;
         store.forget(key).await?;
         if family.sealed() {
@@ -113,16 +127,23 @@ fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
     ObjectKey::new(format!("collection/object-admission/{digest:x}"))
 }
 
-#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+enum RecoveryTarget {
+    Local,
+    Bucket(String),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 enum Admission {
-    Open { revision: u64, sends: u64 },
-    Closed,
+    Open { revision: u64, sends: u64, target: RecoveryTarget },
+    Closed { target: RecoveryTarget },
 }
 
 impl Admission {
-    fn encode(self, key: &ObjectKey) -> StorageResult<Bytes> {
-        serde_json::to_vec(&self).map(Bytes::from).map_err(|_| Error::ConflictingObject(key.to_string()))
+    fn encode(&self, key: &ObjectKey) -> StorageResult<Bytes> {
+        serde_json::to_vec(self).map(Bytes::from).map_err(|_| Error::ConflictingObject(key.to_string()))
     }
 
     async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
@@ -147,7 +168,7 @@ impl RetirementProbe {
             return Err(Error::InvalidKey(object.to_string()));
         }
         let register = admission_key(object)?;
-        let initial = Admission::Open { revision: 0, sends: 0 };
+        let initial = Admission::Open { revision: 0, sends: 0, target: RecoveryTarget::Local };
         let observed = match store.admission_mount().create(&register, initial.encode(&register)?).await? {
             CreateOutcome::Created(tag) => (initial, tag),
             CreateOutcome::Occupied => Admission::read(store, &register).await?
@@ -168,9 +189,9 @@ impl RetirementProbe {
             return Err(Error::InvalidKey(self.object.to_string()));
         }
         match self.observed {
-            (Admission::Closed, _) => Ok(true),
-            (Admission::Open { sends: 0, .. }, tag) => {
-                let bytes = Admission::Closed.encode(&self.register)?;
+            (Admission::Closed { .. }, _) => Ok(true),
+            (Admission::Open { sends: 0, target, .. }, tag) => {
+                let bytes = Admission::Closed { target }.encode(&self.register)?;
                 Ok(matches!(mount.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
             }
             (Admission::Open { .. }, _) => Ok(false),
@@ -178,7 +199,7 @@ impl RetirementProbe {
     }
 }
 
-enum Change { Admit, Send, Answer }
+enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
 
 /// One permit per physical create. Cancellation, process loss and unknown
 /// replies leave the count outstanding. A later successful retry accounts
@@ -206,40 +227,55 @@ impl UnitStore {
         self.change_admission(object, Change::Admit).await
     }
 
-    async fn change_admission(&self, object: &ObjectKey, change: Change) -> StorageResult<()> {
+    /// A delayed transfer cannot overwrite a recovery tombstone. Its destination
+    /// stays owed through closure even if the transfer never returns.
+    pub(crate) async fn register_transfer(&self, object: &ObjectKey, bucket: &str) -> StorageResult<()> {
+        if bucket.is_empty() { return Err(Error::InvalidKey(object.to_string())); }
+        self.change_admission(object, Change::Ship(bucket)).await
+    }
+
+    pub(crate) async fn require_local_history(&self, object: &ObjectKey) -> StorageResult<()> {
+        match Admission::read(self, &admission_key(object)?).await? {
+            None | Some((Admission::Open { target: RecoveryTarget::Local, .. }, _)) => Ok(()),
+            _ => Err(Error::ConflictingObject(object.to_string())),
+        }
+    }
+
+    async fn change_admission(&self, object: &ObjectKey, change: Change<'_>) -> StorageResult<()> {
         let key = admission_key(object)?;
         let conflict = || Error::ConflictingObject(object.to_string());
         let mut backoff = self.cas_backoff();
         loop {
             backoff.wait().await;
-            let Some((state, tag)) = Admission::read(self, &key).await? else {
-                let sends = match change {
-                    Change::Admit => 0,
-                    Change::Send => 1,
-                    Change::Answer => return Err(conflict()),
-                };
-                let initial = Admission::Open { revision: 1, sends };
-                if matches!(self.admission_mount().create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
-                    return Ok(());
-                }
-                continue;
+            let (revision, sends, target, tag) = match Admission::read(self, &key).await? {
+                None => (0, 0, RecoveryTarget::Local, None),
+                Some((Admission::Closed { .. }, _)) => return Err(conflict()),
+                Some((Admission::Open { revision, sends, target }, tag)) => (revision, sends, target, Some(tag)),
             };
-            let Admission::Open { revision, sends } = state else { return Err(conflict()); };
-            let sends = match change {
-                Change::Admit => sends,
-                Change::Send => sends.checked_add(1).ok_or_else(conflict)?,
-                Change::Answer => sends.checked_sub(1).ok_or_else(conflict)?,
+            let (sends, target) = match change {
+                Change::Admit => (sends, target),
+                Change::Send => (sends.checked_add(1).ok_or_else(conflict)?, target),
+                Change::Answer => (sends.checked_sub(1).ok_or_else(conflict)?, target),
+                Change::Ship(bucket) => match target {
+                    RecoveryTarget::Local => (sends, RecoveryTarget::Bucket(bucket.to_owned())),
+                    RecoveryTarget::Bucket(name) if name == bucket => (sends, RecoveryTarget::Bucket(name)),
+                    RecoveryTarget::Bucket(_) => return Err(conflict()),
+                },
             };
-            let next = Admission::Open { revision: revision.checked_add(1).ok_or_else(conflict)?, sends };
-            if matches!(self.admission_mount().replace(&key, &tag, next.encode(&key)?).await?, ReplaceOutcome::Replaced(_)) {
-                return Ok(());
-            }
+            let next = Admission::Open { revision: revision.checked_add(1).ok_or_else(conflict)?, sends, target };
+            let bytes = next.encode(&key)?;
+            let mount = self.admission_mount();
+            let installed = match tag {
+                None => matches!(mount.create(&key, bytes).await?, CreateOutcome::Created(_)),
+                Some(tag) => matches!(mount.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+            };
+            if installed { return Ok(()); }
         }
     }
 
     pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {
         let key = admission_key(object)?;
-        if let Some((Admission::Closed, _)) = Admission::read(self, &key).await? {
+        if let Some((Admission::Closed { .. }, _)) = Admission::read(self, &key).await? {
             return Err(Error::ConflictingObject(object.to_string()));
         }
         Ok(())

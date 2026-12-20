@@ -26,6 +26,9 @@ impl RecoveryHistory {
         Self { bucket, unversioned: Arc::default() }
     }
 
+    /// Stable physical destination within the cell's provider namespace.
+    pub fn bucket_name(&self) -> &str { self.bucket.name() }
+
     async fn require_unversioned(&self, key: &ObjectKey) -> Result<()> {
         self.unversioned.get_or_try_init(|| async {
             let posture = self.bucket.versioning().await.map_err(|error| unavailable(key, &error))?;

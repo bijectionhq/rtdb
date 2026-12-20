@@ -10,6 +10,8 @@ pub struct RecoveryArchive(pub RecoveryHistory);
 
 #[async_trait]
 impl RecoveryCopies for RecoveryArchive {
+    fn bucket_name(&self) -> &str { self.0.bucket_name() }
+
     async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
         self.0.ship(key, sealed).await
     }
