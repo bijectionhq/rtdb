@@ -1988,6 +1988,23 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     assert_eq!(resume.cut.position(), before.basis.position());
     assert_eq!(resume.position.id, vec![127]);
 
+    let mut changed = query.clone();
+    let replacement = |body: &str| rtdb_typed::model::Row {
+        id: vec![129], place: b"public".to_vec(), units: BTreeSet::new(),
+        valid: rtdb_typed::model::ValidTime::ALWAYS, expires: None,
+        columns: [("text".into(), rtdb_typed::model::Value::Utf8(body.into()))].into(),
+    };
+    for (body, winner) in [("fox fox fox", 129), ("owl owl owl", 0)] {
+        changed.staged = rtdb_typed::query::Staged::new(vec![replacement(body)], vec![]).unwrap();
+        let (shifted, _) = driver.adapter_read(
+            vec![changed.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel, false,
+        ).await.unwrap();
+        let Answer::Ranked(shifted) = &shifted.answers[0].answer else { panic!("expected text hits") };
+        assert_eq!(shifted.rows[0].0.0.id, vec![winner]);
+        assert_ne!(shifted.rows[0].1, page.rows[0].1);
+        assert_eq!(shifted.rows.iter().filter(|((row, _), _)| row.id == [129]).count(), usize::from(winner == 129));
+    }
+
     let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
     *after = Some(resume.clone());
     let (continued, _) = driver.adapter_read(vec![query.clone()], Some(resume.cut.position()), NoEvidence, &scope, &cancel, false).await.unwrap();
@@ -2035,6 +2052,8 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     assert!(writer.flush().await.unwrap().is_some());
     clock.fetch_add(10, Ordering::SeqCst);
     let later = submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None), vector(b"d", "wanted", [1.0, 0.0])]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let promoted = submit_typed!(&writer, epoch, 3, vec![vector(b"b", "wanted", [1.0, 0.0])]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Vector {
@@ -2043,7 +2062,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     query.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("wanted".into()),
     });
-    for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d")] {
+    for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d"), (promoted.basis, b"b")] {
         let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel, false).await.unwrap();
         let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
         assert!(page.footprint.derived.is_some());
@@ -2052,6 +2071,17 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
         assert_eq!(served.mode, Nearness::Approximate { recall: F64(0.9) });
         assert!(served.exact);
         assert_eq!(served.examined, 2);
+        if cut == promoted.basis {
+            let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
+            *after = Some(page.resume.clone().expect("equal-distance runner-up"));
+            let (tail, _) = driver.adapter_read(
+                vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel, false,
+            ).await.unwrap();
+            let Answer::Nearest { page, served } = &tail.answers[0].answer else { panic!("expected vector tail") };
+            assert!(served.exact);
+            assert_eq!(page.rows[0].0.0.id, b"d".to_vec());
+            assert!(page.resume.is_none());
+        }
     }
 }
 

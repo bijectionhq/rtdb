@@ -394,6 +394,34 @@ theorem output_candidates {ε : Type} (advance : List α → ε → List α)
   dsimp only
   rw [repair_partition, output_net, piece_weight, weight, sub_zero]
 
+/-- The selected posting nominates all admitted pieces of its version.
+Use the same staged mask on both signs before applying the residual.
+This step assumes the point reader returns the selected history at the pin. -/
+theorem output_hydration {ε β : Type} (advance : List α → ε → List α)
+    (owns : ε → Bool) (eligible edited residual : α → Bool) (pick : α → β)
+    (events : List ε) :
+    let admit := fun x => eligible x && !edited x
+    let signs := outputSigns advance owns (fun x => if admit x then 1 else 0) [] events
+    let net := weight Prod.snd (signs.filter Prod.fst) +
+      weight Prod.snd (signs.filter (fun x => !x.1))
+    let pieces := (events.foldl advance []).filter admit
+    RTDB.Read.Visibility.maskedRows residual pick (if 0 < net then pieces else []) =
+      (pieces.filter residual).map pick := by
+  dsimp only
+  have count := output_candidates advance owns (fun x => eligible x && !edited x) events
+  dsimp only at count
+  have hydrate (xs : List α) : (if 0 < Int.ofNat xs.length then xs else []) = xs := by
+    cases xs <;> simp
+  rw [count, hydrate, RTDB.Read.Visibility.masked_rows_eq]
+
+/-- At the owner join a resolved empty group is still one observation.
+Dropping it before checking the requests loses an observable failure. -/
+theorem missing_point :
+    let resolved : List (Option (List Nat)) := [some [1, 2], some []]
+    let missing : List (Option (List Nat)) := [some [1, 2], none]
+    resolved.flatMap (fun x => x.getD []) = missing.flatMap (fun x => x.getD []) ∧
+    resolved.all Option.isSome = true ∧ missing.all Option.isSome = false := by decide
+
 theorem omitted_assertion :
     let signs := outputSigns (fun (_ : List Nat) e => [e]) (fun _ => true)
       (fun x => if x = 7 then 1 else 0) [] [7]
@@ -519,6 +547,30 @@ theorem vector_strict_prefix (bound : Nat) (seen omitted : List Nat)
       have tail := ih (fun y mem => lower y (List.mem_cons_of_mem _ mem))
       simp [miss, tail]
   rw [List.filter_append, empty, List.append_nil]
+
+/-- The minimum unopened cell bound excludes the entire closed distance
+window only when it strictly exceeds its ceiling. A recall threshold
+below that minimum protects just the corresponding prefix. -/
+theorem vector_closed_window (ceiling : Nat) (seen : List Nat)
+    (cells : List (Nat × Nat))
+    (ordered : cells.Pairwise (fun a b => a.1 ≤ b.1))
+    (sound : ∀ cell ∈ cells, cell.1 ≤ cell.2)
+    (outside : ∀ cell, cells.head? = some cell → ceiling < cell.1) :
+    (seen ++ cells.map Prod.snd).filter (fun x => decide (x ≤ ceiling)) =
+      seen.filter (fun x => decide (x ≤ ceiling)) := by
+  have lower : ∀ x ∈ cells.map Prod.snd, ceiling.succ ≤ x := by
+    intro x hx
+    obtain ⟨cell, mem, rfl⟩ := List.mem_map.mp hx
+    apply Nat.le_trans _ (sound cell mem)
+    cases cells with
+    | nil => simp at mem
+    | cons first rest =>
+      have strict := outside first rfl
+      rcases List.mem_cons.mp mem with eq | tail
+      · subst cell
+        exact strict
+      · exact Nat.le_trans strict ((List.pairwise_cons.mp ordered).1 cell tail)
+  simpa only [Nat.lt_succ_iff] using vector_strict_prefix ceiling.succ seen (cells.map Prod.snd) lower
 
 theorem vector_tied_omission :
     let seen : List (Nat × Nat) := [(0, 7), (1, 4)]

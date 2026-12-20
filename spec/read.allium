@@ -674,6 +674,11 @@ entity TypedRead {
     -- An untimed text chunk may hydrate the page size plus one first and reapply the page boundary to its tail.
     -- Residual holes still require refill and the full ordered chunk remains certified.
     -- A physical commit slice alone cannot resolve logical start.
+    -- Ranked replay requires authority for each admitted place even when its posting ranges are empty.
+    -- Each owner contributes by request position before text statistics, hit hydration or vector rescoring.
+    -- A point with no answering owner, a missing group or a row from another point refuses the read.
+    -- An answered empty group supplies no visible rows and never borrows a sibling point's version.
+    -- Exact text corpus membership precedes residual filtering, including documents that match no search term.
     -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
     -- Typed vector serving and replay reuse only the probe length, preserving the original component order, undefined distances, counters and closed ceiling.
     -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
@@ -696,6 +701,11 @@ entity TypedRead {
     -- A hit continuation may separate sibling pieces of one version, while a region work cut consumes their whole leaf identity.
     -- Spatial continuations bind the active section generation and read admission, with at most 4,096 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.
+    -- Vector hydration consumes each nominated version and temporal slice at its own row key.
+    -- Exact flat ranking exhausts the admitted candidate streams even when the visible page fills early.
+    -- A routed page is exact on exhaustion or when the minimum unvisited bound strictly exceeds its closed ceiling.
+    -- Otherwise a calibrated stop needs the requested recall fraction of the effective limit rounded up in hits strictly below that bound.
+    -- An equal distance can still displace the boundary by identity and contributes no certified hit.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Each vector component records physical execution independently of optional QueryWork, including in fusion and replay.
     -- A selected router can certify exact results, while flat execution records a fallback cause only when the rank decision supplies one.

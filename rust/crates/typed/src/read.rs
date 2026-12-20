@@ -409,6 +409,8 @@ pub trait RankedPageSource: Sync {
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<PublishedStatistics>, PartitionLimit>;
     fn text_statistics_label(&self, label: &[u8]) -> Result<[u8; 32]>;
+    /// One group in request order per point, including an empty group for a resolved miss.
+    /// Split owners contribute to the same point before the caller joins posting identities.
     fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget)
         -> impl Future<Output = Result<Vec<Vec<(VersionId, AdapterRow)>>>> + Send;
     fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget)
@@ -2806,7 +2808,7 @@ async fn ordered_answer<S: SectionSource>(
         if batch.is_empty() { break; }
         row_work.examined += batch.len();
         let found = captured.rows(defined, batch.iter().map(|(_, key, _)| index::row_point(key)).collect(), None, budget).await?;
-        plan.require_histories(batch.len(), found.len())?;
+        require_point_groups(batch.iter().map(|(_, key, _)| key.as_slice()), &found)?;
         for ((entry, _, keys), histories) in batch.into_iter().zip(found) {
             {
                 let mut versions = histories;
@@ -2967,7 +2969,7 @@ async fn vector_page<S: RankedPageSource>(
         let admitted = if let RankedAccess::Versions(_) = access {
             let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
                 .collect::<Result<BTreeSet<_>>>()?;
-            let rows = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+            let rows = ranked_points(captured, defined, &keys, budget).await?;
             Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
         } else {
             None
@@ -3121,6 +3123,26 @@ async fn vector_ann_answer<S: RankedPageSource>(
     Ok(answer)
 }
 
+/// A missing lookup is not evidence that the point had no visible version.
+fn require_point_groups<'a>(
+    keys: impl ExactSizeIterator<Item = &'a [u8]>, groups: &[Vec<(VersionId, AdapterRow)>],
+) -> Result<()> {
+    if keys.len() != groups.len() || keys.zip(groups).any(|(key, group)| {
+        group.iter().any(|(_, (row, _))| rtdb_value::place::split_key(key) != Some((row.place.as_slice(), row.id.as_slice())))
+    }) {
+        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Index histories do not match the requested points"));
+    }
+    Ok(())
+}
+
+async fn ranked_points<S: RankedPageSource>(
+    captured: &S, defined: &Defined, keys: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+    let groups = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+    require_point_groups(keys.iter().map(Vec::as_slice), &groups)?;
+    Ok(groups)
+}
+
 async fn score_vector_candidates<S: RankedPageSource>(
     captured: &S, defined: &Defined, mut candidates: impl Iterator<Item = Result<VectorCandidate>>,
     ranking: &mut VectorRanking<'_, AdapterOrigin>, mut work: Option<&mut QueryWork>, budget: &mut S::Budget,
@@ -3129,13 +3151,19 @@ async fn score_vector_candidates<S: RankedPageSource>(
     loop {
         let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
-        let versions: BTreeSet<_> = batch.iter().map(|candidate| (candidate.version, defined.def.valid_time().then_some(candidate.slice))).collect();
-        let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
-        let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
-        for (version, (row, origin)) in found.into_iter().flatten() {
-            if versions.contains(&(version, visible_rank_slice(defined, &row))) {
-                if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
-                ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)), budget)?;
+        let mut points = BTreeMap::<_, BTreeSet<_>>::new();
+        for candidate in batch {
+            let slice = defined.def.valid_time().then_some(candidate.slice);
+            points.entry(candidate.key).or_default().insert((candidate.version, slice));
+        }
+        let found = captured.rows(defined, points.keys().map(|key| index::row_point(key)).collect(), budget).await?;
+        require_point_groups(points.keys().map(Vec::as_slice), &found)?;
+        for (mut versions, group) in points.into_values().zip(found) {
+            for (version, (row, origin)) in group {
+                if versions.remove(&(version, visible_rank_slice(defined, &row))) {
+                    if let Some(work) = &mut work && valid.admits(&row.valid) { work.examined(1, true); }
+                    ranking.add(&row, &origin, Some(origin.rank_position(version.ordinal)), budget)?;
+                }
             }
         }
         if let Some(limit) = flat_limit { ranking.require_flat_place_limit(limit)?; }
@@ -3265,8 +3293,7 @@ async fn text_page<S: RankedPageSource>(
         for source in &sources {
             text.collect_document_rows(source, &mut documents, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
         }
-        let rows = captured.rows(defined, documents.iter().map(|key| index::row_point(key)).collect(), budget)
-            .await.map_err(corpus_error)?;
+        let rows = ranked_points(captured, defined, &documents, budget).await.map_err(corpus_error)?;
         let mut versions = BTreeSet::new();
         for (version, _) in rows.into_iter().flatten() {
             budget.charge(96).map_err(corpus_error)?;
@@ -3311,7 +3338,7 @@ async fn text_page<S: RankedPageSource>(
                     let column = captured.visibility_column(&table).ok_or_else(|| {
                         Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
                     })?;
-                    let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+                    let found = ranked_points(captured, defined, &keys, budget).await?;
                     for (version, row) in found.into_iter().flatten() {
                         let label = match row.0.columns.get(column) {
                             Some(crate::model::Value::Binary(bytes)) if !bytes.is_empty() =>
@@ -3382,7 +3409,7 @@ async fn text_page<S: RankedPageSource>(
             }
             let mut passing = BTreeMap::<_, Vec<_>>::new();
             for (partition, keys) in keys {
-                let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+                let found = ranked_points(captured, defined, &keys, budget).await?;
                 for (version, row) in found.into_iter().flatten() {
                     if query.predicate.matches(&row.0) && text.matches_row(&row.0, column) {
                         passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
@@ -3393,6 +3420,9 @@ async fn text_page<S: RankedPageSource>(
                 match hit.document {
                     Document::Stored { partition, version, slice } => {
                         for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
+                            if row.id != hit.id || row.place != hit.place {
+                                return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text posting resolved to another point"));
+                            }
                             window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
                         }
                     }
@@ -4018,6 +4048,22 @@ mod point_keys_tests {
         assert_eq!(held.len(), 1);
         assert_eq!(spatial_misses(&mut held, [a].into()), [a].into());
         assert!(held.is_empty());
+    }
+
+    #[test]
+    fn point_misses_keep_their_slot_across_owner_and_temporal_groups() {
+        let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: 4 };
+        let piece = |from| (version, (Row {
+            id: b"a".to_vec(), place: b"p".to_vec(),
+            valid: crate::model::ValidTime { from, to: Some(from + 2) },
+            expires: None, units: BTreeSet::new(), columns: BTreeMap::new(),
+        }, AdapterOrigin::Committed { database: None, position: 3 }));
+        let keys = [row_key(b"p", b"a"), row_key(b"p", b"b")];
+        let requested = || keys.iter().map(Vec::as_slice);
+        let split = vec![piece(0), piece(8)];
+        assert!(require_point_groups(requested(), &[split.clone(), vec![]]).is_ok());
+        assert!(require_point_groups(requested(), std::slice::from_ref(&split)).is_err());
+        assert!(require_point_groups(requested(), &[vec![], split]).is_err());
     }
 
     #[test]

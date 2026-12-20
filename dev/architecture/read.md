@@ -467,7 +467,11 @@ Text dictionary expansion skips staged keys before choosing the first surviving 
 The opening envelope covers possible terms, while the final frequency ranges follow the expanded scorer order.
 A visible document rejected only by the row filter can change BM25 through length and frequency.
 A version rejected by row clearance contributes to neither the restricted exact corpus nor its hits.
-Vector flat and routed candidates join on version and valid slice before exact cosine scoring of the hydrated row.
+Signed replay checks that every selected place has an answering owner before opening postings, including an empty range.
+It groups contributions from split owners by request position, keeping an empty history distinct from an unanswered point.
+Ordered and ranked hydration check group count and row identity before flattening, including restricted corpus admission and mixed text statistics.
+Vector flat and routed candidates consume the nominated version and valid slice within their own row key before exact cosine scoring.
+An exact flat search exhausts every surviving place stream, including candidates behind the previous heap boundary.
 Sorted inspected hits alone give no exact top-k guarantee for omitted cells.
 An omitted lower bound strictly above the closed ceiling excludes every unseen hit.
 Otherwise `VectorRanking::finish_calibrated_bounded` requires the requested number of hits strictly below that bound in the resumed window and reports approximate service.

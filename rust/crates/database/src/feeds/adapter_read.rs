@@ -5487,7 +5487,7 @@ async fn eval_late_materialize_rows(
         page_plan.require_histories(batch_iids.len(), found_histories.len())?;
         let mut decoded_rows: Vec<(VersionId, Option<AdapterRow>)> = Vec::with_capacity(batch_iids.len());
         let mut iid_ranges = Vec::with_capacity(batch_iids.len());
-        for events in found_histories {
+        for (iid, events) in batch_iids.iter().zip(found_histories) {
             let start = decoded_rows.len();
             visit_row_versions(
                 &source.range,
@@ -5497,6 +5497,9 @@ async fn eval_late_materialize_rows(
                 events,
                 budget,
                 |version, (row, origin)| {
+                    if Iid(version.iid) != *iid {
+                        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "An ordered history resolved to another IID"));
+                    }
                     decoded_rows.push((version, Some((row, origin))));
                     Ok(())
                 },

@@ -972,12 +972,22 @@ mod tests {
             StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(key.table.clone(), table)])).unwrap()
         };
         let delta = write_entries(&targets, std::slice::from_ref(&second), &[vec![first.clone()]], &PlacementClass::Home).unwrap();
+        let expected = Section::new(delta[&key].clone());
         let live = LiveIndex::new(None, TrieConfig::default()).apply(&write(1, None, first.clone())).unwrap()
             .apply(&write(2, Some(1), second.clone()).with_index(delta)).unwrap();
         let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
         assert!(!section_coverage(&snapshot, &key, 2).complete());
 
         let derivation = SqlDerivation { targets: targets.into_iter().map(|target| (target.key.clone(), (target, PlacementClass::Home))).collect() };
+        let output = crate::persisted::output_section_rows(
+            &snapshot, &storage, &memory, &key.table, vec![second.clone()], &tokio_util::sync::CancellationToken::new(),
+        ).await.unwrap();
+        let projected = derivation.derive(&key, &output.events, &output.histories).unwrap();
+        assert_eq!(projected, expected);
+        assert!(projected.entries().iter().any(|entry| entry.version == version_of(&first)
+            && entry.sign == rtdb_index::section::Sign::Minus));
+        let absent = put(3, 23);
+        assert!(derivation.derive(&key, &[absent], &output.histories).is_err());
         let repair = Repair { memory: &memory, derivation: &derivation };
         let range = prefix_range(ordered_place(b""));
         for (cut, time, event) in [(1, 10, first), (2, 20, second)] {
