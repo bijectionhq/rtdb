@@ -75,9 +75,41 @@ pub const VALID_TO: &str = "_valid_to";
 macro_rules! total_float {
     ($(#[$doc:meta])* $name:ident, $float:ty) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-        #[serde(transparent)]
+        #[derive(Clone, Copy, Debug)]
         pub struct $name(pub $float);
+
+        impl $name {
+            fn order_key(self) -> u64 {
+                rtdb_value::float_order::f64_key(f64::from(self.0))
+            }
+        }
+
+        // Human-readable records name identities. Binary history carries the
+        // physical sample, including the original NaN payload.
+        impl Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                if serializer.is_human_readable() {
+                    serializer.serialize_u64(self.order_key())
+                } else {
+                    self.0.serialize(serializer)
+                }
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+                if !decoder.is_human_readable() {
+                    return <$float>::deserialize(decoder).map(Self);
+                }
+                let key = u64::deserialize(decoder)?;
+                #[allow(clippy::cast_possible_truncation)]
+                let value = Self(rtdb_value::float_order::f64_from_key(key) as $float);
+                if value.order_key() != key {
+                    return Err(serde::de::Error::custom("invalid typed float order key"));
+                }
+                Ok(value)
+            }
+        }
 
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
@@ -87,15 +119,14 @@ macro_rules! total_float {
 
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                let bits = if self.0.is_nan() { <$float>::NAN.to_bits() } else { self.0.to_bits() };
-                std::hash::Hash::hash(&bits, state);
+                std::hash::Hash::hash(&self.order_key(), state);
             }
         }
 
         impl Ord for $name {
             fn cmp(&self, other: &Self) -> Ordering {
                 // Widening f32 preserves finite order and signed zero. NaN payloads do not participate.
-                rtdb_value::float_order::cmp_f64(f64::from(self.0), f64::from(other.0))
+                self.order_key().cmp(&other.order_key())
             }
         }
 
@@ -121,6 +152,24 @@ total_float!(
 mod float_tests {
     use super::*;
     use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+    #[test]
+    fn persisted_keys_reflect_order_and_binary_samples_keep_payloads() {
+        let samples = [f64::NEG_INFINITY, -0.0, 0.0, f64::INFINITY, f64::NAN,
+            f64::from_bits(0xfff0_0000_0000_0001)];
+        for x in samples.map(F64) {
+            let encoded = serde_json::to_string(&x).unwrap();
+            assert_eq!(serde_json::from_str::<F64>(&encoded).unwrap(), x);
+            let physical = bincode::serialize(&x).unwrap();
+            assert_eq!(bincode::deserialize::<F64>(&physical).unwrap().0.to_bits(), x.0.to_bits());
+            for y in samples.map(F64) {
+                assert_eq!(x == y, encoded == serde_json::to_string(&y).unwrap());
+            }
+        }
+        assert!(serde_json::from_str::<F64>("0").is_err());
+        assert!(serde_json::from_str::<F64>("null").is_err());
+        assert!(serde_json::from_value::<F32>(serde_json::to_value(F64(1.0 + f64::EPSILON)).unwrap()).is_err());
+    }
 
     #[test]
     fn typed_floats_use_value_order_and_hash_equal_nans_together() {
@@ -179,6 +228,33 @@ pub enum Value {
 }
 
 impl Value {
+    /// Owned projection for binary identity preimages. Binary history itself
+    /// keeps physical bits. Normalize only the equivalence classes of Ord.
+    pub(crate) fn identity(&self) -> Self {
+        let mut value = self.clone();
+        value.normalize_floats();
+        value
+    }
+
+    fn normalize_floats(&mut self) {
+        let normalize = |value: &mut F64| {
+            if value.0.is_nan() { value.0 = f64::NAN; }
+        };
+        match self {
+            Self::Float64(value) => normalize(value),
+            Self::Point { lon, lat } => { normalize(lon); normalize(lat); }
+            Self::Vector(values) => {
+                for value in values {
+                    if value.0.is_nan() { value.0 = f32::NAN; }
+                }
+            }
+            Self::List(values) => values.iter_mut().for_each(Self::normalize_floats),
+            Self::Struct(fields) => fields.values_mut().for_each(Self::normalize_floats),
+            Self::Null | Self::Bool(_) | Self::Int64(_) | Self::Utf8(_) | Self::Binary(_)
+            | Self::Timestamp(_) | Self::Id(_) | Self::Decimal { .. } | Self::Geometry(_) => {}
+        }
+    }
+
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 
     pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {

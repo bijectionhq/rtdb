@@ -206,6 +206,8 @@ Counts add, extrema combine over their non-null values, and integer sums stay si
 Every group sum folds one `rtdb_value::exact_sum::LinearSum` (exact integer part, exact floating part, net non-null contributor count) in rows, section batches and fragments, and converts to the answer type once per group.
 A sum is null exactly when its net contributor count is zero.
 Floating group keys and extrema use the typed value order, with signed zeroes distinct and NaNs last.
+Typed human-readable records encode floating identities by the unsigned binary64 order key and reject keys outside the image of the declared width.
+Binary samples retain their payload bits, while bound scopes normalize NaNs recursively before binary serialization.
 Floating comparisons run against decoded prefix values to account for the difference between typed NaN order and the physical key order.
 A query containing a floating sum uses admitted row resolution and the configured read memory budget.
 A floating sum is the exact sum rounded once, so row order cannot change it, but a section fragment carries no exact floating state, so it keeps the row path.

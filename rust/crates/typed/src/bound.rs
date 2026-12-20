@@ -257,7 +257,10 @@ pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
 }
 
 /// The scope group's bytes: the scope columns' values in declared order.
-pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> { serde_json::to_vec(values).expect("a typed value encodes") }
+pub(crate) fn scope_bytes(values: &[Value]) -> Vec<u8> {
+    let identities: Vec<_> = values.iter().map(Value::identity).collect();
+    bincode::serialize(&identities).expect("a typed scope has a fixed serialization")
+}
 
 fn int(value: u64) -> Value { Value::Int64(i64::try_from(value).unwrap_or(i64::MAX)) }
 
@@ -426,6 +429,17 @@ mod tests {
         assert_eq!(ending(&committed, Some(&dropped)).collect::<Vec<_>>(), ["by_label"], "so does one that drops its index");
         assert_eq!(ending(&committed, Some(&with(bound(3, &["label"])))).count(), 0, "moving the maximum ends nothing");
         assert_eq!(ending(&with(None), None).count(), 0, "an unbounded table holds no bound");
+    }
+
+    #[test]
+    fn scope_identity_reflects_typed_equality_at_every_depth() {
+        let samples = [-0.0, 0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::from_bits(0xfff0_0000_0000_0001)];
+        let scope = |x| [Value::List(vec![Value::Float64(crate::model::F64(x))])];
+        for x in samples {
+            for y in samples {
+                assert_eq!(scope_bytes(&scope(x)) == scope_bytes(&scope(y)), scope(x) == scope(y));
+            }
+        }
     }
 
     #[test]

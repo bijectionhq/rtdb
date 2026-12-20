@@ -1369,6 +1369,8 @@ rule RefuseIncompatibleDefinition {
 -- An inherited root carrying the retired unplaced bound-parent layout refuses as unsupported.
 -- The minting prefix uses the declared row's logical cell.
 
+-- Bound addresses encode the declared tuple of typed identities in order, preserving signed zeros and identifying all NaNs at each width.
+-- Row projection and direct bound requests use the same address function.
 entity BoundRowsAtCut {
     cut: history/Cut
     max: Integer
