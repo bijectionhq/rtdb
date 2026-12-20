@@ -86,7 +86,16 @@ struct PreparedCensus {
     predecessor: Lsn,
     version: Version,
     sections: rtdb_history::Entry,
-    fold: rtdb_fold_persisted::census::CensusFold,
+    fold: CensusTransition,
+}
+
+#[derive(Clone)]
+enum CensusTransition {
+    Census(rtdb_fold_persisted::census::CensusFold),
+    Lineage {
+        census: rtdb_fold_persisted::census::CensusFold,
+        series: rtdb_fold_persisted::history::InstantSeriesManifest,
+    },
 }
 
 /// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
@@ -1401,16 +1410,19 @@ impl Committed {
                     scope_change,
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
-                head.restored(restore.clone())?.load_restore_census(&restore, snapshot.as_ref().ok_or_else(missing)?).await?
+                CensusTransition::Census(head.restored(restore.clone())?.load_restore_census(&restore, snapshot.as_ref().ok_or_else(missing)?).await?)
             }
             (None, Some(edit), None) => {
-                head.load_edited_census(edit.previous, &edit.declaration, snapshot.as_ref().ok_or_else(missing)?).await?
+                CensusTransition::Census(head.load_edited_census(edit.previous, &edit.declaration, snapshot.as_ref().ok_or_else(missing)?).await?)
             }
             (None, None, Some(mask)) if sections.section(TxBatch::NAME).is_none() => {
                 let snapshot = snapshot.as_ref().ok_or_else(missing)?;
                 let erases: Vec<_> = mask.erases.iter().map(|(issuer, through)| (issuer.0, through.0)).collect();
                 let masks = head.open_lineage_masks(&self.erase_reader, self.erase_ledger_bytes, &erases).await?;
-                head.load_lineage_mask_census(snapshot, &masks).await?
+                let census = head.load_lineage_mask_census(snapshot, &masks).await?;
+                let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
+                let series = head.meta.instant_series().rewrite_excluding(&closed)?;
+                CensusTransition::Lineage { census, series }
             }
             _ => return Err(invalid("A census snapshot must accompany one control transition")),
         };
@@ -1443,7 +1455,9 @@ impl Committed {
         &mut self, version: Version, erases: &[([u8; 16], u64)],
         correction: Option<rtdb_fold_persisted::sections::TextEraseCorrections>,
     ) -> Result<()> {
-        let census = self.take_prepared_census(version)?;
+        let CensusTransition::Lineage { census, series } = self.take_prepared_fold(version)? else {
+            return Err(invalid("The prepared census has no lineage projection"));
+        };
         let head = self.transactions.head().clone();
         let head = if let Some(evidence) = correction {
             let meta = head.meta.with_corrected_lineage_mask(version, erases, evidence)?.with_census_fold(census);
@@ -1451,12 +1465,20 @@ impl Committed {
         } else {
             head.with_folded_lineage_mask(version, erases, census)
         };
-        self.transactions.rebase(head)?;
+        let meta = head.meta.with_instant_series(series);
+        self.transactions.rebase(head.with_meta(Arc::new(meta)))?;
         self.since_root = SinceRoot { catalog: true, head: true };
         Ok(())
     }
 
     fn take_prepared_census(&mut self, version: Version) -> Result<rtdb_fold_persisted::census::CensusFold> {
+        match self.take_prepared_fold(version)? {
+            CensusTransition::Census(census) => Ok(census),
+            CensusTransition::Lineage { .. } => Err(invalid("An ordinary census cannot consume a lineage projection")),
+        }
+    }
+
+    fn take_prepared_fold(&mut self, version: Version) -> Result<CensusTransition> {
         self.prepared_census.take().filter(|prepared| prepared.version == version).map(|prepared| prepared.fold)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))
     }
@@ -2536,6 +2558,21 @@ mod stream_index_tests {
         let issuer = Uuid::from_u128(41);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = roots::empty(database, &catalogs);
+        let unit = rtdb_value::unit_digest::UnitDigest::of(b"unit/closed");
+        let sample = |at, attachment: &[u8]| rtdb_typed::instant::Sample {
+            at_micros: at, label: vec![1], value: vec![2], units: [attachment.to_vec()].into(),
+            accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
+        };
+        let key = rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey::new(
+            TableRef::new("app", "samples"), vec![1], vec![2],
+        );
+        let mut inherited = head.meta.instant_series().clone();
+        let kept = sample(1, b"unit/kept");
+        let block = rtdb_fold_persisted::persisted::timeseries_store::PersistedTimeSeriesBlock::from_samples(
+            Version(1), &[kept.clone(), sample(2, b"unit/closed")],
+        )?;
+        inherited.series.entry(key.clone()).or_default().append_entry(block)?;
+        let head = head.with_instant_series(inherited);
         let table = TableRef::new("app", "rows");
         let data_time = Timestamp(20);
         let moment = Timestamp(31);
@@ -2544,10 +2581,12 @@ mod stream_index_tests {
         let ledger = EraseLedger::new(Arc::clone(&catalogs.store), catalogs.store.as_ref().clone(), "test".into(), issuer, None);
         ledger.write(&catalogs.store, OwedEntry {
             position: 2, t_e: Timestamp(25), erase_by: Timestamp(100),
-            erased: &[], versions: &[], units: &[[1; 32]], resolves: &[],
+            erased: &[], versions: &[], units: &[unit.0], resolves: &[],
             scope: vec![issuer, database], inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
         }).await?;
-        let mask = LineageMask { erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default() };
+        let mask = LineageMask {
+            erases: vec![(issuer.into(), Version(2))], rows: Vec::new(), subjects: Default::default(),
+        };
         let erases = [(issuer.into_bytes(), 2)];
         let masks = head.open_lineage_masks(&catalogs.erase_reader, catalogs.erase_ledger_bytes, &erases).await?;
 
@@ -2584,6 +2623,7 @@ mod stream_index_tests {
         assert_eq!(state.head, Lsn(7));
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), None);
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), data_time);
+        assert_eq!(state.transactions.head().meta.instant_series().series[&key].blocks()[0].row_count, 2);
 
         let accepted = entry(current)?;
         state.make_resident(lsn, &accepted, None).await?;
@@ -2594,6 +2634,8 @@ mod stream_index_tests {
         assert_eq!(state.head, lsn);
         assert_eq!(state.transactions.head().meta.applied_erase_mask(issuer.into_bytes()), Some(2));
         assert_eq!(state.transactions.head().meta.census_fold().moment_time(), moment);
+        let series = state.transactions.head().meta.instant_series();
+        assert_eq!(series.series[&key].blocks()[0].samples()?, [kept]);
         Ok(())
     }
 
@@ -2722,7 +2764,7 @@ mod stream_index_tests {
         let accepted = marker(rtdb_value::coord::Lsn(7));
         state.prepared_census = Some(PreparedCensus {
             predecessor: state.head, version: marker_version, sections: accepted.sections.clone(),
-            fold: state.transactions.head().meta.census_fold().clone(),
+            fold: CensusTransition::Census(state.transactions.head().meta.census_fold().clone()),
         });
         state.apply(marker_lsn, accepted, 0).await.unwrap();
         assert_eq!(state.head, marker_lsn);

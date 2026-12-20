@@ -1263,3 +1263,6 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The same closure removes payloads from retained change delivery and from every embedded snapshot.
 -- A failed rewrite publishes no partially rewritten head.
 -- A live member cannot retire its images while any retained head still carries a reached sample or change payload.
+-- An ordered lineage mask identifies the newly reflected issuer prefixes.
+-- A receiver derives the census and the rewritten series from the same opened ledger ranges and installs them together.
+-- A child needs no subsequent local application transaction to remove inherited samples.

@@ -295,7 +295,7 @@ impl Forks<'_> {
             series.series.retain(|key, _| filter.entries().iter()
                 .any(|entry| entry.admits(&key.table, &key.place, &key.series_id)));
             series.events.retain(|_, edits| {
-                edits.retain(|edit| filter.entries().iter()
+                edits.retain(|(_, edit)| filter.entries().iter()
                     .any(|entry| entry.admits(&edit.table.table_ref(), &edit.place, &edit.series_id)));
                 !edits.is_empty()
             });

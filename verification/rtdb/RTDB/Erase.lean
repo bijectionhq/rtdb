@@ -24,5 +24,6 @@ import RTDB.Erase.Receipts
 import RTDB.Erase.Scope
 import RTDB.Erase.Views
 import RTDB.Erase.Reclamation
+import RTDB.Erase.Instant
 import RTDB.Erase.Temporal
 import RTDB.Erase.ForkDiscardFence

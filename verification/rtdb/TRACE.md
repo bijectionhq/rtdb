@@ -750,3 +750,12 @@ Nothing in this section was executed.
 The order and exclusive-end controls distinguish earlier masking from deleting a later replacement.
 The model assumes an admitted ordered stream, faithful address and sample projection and atomic publication of a single decision.
 It does not establish codec fidelity, crash durability or bitmap implementation correctness.
+
+### Inline instant-series erasure
+
+`RTDB.Erase.Instant.checkpoint_live` relates the slot projection of transaction blocks to `RTDB.Transaction.Instant.live` at each instant.
+It uses the transaction reducer, a birth version, floor bits and cut-stamped retractions.
+`rewrite_scan` projects rows with their bitmap columns and `resume_scan` preserves masked equivalence through the suffix.
+The Rust owners are `fold-persisted/src/persisted/timeseries_store/sample_retention.rs`, the transaction delta fold and `tx/src/replay.rs` for inherited closure.
+The theorem assumes authenticated decoding of the kept slots, monotone closure and an admitted cut.
+It does not establish byte-codec correctness, the authenticity of ledger observations or physical provider deletion.

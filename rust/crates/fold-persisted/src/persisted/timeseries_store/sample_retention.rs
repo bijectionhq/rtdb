@@ -39,7 +39,7 @@ impl InstantSeriesManifest {
         use rtdb_typed::instant::Op;
         let mut next = self.retain_samples(|sample| sample.at_micros <= limit)?;
         next.events.retain(|_, edits| {
-            edits.retain_mut(|edit| match &mut edit.op {
+            edits.retain_mut(|(_, edit)| match &mut edit.op {
                 Op::Put(sample) => sample.at_micros <= limit,
                 Op::Point(at) => *at <= limit,
                 Op::Span { from, to } => {

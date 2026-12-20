@@ -644,6 +644,11 @@ impl IndexHead {
             }
             IndexFamily::Punctured(record) => self.catalog.puncture(record),
             IndexFamily::LineageMask(record) => {
+                // The index-only fold has no ledger reader. It cannot certify a
+                // reflected prefix over inline rows without the prepared census.
+                if !self.instant_series.series.is_empty() || !self.instant_series.events.is_empty() {
+                    return Err(invalid("A series lineage mask requires its opened issuer prefixes"));
+                }
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
                 self.erasure.record_lineage_masks(self.cut.basis.version(), &erases);
                 self.text_epochs = TextEpochs::default();

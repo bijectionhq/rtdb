@@ -334,3 +334,6 @@ The rewrite projects both the floor bitmap and each later bitmap through the sur
 An interrupted writer can leave an older root, a claimed upload or an outstanding log frame.
 Ordinary image and frame retirement still cover those copies.
 The collector requires each retained head to be unchanged by the same closure projection before settling its images.
+Replay opens the newly reflected issuer ranges against the predecessor once for both the census and the inline projection.
+An index-only fold without the ledger cannot advance that mask over retained series.
+The same control entry rewrites inherited samples even when the child accepts no application writes.
