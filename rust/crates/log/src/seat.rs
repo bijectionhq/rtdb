@@ -3617,9 +3617,18 @@ mod tests {
         assert_eq!(seat.writer.recover_append(&seat.log, old.segment.id, 1).await,
             Ok(Some(Recovered::Resumed { through: b.last() })));
         assert_eq!(queued.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
+        let next = Lsn(b.last().0 + 1);
+        let fresh = seat.send_group(&send(next), AppendKind::Other, None).await.unwrap();
+        let c = fresh.expectation();
+        let fresh = fresh.await.unwrap();
+        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(c)]);
         drop(queued);
         assert_eq!(old.retained_claims(), snapshot);
         assert!(!old.same_opening(&seat.stand()));
+        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(c)]);
+        let observed = fresh.observe();
+        assert_eq!(observed.end, next);
+        seat.require_settlement(&[observed.packet]).unwrap();
         assert!(seat.stand().retained_claims().is_empty());
         assert!(seat.stand().is_current_authority());
     }

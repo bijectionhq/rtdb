@@ -3067,9 +3067,17 @@ mod tests {
         ).await.unwrap() else { panic!("expected idle seat A") };
         let completed_a = pending_a.complete().await;
 
+        let second_at = Lsn(s1.genesis.base.0 + 2);
+        let second = seg_log_a.seated_on().unwrap().send_group(
+            &[(second_at, KeeperRecord::plain(Bytes::from_static(b"second"), [3; 32]))],
+            AppendKind::Other, None,
+        ).await.unwrap().await.unwrap();
+        assert_eq!(second.authority(), ObservedAuthority::CurrentActive);
+        assert!(witnessed_a.unfolded(Lsn(second_at.0 + 1)).is_empty());
+
         // Writer B takes over after quiet silence and A withdraws its stale capability before observing the late reply.
         world.lock().unwrap().silence([1; 32]);
-        let Sealed::Hot { .. } = handle_b.seal(
+        let Sealed::Hot { head: head_b, writer: writer_b } = handle_b.seal(
             logkeeper_contract::SealEnvelope::new(&db, head_a.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { panic!("expected takeover writer B") };
         let _ = seat_a.withdraw().await;
@@ -3084,6 +3092,34 @@ mod tests {
             witnessed_a.unfolded(Lsn(s1.genesis.base.0 + 2)).iter().map(|w| w.through).collect::<Vec<_>>(),
             [Lsn(s1.genesis.base.0 + 1)],
         );
+        assert_eq!(second.authority(), ObservedAuthority::HistoricalOnly);
+        let late = second.observe();
+        assert_eq!((late.at, late.end, late.authority), (second_at, second_at, ObservedAuthority::HistoricalOnly));
+        assert!(late.packet.follows(&observed.packets[0]));
+        let next = Lsn(second_at.0 + 1);
+        assert_eq!(writer_b.segment().genesis.base, next);
+        let successor = SeatedLog {
+            log: {
+                let state = world.lock().unwrap();
+                crate::PoolLog::over(
+                    rtdb_effects::system::monotonic(), handle_b, state.segment_keys(), state.identities(),
+                    crate::CellLimits::TEST_DEFAULT, Scope { cell: db.cell.clone(), pool: db.pool.clone() },
+                ).database(database)
+            },
+            writer: Arc::new(crate::seat::Seat::new(writer_b, Vec::new(), std::time::Instant::now)),
+            epoch: WriterEpoch(head_b.version.0),
+            witnessed: Arc::new(crate::WitnessedTime::new()),
+        };
+        let history = [observed.packets[0].clone(), late.packet];
+        assert_eq!(successor.require_settlement(&history), Err(SegmentLogError::Unavailable));
+        assert!(successor.witnessed.unfolded(next).is_empty());
+        let fresh = successor.send_group(
+            &[(next, KeeperRecord::plain(Bytes::from_static(b"successor"), [4; 32]))],
+            AppendKind::Other, None,
+        ).await.unwrap().await.unwrap().observe();
+        assert_eq!((fresh.end, fresh.authority), (next, ObservedAuthority::CurrentActive));
+        successor.require_settlement(&[fresh.packet]).unwrap();
+        assert_eq!(successor.require_settlement(&history), Err(SegmentLogError::Unavailable));
     }
 
     #[tokio::test]
