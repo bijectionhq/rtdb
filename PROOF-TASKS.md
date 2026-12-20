@@ -3675,6 +3675,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
     The installed predecessor fixes the staged interval, and a fresh observation checks the active seat after replay.
     `System.Multi.RecoveredImage.Election.cut` derives freshness from a changed Hot identity.
     `Suffix.between_heads` derives the intervening decoded fold across a finite Hot history, including equal cuts.
+    Directory.cuts_iff derives matching admission and partial observations from readable status, retry, publish and work probes along the installed paths.
     `Suffix.successors` locates a committed occurrence inside the protected prefix and `Suffix.absorbed` excludes a miss through masking and repeated takeover.
     `SeatStatus::opened_checkpoint` captures the hydrated catalog and physical suffix start before catch-up and reports them only after a serving open.
     Binding native packet verification, catalog contents and the scoped seat observations to those ideal steps remains a refinement obligation.

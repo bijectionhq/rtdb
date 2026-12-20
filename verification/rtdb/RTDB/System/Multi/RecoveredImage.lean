@@ -823,17 +823,72 @@ theorem Directory.common_cut_iff (x y : Directory A) :
   exact ⟨fun h path l r => (h path l r).1,
     fun h path l r => ⟨h path l r, Directory.probe_guards (h path l r)⟩⟩
 
+/-- Status never applies the retry duration. It separates root expiry
+from a perpetual answer lapse, even if a later row fetch fails. -/
+private theorem status_expired (s : Retained.State A) (k : Retained.Slot) :
+    Retained.observe s (.status k) 0 true true = .expired ↔
+      Retained.reached s.floor k.horizon = true := by
+  cases h : Retained.reached s.floor k.horizon with
+  | true => simp [Retained.observe, Retained.Query.slot, h]
+  | false =>
+    cases row : s.rows k with
+    | none => simp [Retained.observe, Retained.Query.slot, h, row]
+    | some entry =>
+      cases body : entry.body <;>
+        simp [Retained.observe, Retained.Query.slot, h, row, body, Retained.compareBody]
+
+theorem Directory.all_probes {x y : Directory A}
+    (read : ∀ q n, x.probe (q, n, true, true) = y.probe (q, n, true, true)) :
+    ∀ p, x.probe p = y.probe p := by
+  rintro ⟨q, n, available, caught⟩
+  have work := congrArg Prod.snd (Option.some.inj (read q n))
+  have status := congrArg Prod.fst (Option.some.inj (read (.status q.slot) 0))
+  have expiry : Retained.reached x.floor q.slot.horizon = true ↔
+      Retained.reached y.floor q.slot.horizon = true :=
+    (status_expired (annotate x (Retained.project [])) q.slot).symm.trans
+      ((iff_of_eq (congrArg (fun o => o = Retained.Observation.expired) status)).trans
+        (status_expired (annotate y (Retained.project [])) q.slot))
+  change x.unconsumed q.slot = y.unconsumed q.slot at work
+  cases caught with
+  | false => simp [Directory.probe, Directory.observe, Retained.observe, work]
+  | true =>
+    cases available with
+    | true => exact read q n
+    | false =>
+      cases hx : Retained.reached x.floor q.slot.horizon <;>
+        cases hy : Retained.reached y.floor q.slot.horizon <;>
+        simp [Directory.probe, Directory.observe, Retained.observe, annotate, work, hx, hy] at expiry ⊢
+
+/-- Only readable probes on the installed history are needed. This is
+a semantic comparison, never permission to pretend a failed fetch worked. -/
+theorem Directory.cuts_iff (x y : Directory A) :
+    x.joint = y.joint ↔
+      ∀ path : List (Retained.Event A),
+        Logkeeper.Fold.guarded Directory.permits Directory.step x path →
+        ∀ q n, (path.foldl Directory.step x).probe (q, n, true, true) =
+          (path.foldl Directory.step y).probe (q, n, true, true) := by
+  unfold Directory.joint
+  rw [Logkeeper.Catalog.Factors.cuts_iff]
+  constructor
+  · exact fun h path legal q n => (h path legal).1 (q, n, true, true)
+  · intro h path legal
+    have probes := Directory.all_probes (h path legal)
+    exact ⟨probes, Directory.probe_guards probes⟩
+
 theorem Directory.distinguish {x y : Directory A} (different : x.joint ≠ y.joint) :
     ∃ path : List (Retained.Event A),
       Logkeeper.Fold.guarded Directory.permits Directory.step x path ∧
       Logkeeper.Fold.guarded Directory.permits Directory.step y path ∧
-      ∃ p, (path.foldl Directory.step x).probe p ≠ (path.foldl Directory.step y).probe p := by
+      ∃ q n, (path.foldl Directory.step x).probe (q, n, true, true) ≠
+        (path.foldl Directory.step y).probe (q, n, true, true) := by
   apply Classical.byContradiction
   intro absent
   apply different
   apply (Directory.common_cut_iff x y).mpr
-  intro path l r p
-  exact Classical.byContradiction fun h => absent ⟨path, l, r, p, h⟩
+  intro path l r
+  apply Directory.all_probes
+  intro q n
+  exact Classical.byContradiction fun h => absent ⟨path, l, r, q, n, h⟩
 
 /-- The total receipt fold used by replay ignores an occupied grant.
 This says nothing about permission to order that grant. -/
@@ -1855,7 +1910,11 @@ theorem Suffix.between_heads
       events (xs' ++ ys') = events (xs ++ ys) ++ events [extra] ∧
       replay src read'.view ys' = (replay src read.view ys).bind (fun base => replay src base [extra]) ∧
       ∀ replacement : Directory A,
-        ((events ys).foldl Directory.step read.view.2).joint = replacement.joint →
+        (∀ path : List (Retained.Event A),
+          Logkeeper.Fold.guarded Directory.permits Directory.step
+            ((events ys).foldl Directory.step read.view.2) path →
+          ∀ q n, (path.foldl Directory.step ((events ys).foldl Directory.step read.view.2)).probe
+            (q, n, true, true) = (path.foldl Directory.step replacement).probe (q, n, true, true)) →
         ∃ reached, (events [extra]).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
           replacement = some reached ∧
           ((events ys').foldl Directory.step read'.view.2).joint = reached.joint := by
@@ -1892,7 +1951,7 @@ theorem Suffix.between_heads
   have ran := (directory_realization _ (coherent _) _ delta).1
   rw [rows] at same
   rw [rows', eq, Retained.checkpoint]
-  exact Directory.follow_joint same ran
+  exact Directory.follow_joint ((Directory.cuts_iff _ _).mpr same) ran
 
 end General
 
@@ -2446,6 +2505,22 @@ theorem interrupted_absorption :
       some .unavailable := by
   decide
 
+/-- The selected row can be unavailable in both histories. Catch-up
+alone cannot turn this equality into permission to reuse a slot. -/
+theorem hidden_grant :
+    let vacant := directory (Retained.project ([] : List (Retained.Event Nat)))
+    let used := directory (Retained.project [.tx (decision 90), .restore 44 45])
+    vacant.observe (.retry request) 10 false true = used.observe (.retry request) 10 false true ∧
+    vacant.observe (.retry request) 10 true false = used.observe (.retry request) 10 true false ∧
+    vacant.joint ≠ used.joint := by
+  intro vacant used
+  refine ⟨rfl, rfl, ?_⟩
+  intro same
+  have read := (Directory.cuts_iff vacant used).mp same [] True.intro (.retry request) 10
+  have impossible : (Retained.Observation.miss : Retained.Observation Nat) = .unverifiable 45 :=
+    congrArg Prod.fst (Option.some.inj read)
+  cases impossible
+
 /-- Equal unanswered cancellations can leave the value unchanged on
 both sides. A recorded refusal rolled back before the reply still occupies
 the key. At the bounded horizon the floor alone settles both histories. -/
@@ -2577,6 +2652,8 @@ end Witnesses
 #print axioms Suffix.miss
 #print axioms Run.physical
 #print axioms Run.extension
+#print axioms Directory.cuts_iff
+#print axioms Directory.distinguish
 #print axioms Suffix.between_heads
 #print axioms journal_member
 #print axioms absorbed_row
