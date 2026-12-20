@@ -134,8 +134,9 @@ struct Node {
     // None means heterogeneous. A leaf always supplies both exact sets.
     label: Option<Arc<[u8]>>,
     units: Option<Arc<[UnitDigest]>>,
-    expires: Option<i64>,
-    live: bool,
+    // None denotes an unbounded deadline, later than every signed timestamp.
+    earliest: Option<i64>,
+    latest: Option<i64>,
     children: Option<(Arc<Node>, Arc<Node>)>,
 }
 
@@ -150,8 +151,8 @@ impl Node {
             piece: left.piece.branch(right.piece),
             label: if left.label == right.label { left.label.clone() } else { None },
             units: if left.units == right.units { left.units.clone() } else { None },
-            expires: left.expires.into_iter().chain(right.expires).min(),
-            live: left.live && right.live,
+            earliest: left.earliest.into_iter().chain(right.earliest).min(),
+            latest: left.latest.zip(right.latest).map(|(a, b)| a.max(b)),
             children: Some((left, right)),
         })
     }
@@ -180,16 +181,16 @@ impl Node {
         }
     }
 
-    fn visit(&self, window: Span, gap: Span, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
-        if gap.excludes(self.piece.span) { return Ok(()); }
+    fn visit(&self, window: Span, gap: Span, time: Timestamp, visit: &mut impl FnMut(&Self, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
+        if gap.excludes(self.piece.span) || self.latest.is_some_and(|end| time.0 >= end) { return Ok(()); }
         if self.piece.span.intact_in(gap, window) && let Some(units) = &self.units
             && let Visit::Done = visit(self, units)?
         {
             return Ok(());
         }
         let (left, right) = self.children.as_ref().expect("a covered leaf has exact policy and dependencies");
-        left.visit(window, gap, visit)?;
-        right.visit(window, gap, visit)
+        left.visit(window, gap, time, visit)?;
+        right.visit(window, gap, time, visit)
     }
 }
 
@@ -200,12 +201,17 @@ pub struct Index(Option<Arc<Node>>);
 
 impl Index {
     pub fn put(&mut self, version: Version, sample: &Sample) {
+        // A nonpositive relative lifetime is invisible even at the first instant.
+        let deadline = match sample.expires_after_micros {
+            Some(offset) if offset <= 0 => Some(i64::MIN),
+            _ => sample.expires_micros,
+        };
         let leaf = Arc::new(Node {
             piece: Piece::leaf(version, sample),
             label: Some(Arc::from(sample.label.as_slice())),
             units: Some(sample.units.iter().map(|u| UnitDigest::of(u)).collect()),
-            expires: sample.expires_micros,
-            live: sample.expires_after_micros.is_none_or(|offset| offset > 0),
+            earliest: deadline,
+            latest: deadline,
             children: None,
         });
         self.0 = Some(match &self.0 { Some(root) => root.put(leaf), None => leaf });
@@ -227,7 +233,7 @@ impl Index {
 
     // Each surviving append lies inside exactly one displaced interval.
     // Walk the complement in order, even when a mask starts before the window.
-    fn gaps(&self, window: Span, overlay: &Reduction,
+    fn gaps(&self, window: Span, overlay: &Reduction, time: Timestamp,
         mut visit: impl FnMut(&Node, &[UnitDigest]) -> Result<Visit>) -> Result<()> {
         let Some(root) = &self.0 else { return Ok(()) };
         let mut lo = window.lo;
@@ -235,12 +241,12 @@ impl Index {
             if last < lo { continue; }
             if first > window.hi { break; }
             if lo < first {
-                root.visit(window, Span { lo, hi: first - 1 }, &mut visit)?;
+                root.visit(window, Span { lo, hi: first - 1 }, time, &mut visit)?;
             }
             if last >= window.hi { return Ok(()); }
             lo = last + 1;
         }
-        root.visit(window, Span { lo, hi: window.hi }, &mut visit)
+        root.visit(window, Span { lo, hi: window.hi }, time, &mut visit)
     }
 
     /// The caller has already admitted every staged put and retained its units.
@@ -255,7 +261,7 @@ impl Index {
         let Some(window) = Span::new(lo, hi) else { return Ok(stream) };
         let mut staged = overlay.append.range(lo..=hi).map(|(_, row)| row)
             .filter(|row| super::visible(row, time, access, visibility, place, &closed)).peekable();
-        self.gaps(window, overlay, |node, units| {
+        self.gaps(window, overlay, time, |node, units| {
             let label = match visibility {
                 None => None,
                 Some(PLACE) => Some(place),
@@ -265,9 +271,9 @@ impl Index {
                 Some(_) => node.label.as_deref(),
             };
             if !access.admits(label) { return Ok(Visit::Done); }
-            if !node.live || node.expires.is_some_and(|end| time.0 >= end) {
-                // An expired minimum only excludes the whole run at a leaf.
-                return Ok(if node.children.is_some() { Visit::Descend } else { Visit::Done });
+            if node.earliest.is_some_and(|end| time.0 >= end) {
+                // The latest deadline has not passed, so this run is mixed.
+                return Ok(Visit::Descend);
             }
             if units.iter().any(|unit| !erasure.contains_unit(unit) && closed(unit)) {
                 return Ok(Visit::Done);
@@ -326,7 +332,7 @@ mod tests {
                     assert_eq!(a.join(b), Some(span));
                     let mut joined = Stream::default();
                     for part in [a, b] {
-                        index.0.as_ref().unwrap().visit(span, part, &mut |node, _| {
+                        index.0.as_ref().unwrap().visit(span, part, Timestamp(4), &mut |node, _| {
                             joined.append(node.piece);
                             Ok(Visit::Done)
                         }).unwrap();
@@ -379,6 +385,28 @@ mod tests {
         overlay.apply(Version(0), &Op::Put(sample(255)));
         assert_eq!(digest(cover(&overlay, 0, 255)), staged);
         assert_eq!(digest(cover(&index, 0, 254)), digest(cover(&overlay, 0, 254)));
+    }
+
+    #[test]
+    fn latest_expiry_prunes_mixed_units_but_an_unbounded_replacement_reopens_the_path() {
+        let mut index = Index::default();
+        for at in 0..256 {
+            let mut row = sample(at);
+            row.units = [vec![at as u8; 8]].into();
+            row.expires_micros = Some(3 + at % 2);
+            index.put(Version(1), &row);
+        }
+        let window = Span::new(0, 255).unwrap();
+        index.gaps(window, &Reduction::default(), Timestamp(4), |_, _| panic!("expired run")).unwrap();
+        let held = index.clone();
+        let survivor = sample(255);
+        index.put(Version(2), &survivor);
+        let mut expected = Stream::default();
+        expected.push(Version(2), &survivor);
+        assert_eq!(digest(cover(&index, 0, 255)), digest(expected));
+        assert_eq!(digest(cover(&held, 0, 255)), digest(Stream::default()));
+        index.remove(255, 255);
+        assert_eq!(index.0.as_ref().unwrap().latest, Some(4));
     }
 
     #[test]

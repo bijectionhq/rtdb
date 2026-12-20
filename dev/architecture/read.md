@@ -256,6 +256,10 @@ A covered subtree can be reused only when its common radix prefix stays clear of
 For example, inserting 3 after starts 0 and 2 must pair 2 with 3 before joining 0.
 The recipe retains units from all staged puts even when outside the window, superseded or withheld.
 Only unmasked visible committed runs add committed custody.
+The earliest and latest deadlines replace the minimum and the separate relative-lifetime flag.
+A nonpositive relative lifetime ends at the least signed timestamp, and an unbounded leaf makes its ancestors unbounded above.
+A passed finite maximum prunes the subtree before inspecting attachments, even across mixed labels or units.
+The extra deadline costs constant space per node and is recomputed only on rebuilt paths.
 On an exact index, mixed governed sample labels or a failed lifetime bound reopen the branch down to decisive children.
 A denied common label or a closed common attachment excludes the run, while one expired leaf cannot suppress its sibling.
 The ordered walk merges custody directly into the private selection and discards it on admission failure or cancellation.

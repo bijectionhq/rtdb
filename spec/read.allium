@@ -44,6 +44,8 @@
 -- A whole branch can supply its ordered commitment only when all starts pass current label, expiry and closure policy.
 -- Resolve heterogeneous attachments down to exact runs and admit every distinct unit before returning evidence.
 -- At an exact cut, descend in signed order on mixed governed labels or an inconclusive lifetime bound, omitting only proven invisible runs.
+-- A finite latest deadline at or before the cut excludes the entire run even across mixed units and labels.
+-- A member without a deadline prevents this exclusion, and nonpositive relative lifetimes are invisible even at the first instant.
 -- A closed common attachment excludes the run, but an expired minimum cannot exclude a live sibling.
 -- Reuse an admitted unit only within this selection under its fixed closure mask.
 -- Refusal during the ordered walk discards the partial commitment and custody together.

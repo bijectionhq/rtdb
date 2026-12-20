@@ -295,6 +295,26 @@ theorem reuse_open (a : Int → Option α) (ops : List (Op α)) (lo hi : Int)
   · intro allOpen u hu _
     exact allOpen u (Or.inr hu)
 
+/-- An unbounded child prevents pruning. Otherwise the branch deadline
+is the later of its two child deadlines, independent of labels and units. -/
+def later : Option Int → Option Int → Option Int
+  | some a, some b => some (max a b)
+  | _, _ => none
+
+def elapsed (now : Int) (deadline : Option Int) : Prop :=
+  ∃ t, deadline = some t ∧ t ≤ now
+
+theorem later_elapsed (now : Int) (a b : Option Int) :
+    elapsed now (later a b) ↔ elapsed now a ∧ elapsed now b := by
+  cases a <;> cases b <;> simp [elapsed, later, Int.max_le]
+
+theorem expired_branch (now : Int) (a b : Option Int) (left right : List α)
+    (keep : α → Bool) (la : elapsed now a → left.filter keep = [])
+    (rb : elapsed now b → right.filter keep = []) (done : elapsed now (later a b)) :
+    (left ++ right).filter keep = [] := by
+  obtain ⟨l, r⟩ := (later_elapsed now a b).mp done
+  simp [List.filter_append, la l, rb r]
+
 theorem expiry_minimum_is_not_uniform :
     ([5, 6] : List Nat).filter (fun endTime => decide (5 < endTime)) = [6] := by
   decide
