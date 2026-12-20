@@ -181,6 +181,7 @@ impl Schema for Lineage {
                 database_id: Some(ancestor.database_id.to_vec()),
                 forked_at: Some(ancestor.forked_at),
             }).collect(),
+            restore_cap_count: Some(self.restore_cap_count as u64),
             caps: self.caps.iter().map(|cap| proto::ForkCapEntry {
                 at: Some(cap.at),
                 position: Some(cap.position),
@@ -238,6 +239,11 @@ impl Schema for Lineage {
                 return Err(invalid("A lineage snapshot sets a fork cap's valid time twice"));
             }
         }
+        let restore_cap_count = usize::try_from(required(snapshot.restore_cap_count, "the restore cap count")?)
+            .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
+        if restore_cap_count > caps.len() || caps[..restore_cap_count].iter().any(|cap| cap.valid_time.is_some()) {
+            return Err(invalid("The restore cap partition is invalid"));
+        }
         let mut fork_pins = ForkPins::default();
         for pin in snapshot.fork_pins {
             let child = id16(pin.child, "a pinned fork's child")?;
@@ -273,6 +279,7 @@ impl Schema for Lineage {
                 forked_at: required(ancestor.forked_at, "an ancestor's fork position")?,
             })).collect::<Result<_>>()?,
             caps,
+            restore_cap_count,
             fork_pins,
             restores: snapshot.restores.into_iter().map(decode_restore).collect::<Result<_>>()?,
             evicted_restore: snapshot.evicted_restore.into_iter().map(|mark| Ok(EvictedRestore {
@@ -1212,6 +1219,9 @@ mod tests {
         assert_eq!(reopened.evicted_restore.len(), 2);
         let encoded = lineage.encode()?;
         let original = proto::LineageSnapshot::decode(encoded.as_slice()).unwrap();
+        let mut invalid_partition = original.clone();
+        invalid_partition.restore_cap_count = Some(invalid_partition.caps.len() as u64 + 1);
+        assert!(Lineage::try_decode(&invalid_partition.encode_to_vec()).is_err());
         let mut missing = original.clone();
         missing.evicted_restore.remove(0);
         assert!(Lineage::try_decode(&missing.encode_to_vec()).is_err());

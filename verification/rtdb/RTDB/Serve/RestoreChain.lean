@@ -357,6 +357,15 @@ theorem birth_above_markers (spans : List (Nat × Nat)) (first : Nat) :
       exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left _ _)
     · exact Nat.lt_of_lt_of_le (ih s prior) (Nat.le_max_right _ _)
 
+/-- The stored partition survives a partial materialization even when both sides contain equal caps. -/
+theorem receipt_caps_after_materialization {Cap : Type} (keep : Cap → Bool) (restore birth : List Cap) :
+    ((restore ++ birth).filter keep).drop (restore.filter keep).length = birth.filter keep := by
+  rw [List.filter_append]
+  generalize restore.filter keep = prefix
+  induction prefix with
+  | nil => rfl
+  | cons _ rest ih => exact ih
+
 /-! Negative controls: each guard-ablated step breaks the law named beside it. -/
 
 namespace Controls
@@ -365,6 +374,10 @@ private def oldest : Link := ⟨5, none⟩
 private def second : Link := ⟨9, none⟩
 private def linked : Link := ⟨9, some 5⟩
 private def skipped : Link := ⟨4, none⟩
+
+theorem coordinates_do_not_identify_a_birth :
+    ([(3, 13), (3, 13)] : List (Nat × Nat)).drop 1 = [(3, 13)] ∧
+    ([(3, 13), (3, 13)] : List (Nat × Nat)).filter (fun cap => cap != (3, 13)) = [] := by decide
 
 theorem suffix_loss_survives_unanchored_walk :
     walk .unanchored [linked, oldest] = some .birth ∧

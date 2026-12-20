@@ -31,6 +31,8 @@ pub(crate) struct Lineage {
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
     pub(crate) caps: Vec<ForkCap>,
+    /// Restore caps form a prefix. A birth cap can have exactly the same coordinates.
+    pub(crate) restore_cap_count: usize,
     pub(crate) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(crate) restores: Vec<Restore>,
@@ -61,7 +63,7 @@ pub(crate) struct UndoneSpan {
 impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
-            id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
+            id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(), restore_cap_count: 0,
             fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
             inherited_undone: Vec::new(),
         }
@@ -87,7 +89,17 @@ impl Lineage {
         self.undone_spans().any(|span| span.cap < position && position < span.marker)
     }
 
-    pub(crate) fn clear_caps(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
+    pub(crate) fn clear_caps(&mut self, at: u64) {
+        self.restore_cap_count = self.caps[..self.restore_cap_count].iter().filter(|cap| cap.at > at).count();
+        self.caps.retain(|cap| cap.at > at);
+    }
+
+    pub(super) fn add_restore_cap(&mut self, cap: ForkCap) {
+        self.caps.insert(self.restore_cap_count, cap);
+        self.restore_cap_count += 1;
+    }
+
+    pub(super) fn birth_caps(&self) -> &[ForkCap] { &self.caps[self.restore_cap_count..] }
 
     pub(crate) fn materialize(&mut self, at: u64) {
         self.clear_caps(at);
@@ -115,19 +127,15 @@ impl Lineage {
     pub fn fork_caps(&self) -> &[ForkCap] { &self.caps }
 
     /// The tightest `(system_time, position, valid_time)` cut of every fork or restore whose basis root holds this file.
-    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { self.tightest_cap(capped_at, |_| true) }
+    pub fn inherited_cap(&self, capped_at: Version) -> Option<ForkCap> { Self::tightest_cap(&self.caps, capped_at) }
 
-    /// The cap over a file of `rtdb$receipts`: that of the forks alone. A restore leaves every receipt row in place, since
-    /// the row is the only evidence that its key was used. A restore's cap is the one its undone interval names, and
-    /// what it would have hidden is judged by [`Self::receipt_undone`] instead.
+    /// Restore leaves the used key in place. Only a birth limits the receipts transferred to a child.
     pub(crate) fn receipt_cap(&self, capped_at: Version) -> Option<ForkCap> {
-        self.tightest_cap(capped_at, |cap| {
-            cap.valid_time.is_some() || !self.undone_spans().any(|span| (span.cap, span.marker) == (cap.position, cap.at))
-        })
+        Self::tightest_cap(self.birth_caps(), capped_at)
     }
 
-    fn tightest_cap(&self, capped_at: Version, applies: impl Fn(&ForkCap) -> bool) -> Option<ForkCap> {
-        let mut iter = self.caps.iter().filter(|cap| capped_at.0 <= cap.at && applies(cap));
+    fn tightest_cap(caps: &[ForkCap], capped_at: Version) -> Option<ForkCap> {
+        let mut iter = caps.iter().filter(|cap| capped_at.0 <= cap.at);
         let first = *iter.next()?;
         Some(iter.fold(first, |acc, cap| {
             let tighter_system = if (cap.system_time, cap.position) < (acc.system_time, acc.position) {

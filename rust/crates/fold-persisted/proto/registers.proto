@@ -97,6 +97,8 @@ message LineageSnapshot {
   reserved 12;
   // The undone intervals of the history this database was born from, which judge its inherited rtdb$receipts rows.
   repeated UndoneSpanEntry inherited_undone = 13;
+  // Restore caps precede birth caps. Only birth caps restrict inherited receipts.
+  optional uint64 restore_cap_count = 14;
 }
 
 message PublicationAddressEntry {

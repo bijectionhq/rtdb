@@ -267,7 +267,7 @@ impl Lineage {
             self.fork_pins.pin_fork(kept.child, PinnedRoot { at: rtdb_value::coord::Lsn(restore.through), root: restore.root })?;
         }
         self.record_restore(restore);
-        self.caps.push(ForkCap { at, position, system_time: cap, valid_time: None });
+        self.add_restore_cap(ForkCap { at, position, system_time: cap, valid_time: None });
         Ok(())
     }
 

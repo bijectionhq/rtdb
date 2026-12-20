@@ -69,6 +69,7 @@ impl DbHead {
             id: index.lineage.id,
             succeeds_loss: Some(predecessor),
             inherited_undone: index.lineage.heritable_undone(),
+            restore_cap_count: index.lineage.restore_cap_count,
             caps: std::mem::take(&mut index.lineage.caps),
             ..Lineage::genesis(database)
         };
@@ -94,7 +95,7 @@ impl DbHead {
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
     pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
-        if self.index.lineage.caps.contains(&cap) {
+        if self.index.lineage.birth_caps().contains(&cap) {
             return self.clone();
         }
         let mut next = self.clone();
@@ -158,6 +159,7 @@ impl DbHead {
                 succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
                 ancestors: _, // (3)
                 caps: fork_caps, // (3)
+                restore_cap_count, // (3)
                 restores: _, // (2): the parent's restores are positions of the parent's feed
                 evicted_restore: _, // (2)
                 fork_pins: _, // (2)
@@ -274,7 +276,7 @@ impl DbHead {
         let index = IndexHead {
             witness: *witness,
             lineage: Lineage {
-                id: *lineage, depth: fork_depth, caps: fork_caps,
+                id: *lineage, depth: fork_depth, caps: fork_caps, restore_cap_count: *restore_cap_count,
                 inherited_undone: index.lineage.heritable_undone(), ..fresh.lineage.clone()
             },
             definitions: Definitions { tables: definitions, changed: None },
@@ -445,6 +447,13 @@ mod tests {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         assert_eq!(child.inherited_file_cap(&receipts, Version(9)), None, "an inherited restore still caps no receipt file");
         assert!(child.inherited_cap(Version(9)).is_some());
+        let coincident = ForkCap { at: 13, position: 3, system_time: Timestamp(300), valid_time: None };
+        let capped = child.with_birth_cap(coincident);
+        let reopened = DbHead::restore(&capped.snapshots()?, &crate::catalog::roots::base_inventory())?;
+        assert_eq!(reopened.inherited_file_cap(&receipts, Version(9)), Some(coincident));
+        let partial = reopened.materialized_through(10);
+        assert_eq!(partial.inherited_file_cap(&receipts, Version(9)), Some(coincident));
+        assert_eq!(partial.materialized_through(13).inherited_file_cap(&receipts, Version(9)), None);
 
         let imported = child.imported_birth([3; 16], CHILD)?;
         assert_eq!(undone(&imported), expected, "a replacement of a child judges by the whole history");
