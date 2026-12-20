@@ -69,7 +69,7 @@ impl Runner for Memory {
 
     async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
-        let enrolled = self.parent.enroll_cursor(ChangeCursor::Commit(Version(after)), pin, &PRINCIPAL, self.now)?;
+        let enrolled = self.parent.enroll_cursor(ChangeCursor::Commit(Version(after)), pin, &PRINCIPAL, self.now, None)?;
         if self.cursors.insert(pin, enrolled).is_some() {
             return Err("the cursor pin was already enrolled".into());
         }
