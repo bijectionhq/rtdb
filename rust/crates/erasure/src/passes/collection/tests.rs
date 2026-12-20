@@ -1781,22 +1781,29 @@ async fn an_absent_child_without_a_receipt_keeps_its_disposal_hold() {
 }
 
 #[tokio::test]
-async fn a_disposing_child_hold_waits_for_a_prepared_disposal_to_settle() {
+async fn parent_retries_prepared_children_past_a_held_prefix_and_survives_lost_release() {
     let (cell, store) = fixture();
     cell.create(DATABASE).await;
-    let store_ref = store.as_ref();
-    lineage::hold_disposing_child(store_ref, DATABASE, CHILD).await.unwrap();
-    CollectionRecords::new(store_ref)
-        .prepare_declared_loss_completion(CHILD, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
-
+    let store = store.as_ref();
+    let records = CollectionRecords::new(store);
+    let later = Uuid::from_u128(u128::MAX);
+    for child in [CHILD, later] {
+        lineage::hold_disposing_child(store, DATABASE, child).await.unwrap();
+        records.prepare_declared_loss_completion(child, 7, rtdb_log::WitnessedDeadline::from_micros(20)).await.unwrap();
+    }
+    records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    for _ in 0..2 {
+        let collected = reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
+        assert!(collected.pending > 0);
+        assert!(records.disposal_settled(CHILD).await.unwrap().is_none());
+        assert_eq!(records.disposal_settled(later).await.unwrap().unwrap().end, 7);
+        assert_eq!(lineage::disposing_children(store, DATABASE).await.unwrap(), [CHILD].into());
+    }
+    records.forget_tombstones(records.tombstones(CHILD).await.unwrap()).await.unwrap();
+    assert!(records.finish_disposal(CHILD).await.unwrap().is_some());
     reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
-    assert!(lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD),
-        "a disposal prepared but not settled is no evidence the child is gone");
-
-    assert!(CollectionRecords::new(store_ref).finish_disposal(CHILD).await.unwrap().is_some());
-    reclamation.collect_after_head(DATABASE, false, None, None).await.unwrap();
-    assert!(!lineage::disposing_children(store_ref, DATABASE).await.unwrap().contains(&CHILD));
+    assert!(lineage::disposing_children(store, DATABASE).await.unwrap().is_empty());
 }
 
 mod erase_retirement {
@@ -1914,6 +1921,24 @@ mod erase_retirement {
     }
 
     #[tokio::test]
+    async fn a_listed_erase_without_an_issuer_root_waits_for_exact_disposal_and_lease() {
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        publish_erase(&ledger, &writer, 4, &[[1; 32]], Default::default()).await;
+        let records = CollectionRecords::new(&cell.store);
+        let run = || crate::Collector::over(&cell.erasure, cell.keeper_time(DATABASE));
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        assert!(run().run_erasures(DATABASE).await.is_err());
+        let until = rtdb_log::WitnessedDeadline::from_micros(EXPIRED * 2);
+        records.prepare_declared_loss_completion(DATABASE, 7, until).await.unwrap();
+        assert!(run().run_erasures(DATABASE).await.is_err());
+        assert!(records.finish_disposal(DATABASE).await.unwrap().is_some());
+        assert!(run().run_erasures(DATABASE).await.is_err());
+        cell.world.lock().unwrap().set_time(EXPIRED * 3);
+        assert!(run().run_erasures(DATABASE).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn early_archive_fire_and_late_registration_resume_without_retirement_or_a_live_head() {
         use crate::{ArchiveVisit, Collector};
         use rtdb_keys::{keyrings::PublicationKeys, names::LineageId};
@@ -1949,7 +1974,9 @@ mod erase_retirement {
         };
         records.write(issuer, position, &intent).await.unwrap();
         keys.publish().await.unwrap();
-        assert_eq!(restart().resume_archive(issuer, position, 0).await.unwrap(), ArchiveVisit::Pending);
+        // Position four cannot rewrite without a root. The unread archive at eight
+        // still closes its newly registered ring before any exact invitation runs.
+        assert!(restart().run_erasures(issuer).await.is_err());
         let closed = progress.evidence(issuer, position).await.unwrap();
         assert_eq!(closed.attempts.len(), 1);
         assert!(!closed.images_retired(DATABASE));

@@ -232,7 +232,10 @@ Their ErrorKinds are `ERROR_KIND_BUSY_ERASE_STAGING_HELD` and `ERROR_KIND_BUSY_E
 A claim also names the databases whose staging still holds one of the erase's units (a staged part carrying one, or a protected payload no staging root of its key group holds whose `collection/staged-payload/…` key custody is not yet retired in both regions); it discharges none of them, and the pass fails retryably until a later pass finds them discarded and retired.
 When a rewrite claim finds no matching content and no lost pages, the pass records zero work under the claim.
 The pass publishes the counts for a landed swap before auditing or checking recovery-region settlement.
+A pass with both a landed swap and a lost page records its counts with `lost` set and leaves its claim unfinished.
 Coverage and regional settlement still require their own evidence.
+Parent retries can publish a prepared child receipt once the tombstones, final retirement, roots and pending segment obligations are gone.
+They retain the marker until they observe that receipt and continue past earlier blocked children.
 While the Log line is pending, the receipt names for each database what holds it, from the newest finding of the hourly frame review.
 A finding is a report and settles nothing.
 The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.

@@ -367,7 +367,7 @@ class ReclamationShellTests(ShellCase):
             ("a disposal must contribute the source position before regional settlement",
              "receipt.positions.insert(*at);", ("", "receipt.positions.insert(erase);")),
             (retired, "let end = disposed(database).ok_or(Owed::Disposal { database: *database })?;", ("let end = disposed(database).unwrap_or(0);",)),
-            (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)", ("let completed = |pass: &&[u8; 16]| true",)),
+            (named, "let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.get(*pass).is_some_and(|work| !work.lost)", ("let completed = |pass: &&[u8; 16]| true",)),
             ("a claim that found a database's staging holding the erase's units never discharges it (SHARD-v2 R53, R37)",
              "\n        && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));", (";",)),
             (named, "if let Some(database) = rewrite_owed { return Err(Owed::Rewrite { database }); }", ("let _ = rewrite_owed;",)),
@@ -625,10 +625,18 @@ class ReclamationShellTests(ShellCase):
             )
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
+        law = "a refused pass offers every unread position independent recovery without issuing later patches"
+        for original, changed in (
+            ("for (&position, state) in &mut pass {", "for (&position, state) in pass.iter_mut().take(1) {"),
+            ("if self.settle_archived(&receipt, 0).await? {", "if true {"),
+            ("self.settle_recovery(issuer, position).await?;", "state.finish();"),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (changed,))
         law = "a failing pass retains previous unresolved erases and every unprocessed position"
         for original, changed in (
             ("positions.into_iter().map(|at| (at, PassState::Unread))", "positions.into_iter().skip(1)"),
-            ("*state = PassState::Loaded(entry.erase_by);", "*state = PassState::Complete;"),
+            ("let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;\n            *state = PassState::Loaded(entry.erase_by);",
+             "*state = PassState::Complete;"),
             ("in inventory.iter_mut() {", "in inventory.iter_mut().take(1) {"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
@@ -643,7 +651,9 @@ class ReclamationShellTests(ShellCase):
     def test_absence_cannot_end_erasure_work(self):
         for law, original, changed in (
             ("a parent drops a child hold only on that child's settled receipt",
-             "if records.disposal_settled(child).await?.is_some() {", "if true {"),
+             "if records.finish_disposal(child).await?.is_some() {", "if true {"),
+            ("a rootless issuer needs its own settled disposal past the lease",
+             "disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past", "true"),
             ("a missing entry alone cannot settle a member review",
              "CollectionRecords::new(store).disposal_settled(issuer).await?", "records.disposal_settled(member).await?"),
         ):
@@ -659,10 +669,12 @@ class ReclamationShellTests(ShellCase):
             ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
             ("prioritize_review(&mut floors, turn);", ""),
             ("logkeeper_contract::effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
-            ("Some(closure) => receipts.push((ring, generation, closure)),", "Some(_) => (),"),
-            ("None => behind = true,", "None => (),"),
+            ("Ok(Some(closure)) => receipts.push((ring, generation, closure)),", "Ok(Some(_)) => (),"),
+            ("if receipts.len() != floors.len() { return Ok(false); }", ""),
+            ("Ok(None) => {}", "Ok(None) => return Ok(false),"),
             ("for (ring, generation, closure) in receipts {", "for (ring, generation, closure) in receipts.into_iter().take(1) {"),
-            ("!store.keys().confirm_swaps(ring, generation, &closure).await?", "false"),
+            ("store.keys().confirm_swaps(ring, generation, &closure).await", "Ok(true)"),
+            ("confirmed &= current", "confirmed = current"),
         ):
             self.check_rejected_replacements("page-successors", law, original, (changed,))
         law = "only successful confirmation counts and missing keyrings refuse"

@@ -93,17 +93,17 @@ inductive Visit where
   | unread
   | loaded (deadline : Int)
   | archived (deadline : Int) (reviewed : Bool)
-  | published (deadline : Int) (auditFailed unfinished behind staging waitingDisposal : Bool)
+  | published (deadline : Int) (auditFailed unfinished behind staging waitingDisposal lost : Bool)
 
 def Visit.deadline : Visit → Option Int
   | .unread => none
-  | .loaded d | .archived d _ | .published d _ _ _ _ _ => some d
+  | .loaded d | .archived d _ | .published d _ _ _ _ _ _ => some d
 
 def Visit.pending : Visit → Bool
   | .unread | .loaded _ => true
   | .archived _ reviewed => !reviewed
-  | .published _ failed unfinished behind staged departed =>
-      failed || unfinished || behind || staged || departed
+  | .published _ failed unfinished behind staged departed lost =>
+      lost || failed || unfinished || behind || staged || departed
 
 /-- Raw stored entry keys at a stable retirement frontier, before the pass loads any subjects.
 The hosted mark is read before listing. Missing or unstable inventory is a refused input. -/
@@ -147,11 +147,104 @@ theorem overlapping_holds_page_one_slot :
     outstanding [2, 4, 6, 8, 10, 12] (some 2) (some 10)
       (fun p => match p with
         | 4 => .archived 40 true
-        | 6 => .published 60 false false true true false
+        | 6 => .published 60 false false true true false false
         | 8 => .loaded 80
         | _ => .unread) = [(6, some 60), (8, some 80), (10, none)] := by decide
 
-def knownDeadline (held reread : Option Int) : Option Int := held.orElse (fun () => reread)
+/-- The selected effects of each committed record produce either no notice or
+the exact erase position and deadline. Controls do not clear a prior notice. -/
+def foldedNotice (records : List (Option (Nat × Int))) :=
+  records.foldl (fun prior next => next.orElse (fun () => prior)) (none : Option (Nat × Int))
+
+def publicationDebt (records : List (Option (Nat × Int))) (mark : Option Nat) :=
+  (foldedNotice records).filter fun notice => plannedBefore mark notice.1
+
+theorem commit_survives_repeated_stops (prior : List (Option (Nat × Int))) (p : Nat) (d : Int)
+    (mark : Option Nat) (behind : plannedBefore mark p = true) (interruptions : Nat) :
+    publicationDebt (prior ++ [some (p, d)] ++ List.replicate interruptions none) mark =
+      some (p, d) := by
+  have unchanged : (List.replicate interruptions (none : Option (Nat × Int))).foldl
+      (fun old next => next.orElse (fun () => old)) (some (p, d)) = some (p, d) := by
+    induction interruptions with
+    | zero => rfl
+    | succ n ih => simpa [List.replicate_succ] using ih
+  unfold publicationDebt foldedNotice
+  rw [List.foldl_append, List.foldl_append]
+  change ((List.replicate interruptions (none : Option (Nat × Int))).foldl
+    (fun old next => next.orElse (fun () => old)) (some (p, d))).filter
+      (fun notice => plannedBefore mark notice.1) = _
+  rw [unchanged]
+  simp [behind]
+
+/-- At the pre-entry cut both issuers present the empty listing and no mark.
+No function of these inputs can decide whether to reconstruct the notice. -/
+theorem listing_cannot_recover_the_fold
+    (recover : List Nat → Option Nat → Option (Nat × Int)) :
+    ¬ (recover [] none = publicationDebt [] none ∧
+       recover [] none = publicationDebt [some (7, 40)] none) := by
+  rintro ⟨empty, committed⟩
+  have same := empty.symm.trans committed
+  change (none : Option (Nat × Int)) = some (7, 40) at same
+  cases same
+
+/-- Only archived work can finish behind an interrupted rewrite.
+An ordinary close or a failed review keeps the loaded deadline. -/
+def resumeUnread (header : Option Int) (archive : Option Bool) : Visit :=
+  match header, archive with
+  | none, _ => .unread
+  | some d, none => .loaded d
+  | some d, some reviewed => .archived d reviewed
+
+theorem unread_recovery_exact (header : Option Int) (archive : Option Bool) :
+    (resumeUnread header archive).pending = false ↔
+      header.isSome = true ∧ archive = some true := by
+  cases header <;> cases archive <;> simp [resumeUnread, Visit.pending]
+
+/-- A service prefix counts returned calls, including errors. A failed
+predecessor consumes one visit and cannot consume the tail's visits. -/
+def recoveryOffers (stored : List Nat) (retired mark : Option Nat)
+    (visit : Nat → Visit) (budget : Nat) :=
+  ((outstanding stored retired mark visit).filter (fun row => row.2.isNone)).take budget
+
+theorem full_pass_offers_every_unread (stored : List Nat) (retired : Option Nat)
+    (mark p : Nat) (visit : Nat → Visit) (listed : p ∈ stored)
+    (live : ∀ r, retired = some r → r < p) (committed : p ≤ mark)
+    (unread : visit p = .unread) (budget : Nat)
+    (enough : (outstanding stored retired (some mark) visit).length ≤ budget) :
+    (p, none) ∈ recoveryOffers stored retired (some mark) visit budget := by
+  have owed := interrupted_prefix stored retired mark p visit listed live committed (.inl unread)
+  rw [unread] at owed
+  unfold recoveryOffers
+  have bound : ((outstanding stored retired (some mark) visit).filter
+      (fun row => row.2.isNone)).length ≤ budget :=
+    Nat.le_trans (List.length_filter_le ..) enough
+  rw [List.take_of_length_le bound]
+  exact List.mem_filter.mpr ⟨owed, rfl⟩
+
+/-- If every attempt stops before the second header, even repeated
+enumeration of a complete stable inventory cannot offer it. -/
+theorem repeated_short_visits_miss_the_tail (attempts : Nat) :
+    ∀ n < attempts, (8, none) ∉ recoveryOffers [4, 8] none (some 8) (fun _ => .unread) 1 := by
+  intro _ _
+  decide
+
+/-- A nonempty work count can coexist with a lost page. Every matching
+claim must check that pass's loss observation before using its work. -/
+def sweptLoss (changed claimed lost : Bool) : Option Bool :=
+  if changed || (claimed && !lost) then some lost else none
+
+def dischargeClaim (work : Option Bool) (staged : Bool) : Bool :=
+  work == some false && !staged
+
+theorem claim_discharge_exact (changed lost staged : Bool) :
+    dischargeClaim (sweptLoss changed true lost) staged = true ↔
+      lost = false ∧ staged = false := by
+  cases changed <;> cases lost <;> cases staged <;> decide
+
+theorem partial_work_is_not_settlement :
+    (sweptLoss true true true).isSome = true ∧
+    dischargeClaim (sweptLoss true true true) false = false ∧
+    (Visit.published 60 false false false false false true).pending = true := by decide
 
 def pageFailure (failure : Failure) (withinMargin : Int → Bool) (deadline : Option Int) : Option Page :=
   if deadline.all withinMargin then
@@ -161,17 +254,17 @@ def pageFailure (failure : Failure) (withinMargin : Int → Bool) (deadline : Op
     | .incident => none
   else none
 
-def pages (failure : Failure) (withinMargin : Int → Bool) (reread : Nat → Option Int)
+def pages (failure : Failure) (withinMargin : Int → Bool)
     (owed : List (Nat × Option Int)) : List (Nat × Page) :=
   owed.filterMap fun (position, held) =>
-    (pageFailure failure withinMargin (knownDeadline held (reread position))).map (position, ·)
+    (pageFailure failure withinMargin held).map (position, ·)
 
 theorem page_names_an_owed_position {failure : Failure} {withinMargin : Int → Bool}
-    {reread : Nat → Option Int} {owed : List (Nat × Option Int)} {position : Nat} {page : Page}
-    (paged : (position, page) ∈ pages failure withinMargin reread owed) :
+    {owed : List (Nat × Option Int)} {position : Nat} {page : Page}
+    (paged : (position, page) ∈ pages failure withinMargin owed) :
     ∃ held, (position, held) ∈ owed := by
   obtain ⟨⟨p, held⟩, included, selected⟩ := List.mem_filterMap.mp paged
-  cases judged : pageFailure failure withinMargin (knownDeadline held (reread p)) with
+  cases judged : pageFailure failure withinMargin held with
   | none => simp [judged] at selected
   | some incident =>
     simp only [judged, Option.map_some, Option.some.injEq] at selected
@@ -181,11 +274,11 @@ theorem page_names_an_owed_position {failure : Failure} {withinMargin : Int → 
 theorem unread_failure_pages (stored : List Nat) (retired : Option Nat) (mark p : Nat)
     (visit : Nat → Visit) (listed : p ∈ stored) (live : ∀ r, retired = some r → r < p)
     (committed : p ≤ mark) (unread : visit p = .unread)
-    (margin : Int → Bool) (reread : Nat → Option Int) (missing : reread p = none) :
-    (p, Page.failed) ∈ pages .other margin reread (outstanding stored retired (some mark) visit) := by
+    (margin : Int → Bool) :
+    (p, Page.failed) ∈ pages .other margin (outstanding stored retired (some mark) visit) := by
   have owed := interrupted_prefix stored retired mark p visit listed live committed (.inl unread)
   rw [unread] at owed
-  exact List.mem_filterMap.mpr ⟨(p, none), owed, by simp [missing, knownDeadline, pageFailure]⟩
+  exact List.mem_filterMap.mpr ⟨(p, none), owed, by simp [pageFailure]⟩
 
 theorem contended_pages_exactly_when_near_or_unknown (withinMargin : Int → Bool)
     (deadline : Option Int) :
@@ -198,8 +291,8 @@ theorem other_failures_page_exactly_when_near_or_unknown (withinMargin : Int →
   cases judged : deadline.all withinMargin <;> simp [pageFailure, judged]
 
 theorem an_unreadable_deadline_pages (withinMargin : Int → Bool) :
-    pageFailure .contended withinMargin (knownDeadline none none) = some .contended ∧
-      pageFailure .other withinMargin (knownDeadline none none) = some .failed := by
+    pageFailure .contended withinMargin none = some .contended ∧
+      pageFailure .other withinMargin none = some .failed := by
   exact ⟨rfl, rfl⟩
 
 theorem an_incident_failure_does_not_raise_a_second_page (withinMargin : Int → Bool)

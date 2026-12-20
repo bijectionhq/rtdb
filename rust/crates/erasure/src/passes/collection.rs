@@ -181,7 +181,7 @@ fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, r
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Collected {
     pub deleted: usize,
-    /// Retirement records and orphaned uploads a later event has to come back for.
+    /// Retirement records, orphaned uploads and disposing children needing another visit.
     pub pending: usize,
 }
 
@@ -287,6 +287,8 @@ impl ByReachability {
         }.await;
         match disposed {
             Ok(progress) => Ok(match progress {
+                DisposalProgress::Gone(_) if !lineage::disposing_children(storage.store().as_ref(), ended.db()).await?.is_empty() =>
+                    DisposalStep::Remaining { until: reclamation.next_disposal_pass() },
                 DisposalProgress::Gone(_) => DisposalStep::Gone,
                 DisposalProgress::Remaining { until } => DisposalStep::Remaining { until },
             }),
@@ -1320,11 +1322,20 @@ impl Reclamation<'_> {
         &self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>,
     ) -> Result<Collected> {
         let store = self.storage.store().as_ref();
-        let records = CollectionRecords::new(store);
         let disposal = disposal(store, db).await?;
         self.prune_expired_birth_edges(db).await?;
         settle_interrupted_births(store, db, matches!(disposal, Disposal::Disposing)).await?;
-        self.prune_settled_disposing_children(db).await?;
+        let children = self.prune_settled_disposing_children(db).await?;
+        let mut collected = self.collect_after_children(db, lost, head, log, disposal).await?;
+        collected.pending += children;
+        Ok(collected)
+    }
+
+    async fn collect_after_children(
+        &self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, log: Option<&DatabaseLog>, disposal: Disposal,
+    ) -> Result<Collected> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
         match disposal {
             Disposal::Disposing => return Ok(self.dispose_pass(db, log).await?.0),
             Disposal::Absent => return Ok(Collected::default()),
@@ -1350,18 +1361,27 @@ impl Reclamation<'_> {
         self.collect_retired(db, head, replication).await
     }
 
-    /// Cleans up `disposing-children` holds on `parent` left behind by a child disposal that crashed between
-    /// deleting its tombstone and releasing the parent's disposing-child marker. A hold waits for its evidence: the
-    /// child's settled disposal. Missing lineage and missing preparation prove no completion.
-    async fn prune_settled_disposing_children(&self, parent: Uuid) -> Result<()> {
+    /// Resume the child's own prepared completion after tombstone removal. A blocked or
+    /// unreadable child cannot prevent the other children from publishing their receipts.
+    pub(super) async fn prune_settled_disposing_children(&self, parent: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
+        let mut pending = 0;
+        let mut failure = None;
         for child in lineage::disposing_children(store, parent).await? {
-            if records.disposal_settled(child).await?.is_some() {
-                lineage::release_disposing_child(store, parent, child).await?;
+            let result = async {
+                if records.finish_disposal(child).await?.is_some() {
+                    lineage::release_disposing_child(store, parent, child).await?;
+                } else {
+                    pending += 1;
+                }
+                Ok(())
+            }.await;
+            if let Err(error) = result {
+                failure.get_or_insert(error);
             }
         }
-        Ok(())
+        failure.map_or(Ok(pending), Err)
     }
 
     /// The ledger refreshes each disposed payload's lease before removing its custody marker.

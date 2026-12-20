@@ -423,7 +423,9 @@ class ReadShellTests(ShellCase):
             ("a pass's work is attributed to the exact owners its own claim named (SHARD-v2 R53)",
              "if let Some(owners) = self.rewrite_claims.get(pass) {", ("if let Some(owners) = self.rewrite_claims.values().next() {",)),
             ("a claim without a work record is an unfinished rewrite (SHARD-v2 R53)",
-             "!self.swept_by_pass.contains_key(*pass)", ("self.swept_by_pass.contains_key(*pass)",)),
+             "self.swept_by_pass.get(*pass).is_none_or(|work| work.lost)", ("!self.swept_by_pass.contains_key(*pass)",)),
+            ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
+             "lost: !self.lost.is_empty(),", ("lost: false,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

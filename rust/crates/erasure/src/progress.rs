@@ -39,9 +39,8 @@ pub enum EraseProgress {
     /// The pass named `pass` patched `patched` files, punctured `punctured` objects and `sketch_pages` sketch pages of
     /// an erased table, recorded once its swaps landed and whatever its audit then found. Each pass records its own
     /// work under its own name, so the passes of an erase split across attempts add up.
-    /// `index_sections` counts the index sections it rewrote without the erased versions' entries; a record written
-    /// before sections were rewritten counts none.
-    Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64, #[serde(default)] index_sections: u64 },
+    /// Partial work still counts and can change the recovery digest. It cannot discharge a claim.
+    Swept { pass: [u8; 16], patched: u64, punctured: u64, sketch_pages: u64, index_sections: u64, lost: bool },
     /// A pass whose audit passed settled the erase's store surfaces by `at_micros`, the upper bound of a
     /// keeper-witnessed time read after the audit; `None` where no witness answered.
     Settled {
@@ -59,7 +58,7 @@ pub enum EraseProgress {
     RouterRetired { retirement: RouterRetirement, at_micros: i64 },
     /// Before rewriting, a pass records members whose reachable files may hold the erase's units.
     /// The claim also records clear members, previously named members whose roots are gone, and members with unresolved staging custody.
-    /// The matching `Swept` record completes the claim.
+    /// Only a loss-free matching `Swept` record completes the claim.
     RewriteClaimed {
         pass: [u8; 16],
         owners: BTreeSet<[u8; 16]>,
@@ -167,6 +166,8 @@ pub struct RewriteWork {
     pub punctured: u64,
     pub sketch_pages: u64,
     pub index_sections: u64,
+    /// At least one reached page lacked a readable replacement.
+    pub lost: bool,
 }
 
 impl RewriteWork {
@@ -174,6 +175,7 @@ impl RewriteWork {
         Self {
             patched: self.patched.saturating_add(other.patched), punctured: self.punctured.saturating_add(other.punctured),
             sketch_pages: self.sketch_pages.saturating_add(other.sketch_pages), index_sections: self.index_sections.saturating_add(other.index_sections),
+            lost: self.lost || other.lost,
         }
     }
 }
@@ -250,12 +252,15 @@ impl EraseEvidence {
     /// Collection and disposal need exclusion before probing reach. Neither
     /// starts a reader deadline or confirms an entire recovery cohort here.
     pub(crate) async fn close_swaps(&self, store: &UnitStore, through: u64) -> Result<bool> {
+        let mut closed = true;
+        let mut failure = None;
         for (ring, generation) in self.swap_floors(through) {
-            if store.keys().close_swaps(ring, generation).await?.is_none() {
-                return Ok(false);
+            match store.keys().close_swaps(ring, generation).await {
+                Ok(receipt) => closed &= receipt.is_some(),
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
-        Ok(true)
+        failure.map_or(Ok(closed), |error| Err(error.into()))
     }
 
     /// Every recorded ring comes from a SwapIntent. Preserve one followed receipt
@@ -269,26 +274,30 @@ impl EraseEvidence {
         let mut floors: Vec<_> = floors.into_iter().collect();
         prioritize_review(&mut floors, turn);
         let mut receipts = Vec::with_capacity(floors.len());
-        // Join before inspecting either result. Even an immediately missing
-        // first path must not cancel the other path's durable follow.
+        // A live pass has no rotating claim. Visit every pair even if the first
+        // close refuses. Preserve the first error and require a complete barrier.
+        let mut failure = None;
         for pair in floors.chunks(2) {
             let closes = pair.iter().map(|&(ring, generation)| store.keys().close_swaps(ring, generation));
             let results = logkeeper_contract::effects::join_all(closes).await;
-            let mut behind = false;
             for (&(ring, generation), result) in pair.iter().zip(results) {
-                match result? {
-                    Some(closure) => receipts.push((ring, generation, closure)),
-                    None => behind = true,
+                match result {
+                    Ok(Some(closure)) => receipts.push((ring, generation, closure)),
+                    Ok(None) => {}
+                    Err(error) => { failure.get_or_insert(error); }
                 }
             }
-            if behind { return Ok(false); }
         }
+        if let Some(error) = failure { return Err(error.into()); }
+        if receipts.len() != floors.len() { return Ok(false); }
+        let mut confirmed = true;
         for (ring, generation, closure) in receipts {
-            if !store.keys().confirm_swaps(ring, generation, &closure).await? {
-                return Ok(false);
+            match store.keys().confirm_swaps(ring, generation, &closure).await {
+                Ok(current) => confirmed &= current,
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
-        Ok(true)
+        failure.map_or(Ok(confirmed), |error| Err(error.into()))
     }
 
     pub(crate) fn reader_leases_expired(&self, lower: i64) -> bool {
@@ -317,10 +326,9 @@ impl EraseEvidence {
             .chain(self.rewrite_retired.iter().copied()).collect()
     }
 
-    /// The claimed passes that recorded no work: a rewrite a failed pass began and did not finish, which the next pass
-    /// claims anew (SHARD-v2 R53).
+    /// A missing work record and a partial sweep both require a fresh claim (SHARD-v2 R53).
     pub fn unfinished_rewrites(&self) -> BTreeSet<[u8; 16]> {
-        self.rewrite_claims.keys().filter(|pass| !self.swept_by_pass.contains_key(*pass)).copied().collect()
+        self.rewrite_claims.keys().filter(|pass| self.swept_by_pass.get(*pass).is_none_or(|work| work.lost)).copied().collect()
     }
 
     /// The work attributed to each exact set of claimed owners (SHARD-v2 R53): every pass's record is summed under the owners
@@ -485,12 +493,18 @@ impl<'a> EraseProgressRecords<'a> {
                 .map(|(at, _)| at).filter(|at| at.len() == 16).ok_or_else(|| fault("Malformed erase progress position"))?;
             positions.insert(u64::from_str_radix(at, 16).map_err(fault)?);
         }
+        let mut closed = true;
+        let mut failure = None;
         for position in positions {
-            if !self.evidence(issuer, position).await?.close_swaps(self.store, u64::MAX).await? {
-                return Ok(false);
+            let result = async {
+                self.evidence(issuer, position).await?.close_swaps(self.store, u64::MAX).await
+            }.await;
+            match result {
+                Ok(done) => closed &= done,
+                Err(error) => { failure.get_or_insert(error); }
             }
         }
-        Ok(true)
+        failure.map_or(Ok(closed), Err)
     }
 
     /// The newest root through which the erase job covered each database for `(issuer, position)`,
@@ -526,8 +540,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::AuditedBatch { objects } => { out.audited.extend(objects); }
                 EraseProgress::Landed { landing } => { out.landed.insert(landing); }
                 EraseProgress::Judged { landing } => { out.judged.insert(landing); }
-                EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections } => {
-                    let work = RewriteWork { patched, punctured, sketch_pages, index_sections };
+                EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections, lost } => {
+                    let work = RewriteWork { patched, punctured, sketch_pages, index_sections, lost };
                     let by_pass = out.swept_by_pass.entry(pass).or_default();
                     *by_pass = by_pass.add(work);
                     out.index_sections = out.index_sections.saturating_add(index_sections);
@@ -738,7 +752,7 @@ mod tests {
         let (one, two) = ([1; 16], [2; 16]);
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
-        let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
+        let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false };
         progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
         progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
@@ -836,6 +850,31 @@ mod tests {
                 order.sort_unstable();
                 assert_eq!(order, original);
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn two_missing_rings_do_not_starve_a_later_registered_close() {
+        use rtdb_unit_store::keyrings::{LeafPuncture, ObjectErasure};
+        let (_, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(3);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let object = ObjectKey::new("~objects/a/tail").unwrap();
+        let seal = keys.assign(&object).await.unwrap().seal;
+        let missing = |id| KeyringId { lineage: LineageId([0; 16]), keyring: [id; 16] };
+        let generation = NonZeroU64::new(15).unwrap();
+        EraseProgressRecords::new(&sealing, "test").write(issuer, 1, &EraseProgress::SwapIntent {
+            pass: [1; 16], attempt: [2; 16], send_until: generation, rings: [missing(1), missing(2), seal.ring()].into(),
+        }).await.unwrap();
+        keys.publish().await.unwrap();
+        let records = EraseProgressRecords::new(&units, "test");
+        assert!(missing(2) < seal.ring());
+        for _ in 0..2 {
+            let evidence = records.evidence(issuer, 1).await.unwrap();
+            assert!(evidence.settle_keyrings(&units, 1).await.is_err());
+            assert!(!evidence.reader_leases_expired(i64::MAX));
+            let edits = [ObjectErasure::puncture(object.clone(), seal, LeafPuncture::page(0))];
+            assert!(units.erase(seal.ring(), generation, &edits).await.is_err());
         }
     }
 

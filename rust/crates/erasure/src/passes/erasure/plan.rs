@@ -643,25 +643,25 @@ impl<'a> ErasePlan<'a> {
         Ok(reached)
     }
 
-    /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed
-    /// issuer that nothing reads any more, whose ledger its sweep removes, or one whose disposal finished. An issuer
-    /// still to cut its first root is retried; a disposed one a fork child or an open fork edge still reads raises
-    /// [`ErasureIncident::IssuerUnresolved`]. Either error leaves the Erasure timer armed.
-    pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
+    /// Disappearance is not a disposal receipt. Keep the timer while a root is missing,
+    /// including the gap between removal of the final tombstone and settlement.
+    pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>, time: &rtdb_log::KeeperTime) -> Result<()> {
         let store = self.storage.store().as_ref();
-        match collection::disposal(store, issuer).await? {
-            Disposal::Undisposed => return Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
-                format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet"))),
-            Disposal::Absent => return Ok(()),
-            Disposal::Disposing => {}
-        }
-        let lineage = rtdb_lineage::lineage::lineage(store, issuer).await?;
-        if !lineage.has_live_children() && lineage.edges.is_empty() {
+        if let Some(disposed) = CollectionRecords::new(store).disposal_settled(issuer).await?
+            && disposed.lease_deadline.judge(time.witness_scope().await?) == rtdb_log::DeadlineVerdict::Past
+        {
             return Ok(());
         }
-        let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
-        incident.raise(self.storage.incidents());
-        Err(ErasureIncident::failure(&[incident]))
+        if collection::disposal(store, issuer).await? == Disposal::Disposing {
+            let lineage = rtdb_lineage::lineage::lineage(store, issuer).await?;
+            if lineage.has_live_children() || !lineage.edges.is_empty() {
+                let incident = ErasureIncident::IssuerUnresolved { issuer, positions };
+                incident.raise(self.storage.incidents());
+                return Err(ErasureIncident::failure(&[incident]));
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::ERASE_ISSUER_UNROOTED,
+            format!("{issuer} has no root or settled disposal beyond its lease for erases at {positions:?}")))
     }
 
     /// The pages of `file`'s data object that hold a version at or below `t_e` of a subject of `subjects`, as the

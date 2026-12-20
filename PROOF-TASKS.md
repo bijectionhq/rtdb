@@ -328,6 +328,10 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
 - Source only. `MaskingMarks::purge_positions` samples the mark and a frontier-stable storage listing.
   `PassState` tracks one slot per retained committed position, including unread work, until the pass finishes that position without a blocker.
   `DerivedCoverage.outstanding_exact` relates the slot projection to storage keys, the retirement frontier and the sampled mark.
+  `commit_survives_repeated_stops` and `listing_cannot_recover_the_fold` separate writer recovery from listing.
+  `full_pass_offers_every_unread` counts returned visits and `unread_recovery_exact` requires archive review to finish a tail slot.
+  `claim_discharge_exact`, `prepared_child_release` and `walk_confirms_registered` distinguish partial work, child publication and complete regional walks.
+  Mutation sources cover skipped tail visits, loss-blind work, early regional exit and release without child completion.
   Listing completeness remains external and a failure before enumeration cannot identify the missing positions.
   The original error survives paging and incident errors raise no duplicate page.
 - answered: no fence at append is possible, since the ancestor's erase is in another database's log, so (10) is two parts: (a) a publish overtaken at the final ledger check, now the last await before `append_group` (after event residency and the unrooted write), is never appended; (b) an artefact whose `planned` mark predates an erase recorded after that check is appended but covered (IDEAL: outputs built before the latest erasure are refused or covered): reads mask it by the read law, and the erase job's footprint and audit must include every artefact `masked_under(planned)` below the erase, whatever its publish time.

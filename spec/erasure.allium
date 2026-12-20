@@ -317,6 +317,10 @@ rule LedgerEntryCreateOnly {
 -- Any native Erase or ErasePlaced or typed Erase in either arm excludes burst admission before branch selection.
 -- Only the applied effect can create a notice, including when a mixed request has Write admission.
 -- A stopped writer recovers its notice from the committed fold even before entry creation.
+-- A ledger-only observer cannot distinguish this stop from a history with no erase.
+-- An authoritative ReclaimKeys visit resumes that fold before testing for ancestor work.
+-- If the mark already covers it but the local reader lags, refresh the reader and report the due.
+-- Sealed replay with a reporter arms the prepared entry before marking and rearms a covered notice.
 -- Only publication at the notice position can discharge that debt, never an adjacent record or redacted handle.
 -- A restarting writer completes owed ledger and mark publication before reopening writes.
 -- The observed mark commits the ledger prefix for shared readers.
@@ -947,6 +951,8 @@ rule FamilyEraseCompletesInTwoPhases {
     -- After disposal, an old Cold receipt can outlive the private catalog pages it names.
     -- An erase under a disposed issuer opens the exact published image still protected by its root register or fork edge.
     -- An issuer with live readers and no resolvable protected image raises the unresolved-issuer incident and leaves the erase pending.
+    -- Without a protected image, absence of forks cannot finish a retained position.
+    -- Require the exact issuer's settled disposal past its witnessed lease.
     -- An issuer-only pass needs no claim unless an earlier pass named other members.
     -- A member named by an earlier claim still requires its own disposal evidence after its roots disappear, including when the issuer is the only rooted member.
     -- Disposal must settle and its regional key leases must have elapsed on witnessed keeper time.
@@ -961,7 +967,9 @@ rule FamilyEraseCompletesInTwoPhases {
     -- The pass retries and pages near the legal deadline while staging or its key retirement remains owed.
     -- EraseStatus refuses EraseStagingHeld while an attributed staging claim still blocks settlement.
     -- The caller retries status for the same erase.
-    -- A pass records its work to complete its claim.
+    -- Each recorded sweep states whether a reached page was lost without a replacement.
+    -- Count partial work but require a loss-free matching sweep for claim discharge.
+    -- A mixed sweep supplies neither new coverage nor settlement even when another file was patched.
     -- A later claim can discharge an earlier erase when it belongs to the same issuer and closes a superset of the earlier erase's nonempty unit set.
     -- If a later position supplies the exact member disposal, include that position in regional settlement and surface review.
     -- The disposal itself adds no rewrite work.
@@ -1124,6 +1132,10 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A failed listing refuses the pass and establishes no empty inventory.
 -- A prepared suffix retains the due without admitting new purge targets.
 -- Keep unread and interrupted positions, failed or unfinished audits, unsettled regional or archive reviews, staged work and outstanding member disposals.
+-- After an ordered error, offer every unread position a header read and existing regional closure or archive review.
+-- Retain each loaded deadline through later failures and page conservatively if the header remains unavailable.
+-- Only a successful archive review can finish a slot during this walk.
+-- Do not start new patches out of audit order.
 -- Remove a position only after an unblocked archive review or the final publication of an unblocked pass.
 -- A failing pass pages each such position once near its deadline or when its deadline or witness cannot be read.
 -- A failure already reporting an incident raises no further page.
@@ -1149,6 +1161,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Run the member offer and the regional walk independently on the caller's task.
 -- Order the leading two rings by the same rule on the fresh distinct ring count.
 -- Close rings in pairs, polling both before inspecting either outcome.
+-- Continue to later pairs after a returned refusal or error, retaining the first error.
+-- Start confirmation only with a receipt for every distinct ring and visit every receipt even after a returned error.
 -- Close every maximum and then confirm every scoped receipt even if the digest already has a witnessed reader deadline.
 -- Follow a changed primary revision at an unchanged floor or refuse the review.
 -- A prior deadline for that digest survives reconfirmation, and a new digest needs a new full confirmation and witnessed wait.
@@ -1177,6 +1191,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Later exact visits remain independent of this prefix even when ledger removal is disabled.
 
 -- Disposal publishes its retention edge before unlinking the live fork and releases it after the disposal receipt lands.
+-- Parent collection and disposal attempt each listed child even after an earlier child returns an error.
+-- They can finish the child's preparation after tombstone removal and retain the invitation while markers remain.
 -- Missing lineage, missing preparation and a successor tombstone cannot release a child hold.
 -- An absent ledger entry ends a frame or image review only on exact retirement or settled issuer disposal past lease expiry.
 -- A parent's open fork pins protect their objects during its final retirement.

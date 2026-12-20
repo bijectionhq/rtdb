@@ -213,6 +213,10 @@ impl ErasureWork<'_> {
     pub async fn reclaim_keys(&mut self) -> Result<()> {
         Box::pin(async move {
             let reclaimed = async {
+                // A failed foreground write can leave only the folded notice. Neither a ledger
+                // listing nor the unresolved ancestor set can discover that local commit.
+                self.database.authority()?;
+                self.finish_owed_erasure().await?;
                 self.database.forks().settle_fork_caps().await?;
                 let writer_epoch = self.database.authority()?;
                 self.database.forks().release_forks(writer_epoch).await?;
@@ -232,13 +236,21 @@ impl ErasureWork<'_> {
     /// before acknowledging or opening writes; repeatable.
     pub async fn finish_owed_erasure(&mut self) -> Result<()> {
         Box::pin(async move {
-            let Some(position) = self.database.erasure().unmarked_erasure().await? else { return Ok(()) };
+            let unmarked = self.database.erasure().unmarked_erasure().await?;
+            if unmarked.is_none() {
+                // Publication can stop after the mark but before refreshing this reader.
+                let Some(owed) = self.database.state().transactions.owed_notice() else { return Ok(()) };
+                let issuer = *self.database.options.database.as_bytes();
+                if self.database.erasure_reader.read_mark().and_then(|mark| mark.newest(issuer)) >= Some(owed.at().0) {
+                    return Ok(());
+                }
+            }
             let finished = async {
-                self.database.retire_staged_payload_keys().await?;
-                self.database.erasure().ensure_owed_ledger_entry(position).await?;
-                self.refresh_ledgers_now().await?;
-                self.database.publish_exact_mirror();
-                Ok(())
+                if let Some(position) = unmarked {
+                    self.database.retire_staged_payload_keys().await?;
+                    self.database.erasure().ensure_owed_ledger_entry(position).await?;
+                }
+                self.refresh_ledgers_now().await
             }.await;
             self.database.erasure().report_due().await;
             finished
@@ -259,6 +271,11 @@ impl ErasureWork<'_> {
             hot.require_standing().await?;
             self.database.retire_staged_payload_keys_below(hot.epoch, &rtdb_log::KeeperTime::new(hot.log)).await?;
             erasure.record_owed_entry(&ledger, hot.epoch, position).await?;
+            // No serving writer may remain to report this fold. An early fire sees a
+            // prepared suffix and must retry until publication succeeds.
+            if let Some(reporter) = &self.database.options.due_reporter {
+                reporter.arm_erase(self.database.options.database).await?;
+            }
             if let Err(error) = erasure.publish_mask_in(&ledger, position, Some(hot)).await {
                 // A publication whose mark another publisher raised is released here: nothing else of an ended database
                 // would remove its instance.
@@ -268,6 +285,9 @@ impl ErasureWork<'_> {
                 }
                 return Err(error);
             }
+        } else if let Some(reporter) = &self.database.options.due_reporter {
+            // The writer may have stopped between the mark and its due report.
+            reporter.arm_erase(self.database.options.database).await?;
         }
         // The mark may have risen after this reader opened, by this call or by another publisher.
         self.refresh_ledgers_now().await

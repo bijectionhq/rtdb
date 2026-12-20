@@ -2,7 +2,7 @@
 //!
 //! Each purge pass reads the current, retained and inherited roots of the issuer's family.
 //! Before its first rewrite the pass records members that may hold a unit, members it found clear, and earlier members whose roots are gone.
-//! The pass's work record completes its claim.
+//! A loss-free work record completes the pass's claim.
 //! A disposal judged settled past its regional key leases is recorded as evidence for that member.
 //!
 //! The receipt reads only those progress records and the erase ledger's entries: never a wake due, never a peer's reply, and
@@ -130,7 +130,7 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
 /// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's
 /// staging free of the erase's units, naming it holding or clear.
 fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
-    let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)
+    let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.get(*pass).is_some_and(|work| !work.lost)
         && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));
     let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass))
         .find(|(_, owners)| owners.contains(database)).map(|(pass, _)| Discharge::Rewritten { at, pass: *pass });
@@ -184,6 +184,25 @@ mod tests {
             (RETIRED, Discharge::Disposed { end: 33 }),
         ]));
         assert_eq!(receipt.work, work(4));
+    }
+
+    #[test]
+    fn partial_work_counts_but_cannot_discharge_its_own_or_an_earlier_claim() {
+        let units = BTreeSet::from([[7; 32]]);
+        let mut first = EraseEvidence::default();
+        claimed(&mut first, 5, &[MEMBER], &[], None);
+        let mut later = EraseEvidence::default();
+        claimed(&mut later, 6, &[MEMBER], &[], Some(2));
+        later.swept_by_pass.get_mut(&[6; 16]).unwrap().lost = true;
+        let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
+        assert_eq!(later.unfinished_rewrites(), BTreeSet::from([[6; 16]]));
+        for position in [10, 12] {
+            assert_eq!(settle(position, &positions), Err(Owed::Rewrite { database: MEMBER }));
+        }
+        claimed(&mut later, 7, &[MEMBER], &[], Some(3));
+        let positions = BTreeMap::from([(10, at(&units, &first)), (12, at(&units, &later))]);
+        assert_eq!(settle(10, &positions).unwrap().work, work(3));
+        assert_eq!(settle(12, &positions).unwrap().work.patched, 5);
     }
 
     #[test]

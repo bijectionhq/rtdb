@@ -2,6 +2,7 @@ import RTDB.System.Assumptions.Erasure
 import RTDB.System.Assumptions.KeyLease
 import RTDB.Erase.Live
 import RTDB.Reclaim.Log
+import RTDB.Reclaim.Kernel
 
 set_option autoImplicit false
 
@@ -155,6 +156,53 @@ def disposalPositions (own : Nat) (eligible : List Nat) (disposed : Nat → Nat 
     (members : List Nat) : List Nat :=
   own :: members.filterMap fun db => (disposalSource eligible disposed db).map Prod.fst
 
+/-- One returned close, keyed by the original ring, with the result of its
+subsequent confirmation. A missing close has no entry in the receipt vector. -/
+structure RingVisit where
+  first : Nat
+  closed : Nat
+  refresh : Option (Nat × Nat)
+
+def walkPaid (targets : List Target) (visit : Nat → Option RingVisit) : Bool :=
+  let rings := (targets.map Target.ring).eraseDups
+  let receipts := rings.filter fun ring => (visit ring).isSome
+  decide (receipts.length = rings.length) &&
+    receipts.all fun ring => ((visit ring).bind RingVisit.refresh).isSome
+
+/-- Only observations actually returned by the two regional operations carry
+physical evidence. Enumeration and the full barrier are separate from that premise. -/
+def ObservedWalk (runs : Address → Run) (home : Nat) (targets : List Target)
+    (barrier observed : Nat) (visit : Nat → Option RingVisit) : Prop :=
+  ∀ ring v, visit ring = some v →
+    0 < floorFor ring targets ∧
+    CloseResult (floorFor ring targets) ((runs ⟨home, ring⟩).h v.first).primary ∧
+    Followed (runs ⟨home, ring⟩) v.first v.closed ∧
+    v.closed ≤ barrier ∧ ∀ read done, v.refresh = some (read, done) →
+      barrier ≤ read ∧ Refresh (runs ⟨home, ring⟩) v.first read done ∧ done ≤ observed
+
+theorem walk_confirms_registered {runs : Address → Run} {home barrier observed : Nat}
+    {targets : List Target} {visit : Nat → Option RingVisit}
+    (walk : ObservedWalk runs home targets barrier observed visit)
+    (paid : walkPaid targets visit = true) :
+    Confirmed runs home targets barrier observed := by
+  intro t member
+  have named : t.ring ∈ (targets.map Target.ring).eraseDups :=
+    List.mem_eraseDups.mpr (List.mem_map.mpr ⟨t, member, rfl⟩)
+  unfold walkPaid at paid
+  obtain ⟨count, confirmed⟩ := Bool.and_eq_true_iff.mp paid
+  have present := (RTDB.Reclaim.Kernel.filter_length_eq_length_iff
+    (f := fun ring => (visit ring).isSome) _).mp (of_decide_eq_true count) t.ring named
+  have refresh := List.all_eq_true.mp confirmed t.ring (List.mem_filter.mpr ⟨named, present⟩)
+  cases h : visit t.ring with
+  | none => simp [h] at present
+  | some v =>
+    obtain ⟨positive, result, followed, before, order⟩ := walk t.ring v h
+    cases checked : v.refresh with
+    | none => simp [h, checked] at refresh
+    | some times =>
+      obtain ⟨read, done⟩ := times
+      exact ⟨v.first, v.closed, read, done, ⟨positive, result, followed⟩, before, order read done checked⟩
+
 /-- A recorded RecoveryInStep for the current digest must come from the corresponding
 close and confirm walk. This is a producer premise, not a bucket observation at read time. -/
 theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat → Option Nat}
@@ -164,7 +212,9 @@ theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat �
     (used : disposalSource eligible disposed member = some (pos, last))
     (named : member ∈ members)
     (paid : (disposalPositions own eligible disposed members).all inStep = true)
-    (producer : ∀ p, inStep p = true → Confirmed runs home (targets p) (barrier p) (observed p))
+    (producer : ∀ p, inStep p = true → ∃ visit,
+      ObservedWalk runs home (targets p) (barrier p) (observed p) visit ∧
+      walkPaid (targets p) visit = true)
     (registered : t ∈ targets pos) :
     disposed pos member = some last ∧
       ClosedThrough ((runs ⟨home, t.ring⟩).h (observed pos)).secondary (floorFor t.ring (targets pos)) := by
@@ -185,7 +235,8 @@ theorem disposal_source_followed {eligible : List Nat} {disposed : Nat → Nat �
     rcases equal with ⟨hp, he⟩
     subst p
     subst ending
-    have confirmed := producer pos (List.all_eq_true.mp paid pos included)
+    obtain ⟨_, walk, complete⟩ := producer pos (List.all_eq_true.mp paid pos included)
+    have confirmed := walk_confirms_registered walk complete
     exact ⟨h, (regions_stay_closed confirmed registered (Nat.le_refl _)).2⟩
 
 theorem successor_disposal_cannot_replace_member :

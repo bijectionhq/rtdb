@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
+      "require": {
+        "a rootless issuer needs its own settled disposal past the lease": "(?s)fn unresolved_issuer\\(.*?if let Some\\(disposed\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposed\\.lease_deadline\\.judge\\(time\\.witness_scope\\(\\)\\.await\\?\\) == rtdb_log::DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*if collection::disposal\\(store, issuer\\)\\.await\\? == Disposal::Disposing.*?Err\\(Anomaly::from_code\\(crate::errors::ERASE_ISSUER_UNROOTED,"
+      }
+    },
+    {
       "paths": ["rust/crates/erasure/src/passes/erasure/frames.rs"],
       "require": {
         "a missing entry alone cannot settle a member review": "(?s)fn reviewed\\(.*?Ok\\(None\\) => \\{\\s*if let Some\\(disposal\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposal\\.lease_deadline\\.judge\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\) == DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_UNAVAILABLE,.*?Err\\(error\\) if error\\.code == rtdb_erase_ledger::errors::ERASE_RETIRED => return Ok\\(None\\),"
@@ -60,7 +66,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a parent drops a child hold only on that child's settled receipt": "(?s)fn prune_settled_disposing_children\\(.*?for child in lineage::disposing_children\\(store, parent\\)\\.await\\? \\{\\s*if records\\.disposal_settled\\(child\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, child\\)\\.await\\?;",
+        "a parent drops a child hold only on that child's settled receipt": "(?s)fn prune_settled_disposing_children\\(.*?for child in lineage::disposing_children\\(store, parent\\)\\.await\\? \\{\\s*let result = async \\{\\s*if records\\.finish_disposal\\(child\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, child\\)\\.await\\?;",
         "disposal keeps its retirement membership from unlink through the settled receipt": "lineage::hold_disposing_child\\(store, parent, db_id\\)\\.await\\?;\\s*lineage::forget_child\\(store, parent, db_id\\)\\.await\\?;[\\s\\S]*?if let Some\\(parent\\) = parent && collection\\.disposal_settled\\(db_id\\)\\.await\\?\\.is_some\\(\\) \\{\\s*lineage::release_disposing_child\\(store, parent, db_id\\)\\.await\\?;"
       }
     },

@@ -435,6 +435,7 @@ impl EraseOutcome {
             punctured: self.punctured as u64,
             sketch_pages: self.sketch_pages as u64,
             index_sections: self.index_sections as u64,
+            lost: !self.lost.is_empty(),
         })
     }
 }
@@ -446,13 +447,13 @@ fn a_claimed_sweep_with_no_work_records_completion_only_if_no_pages_were_lost() 
     let mut outcome = EraseOutcome::default();
     assert_eq!(outcome.swept(pass, false), None);
     assert_eq!(outcome.swept(pass, true), Some(EraseProgress::Swept {
-        pass, patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0,
+        pass, patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0, lost: false,
     }));
     outcome.lost.insert(ObjectKey::new("lost").unwrap(), BTreeSet::from([1]));
     assert_eq!(outcome.swept(pass, true), None);
     outcome.patched = 2;
     assert_eq!(outcome.swept(pass, true), Some(EraseProgress::Swept {
-        pass, patched: 2, punctured: 0, sketch_pages: 0, index_sections: 0,
+        pass, patched: 2, punctured: 0, sketch_pages: 0, index_sections: 0, lost: true,
     }));
 }
 
@@ -687,10 +688,9 @@ impl Collector {
     /// A pass that fails within [`DEADLINE_MARGIN`] of the deadline of an erase it still owes raises, for that erase,
     /// [`ErasureIncident::PassContended`] where it lost its swaps and [`ErasureIncident::PassFailedNearDeadline`]
     /// otherwise, and fails with the same error. It still owes every erase whose audit failed or did not finish, the
-    /// one it was on and every later one; an erase whose ledger entry it cannot read pages whatever its deadline. A
+    /// interrupted rewrites and later positions without a successful archive review. An unread deadline pages. A
     /// failure that already carries an incident raises nothing more.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
-        let domain = self.storage.domain_name();
         let (positions, prepared) = self.storage.purge_positions(issuer).await?;
         let mut pass: BTreeMap<_, _> = positions.into_iter().map(|at| (at, PassState::Unread)).collect();
         let result = if pass.is_empty() {
@@ -698,6 +698,17 @@ impl Collector {
         } else {
             self.erase_positions(issuer, &mut pass).await
         };
+        if result.is_err() {
+            // Later patches rely on the earlier swap and audit ordering (images::clean).
+            // Already registered closures and archived reviews need no new patch.
+            for (&position, state) in &mut pass {
+                if *state == PassState::Unread
+                    && let Err(error) = self.resume_unread(issuer, position, state).await
+                {
+                    tracing::warn!(%issuer, position, code = %error.code, "Deferred erase recovery remains outstanding");
+                }
+            }
+        }
         let error = match result {
             Ok(_) if prepared => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The masking mark has not published the prepared erase suffix")),
@@ -706,10 +717,6 @@ impl Collector {
         };
         let owed = pass.into_iter().filter_map(|(at, state)| state.outstanding(at));
         for (position, erase_by) in owed {
-            let erase_by = match erase_by {
-                Some(erase_by) => Some(erase_by),
-                None => erase_ledger::entry(self.storage.store().as_ref(), domain, issuer, position).await.ok().map(|entry| entry.erase_by),
-            };
             let paged = match erase_by {
                 Some(erase_by) => within_margin(&self.time, erase_by).await,
                 None => true,
@@ -724,6 +731,24 @@ impl Collector {
             }
         }
         Err(error)
+    }
+
+    /// Preserve the first failure. A successful regional walk alone never finishes an
+    /// unread rewrite. Only a checked archive can replace that work.
+    async fn resume_unread(&self, issuer: Uuid, position: u64, state: &mut PassState) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let entry = erase_ledger::entry(store, self.storage.domain_name(), issuer, position).await?;
+        *state = PassState::Loaded(entry.erase_by);
+        if let Some(archive) = self.storage.purge_archive()
+            && let Some(receipt) = archive.read(issuer, position).await?
+        {
+            if self.settle_archived(&receipt, 0).await? {
+                state.finish();
+            }
+        } else {
+            self.settle_recovery(issuer, position).await?;
+        }
+        Ok(())
     }
 
     /// Advance the inventory in ledger order. Every fallible exit leaves the current slot outstanding.
@@ -743,7 +768,7 @@ impl Collector {
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
-            return plan.unresolved_issuer(issuer, inventory.keys().copied().collect()).await.map(|()| outcomes);
+            return plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
@@ -888,7 +913,9 @@ impl Collector {
                 }
                 outcome.audit = Some(audit);
             }
-            if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
+            if !outcome.lost.is_empty() {
+                *state = PassState::Blocked(entry.erase_by);
+            } else if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 if let Some(retired) = self.settled_family_disposals(&window_retired).await? {
                     let answer_databases: BTreeSet<_> = members.iter().map(|member| member.database).collect();
                     for database in answer_databases {

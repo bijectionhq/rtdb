@@ -352,6 +352,10 @@ An exact retry must match the retained body, while a redacted key stays occupied
 A firing refusal commits no erase and an unselected arm creates no notice.
 
 The committed fold supplies the exact owed position even after a stop before entry creation.
+An empty listing at that cut looks identical to one with no erase.
+The seated writer retries its fold on `ReclaimKeys` even with no unresolved ancestor.
+A covering mark with a stale reader still requires refresh.
+Sealed replay with a due reporter arms the entry before marking and repeats the invitation on a covered retry.
 Fresh writes, writer recovery, local family resolution and sealed replay retire staged payload keys before ledger publication.
 A recovered entry still requires the router invitation where applicable, the subtree publication fence, publication of its keys and a covering mark read before closing the fence.
 Sealed replay additionally rechecks hot tenure.
@@ -371,16 +375,26 @@ The local unmarked store uses its retained listing directly.
 The pass initializes one ordered slot per position before opening the issuer.
 An interrupted load leaves the deadline unread and a later error preserves the loaded deadline.
 Audit, recovery, staging and disposal holds survive the final publish and share a single page per position.
+On an ordered error, `resume_unread` reads each remaining header and offers existing swap closure or archive review.
+Only a successful archive review finishes such a slot.
+New patches wait for their ordered predecessor because later upload cleanliness relies on that audit order.
+A returned error in one close pair does not skip another pair.
+Confirmation starts only with all distinct receipts and visits every receipt.
+A hung call or repeated crash before a slot supplies no bound.
 The pass reports the original error and leaves durable work for a new enumeration.
 The slots are transient and consume linear space.
 A successful pass is separate from the durable receipt.
 
 When a later eligible erase supplies a member disposal, its position joins the regional and log evidence read by family settlement.
 Only actual rewrite passes add work.
+The required `Swept.lost` bit keeps mixed work countable without turning a lost page into claim discharge.
+An unresolved issuer needs its own settled disposal past witnessed expiry to end the pass.
 A missing erase entry cannot silently finish either member timer.
 The issuer's exact retirement or settled disposal beyond its lease can end that work without writing a member fact.
 A parent retains its disposing-child edge through missing lineage, absent preparation and loss of the reply until it reads that child's settled receipt.
 
+Parent visits call `finish_disposal` for every listed child and retain pending markers across retries.
+A child receipt permits unlinking, while physical discharge separately waits for its deadline.
 For a segment, Logkeeper's conditional follow needs the original domain, database and segment.
 A local tombstone can precede secondary repair.
 RTDB reconciliation reobserves the pair, retires the recovery extent, samples the lease bound and settles the journal.

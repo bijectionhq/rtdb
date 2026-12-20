@@ -85,6 +85,8 @@ impl Collector {
         }
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement);
+        // A Dispose timer can be the only remaining visitor of the parent.
+        reclamation.prune_settled_disposing_children(database).await?;
         if records.finish_disposal(database).await?.is_some() {
             return reclamation.disposal_progress(database).await;
         }

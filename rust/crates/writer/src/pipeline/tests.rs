@@ -2236,6 +2236,33 @@ async fn publication_shares_the_applied_erase_obligation_and_preserves_control_c
 }
 
 #[tokio::test]
+async fn idle_reclaim_replays_a_local_commit_through_repeated_notice_and_mark_failures() {
+    use crate::due::DueKey;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let due = Arc::new(DueItems::default());
+    writer.options.due_reporter = Some(due.clone());
+    writer.apply_transaction(&put(1, 1, "erase")).await.unwrap();
+    let marks = cell.storage.masking_marks().cloned().unwrap();
+    cell.faults.fail_next_write("/erase-ledger/");
+    assert!(writer.apply_transaction(&erase(2, 1)).await.is_err());
+    let position = writer.state().transactions.owed_notice().unwrap().at().0;
+    assert!(writer.erasure_reader.current().unresolved().is_empty());
+    assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![], false));
+    cell.faults.fail_next_write("/erase-ledger/");
+    assert!(writer.erasure_work().reclaim_keys().await.is_err());
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(writer.erasure_work().reclaim_keys().await.is_err());
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![], true));
+    writer.erasure_work().reclaim_keys().await.unwrap();
+    assert_eq!(marks.purge_positions(cell.store.as_ref(), DATABASE).await.unwrap(), (vec![position], false));
+    assert_eq!(writer.erasure_reader.mark().newest(*DATABASE.as_bytes()), Some(position));
+    assert!(due.has(DATABASE, &DueKey::Erase));
+}
+
+#[tokio::test]
 async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
