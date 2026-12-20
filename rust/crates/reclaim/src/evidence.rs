@@ -39,7 +39,6 @@ impl RootObjectInfo {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RootSet {
     pub registered_epoch: u64,
-    pub has_live_roots: bool,
     pub published: BTreeSet<(u64, [u8; 32])>,
     pub live: BTreeSet<CatalogRoot>,
     pub checked_head_root: Option<CatalogRoot>,

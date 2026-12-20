@@ -33,7 +33,7 @@
         "rust/crates/reclaim/src/removal.rs"
       ],
       "require": {
-        "claim_collectable delegates to kernel_step::claim_collectable_step": "let\\s+claimant\\s+=\\s+match\\s+claim\\.claimant\\s+\\{\\s+ClaimantKind::WriterEpoch\\(epoch\\)\\s+=>\\s+kernel_step::ClaimStep::WriterEpoch\\(epoch\\),\\s+ClaimantKind::EraseJob\\s+\\{\\s+issuer,\\s+position\\s+\\}\\s+=>\\s+\\{\\s+kernel_step::ClaimStep::EraseJob\\s+\\{\\s+active:\\s+claims\\.active_erases\\.contains\\(\\&\\(issuer,\\s+position\\)\\)\\s+\\}\\s+\\}\\s+ClaimantKind::LogTail\\(_\\)\\s+\\|\\s+ClaimantKind::Rewrite\\(_\\)\\s+=>\\s+kernel_step::ClaimStep::Held,\\s+\\};\\s+kernel_step::claim_collectable_step\\(ended,\\s+claimant,\\s+roots\\.registered_epoch,\\s+roots\\.has_live_roots\\)"
+        "claim_collectable delegates to kernel_step::claim_collectable_step": "(?s)let claimant = match claim\\.claimant \\{\\s+ClaimantKind::WriterEpoch \\{ epoch, lapsed \\} => \\{\\s+if lapsed && epoch != 0 \\{\\s+(?://[^\\n]*\\n\\s+)*kernel_step::ClaimStep::EraseJob \\{ active: false \\}\\s+\\} else \\{\\s+kernel_step::ClaimStep::WriterEpoch\\(epoch\\)\\s+\\}\\s+\\}\\s+ClaimantKind::EraseJob \\{ issuer, position, lapsed \\} => \\{\\s+kernel_step::ClaimStep::EraseJob \\{ active: !lapsed && claims\\.active_erases\\.contains\\(&\\(issuer, position\\)\\) \\}\\s+\\}\\s+ClaimantKind::LogTail\\(_\\) \\| ClaimantKind::Rewrite\\(_\\) => kernel_step::ClaimStep::Held,\\s+\\};\\s+kernel_step::claim_collectable_step\\(ended, claimant, roots\\.registered_epoch, !roots\\.published\\.is_empty\\(\\)\\)"
       }
     },
     {

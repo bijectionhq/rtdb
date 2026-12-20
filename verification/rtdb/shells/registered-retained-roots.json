@@ -22,7 +22,7 @@
     {
       "paths": ["rust/crates/erasure/src/passes/collection.rs"],
       "require": {
-        "the retained cut precedes pin enumeration and retains birth reach": "(?s)let mut cut = read_cut\\(store, member\\)\\.await\\?;.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?if !disposed && !cut\\.has_live_roots && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s+match covered_image\\(store, member, &cut\\)\\.await\\?.*?cut\\.live\\.extend\\(birth\\);"
+        "the retained cut precedes pin enumeration and retains birth reach": "(?s)let mut cut = read_cut\\(store, member\\)\\.await\\?;.*?let manifest = lineage::lineage\\(store, member\\)\\.await\\?;.*?cut\\.live\\.extend\\(fork_pins\\.iter\\(\\)\\.copied\\(\\)\\);.*?if !disposed && cut\\.published\\.is_empty\\(\\) && !records\\.has_final_retirement\\(member\\)\\.await\\? \\{\\s+match covered_image\\(store, member, &cut\\)\\.await\\?.*?cut\\.live\\.extend\\(birth\\);"
       }
     },
     {

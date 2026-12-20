@@ -985,7 +985,6 @@ fn retained_cut(member: Uuid, checkpoint: Option<&RootRegister>) -> RootSet {
     let published: BTreeSet<_> = checkpoint.root_published().collect();
     RootSet {
         registered_epoch: checkpoint.epoch,
-        has_live_roots: !published.is_empty(),
         published,
         live: checkpoint.protected().map(|&(at, digest)| (member, at, digest)).collect(),
         checked_head_root: None,
@@ -1020,7 +1019,7 @@ async fn current_roots_with_limit(store: &UnitStore, member: Uuid, disposed: boo
     let fork_pins: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|&(at, digest)| (member, at, digest)).collect();
     cut.live.extend(fork_pins.iter().copied());
-    let birth = if !disposed && !cut.has_live_roots && !records.has_final_retirement(member).await? {
+    let birth = if !disposed && cut.published.is_empty() && !records.has_final_retirement(member).await? {
         match covered_image(store, member, &cut).await? {
             Some(durable_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
             Some(durable_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),

@@ -179,6 +179,8 @@ entity SegmentRetirement {
 -- A saved negative proof must cover every intervening added dependency, including an addition later released.
 -- The exact segment or seal effect needs a family grant over a closed allocation and a strictly later verified physical floor.
 -- Claim ends (rtdb.allium Claim, ClaimEnd).
+-- A fork genesis claim at epoch zero remains held until the successor has a nonempty covered projection or ends.
+-- Neither a pending upload nor a scan or lineage pin contributes to that projection.
 -- A claim stops protecting only on a durable end record (release, tombstone, epoch install, a finished erase job, or a restore's end of session and hold claims in its undone interval), on a declared-loss succession, or on a lapse.
 -- A lapse is one law for every leased claim: the claim's deadline is at or below a true-time-safe keeper-witnessed lower bound on now (after subtracting X-7 max_ahead_us from raw keeper bounds).
 -- With no witness a leased claim holds; a node's clock, a batch's system time or an upper bound never lapses one.

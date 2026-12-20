@@ -320,8 +320,8 @@ class LogShellTests(ShellCase):
         wiring = "orphan collection judges every claim through the kernel over the registered epoch and live roots"
         self.check_rejected_replacements(
             "lost-roots", wiring,
-            "has_live_roots: !published.is_empty(),",
-            ("has_live_roots: true,",),
+            "let published: BTreeSet<_> = checkpoint.root_published().collect();",
+            ("let published: BTreeSet<_> = checkpoint.protected().copied().collect();",),
         )
         self.check_rejected_replacements(
             "lost-roots", wiring,

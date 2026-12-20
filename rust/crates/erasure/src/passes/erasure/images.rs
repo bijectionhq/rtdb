@@ -126,7 +126,7 @@ impl Collector {
         let cut = retained.cut;
         let roots = &cut.live;
         let ended = records.final_retirement(member).await?;
-        if !cut.has_live_roots && retained.birth.is_none() && ended.is_none() && !disposed {
+        if cut.published.is_empty() && retained.birth.is_none() && ended.is_none() && !disposed {
             return Ok(Err(ImagesHeld::Unpublished));
         }
         if disposed && !store.list(Some(&ObjectKey::new(format!("db/{member}/roots"))?)).await?.is_empty() {

@@ -131,7 +131,7 @@ pub fn claim_collectable(
         }
         ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,
     };
-    kernel_step::claim_collectable_step(ended, claimant, roots.registered_epoch, roots.has_live_roots)
+    kernel_step::claim_collectable_step(ended, claimant, roots.registered_epoch, !roots.published.is_empty())
 }
 
 /// Evidence for ranking a database's listed root objects under `db/<db>/roots/`.
@@ -702,7 +702,7 @@ mod tests {
     #[test]
     fn live_writer_epoch_claim_becomes_collectable_once_upload_lease_lapses() {
         let object = ObjectKey::new("~objects/ab/0000000000000002").unwrap();
-        let roots = RootSet { registered_epoch: 5, has_live_roots: true, ..RootSet::default() };
+        let roots = RootSet { registered_epoch: 5, published: BTreeSet::from([(7, [1; 32])]), ..RootSet::default() };
         let claims = Claims::default();
         let claim = |epoch, lapsed| ClaimEvidence {
             database: DB,
@@ -712,7 +712,8 @@ mod tests {
         assert!(!claim_collectable(&claim(5, false), &roots, &claims, false), "active live-epoch upload holds");
         assert!(claim_collectable(&claim(5, true), &roots, &claims, false), "lapsed live-epoch upload reconciles");
         assert!(claim_collectable(&claim(4, false), &roots, &claims, false), "ended writer epoch is collectable");
-        let unrooted_fork = RootSet { registered_epoch: 1, has_live_roots: false, ..RootSet::default() };
+        assert!(claim_collectable(&claim(0, false), &roots, &claims, false));
+        let unrooted_fork = RootSet { registered_epoch: 1, live: BTreeSet::from([(DB, 7, [1; 32])]), ..RootSet::default() };
         assert!(!claim_collectable(&claim(0, true), &unrooted_fork, &claims, false), "unrooted fork genesis never lapses");
     }
 }
