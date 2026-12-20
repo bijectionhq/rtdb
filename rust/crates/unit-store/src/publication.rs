@@ -225,10 +225,11 @@ pub async fn publish_fork_staged_bytes(
     key: &ObjectKey,
     bytes: Bytes,
     fork: &WritingForkStaging,
+    entropy: &dyn logkeeper_contract::effects::Entropy,
 ) -> Result<Published> {
     let digest = sha256(&bytes);
     let size = bytes.len() as u64;
-    publish_fork_staged(units, key, StagePayload::Bytes(bytes), digest, size, fork).await
+    publish_fork_staged(units, key, StagePayload::Bytes(bytes), digest, size, fork, entropy).await
 }
 
 /// Publishes a sealed file through the same admission and transfer as sealed bytes.
@@ -237,9 +238,10 @@ pub(crate) async fn publish_fork_staged_file(
     key: &ObjectKey,
     spool: &crate::unit_store::SealedSpool,
     fork: &WritingForkStaging,
+    entropy: &dyn logkeeper_contract::effects::Entropy,
 ) -> Result<Published> {
     let (source, digest, size) = spool.upload();
-    publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await
+    publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork, entropy).await
 }
 
 /// Checks whether `key` already holds immutable bytes matching `(digest, size)` before
@@ -288,6 +290,7 @@ async fn publish_fork_staged(
     digest: [u8; 32],
     size: u64,
     fork: &WritingForkStaging,
+    entropy: &dyn logkeeper_contract::effects::Entropy,
 ) -> Result<Published> {
     let staging_error = |error: rtdb_value::error::Anomaly| Error::Remote {
         key: key.to_string(),
@@ -301,7 +304,7 @@ async fn publish_fork_staged(
         return Ok(existing);
     }
     let upload = ForkUpload {
-        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+        id: ForkUploadId(Uuid::from_bytes(rtdb_effects::entropy::uuid_from(entropy).map_err(|error| Error::Task(error.to_string()))?)),
         key: key.clone(),
         length: size,
         digest,

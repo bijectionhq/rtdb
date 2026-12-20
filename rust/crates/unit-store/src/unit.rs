@@ -172,37 +172,35 @@ fn hash_seekable<R: Read + Seek>(reader: &mut R) -> std::io::Result<[u8; 32]> {
     Ok(ctx.finalize().into())
 }
 
-/// Plaintext reader for [`seal_stream`] that optionally provides its SHA-256 digest without consuming its stream,
+/// Plaintext reader for [`seal_stream`] that provides its SHA-256 digest without consuming its stream,
 /// enabling deterministic unit-salt derivation (Pass L §3.4).
 pub trait SealSource: Read {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
-        Ok(None)
-    }
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]>;
 }
 
 impl SealSource for &[u8] {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
-        Ok(Some(digest(self)))
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
+        Ok(digest(self))
     }
 }
 
 impl<T: AsRef<[u8]>> SealSource for std::io::Cursor<T> {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
         let pos = usize::try_from(self.position()).unwrap_or(usize::MAX);
         let slice = self.get_ref().as_ref();
-        Ok(Some(digest(slice.get(pos..).unwrap_or(&[]))))
+        Ok(digest(slice.get(pos..).unwrap_or(&[])))
     }
 }
 
 impl SealSource for std::fs::File {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
-        hash_seekable(self).map(Some)
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
+        hash_seekable(self)
     }
 }
 
 impl SealSource for rtdb_scratch::ScratchReader {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
-        hash_seekable(self).map(Some)
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
+        hash_seekable(self)
     }
 }
 
@@ -304,11 +302,8 @@ fn seal_to(
     check_layout(object, layout)?;
     let io = |error| Error::io("unit", error);
     let keys = UnitKeys { keyring: UnitKeyring::Write(keyring), object, seal, page0: std::cell::OnceCell::new() };
-    let entropy = rtdb_effects::system::entropy();
-    let salt = match source.plaintext_digest().map_err(io)? {
-        Some(digest) => SaltMode::Derived(keys.derived_salt(initial, layout, &digest)?),
-        None => SaltMode::Random(entropy.as_ref()),
-    };
+    let digest = source.plaintext_digest().map_err(io)?;
+    let salt = SaltMode::Derived(keys.derived_salt(initial, layout, &digest)?);
     let locator = encode_locator(seal);
     sink.write_all(&locator).map_err(io)?;
     let frame = Frames::seal_stream(&keys, &binding(object, &locator), layout, salt, source, sink)
@@ -368,7 +363,7 @@ impl<R: Read> Read for DigestReader<'_, R> {
 }
 
 impl<R: SealSource> SealSource for DigestReader<'_, R> {
-    fn plaintext_digest(&mut self) -> std::io::Result<Option<[u8; 32]>> {
+    fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
         self.reader.plaintext_digest()
     }
 }
@@ -672,7 +667,11 @@ mod tests {
         }
     }
 
-    impl SealSource for LapsingSource<'_> {}
+    impl SealSource for LapsingSource<'_> {
+        fn plaintext_digest(&mut self) -> std::io::Result<[u8; 32]> {
+            Ok(digest(&self.body[self.read..]))
+        }
+    }
 
     #[tokio::test]
     async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {

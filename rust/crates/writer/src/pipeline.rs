@@ -463,7 +463,7 @@ impl WriterCore {
             self.options.database, census, self.catalogs.lineage_keys.object_names(), &store,
         ).await?;
         keys_ring.publish().await?;
-        let ring = keys_ring.ring();
+        let ring = keys_ring.ring()?;
         if !self.flush_read().has_upload_lease_margin(upload_expires).await? {
             return Err(Anomaly::from_code(
                 crate::errors::ROOT_OVERTAKEN,

@@ -49,7 +49,7 @@ async fn record_keys_return_only_plaintext_and_punctured_ciphertext_stops_openin
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
     let position = FrameAddress { stream: 0, version: rtdb_value::coord::Version(1), ordinal: 0 };
     let plain = b"record".as_slice();
-    let payload = RecordPayload::new(plain).unwrap();
+    let payload = keys.payload(plain).unwrap();
     let opening = timed_opening(&payload, 10, FrameCoordinates::default());
     let commit = opening.commitment().unwrap();
     let ciphertext = keys.seal(position, &payload).await.unwrap();
@@ -77,10 +77,10 @@ async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stre
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let database = uuid::Uuid::from_u128(1);
     let sealed_at = FrameAddress { stream: 0, version: Version(7), ordinal: 0 };
-    let payload = RecordPayload::new(b"record").unwrap();
+    let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
+    let payload = keys.payload(b"record").unwrap();
     let header = timed_opening(&payload, 11, FrameCoordinates::default()).header;
     let commit = header.commitment(&payload.leaf()).unwrap();
-    let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
     let bytes = keys.seal(sealed_at, &payload).await.unwrap();
     assert!(keys.open(sealed_at, &header, &commit, &bytes).await.unwrap().is_some());
     for (other_database, altered) in [
@@ -103,7 +103,7 @@ async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
     let second = FrameAddress { version: Version(6), ..first };
     let mut sealed = Vec::new();
     for (address, plain) in [(first, b"first".as_slice()), (second, b"second")] {
-        let payload = RecordPayload::new(plain).unwrap();
+        let payload = keys.payload(plain).unwrap();
         let coordinates = FrameCoordinates { ordinal: address.ordinal, ..FrameCoordinates::default() };
         let opening = timed_opening(&payload, 10, coordinates);
         let commit = opening.commitment().unwrap();
@@ -152,7 +152,7 @@ async fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor
     let mut batch = Vec::new();
     for (ordinal, bytes) in [b"first".as_slice(), b"erased", b"last"].into_iter().enumerate() {
         let address = FrameAddress::birth(Lsn(ordinal as u64 + 1));
-        let payload = RecordPayload::new(bytes).unwrap();
+        let payload = keys.payload(bytes).unwrap();
         let header = timed_opening(&payload, 10 + ordinal as i64, FrameCoordinates::default()).header;
         let leaf = payload.leaf();
         let commit = header.commitment(&leaf).unwrap();
@@ -201,7 +201,7 @@ async fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
     let database = uuid::Uuid::from_u128(1);
     let keys = RecordKeys::new(keyrings.clone(), LINEAGE, database);
     let address = FrameAddress::birth(Lsn(1));
-    let payload = RecordPayload::new(b"actual").unwrap();
+    let payload = keys.payload(b"actual").unwrap();
     let header = timed_opening(&payload, 11, FrameCoordinates::default()).header;
     let bytes = keys.seal(address, &payload).await.unwrap();
     let actual_salt = salt(&keyrings, address, database, &bytes).await;
@@ -225,7 +225,7 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
         previous_marker: Some(rtdb_value::coord::Version(4)),
         restore_time_micros: Some(700),
     };
-    let payload = RecordPayload::new(plain).unwrap();
+    let payload = keys.payload(plain).unwrap();
     let restored = payload.restored_opening(fields).unwrap();
     let frame_opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
@@ -271,7 +271,7 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
     assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies_commitment(&restore_commitment).unwrap());
 
     // Fresh SystemRandom per payload: non-Restored payloads never take a salt from an opening.
-    let other = RecordPayload::new(b"non-restored-tx").unwrap();
+    let other = keys.payload(b"non-restored-tx").unwrap();
     let other_address = FrameAddress::birth(Lsn(8));
     let other_sealed = keys.seal(other_address, &other).await.unwrap();
     let other_salt = salt(&keyrings, other_address, database, &other_sealed).await;
@@ -281,7 +281,7 @@ async fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_rev
 
     // Fork filter opening carries salt_f, never record_salt, and refuses v1 digest.
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();
-    let fork_payload = RecordPayload::new(b"fork-birth-record").unwrap();
+    let fork_payload = keys.payload(b"fork-birth-record").unwrap();
     let cut = TimedCut { basis: Cut::new(1_u128.to_be_bytes(), 3), system_time: Timestamp(30) };
     let fork_frame = fork_opening(&fork_payload, DatabaseId(2_u128.to_be_bytes()), cut, &filter);
     let signed_digest = fork_frame.header.birth().and_then(Birth::filter_digest).unwrap();

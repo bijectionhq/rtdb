@@ -813,7 +813,7 @@ enum Allocation {
 pub struct PublicationKeys {
     keyrings: Arc<UnitKeyrings>,
     lineage: LineageId,
-    id: [u8; 16],
+    id: parking_lot::Mutex<Option<[u8; 16]>>,
     allocation: Allocation,
     objects: tokio::sync::Mutex<Objects>,
 }
@@ -822,8 +822,7 @@ impl PublicationKeys {
     /// The keyring of a new publication of the fork family `lineage`; nothing is written until its first object is.
     pub fn new(keyrings: Arc<UnitKeyrings>, lineage: LineageId) -> Self {
         Self {
-            id: rtdb_effects::entropy::uuid_from(keyrings.entropy().as_ref())
-                .expect("publication identity requires entropy"),
+            id: parking_lot::Mutex::new(None),
             keyrings,
             lineage,
             allocation: Allocation::Private,
@@ -843,7 +842,7 @@ impl PublicationKeys {
         Self {
             keyrings,
             lineage: ring.lineage,
-            id: ring.keyring,
+            id: parking_lot::Mutex::new(Some(ring.keyring)),
             allocation: Allocation::Shared,
             objects: tokio::sync::Mutex::default(),
         }
@@ -853,13 +852,20 @@ impl PublicationKeys {
         self.lineage
     }
 
-    pub fn keyring(&self) -> [u8; 16] {
-        self.id
-    }
-
-    /// This publication's keyring, which an upload tag names before the keyring exists.
-    pub fn ring(&self) -> KeyringId {
-        KeyringId { lineage: self.lineage, keyring: self.id }
+    /// Allocate once before the first tag or assignment. A failed draw leaves no identity,
+    /// ordinal or key-home write, so the caller may retry the same empty publication.
+    pub fn ring(&self) -> Result<KeyringId> {
+        let mut id = self.id.lock();
+        let keyring = match *id {
+            Some(id) => id,
+            None => {
+                let fresh = rtdb_effects::entropy::uuid_from(self.keyrings.entropy().as_ref())
+                    .map_err(|error| Error::Task(error.to_string()))?;
+                *id = Some(fresh);
+                fresh
+            }
+        };
+        Ok(KeyringId { lineage: self.lineage, keyring })
     }
 
     /// The seal `object` is written under and the keyring holding its page keys, with the end of its lease. An object
@@ -868,6 +874,8 @@ impl PublicationKeys {
     /// Every object after the first leases the keyring as a read does, so a keyring retired or a lineage destroyed
     /// while the publication runs refuses the next object it would seal, within [`L_KEY`].
     pub async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
+        let ring = self.ring()?;
+        let seal_for = |object| UnitSeal { lineage: ring.lineage, keyring: ring.keyring, object };
         let (ordinal, created) = {
             let mut objects = self.objects.lock().await;
             let name = object.as_str();
@@ -877,7 +885,7 @@ impl PublicationKeys {
                 (Some(ordinal), _) => Some(ordinal),
                 (None, Allocation::Private) => {
                     let next = u16::try_from(objects.ordinals.len())
-                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?;
+                        .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&ring.keyring))))?;
                     objects.ordinals.insert(name.to_owned(), next);
                     Some(next)
                 }
@@ -886,7 +894,7 @@ impl PublicationKeys {
             if objects.created {
                 let ordinal = match allocated {
                     Some(ordinal) => ordinal,
-                    None => self.reserve(&mut objects, object).await?,
+                    None => self.reserve(&mut objects, object, ring).await?,
                 };
                 (ordinal, true)
             } else {
@@ -894,30 +902,30 @@ impl PublicationKeys {
                 let failed = |error| key_error(object, error);
                 self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
                 let keyring = Keyring::new().map_err(failed)?;
-                let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
+                let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(ring.keyring), keyring).await.map_err(failed)?;
                 objects.created = true;
                 let ordinal = match allocated {
                     Some(ordinal) => ordinal,
-                    None => self.reserve(&mut objects, object).await?,
+                    None => self.reserve(&mut objects, object, ring).await?,
                 };
                 let (keyring, until) = if self.keyrings.now() >= until {
-                    let assigned = self.keyrings.fresh_assignment(object, self.seal(ordinal)).await?;
+                    let assigned = self.keyrings.fresh_assignment(object, seal_for(ordinal)).await?;
                     (assigned.keyring, assigned.until)
                 } else {
                     (Arc::new(held), until)
                 };
-                return Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) });
+                return Ok(AssignedKeyring { seal: seal_for(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) });
             }
         };
         debug_assert!(created);
-        let seal = self.seal(ordinal);
+        let seal = seal_for(ordinal);
         let (keyring, until) = self.keyrings.lease(object, seal).await?;
         Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.keyrings.clock()) })
     }
 
     /// Reserves `object`'s ordinal on this shared keyring in the key home and remembers it for this publication.
-    async fn reserve(&self, objects: &mut Objects, object: &ObjectKey) -> Result<u16> {
-        let ordinal = self.keyrings.reserve_ordinal(object, self.ring()).await?;
+    async fn reserve(&self, objects: &mut Objects, object: &ObjectKey, ring: KeyringId) -> Result<u16> {
+        let ordinal = self.keyrings.reserve_ordinal(object, ring).await?;
         objects.ordinals.insert(object.as_str().to_owned(), ordinal);
         Ok(ordinal)
     }
@@ -935,11 +943,11 @@ impl PublicationKeys {
     /// `original`, whose coverage stays with `original`'s keyring ([`UnitKeyrings::cover`]). The ordinal `assign` gave
     /// `object` stays reserved and is never named, so this keyring names only units it sealed. A unit this keyring sealed
     /// itself stays named.
-    pub async fn adopted(&self, object: &ObjectKey, original: UnitSeal) {
-        if original.ring() == self.ring() {
-            return;
+    pub async fn adopted(&self, object: &ObjectKey, original: UnitSeal) -> Result<()> {
+        if original.ring() != self.ring()? {
+            self.objects.lock().await.adopted.insert(object.as_str().to_owned());
         }
-        self.objects.lock().await.adopted.insert(object.as_str().to_owned());
+        Ok(())
     }
 
     /// Records the name of every object `assign` sealed under this keyring, in one keyring update. Its writer calls it
@@ -956,11 +964,7 @@ impl PublicationKeys {
             .filter(|(name, _)| !objects.adopted.contains(*name))
             .map(|(name, &ordinal)| (ordinal, name.clone()))
             .collect();
-        self.keyrings.publish_names(self.ring(), &names).await
-    }
-
-    fn seal(&self, object: u16) -> UnitSeal {
-        UnitSeal { lineage: self.lineage, keyring: self.id, object }
+        self.keyrings.publish_names(self.ring()?, &names).await
     }
 }
 
@@ -1219,7 +1223,7 @@ mod tests {
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let seal = publication.assign(&first).await.unwrap().seal;
-        assert_eq!(seal, UnitSeal { lineage: LineageId([1; 16]), keyring: publication.keyring(), object: 0 });
+        assert_eq!(seal, UnitSeal { lineage: LineageId([1; 16]), keyring: publication.ring().unwrap().keyring, object: 0 });
         assert_eq!(publication.assign(&second).await.unwrap().seal.object, 1);
         assert_eq!(publication.assign(&first).await.unwrap().seal.object, 0, "a retried upload keeps its ordinal");
         let (lineage, ring) = (seal.lineage, keyring_name(seal.keyring));
@@ -1260,7 +1264,7 @@ mod tests {
         let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([3; 16]));
         publication.publish().await.unwrap();
-        assert_eq!(keyrings.keyrings.read(LineageId([3; 16]), &keyring_name(publication.keyring())).await.unwrap(), None);
+        assert_eq!(keyrings.keyrings.read(LineageId([3; 16]), &keyring_name(publication.ring().unwrap().keyring)).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -1289,8 +1293,8 @@ mod tests {
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), Some(LeafPuncture::Whole));
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, std::slice::from_ref(&edit)).await.unwrap();
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, std::slice::from_ref(&edit)).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(keyrings.successor(&object, seal, 0, &[child, issuer], KeyringRead::Leased).await.unwrap(), Some(successor),
             "a descendant follows its ancestor's successor");
@@ -1315,7 +1319,7 @@ mod tests {
             NonEmptySuccessors::from_vec(vec![built(3, &nearer), built(1, &farther)]).unwrap(),
             Some(LeafPuncture::page(3)),
         );
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent], KeyringRead::Leased).await.unwrap(),
             BTreeMap::from([(1, farther.clone()), (3, nearer.clone())]), "each page reads the successor on its own leaf");
@@ -1342,7 +1346,7 @@ mod tests {
 
         let successor = Successor { patch: "data/test/patches/q".into(), page: 0, scope: issuer, segment: 1 };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(0, &successor)), None);
-        writer.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
+        writer.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap();
 
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the lease still serves its copy");
         assert_eq!(reader.fresh_successors(&object, seal, 0).await.unwrap(), vec![successor.clone()],
@@ -1416,12 +1420,12 @@ mod tests {
 
         recovery.refuse_writes.store(true, Ordering::SeqCst);
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), None);
-        assert_eq!(keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap(), KeyringCommit::Behind);
+        assert_eq!(keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap(), KeyringCommit::Behind);
 
         primary.busy_after_write.store(true, Ordering::SeqCst);
         let over = PageSuccessor { page: 2, successor: second.clone(), over: BTreeSet::from([first.clone()]) };
         let edit = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(over), None);
-        let refused = keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap_err();
+        let refused = keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[edit]).await.unwrap_err();
         assert!(!matches!(refused, Error::SuccessorMoved { .. }), "{refused:?}");
 
         primary.busy_after_write.store(false, Ordering::SeqCst);
@@ -1441,12 +1445,12 @@ mod tests {
         let raced = Successor { patch: "data/test/patches/descendant".into(), page: 0, scope: descendant, segment: 1 };
         let ancestors = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &first)), Some(LeafPuncture::page(2)));
         let descendants = ObjectErasure::successors(object.clone(), seal, NonEmptySuccessors::one(built(2, &raced)), None);
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[ancestors.clone()]).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[ancestors.clone()]).await.unwrap();
 
-        assert!(matches!(keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
+        assert!(matches!(keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[descendants]).await, Err(Error::SuccessorMoved { page: 2, .. })),
             "the descendant's patch was read from the page the ancestor's successor now replaces");
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first.clone()], "the refused swap wrote nothing");
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[ancestors]).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[ancestors]).await.unwrap();
 
         let rebuilt = ObjectErasure::successors(
             object.clone(),
@@ -1454,7 +1458,7 @@ mod tests {
             NonEmptySuccessors::one(PageSuccessor { page: 2, successor: raced.clone(), over: BTreeSet::from([first.clone()]) }),
             None,
         );
-        keyrings.erase(publication.ring(), std::num::NonZeroU64::MIN, &[rebuilt]).await.unwrap();
+        keyrings.erase(publication.ring().unwrap(), std::num::NonZeroU64::MIN, &[rebuilt]).await.unwrap();
         assert_eq!(keyrings.fresh_successors(&object, seal, 2).await.unwrap(), vec![first, raced], "one built over the leaf as it stands lands");
     }
 
@@ -1725,12 +1729,12 @@ mod tests {
 
         recovery.refusing.store(true, Ordering::SeqCst);
         assert!(publication.assign(&object).await.is_err(), "the recovery region does not acknowledge the keyring");
-        assert!(held(&serving, publication.ring()).await.is_some(), "the serving region stored it");
-        assert_eq!(held(&recovery.inner, publication.ring()).await, None);
+        assert!(held(&serving, publication.ring().unwrap()).await.is_some(), "the serving region stored it");
+        assert_eq!(held(&recovery.inner, publication.ring().unwrap()).await, None);
 
         recovery.refusing.store(false, Ordering::SeqCst);
         let assigned = publication.assign(&object).await.unwrap();
-        assert_eq!(held(&serving, publication.ring()).await, held(&recovery.inner, publication.ring()).await,
+        assert_eq!(held(&serving, publication.ring().unwrap()).await, held(&recovery.inner, publication.ring().unwrap()).await,
             "the retried create found the keyring stored and settled it into the recovery region");
         let stored = keyrings.fresh(&object, assigned.seal).await.unwrap();
         assert_eq!(assigned.leased().as_deref(), Some(&stored), "the publication seals under the keyring stored, not a new one");

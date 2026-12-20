@@ -152,12 +152,17 @@ class StorageShellTests(ShellCase):
             self.check_rejected_replacements("typed-register-namespace", law, original, (mutant,))
 
     def test_sealing_cannot_reuse_the_creation_assignment(self):
-        branch = "let (keyring, until) = if objects.created {\n            self.keyrings.lease(object, self.seal(ordinal)).await?"
+        shell = "keyring-lease"
+        law = "every assignment after creation leases the ring even when its ordinal already exists"
+        self.check_rejected_replacements(shell, law, "if objects.created {", (
+            "if objects.created && !objects.ordinals.contains_key(name) {",
+            "if objects.created && objects.ordinals.len() < 2 {",
+        ))
+        self.check_rejected_replacements(shell, law, "self.keyrings.lease(object, seal).await?", ("objects.first_assignment.clone()",))
         self.check_rejected_replacements(
-            "keyring-lease", "every assignment after creation leases the ring even when its ordinal already exists",
-            branch, (branch.replace("self.keyrings.lease(object, self.seal(ordinal)).await?", "objects.first_assignment.clone()"),
-                     branch.replace("if objects.created", "if objects.created && !objects.ordinals.contains_key(name)"),
-                     branch.replace("if objects.created", "if objects.created && objects.ordinals.len() < 2")),
+            shell, "a failed draw installs no publication identity",
+            "rtdb_effects::entropy::uuid_from(self.keyrings.entropy().as_ref())",
+            ("Ok([0; 16])", "rtdb_effects::entropy::uuid_from(rtdb_effects::system::entropy().as_ref())"),
         )
 
     def test_reader_authority_follows_ciphertext_and_expires_at_use(self):

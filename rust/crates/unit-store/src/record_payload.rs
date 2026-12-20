@@ -21,9 +21,9 @@ const EXTRA_CHUNK_BUDGET: usize = 32;
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
 
 impl RecordPayload {
-    pub fn new(plaintext: &[u8]) -> Result<Self> {
+    fn new(plaintext: &[u8], entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Self> {
         let mut salt = Zeroizing::new([0; 32]);
-        rtdb_effects::entropy::fill_random_bytes(&mut *salt);
+        entropy.fill_bytes(&mut *salt).map_err(rtdb_effects::entropy_failed)?;
         Ok(Self::with_salt(&salt, plaintext))
     }
 
@@ -183,6 +183,10 @@ impl RecordKeys {
         Self { keys, lineage, publication: std::sync::Arc::new(parking_lot::Mutex::new(publication)), database }
     }
 
+    pub fn payload(&self, plaintext: &[u8]) -> Result<RecordPayload> {
+        RecordPayload::new(plaintext, self.keys.entropy().as_ref())
+    }
+
     pub fn database(&self) -> uuid::Uuid { self.database }
 
     pub async fn seal(&self, address: FrameAddress, payload: &RecordPayload) -> Result<Bytes> {
@@ -214,7 +218,7 @@ impl RecordKeys {
     }
 
     pub async fn stage_fork_filter(&self, address: FrameAddress, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {
-        let payload = RecordPayload::new(&filter.split_bytes()?)?;
+        let payload = self.payload(&filter.split_bytes()?)?;
         Ok((payload.fork_filter_digest(filter)?, self.seal(address, &payload).await?))
     }
 

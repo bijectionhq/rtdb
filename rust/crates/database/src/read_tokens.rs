@@ -22,6 +22,7 @@ use custody::AnswerCustody;
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
 #[derive(Clone)]
 pub struct ReadTokens {
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
     answers: AnswerCustody,
@@ -111,6 +112,7 @@ impl ReadTokens {
     pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
         Self {
             database_id, keys,
+            entropy: Arc::clone(store.keys().entropy()),
             answers: AnswerCustody { home: HeldAnswers::new(store, database_id) },
         }
     }
@@ -279,7 +281,7 @@ impl ReadTokens {
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
-        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, scope).await
+        tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?.seal_scoped_claim(basis, scope, self.entropy.as_ref()).await
     }
 
     pub async fn issuer(&self) -> Result<ReadTokenIssuer> {

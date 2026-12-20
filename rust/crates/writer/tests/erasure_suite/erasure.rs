@@ -3634,7 +3634,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
         &rtdb_layout::FIXED,
         bytes::Bytes::from_static(b"census-snapshot"),
     ).await.unwrap();
-    let census_ring = census_keys.ring();
+    let census_ring = census_keys.ring().unwrap();
     census_keys.publish().await.unwrap();
     records.claim_projected_log_tail(DATABASE, logkeeper_contract::Lsn(through), rtdb_value::coord::Version(position), Some(census_ring), &[census_page.clone()]).await.unwrap();
     census_tag.release_all().await.unwrap();
@@ -3650,7 +3650,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
         &rtdb_layout::FIXED,
         bytes::Bytes::from_static(b"late-catalog-page"),
     ).await.unwrap();
-    let late_ring = late_keys.ring();
+    let late_ring = late_keys.ring().unwrap();
     late_keys.publish().await.unwrap();
     late_tag.release_all().await.unwrap();
     cell.storage.units().keys().retire(late_ring).await.unwrap();

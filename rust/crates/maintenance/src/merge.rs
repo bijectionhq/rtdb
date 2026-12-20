@@ -307,7 +307,7 @@ impl SegmentCompactor {
         loop {
             let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
             initial.label_column = label_column.map(str::to_owned);
-            initial.unit_salt = Some(fresh_unit_salt());
+            initial.unit_salt = Some(fresh_unit_salt(&self.store)?);
             if rebuild.is_some() {
                 initial.pruned_sections = Some(crate::key_tables::PrunedSections::new(&self.memory)?);
             }
@@ -459,7 +459,7 @@ impl SegmentCompactor {
                         let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
                         let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), &job.part, schema);
                         output.label_column = outputs[0].label_column.clone();
-                        output.unit_salt = outputs[0].unit_salt.map(|_| fresh_unit_salt());
+                        output.unit_salt = outputs[0].unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
                         if outputs[0].written.is_some() {
                             output.written = Some(crate::key_tables::Written::new(&self.memory)?);
                         }
@@ -695,9 +695,8 @@ impl MergeOutput {
 #[cfg(test)]
 mod tests;
 
-fn fresh_unit_salt() -> [u8; 32] {
-    let mut salt = [0u8; 32];
-    salt[..16].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
-    salt[16..].copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
-    salt
+fn fresh_unit_salt(store: &UnitStore) -> Result<[u8; 32]> {
+    let mut salt = [0; 32];
+    store.keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
+    Ok(salt)
 }

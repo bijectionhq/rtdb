@@ -124,7 +124,7 @@ impl RecordProtection for LogRecordProtection {
             SealHeader::Genesis { filter: Some((filter, staged)), .. } =>
                 self.keys.seal_fork_birth(address, filter, staged, plain).await?,
             SealHeader::Genesis { filter: None, .. } | SealHeader::Continuing(_) | SealHeader::Restored { .. } => {
-                let payload = RecordPayload::new(plain)?;
+                let payload = self.keys.payload(plain)?;
                 let sealed = self.keys.seal(address, &payload).await?;
                 (payload, sealed)
             }

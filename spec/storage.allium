@@ -97,7 +97,11 @@
 -- The first attempt is immediate. Later delays use the store's monotonic port only for liveness.
 -- Neither a wakeup nor the retry count authorizes use of a leased key. Pool, lineage and unit
 -- key caches judge expiry on the same suspend-aware lease clock on a hosted open.
--- Publication identities and memory wrapping keys draw from the supplied entropy port.
+-- A private publication draws one identity on first tag or assignment. Refusal leaves no identity,
+-- ordinal, tag or key-home write. Compartment publications retain their assigned identity.
+-- Memory wrapping keys, record and merge salts, scoped claim nonces, maintenance attempts and
+-- fork upload identities draw from the supplied entropy port. A failed draw refuses the operation.
+-- A streamed seal requires its non-consuming plaintext digest for the same derived salt as a byte seal.
 -- A conditional register read may report unchanged with HTTP 304.
 -- Nonempty byte ranges require HTTP 206 and one Content-Range naming exactly the requested bytes.
 -- A known total size must cover the interval and the response body must have the requested length.

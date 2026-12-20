@@ -1493,7 +1493,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);
     let (keys, writer) = store.as_ref().clone().confined_to(LineageId(*CHILD.as_bytes())).publication(tag.clone());
     writer.put_unit(&rtdb_unit_store::unit_name::UnitName::new(dead_page.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"late-page")).await.unwrap();
-    let ring = keys.ring();
+    let ring = keys.ring().unwrap();
     keys.publish().await.unwrap();
     tag.release_all().await.unwrap();
     keyrings.retire(ring).await.unwrap();

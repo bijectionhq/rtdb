@@ -2516,7 +2516,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the file upload uses the same durable publication as byte uploads",
-            "publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await",
+            "publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork, entropy).await",
             ("units.publish_file(key, source).await",),
         )
         self.check_rejected_replacements(

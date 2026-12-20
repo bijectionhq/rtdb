@@ -5,7 +5,7 @@ use {
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
 };
-use rtdb_effects::entropy::fill_random_bytes;
+use logkeeper_contract::effects::Entropy;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
@@ -374,11 +374,11 @@ impl TokenIssuer {
         self.seal_page_in(page, None, expires_at).await
     }
 
-    pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {
+    pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope, entropy: &dyn Entropy) -> Result<Claim> {
         let database_id = *self.database_id.as_bytes();
         if basis.database_id() != database_id { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
-        fill_random_bytes(&mut nonce);
+        entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
         let mut bytes = Zeroizing::new(SCOPED_CLAIM_DOMAIN.to_vec());
         bytes.extend_from_slice(&basis.to_bytes());
         bytes.extend_from_slice(&scope.main_read_database_id(database_id));
@@ -542,8 +542,8 @@ mod tests {
         let other = LabelScope { read: [vec![2]].into(), ..Default::default() };
         let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let source = Basis::new(database_id, 129);
-        let first = token_issuer.seal_scoped_claim(source, &read).await.unwrap();
-        let second = token_issuer.seal_scoped_claim(source, &read).await.unwrap();
+        let first = token_issuer.seal_scoped_claim(source, &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
+        let second = token_issuer.seal_scoped_claim(source, &read, rtdb_effects::system::entropy().as_ref()).await.unwrap();
         assert_eq!(first.as_bytes().len(), second.as_bytes().len());
         assert_ne!(first, second);
         assert_eq!(open_scoped_claim(database, ring.as_ref(), &first, &read).await.unwrap().basis, source);

@@ -174,10 +174,11 @@ impl Sealer<'_> {
 
     /// Withdraws `key` from this publication's names once its upload adopted `stored`, a unit an earlier upload
     /// sealed under that unit's own keyring, which covers it.
-    async fn adopted(&self, key: &ObjectKey, stored: &StoredUnit) {
+    async fn adopted(&self, key: &ObjectKey, stored: &StoredUnit) -> Result<()> {
         if let Some(sealed) = &stored.sealed {
-            self.keys.adopted(key, sealed.seal).await;
+            self.keys.adopted(key, sealed.seal).await?;
         }
+        Ok(())
     }
 }
 
@@ -497,7 +498,7 @@ impl UnitStore {
                             message: error.to_string(),
                         })?;
                     }
-                    tag.tag(key, sealing.keys.ring()).await?;
+                    tag.tag(key, sealing.keys.ring()?).await?;
                 }
                 Ok(sealing.keys.as_ref())
             }
@@ -515,9 +516,10 @@ impl UnitStore {
     async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
+        let entropy = self.keys.entropy().as_ref();
         let written = match &unit.body {
-            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging).await,
+            SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -1005,7 +1007,7 @@ impl UnitStore {
                 return Err(Error::InvalidKey(key.to_string()));
             }
             return crate::publication::publish_fork_staged_bytes(
-                &self.inner.immutable.fork_uploads(), key, bytes, fork,
+                &self.inner.immutable.fork_uploads(), key, bytes, fork, self.keys.entropy().as_ref(),
             ).await.map(drop);
         }
         self.inner.publish(key, bytes).await
@@ -1056,7 +1058,7 @@ impl UnitStore {
                 let digest = sha256(&bytes);
                 drop(bytes);
                 let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(name.key(), &adopted).await;
+                sealer.adopted(name.key(), &adopted).await?;
                 Ok(adopted)
             }
         }
@@ -1079,7 +1081,7 @@ impl UnitStore {
             Some(stored) => Ok(stored),
             None => {
                 let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(name.key(), &adopted).await;
+                sealer.adopted(name.key(), &adopted).await?;
                 Ok(adopted)
             }
         }
@@ -1338,27 +1340,27 @@ struct ProviderBackend {
 }
 
 impl ProviderBackend {
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 let _ = self.units.publish(key, bytes).await?;
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_bytes(&self.units.fork_uploads(), key, bytes, fork).await?;
+                crate::publication::publish_fork_staged_bytes(&self.units.fork_uploads(), key, bytes, fork, entropy).await?;
                 Ok(())
             }
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 let _ = self.units.publish_file(key, &source.path).await?;
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
-                crate::publication::publish_fork_staged_file(&self.units.fork_uploads(), key, source, fork).await?;
+                crate::publication::publish_fork_staged_file(&self.units.fork_uploads(), key, source, fork, entropy).await?;
                 Ok(())
             }
         }
@@ -1697,6 +1699,25 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn refused_entropy_leaves_publication_and_record_unallocated() {
+        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        struct Refuse;
+        impl Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
+        }
+        let host = rtdb_effects::system::effects();
+        let effects = rtdb_effects::Effects::new(host.monotonic().clone(), host.wall().clone(), Arc::new(Refuse), None);
+        let (_, store, clock) = store().await;
+        let keys = Arc::new(UnitKeyrings::with_clock(store.keys().lineages().clone(), clock, &effects));
+        let publication = PublicationKeys::new(keys.clone(), LINEAGE);
+        assert!(publication.ring().is_err());
+        assert!(publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.is_err());
+        assert!(publication.ring().is_err());
+        let records = crate::record_payload::RecordKeys::new(keys, LINEAGE, uuid::Uuid::from_u128(1));
+        assert!(records.payload(b"body").is_err());
+    }
+
     #[test]
     fn publication_draws_replay_outside_the_executor_scope() {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
@@ -1706,7 +1727,7 @@ mod tests {
             let keys = runtime.block_on(rtdb_keys::memory::memory_keyrings_on(
                 Arc::new(ManualLeaseClock::default()), &effects,
             )).unwrap();
-            let next = || PublicationKeys::new(keys.clone(), LINEAGE).ring().keyring;
+            let next = || PublicationKeys::new(keys.clone(), LINEAGE).ring().unwrap().keyring;
             (next(), next())
         };
         let pair = draw(47);
@@ -2040,7 +2061,7 @@ mod tests {
         store.untagged_sealing(Arc::clone(&publication)).put_unit(&name(&notice), &rtdb_layout::FIXED, body.clone()).await.unwrap();
 
         let sealed = raw.read_object(&notice, ObjectRead::Whole).await.unwrap();
-        assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 });
+        assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.ring().unwrap().keyring, object: 0 });
         assert_eq!(store.read_object(&notice, ObjectRead::Whole).await.unwrap(), body);
     }
 
@@ -2052,7 +2073,7 @@ mod tests {
         let (unit, other) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
         let body: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
         let stored = writer.put_unit(&name(&unit), &rtdb_layout::FIXED, Bytes::from(body.clone())).await.unwrap();
-        let seal = UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 };
+        let seal = UnitSeal { lineage: LINEAGE, keyring: publication.ring().unwrap().keyring, object: 0 };
 
         let at_rest = raw.read_object(&unit, ObjectRead::Whole).await.unwrap();
         assert_eq!((stored.sha256, stored.length, stored.sealed), (sha256(&at_rest), body.len() as u64, Some(SealedPages { seal, pages: 2 })),
@@ -2483,7 +2504,7 @@ mod tests {
         second_keys.publish().await.unwrap();
 
         assert_eq!(
-            store.keys().recorded_objects(second_keys.ring()).await.unwrap(),
+            store.keys().recorded_objects(second_keys.ring().unwrap()).await.unwrap(),
             Some(vec![own.to_string()]),
             "the adopting publication's keyring names what it sealed and not the adopted unit"
         );
