@@ -230,7 +230,7 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance"));
         }
         let distance = F64(distance);
-        if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
+        if matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
