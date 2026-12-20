@@ -82,6 +82,9 @@
 -- KeeperTime meets the verified directional end floor with the policy-covered retained floor before raising the start ceiling to that maximum if necessary.
 -- A wide quorum can cross these directions without contradiction.
 -- Missing or invalid rounds supply no new answer.
+-- Scope, stamp, idle and live-settlement rounds bracket the call on one node-supplied suspend-counting timeline.
+-- Missing endpoints, regression or overflow of the outward-rounded microsecond interval yield no online evidence.
+-- Recovery backoff waits on the node scheduler and never establishes that a witnessed deadline passed.
 -- Every verified live clock round keeps pure keeper-signed bounds, exact caller policy floor, and fleet effective bounds strictly separate.
 -- Online cluster consistency checks each answering keeper's pure signed skew bounds under the effective monotonic rate bound before applying any wider caller policy floor per answer.
 -- Idle time sampling verifies every stamp's committed chain against the seated segment before recording keeper-signed bounds into the monotone fleet envelope, keeping the required per-answer policy floor separate from observed fleet bounds.

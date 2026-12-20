@@ -297,7 +297,7 @@ impl crate::DatabaseLog {
         loop {
             match self.open_frame_point(segment, at, segment_end).await {
                 Ok(batch) => return Ok(crate::HistoryRead::Held(batch)),
-                Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause().await => {}
+                Err(FrameBatchError::Keeper(Refusal::NotFound)) if segment_end.is_none() && backoff.pause(self.monotonic.as_ref()).await => {}
                 Err(FrameBatchError::Keeper(refusal)) => {
                     return self.classify_unpinned_frame_batch_refusal(segment, at, segment_end, refusal)
                         .await

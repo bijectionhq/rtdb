@@ -2923,6 +2923,7 @@ mod tests {
             Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>,
         ));
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(cell.logs.handle(1)),
             cell.logs.segment_keys(),
             cell.logs.verifier(),
@@ -3159,6 +3160,7 @@ mod tests {
             Arc::clone(&step_clock) as Arc<dyn logkeeper_contract::effects::Monotonic>,
         ));
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(cell.logs.handle(1)),
             cell.logs.segment_keys(),
             cell.logs.verifier(),

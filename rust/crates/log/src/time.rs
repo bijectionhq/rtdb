@@ -25,26 +25,26 @@ use crate::seat::Stand;
 
 /// Suspend-counting timer for online keeper round duration measurement (`D_meas`).
 ///
-/// Uses the host port's `through_suspend` (`rtdb_effects::system::monotonic`) (`CLOCK_BOOTTIME` on Linux,
-/// `CLOCK_MONOTONIC` on Apple) so a host VM suspend/live-migration mid-round is
-/// included in the observed duration. This process-local sample cannot cross a restart.
-pub(crate) struct RoundTimer(Duration);
+/// Retain the node's timeline for the whole challenge. Neither a scheduling
+/// tick nor a replacement process can supply the missing end of a round.
+pub(crate) struct RoundTimer<'a> {
+    clock: &'a dyn logkeeper_contract::effects::Monotonic,
+    start: Duration,
+}
 
-impl RoundTimer {
-    pub(crate) fn start() -> Result<Self> {
-        use logkeeper_contract::effects::Monotonic as _;
-        rtdb_effects::system::monotonic().through_suspend()
-            .map(Self)
-            .ok_or_else(|| unwitnessed("no suspend-counting clock for keeper round"))
+impl<'a> RoundTimer<'a> {
+    pub(crate) fn start(clock: &'a dyn logkeeper_contract::effects::Monotonic) -> Result<Self> {
+        let start = clock.through_suspend()
+            .ok_or_else(|| unwitnessed("no suspend-counting clock for keeper round"))?;
+        Ok(Self { clock, start })
     }
 
     pub(crate) fn elapsed_us(self) -> Result<u64> {
-        use logkeeper_contract::effects::Monotonic as _;
-        self.finish(rtdb_effects::system::monotonic().through_suspend())
+        Self::finish(self.start, self.clock.through_suspend())
     }
 
-    fn finish(self, end: Option<Duration>) -> Result<u64> {
-        let elapsed = end.and_then(|sample| sample.checked_sub(self.0))
+    fn finish(start: Duration, end: Option<Duration>) -> Result<u64> {
+        let elapsed = end.and_then(|sample| sample.checked_sub(start))
             .ok_or_else(|| unwitnessed("keeper round lost its suspend-counting clock"))?;
         u64::try_from(elapsed.as_nanos().div_ceil(1_000))
             .map_err(|_| unwitnessed("keeper round duration overflow"))
@@ -323,7 +323,7 @@ impl crate::segment_log::SeatedLog {
         if stand.segment.db() != &self.log.db {
             return Err(unwitnessed("the stamp segment belongs to another database"));
         }
-        let timer = RoundTimer::start()?;
+        let timer = RoundTimer::start(self.log.monotonic.as_ref())?;
         let stamps = self.log.fresh_stamps(&stand.segment).await?;
         let round_duration_us = timer.elapsed_us()?;
         let nonce = stamps.nonce.as_ref()
@@ -455,7 +455,7 @@ impl KeeperTime {
             return Err(unwitnessed("the requested clock policy floor is invalid"));
         }
         let requested_floor = self.log.policy_floor().join(minimum_policy);
-        let timer = RoundTimer::start()?;
+        let timer = RoundTimer::start(self.log.monotonic.as_ref())?;
         let witnessed = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?;
         let round_duration_us = timer.elapsed_us()?;
         let round = witnessed.verify_online_round(
@@ -513,7 +513,7 @@ impl crate::DatabaseLog {
     /// Keeper-witnessed time from the round a live settlement of `segment` answered `Undecided` with
     /// (`Writer::settle_live`), measured by `timer`, started before the call that ran it: a measurement longer than the
     /// round only widens the interval. The round's nonce was drawn for it, so it is online evidence like a stamp round's.
-    pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer) -> Result<Witnessed> {
+    pub(crate) fn witness_settle_round(&self, segment: &SegmentRef, round: &Stamps, timer: RoundTimer<'_>) -> Result<Witnessed> {
         let round_duration_us = timer.elapsed_us()?;
         if round.segment != segment.id {
             return Err(unwitnessed("the settlement round names another segment"));
@@ -572,13 +572,36 @@ mod tests {
     }
 
     #[test]
+    fn online_round_cannot_borrow_a_wake_or_a_replacement_clock() {
+        use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+        struct Samples(std::sync::Mutex<Option<Duration>>);
+        impl Monotonic for Samples {
+            fn through_suspend(&self) -> Option<Duration> { *self.0.lock().unwrap() }
+            fn now(&self) -> Tick { panic!("scheduling ticks cannot measure a round") }
+            fn sleep_until(&self, _: Tick) -> Pause<'_> { unreachable!() }
+            fn yield_now(&self) -> Pause<'_> { unreachable!() }
+            fn cooperate(&self) -> Pause<'_> { unreachable!() }
+        }
+        let clock = Samples(std::sync::Mutex::new(None));
+        assert!(RoundTimer::start(&clock).is_err());
+        *clock.0.lock().unwrap() = Some(Duration::ZERO);
+        let pending = RoundTimer::start(&clock).unwrap();
+        *clock.0.lock().unwrap() = None;
+        let replacement = Samples(std::sync::Mutex::new(Some(Duration::ZERO)));
+        let fresh = RoundTimer::start(&replacement).unwrap();
+        assert!(pending.elapsed_us().is_err());
+        *replacement.0.lock().unwrap() = Some(Duration::from_nanos(1001));
+        assert_eq!(fresh.elapsed_us().unwrap(), 2);
+    }
+
+    #[test]
     fn online_duration_requires_continuity_and_rounds_outward() {
         let start = Duration::from_secs(8);
-        assert!(RoundTimer(start).finish(None).is_err());
-        assert!(RoundTimer(start).finish(Some(Duration::ZERO)).is_err());
-        assert!(RoundTimer(start).finish(Some(Duration::MAX)).is_err());
-        assert_eq!(RoundTimer(start).finish(Some(start)).unwrap(), 0);
-        assert_eq!(RoundTimer(start).finish(Some(start + Duration::from_nanos(1_001))).unwrap(), 2);
+        assert!(RoundTimer::finish(start, None).is_err());
+        assert!(RoundTimer::finish(start, Some(Duration::ZERO)).is_err());
+        assert!(RoundTimer::finish(start, Some(Duration::MAX)).is_err());
+        assert_eq!(RoundTimer::finish(start, Some(start)).unwrap(), 0);
+        assert_eq!(RoundTimer::finish(start, Some(start + Duration::from_nanos(1_001))).unwrap(), 2);
     }
 
     #[tokio::test]
@@ -775,7 +798,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+            crate::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));

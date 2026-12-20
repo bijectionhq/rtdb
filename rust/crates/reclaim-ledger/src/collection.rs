@@ -2865,6 +2865,7 @@ mod tests {
             seen: std::sync::Mutex::new(Vec::new()),
         });
         let log = PoolLog::over(
+            std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
@@ -2984,6 +2985,7 @@ mod tests {
             pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
         };
         let log = rtdb_log::DatabaseLog::over(
+            std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
@@ -3797,6 +3799,7 @@ mod tests {
             pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
         };
         let db_log = rtdb_log::DatabaseLog::over(
+            std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
@@ -3908,6 +3911,7 @@ mod tests {
             pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
         };
         let db_log = rtdb_log::DatabaseLog::over(
+            std::sync::Arc::new(logkeeper_contract::effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,

@@ -1384,6 +1384,7 @@ mod tests {
         let cell = TestCell::new();
         cell.create(DATABASE).await;
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(cell.logs.handle(1)),
             cell.logs.segment_keys(),
             cell.logs.verifier(),

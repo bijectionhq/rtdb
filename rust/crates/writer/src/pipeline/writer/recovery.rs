@@ -868,6 +868,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(cell.logs.handle(1)),
             cell.logs.segment_keys(),
             cell.logs.verifier(),
@@ -997,6 +998,7 @@ mod tests {
             let cell = Cell::new();
             cell.create(DATABASE).await;
             let log_a = PoolLog::over(
+                rtdb_effects::system::monotonic(),
                 Arc::new(cell.logs.handle(1)),
                 cell.logs.segment_keys(),
                 cell.logs.verifier(),

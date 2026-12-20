@@ -629,6 +629,7 @@ pub struct PoolLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
+    pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -657,11 +658,12 @@ impl PoolLog {
     /// `scope`'s pool, through `log`, the pool's handle.
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
-        Self::over(log, keys, verifier, limits, scope)
+        Self::over(log.monotonic().clone(), log, keys, verifier, limits, scope)
     }
 
     /// Assembles separately supplied log roles with the key home that serves their segments.
     pub fn over<L>(
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
     ) -> Self
     where
@@ -681,6 +683,7 @@ impl PoolLog {
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
             segment_key_reconciliation: None,
+            monotonic,
             clock: log as Arc<dyn Clock>,
             verifier,
             limits,
@@ -803,6 +806,7 @@ impl PoolLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
+            monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -829,6 +833,7 @@ pub struct DatabaseLog {
     pub maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
+    pub(crate) monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -891,12 +896,13 @@ impl DatabaseLog {
     }
 
     pub fn over<L>(
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
     ) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        PoolLog::over(log, segment_keys, verifier, limits, scope.clone()).database(db)
+        PoolLog::over(monotonic, log, segment_keys, verifier, limits, scope.clone()).database(db)
     }
 
     /// The pool this database lives in, through the same handle.
@@ -908,6 +914,7 @@ impl DatabaseLog {
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
             segment_key_reconciliation: self.segment_key_reconciliation.clone(),
+            monotonic: Arc::clone(&self.monotonic),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -2629,9 +2636,11 @@ mod history_holding_tests {
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(inner_p), keys.clone(), verifier.clone(), CellLimits::TEST_DEFAULT, scope_p,
         ).database(db);
         let log_q = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults_q), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q,
         ).database(db);
 
@@ -2707,7 +2716,7 @@ mod history_holding_tests {
         let inner = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
         ));
-        let db_log = PoolLog::over(inner, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
+        let db_log = PoolLog::over(rtdb_effects::system::monotonic(), inner, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope_q).database(db);
         let db_p = DbRef { pool: pool_p.clone(), ..db_log.db.clone() };
 
         // Create a real Hot head chain (cold=0 -> first=1 -> hot=2) so `LiveSegmentReachability`
@@ -3003,9 +3012,11 @@ mod history_holding_tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
         let log_no_port = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&handle), keys.clone(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone(),
         ).database(db);
         let log_with_port = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             handle, keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).with_segment_key_reconciliation(Arc::new(ListingReconciler(Arc::clone(&keys)))).database(db);
 
@@ -3074,6 +3085,7 @@ mod history_holding_tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
@@ -3266,6 +3278,7 @@ mod retirement_observation_tests {
             &world, [2; 32], NodeId(2), scope_q.cell.clone(), scope_q.pool.clone(), Arc::new(NoRoots),
         ));
         let db_log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             handle, Arc::clone(&counted) as Arc<dyn SegmentKeys>, verifier, CellLimits::TEST_DEFAULT, scope_q.clone(),
         ).database(db);
 

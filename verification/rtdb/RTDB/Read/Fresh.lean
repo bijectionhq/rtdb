@@ -208,7 +208,8 @@ inductive Evidence where
 def duration (q : Challenge) : Evidence → Option Nat
   | .offline _ _ => none
   | .measured cell nonce boot stop =>
-    if q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop then
+    if q.cell = cell ∧ q.nonce = nonce ∧ nonce ≠ 0 ∧ q.boot = boot ∧ q.startNs ≤ stop ∧
+       (stop - q.startNs + 999) / 1000 < 18446744073709551616 then
       some ((stop - q.startNs + 999) / 1000)
     else none
 
@@ -220,8 +221,22 @@ theorem online_origin (q : Challenge) (cell nonce boot stop us : Nat)
   split at accepted
   · rename_i h
     cases accepted
-    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2, by omega, by omega⟩
+    exact ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, by omega, by omega⟩
   · contradiction
+
+theorem duration_fits_wire (q : Challenge) (e : Evidence) (us : Nat)
+    (accepted : duration q e = some us) : us < 18446744073709551616 := by
+  cases e with
+  | offline => simp [duration] at accepted
+  | measured =>
+    simp only [duration] at accepted
+    split at accepted
+    · rename_i h
+      cases accepted
+      exact h.2.2.2.2.2
+    · contradiction
+
+example : duration ⟨1, 3, 5, 0⟩ (.measured 1 3 5 18446744073709551615001) = none := by decide
 
 theorem timed_reply_is_offline (q : Challenge) (a : Authority) (o : Origin) (c : Cut)
     (f : Option Fleet) (e : Envelope) (sent : emit a o c f = .timed o c e) :

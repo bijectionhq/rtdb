@@ -419,7 +419,7 @@ mod tests {
         let handle = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
-        let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+        let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
@@ -455,6 +455,7 @@ mod tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
         let store = rtdb_unit_store::memory::writer();
@@ -590,6 +591,7 @@ mod tests {
         let faults = Arc::new(FaultLog::new(inner));
         let keys = Arc::new(ScriptedSegmentKeys::new(world.lock().unwrap().segment_keys()));
         let log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
         let store = rtdb_unit_store::memory::writer();
@@ -684,10 +686,12 @@ mod tests {
         );
         let faults_q = Arc::new(FaultLog::new(inner_q));
         let log_p = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             handle_p, Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, verifier.clone(),
             CellLimits::TEST_DEFAULT, scope_p,
         ).database(db);
         let log_q = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults_q), Arc::clone(&counted_keys) as Arc<dyn logkeeper_contract::SegmentKeys>, verifier,
             CellLimits::TEST_DEFAULT, scope_q,
         ).database(db);
@@ -766,8 +770,8 @@ mod tests {
         let handle_b = Arc::new(MemoryLog::handle(
             &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
-        let log_a = PoolLog::over(handle_a, world.lock().unwrap().segment_keys(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
-        let log_b = PoolLog::over(handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+        let log_a = PoolLog::over(rtdb_effects::system::monotonic(), handle_a, world.lock().unwrap().segment_keys(), verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
+        let log_b = PoolLog::over(rtdb_effects::system::monotonic(), handle_b, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();

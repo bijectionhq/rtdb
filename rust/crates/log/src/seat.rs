@@ -1081,7 +1081,7 @@ impl Seat {
                     *held = failed.writer;
                     match failed.error {
                         error @ WriteError::Definite(Refusal::Unreachable | Refusal::Busy) if held.is_some() => {
-                            if !backoff.pause().await {
+                            if !backoff.pause(log.monotonic.as_ref()).await {
                                 return observed(&stand, Err(error));
                             }
                         }
@@ -1104,7 +1104,7 @@ impl Seat {
             let observed = match log.observe_head().await {
                 Ok(observed) => observed,
                 Err(error @ (Refusal::Unreachable | Refusal::Busy)) => {
-                    if backoff.pause().await {
+                    if backoff.pause(log.monotonic.as_ref()).await {
                         continue;
                     }
                     return self.observed(Err(error.into()));
@@ -1159,7 +1159,7 @@ impl Seat {
                     return Err(error);
                 }
                 Err(error @ (WriteError::Unknown(_) | WriteError::Definite(Refusal::Unreachable | Refusal::Busy))) => {
-                    if !backoff.pause().await {
+                    if !backoff.pause(log.monotonic.as_ref()).await {
                         return self.observed(Err(error));
                     }
                 }
@@ -1186,7 +1186,7 @@ impl Seat {
         let mut pacing = crate::retry::Backoff::new();
         loop {
             let Some(writer) = held.as_ref() else { return Ok(LivePath::Fence) };
-            let timer = crate::time::RoundTimer::start();
+            let timer = crate::time::RoundTimer::start(log.monotonic.as_ref());
             let settled = writer.settle_live().await;
             match settled {
                 Ok(LiveSettlement::Resumed { through }) => {
@@ -1232,7 +1232,7 @@ impl Seat {
                 Err(WriteError::Definite(Refusal::Unreachable | Refusal::Busy)) if lock(&stand.undecided).is_some() => {}
                 Err(_) => return Ok(LivePath::Fence),
             }
-            if !pacing.pause().await {
+            if !pacing.pause(log.monotonic.as_ref()).await {
                 return Err(Refusal::Unreachable.into());
             }
         }
@@ -1793,7 +1793,7 @@ mod tests {
             let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
             let mut log = {
                 let state = world.lock().unwrap();
-                crate::PoolLog::over(Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                crate::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                     .database(uuid::Uuid::from_u128(db.db.0))
             };
             let stamps = Arc::new(ControlledStamps {
@@ -2206,7 +2206,7 @@ mod tests {
             let database = uuid::Uuid::from_u128(db.db.0);
             let log = {
                 let world = world.lock().unwrap();
-                crate::PoolLog::over(Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                crate::PoolLog::over(clock.clone(), Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                     .database(database)
             };
             let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
@@ -2257,7 +2257,7 @@ mod tests {
             let database = uuid::Uuid::from_u128(db.db.0);
             let log = {
                 let world = world.lock().unwrap();
-                crate::PoolLog::over(Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+                crate::PoolLog::over(clock.clone(), Arc::new(handle), world.segment_keys(), world.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                     .database(database)
             };
             let capacity = Arc::new(AppendCapacity::new(NonZeroUsize::new(2).unwrap(), Arc::clone(&clock)));
@@ -3056,7 +3056,7 @@ mod tests {
         let lost_id = Uuid::from_u128(10);
         let child_id = Uuid::from_u128(20);
         let other_id = Uuid::from_u128(30);
-        let lost_log = DatabaseLog::over(Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
+        let lost_log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
         let child_log = lost_log.sibling(child_id);
 
         // 1. Empty loss successor: refused while predecessor is not ended as lost naming child.
@@ -3174,8 +3174,8 @@ mod tests {
         let handle_b = Arc::new(MemoryLog::handle(&world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots)));
         let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0001);
-        let log_a = DatabaseLog::over(Arc::clone(&handle_a), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
-        let log_b = DatabaseLog::over(Arc::clone(&handle_b), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
+        let log_a = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle_a), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
+        let log_b = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle_b), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
 
         let born = log_a.create(bytes::Bytes::from_static(b"root")).await.unwrap();
         let Sealed::Hot { head: hot1, writer: w1 } = log_a
@@ -3238,7 +3238,7 @@ mod tests {
         let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();
         let db_uuid = Uuid::from_u128(0x10_0002);
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new())));
-        let mut log = DatabaseLog::over(Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
+        let mut log = DatabaseLog::over(rtdb_effects::system::monotonic(), Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, db_uuid);
         log.scoped_heads = Some(Arc::clone(&registers));
 
         let born = log.create(bytes::Bytes::from_static(b"root")).await.unwrap();
@@ -3461,6 +3461,7 @@ mod tests {
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
                 Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
             )
             .database(uuid::Uuid::from_u128(db.db.0))
@@ -3532,7 +3533,7 @@ mod tests {
     fn database_log(world: &Arc<std::sync::Mutex<MemoryLogWorld>>, handle: MemoryLog, db: &logkeeper_contract::DbRef) -> DatabaseLog {
         let scope = logkeeper_contract::Scope { cell: db.cell.clone(), pool: db.pool.clone() };
         let state = world.lock().unwrap();
-        crate::PoolLog::over(Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+        crate::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
             .database(uuid::Uuid::from_u128(db.db.0))
     }
 
@@ -3635,6 +3636,7 @@ mod tests {
         let log = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
                 Arc::new(handle), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
             )
             .database(uuid::Uuid::from_u128(db.db.0))

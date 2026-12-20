@@ -1242,7 +1242,7 @@ fn test_pool_log() -> rtdb_log::PoolLog {
     let scope = Scope { cell: CellId::new("c1").unwrap(), pool: logkeeper_testkit::test_pool("p1") };
     let verifier = world.lock().unwrap().identities();
     let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
-    rtdb_log::PoolLog::over(Arc::new(handle), world.lock().unwrap().segment_keys(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
+    rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(handle), world.lock().unwrap().segment_keys(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)
 }
 
 struct EveryShard;

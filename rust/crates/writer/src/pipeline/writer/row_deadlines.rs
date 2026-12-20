@@ -1567,7 +1567,7 @@ mod tests {
             let database = Uuid::from_u128(db.db.0);
             let log = {
                 let state = world.lock().unwrap();
-                rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+                rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
                     .database(database)
             };
             let script = Arc::new(Mutex::new(VecDeque::from([AckRewrite::Pass])));
@@ -1654,7 +1654,7 @@ mod tests {
         let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+            rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let (_hold_tx, hold_rx) = tokio::sync::oneshot::channel();
@@ -1731,7 +1731,7 @@ mod tests {
         let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            rtdb_log::PoolLog::over(handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+            rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let (release_tx, release_rx) = tokio::sync::oneshot::channel();

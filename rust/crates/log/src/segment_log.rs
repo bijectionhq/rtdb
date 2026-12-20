@@ -951,7 +951,7 @@ impl SegmentLog {
         let seat = self.seated_on().map_err(segment_log_error)?;
         let stand = seat.stand();
         let segment = &stand.segment;
-        let timer = crate::time::RoundTimer::start()?;
+        let timer = crate::time::RoundTimer::start(seat.log.monotonic.as_ref())?;
         let stamps = seat.log.fresh_stamps(segment).await?;
         let round_duration_us = timer.elapsed_us()?;
         let nonce = stamps.nonce.as_ref()
@@ -2582,6 +2582,7 @@ mod tests {
             ));
             let verifier: Arc<dyn IdentityVerifier> = identities.clone();
             let log = crate::DatabaseLog::over(
+                rtdb_effects::system::monotonic(),
                 handle,
                 world.lock().unwrap().segment_keys(),
                 verifier,
@@ -2899,7 +2900,7 @@ mod tests {
         let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+            crate::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let seat_writer = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
@@ -2968,6 +2969,7 @@ mod tests {
         let log_a = {
             let state = world.lock().unwrap();
             crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
                 Arc::clone(&handle_a), state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope,
             )
             .database(database)
@@ -3060,7 +3062,7 @@ mod tests {
         let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+            crate::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let seat = Arc::new(crate::seat::Seat::new(writer, Vec::new(), std::time::Instant::now));
@@ -3138,7 +3140,7 @@ mod tests {
         let database = Uuid::from_u128(db.db.0);
         let log = {
             let state = world.lock().unwrap();
-            crate::PoolLog::over(handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
+            crate::PoolLog::over(rtdb_effects::system::monotonic(), handle, state.segment_keys(), state.identities(), crate::CellLimits::TEST_DEFAULT, scope)
                 .database(database)
         };
         let epoch = WriterEpoch(head.version.0);
@@ -3717,6 +3719,7 @@ mod tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
         let db_log = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(FaultLog::new(inner)),
             world.lock().unwrap().segment_keys(),
             verifier.clone(),
@@ -3818,6 +3821,7 @@ mod tests {
         );
         let configured_500ms = ClockBounds::new(500_000, 500_000, 500).unwrap();
         let db_log_reopen = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(FaultLog::new(inner_reopen)),
             world.lock().unwrap().segment_keys(),
             verifier.clone(),
@@ -3879,6 +3883,7 @@ mod tests {
         );
         let configured_10s = ClockBounds::new(10_000_000, 10_000_000, 500).unwrap();
         let db_log_wide = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(FaultLog::new(inner_wide)),
             world.lock().unwrap().segment_keys(),
             verifier,
@@ -3925,6 +3930,7 @@ mod tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
@@ -4014,6 +4020,7 @@ mod tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
         let db_log = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(inner), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
@@ -4106,6 +4113,7 @@ mod tests {
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
         let db_log = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(FaultLog::new(inner)),
             world.lock().unwrap().segment_keys(),
             verifier.clone(),
@@ -4250,6 +4258,7 @@ mod tests {
             &world, [2; 32], NodeId(2), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
         let db_log2 = crate::PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::new(FaultLog::new(inner2)),
             world.lock().unwrap().segment_keys(),
             verifier.clone(),
@@ -4333,6 +4342,7 @@ mod tests {
                 &world, key, node, scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
             );
             let db_log_cfg = crate::PoolLog::over(
+                rtdb_effects::system::monotonic(),
                 Arc::new(FaultLog::new(inner_cfg)),
                 world.lock().unwrap().segment_keys(),
                 verifier.clone(),

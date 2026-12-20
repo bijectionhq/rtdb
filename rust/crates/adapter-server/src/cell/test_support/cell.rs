@@ -399,7 +399,7 @@ impl TestLog {
         };
         let keys = self.world.world().segment_keys();
         (
-            PoolLog::over(Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
+            PoolLog::over(rtdb_effects::system::monotonic(), Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
             handle,
         )
     }

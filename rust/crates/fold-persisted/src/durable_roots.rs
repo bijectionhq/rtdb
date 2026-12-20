@@ -1964,7 +1964,7 @@ pub(crate) mod tests {
             let handle = Arc::new(MemoryLog::handle(
                 &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
             ));
-            let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
+            let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(parent);
             let store = rtdb_unit_store::memory::writer();
             let window = crate::meta::DEFAULT_HISTORY_WINDOW;
             let empty = ColdImage::empty(window).unwrap();
@@ -2031,7 +2031,7 @@ pub(crate) mod tests {
             let handle = Arc::new(MemoryLog::handle(
                 &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
             ));
-            let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+            let log = PoolLog::over(rtdb_effects::system::monotonic(), handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
             let store = rtdb_unit_store::memory::writer();
             let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
             crate::durable_roots::put_birth_root(store.as_ref(), db, &empty, None).await.unwrap();

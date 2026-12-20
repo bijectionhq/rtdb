@@ -134,7 +134,7 @@ impl CellLogs {
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        let mut pool = rtdb_log::PoolLog::over(log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
+        let mut pool = rtdb_log::PoolLog::over(rtdb_effects::system::monotonic(), log, self.keepers.segment_keys(), self.verifier(), self.limits, Self::scope());
         if let Some(capacity) = &self.capacity { pool = pool.with_append_capacity(Arc::clone(capacity)); }
         pool.database(db_id)
     }

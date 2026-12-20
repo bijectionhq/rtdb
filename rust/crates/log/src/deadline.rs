@@ -163,7 +163,7 @@ impl DatabaseLog {
         let mut backoff = crate::retry::Backoff::new();
         annex.row_deadlines = loop {
             match self.decided_row_deadline_roots(&observed.value, &annex).await {
-                Err(Refusal::NotFound) if acknowledged == Some(reserved) && backoff.pause().await => {}
+                Err(Refusal::NotFound) if acknowledged == Some(reserved) && backoff.pause(self.monotonic.as_ref()).await => {}
                 roots => break roots?,
             }
         };
@@ -252,6 +252,7 @@ mod tests {
         );
         let faults = Arc::new(FaultLog::new(inner));
         let db_log = PoolLog::over(
+            rtdb_effects::system::monotonic(),
             Arc::clone(&faults), keys.clone(), verifier, CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
