@@ -512,6 +512,8 @@ fn leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain() {
     assert_eq!(finished.verify(&roots, SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
     let member = delegate.public_key().digest();
     assert_eq!(finished.verify_member(&roots, SUBJECT_KEY, Timestamp(10)).unwrap().1, Some(member));
+    assert_ne!(member, next.public_key().digest());
+    assert!(finished.verify_member(&roots, SUBJECT_KEY, child.expires_at).is_err());
     let replacement_leaf = Leaf { subject_key: [8; 32], ..leaf };
     let replacement = extended.finish(Signed::sign(&replacement_leaf, &next).unwrap()).unwrap();
     assert!(replacement.verify_member(&roots, SUBJECT_KEY, Timestamp(10)).is_err());

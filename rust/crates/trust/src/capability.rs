@@ -1455,7 +1455,10 @@ impl Chain {
         BIRTH_GATED.iter().filter(|right| leaf.rights.contains(*right) && !ceiling.rights.contains(*right)).collect()
     }
 
-    pub(crate) fn verify_member(
+    /// Verify the chain once and return the tenant candidate from that same verification.
+    /// Operator roots identify the first delegate (the proved holder for a direct leaf).
+    /// Pool tickets have no tenant. This does not establish database birth entitlement.
+    pub fn verify_member(
         &self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp,
     ) -> Result<(Leaf, Option<KeyDigest>)> {
         self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
