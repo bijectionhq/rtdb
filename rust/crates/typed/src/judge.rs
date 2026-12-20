@@ -1243,7 +1243,6 @@ fn materialize<'v, V: Predecessor>(
     let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
-    let mut bound_changes = bounds::Changes::default();
     let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { table, row } = &write && !table.is_legal_hold() {
@@ -1260,7 +1259,6 @@ fn materialize<'v, V: Predecessor>(
             let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
             condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
         }
-        bound_changes.record(&write);
         append(&mut overlay, &mut writes, write)?;
     }
     let initial_writes = writes.len();
@@ -1600,7 +1598,6 @@ fn materialize<'v, V: Predecessor>(
             }
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
-            bound_changes.record(&write);
             append(&mut overlay, &mut writes, write)?;
         }
         mutation_ends.push(writes.len());
@@ -1674,7 +1671,7 @@ fn materialize<'v, V: Predecessor>(
         writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends, ops, condition, branch,
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
-    let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit, reclaims) {
+    let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
         Ok(bounds::Spend::DoesNotFit(failed)) => {
             let on_false = submit.selected_ops(Branch::Alternative).expect("a fit condition has an alternative");
             let mut outcome = judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims)?;

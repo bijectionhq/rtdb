@@ -1901,6 +1901,41 @@ async fn one_selected_write_at_five_survives_replay_and_a_rival_at_seven() -> Re
 }
 
 #[tokio::test]
+async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() -> Result<()> {
+    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
+    use rtdb_typed::submit::{Evidence, Refusal};
+
+    let mut seats = BoundedSeats::new().await?;
+    let put = |key, id, amount| BoundedSeats::request(key, vec![BoundedSeats::put(id, Some(amount), 0)], DecisionVisibility::unrestricted());
+    let debit = put(2, 1, 5);
+    let refund = put(3, 1, 0);
+    let paid = seats.adopt_and_replay(&debit, 2).await?;
+    let returned = seats.adopt_and_replay(&refund, 3).await?;
+    assert_eq!(paid.outcome, Outcome::Then);
+    assert_eq!(returned.outcome, Outcome::Then);
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    for owner in [&seats.author, &seats.follower] {
+        for (request, receipt) in [(&debit, &paid), (&refund, &returned)] {
+            let mut budget = read_admission(4 << 20)?;
+            let keys = owner.read_keys(request, None);
+            let reads = prefetch(owner.head(), &seats.buffers, &keys, owner.cut(), &mut budget).await?;
+            let Resolved::Answered(replayed) = owner.resolve(request, &reads, 4, Timestamp(80), &[], &claims)?
+                else { panic!("retry must recover its own receipt") };
+            assert_eq!(replayed, Receipt { replayed: true, ..receipt.clone() });
+            assert_eq!(owner.cut().basis.position(), 3);
+        }
+        let rival = put(3, 1, -5);
+        let mut budget = read_admission(4 << 20)?;
+        let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&rival, None), owner.cut(), &mut budget).await?;
+        let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 4, Timestamp(80), &[], &claims)?
+            else { panic!("a different refund must not append") };
+        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+    }
+    assert_eq!(seats.adopt_and_replay(&put(4, 2, 5), 4).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+#[tokio::test]
 async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_format::event::EventAdmission;
     use rtdb_typed::{bound::{self, ledger::Mode}, submit::Write};

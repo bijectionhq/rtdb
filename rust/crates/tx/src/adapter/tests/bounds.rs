@@ -698,6 +698,61 @@ fn a_multi_bound_fit_condition_records_the_failing_targets_even_without_a_denial
 }
 
 #[test]
+fn the_same_final_charge_can_follow_a_refused_or_an_admitted_prefix() {
+    let empty = view(10, "amount", &[]);
+    let edits = |first| vec![put_seat(b"x", first), put_seat(b"x", 4)];
+    assert_eq!(denied(decide(&empty, &submit(edits(11)))), capacity(false, &[0], (0, 10)).at(SubmitSite::Primary));
+    let (_, blocks) = moved(&writes(&empty, edits(9)));
+    assert_eq!(blocks[&0].spent, 4);
+}
+
+#[test]
+fn moving_then_deleting_a_charge_releases_each_scope_only_once() {
+    let empty = view(10, "amount", &[]);
+    let edits = vec![
+        put_seat(b"x", 8), put_group_seat(b"x", 6, "other"), put_seat(b"y", 10),
+        delete_seat(b"x"), put_group_seat(b"z", 10, "other"), put_group_seat(b"x", 1, "other"),
+    ];
+    let cause = denied(decide(&empty, &submit(edits)));
+    let (_, disclosure) = cause.bound_denial().unwrap();
+    assert_eq!(disclosure.scope, vec![Value::Utf8("other".into())]);
+    assert_eq!(disclosure.contributors.mutations, [1, 4, 5].into());
+    assert_eq!(disclosure.first_crossing, Some(BoundCrossing { site: SubmitSite::Primary, mutation_index: 5, headroom: 10 }));
+}
+
+#[test]
+fn expiry_keeps_the_charge_until_the_sweep_deletes_the_stored_row() {
+    let expired = Row { expires: Some(NOW), ..seat(b"x", 10) };
+    let mut held = view(10, "amount", std::slice::from_ref(&expired));
+    held.definitions.get_mut(&seats()).unwrap().def.expires = true;
+    let group = key(10, "amount");
+    let mut parent = BoundRow::new(10);
+    parent.free = 0;
+    parent.blocks.insert(0, 10);
+    with_parent(&mut held, &group, &parent);
+    with_block(&mut held, &group, 0, &BlockRow { spent: 10, headroom: 0, lease_until: ALIVE, lent_under: 10 });
+    let charge = submit(vec![put_seat(b"y", 1)]);
+    assert_eq!(denied(decide(&held, &charge)), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary));
+    let page = vec![super::ExpiryEntry { table: seats(), key: expired.key(), expires: NOW }];
+    let (_, refunded) = moved(&super::swept_writes(&held, page));
+    assert_eq!((refunded[&0].spent, refunded[&0].headroom), (0, 10));
+}
+
+#[test]
+fn ambiguous_openings_and_out_of_range_predecessors_cannot_be_repaired_by_overwrite() {
+    let row = seat(b"x", 1);
+    let mut ambiguous = view(10, "amount", &[]);
+    ambiguous.rows.insert((seats(), row.key()), vec![row.clone(), row]);
+    assert!(matches!(decide(&ambiguous, &submit(vec![put_seat(b"x", 2)])), Err(Refusal::EvidenceUnavailable)));
+
+    let mut corrupt = view(10, "amount", &[]);
+    let mut parent = BoundRow::new(10);
+    parent.credits = [(0, i64::MIN.unsigned_abs()), (1, 1)].into();
+    with_parent(&mut corrupt, &key(10, "amount"), &parent);
+    assert!(matches!(decide(&corrupt, &submit(vec![put_seat(b"y", 1)])), Err(Refusal::EvidenceUnavailable)));
+}
+
+#[test]
 fn the_first_crossing_uses_signed_mutation_prefixes_even_when_a_later_write_overwrites_it() {
     let empty = view(5, "amount", &[]);
     let edits = vec![put_seat(b"z", 4), put_seat(b"y", 1), put_seat(b"z", 5), delete_seat(b"z"), put_seat(b"a", 6)];

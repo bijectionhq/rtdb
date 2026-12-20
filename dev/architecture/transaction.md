@@ -200,10 +200,24 @@ A credit of three at a zero maximum admits a later charge of three only in that 
 Deleting the credit after the charge increases exposure and requires authority to owe the resulting debt.
 Headroom is never a credit, so reclaim or lease expiry cannot spend or discard it.
 The writer reads a parent and, in lending mode, each listed block at the deciding cut.
-It retains one credit per negative owner and one block per outstanding grant.
+In `typed::judge::bounds`, the passive arm plan opens each bounded address once per table generation and retains its opening and current stored row at that instant.
+Only a covering put, covering delete or matching erase moves this point.
+An expired row remains charged until removal, and the declaration determines whether an erase retains its contribution.
+A delete leaves a known absence so a subsequent edit cannot use the original opening again.
+Each operation contributes the signed difference by group to the ordered crossing check.
+At limit ten, replacing eleven by four refuses at the first put while replacing nine by four fits from zero.
+Settlement uses the same addresses, now comparing opening to final by owner, and persists no additional index.
+For a fixed schema and placement, the address and group maps take logarithmic lookup time per effect plus one opening scan per touched address.
+The plan retains two row images per address and one step per nonzero operation and group until the decision.
+Declaration changes can scan the active maps, and reclaim can still visit every listed owner.
+The ledger retains one credit per negative owner and one block per outstanding grant.
 Failure before append discards the proposed movements together with the application writes.
 After append the original receipt and recorded ledger writes survive a lost reply.
 `Compose.Physical.escrowRows` uses the deciding batch time and the intake fold over the preceding physical slots.
+The intake machine indexes stored cells by the sixteen IID bytes, then enumerates in key order for group totals.
+`escrowBefore` reads that index directly and `escrowBalance` bounds the decoded signed sum.
+A displaced frame makes the projection unavailable.
+Only the journal can distinguish an authenticated hole from an omitted frame presented as a hole.
 The projection needs the complete prefix from birth and returns unavailable for a scoped erase without the declaration's retention policy.
 The installation supplies the independent group declarations and typed cell interpretation.
 Accepted charges withdraw the exact amount, and credits repay parent debt before increasing free capacity.

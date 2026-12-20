@@ -385,6 +385,11 @@ rule CommitTransaction {
 -- Initial exposure is committed spent less outstanding signed credits in this exact table, index and scope.
 -- At each owner the positive part of its signed stock is spent and the magnitude of the negative part is its parent credit.
 -- A negative row beyond a complete refund persists as credit, including the magnitude of Int64 minimum.
+-- Every touched bounded address opens at most one stored row covering the assigned instant.
+-- A conflicting opening or an initial group exposure outside Int64 is unavailable even if a replacement would repair it.
+-- Within a generation an intervening delete leaves an explicit absence and cannot refund its opening again.
+-- Clock expiry alone retains the charge until removal, and an out-of-interval edit leaves the current contribution unchanged.
+-- The opening and last stored contributions determine settlement for the same owner after all ordered checks.
 -- Replacement subtracts the old contribution before adding the new one, and deleting a negative cell consumes credit.
 -- A positive effect without an explicit debit, including removal of a negative cell, needs write authority to owe debt.
 -- Every ordered exposure and each settled owner stock must fit Int64, even for an authorized overdraft.

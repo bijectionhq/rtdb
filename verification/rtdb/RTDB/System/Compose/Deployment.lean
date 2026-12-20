@@ -1,3 +1,4 @@
+import Std
 import RTDB.System.Compose.Database
 import RTDB.Core.Temporal.Span
 
@@ -309,49 +310,116 @@ theorem duplicate_group {Label : Type} [DecidableEq Label] (label : Label)
     escrowGroup [(label, a), (label, b)] label = none := by
   simp [escrowGroup]
 
-/-- At one valid instant a later put replaces every previous version at
-this address. An erase needs the declaration's retention policy. -/
-def escrowEdit (table : Core.TableRef) (time : Core.Time) (rows : List (Core.Iid × V)) :
-    Core.Op V → Option (List (Core.Iid × V))
+/-- The same assigned-instant selection drives physical replay and candidate edits.
+Expiry by itself does not remove a stored charge.
+An erase without the declaration's retention policy is unavailable. -/
+inductive EscrowEffect (V : Type) where
+  | keep
+  | clear
+  | change (iid : Core.Iid) (value : Option V)
+
+def escrowEffect (table : Core.TableRef) (time : Core.Time) : Core.Op V → Option (EscrowEffect V)
   | .put target iid span value =>
-      if target = table ∧ span.mem time then
-        some ((iid, value) :: rows.filter (fun r => decide (r.1 ≠ iid)))
-      else some rows
+      if target = table ∧ span.mem time then some (.change iid (some value)) else some .keep
   | .delete target iid span =>
-      if target = table ∧ span.mem time then some (rows.filter (fun r => decide (r.1 ≠ iid)))
-      else some rows
-  | .dropTable target => if target = table then some [] else some rows
-  | .erase scope _ => if scope.table = table then none else some rows
-  | .floor _ | .assert _ | .attach .. | .detach _ | .receipt _ => some rows
+      if target = table ∧ span.mem time then some (.change iid none) else some .keep
+  | .dropTable target => if target = table then some .clear else some .keep
+  | .erase scope _ => if scope.table = table then none else some .keep
+  | .floor _ | .assert _ | .attach .. | .detach _ | .receipt _ => some .keep
+
+def escrowEdit (table : Core.TableRef) (time : Core.Time) (rows : List (Core.Iid × V))
+    (op : Core.Op V) : Option (List (Core.Iid × V)) :=
+  (escrowEffect table time op).map fun
+    | .keep => rows
+    | .clear => []
+    | .change iid value =>
+      let rest := rows.filter (fun r => decide (r.1 ≠ iid))
+      match value with
+      | none => rest
+      | some v => (iid, v) :: rest
+
+abbrev EscrowIndex (V : Type) := Std.TreeMap (List UInt8) (Core.Iid × V)
+
+def escrowIndexEdit (table : Core.TableRef) (time : Core.Time) (index : EscrowIndex V)
+    (op : Core.Op V) : Option (EscrowIndex V) :=
+  (escrowEffect table time op).map fun
+    | .keep => index
+    | .clear => ∅
+    | .change iid none => index.erase iid.toArray.toList
+    | .change iid (some value) => index.insert iid.toArray.toList (iid, value)
+
+theorem escrow_index_put (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (index : EscrowIndex V) (iid : Core.Iid) (v : V) :
+    (escrowIndexEdit table time index (.put table iid span v)).bind
+      (fun next => next[iid.toArray.toList]?) = some (iid, v) := by
+  simp [escrowIndexEdit, escrowEffect, live]
+
+theorem escrow_index_delete (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (index : EscrowIndex V) (iid : Core.Iid) :
+    (escrowIndexEdit table time index (.delete table iid span)).map
+      (fun next => next[iid.toArray.toList]?) = some none := by
+  simp [escrowIndexEdit, escrowEffect, live]
 
 def escrowMachine (table : Core.TableRef) (time : Core.Time) :
-    Core.Machine (Option (List (Core.Iid × V))) (Core.Batch V) :=
-  ⟨some [], fun state batch => state.bind fun rows => batch.ops.foldlM (escrowEdit table time) rows⟩
+    Core.Machine (Option (EscrowIndex V)) (Core.Batch V) :=
+  ⟨some ∅, fun state batch => state.bind fun rows => batch.ops.foldlM (escrowIndexEdit table time) rows⟩
 
-/-- Count physical slots before dropping holes. Replaying a prefix uses
-the same intake watermarks as the database fold, even across a restart. -/
-def escrowRows (history : List (Database.Slot V)) (pos : Nat) (table : Core.TableRef) :
-    Option (List (Core.Iid × V)) := do
+/-- Count slots before dropping holes.
+Reject a displaced frame even if the deciding position is present.
+The journal still authenticates which empty slots really are holes. -/
+def escrowIndex (history : List (Database.Slot V)) (pos : Nat) (table : Core.TableRef) :
+    Option (EscrowIndex V) := do
   guard (0 < pos)
   let some frame ← history[pos - 1]? | none
+  guard (frame.pos = pos)
   let .batch batch := frame.stored.entry | none
-  let prior := (history.take (pos - 1)).filterMap Core.frameEntry
+  let slots := history.take (pos - 1)
+  guard (slots.zipIdx.all fun pair => pair.1.all fun f => decide (f.pos = pair.2 + 1))
+  let prior := slots.filterMap Core.frameEntry
   (Core.fold (Core.Intake.machine (escrowMachine table batch.t_c)) prior).1
+
+def escrowRows (history : List (Database.Slot V)) (pos : Nat) (table : Core.TableRef) :
+    Option (List (Core.Iid × V)) :=
+  (escrowIndex history pos table).map fun index => index.toList.map Prod.snd
 
 def escrowBefore (history : List (Database.Slot V)) (pos : Nat)
     (table : Core.TableRef) (iid : Core.Iid) : Option (Option V) :=
-  (escrowRows history pos table).map fun rows =>
-    (rows.find? fun row => decide (row.1 = iid)).map Prod.snd
+  (escrowIndex history pos table).map fun index => (index[iid.toArray.toList]?).map Prod.snd
+
+/-- The point used by a replacement contributes to exactly the inventory opened at this cut. -/
+theorem escrow_point_member (history : List (Database.Slot V)) (pos : Nat)
+    (table : Core.TableRef) (iid : Core.Iid) (index : EscrowIndex V) (value : V)
+    (opened : escrowIndex history pos table = some index)
+    (found : index[iid.toArray.toList]? = some (iid, value)) :
+    escrowBefore history pos table iid = some (some value) ∧
+      ∃ rows, escrowRows history pos table = some rows ∧ (iid, value) ∈ rows := by
+  refine ⟨by simp [escrowBefore, opened, found], index.toList.map Prod.snd,
+    by simp [escrowRows, opened], ?_⟩
+  exact List.mem_map.mpr ⟨(iid.toArray.toList, (iid, value)), by simp [found], rfl⟩
+
+theorem escrow_index_stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
+    {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot)
+    (table : Core.TableRef) :
+    escrowIndex after.history (i + 1) table = escrowIndex before.history (i + 1) table := by
+  obtain ⟨suffix, same⟩ := growth.1
+  obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp seen
+  rw [← same]
+  simp only [escrowIndex, Nat.add_sub_cancel, List.getElem?_append_left inside,
+    List.take_append_of_le_length (Nat.le_of_lt inside)]
 
 theorem escrow_stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
     {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot)
     (table : Core.TableRef) :
     escrowRows after.history (i + 1) table = escrowRows before.history (i + 1) table := by
-  obtain ⟨suffix, same⟩ := growth.1
-  obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.mp seen
-  rw [← same]
-  simp only [escrowRows, Nat.add_sub_cancel, List.getElem?_append_left inside,
-    List.take_append_of_le_length (Nat.le_of_lt inside)]
+  unfold escrowRows
+  rw [escrow_index_stable growth seen table]
+
+theorem escrow_before_stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
+    {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot)
+    (table : Core.TableRef) (iid : Core.Iid) :
+    escrowBefore after.history (i + 1) table iid = escrowBefore before.history (i + 1) table iid := by
+  unfold escrowBefore
+  rw [escrow_index_stable growth seen table]
 
 theorem escrow_retry (table : Core.TableRef) (time : Core.Time)
     (prior : List (Core.Entry V)) (batch : Core.Batch V) (id : Core.Intake)
@@ -406,15 +474,15 @@ def ledgerOnly (table : Core.TableRef) : Core.Op V → Prop
   | _ => False
 
 theorem escrow_unchanged (table : Core.TableRef) (time : Core.Time)
-    (rows : List (Core.Iid × V)) (ops : List (Core.Op V))
+    (rows : EscrowIndex V) (ops : List (Core.Op V))
     (other : ∀ op ∈ ops, ledgerOnly table op) :
-    ops.foldlM (escrowEdit table time) rows = some rows := by
+    ops.foldlM (escrowIndexEdit table time) rows = some rows := by
   induction ops with
   | nil => rfl
   | cons op rest ih =>
     have outside := other op (by simp)
-    have skip : escrowEdit table time rows op = some rows := by
-      cases op <;> simp_all [ledgerOnly, escrowEdit]
+    have skip : escrowIndexEdit table time rows op = some rows := by
+      cases op <;> simp_all [ledgerOnly, escrowIndexEdit, escrowEffect]
     rw [List.foldlM_cons, skip]
     exact ih (fun x mem => other x (by simp [mem]))
 
@@ -423,6 +491,23 @@ The removed amount comes from the actual earlier cells, including a move
 out of the group. -/
 def escrowTotal (units : V → Int) (rows : List (Core.Iid × V)) : Int :=
   (rows.map fun r => units r.2).sum
+
+/-- A complete decoder for one installed group assigns zero to other scopes.
+Use mathematical integers during the sum; only the resulting stock is a ledger cell. -/
+def escrowBalance (history : List (Database.Slot V)) (pos : Nat) (table : Core.TableRef)
+    (units : V → Int) : Option Int := do
+  let rows ← escrowRows history pos table
+  let amount := escrowTotal units rows
+  guard (-9223372036854775808 ≤ amount ∧ amount ≤ 9223372036854775807)
+  return amount
+
+theorem escrow_balance_stable {before after : Log.View (Database.Slot V)} (growth : before.Grows after)
+    {i : Nat} {slot : Database.Slot V} (seen : before.history[i]? = some slot)
+    (table : Core.TableRef) (units : V → Int) :
+    escrowBalance after.history (i + 1) table units =
+      escrowBalance before.history (i + 1) table units := by
+  unfold escrowBalance
+  rw [escrow_stable growth seen table]
 
 private theorem escrow_partition (units : V → Int) (iid : Core.Iid) (rows : List (Core.Iid × V)) :
     escrowTotal units (rows.filter (fun r => decide (r.1 ≠ iid))) +
@@ -438,7 +523,7 @@ theorem escrow_replace (table : Core.TableRef) (time : Core.Time) (span : Core.S
       some (escrowTotal units rows - escrowTotal units (rows.filter (fun r => decide (r.1 = iid))) +
         units value) := by
   have split := escrow_partition units iid rows
-  simp [escrowEdit, live, escrowTotal] at split ⊢
+  simp [escrowEdit, escrowEffect, live, escrowTotal] at split ⊢
   omega
 
 theorem escrow_delete (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
@@ -446,8 +531,26 @@ theorem escrow_delete (table : Core.TableRef) (time : Core.Time) (span : Core.Sp
     (escrowEdit table time rows (.delete table iid span)).map (escrowTotal units) =
       some (escrowTotal units rows - escrowTotal units (rows.filter (fun r => decide (r.1 = iid)))) := by
   have split := escrow_partition units iid rows
-  simp [escrowEdit, live, escrowTotal] at split ⊢
+  simp [escrowEdit, escrowEffect, live, escrowTotal] at split ⊢
   omega
+
+/-- For a refusable replacement the change and the maximum test use the same old cell.
+Other groups decode to zero, including the destination of a move out of this group. -/
+theorem escrow_replace_crosses (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V))
+    (iid : Core.Iid) (value : V) (limit : Int) :
+    let old := escrowTotal units (rows.filter (fun r => decide (r.1 = iid)))
+    (∃ next, (escrowEdit table time rows (.put table iid span value)).map (escrowTotal units) =
+      some next ∧ escrowTotal units rows < next ∧ limit < next) ↔
+      old < units value ∧ limit < escrowTotal units rows - old + units value := by
+  dsimp only
+  rw [escrow_replace table time span live units rows iid value]
+  constructor
+  · rintro ⟨next, same, increased, above⟩
+    have eq := Option.some.inj same
+    omega
+  · intro exceeds
+    exact ⟨_, rfl, by omega, exceeds.2⟩
 
 /-- The signed split written by judge_bound includes the minimum Int64.
 Spending a credit and then deleting that charge cannot mint headroom. -/
@@ -483,6 +586,28 @@ example :
     escrowBefore history 6 table iid = some none ∧
     escrowBefore history 7 table iid = none := by
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Same proposed final stock, different first refusable step.
+The two inputs describe candidates, not two successful commits. -/
+example :
+    let table : Core.TableRef := ⟨"sys", "escrow"⟩
+    let iid : Core.Iid := Vector.replicate 16 0
+    let put := fun (n : Int) => Core.Op.put table iid ⟨0, 100⟩ n
+    let total := fun (ops : List (Core.Op Int)) =>
+      (ops.foldlM (escrowEdit table 1) []).map (escrowTotal id)
+    total [put 11] = some 11 ∧ total [put 9] = some 9 ∧
+    total [put 11, put 4] = some 4 ∧ total [put 9, put 4] = some 4 := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+example :
+    let table : Core.TableRef := ⟨"sys", "escrow"⟩
+    let iid : Core.Iid := Vector.replicate 16 0
+    let put := Core.Op.put table iid ⟨0, 100⟩ (-3 : Int)
+    let history := [escrowSlot 1 [put] 0, escrowSlot 2 [] 1]
+    escrowBalance history 2 table id = some (-3) ∧
+    escrowBalance [escrowSlot 9 [put] 0, escrowSlot 2 [] 1] 2 table id = none ∧
+    escrowBalance history 2 table (fun _ => 9223372036854775808) = none := by
+  exact ⟨rfl, rfl, rfl⟩
 
 private def submitted (p : Nat) : Database.Slot Nat :=
   some ⟨p, ⟨Vector.replicate 32 0, none⟩,
