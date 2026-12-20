@@ -921,4 +921,47 @@ theorem a_loss_without_a_successor_retires_its_roots :
 
 end Controls
 
+/-- One key under one retirement identity. A successful reserve CAS
+changes the pending register. Compatible joins retain that bit. A collector
+can remove the record only after provider erase, and an erased immutable
+name is never allocated again. -/
+namespace Reservation
+inductive State where
+  | available | added | reserved | erased
+  deriving DecidableEq
+
+def reserve : State → Option State
+  | .available | .reserved => some .reserved
+  | _ => none
+
+def publish (s : State) : Bool :=
+  let compatible := decide (s ≠ .reserved)
+  let freshHead := decide (s ≠ .erased)
+  compatible && freshHead
+
+inductive During : State → State → Prop where
+  | compatible (s) : During s s
+  | finish : During .reserved .erased
+
+inductive History : State → Prop where
+  | start : History .reserved
+  | next {s t} : History s → During s t → History t
+
+theorem paused_collector {s : State} (h : History s) :
+    publish s = false := by
+  induction h with
+  | start => rfl
+  | next _ step ih =>
+    cases step with
+    | compatible => exact ih
+    | finish => rfl
+
+theorem readmission_wins_first : reserve .added = none := rfl
+
+theorem revision_check_alone_fails :
+    reserve .available = some .reserved ∧ publish .available = true ∧
+    publish .reserved = false ∧ decide (State.erased ≠ .reserved) = true ∧
+    publish .erased = false := by decide
+end Reservation
+
 end RTDB.Reclaim.Kernel

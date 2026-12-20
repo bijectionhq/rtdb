@@ -344,6 +344,9 @@ rule CollectUnreachableObjects {
     -- A catalog retirement records its page delta independently of the checkpoint objects certifying that catalog.
     -- The delta identifies work, and cannot grant reachability, authorize claim release or declare a catalog published.
     -- Only a covered catalog walk can transfer writer claims on its units even when the candidate delta has already drained.
+    -- Each ordinary erase first reserves its key on that exact tagged retirement. A prior competing addition defeats the reservation.
+    -- The pending record retains the reservation across restart and compatible joins. A later addition of that key conflicts before publication, including during provider erase.
+    -- After joining retirement and before registering a root, the writer reads fresh provider metadata for each addition. A completed erase cannot be readmitted by recreating the register. Erased immutable names are never reallocated.
     -- Before deleting an ordinary candidate, the collector joins its seal and sealed successor evidence into the observed retirement revision.
     -- A concurrent republication preserves the seals and unions the candidate sets, with additions taking precedence.
     -- A changed revision interrupts deletion and only a conditional delete of the settled revision can acknowledge completion.

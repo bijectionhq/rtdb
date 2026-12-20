@@ -2206,8 +2206,8 @@ impl FlushWriter<'_> {
             ).await?;
         }
         let retirement = image.retirement(&since, previous, root_publish.through.0, &self.database.store).await?;
-        CollectionRecords::new(&self.database.store).write_retirement(self.database.options.database, &retirement).await?;
-        self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
+        let prepared = retirement.prepare(self.database.options.database)?;
+        self.database.flush_read().register_pending(writer_epoch, &root_publish, prepared).await?;
         Ok(RootRef { history: self.database.flush_read().root_checkpoint(end), root_publish, through: end, last_masking, depth: meta.fork_depth(), owed })
     }
 }
@@ -2476,12 +2476,12 @@ impl FlushRead<'_> {
         reporter.report(self.database.options.database, position, &set).await
     }
 
-    /// Both checkpoint paths record retirement before protecting the pending root.
+    /// All checkpoint paths record retirement before protecting the pending root.
     async fn register_pending(
         &self, epoch: AppendAuthority, publish: &RootPublish, retirement: Option<RetirementWrite>,
     ) -> Result<bool> {
         let retires = match retirement {
-            Some(write) => write.record(&self.database.store).await?,
+            Some(write) => write.record_for_publication(&self.database.store).await?,
             None => false,
         };
         self.register_roots(epoch, Some(publish)).await?;

@@ -478,8 +478,25 @@ pub struct RetirementSettlement<'a> {
 impl RetirementSettlement<'_> {
     pub fn at(&self) -> u64 { self.at }
 
-    pub async fn current(&self) -> Result<bool> {
-        Ok(self.store.get_tagged(&self.key).await?.is_some_and(|(_, tag)| tag == self.tag))
+    /// Linearize against same-record re-admission *before* touching provider bytes.
+    /// A retry inherits the reservation, including after an ambiguous erase.
+    pub async fn reserve(&mut self, object: &ObjectKey) -> Result<bool> {
+        let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
+        if tag != self.tag { return Ok(false); }
+        let mut record = Retirement::decode(&bytes)?;
+        if record.added.iter().any(|entry| entry.key() == object)
+            || !(record.retired.iter().any(|entry| entry.key() == object)
+                || record.seals.iter().any(|(key, _)| key == object))
+        {
+            return Ok(false);
+        }
+        if record.reserved.insert(object.clone()) {
+            match self.store.replace(&self.key, &tag, record.encode()?).await? {
+                ReplaceOutcome::Replaced(next) => self.tag = next,
+                ReplaceOutcome::Conflict => return Ok(false),
+            }
+        }
+        Ok(true)
     }
 
     pub fn seals(&self) -> &[(ObjectKey, UnitSeal)] { &self.seals }
@@ -500,6 +517,8 @@ pub struct Retirement {
     pub added: BTreeSet<RetiredObject>,
     /// Seals captured before deletion, retained across concurrent extensions and retries.
     seals: BTreeSet<(ObjectKey, UnitSeal)>,
+    /// Exact ordinary candidates and sealed successors already committed to erase.
+    reserved: BTreeSet<ObjectKey>,
 }
 
 /// A validated, encoded retirement ready for the writer's monotone register write.
@@ -510,6 +529,17 @@ pub struct RetirementWrite {
 }
 
 impl RetirementWrite {
+    /// A concurrent collector may have completed and removed the entire old
+    /// register before this write. A fresh register cannot resurrect erased
+    /// objects. Check after the join so a still-pending reservation also wins.
+    pub async fn record_for_publication(self, store: &UnitStore) -> Result<bool> {
+        let retires = self.record(store).await?;
+        for object in &self.retirement.added {
+            store.head_fresh(object.key()).await?;
+        }
+        Ok(retires)
+    }
+
     /// Records this retirement under `collection/retired/<db>/<at>-<root8>`.
     ///
     /// A root `(at, root)` can be republished before collection removes its prior retirement
@@ -517,7 +547,7 @@ impl RetirementWrite {
     /// When the key is already occupied by the exact same `(at, root)`, merge `(retired, added)`
     /// monotonically under K11 (`added` excluded from `retired`) instead of failing with an
     /// immutable-object conflict; fail closed if the 32-byte digest disagrees.
-    pub async fn record(self, store: &UnitStore) -> Result<bool> {
+    async fn record(&self, store: &UnitStore) -> Result<bool> {
         let mut backoff = store.cas_backoff();
         loop {
             backoff.wait().await;
@@ -551,7 +581,7 @@ impl Retirement {
     }
 
     pub fn new(at: u64, root: [u8; 32], retired: BTreeSet<RetiredObject>, added: BTreeSet<RetiredObject>) -> Self {
-        Self { format: COLLECTION_FORMAT, at, root, retired, added, seals: BTreeSet::new() }
+        Self { format: COLLECTION_FORMAT, at, root, retired, added, seals: BTreeSet::new(), reserved: BTreeSet::new() }
     }
 
     /// The record of the root at `at` with top digest `root`. An object the root adds is never one it retires, whichever image
@@ -574,7 +604,7 @@ impl Retirement {
         self.retired.is_empty() && self.added.is_empty()
     }
 
-    /// The one merge of two records of one root identity `(at, root)`, or `None` for two different roots. A record
+    /// The one merge of two records of one root identity `(at, root)`, or `None` for different roots or a reserved addition. A compatible record
     /// written again (a republished root, a retried write after a crash) is absorbed, and the order of writes does not
     /// matter: the join is idempotent, commutative and associative, with an added object never retired (K11). These are
     /// `Logkeeper.Settlement.Verdict.join_{idem,comm,assoc}` and `Writer.step_absorbed` as the root record
@@ -585,6 +615,10 @@ impl Retirement {
         let retired = self.retired.union(&other.retired).filter(|object| !added.contains(*object)).cloned().collect();
         let mut merged = Retirement::new(self.at, self.root, retired, added);
         merged.seals = self.seals.union(&other.seals).cloned().collect();
+        merged.reserved = self.reserved.union(&other.reserved).cloned().collect();
+        if merged.added.iter().any(|object| merged.reserved.contains(object.key())) {
+            return None;
+        }
         Some(merged)
     }
 
@@ -616,6 +650,9 @@ impl Retirement {
             ));
         }
         let retirement: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
+        if retirement.added.iter().any(|object| retirement.reserved.contains(object.key())) {
+            return Err(malformed_retirement());
+        }
         if retirement.seals.iter().any(|(key, _)| !rtdb_unit_store::unit_name::is_unit(key)) {
             return Err(malformed_retirement());
         }

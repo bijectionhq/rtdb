@@ -691,10 +691,10 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     let first = Retirement::from_keys(9, [8; 32], [key(1), key(2)], []).unwrap();
     records.write_retirement(CHILD, &first).await.unwrap();
     let (address, observed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
-    let stale = records.prepare_settlement(&address, &observed, vec![(key(1), seal)]).await.unwrap().unwrap();
+    let mut stale = records.prepare_settlement(&address, &observed, vec![(key(1), seal)]).await.unwrap().unwrap();
     let next = Retirement::from_keys(9, [8; 32], [key(3)], [key(2)]).unwrap();
     records.write_retirement(CHILD, &next).await.unwrap();
-    assert!(!stale.current().await.unwrap());
+    assert!(!stale.reserve(&key(2)).await.unwrap());
     assert!(!stale.finish().await.unwrap());
     assert!(records.prepare_settlement(&address, &observed, vec![]).await.unwrap().is_none());
 
@@ -703,11 +703,21 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     let (_, merged) = restart.retirements(CHILD).await.unwrap().pop().unwrap();
     assert_eq!(merged.retired_keys(), [key(1), key(3)]);
     assert_eq!(merged.added_keys(), [key(2)]);
-    let retry = restart.prepare_settlement(&address, &merged, vec![]).await.unwrap().unwrap();
+    let mut retry = restart.prepare_settlement(&address, &merged, vec![]).await.unwrap().unwrap();
     assert_eq!(retry.seals(), &[(key(1), seal)]);
-    assert!(retry.current().await.unwrap());
+    assert!(retry.reserve(&key(1)).await.unwrap());
+    // After authorization and before provider deletion: a competing addition
+    // must lose even if the collector crashes and another process resumes.
+    let rival = Retirement::from_keys(9, [8; 32], [], [key(1)]).unwrap();
+    assert!(records.write_retirement(CHILD, &rival).await.is_err());
+    let (_, resumed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
+    let mut retry = records.prepare_settlement(&address, &resumed, vec![]).await.unwrap().unwrap();
+    assert!(retry.reserve(&key(1)).await.unwrap());
+    assert!(restart.write_retirement(CHILD, &rival).await.is_err());
     assert!(retry.finish().await.unwrap());
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
+    // The old record is gone. A new register still cannot publish a missing addition.
+    assert!(rival.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
 }
 
 #[tokio::test]

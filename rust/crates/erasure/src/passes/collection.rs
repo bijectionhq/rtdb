@@ -1442,13 +1442,14 @@ impl Reclamation<'_> {
             let recorded = record.retired_keys();
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
             let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone()).await?;
-            let Some(settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(&expanded).await?).await? else {
+            let Some(mut settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(&expanded).await?).await? else {
                 collected.pending += 1;
                 continue;
             };
             let record_database = rtdb_reclaim_ledger::collection::CollectionKey::parse(&record_key, db)?.database();
+            let seals = settlement.seals().to_vec();
             let (deleted, left) = self.settle_retired_objects(
-                family, db, record_database, Some(&settlement), recorded, settlement.seals().to_vec(), &claims, &added,
+                family, db, record_database, Some(&mut settlement), recorded, seals, &claims, &added,
             ).await?;
             collected.deleted += deleted;
             if left || !settlement.finish().await? {
@@ -1485,7 +1486,7 @@ impl Reclamation<'_> {
     #[allow(clippy::too_many_arguments)]
     async fn settle_retired_objects(
         &self, family: &mut Reachability<'_>, db: Uuid,
-        record_database: Uuid, settlement: Option<&RetirementSettlement<'_>>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
+        record_database: Uuid, mut settlement: Option<&mut RetirementSettlement<'_>>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
         claims: &BTreeMap<ObjectKey, Vec<Claim>>, added: &BTreeSet<ObjectKey>,
     ) -> Result<(usize, bool)> {
         if record_database != db {
@@ -1494,7 +1495,7 @@ impl Reclamation<'_> {
                 format!("Retirement record belongs to database {record_database}, not {db}"),
             ));
         }
-        let at = settlement.map(RetirementSettlement::at);
+        let at = settlement.as_deref().map(RetirementSettlement::at);
         let retired = retirement_seals::settlement_order(recorded, &seals);
         for key in &retired {
             if rtdb_unit_store::unit_name::exclusive_database(key).is_some_and(|owner| owner != db) {
@@ -1538,12 +1539,12 @@ impl Reclamation<'_> {
                 }
             }
             let seal = seals_by_key.get(&key).copied();
-            if let Some(revision) = settlement {
+            if let Some(revision) = settlement.as_deref_mut() {
                 if seal.is_some() {
                     batch.leases.prepare(self, &[lease_scope]).await?;
                 }
                 // A republish can add this very key or extend the set of seals.
-                if !revision.current().await? {
+                if !revision.reserve(&key).await? {
                     left = true;
                     break;
                 }
@@ -1560,7 +1561,7 @@ impl Reclamation<'_> {
         // A replay can have only the recorded seals left. It still owes every unshared puncture.
         if at.is_some() {
             let pending = seals.into_iter()
-                .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
+                .filter(|(key, _)| !added.contains(key) && deleted.contains(key))
                 .map(|(key, seal)| (key, Some(seal))).collect();
             for (key, seal) in self.unshared(family, db, pending).await? {
                 if let Some(seal) = seal {
