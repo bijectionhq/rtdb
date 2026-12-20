@@ -103,9 +103,22 @@ impl HostHandle {
         Ok(result)
     }
 
-    /// Submit the companion instant series once. Returns the two positions and system times.
-    pub async fn simulated_instants(&self, db: &Attachment, id: &[u8]) -> Result<[(u64, i64); 2]> {
+    /// Return the sender inputs and exact writer replies in submission order.
+    pub async fn simulated_instants(
+        &self, db: &Attachment, id: &[u8],
+    ) -> Result<[(rtdb_typed::submit::Submit, rtdb_tx::transact::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
         let result = self.simulated_seats(db)?.simulated_instants(db.serving_scope(), id).await?;
+        self.simulated_seats(db)?;
+        Ok(result)
+    }
+
+    /// Reopen the companion sender's Home slot without submitting another edit.
+    pub async fn simulated_instant_receipt(
+        &self, db: &Attachment, retry: &rtdb_value::retry_identity::RetryIdentity, fingerprint: [u8; 32],
+    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+        let result = self.simulated_seats(db)?.simulated_receipt(
+            db.serving_scope(), [14; 32], retry, fingerprint,
+        ).await?;
         self.simulated_seats(db)?;
         Ok(result)
     }

@@ -206,8 +206,11 @@ impl Seats {
         Ok(generation)
     }
 
-    /// Interleave signed starts across two ordered batches on the same writer.
-    pub async fn simulated_instants(&self, scope: &ServingScope, id: &[u8]) -> Result<[(u64, i64); 2]> {
+    /// Submit both edits to the same writer without awaiting the first receipt.
+    /// The caller checks actual batching from the two returned exact openings.
+    pub async fn simulated_instants(
+        &self, scope: &ServingScope, id: &[u8],
+    ) -> Result<[(Submit, rtdb_tx::transact::Receipt, rtdb_log::sealed_frame::SealedFrame); 2]> {
         let seat = self.physical_seat(scope).await?;
         let define = Mutation::Define(TableDef {
             table: history_table(), valid_mode: ValidMode::Instant, indexes: Vec::new(),
@@ -217,8 +220,21 @@ impl Seats {
             }).collect(),
         });
         submit(&seat, 1, vec![define]).await?;
-        let first = submit(&seat, 2, vec![put(id, 20), put(id, 40)]).await?;
-        let second = submit(&seat, 3, vec![put(id, 10), put(id, 30)]).await?;
+        let writer = seat.writer();
+        let binding = writer.adapter_writer().await?;
+        let send = async |retry: u8, starts: [u8; 2]| {
+            let request = Submit {
+                fence_lineage: None, database_id: binding.db_log.bytes(),
+                retry_key: RetryIdentity::perpetual([retry; 16])?, guards: vec![],
+                ops: starts.map(|at| put(id, at)).into(), alternative: None, within: None,
+            };
+            let (receipt, frame) = writer.adapter_submit(binding.epoch, [14; 32], request.clone(),
+                SubmitSeal::Exact, None, DecisionVisibility::unrestricted()).await?;
+            let frame = frame.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT,
+                "The instant edit has no exact opening"))?;
+            Ok::<_, Anomaly>((request, receipt, frame))
+        };
+        let (first, second) = tokio::try_join!(biased; send(2, [20, 40]), send(3, [10, 30]))?;
         self.observed_seat(scope, &seat).await?;
         Ok([first, second])
     }
