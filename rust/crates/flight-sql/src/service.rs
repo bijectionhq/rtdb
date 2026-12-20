@@ -362,7 +362,8 @@ impl Service {
                 placement
             };
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
-            let session = Arc::new(FlightClientSession::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
+            let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
+            let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
                 placement,
                 memory.reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.transport.session_idle_timeout,

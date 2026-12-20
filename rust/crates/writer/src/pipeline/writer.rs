@@ -1870,6 +1870,7 @@ impl Writer {
                     ordered
                 } else {
                     tokio::select! {
+                    biased;
                     (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
                     observed = fence_enrollment.next(&database) => {
                         if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {

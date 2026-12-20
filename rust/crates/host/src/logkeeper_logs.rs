@@ -286,6 +286,7 @@ impl LogkeeperLogs {
                 }
             };
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.revocations.owed() => {}
                 _ = tokio::time::sleep(wait) => {

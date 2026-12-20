@@ -36,8 +36,7 @@ pub struct FlightSessionKeyring {
 impl FlightSessionKeyring {
     pub fn new(keyring: Arc<SessionStateKeyring>) -> Self {
         let mut mac_key = [0u8; 32];
-        mac_key[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-        mac_key[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+        rtdb_effects::entropy::fill_random_bytes(&mut mac_key);
         Self { keyring, mac_key }
     }
 
