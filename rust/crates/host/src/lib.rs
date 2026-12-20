@@ -1,5 +1,6 @@
 //! Assembles RTDB processes (Pass O §3.1): `assemble(ProcessSpec, Providers)` composes the engine over a process's port
-//! handles. Which real media those handles come from is `rtdb-deploy`'s; memory media are [`memory::MemoryMedia`].
+//! handles. Which real media those handles come from is `rtdb-deploy`'s; memory media are `memory::MemoryMedia`
+//! (feature `memory`; `sim` adds its virtual-clock keepers).
 //!
 //! Authority is the head register's (SPEC r4 §2): a node writes a database because its CAS installed `Hot{segment,
 //! writer: me}`, and stops when it seals the head on or is fenced. The cell's registers, lifecycle and peer protocol
@@ -15,6 +16,7 @@ pub mod errors;
 mod control;
 pub mod assemble;
 pub mod handle;
+#[cfg(any(test, feature = "memory"))]
 pub mod memory;
 pub mod providers;
 pub mod due_signing;

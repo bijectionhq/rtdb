@@ -7,7 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-memory = ["dep:tempfile", "logkeeper-keeper/sim"]
+# The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
+# Only an embedding that hosts an ephemeral cell (rtdb-ffi through `rtdb-host/memory`) and tests enable it.
+memory = ["dep:tempfile"]
+# Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
+# Deterministic simulation and tests enable it; no production build does.
+sim = ["memory", "logkeeper-keeper/sim"]
 test-fixtures = ["memory"]
 
 [dependencies]

@@ -1,7 +1,7 @@
 //! One process's port handles, sealed per role (Pass O §2, §3.1): the only thing that differs between a production
 //! process and a test one. Each variant holds only the ports that role uses. Production providers are opened from
 //! the process's deployment (`rtdb_deploy::providers`); memory
-//! providers come from [`MemoryMedia`](crate::memory::MemoryMedia).
+//! providers come from `memory::MemoryMedia` (feature `memory`).
 
 use std::sync::Arc;
 

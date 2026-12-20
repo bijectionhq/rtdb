@@ -98,6 +98,7 @@ impl KeeperCell {
     }
 
 
+    #[cfg(any(test, feature = "sim"))]
     /// Three virtual-clock simulated keepers in three zones, driven solely by `monotonic`
     /// with zero background WAL threads and zero real-time `Instant::now()` / `boot_ms()` checks.
     /// Immune to CPU-starvation `MonotonicDiverged` under parallel runs.

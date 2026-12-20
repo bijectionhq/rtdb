@@ -157,12 +157,15 @@ impl SharedKeepers {
     }
 }
 
+#[cfg(any(test, feature = "sim"))]
 mod simulated;
+#[cfg(any(test, feature = "sim"))]
 use simulated::SimulatedKeepers;
 
 #[derive(Clone)]
 enum KeeperBackend {
     Disk(Arc<SharedKeepers>),
+    #[cfg(any(test, feature = "sim"))]
     Simulated(Arc<SimulatedKeepers>),
 }
 
@@ -178,6 +181,7 @@ impl KeeperSet {
     pub fn members(&self) -> Vec<Member> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.members(),
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.members(),
         }
     }
@@ -185,6 +189,7 @@ impl KeeperSet {
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
         match &self.backend {
             KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.verifier(),
         }
     }
@@ -199,6 +204,7 @@ impl KeeperSet {
                 let stopped = current.take();
                 stopped.inspect(|store| store.owners.end_holds()).is_some()
             }
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.stop(keeper),
         }
     }
@@ -223,16 +229,19 @@ impl KeeperSet {
                 *current = Some(Arc::new(shared.open_one(&member, media, skew)?));
                 Ok(())
             }
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.start(keeper, media, skew),
         }
     }
 
+    #[cfg(any(test, feature = "sim"))]
     /// Simulates an abrupt power-loss crash of `keeper` on virtual-clock simulated keepers
     /// (`SimDisk::crash`: what the keeper's store had not synced is lost, deferred commit notes among
     /// it) and immediately restarts it from its disk under `skew`. Returns the number of changes the
     /// store had decided but not synced (or `0` for disk-backed keepers after a Retained stop/start).
     pub fn crash_unfsynced(&self, keeper: KeeperId, skew: Skew) -> Result<usize> {
         match &self.backend {
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.crash_unfsynced(keeper, skew),
             KeeperBackend::Disk(_) => {
                 let _ = self.stop(keeper);
@@ -246,6 +255,7 @@ impl KeeperSet {
     fn disk_shared(&self) -> Option<&Arc<SharedKeepers>> {
         match &self.backend {
             KeeperBackend::Disk(shared) => Some(shared),
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(_) => None,
         }
     }
@@ -262,6 +272,7 @@ impl KeeperPorts {
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
         match &self.backend {
             KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.verifier(),
         }
     }
@@ -269,6 +280,7 @@ impl KeeperPorts {
     pub fn members(&self) -> Vec<Member> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.members(),
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.members(),
         }
     }
@@ -290,6 +302,7 @@ impl KeeperPorts {
                 // after this joins no segment this boundary places until the boundary is rebuilt.
                 KeeperBoundary::standard(port, Placement::Static(shared.members()))
             }
+            #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.boundary(key, node, pool),
         }
     }
@@ -439,6 +452,7 @@ pub fn in_process_with_clock_bounds(
     })
 }
 
+#[cfg(any(test, feature = "sim"))]
 /// Opens a pure virtual-clock, zero-thread, single-task deterministic in-process keeper set
 /// over Logkeeper's production keeper store ([`logkeeper_keeper::SimKeeperStore`]) on one calm
 /// [`logkeeper_keeper::SimDisk`] per keeper, driven

@@ -47,6 +47,16 @@ const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 /// How long a certificate the memory authority issues stays valid; each process renews at a third of it.
 const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(60 * 60);
 
+/// How memory media's keepers run, which also decides how its certificate authority draws its key.
+#[derive(Clone, Copy)]
+enum Keepers {
+    /// Logkeeper's production keeper store over temporary media; the authority draws from the OS.
+    OnDisk,
+    /// Virtual-clock keepers over `SimKeeperStore`; the authority's key is drawn from the media's seeded entropy.
+    #[cfg(any(test, feature = "sim"))]
+    Simulated,
+}
+
 /// One cell's shared memory media: the register space, the storage domain's object store, the in-process keeper set,
 /// the shared memory network, the certificate authority every node identity chains to, and the domain's key
 /// service and key home.
@@ -71,34 +81,41 @@ impl MemoryMedia {
 
     /// Fresh media on `effects` with explicit X-7 [`logkeeper_contract::ClockBounds`] on the in-process keepers.
     pub fn with_clock_bounds(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
-        Self::open_with_keepers(effects, clock_bounds, false)
+        Self::open_with_keepers(effects, clock_bounds, Keepers::OnDisk)
     }
 
+    #[cfg(any(test, feature = "sim"))]
     /// Fresh media on `effects` backed by pure virtual-clock, zero-thread, single-task deterministic
     /// in-process keepers (for paused-clock deterministic simulation).
     pub fn simulated(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds) -> Result<Self> {
-        Self::open_with_keepers(effects, clock_bounds, true)
+        Self::open_with_keepers(effects, clock_bounds, Keepers::Simulated)
     }
 
-    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, simulated: bool) -> Result<Self> {
+    fn open_with_keepers(effects: Effects, clock_bounds: logkeeper_contract::ClockBounds, keepers: Keepers) -> Result<Self> {
         let cell = CellId::new(MEMORY_CELL).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_MEDIA, "The memory cell is not a cell name"))?;
-        let (keepers, ports) = if simulated {
-            rtdb_log::memory::in_process_simulated(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
-        } else {
-            rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+        let (set, ports) = match keepers {
+            Keepers::OnDisk => {
+                rtdb_log::memory::in_process_with_clock_bounds(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+            }
+            #[cfg(any(test, feature = "sim"))]
+            Keepers::Simulated => {
+                rtdb_log::memory::in_process_simulated(cell, KEEPERS, ZONES, LIMITS.quiet_ms(), clock_bounds, &effects)?
+            }
         };
         let network = Arc::new(MemoryNetwork::new(Arc::clone(effects.monotonic())));
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
-        let authority = if simulated {
-            let mut ca_seed = [0u8; 32];
-            effects.entropy().fill_bytes(&mut ca_seed).map_err(rtdb_effects::entropy_failed)?;
-            LocalAuthority::serving_with_seed(
-                Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &ca_seed,
-            )?
-        } else {
-            LocalAuthority::serving(
+        let authority = match keepers {
+            #[cfg(any(test, feature = "sim"))]
+            Keepers::Simulated => {
+                let mut ca_seed = [0u8; 32];
+                effects.entropy().fill_bytes(&mut ca_seed).map_err(rtdb_effects::entropy_failed)?;
+                LocalAuthority::serving_with_seed(
+                    Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &ca_seed,
+                )?
+            }
+            Keepers::OnDisk => LocalAuthority::serving(
                 Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
-            )?
+            )?,
         };
         let mut kms_key = [0; 32];
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
@@ -114,7 +131,7 @@ impl MemoryMedia {
             registers: registers.registers,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
             objects: MemoryBlobStore::new(MEMORY_CELL),
-            keepers,
+            keepers: set,
             ports,
             network,
             authority,

@@ -10,7 +10,12 @@ publish.workspace = true
 [features]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
-test-support = ["rtdb-auth/test-support", "dep:rcgen", "dep:tempfile"]
+test-support = ["memory", "rtdb-auth/test-support", "dep:rcgen", "dep:tempfile"]
+# Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. The embedding library (rtdb-ffi) and tests
+# enable it; the `rtdb` binary does not.
+memory = ["rtdb-log/memory"]
+# `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
+sim = ["memory", "rtdb-log/sim"]
 
 [dependencies]
 rcgen = { version = "=0.14.10", optional = true }
@@ -47,7 +52,7 @@ rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-store.workspace = true
-rtdb-log = { workspace = true, features = ["memory"] }
+rtdb-log.workspace = true
 rtdb-net.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
@@ -101,7 +106,7 @@ rtdb-crypto.workspace = true
 [dev-dependencies]
 bcrypt = "=0.19.3"
 rtdb-index = { workspace = true, features = ["token-sealing"] }
-rtdb-host = { path = ".", features = ["test-support"] }
+rtdb-host = { path = ".", features = ["test-support", "sim"] }
 rtdb-text-epochs.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
@@ -133,7 +138,7 @@ rtdb-fold-core.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
+rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-net = { workspace = true, features = ["test-support"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
