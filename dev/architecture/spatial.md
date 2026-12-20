@@ -22,6 +22,17 @@ The shared predicate prepares the region and admits candidate keys within its co
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
 Signed sections use the shared file repair and erasure path.
 
+`SpatialImage::Tagged` posts a dedicated empty key, unlike null, which has no SQL posting.
+The exact topology owner `relation::empty_pair` accepts two empty geometries for equality.
+No Hilbert leaf witnesses that match, so `candidate_ranges` seeks the empty singleton for the shared topology cover of an empty region.
+The same seek can nominate an empty intersection, which the exact scalar rejects.
+Disjoint uses the whole place.
+For WGS84 longitude then latitude, the geometry kernel supplies closed cell contact, seam and pole equivalence, bounded distance slack and ancestor coverage.
+A shared reach requires one traversal even when eight accuracy prefixes name distinct postings.
+The uncertainty predicate retains separate traversals when accuracy changes the reach.
+`RTDB.Query.spatial_nomination` combines class-local interval membership, the singleton and residual fallback with signed visibility and `SearchVisibility.Covers`.
+The external geometric implication and byte encoding remain outside that proof.
+
 ## Typed spatial seeks
 
 A typed spatial declaration indexes one `Point` or `Geometry` column; each posting key holds the place, the declared partition tuple, a leaf cell and the row id.

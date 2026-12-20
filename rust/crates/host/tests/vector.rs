@@ -159,6 +159,13 @@ async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact
         }
         Err(_) => true,
     }, "a probe the kernel refuses is refused, never served by the index");
+    put_vector(&placed, 7, "a", [1.0, 0.25]).await;
+    assert_eq!(ids(rows(session.query_sql(&format!("{all} LIMIT 2"), vec![]).await.unwrap()).await), [6, 7]);
+    put_vector(&placed, 6, "a", [-1.0, 0.0]).await;
+    assert_eq!(ids(rows(session.query_sql(&format!("{all} LIMIT 2"), vec![]).await.unwrap()).await), [7, 3]);
+    commit(&mut session, "DROP VECTOR INDEX vecs_embedding").await;
+    commit(&mut session, "CREATE VECTOR INDEX vecs_embedding ON vecs (embedding) WITH (dimensions = 2, recall = 0.5)").await;
+    assert_eq!(ids(rows(session.query_sql(&format!("{all} LIMIT 2"), vec![]).await.unwrap()).await), [7, 3]);
     drop(session);
     placed.stop().await;
 }

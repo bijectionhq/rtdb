@@ -62,13 +62,12 @@ impl IndexReader for VectorReader {
         };
 
         let calibrated = |place: &[u8]| {
-            routers.iter().find(|router| {
+            routers.iter().filter(|router| {
                 let scope = &router.generation.id().scope;
                 scope.table == target.key.table && scope.projection == target.key.identity
                     && scope.table_generation == target.key.generation && scope.place.as_slice() == place
                     && router.activation().is_some_and(|activation| activation <= partition.partition.cut().basis.version())
-                    && router.calibration.is_some()
-            })
+            }).max_by_key(|router| router.activation()).filter(|router| router.calibration.is_some())
         };
         let all = (Vec::new(), Vec::new());
         let home_exceptions = prefix_range(vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS));
@@ -161,11 +160,12 @@ impl CalibratedProbe<'_> {
             partition.partition, partition.storage, partition.memory, declaration, self.router,
         ).await?;
         let view = sections.read();
-        let required = (self.limit as f64 * self.recall).ceil() as usize;
+        // SQL has no per-answer approximation marker. Calibration controls how
+        // many cells to open at minimum, never how many rows may be missing.
         let budget = self.router.calibration.as_ref().ok_or_else(invalid_record)?
             .cells(self.limit, self.recall, self.router.model.leaves());
-        candidates.admission.charge((required * size_of::<TotalF64>()) as u64)?;
-        let mut first_page = FirstPageRecall::new(required);
+        candidates.admission.charge((self.limit * size_of::<TotalF64>()) as u64)?;
+        let mut first_page = FirstPageRecall::new(self.limit);
         let prior_candidates = candidates.len();
         let now = partition.index_clock();
         for (index, cell) in self.router.model.probe(self.routing)?.into_iter().enumerate() {
@@ -215,10 +215,16 @@ mod tests {
         };
         let distance = score(&entry, &probe).unwrap();
         assert!(distance > 1.0);
+        assert!(score(&entry, &[0.0, 0.0]).is_err());
+        assert!(score(&entry, &[1.0]).is_err());
         assert_eq!(rounded, [1.0, 1.0]);
 
         let mut first_page = FirstPageRecall::new(2);
         first_page.observe(0.1);
+        let mut fractional = FirstPageRecall::new(1);
+        fractional.observe(0.1);
+        assert!(fractional.certifies(0.5));
+        assert!(!first_page.certifies(0.5));
         assert!(!first_page.certifies(2.0));
         first_page.observe(distance);
         assert!(!first_page.certifies(distance));

@@ -2893,7 +2893,7 @@ async fn vector_page<S: RankedPageSource>(
         for router in captured.routers(budget).await? {
             let scope = &router.generation.id().scope;
             if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
-                || !places.contains(&scope.place) || router.activation().is_none()
+                || !places.contains(&scope.place) || router.activation().is_none_or(|at| at > boundary.cut().basis.version())
             {
                 continue;
             }

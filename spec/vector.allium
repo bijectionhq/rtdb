@@ -64,15 +64,14 @@ rule ExecuteRankedIvfQuery {
     requires: gen.present
         and gen.digest_valid
         and requested_limit >= 0
-        and report.executed_generation == gen.definition.generation
-        and report.candidate_count == filtered_candidates.length
-        and report.results.length <= requested_limit
-        and (for row in report.results:
-                filtered_candidates.contains(row.iid)
-                and not snapshot.erased_iids.contains(row.iid))
 
     ensures:
+        report.executed_generation == gen.definition.generation
+        report.candidate_count == filtered_candidates.length
         report.results.length <= requested_limit
+        for row in report.results:
+            filtered_candidates.contains(row.iid)
+            and not snapshot.erased_iids.contains(row.iid)
         for i in 0 .. report.results.length - 1:
             report.results[i].cosine_distance <= report.results[i + 1].cosine_distance
 }
@@ -81,9 +80,16 @@ rule StreamCoveredVectorPartition {
     -- The pinned signed sections supply bitemporal candidates, including the read's private writes and mask.
     -- The SQL float64 scalar supplies exact bounds for numeric candidates, and residual bounds preserve exact evaluation.
     -- An unfiltered point read at the capture with literal offset plus fetch between one and 128 may use a committed active router.
-    -- Probing opens at least the budget measured at the generation's activation cut and keeps opening cells until recall is certified or all cells have been scored.
-    -- The first-page certification uses a strict bound that allows for rounding into the float32 router domain.
-    -- Other reads use the flat section, including recall one and reads with null or residual versions.
+    -- Choose the latest active generation at or before the captured version for that table generation, projection and place.
+    -- An uncalibrated replacement forces the flat SQL path even if its predecessor was calibrated.
+    -- SQL recall determines the minimum probe budget only.
+    -- Stop only after that budget and the small-population floor, with offset plus fetch distinct live IIDs strictly below the next conservative float32-adjusted bound, or exhaust the cells.
+    -- Equality can still win on a secondary sort key.
+    -- A typed approximate page may omit rows outside its certified prefix and reports exact false whenever an omitted cell can still meet the ceiling.
+    -- A typed exact request or recall one uses the signed flat population.
+    -- Each visible piece surviving replacement, valid time and filtering contributes only with a defined cosine score.
+    -- Resolve ascending distance ties by ID, place, valid start, version and ordinal.
+    -- Other SQL reads use the flat section, including recall one and reads with null or residual versions.
     -- Reusing a typed probe length never rescales components before the ordered dot product.
     -- Typed nearest reads route only over places the reader admits whole (read TypedRead).
     -- A typed distance ceiling admits a scored candidate only at most that cosine distance, after the filter and before the window.

@@ -1386,6 +1386,33 @@ mod tests {
     }
 
     #[test]
+    fn exact_vector_eligibility_precedes_distance_ties_and_recall_cannot_hide_a_nearer_row() {
+        let mut read = vector_query(Some(Nearness::Exact));
+        read.predicate.filter = Some(Filter::Compare {
+            column: Column::Id, op: crate::filter::Compare::Ne, value: Value::Id(b"hidden".to_vec()),
+        });
+        let rows = [
+            vector_row(b"hidden", b"p", [1.0, 0.0]),
+            vector_row(b"z", b"p", [0.0, 1.0]),
+            vector_row(b"a", b"q", [0.0, 2.0]),
+        ];
+        let (page, served) = vector_page(&read, &rows, &[]).unwrap();
+        assert_eq!(page.rows[0].0.0.id, b"a");
+        assert_eq!(served.examined, 2);
+        let nearest = vector_row(b"new", b"q", [1.0, 0.0]);
+        let (page, _) = vector_page(&read, &rows, &[nearest]).unwrap();
+        assert_eq!(page.rows[0].0.0.id, b"new");
+
+        let approximate = vector_query(Some(Nearness::Approximate { recall: F64(0.5) }));
+        let def = vector_def();
+        let (_, ranking) = approximate.vector_rank(&def, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        ranking.add(&rows[1].0, &(), None, &mut Workspace::unlimited()).unwrap();
+        for bound in [0.0, 1.0] { assert!(!ranking.certifies_first_page(bound)); }
+        assert!(ranking.finish_calibrated(Some(0.0)).is_err());
+    }
+
+    #[test]
     fn exact_vector_ranks_past_4096_candidates_and_resumes_ties_by_place() {
         let mut visible: Vec<_> = (0u16..5000).map(|id| vector_row(&id.to_be_bytes(), b"p", [-1.0, 0.0])).collect();
         visible.push(vector_row(b"a", b"q", [1.0, 0.0]));

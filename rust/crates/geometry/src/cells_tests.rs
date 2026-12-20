@@ -440,3 +440,28 @@ fn country_covers_hold_their_points_at_every_budget() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<()> {
+    use crate::spatial_index::{ACCURACY_BOUNDS, empty_key, point_key, shape_keys};
+    use crate::spatial_read::Predicate;
+
+    let equals = Predicate::parse("equals", None, false)?;
+    let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy());
+    let prepared = PreparedGeometry::new(empty.clone(), Preparation::Topology, &mut work())?;
+    assert!(crate::predicates::topology(&empty, &empty, crate::predicates::TopologyPredicate::Equals, &mut work())?);
+    assert_eq!(shape_keys(&empty, &mut work())?, vec![empty_key()]);
+    assert_eq!(equals.cover(&prepared, &mut work())?.unwrap(),
+        vec![crate::KeyRange { start: empty_key(), end: empty_key() }]);
+
+    for (origin, alias) in [([180.0, 0.0], [-180.0, 0.0]), ([0.0, 90.0], [90.0, 90.0])] {
+        let point = Geometry::new(Kind::Point, Coords::Point(origin), GeometrySpace::wgs84_xy());
+        let prepared = PreparedGeometry::new(point, Preparation::Topology, &mut work())?;
+        let ranges = Predicate::WithinDistance(0.0).cover(&prepared, &mut work())?.unwrap();
+        for accuracy in ACCURACY_BOUNDS.into_iter().map(Some).chain([None]) {
+            let key = point_key(&alias, accuracy)?;
+            assert!(ranges.iter().any(|range| range.start <= key && key <= range.end));
+        }
+    }
+    Ok(())
+}

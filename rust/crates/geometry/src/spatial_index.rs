@@ -122,6 +122,11 @@ pub fn candidate_ranges(
     work: &mut GeometryWork,
 ) -> Result<Vec<KeyRange>, GeometryRefusal> {
     work.scoped(|work| {
+        // Equals shares the touches cover, but two empties have no common leaf.
+        if region.is_empty() && matches!(predicate, CoverPredicate::Touches) {
+            work.allocate(std::mem::size_of::<KeyRange>())?;
+            return Ok(vec![KeyRange { start: empty_key(), end: empty_key() }]);
+        }
         let max_ranges =
             2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);
         work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
@@ -136,12 +141,21 @@ pub fn candidate_ranges(
             )
         };
         let mut ranges = Vec::with_capacity(max_ranges);
+        let exact_reach = predicate.reach(0.0);
+        let exact = cover_of(exact_reach, work)?;
         for (class, accuracy) in ACCURACY_BOUNDS.iter().enumerate() {
-            for cell in cover_of(predicate.reach(*accuracy), work)? {
+            let reach = predicate.reach(*accuracy);
+            let expanded;
+            let cells = if reach == exact_reach {
+                &exact
+            } else {
+                expanded = cover_of(reach, work)?;
+                &expanded
+            };
+            for &cell in cells {
                 ranges.push(descendants(class as u8, cell));
             }
         }
-        let exact = cover_of(predicate.reach(0.0), work)?;
         // Unknown accuracy never satisfies a positive classification.
         if matches!(
             predicate,

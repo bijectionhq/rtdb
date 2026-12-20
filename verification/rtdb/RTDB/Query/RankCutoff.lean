@@ -862,6 +862,121 @@ theorem ordered_ties :
     observePage (fun x => decide (x ≠ b)) (fun _ => 1) (fun _ => 1) 1 8
       (mergeStreams order [[c,d], [a,b]]) = some ([a], some a, [a,b,c]) := by cbv
 
+/-- A missing query cover scans the place. An empty topology region
+seeks the separate empty class. All other intervals include both ends. -/
+def spatialSeek (emptyKey : Nat) (emptyRegion : Bool)
+    (ranges : Option (List (Nat × Nat))) (key : Nat) : Bool :=
+  match ranges with
+  | none => true
+  | some cells =>
+    if emptyRegion then key == emptyKey
+    else cells.any (fun r => decide (r.1 ≤ key ∧ key ≤ r.2))
+
+/-- The nonempty cover producer refuses an empty list. A refusal
+uses the residual prefix. Class bases are the shifted accuracy tags. -/
+def spatialKeys (emptyKey base : Nat) (empty : Bool) (cells : Option (Nat × List Nat)) :=
+  if empty then some [emptyKey]
+  else cells.map (fun p => (p.1 :: p.2).map (base + ·))
+
+def spatialRanges (cells : List (Nat × Nat × Nat)) :=
+  cells.map (fun c => (c.1 + c.2.1, c.1 + c.2.2))
+
+/-- The geometry kernel supplies cell contact before class encoding,
+independently of the signed visibility fold. For a coarser shape cell
+the query emits its ancestor singleton. Empty equality needs no contact. -/
+theorem spatial_nomination (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
+    (newest : List (NativeEdit α)) (emptyKey : Nat) (emptyRegion : Bool)
+    (ranges : Option (List (Nat × Nat × Nat))) (empty matchesArea : α → Bool)
+    (base : α → Nat) (keys : α → Option (Nat × List Nat))
+    (topology : ∀ d, matchesArea d = true → empty d = emptyRegion)
+    (geometry : ∀ d p cells, matchesArea d = true → empty d = false →
+      keys d = some p → ranges = some cells →
+      ∃ lo hi leaf : Nat, leaf ∈ p.1 :: p.2 ∧ (base d, lo, hi) ∈ cells ∧
+        lo ≤ leaf ∧ leaf ≤ hi) :
+    let rows := (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt
+    let cover := fun d => spatialKeys emptyKey (base d) (empty d) (keys d)
+    let sought := spatialSeek emptyKey emptyRegion (ranges.map spatialRanges)
+    let posts := fun d => ((cover d).map (fun ks => ks.any sought)).getD true
+    SearchVisibility.Covers rows (fun x => !mask.contains x.1 && matchesArea x.2)
+      (fun x => nativeHit t owns mask x.1 posts newest) := by
+  dsimp only
+  apply (SearchVisibility.filter_exact_iff _ _ _).mp
+  refine spatial_refinement t owns mask newest
+    (fun d => spatialKeys emptyKey (base d) (empty d) (keys d))
+    (spatialSeek emptyKey emptyRegion (ranges.map spatialRanges)) matchesArea ?_
+  intro d ks projected hit
+  have same := topology d hit
+  cases h : empty d with
+  | true =>
+    have eq : [emptyKey] = ks := by simpa [spatialKeys, h] using projected
+    subst ks
+    refine ⟨emptyKey, by simp, ?_⟩
+    have region : emptyRegion = true := same.symm.trans h
+    cases ranges <;> simp [spatialSeek, region]
+  | false =>
+    cases posted : keys d with
+    | none => simp [spatialKeys, h, posted] at projected
+    | some p =>
+      have eq : (p.1 :: p.2).map (base d + ·) = ks := by
+        simpa [spatialKeys, h, posted] using projected
+      subst ks
+      cases query : ranges with
+      | none => exact ⟨base d + p.1, by simp, rfl⟩
+      | some cells =>
+        obtain ⟨lo, hi, leaf, member, range, lower, upper⟩ :=
+          geometry d p cells hit h posted query
+        refine ⟨base d + leaf, List.mem_map.mpr ⟨leaf, member, rfl⟩, ?_⟩
+        have region : emptyRegion = false := same.symm.trans h
+        rw [region]
+        change (spatialRanges cells).any
+          (fun r => decide (r.1 ≤ base d + leaf ∧ base d + leaf ≤ r.2)) = true
+        refine List.any_eq_true.mpr ⟨(base d + lo, base d + hi), ?_, ?_⟩
+        · exact List.mem_map.mpr ⟨(base d, lo, hi), range, rfl⟩
+        · exact decide_eq_true ⟨Nat.add_le_add_left lower (base d), Nat.add_le_add_left upper (base d)⟩
+
+/-- Count only opened scores strictly better than the first unopened
+bound. Full keys may order equal distances arbitrarily. -/
+theorem sql_vector_prefix (distance : α → Nat) (opened : α → Bool)
+    (bound count : Nat) (ordered : List α)
+    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
+    (lower : ∀ x ∈ ordered, opened x = false → bound ≤ distance x)
+    (enough : count ≤ (ordered.filter (fun x => opened x && decide (distance x < bound))).length) :
+    (ordered.filter opened).take count = ordered.take count := by
+  induction count generalizing ordered with
+  | zero => rfl
+  | succ n ih =>
+    cases ordered with
+    | nil => simp at enough
+    | cons x xs =>
+      obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
+      have strict : distance x < bound := by
+        apply Classical.byContradiction
+        intro miss
+        have none : (xs.filter (fun y => opened y && decide (distance y < bound))) = [] := by
+          apply List.filter_eq_nil_iff.mpr
+          intro y member
+          have later := first y member
+          simp [show ¬ distance y < bound by omega]
+        simp [miss, none] at enough
+      have present : opened x = true := by
+        cases seen : opened x with
+        | true => rfl
+        | false => exact False.elim ((Nat.not_le_of_lt strict) (lower x (by simp) seen))
+      simp [present, strict] at enough
+      have rest := ih xs tail (fun y member => lower y (by simp [member])) enough
+      simp [present, rest]
+
+theorem vector_omission_controls :
+    let nearest := vectorKey 0 9 1 0 1 0
+    let tie := vectorKey 1 2 1 0 1 0
+    let later := vectorKey 1 3 1 0 1 0
+    let rank := fun (xs : List HitKey) => (xs.mergeSort hitOrder.le).take 2
+    rank [later, nearest] = [nearest, later] ∧
+    rank [later, nearest, tie] = [nearest, tie] ∧
+    rank [later, tie] = [tie, later] ∧
+    spatialSeek 10 true (some []) 10 = true ∧
+    spatialSeek 10 false (some []) 10 = false := by cbv
+
 /-- The issued IDs can agree through the certified distance prefix
 even though an omitted tie changes the next page. -/
 theorem recall_is_not_exact :
@@ -1247,6 +1362,26 @@ theorem all_signed_pieces {Doc Event : Type} (advance : List Doc → Event → L
     rw [net]
     cases (events.foldl advance []).filter (fun x => eligible x && !edited x) <;> simp
   exact congrArg (fun f => runs.flatMap f) (funext one)
+
+/-- The typed scorer is partial (absent column, width or norm).
+Resolve signs, masks and staged replacement before scoring. The full
+origin suffix orders equal distances, including split valid pieces. -/
+theorem signed_vector_page {Doc Event : Type} (advance : List Doc → Event → List Doc)
+    (owns : Event → Bool) (visible edited matchesRow : Doc → Bool)
+    (runs : List (List Event)) (staged : List Doc)
+    (score : Doc → Option Nat) (suffix : Doc → Int × Int × Int × Int × Nat)
+    (within : Option Nat) (image cursor : HitKey → Nat) (base side limit bytes : Nat) :
+    let rank := fun (d : Doc) => if matchesRow d then
+      (score d).bind (fun distance => if within.all (distance ≤ ·) then
+        some ((Int.ofNat distance, 0, suffix d) : HitKey) else none) else none
+    let indexed := (staged ++ runs.flatMap (signedPieces advance owns visible edited)).filterMap rank
+    let primary := (staged ++ runs.flatMap (fun events =>
+      (events.foldl advance []).filter (fun d => visible d && !edited d))).filterMap rank
+    finishRanked hitOrder image cursor base side limit bytes none
+        (retainBest hitOrder image limit (bytes - base) indexed) =
+      eval hitOrder (.ranked base side none) image cursor limit bytes primary := by
+  dsimp only
+  rw [all_signed_pieces, ranked_eval]
 
 /-- A successful exact page, from the independently resolved places to
 the encoded answer. The scorer sees even residual misses. The reference
