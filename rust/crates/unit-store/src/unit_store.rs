@@ -43,8 +43,8 @@ use rtdb_read_tiers::ReadTiers;
 
 /// A unit sealed under a publication keyring leased for it, ready to store. Only a [`Sealer`] builds one, and
 /// [`UnitStore`] writes a unit's family to its inner store from nothing else.
-struct SealedUnit {
-    name: UnitName,
+struct SealedUnit<'a> {
+    name: &'a UnitName,
     body: SealedBody,
     stored: StoredUnit,
 }
@@ -130,11 +130,13 @@ impl FileSource {
 /// [`PublicationKeys::assign`], checked again before each chunk is encrypted and leased again if it has ended, so
 /// nothing is sealed under a keyring retired or a lineage destroyed past `L_KEY`.
 struct Sealer<'a> {
+    name: &'a UnitName,
     keys: &'a PublicationKeys,
 }
 
-impl Sealer<'_> {
-    async fn seal(&self, name: UnitName, pager: &dyn Paging, plaintext: &Bytes) -> Result<SealedUnit> {
+impl<'a> Sealer<'a> {
+    async fn seal(&self, pager: &dyn Paging, plaintext: &Bytes) -> Result<SealedUnit<'a>> {
+        let name = self.name;
         let key = name.key();
         let layout = pager.layout_bytes(plaintext).map_err(|error| malformed(key, error))?;
         let mut assigned = self.keys.assign(key).await?;
@@ -152,9 +154,10 @@ impl Sealer<'_> {
     }
 
     async fn seal_source(
-        &self, name: UnitName, pager: &'static dyn Paging, source: FileSource, io: &rtdb_blob::IoRegion,
+        &self, pager: &'static dyn Paging, source: FileSource, io: &rtdb_blob::IoRegion,
         ctx: &ReadContext,
-    ) -> Result<(SealedUnit, [u8; 32])> {
+    ) -> Result<(SealedUnit<'a>, [u8; 32])> {
+        let name = self.name;
         let mut assigned = self.keys.assign(name.key()).await?;
         for _ in 0..SEAL_ATTEMPTS {
             assigned = self.keys.renewed(name.key(), assigned).await?;
@@ -172,11 +175,11 @@ impl Sealer<'_> {
         Err(lease_ended(name.key()))
     }
 
-    /// Withdraws `key` from this publication's names once its upload adopted `stored`, a unit an earlier upload
+    /// Withdraws the claimed name from this publication's names once its upload adopted `stored`, a unit an earlier upload
     /// sealed under that unit's own keyring, which covers it.
-    async fn adopted(&self, key: &ObjectKey, stored: &StoredUnit) -> Result<()> {
+    async fn adopted(&self, stored: &StoredUnit) -> Result<()> {
         if let Some(sealed) = &stored.sealed {
-            self.keys.adopted(key, sealed.seal).await?;
+            self.keys.adopted(self.name.key(), sealed.seal).await?;
         }
         Ok(())
     }
@@ -503,7 +506,7 @@ impl UnitStore {
 
     /// The publication `key` is sealed under, after tagging `key` when collection lists its family. Only a handle
     /// from [`UnitStore::sealing`] carries a tag, so every other store refuses those families.
-    async fn sealer(&self, name: &UnitName) -> Result<Sealer<'_>> {
+    async fn sealer<'a>(&'a self, name: &'a UnitName) -> Result<Sealer<'a>> {
         let key = name.key();
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
@@ -525,12 +528,12 @@ impl UnitStore {
             (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
                 | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
         }?;
-        Ok(Sealer { keys })
+        Ok(Sealer { name, keys })
     }
 
     /// Stores `unit` create-only: the only write of a sealed family to the inner store. `None` when its key already
     /// holds an object, which the caller compares as a retry.
-    async fn store(&self, unit: SealedUnit) -> Result<Option<StoredUnit>> {
+    async fn store(&self, unit: SealedUnit<'_>) -> Result<Option<StoredUnit>> {
         let key = unit.name.key();
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let entropy = self.keys.entropy().as_ref();
@@ -1077,7 +1080,7 @@ impl UnitStore {
     /// A pager can also serve the blocking file and scratch-file sealing jobs.
     pub async fn put_unit(&self, name: &UnitName, pager: &dyn Paging, bytes: Bytes) -> Result<StoredUnit> {
         let sealer = self.sealer(name).await?;
-        let unit = sealer.seal(name.clone(), pager, &bytes).await?;
+        let unit = sealer.seal(pager, &bytes).await?;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
             None => {
@@ -1085,7 +1088,7 @@ impl UnitStore {
                 let digest = sha256(&bytes);
                 drop(bytes);
                 let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(name.key(), &adopted).await?;
+                sealer.adopted(&adopted).await?;
                 Ok(adopted)
             }
         }
@@ -1102,13 +1105,13 @@ impl UnitStore {
     async fn put_unit_stream(&self, name: &UnitName, pager: &'static dyn Paging, source: FileSource) -> Result<StoredUnit> {
         let ctx = self.read_ctx.current();
         let sealer = self.sealer(name).await?;
-        let (unit, digest) = sealer.seal_source(name.clone(), pager, source, &self.local_io, &ctx).await?;
+        let (unit, digest) = sealer.seal_source(pager, source, &self.local_io, &ctx).await?;
         let length = unit.stored.length;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
             None => {
                 let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(name.key(), &adopted).await?;
+                sealer.adopted(&adopted).await?;
                 Ok(adopted)
             }
         }
