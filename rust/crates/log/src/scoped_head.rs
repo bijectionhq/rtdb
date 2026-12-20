@@ -271,11 +271,8 @@ impl HeadObservation {
         matches!(
             &self.head.value,
             Head::Hot { segment: id, writer, genesis }
-                if *id == segment.id
-                    && genesis.db == *segment.db()
-                    && *writer == segment.genesis.writer
-                    && genesis.writer_node == segment.genesis.writer_node
-                    && genesis.segment_key == segment.genesis.segment_key
+                if *id == segment.id && segment.consistent()
+                    && genesis == &segment.genesis && *writer == genesis.writer
         )
     }
 
@@ -297,7 +294,7 @@ impl HeadObservation {
         matches!(
             &self.head.value,
             Head::Hot { segment, writer: head_writer, genesis }
-                if genesis.db == *db
+                if *segment == genesis.id() && genesis.writer == writer && genesis.db == *db
                     && *head_writer == writer
                     && genesis.writer_node == writer_node
                     && owns_segment(*segment)
@@ -2566,6 +2563,9 @@ mod tests {
 
         // Canonical HeadObservation matchers enforce exact segment/owned-set identity even without scoped epochs.
         assert!(obs1.matches_segment_tenure(&seg1, 2, true));
+        let mut recreated = seg1.clone();
+        recreated.genesis.nonce ^= 1;
+        assert!(!obs1.matches_segment_tenure(&recreated, 2, true));
         assert!(!obs2.matches_segment_tenure(&seg1, 2, true));
         assert!(obs2.matches_segment_tenure(&seg2, 2, true));
         assert!(!obs2.matches_segment_tenure(&seg2, 3, true), "the roll version cannot replace the opening epoch");

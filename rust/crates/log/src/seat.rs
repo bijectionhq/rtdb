@@ -120,9 +120,8 @@ pub struct Stand {
     fence_seen: Arc<AtomicBool>,
     /// An append whose outcome requires a fence and recovery of this segment's final end.
     unknown_seen: Arc<AtomicBool>,
-    /// The earliest unknown append on this segment whose pre-reply claim this seat still holds: its request identity,
-    /// which [`Seat::recover_append`] settles by Logkeeper evidence (`AppendExpectation::settle`).
-    unknown_claim: Arc<Mutex<Option<AppendExpectation>>>,
+    /// Distinct pre-reply identities still owed by this opening, including later pipelined packets.
+    unknown_claims: Arc<Mutex<Vec<AppendExpectation>>>,
     /// The latest send, on the seat's lease clock, of an append a quorum acknowledged, with the clock bounds its
     /// acknowledging members signed.
     acknowledged_send: Arc<Mutex<Option<LeaseSend>>>,
@@ -215,7 +214,7 @@ impl Stand {
     ) -> Self {
         Self {
             segment, installed_head, tail, own_segments, installed, witnesses: Default::default(),
-            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claim: Arc::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claims: Arc::default(),
             acknowledged_send: Arc::default(), undecided: Arc::default(),
         }
     }
@@ -229,7 +228,7 @@ impl Stand {
         Self {
             segment: self.segment.clone(), installed_head: self.installed_head.clone(), tail: self.tail.clone(),
             own_segments: self.own_segments.clone(), installed: self.installed, witnesses: Default::default(),
-            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claim: Arc::default(),
+            fence_seen: Arc::default(), unknown_seen: Arc::default(), unknown_claims: Arc::default(),
             acknowledged_send: Arc::default(), undecided: Arc::default(),
         }
     }
@@ -246,21 +245,18 @@ impl Stand {
     /// ending the head lease, blocking ordinary in-place rolls, and requiring fenced recovery.
     pub fn mark_unknown(&self) { self.unknown_seen.store(true, Ordering::Release); }
 
-    /// [`Self::mark_unknown`] for an append whose pre-reply `claim` this seat sent on this segment, keeping the
-    /// earliest such claim: every later append in the pipeline failed after it, so it alone decides where the
-    /// segment's acknowledged prefix ends.
+    /// Retain the original packet even when another unresolved claim starts earlier.
     pub fn mark_unknown_claim(&self, claim: AppendExpectation) {
         if claim.segment() == self.segment.id && !claim.is_empty() {
-            let mut retained = lock(&self.unknown_claim);
-            if retained.is_none_or(|earliest| claim.at() < earliest.at()) {
-                *retained = Some(claim);
+            let mut retained = lock(&self.unknown_claims);
+            if !retained.contains(&claim) {
+                retained.push(claim);
             }
         }
         self.mark_unknown();
     }
 
-    /// The earliest unknown append claim [`Self::mark_unknown_claim`] retained on this segment.
-    pub fn unknown_claim(&self) -> Option<AppendExpectation> { *lock(&self.unknown_claim) }
+    fn unknown_claims(&self) -> Vec<AppendExpectation> { lock(&self.unknown_claims).clone() }
 
     pub fn fence_seen(&self) -> bool { self.fence_seen.load(Ordering::Acquire) }
 
@@ -825,9 +821,12 @@ impl Seat {
         if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
             capacity.unknown(round);
         }
+        if matches!(&outcome, Err(WriteError::Unknown(_))) {
+            stand.mark_unknown_claim(caller_expected);
+        }
         let pending = outcome?;
         let Some(bound) = caller_expected.refine(&pending.expectation()) else {
-            stand.mark_unknown();
+            stand.mark_unknown_claim(caller_expected);
             if let Some((capacity, round)) = round {
                 capacity.unknown(&round);
             }
@@ -1046,8 +1045,8 @@ impl Seat {
     /// decide, it settles them at the end recovered by fencing `from` ([`Recovered::Rolled`]).
     /// The head CAS preserves `epoch`. An ambiguous reseal can consume the capability, so recover it from the observed
     /// head if that head still belongs to this epoch. The CAS uses that observation and rejects a different head.
-    /// The recovered end must agree with the earliest unknown claim's settlement by request identity
-    /// ([`Stand::unknown_claim`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
+    /// The recovered end must agree with each unknown claim's settlement by request identity
+    /// ([`Stand::unknown_claims`], [`Self::install_settled`]), else the seat withdraws `Corrupted`.
     pub async fn recover_append(&self, log: &DatabaseLog, from: SegmentId, epoch: u64) -> WriteResult<Option<Recovered>> {
         log.check_cell_writer().await?;
         let mut held = self.held.write().await;
@@ -1074,7 +1073,7 @@ impl Seat {
             let resealed = writer.reseal(None).await;
             match resealed {
                 Ok(fresh) => {
-                    let end = self.install_settled(log, &mut held, &stand, fresh, Vec::new()).await?;
+                    let end = self.install_settled(log, epoch, &mut held, &stand, fresh, Vec::new()).await?;
                     return Ok(Some(Recovered::Rolled { end }));
                 }
                 Err(failed) => {
@@ -1115,7 +1114,8 @@ impl Seat {
                 stand.mark_fenced();
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
             };
-            if observed.writer_epoch != epoch
+            if *segment != genesis.id() || *writer != genesis.writer
+                || observed.writer_epoch != epoch
                 || observed.head.pool != stand.segment.db().pool
                 || genesis.db != *stand.segment.db()
                 || *writer != stand.segment.genesis.writer
@@ -1141,8 +1141,8 @@ impl Seat {
             };
             match log.seal_roll(observed.head.version, *segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
-                    let intervening = std::mem::take(&mut *lock(&self.rolled_without_capability));
-                    let end = self.install_settled(log, &mut held, &stand, writer, intervening).await?;
+                    let intervening = lock(&self.rolled_without_capability).clone();
+                    let end = self.install_settled(log, epoch, &mut held, &stand, writer, intervening).await?;
                     return Ok(Some(Recovered::Rolled { end }));
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
@@ -1173,7 +1173,7 @@ impl Seat {
     /// `Resumed` from the capability's `Writer::settle_live` means a quorum of the segment's members, in one fresh
     /// round, held every batch the writer sent, so every unknown claim is admitted: the seat resumes once it still holds
     /// the cell's writer fence and the head names `stand`'s segment at `epoch` ([`Self::require_live_authority`]), and
-    /// the earliest retained claim settles by its request identity within that end ([`settlement_agrees`]).
+    /// every retained claim settles by its request identity within that end ([`settlement_agrees`]).
     /// `Undecided` waits: the round is keeper-witnessed time ([`DatabaseLog::witness_settle_round`]), judged against the
     /// deadline the first such round set [`UNDECIDED_WAIT`] after it; host time only paces the next round. Only a `Past`
     /// verdict fences; a wait this call's pacing does not finish refuses `Unreachable`, leaving the deadline for the
@@ -1190,13 +1190,14 @@ impl Seat {
             let settled = writer.settle_live().await;
             match settled {
                 Ok(LiveSettlement::Resumed { through }) => {
-                    self.require_live_authority(log, stand, epoch).await?;
-                    if !settlement_agrees(log, stand, through).await {
+                    self.require_live_authority(log, stand, &stand.segment, epoch).await?;
+                    if !settlement_agrees(log, stand, RecoveryEvidence::Live(through)).await? {
                         held.take();
                         self.stand().mark_fenced();
                         self.withdrawn.store(true, Ordering::Release);
                         return Err(Refusal::Corrupted.into());
                     }
+                    self.require_live_authority(log, stand, &stand.segment, epoch).await?;
                     return Ok(LivePath::Resumed(through));
                 }
                 Ok(LiveSettlement::Undecided { round }) => {
@@ -1241,34 +1242,41 @@ impl Seat {
     /// The authority a live resumption re-checks once its settlement answered, since no head CAS happens on that path:
     /// the cell's writer fence, the seat's own cell-write fence, and a head naming `stand`'s segment at `epoch` with
     /// this writer's pool, key and node. A head another writer took marks the stand fenced.
-    async fn require_live_authority(&self, log: &DatabaseLog, stand: &Stand, epoch: u64) -> WriteResult<()> {
+    async fn require_live_authority(&self, log: &DatabaseLog, stand: &Stand, segment: &SegmentRef, epoch: u64) -> WriteResult<()> {
         log.check_cell_writer().await?;
         if let Some(authority) = &self.cell_write_fence {
             observed(stand, authority.check(&stand.segment.db().cell).await.map_err(WriteError::Definite))?;
         }
         let observed = log.observe_head().await?;
-        if !observed.matches_segment_tenure(&stand.segment, epoch, log.scoped_heads.is_some()) {
+        if stand.fence_seen() || self.is_withdrawn() || !observed.matches_segment_tenure(segment, epoch, log.scoped_heads.is_some()) {
             stand.mark_fenced();
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
         }
         Ok(())
     }
 
-    /// [`Self::install_rolled`] for a recovery of `stand`'s segment, then the check that the end its fence recovered agrees
-    /// with the settlement of the earliest unknown claim `stand` retained. A disagreement drops the capability just
-    /// installed and withdraws the seat `Corrupted`: the log holds something other than what this writer claimed.
+    /// Keep the unknown opening and every intervening edge until all packet reads finish.
+    /// Cancellation before publication drops the new capability but cannot expose it.
     async fn install_settled(
-        &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, fresh: Box<dyn Writer>,
+        &self, log: &DatabaseLog, epoch: u64, held: &mut Option<Box<dyn Writer>>, stand: &Stand, fresh: Box<dyn Writer>,
         intervening: Vec<SegmentRef>,
     ) -> WriteResult<Lsn> {
-        let end = self.install_rolled(held, stand, fresh, intervening).await?;
-        if settlement_agrees(log, stand, end).await {
-            return Ok(end);
+        let cut = logkeeper_contract::InstalledCut::from_writer(
+            &stand.segment, &intervening, fresh.as_ref(), log.verifier.as_ref(),
+        );
+        let agrees = match cut {
+            Ok(cut) => settlement_agrees(log, stand, RecoveryEvidence::Rolled(cut)).await?,
+            Err(_) => false,
+        };
+        if !agrees {
+            stand.mark_fenced();
+            self.withdrawn.store(true, Ordering::Release);
+            return Err(Refusal::Corrupted.into());
         }
-        held.take();
-        self.stand().mark_fenced();
-        self.withdrawn.store(true, Ordering::Release);
-        Err(Refusal::Corrupted.into())
+        self.require_live_authority(log, stand, fresh.segment(), epoch).await?;
+        let end = self.install_rolled(held, stand, fresh, intervening).await?;
+        lock(&self.rolled_without_capability).clear();
+        Ok(end)
     }
 
     async fn install_rolled(
@@ -1279,7 +1287,7 @@ impl Seat {
         // `intervening` to `segment` before registering or installing the rolled stand.
         let mut expected_predecessor = stand.segment.id;
         for step in intervening.iter().chain(once(&segment)) {
-            if step.genesis.db != stand.segment.genesis.db
+            if !step.consistent() || step.genesis.db != stand.segment.genesis.db
                 || step.genesis.writer != stand.segment.genesis.writer
                 || step.genesis.writer_node != stand.segment.genesis.writer_node
                 || !matches!(
@@ -1308,6 +1316,9 @@ impl Seat {
         let end = intervening
             .first()
             .map_or(segment.genesis.predecessor_end(), |first| first.genesis.predecessor_end());
+        if stand.fence_seen() || self.is_withdrawn() {
+            return Err(Refusal::Fenced.into());
+        }
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
         tail.push(published.segment.clone());
@@ -1471,24 +1482,41 @@ pub fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis:
     }
 }
 
-/// Whether `end`, the end of `stand`'s segment a roll's fence recovered or a live settlement resumed through, agrees with
-/// the settlement of the earliest unknown claim `stand` retained, read by its request identity from the installed
-/// successor or, on a live head, the segment's members (`AppendExpectation::settle`, `logkeeper_law::settle_append`):
-/// the claim's own packet when the end covers it, exactly that end before it otherwise.
-/// A position alone is not the packet. A declared loss whose durable point holds every position of the claim
-/// (`LostClaim::covered`) still requires the end to cover the claim: the restart image holds those positions, so an end
-/// before them contradicts it. A loss that does not cover the claim, a settlement the reads cannot reach, or one over a
-/// successor that is not the immediate one (a capability-less recovery that sealed several segments onward), checks
-/// nothing and leaves the fenced end standing.
-async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, end: Lsn) -> bool {
-    let Some(claim) = stand.unknown_claim() else { return true };
-    let settled = claim.settle(log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref()).await;
-    let through = match &settled {
-        Ok(AppendSettlement::Excluded { through }) => Some(*through),
-        _ => None,
-    };
-    let covered = matches!(&settled, Ok(AppendSettlement::Lost(lost)) if lost.covered);
-    end_agrees(claim_verdict(&settled), through, covered, claim.at(), claim.last(), end)
+enum RecoveryEvidence<'a> {
+    Live(Lsn),
+    Rolled(logkeeper_contract::InstalledCut<'a>),
+}
+
+/// An inaccessible packet leaves custody on the unknown opening. A contradiction
+/// withdraws the capability. Loss never confers authority to continue writing.
+async fn settlement_agrees(log: &DatabaseLog, stand: &Stand, evidence: RecoveryEvidence<'_>) -> WriteResult<bool> {
+    for claim in stand.unknown_claims() {
+        let (end, settled) = match &evidence {
+            RecoveryEvidence::Live(end) => (*end, claim.settle(
+                log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
+            ).await),
+            RecoveryEvidence::Rolled(cut) => (cut.end(), cut.settle(&claim, log.segments.as_ref()).await),
+        };
+        let verdict = claim_verdict(&settled);
+        if matches!(verdict, Verdict::Pending) {
+            return Err(WriteError::unknown(UnknownCause::Append));
+        }
+        let covered = matches!(&settled, Ok(AppendSettlement::Lost(lost)) if lost.covered);
+        let through = match settled {
+            Ok(AppendSettlement::Excluded { through }) => Some(through),
+            _ => None,
+        };
+        if !end_agrees(verdict, through, covered, claim.at(), claim.last(), end)
+            || (matches!(&evidence, RecoveryEvidence::Live(_)) && through.is_some())
+        {
+            return Ok(false);
+        }
+        if matches!(verdict, Verdict::Revoked) {
+            stand.mark_fenced();
+            return Err(Refusal::Fenced.into());
+        }
+    }
+    Ok(true)
 }
 
 /// One settlement read of a claim in the settlement order (`Logkeeper.Settlement`, `RTDB.Log.Settle.readVerdict`): the
@@ -1503,13 +1531,13 @@ fn claim_verdict(settled: &ReadResult<AppendSettlement>) -> Verdict<AppendDecisi
 }
 
 /// Whether a recovered `end` agrees with the claim `[at, last]` as its `verdict` decides it (`RTDB.Log.Settle.endAgrees`):
-/// `pending` requires nothing, `decided admitted` an end covering the claim, `decided excluded` exactly the installed
+/// `pending` cannot release the opening, `decided admitted` an end covering the claim, `decided excluded` exactly the installed
 /// cut's end `through` before the claim, `decided corrupted` never agrees. At the top, `revoked`, only what the loss
 /// frontier still promises is required: an end covering the claim when the frontier covers it (`covered`,
 /// `LostClaim::covered`, `Settlement.Frontier.covered_iff`), nothing otherwise.
 fn end_agrees(verdict: Verdict<AppendDecision>, through: Option<Lsn>, covered: bool, at: Lsn, last: Lsn, end: Lsn) -> bool {
     match verdict {
-        Verdict::Pending => true,
+        Verdict::Pending => false,
         Verdict::Decided(AppendDecision::Admitted) => end >= last,
         Verdict::Decided(AppendDecision::Excluded) => through == Some(end) && end < at,
         Verdict::Decided(AppendDecision::Corrupted) => false,
@@ -1693,7 +1721,7 @@ mod tests {
         assert!(end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(4)));
         assert!(!end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(5)));
         assert!(!end_agrees(Verdict::Decided(AppendDecision::Corrupted), None, false, at, last, Lsn(7)));
-        assert!(end_agrees(Verdict::Pending, None, false, at, last, Lsn(0)));
+        assert!(!end_agrees(Verdict::Pending, None, false, at, last, Lsn(0)));
     }
 
     #[test]
@@ -3473,7 +3501,7 @@ mod tests {
         seat.append(s1.genesis.base, own.clone(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let claim = AppendExpectation::for_records(s1.id, s1.genesis.base, &own, None).unwrap();
         seat.stand().mark_unknown_claim(claim);
-        assert_eq!(seat.stand().unknown_claim(), Some(claim));
+        assert_eq!(seat.stand().unknown_claims(), vec![claim]);
         assert_eq!(seat.roll(s1.id, None).await, Err(WriteError::unknown(UnknownCause::Append)));
         let unknown = seat.stand();
         // A quorum holds the writer's frontier on the live head: it resumes there without a fence, on a new opening.
@@ -3482,13 +3510,14 @@ mod tests {
         assert_eq!(seat.segment().id, s1.id);
         assert!(seat.stand().is_current_authority());
         assert!(!seat.stand().same_opening(&unknown));
-        assert_eq!(seat.stand().unknown_claim(), None);
+        assert!(seat.stand().unknown_claims().is_empty());
         assert!(!seat.has_head_lease(Duration::from_secs(1), 0), "a resumption grants no head lease");
 
         let next = Lsn(claim.last().0 + 1);
         seat.append(next, record(), AppendKind::Other, Arc::clone(&verifier)).await.unwrap();
         let other = vec![Record::plain(bytes::Bytes::from_static(b"y"), [9; 32])];
         let forged = AppendExpectation::for_records(s1.id, next, &other, None).unwrap();
+        seat.stand().mark_unknown_claim(claim);
         seat.stand().mark_unknown_claim(forged);
         // The live round reaches the claim's position, but another packet sits there.
         assert_eq!(seat.recover_append(&log, s1.id, 1).await, Err(WriteError::Definite(Refusal::Corrupted)));
@@ -3611,7 +3640,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unknown_claim_is_kept_only_for_its_own_segment_and_the_earliest_position() {
+    async fn unknown_claims_keep_each_distinct_packet_of_the_origin() {
         let (_world, _handle, capability) = hot_writer().await;
         let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
         let stand = seat.stand();
@@ -3624,7 +3653,7 @@ mod tests {
         stand.mark_unknown_claim(later);
         stand.mark_unknown_claim(foreign);
         assert!(stand.unknown_seen());
-        assert_eq!(stand.unknown_claim(), Some(earlier));
+        assert_eq!(stand.unknown_claims(), vec![later, earlier]);
     }
 
     #[tokio::test]

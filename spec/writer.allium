@@ -1130,6 +1130,7 @@ entity CensusFencedAppend {
 -- Equality passes this lower bound even when the last publication lost its acknowledgement.
 -- A surviving packet prefix replays every frame after the opening through the committed cut, excluding later appends even when the head has advanced.
 -- On every schedule fence evidence leaves the writer withdrawn until a new claim (RTDB.System.Multi.Schedule.fence_withdraws; Schedule.Control.fence_stranded, 5a7d4a81c4).
+-- Expiry cannot reset a fenced or unknown opening to serving, even when the expired packet itself was refused.
 -- An expired segment retains its definite expired refusal across recovery until rolled by the caller or cell.
 -- Recovery of an unknown append withdraws the writer in the same pass when the seat gave up its capability, as when the recovered end disagrees with the unknown claim's settlement by request identity (spec/log.allium UnknownAppendResealsInPlace).
 

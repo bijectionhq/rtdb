@@ -100,7 +100,7 @@ impl FailureDisposition {
         let can_local_reset = ctx.has_prefix
             && ctx.has_seat
             && match failure {
-                AttemptFailureKind::Expired => ctx.fence_seen,
+                AttemptFailureKind::Expired => false,
                 AttemptFailureKind::Unsent => !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix,
                 AttemptFailureKind::DefiniteSegmentLog | AttemptFailureKind::Indefinite | AttemptFailureKind::MayHold => false,
             };
@@ -200,7 +200,7 @@ impl SeatRecoveryMachine {
                 self.phase = SeatRecoveryPhase::AwaitingRecoverAppend;
                 SeatRecoveryStep::RecoverAppend
             }
-            Some(flags) if self.cause == RecoveryCause::Other && flags.fence_seen => {
+            Some(flags) if flags.fence_seen => {
                 self.phase = SeatRecoveryPhase::Done;
                 SeatRecoveryStep::Withdraw
             }
@@ -724,7 +724,7 @@ mod tests {
                     let expected_local_reset = ctx.has_prefix
                         && ctx.has_seat
                         && match failure {
-                            AttemptFailureKind::Expired => ctx.fence_seen,
+                            AttemptFailureKind::Expired => false,
                             AttemptFailureKind::Unsent => {
                                 !ctx.fence_seen && !ctx.unknown_seen && ctx.serving_at_prefix
                             }
@@ -791,7 +791,7 @@ mod tests {
                         let mut m_lost = m;
                         assert_eq!(m_lost.advance(StepOutcome::FreshHead(None)), SeatRecoveryStep::Withdraw);
                     }
-                    Some(s) if cause == RecoveryCause::Other && s.fence_seen => {
+                    Some(s) if s.fence_seen => {
                         assert_eq!(first, SeatRecoveryStep::Withdraw);
                     }
                     Some(s) if cause == RecoveryCause::Other && s.reseal_forced => {
@@ -841,7 +841,7 @@ mod tests {
                         assert_eq!(m_err.advance(StepOutcome::Roll(RollOutcome::OtherError)), SeatRecoveryStep::FailRollError);
                     }
                     Some(_) => {
-                        // Expired without unknown_seen (even with fence_seen or reseal_forced) or Other with neither.
+                        // Expired without unknown_seen (even with reseal_forced) or Other with neither.
                         assert_eq!(first, SeatRecoveryStep::ReadFreshHead);
                         let mut m_ok = m;
                         assert_eq!(m_ok.advance(StepOutcome::FreshHead(Some(Lsn(7)))), SeatRecoveryStep::Proceed(Lsn(7)));

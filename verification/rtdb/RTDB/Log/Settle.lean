@@ -316,11 +316,35 @@ def readVerdict : Option Append.Settled → Verdict Append.Decision
     `through` is the installed cut's end an exclusion names; `covered` is `LostClaim::covered`. -/
 def endAgrees (v : Verdict Append.Decision) (through : Option Nat) (covered : Bool) (at_ last end_ : Nat) : Bool :=
   match v with
-  | .pending => true
+  | .pending => false
   | .decided .admitted => decide (last ≤ end_)
   | .decided .excluded => through == some end_ && decide (end_ < at_)
   | .decided .corrupted => false
   | .revoked => !covered || decide (last ≤ end_)
+
+/-- A historical loss judgment cannot reopen a seat. Every packet needs its own decision. -/
+def releases (end_ : Nat) (packet : Nat × Nat × Verdict Append.Decision × Option Nat) : Bool :=
+  match packet with
+  | (at_, last, .decided d, through) => endAgrees (.decided d) through false at_ last end_
+  | _ => false
+
+theorem release_requires_each_packet (end_ : Nat)
+    (packets : List (Nat × Nat × Verdict Append.Decision × Option Nat))
+    (ok : packets.all (releases end_) = true) :
+    ∀ p ∈ packets, releases end_ p = true :=
+  List.all_eq_true.mp ok
+
+theorem split_cannot_release (at_ last end_ : Nat) (starts : at_ ≤ end_) (short : end_ < last)
+    (v : Verdict Append.Decision) (through : Option Nat) :
+    releases end_ (at_, last, v, through) = false := by
+  cases v with
+  | decided d => cases d <;> simp [releases, endAgrees, Nat.not_le.mpr short, Nat.not_lt.mpr starts]
+  | pending | revoked => rfl
+
+theorem earliest_only_loses_a_packet :
+    releases 7 (1, 3, .decided .admitted, none) = true ∧
+    [(1, 3, .decided .admitted, none), (4, 7, .pending, none)].all (releases 7) = false := by
+  decide
 
 /-- A claim once admitted is never later judged by an exclusion's end: the order puts only `revoked` above it. -/
 theorem admitted_never_excluded {v : Verdict Append.Decision} (h : Verdict.le (.decided .admitted) v) :

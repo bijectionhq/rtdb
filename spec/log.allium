@@ -461,7 +461,7 @@ rule UnknownAppendSettlesLive {
     -- Resumed: a quorum of distinct verified members answered open at exactly the frontier on the writer's chain, and none fenced or beyond it, so by Logkeeper K1 every batch it sent, every unknown claim included, is held by a quorum; the writer continues on the same segment under the same epoch, with no fence.
     -- A quorum through the earliest retained claim alone never resumes a writer: a later claim may sit on a minority.
     -- No head CAS happens on this path, so before it resumes the seat re-checks the cell's writer fence, its own cell-write fence, and a head naming its segment at its epoch with its pool, key and node (`Seat::require_live_authority`); a head another writer took marks the stand fenced, and nothing resumes.
-    -- The earliest retained claim must then settle by its request identity within the resumed end, else the seat withdraws `Corrupted`, as on the fence path.
+    -- Each retained claim must then settle by its request identity within the resumed end, else the seat withdraws `Corrupted`, as on the fence path.
     -- Resumption installs a new opening of the same segment (`Stand::resumed`): no packet, prefix or witness captured under the unknown outcome becomes current, the head lease restarts only with the next acknowledged append, and the segment's age still runs from its installation.
     -- Undecided: the round is keeper-witnessed time (`DatabaseLog::witness_settle_round`); the first such round sets a deadline a fixed wait past its witnessed upper bound, kept on the stand across retries (`Stand::undecided`), and only a witnessed lower bound at or past it (`DeadlineVerdict::Past`) lets the recovery fence by UnknownAppendResealsInPlace.
     -- Host time only paces the next round; a round that witnesses no time, or that no quorum answered once the wait began, is no advance.
@@ -487,15 +487,19 @@ rule UnknownAppendResealsInPlace {
     -- The segments a recovery without the capability sealed onward stay with the seat until one is installed, so a cancelled or spent recovery leaves them in the installed tail.
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
-    -- The sending stand keeps the earliest unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::unknown_claim`).
+    -- The sending stand keeps every distinct unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::unknown_claims`).
     -- After the reseal installs, the claim is settled by that identity from the installed successor (Logkeeper `AppendExpectation::settle`, `law::settle_append`), and the recovered end must agree: the claim's own packet when the end covers it, exactly that end before it otherwise.
     -- A position alone is not the packet: an end through `last` over another packet withdraws the seat `Corrupted` (`Seat::install_settled`).
-    -- A settlement the reads cannot reach, or one over a successor that is not the immediate one, checks nothing and leaves the fenced end standing.
+    -- An inaccessible packet leaves the opening unknown.
+    -- The writer's installed Hot head anchors every intervening edge (Logkeeper InstalledCut), and the first edge alone supplies the original end.
+    -- Before publishing a successor the seat settles all retained claims, rechecks authority against the exact genesis and epoch and retains intervening edges across cancellation.
+    -- A revoked claim provides no permission to resume.
     when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried, settled_admitted, settled_excluded)
     requires:
         not (settled_admitted and settled_excluded)
     ensures:
         seat.epoch == previous_epoch
+        settled_admitted or settled_excluded
         landed == (recovered_end >= last)
         retried implies recovered_end < first
         settled_admitted implies recovered_end >= last
