@@ -428,8 +428,15 @@ impl RecordedAnswer {
 
     pub fn is_aggregate_page(&self) -> bool { self.aggregate_page }
 
-    pub fn agrees_series(&self, selected: &crate::read::series::Selection) -> bool {
+    /// One retained change window bounds negative-space validation, even for an empty answer.
+    pub fn admits_series_replay(&self, through: u64) -> bool {
+        through.checked_sub(self.witness.cut().basis.position())
+            .is_some_and(|distance| distance <= crate::changes::CHANGE_WINDOW)
+    }
+
+    pub fn agrees_series(&self, selected: &crate::read::series::Selection, time: Timestamp) -> bool {
         matches!(self.query.shape, Shape::InstantSeries { .. }) && selected.digest == self.digest
+            && selected.holds_at(self.query.predicate.valid, time)
     }
 
     pub fn requires_local_signed_replay(&self) -> bool {

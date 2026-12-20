@@ -214,6 +214,7 @@ pub(super) fn answer_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
     if matches!(query.shape, rtdb_typed::query::Shape::InstantSeries { .. }) {
+        if !answer.admits_series_replay(view.cut.basis.position()) { return Ok(WitnessCheck::Invalid); }
         let Some(defined) = definitions.get(table) else { return Ok(WitnessCheck::Invalid); };
         if query.check(&defined.def).is_err() || first.is_some() {
             return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
@@ -232,7 +233,7 @@ pub(super) fn answer_changed(
             }
         }
         return Ok(WitnessCheck::Checked {
-            first: (!answer.agrees_series(&selected)).then(|| view.cut.basis.version()), expiry: None,
+            first: (!answer.agrees_series(&selected, time)).then(|| view.cut.basis.version()), expiry: None,
         });
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {

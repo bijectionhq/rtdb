@@ -91,6 +91,12 @@ pub fn select(
 }
 
 impl Selection {
+    pub fn holds_at(&self, valid: ValidSelect, commit: Timestamp) -> bool {
+        let ValidSelect::Present(t) = valid else { return true; };
+        !valid.before_present(commit.0)
+            && !self.rows.iter().any(|(row, _)| t < row.valid.from && row.valid.from <= commit.0)
+    }
+
     /// Compare the retained edit interval too. Inserting a nearer predecessor and
     /// retracting it again must not pass merely because the final digest agrees.
     pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit) -> bool {
@@ -171,6 +177,9 @@ mod tests {
         let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
             scope: [0; 32], erasures: [0; 32], incarnation: 1 };
         let observed = select_at(&query, &[5, 20]);
+        assert!(!observed.holds_at(query.predicate.valid, Timestamp(9)));
+        assert!(observed.holds_at(query.predicate.valid, Timestamp(19)));
+        assert!(!observed.holds_at(query.predicate.valid, Timestamp(20)));
         assert_ne!(observed.digest, select_at(&query, &[5, 15, 20]).digest);
         assert_ne!(observed.digest, select_at(&query, &[5]).digest);
         assert_ne!(observed.digest, select_at(&query, &[20]).digest);

@@ -8748,7 +8748,7 @@ fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_
     }));
     let mut query = text();
     query.shape = Shape::InstantSeries { ids: Default::default(), prefix: Some(vec![7]), limit: 1, after: None };
-    query.predicate.valid = ValidSelect::Present(10);
+    query.predicate.valid = ValidSelect::Present(1);
     let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
         &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
     let check = |db: &mut MemoryDatabase, time, held: AnswerObservation| {
@@ -8761,12 +8761,12 @@ fn series_empty_and_partial_answer_guards_cover_transient_phantoms_and_the_next_
     let empty = read(&db);
     assert!(matches!(&empty.result.answers[0].answer, Answer::Rows { rows, resume: None } if rows.is_empty()));
     let empty = empty.recorded_answers[0].clone().unwrap();
-    apply(&mut db, 2, vec![put(5)]);
-    apply(&mut db, 3, vec![edit(Op::Point(5))]);
+    apply(&mut db, 2, vec![put(0)]);
+    apply(&mut db, 3, vec![edit(Op::Point(0))]);
     assert!(matches!(check(&mut db, 4, empty), Err(Refusal::AssertFailed { guard: 0, .. })));
-    apply(&mut db, 5, vec![put(5), put(20)]);
+    apply(&mut db, 5, vec![put(0), put(20)]);
     let page = read(&db);
-    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows[0].0.valid.from == 5));
+    assert!(matches!(&page.result.answers[0].answer, Answer::Rows { rows, resume: Some(_) } if rows[0].0.valid.from == 0));
     let held = page.recorded_answers[0].clone().unwrap();
     apply(&mut db, 6, vec![put(21)]);
     assert!(matches!(check(&mut db, 7, held.clone()), Ok(Evidence::Validated { .. })));

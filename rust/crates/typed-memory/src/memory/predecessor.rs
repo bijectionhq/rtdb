@@ -512,13 +512,14 @@ impl Predecessor for PredecessorView<'_> {
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
         if matches!(query.shape, Shape::InstantSeries { .. }) {
+            if !answer.admits_series_replay(self.db.head) { return Err(Refusal::InvalidReadWitness); }
             if query.check(&table.def.def).is_err() || before.tables.get(name).is_none_or(|old| old.generation != table.generation) {
                 return Ok(conflict());
             }
             let selected = super::source::select_samples(&self.db.state, query, time, access, label, self.erased,
                 &mut rtdb_typed::workspace::Workspace::default()).map_err(invalid)?;
             self.note_fold(name);
-            if !answer.agrees_series(&selected) { return Ok(conflict()); }
+            if !answer.agrees_series(&selected, time) { return Ok(conflict()); }
             for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(at.basis.position()), std::ops::Bound::Unbounded)) {
                 if entry.feed.iter().any(|change| matches!(&change.change.action,
                     ChangeAction::InstantSeries(edit) if selected.intersects(query, edit)
