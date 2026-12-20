@@ -3,7 +3,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use super::*;
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
-/// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered put in order.
+/// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered put and delete in order.
 /// A record without a frame carries no adapter receipt.
 pub(in crate::transact) fn check_record(
     tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut, runtime: &dyn super::super::ReceiptReplay,
@@ -328,12 +328,13 @@ pub(in crate::transact) fn check_record(
                 class.placed_by_key_place()
             };
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
-            // Candidate::execute_adapter emits puts in lowering order. Only a share may project that stream.
-            let mut puts = tx.effects.iter().filter(|effect| matches!(effect, Effect::Put { .. }));
-            let mut next_put = |table: TableRef, id: EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
+            // Candidate::write may split a lowered put at the inherited table TTL.
+            let ordered_row = |effect: &Effect| matches!(effect, Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. });
+            let mut rows = tx.effects.iter().filter(|effect| ordered_row(effect));
+            let next_put = |actual: Option<&Effect>, table: &TableRef, id: &EntityId, valid, mut cells: StructFields<Value>| -> Result<()> {
                 cells.insert("_id".into(), id.as_value());
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
-                if puts.next() != Some(&Effect::Put { table, valid, cells }) {
+                if actual != Some(&Effect::Put { table: table.clone(), valid, cells }) {
                     return Err(invalid_record());
                 }
                 Ok(())
@@ -345,14 +346,24 @@ pub(in crate::transact) fn check_record(
                 match op {
                     LoweredOp::Put { table, id, cells, valid, .. } => {
                         if !partial {
-                            next_put(table, id, replay_interval(valid, from_commit)?, cells)?;
+                            // Typed defines preserve the predecessor TTL and never declare a new one.
+                            let expires = meta.definition(&table, cut.basis).and_then(|def| def.ttl_micros)
+                                .map(|ttl| super::super::candidate::expiry(cut.system_time, ttl)).transpose()
+                                .map_err(|_| invalid_record())?;
+                            let interval = replay_interval(valid, from_commit)?;
+                            if interval.is_empty() { return Err(invalid_record()); }
+                            let (live, expired) = super::super::candidate::put_intervals(interval, expires)?;
+                            if let Some(span) = live { next_put(rows.next(), &table, &id, span, cells)?; }
+                            if let Some(span) = expired {
+                                check_delete(rows.next(), &table, &id, span, &BTreeSet::new())?;
+                            }
                         } else if owns(&table, &id, Some(&cells))? {
                             written.insert((table, id, 0u8, None));
                         }
                     }
                     LoweredOp::CloseUnits(units) if !partial => {
                         for unit in units {
-                            next_put(erased_units::marker_table(), erased_units::marker_id(&unit),
+                            next_put(rows.next(), &erased_units::marker_table(), &erased_units::marker_id(&unit),
                                 rtdb_value::time::Interval::ALL, StructFields::default())?;
                         }
                     }
@@ -360,26 +371,35 @@ pub(in crate::transact) fn check_record(
                         written.extend(units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)));
                     }
                     LoweredOp::Delete { table, id, locality, valid, units } => {
-                        let span = replay_delete_span(valid, from_commit)?;
+                        let interval = replay_interval(valid, from_commit)?;
+                        let span = (interval.lower(), interval.upper());
                         let cells = locality.map(|locality| StructFields::from([(typed::PLACE.to_owned(), locality.as_value())]));
-                        if owns(&table, &id, cells.as_ref())? {
+                        if !partial {
+                            check_delete(rows.next(), &table, &id, interval, &units)?;
+                        } else if owns(&table, &id, cells.as_ref())? {
                             written.insert((table.clone(), id.clone(), 1, Some(span)));
                             if !units.is_empty() { removals.insert((table, id, span, units)); }
                         }
                     }
                     LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
-                        let span = replay_delete_span(valid, from_commit)?;
+                        let interval = replay_interval(valid, from_commit)?;
+                        let span = (interval.lower(), interval.upper());
                         for id in ids {
-                            if owns(&table, &id, None)? {
+                            if !partial {
+                                check_delete(rows.next(), &table, &id, interval, &BTreeSet::new())?;
+                            } else if owns(&table, &id, None)? {
                                 written.insert((table.clone(), id, 1, Some(span)));
                             }
                         }
                     }
-                    LoweredOp::Row(RowEffect::DeletePlaced { table, rows, valid }) => {
-                        let span = replay_delete_span(valid, from_commit)?;
-                        for row in rows {
+                    LoweredOp::Row(RowEffect::DeletePlaced { table, rows: placed_rows, valid }) => {
+                        let interval = replay_interval(valid, from_commit)?;
+                        let span = (interval.lower(), interval.upper());
+                        for row in placed_rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
-                            if owns(&table, &row.id, Some(&cells))? {
+                            if !partial {
+                                check_delete(rows.next(), &table, &row.id, interval, &BTreeSet::new())?;
+                            } else if owns(&table, &row.id, Some(&cells))? {
                                 written.insert((table.clone(), row.id, 1, Some(span)));
                             }
                         }
@@ -405,8 +425,8 @@ pub(in crate::transact) fn check_record(
                     _ => {}
                 }
             }
-            if !partial && puts.next().is_some() { return Err(invalid_record()); }
-            let effected = tx.effects.iter().filter(|effect| (partial || !matches!(effect, Effect::Put { .. }))
+            if !partial && rows.next().is_some() { return Err(invalid_record()); }
+            let effected = tx.effects.iter().filter(|effect| (partial || !ordered_row(effect))
                 && !effect.is_tally() && !matches!(effect,
                 Effect::Place { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
 
@@ -423,7 +443,7 @@ pub(in crate::transact) fn check_record(
                 }
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
-            let removed = tx.effects.iter().filter_map(|effect| match effect {
+            let removed = tx.effects.iter().filter(|_| partial).filter_map(|effect| match effect {
                 Effect::Delete { table, id, valid, units } | Effect::DeletePlaced { table, id, valid, units, .. } if !units.is_empty() =>
                     Some((table.clone(), id.clone(), (valid.lower(), valid.upper()), units.clone())),
                 _ => None,
@@ -567,9 +587,15 @@ mod tests {
     }
 }
 
-fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<(Timestamp, Timestamp)> {
-    let interval = replay_interval(valid, from_commit)?;
-    Ok((interval.lower(), interval.upper()))
+fn check_delete(
+    actual: Option<&Effect>, table: &TableRef, id: &EntityId, span: Interval, units: &BTreeSet<Vec<u8>>,
+) -> Result<()> {
+    match actual {
+        Some(Effect::Delete { table: target, id: key, valid, units: carried }
+            | Effect::DeletePlaced { table: target, id: key, valid, units: carried, .. })
+            if target == table && key == id && *valid == span && carried == units => Ok(()),
+        _ => Err(invalid_record()),
+    }
 }
 
 fn replay_interval(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<rtdb_value::time::Interval> {

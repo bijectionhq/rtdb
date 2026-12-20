@@ -1430,7 +1430,7 @@ verification/rtdb/dependencies/logkeeper-split-digests.json	-	shell	keep	lk-w9	t
 verification/rtdb/dependencies/logkeeper-unborn-retirement.json	-	shell	keep	lk-w9	the retirement receipt is derived from the child, feed key, reservation and decision at head version one [Logkeeper]	design	active
 verification/rtdb/shells/adapter-controls.json	-	shell	keep	r-w11-adapter	handoff dispatches the admitted predecessor and checks the returned successor [rtdb-adapter-server]	design	active
 verification/rtdb/shells/adapter-erase.json	-	shell	keep	r-w6-tenure	maintenance settlement before lookup, a recorded retry denies a frame and needs a clear scan from its stored attempt [rtdb-writer, rtdb-typed, rtdb-database]	design	active
-verification/rtdb/shells/adapter-judge-step.json	-	shell	keep	r-shard-xact	whole typed replay consumes ordered lowered puts and indexed absence checks only the resolved data destinations [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-typed-memory]	design	active
+verification/rtdb/shells/adapter-judge-step.json	-	shell	keep	r-shard-xact	whole typed replay consumes ordered puts and TTL deletions and indexed absence checks only the resolved data destinations [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-typed-memory]	design	active
 verification/rtdb/shells/adapter-window.json	-	shell	keep	r-shard-xact	a history window refuses an assigned time below not_before as Early and at or past before as Late [rtdb-typed, rtdb-tx]	design	active
 verification/rtdb/shells/adopted-replay.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/age-flush.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

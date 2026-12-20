@@ -1960,6 +1960,58 @@ async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() ->
 }
 
 #[tokio::test]
+async fn whole_typed_replay_consumes_the_inherited_ttl_tail_even_without_a_live_put() -> Result<()> {
+    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName};
+    use rtdb_typed::submit::{Instant, Mutation};
+
+    let mut seats = BoundedSeats::new().await?;
+    let table = TableName::new("app", "periods").unwrap();
+    let mut declare = request(&[42; 16]).decode()?;
+    declare.then.catalog.push(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Ttl(Some(5)) });
+    assert_eq!(seats.adopt_and_replay(&declare, 2).await?.outcome, Outcome::Then);
+    let define = Mutation::Define(TableDef {
+        table: table.clone(),
+        columns: ["amount", "note"].into_iter().map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Int64, nullable: true, backfill: None,
+        }).collect(),
+        indexes: vec![], valid_mode: true.into(), expires: false, place_by: None, domain: None,
+    });
+    let typed = |key, ops| BoundedSeats::request(key, ops, DecisionVisibility::unrestricted());
+    assert_eq!(seats.adopt_and_replay(&typed(3, vec![define]), 3).await?.outcome, Outcome::Then);
+    let put = |id, start| {
+        let Mutation::Put { mut row, .. } = BoundedSeats::put(id, None, 1) else { unreachable!() };
+        row.valid_from = Some(Instant::CommitTime { plus_micros: start });
+        row.valid_to = Some(Instant::CommitTime { plus_micros: 20 });
+        Mutation::Put { table: table.clone(), row }
+    };
+    let request = typed(4, vec![put(1, 1), put(2, 10)]);
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 4, None).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let at = append.cut().system_time.0;
+    let spans = tx.effects.iter().enumerate().filter_map(|(i, effect)| match effect {
+        Effect::Put { table: target, valid, .. } if *target == table.table_ref() => Some((i, true, *valid)),
+        Effect::Delete { table: target, valid, .. } if *target == table.table_ref() => Some((i, false, *valid)),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let &[(live, true, first), (tail, false, second), (only, false, third)] = spans.as_slice() else {
+        panic!("one clipped put and two deletions")
+    };
+    assert_eq!(first, Interval::from_micros(at + 1, at + 5)?);
+    assert_eq!(second, Interval::from_micros(at + 5, at + 20)?);
+    assert_eq!(third, Interval::from_micros(at + 10, at + 20)?);
+    for index in [live, tail, only] {
+        let mut changed = tx.clone();
+        changed.effects.remove(index);
+        assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+    }
+    let mut changed = tx.clone();
+    changed.effects.swap(live, tail);
+    assert_eq!(seats.follower.clone().apply(4, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+    assert_eq!(seats.adopt_and_replay(&request, 4).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+#[tokio::test]
 async fn whole_typed_replay_requires_each_lowered_put_in_order_with_its_payload() -> Result<()> {
     let mut seats = BoundedSeats::new().await?;
     let request = BoundedSeats::request(2, vec![

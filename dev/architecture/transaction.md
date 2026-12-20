@@ -38,8 +38,11 @@ The frame's R127 `system_time` binds the mint stamp, and reopening preserves the
 
 `rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
 On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
-Each lowered put, including closure markers and derived indexes, consumes one recorded put with the same table, interval, cells, key and written basis.
-A remaining put invalidates the record even when its key already appeared.
+Typed storage preserves an existing table TTL.
+Writer and replay share `candidate::put_intervals`, which clips the live interval at expiry and deletes the remaining interval.
+A put entirely beyond expiry emits only a delete.
+Replay consumes application and index puts, closure markers and deletions in order with their exact intervals, keys, cells and written basis or carried units.
+A remaining put or delete invalidates the record even when its key already appeared.
 An owner share or handoff can omit effects and cannot establish the complete stream.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
