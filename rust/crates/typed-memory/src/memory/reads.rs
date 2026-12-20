@@ -122,7 +122,7 @@ impl MemoryDatabase {
         );
         loop {
             let mut read = self.read_at(
-                std::slice::from_ref(&query), ceiling, scope, budget, None, now, None, report,
+                std::slice::from_ref(&query), Some(ceiling), scope, budget, ReadOptions::default(), now, None, report,
             ).await?;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
                 Answer::Rows { rows, resume } => {
@@ -159,15 +159,13 @@ impl MemoryDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn read_at(
-        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, max_page_bytes: Option<u64>,
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
-        let held = match queries {
-            [query @ Query { shape: Shape::CountContributors(request), .. }] => Some((query, request)),
-            _ => None,
-        };
+        let held = count_contributors::redemption(queries, at.is_some())?;
+        let at = at.unwrap_or(self.head);
         let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
         })?;
@@ -197,7 +195,7 @@ impl MemoryDatabase {
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
         let mut result = read::TypedPages::plan(queries)
-            .with_max_page_bytes(max_page_bytes)
+            .with_max_page_bytes(options.max_page_bytes)
             .evaluate(
                 &mut source, &mut budget, definitions, cut, scope,
                 erasures, self.state.incarnation, clock, report,
@@ -214,7 +212,7 @@ impl MemoryDatabase {
             report.observe_cover(family.mask_cover(id)?)?;
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
-                cut, result, witnesses: vec![None], recorded_answers: vec![None], fuse_records: BTreeMap::new(),
+                cut, result, witnesses: vec![None], recorded_answers: if options.omit_recorded_answers { vec![] } else { vec![None] }, fuse_records: BTreeMap::new(),
                 custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,
             });
         }
@@ -227,7 +225,7 @@ impl MemoryDatabase {
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
         let records = result.record_pages(
-            &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, true,
+            &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, !options.omit_recorded_answers,
             |record| self.hold_read_answer(record),
         ).await?;
         let recorded_answers = records.answers;
@@ -257,11 +255,17 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
         max_page_bytes: Option<u64>, now: Timestamp, clock: Option<read::WorkClock<'_>>,
     ) -> Result<MemoryRead, read::ReadRefusal> {
+        self.read_with_options(queries, at, scope, budget, ReadOptions { max_page_bytes, ..Default::default() }, now, clock).await
+    }
+
+    /// Evaluate at one retained cut, optionally skipping both individual and fused answer observations.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_with_options(
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        options: ReadOptions, now: Timestamp, clock: Option<read::WorkClock<'_>>,
+    ) -> Result<MemoryRead, read::ReadRefusal> {
         let report = read::ReadReport::from(clock.is_some());
-        if at.is_none() && queries.iter().any(|query| matches!(query.shape, Shape::CountContributors(_))) {
-            return Err(report.refusal(AnswerReadToken::invalid()));
-        }
-        self.read_at(queries, at.unwrap_or(self.head), scope, budget, max_page_bytes, now, clock, &report)
+        self.read_at(queries, at, scope, budget, options, now, clock, &report)
             .await.map_err(|reason| report.refusal(reason))
     }
 }

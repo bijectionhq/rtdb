@@ -4143,6 +4143,26 @@ fn answer_guards_require_a_signed_membership_dependency() {
 }
 
 #[test]
+fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox", b"subject")]);
+    let queries = [Query { shape: Shape::Count, ..text() }, text()];
+    let scope = ReaderScope::Unrestricted;
+    let omitted = complete(db.read_with_options(
+        &queries, None, &scope, 1 << 20, ReadOptions { omit_recorded_answers: true, ..Default::default() }, Timestamp(3), None,
+    )).unwrap();
+    assert!(omitted.recorded_answers.is_empty() && omitted.fuse_records.is_empty());
+    assert!(db.answers.lock().unwrap().is_empty());
+    let recorded = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(3), None)).unwrap();
+    assert!(recorded.recorded_answers[0].is_some());
+    assert!(!db.answers.lock().unwrap().is_empty());
+    assert_eq!(omitted.cut, recorded.cut);
+    assert_eq!(omitted.result.answers, recorded.result.answers);
+    assert_eq!(omitted.witnesses, recorded.witnesses);
+}
+
+#[test]
 fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     use rtdb_typed::count_contributors::Request;
     use rtdb_typed::query::Staged;
@@ -4171,6 +4191,10 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     query.shape = Shape::CountContributors(Request {
         handle: held.sealed, answer_recipe: held.recipe, columns: BTreeSet::from(["body".into()]), offset: 0,
     });
+    for (batch, cut) in [(vec![query.clone()], None), (vec![query.clone(), text()], Some(at))] {
+        let Err(refusal) = complete(db.read(&batch, cut, &scope, 1 << 20, Timestamp(4), None)) else { panic!() };
+        assert_eq!(refusal.reason, AnswerReadToken::invalid());
+    }
     let page = read(&db, query.clone(), at, &scope).unwrap().result.answers.remove(0).count_contributors.unwrap();
     assert_eq!(page.next_offset, None);
     let [retained, staged] = page.contributors.as_slice() else { panic!("two contributors") };

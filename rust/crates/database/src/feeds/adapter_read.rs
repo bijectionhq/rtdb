@@ -414,15 +414,7 @@ async fn read_typed_at_mode_inner(
     index_stats_out: Option<&mut IndexCoverageStats>,
 ) -> Result<AdapterRows> {
     let TypedReadOptions { record_answers, prefer_columnar, require_audit_proof, max_page_bytes } = options;
-    if max_page_bytes == Some(0) {
-        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "max_page_bytes must be positive"));
-    }
-    for query in queries {
-        if query.is_strict_scan() {
-            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan requires the certified Data Read path"));
-        }
-        read::require_primary_ranges(query)?;
-    }
+    read::TypedPages::plan(queries).with_max_page_bytes(max_page_bytes).check()?;
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
 
@@ -442,15 +434,15 @@ async fn read_typed_at_mode_inner(
         let evidence = head.owner_read_evidence();
         work.observe_cover(evidence.edep_at(version)?)?;
     }
-    let mut redemption = match queries {
-        [query @ Query { shape: rtdb_typed::query::Shape::CountContributors(request), .. }] => {
+    let mut redemption = match count_contributors::redemption(queries, tokens.is_some())? {
+        Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
             let observation = tokens.open_count_answer(request, &mut admission).await?;
             head.fold().check_answer_erasure(observation.erasure())?;
             let query = count_contributors::query_at(&observation, query, cut.basis, current_incarnation, scope)?;
             Some(([query], observation, request))
         }
-        _ => None,
+        None => None,
     };
     let original_queries = queries;
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());

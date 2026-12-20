@@ -150,6 +150,9 @@
 -- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
+-- Embedded and hosted typed reads can omit recorded answers, including fused component observations, without changing row selection or continuation keys.
+-- Both require an exact cut and a single query to redeem a held count.
+-- An exact typed read above the captured head retains the history selector's BasisAhead refusal in both engines.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- The census page carries the maximum cover observed across the retained Home register and the admitted mask.
 -- The native census sizes a document without its null and omitted fields, as its index entries are sized, so a stored document's padded nulls size as the authored document.

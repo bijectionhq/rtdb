@@ -66,6 +66,13 @@ type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
 type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 
+/// Page materialization and observation policy for an embedded read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReadOptions {
+    pub max_page_bytes: Option<u64>,
+    pub omit_recorded_answers: bool,
+}
+
 /// A finished read and its authenticated witnesses, in query order.
 pub struct MemoryRead {
     pub cut: TimedCut,

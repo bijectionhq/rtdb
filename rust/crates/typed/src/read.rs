@@ -750,14 +750,26 @@ impl<'q> TypedPages<'q> {
         self.queries.iter().flat_map(Query::predicates).flat_map(Predicate::selected_tables).collect()
     }
 
+    /// Validate the batch before selecting a physical executor, including direct Arrow reads.
+    pub fn check(&self) -> Result<()> {
+        if self.max_page_bytes == Some(0) {
+            return Err(invalid_predicate("max_page_bytes must be positive"));
+        }
+        for query in self.queries {
+            if query.is_strict_scan() {
+                return Err(invalid_predicate("A strict scan requires the certified Data Read path"));
+            }
+            require_primary_ranges(query)?;
+        }
+        Ok(())
+    }
+
     /// Answers the plan at the section source's pinned cut.
     pub async fn evaluate<S: SectionSource>(
         self, captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>,
         cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
     ) -> Result<ReadResult> {
-        if self.max_page_bytes == Some(0) {
-            return Err(invalid_predicate("max_page_bytes must be positive"));
-        }
+        self.check()?;
         evaluate_pages(
             captured, admission, definitions, self.queries, cut, scope, erasures, incarnation, clock, report, self.max_page_bytes,
         ).await
@@ -1192,16 +1204,12 @@ async fn answer_at<S: SectionSource>(
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, work: &mut [QueryWork],
     max_page_bytes: Option<u64>,
 ) -> Result<Vec<TypedAnswer>> {
-    if queries.iter().any(Query::is_strict_scan) {
-        return Err(invalid_predicate("A strict scan requires the certified Data Read path"));
-    }
     if queries.iter().any(Query::is_describe) && scope != &ReaderScope::Unrestricted {
         let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
         return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
     }
     let names: BTreeSet<_> = queries.iter().filter(|query| !query.is_describe()).map(|query| query.predicate.table.clone()).collect();
     let staged_additions = queries.iter().map(|query| {
-        require_primary_ranges(query)?;
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
         if matches!(query.shape, Shape::EmptyRange { .. }) { empty_range::require_full_scope(scope)?; }

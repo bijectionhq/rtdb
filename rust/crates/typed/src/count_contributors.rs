@@ -15,6 +15,15 @@ use crate::{
     seek,
 };
 
+/// A held count is redeemed alone at the exact cut of the observation.
+pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {
+    match queries {
+        [query @ Query { shape: Shape::CountContributors(request), .. }] if exact => Ok(Some((query, request))),
+        _ if queries.iter().any(|q| matches!(q.shape, Shape::CountContributors(_))) => Err(AnswerReadToken::invalid()),
+        _ => Ok(None),
+    }
+}
+
 pub const PAGE_OCCURRENCES: usize = 128;
 pub const PAGE_BYTES: usize = 1 << 20;
 

@@ -93,6 +93,9 @@ Each owner seeks its own bounded window under the read's one pinned cut, with it
 `QueryWork.AccessPath.PRIMARY_KEY_SEEK` reports admitted row slices examined in the window.
 Ordinary `Rows` uses its compatible declared projection or the bounded primary storage window.
 Hosted and embedded reads use the same typed-page plan to select an operator under the admitted definitions and visibility.
+Both engines use `ReadResult::record_pages` to capture a query or its fused components under the answering cut and scope.
+Embedded `read` and `read_bounded` retain observations by default.
+Embedded `read_with_options` can omit them, matching hosted `record_answers = false` without changing the page or its continuation.
 For single-place id order in either direction it uses the same storage-key cursor as `PrimaryRows`.
 The seek includes the boundary key only when the cursor can continue within that row's valid slices.
 Valid starts within a storage key are ascending in either direction.

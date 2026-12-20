@@ -236,8 +236,6 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
         system_time: cut.recorded_time.unwrap_or(Timestamp::MIN),
     }).map_err(|error| {
         match (at, &error.kind) {
-            (Some(_), rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::BasisAhead)) =>
-                Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"),
             (Some(_), _) if error.code.name == rtdb_value::error::HISTORY_WINDOW =>
                 Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is below the published history floor"),
             _ => error,
@@ -279,6 +277,16 @@ mod tests {
             commit_position: 0, valid_time: Interval::new(Timestamp(system_from), Timestamp::MAX).unwrap(), operation,
             recency: None,
         }
+    }
+
+    #[tokio::test]
+    async fn exact_typed_reads_preserve_the_history_selectors_ahead_refusal() {
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let files = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let ahead = head.cut().basis.position() + 1;
+        assert_eq!(adapter_read_cut(&head, &files, Some(ahead)).await.unwrap_err(), rtdb_history::basis::basis_ahead());
     }
 
     #[test]

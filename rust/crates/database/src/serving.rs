@@ -1493,6 +1493,7 @@ impl HostedDatabase {
                 refusal: Anomaly,
             },
         }
+        rtdb_typed::count_contributors::redemption(&queries, matches!(at, TypedCut::Exact(_) | TypedCut::ExactApplied(_) | TypedCut::CertifiedApplied(_)))?;
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
         if strict_scan && (queries.len() != 1 || !globals.is_empty()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
