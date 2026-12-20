@@ -2,7 +2,6 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use async_trait::async_trait;
 use super::{ArtefactStager, StagingDirectory, StagingFile};
 
 pub struct LocalArtefactStager;
@@ -32,7 +31,6 @@ impl StagingFile for LocalStagingFile {
     fn length(&self) -> io::Result<u64> { Ok(self.0.metadata()?.len()) }
 }
 
-#[async_trait]
 impl ArtefactStager for LocalArtefactStager {
     fn directory(&self, prefix: &str) -> io::Result<Box<dyn StagingDirectory>> {
         let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
@@ -51,36 +49,21 @@ impl ArtefactStager for LocalArtefactStager {
     fn open(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
         Ok(Box::new(LocalStagingFile(File::open(path)?)))
     }
-
-    fn allocation_id(&self) -> [u8; 16] {
-        rtdb_effects::entropy::random_uuid_bytes()
-    }
-
-    async fn run_blocking(&self, work: Box<dyn FnOnce() + Send>) -> io::Result<()> {
-        if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-            work();
-            return Ok(());
-        }
-        tokio::task::spawn_blocking(work).await.map_err(io::Error::other)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn staging_keeps_its_file_until_the_work_directory_is_dropped() {
+    #[test]
+    fn staging_keeps_its_file_until_the_work_directory_is_dropped() {
         let stager = LocalArtefactStager;
         let dir = stager.directory("index-staging-").unwrap();
         let path = dir.path().join("result");
-        let output = path.clone();
-        let size = crate::artefact_io::stage_blocking(&stager, move || {
-            let mut file = LocalArtefactStager.create(&output)?;
-            file.write_all(b"postings")?;
-            file.length()
-        }).await.unwrap().unwrap();
-        assert_eq!(size, 8);
+        let mut file = stager.create(&path).unwrap();
+        file.write_all(b"postings").unwrap();
+        assert_eq!(file.length().unwrap(), 8);
+        drop(file);
         let mut bytes = Vec::new();
         stager.open(&path).unwrap().read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"postings");

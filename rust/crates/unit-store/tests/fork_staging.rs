@@ -137,6 +137,10 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
         let unarmed = uploads.get(&token.id()).unwrap();
         assert_eq!(uploads.len(), 1);
         assert_eq!(unarmed.key, key);
+        if payload == Payload::SealedFile {
+            assert!(unarmed.length > plaintext.len() as u64);
+            assert_ne!(unarmed.digest, rtdb_blob::sha256(&plaintext));
+        }
         assert_eq!(unarmed.fence, ForkUploadFence::Unarmed);
         assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
         match scenario {

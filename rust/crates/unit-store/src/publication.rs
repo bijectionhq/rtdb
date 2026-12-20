@@ -12,7 +12,6 @@ use crate::unit_store::UnitStore;
 use claims::{ClaimName, Claimant};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
     sync::Arc,
 };
 
@@ -20,7 +19,7 @@ use bytes::Bytes;
 use rtdb_blob::{
     ForkUploadId, ObjectKey, Published, ReadContext, StagePayload, spaces::ForkSpace,
     error::{Error, Result},
-    file_sha256, sha256,
+    sha256,
 };
 use rtdb_keys::names::KeyringId;
 use rtdb_store::fork_upload::{ForkUpload, ForkUploadFence, staging::WritingForkStaging};
@@ -233,20 +232,13 @@ pub async fn publish_fork_staged_bytes(
 }
 
 /// Publishes a sealed file through the same admission and transfer as sealed bytes.
-pub async fn publish_fork_staged_file(
+pub(crate) async fn publish_fork_staged_file(
     units: &ForkSpace<'_>,
     key: &ObjectKey,
-    source: &Path,
+    spool: &crate::unit_store::SealedSpool,
     fork: &WritingForkStaging,
 ) -> Result<Published> {
-    let path = source.to_path_buf();
-    let (digest, size) = if tokio::runtime::Handle::current().runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread {
-        file_sha256(&path)?
-    } else {
-        tokio::task::spawn_blocking(move || file_sha256(&path))
-            .await
-            .map_err(|error| Error::Task(error.to_string()))??
-    };
+    let (source, digest, size) = spool.upload();
     publish_fork_staged(units, key, StagePayload::File(source.to_path_buf()), digest, size, fork).await
 }
 

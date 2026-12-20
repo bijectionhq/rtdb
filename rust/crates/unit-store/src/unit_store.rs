@@ -55,9 +55,17 @@ enum SealedBody {
 }
 
 /// Provider file uploads take a path to the exact ciphertext, so keep its private staging directory alive.
-struct SealedSpool {
+pub(crate) struct SealedSpool {
     _directory: Box<dyn StagingDirectory>,
     path: PathBuf,
+    digest: [u8; 32],
+    sealed_length: u64,
+}
+
+impl SealedSpool {
+    pub(crate) fn upload(&self) -> (&Path, [u8; 32], u64) {
+        (&self.path, self.digest, self.sealed_length)
+    }
 }
 
 #[derive(Clone)]
@@ -114,7 +122,7 @@ impl FileSource {
             sha256: sealed.sealed_digest, length,
             sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
         };
-        Ok(Ok((SealedSpool { _directory: directory, path }, stored, sealed.plaintext_digest)))
+        Ok(Ok((SealedSpool { _directory: directory, path, digest: sealed.sealed_digest, sealed_length: sealed.sealed_length }, stored, sealed.plaintext_digest)))
     }
 }
 
@@ -501,7 +509,7 @@ impl UnitStore {
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let written = match &unit.body {
             SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging).await,
-            SealedBody::File(sealed) => self.inner.put_sealed_file(key, &sealed.path, staging).await,
+            SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging).await,
         };
         match written {
             Ok(()) => Ok(Some(unit.stored)),
@@ -1334,10 +1342,10 @@ impl ProviderBackend {
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &Path, staging: UploadStaging<'_>) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
-                let _ = self.units.publish_file(key, source).await?;
+                let _ = self.units.publish_file(key, &source.path).await?;
                 Ok(())
             }
             UploadStaging::Fork(fork) => {
