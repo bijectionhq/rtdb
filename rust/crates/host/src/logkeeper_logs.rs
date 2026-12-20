@@ -39,7 +39,16 @@ mod tests;
 #[cfg(any(test, feature = "sim"))]
 pub(crate) struct RecoveryKeyBucket {
     pub(crate) inner: keyhome::MemoryKeyBucket,
-    pub(crate) refusing: parking_lot::Mutex<std::collections::BTreeSet<String>>,
+    pub(crate) faults: parking_lot::Mutex<std::collections::BTreeMap<String, RecoveryWrites>>,
+}
+
+#[cfg(any(test, feature = "sim"))]
+#[derive(Default)]
+pub(crate) struct RecoveryWrites {
+    pub(crate) available: bool,
+    pub(crate) polled: u64,
+    pub(crate) busy: u64,
+    pub(crate) stored: u64,
 }
 
 #[cfg(any(test, feature = "sim"))]
@@ -51,10 +60,20 @@ impl logkeeper_proto::Objects for RecoveryKeyBucket {
     fn put_if<'a>(
         &'a self, path: &'a str, bytes: bytes::Bytes, condition: logkeeper_proto::Condition,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
-        if self.refusing.lock().contains(path) {
-            return Box::pin(async { Err(logkeeper_proto::RegisterError::Busy) });
-        }
-        self.inner.put_if(path, bytes, condition)
+        Box::pin(async move {
+            if let Some(writes) = self.faults.lock().get_mut(path) {
+                writes.polled += 1;
+                if !writes.available {
+                    writes.busy += 1;
+                    return Err(logkeeper_proto::RegisterError::Busy);
+                }
+            }
+            let result = self.inner.put_if(path, bytes, condition).await;
+            if result.is_ok() && let Some(writes) = self.faults.lock().get_mut(path) {
+                writes.stored += 1;
+            }
+            result
+        })
     }
 }
 

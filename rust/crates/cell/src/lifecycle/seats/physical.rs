@@ -72,12 +72,26 @@ impl Seats {
         Ok(())
     }
 
-    pub async fn simulated_recover_leases(&self, scope: &ServingScope) -> Result<()> {
+    pub async fn simulated_arm_collection(&self, scope: &ServingScope) -> Result<()> {
+        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
         let seat = self.physical_seat(scope).await?;
-        let log = self.log(scope.r#ref.database_id);
-        self.databases.collection().simulated_records().recover_segment_leases(&log).await?;
+        let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Collect, scope.r#ref.database_id);
+        self.registers.timers().arm(&marker, self.node.as_str()).await?;
         self.observed_seat(scope, &seat).await?;
         Ok(())
+    }
+
+    /// Keep a reader of this exact journal revision across later confirmations.
+    /// No recovery or pruning runs on this path.
+    pub async fn simulated_lease_reader(
+        &self, scope: &ServingScope,
+    ) -> Result<(rtdb_log::Witnessed, impl Fn(rtdb_log::Witnessed) -> bool + use<>)> {
+        let seat = self.physical_seat(scope).await?;
+        let log = self.log(scope.r#ref.database_id);
+        let leases = self.databases.collection().simulated_records().retired_key_leases(log.database()).await?;
+        let now = rtdb_log::KeeperTime::new(&log).witness().await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok((now, move |at| leases.holds_unbounded(at)))
     }
 
     pub async fn simulated_leases(

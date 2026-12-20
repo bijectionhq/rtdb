@@ -123,7 +123,7 @@ impl MemoryMedia {
         effects.entropy().fill_bytes(&mut kms_key).map_err(rtdb_effects::entropy_failed)?;
         #[cfg(feature = "sim")]
         let recovery = Arc::new(crate::logkeeper_logs::RecoveryKeyBucket {
-            inner: keyhome::MemoryKeyBucket::new("secondary"), refusing: Default::default(),
+            inner: keyhome::MemoryKeyBucket::new("secondary"), faults: Default::default(),
         });
         let key_home = KeyHomeMedia::new(
             StorageDomain::new(MEMORY_DOMAIN)?,
@@ -413,7 +413,7 @@ impl MemoryMedia {
     pub(crate) async fn interrupt_retirement(
         &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
     ) -> Result<()> {
-        self.recovery.refusing.lock().insert(format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)));
+        self.recovery.faults.lock().insert(format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)), Default::default());
         match self.key_home.segment_keys().await?.delete_segment_key(db.0, segment.0).await {
             Err(keyhome::Error::Unsettled(_)) => Ok(()),
             other => Err(Anomaly::from_code(crate::errors::KEY_HOME, format!("Expected primary retirement only: {other:?}"))),
@@ -422,6 +422,14 @@ impl MemoryMedia {
 
     /// Restore availability only. A later follow still has to write the tombstone.
     pub fn resume_secondary(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> bool {
-        self.recovery.refusing.lock().remove(&format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0)))
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0));
+        self.recovery.faults.lock().get_mut(&path)
+            .is_some_and(|writes| !std::mem::replace(&mut writes.available, true))
+    }
+
+    /// First polls, returned Busy errors and successful conditional writes since the fault was armed.
+    pub fn secondary_writes(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> Option<(u64, u64, u64)> {
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0));
+        self.recovery.faults.lock().get(&path).map(|writes| (writes.polled, writes.busy, writes.stored))
     }
 }

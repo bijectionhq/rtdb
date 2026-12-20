@@ -538,6 +538,13 @@ impl ScopedHeadRegisters {
         self.bound_log()?.with_register_input(db.clone(), input)
     }
 
+    #[cfg(feature = "sim")]
+    pub fn simulate_sweep_saturation(
+        &self, db: logkeeper_contract::DbId,
+    ) -> ReadResult<(tokio::sync::OwnedSemaphorePermit, tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>)> {
+        self.bound_log()?.simulate_sweep_saturation(db)
+    }
+
     pub(crate) fn bound_log(&self) -> ReadResult<Arc<Log>> {
         self.source.get().and_then(|bound| bound.client.upgrade()).ok_or(Refusal::Unreachable)
     }

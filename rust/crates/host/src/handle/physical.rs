@@ -4,6 +4,18 @@ use rtdb_value::error::Result;
 use super::{Attachment, HostHandle};
 
 impl HostHandle {
+    /// Arm before driver.run, while all sweep permits still belong to this node.
+    pub fn simulated_sweep_saturation(
+        &self, db: logkeeper_contract::DbId,
+    ) -> Result<(tokio::sync::OwnedSemaphorePermit, tokio::sync::oneshot::Receiver<logkeeper_contract::SegmentId>)> {
+        let Some(super::HostNodeParts::ReadWrite(node)) = &self.node else {
+            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
+        };
+        node.agent.seats().pool_log().scoped_heads.as_ref()
+            .ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Unreachable))?
+            .simulate_sweep_saturation(db).map_err(rtdb_log::log_error)
+    }
+
     pub async fn simulated_opened_checkpoint(&self, db: &Attachment) -> Result<Option<(u64, [u8; 32])>> {
         let root = self.simulated_seats(db)?.simulated_opened_checkpoint(db.serving_scope()).await?;
         self.simulated_seats(db)?;
@@ -29,14 +41,17 @@ impl HostHandle {
             seats.simulated_register_orphan(scope, id).await?;
             media.interrupt_retirement(active.db().db, id).await?;
         }
+        seats.simulated_arm_collection(scope).await?;
         self.simulated_seats(db)?;
         Ok(ids)
     }
 
-    pub async fn simulated_recover_leases(&self, db: &Attachment) -> Result<()> {
-        self.simulated_seats(db)?.simulated_recover_leases(db.serving_scope()).await?;
+    pub async fn simulated_lease_reader(
+        &self, db: &Attachment,
+    ) -> Result<(rtdb_log::Witnessed, impl Fn(rtdb_log::Witnessed) -> bool + use<>)> {
+        let reader = self.simulated_seats(db)?.simulated_lease_reader(db.serving_scope()).await?;
         self.simulated_seats(db)?;
-        Ok(())
+        Ok(reader)
     }
 
     /// For each supplied name, observe regional state and journal membership,

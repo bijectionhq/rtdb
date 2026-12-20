@@ -76,7 +76,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
 
     let serving = Arc::new(MemoryKeyBucket::new("serving"));
     let recovery = Arc::new(RecoveryKeyBucket {
-        inner: MemoryKeyBucket::new("recovery"), refusing: Default::default(),
+        inner: MemoryKeyBucket::new("recovery"), faults: Default::default(),
     });
     let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
@@ -88,22 +88,28 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let stored = format!("keys/{}/{path}", logkeeper_testkit::TEST_DOMAIN);
     let live = recovery.get(&stored).await.unwrap().unwrap().0;
 
-    recovery.refusing.lock().insert(stored.clone());
+    recovery.faults.lock().insert(stored.clone(), Default::default());
     assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
     assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
     let port = SegmentKeyHome(home.clone());
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
-    recovery.refusing.lock().remove(&stored);
+    {
+        let mut faults = recovery.faults.lock();
+        let writes = faults.get_mut(&stored).unwrap();
+        assert!(writes.busy > 0 && writes.busy == writes.polled && writes.stored == 0);
+        writes.available = true;
+    }
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    assert_eq!(recovery.faults.lock()[&stored].stored, 1);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
     // Lose the answer before the journal CAS. A new process has neither
     // a local puncture nor the original wrapping pool in its request.
     let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let retry = SegmentKeyHome(restarted);
-    recovery.refusing.lock().insert(stored.clone());
+    recovery.faults.lock().insert(stored.clone(), Default::default());
     assert_eq!(retry.reconcile(DbId(99), segment).await, KeyTombstone::Pending);
     assert_eq!(retry.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
     assert_eq!(retry.reconcile(db.db, segment).await, KeyTombstone::Retired);

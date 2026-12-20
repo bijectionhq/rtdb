@@ -12,7 +12,7 @@ publish.workspace = true
 memory = ["dep:tempfile"]
 # Virtual-clock keepers (`memory::in_process_simulated`) over `logkeeper_keeper::SimKeeperStore` and `SimDisk`.
 # Deterministic simulation and tests enable it; no production build does.
-sim = ["memory", "logkeeper-keeper/sim"]
+sim = ["memory", "logkeeper-keeper/sim", "logkeeper/sim"]
 test-fixtures = ["memory"]
 
 [dependencies]
