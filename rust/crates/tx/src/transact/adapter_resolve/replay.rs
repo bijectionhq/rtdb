@@ -461,8 +461,8 @@ pub(in crate::transact) fn check_record(
                             }
                         }
                     }
-                    LoweredOp::Row(RowEffect::ErasePlaced { table, rows, .. }) => {
-                        for row in rows {
+                    LoweredOp::Row(RowEffect::ErasePlaced { table, rows: placed_rows, .. }) => {
+                        for row in placed_rows {
                             let cells = StructFields::from([(typed::PLACE.to_owned(), row.locality.as_value())]);
                             if !partial {
                                 let iid = delete_iid(&table, &row.id, Some(&cells))?.ok_or_else(invalid_record)?;
