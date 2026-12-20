@@ -160,6 +160,6 @@ impl SourceRecovery {
     }
 
     pub async fn run(self, cancel: CancellationToken) {
-        tokio::join!(self.buckets.run(cancel.clone()), self.shipper.run(cancel));
+        futures::join!(self.buckets.run(cancel.clone()), self.shipper.run(cancel));
     }
 }

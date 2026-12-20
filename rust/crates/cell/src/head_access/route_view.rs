@@ -96,6 +96,7 @@ impl RouteView {
                 return Ok(answer);
             }
             tokio::select! {
+                biased;
                 _ = &mut timeout => return Ok(RouteChanges::Page(Vec::new())),
                 _ = page.changed() => {}
             }
@@ -135,6 +136,7 @@ impl RouteViewFollower {
             let reads = self.view.reads();
             if reads.is_empty() {
                 tokio::select! {
+                    biased;
                     _ = cancelled.cancelled() => return,
                     _ = self.view.wake.notified() => {}
                 }
@@ -144,6 +146,7 @@ impl RouteViewFollower {
             let follower = self;
             let mut refreshing = stream::iter(reads).map(|read| async move {
                 let changes = tokio::select! {
+                    biased;
                     _ = clock.sleep(REFRESH_INTERVAL) => return,
                     changes = follower.records.route_changes(&follower.cell, &read.pool, read.after, PAGE_LIMIT) => changes,
                 };
@@ -154,11 +157,13 @@ impl RouteViewFollower {
             }).buffer_unordered(POOL_READS);
             loop {
                 tokio::select! {
+                    biased;
                     _ = cancelled.cancelled() => return,
                     completed = refreshing.next() => if completed.is_none() { break; }
                 }
             }
             tokio::select! {
+                biased;
                 _ = cancelled.cancelled() => return,
                 _ = clock.sleep(REFRESH_INTERVAL) => {}
             }
@@ -199,6 +204,21 @@ mod tests {
         assert_eq!(second.await.unwrap(), page);
         assert!(poll!(&mut other).is_pending());
         assert_eq!(view.reads().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn route_deadline_wins_a_simultaneous_page_notification() {
+        let view = RouteView::default();
+        let clock = rtdb_effects::system::monotonic();
+        let pool = Pool::new("one");
+        let delay = Duration::from_secs(1);
+        let after = RoutePosition(2);
+        let held = view.hold(&pool, after, 1, &clock, clock.now() + delay);
+        pin_mut!(held);
+        assert!(poll!(&mut held).is_pending());
+        tokio::time::advance(delay).await;
+        view.reads()[0].page.send_replace(Some((after, RouteChanges::Expired { floor: RoutePosition(4) })));
+        assert_eq!(held.await.unwrap(), RouteChanges::Page(Vec::new()));
     }
 
     #[tokio::test]

@@ -363,7 +363,7 @@ mod tests {
         });
         let db_id = DatabaseId::from(id);
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, Some(0), None) else { unreachable!() };
-        let (first, second) = tokio::try_join!(reads.reader(db_id, &read), reads.reader(db_id, &read)).unwrap();
+        let (first, second) = futures::try_join!(reads.reader(db_id, &read), reads.reader(db_id, &read)).unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert!(first.follows());
         let first = first.follower_runtime().unwrap().unwrap();

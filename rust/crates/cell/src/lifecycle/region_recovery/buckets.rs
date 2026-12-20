@@ -87,10 +87,12 @@ impl RecoveryBuckets {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
+                biased;
                 () = cancel.cancelled() => return,
                 _ = ticks.tick() => {}
             }
             tokio::select! {
+                biased;
                 () = cancel.cancelled() => return,
                 pass = tokio::time::timeout(self.period, self.pass()) => match pass {
                     Ok(Ok(())) => {}

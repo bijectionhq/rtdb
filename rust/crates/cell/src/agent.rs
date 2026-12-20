@@ -220,6 +220,7 @@ impl NodePresence {
                 Err(error) => tracing::warn!(code = %error.code.name, "Could not bind the pool to its storage domain"),
             }
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = exit.cancelled() => return,
                 _ = tokio::time::sleep(refresh) => {}
@@ -234,11 +235,12 @@ impl NodePresence {
         let outcome = loop {
             self.sync_role(utilization());
             tokio::select! {
-                outcome = &mut run_fut => break outcome,
+                biased;
                 _ = exit_watcher.cancelled() => {
                     stop_on_exit.cancel();
                     break run_fut.await;
                 }
+                outcome = &mut run_fut => break outcome,
                 _ = tokio::time::sleep(refresh) => {}
             }
         };
@@ -482,7 +484,7 @@ impl Agent {
     }
 
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
-        tokio::join!(
+        futures::join!(
             self.presence.run_agent(|| self.residency.utilization(), &self.exit, cancellation.clone()),
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
@@ -499,6 +501,7 @@ impl Agent {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
                 _ = ticks.tick() => {}
@@ -534,6 +537,7 @@ impl Agent {
                 }
             };
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
                 () = self.residency.rescheduled() => continue,

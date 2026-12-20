@@ -647,7 +647,7 @@ mod tests {
         let held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
         let waiting = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load);
         let release = async { tokio::task::yield_now().await; drop(held); };
-        let (admitted, ()) = tokio::join!(waiting, release);
+        let (admitted, ()) = futures::join!(waiting, release);
         assert!(admitted.is_ok(), "a recovery queues rather than refusing");
         assert_eq!(admission.admit(Activation::Wake, Uuid::from_u128(1), 0, load).await.err(),
             Some(ResidencyOverload::WakesInFlight), "a wake refuses while the only activation is taken");

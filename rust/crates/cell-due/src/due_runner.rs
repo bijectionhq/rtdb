@@ -594,14 +594,8 @@ impl DueRunner {
                 .copied()
                 .min();
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => break,
-                _ = self.notice.notified() => {
-                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
-                    let _ = self.run_in_memory_due(now).await;
-                }
-                _ = self.registers.timer_notices().topology().notified() => {
-                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
-                }
                 _ = review.tick() => {
                     match self.registers.timers().range_revisions(&self.pool, range_tag.as_ref()).await {
                         Ok(RegisterRead::Changed(observed)) => {
@@ -631,6 +625,13 @@ impl DueRunner {
                 } => {
                     let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
                     let _ = self.run_in_memory_due(now).await;
+                }
+                _ = self.notice.notified() => {
+                    let now = tokio::time::Instant::from_std(self.monotonic.now().into_std());
+                    let _ = self.run_in_memory_due(now).await;
+                }
+                _ = self.registers.timer_notices().topology().notified() => {
+                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
             }
         }

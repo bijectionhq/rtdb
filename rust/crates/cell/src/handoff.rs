@@ -401,6 +401,7 @@ impl LocalPreWarmTarget {
                     return Err(PreWarmAbort::TimedOut { through, head: live_head });
                 }
                 tokio::select! {
+                    biased;
                     _ = cancel.cancelled() => return Err(PreWarmAbort::Cancelled),
                     _ = tokio::time::sleep(config.poll_interval) => {}
                 }

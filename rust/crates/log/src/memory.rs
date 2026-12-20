@@ -375,14 +375,17 @@ impl KeeperPort for InProcessKeeperPort {
                     }
                 };
             };
-            let deadline = tokio::time::Instant::now() + bound;
+            let clock = self.shared.monotonic.as_ref();
+            let deadline = clock.now() + bound;
             loop {
                 let asked = request.clone();
                 match call.decide(|store| store.hold(&self.caller, asked))? {
                     Held::Answer(reply) => return Ok(reply),
                     Held::Wait(wake) => {
-                        if tokio::time::timeout_at(deadline, wake).await.is_err() {
-                            return call.decide(|store| store.step(&self.caller, request));
+                        tokio::select! {
+                            biased;
+                            () = clock.sleep_until(deadline) => return call.decide(|store| store.step(&self.caller, request)),
+                            _ = wake => {}
                         }
                     }
                 }

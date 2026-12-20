@@ -787,6 +787,7 @@ mod tests {
         let authority = records.active_authority_incarnation(&harness.cell).await.unwrap();
         let stale = records.next_reclaim_pools_batch(&harness.cell, Some(authority), 8).await.unwrap();
         tokio::select! {
+            biased;
             result = first.reclaim_cell_step() => panic!("unexpected completed turn {result:?}"),
             _ = entered.notified() => {}
         }
@@ -1006,6 +1007,7 @@ mod tests {
         let reserved = records.reserve_probe_window(&harness.cell, &batch, &pools[3]).await.unwrap().unwrap();
         assert!(harness.dispatcher.take_probed().is_empty());
         tokio::select! {
+            biased;
             result = plane.reclaim_cell_step() => panic!("unexpected completed turn {result:?}"),
             _ = entered.notified() => {}
         }

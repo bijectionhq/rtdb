@@ -1,4 +1,7 @@
 -- allium: 3
+-- A shared tail waiter honours its deadline before processing another poll notification.
+-- Tail backoff and held keeper reads spend the monotonic budget of their log and keeper respectively.
+-- Keeper placement compares all hints in a refresh to one sample of the directory wall clock.
 -- The rooted writer port uses the same installation and sync history at each observation.
 -- A takeover cover bounds the verified packet through its actual writer fact.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.

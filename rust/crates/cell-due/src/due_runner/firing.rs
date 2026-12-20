@@ -305,8 +305,9 @@ impl DueRunner {
                     // its shard. Cancellation leaves all unproved work outstanding.
                     let review = DuePurpose::AfterErase(after);
                     tokio::select! {
-                        result = self.fire_purpose(db()?, &review) => return result,
+                        biased;
                         () = self.monotonic.sleep(self.config.escalation_ceiling) => return Ok(FireOutcome::NotYet),
+                        result = self.fire_purpose(db()?, &review) => return result,
                     }
                 }
                 DuePurpose::AfterErase(after)

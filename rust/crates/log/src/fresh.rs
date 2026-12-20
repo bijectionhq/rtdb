@@ -176,7 +176,6 @@ mod tests {
         ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
-    use logkeeper_contract::effects::WallTime;
     use rtdb_effects::deterministic::{
         CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed,
     };
@@ -184,7 +183,7 @@ mod tests {
     use crate::{
         DatabaseLog,
         keeper::{LogTier, faulty::{ArcKeeperPort, Faulty}},
-        memory::{KeeperSet, in_process},
+        memory::{KeeperSet, in_process_simulated},
     };
 
     use super::{FreshCut, FreshProbe};
@@ -208,7 +207,7 @@ mod tests {
 
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
-        let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, &det.effects()).unwrap();
+        let (keepers, ports) = in_process_simulated(scope.cell.clone(), 3, 3, QUIET_MS, logkeeper_contract::ClockBounds::DEFAULT, &det.effects()).unwrap();
         let crate::keeper::KeeperBoundary::Standard { port, placement } = ports.boundary(KEY, NodeId(1), scope.pool.clone()) else {
             panic!("expected an in-process keeper port");
         };
@@ -219,7 +218,7 @@ mod tests {
             Arc::new(MemoryRegisters::new()), scope.cell, scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
-            crate::keeper::node_ports(&rtdb_effects::system::effects()),
+            crate::keeper::node_ports(&det.effects()),
         ).unwrap();
         Keepers { log: tier.log().unwrap(), verifier: keepers.verifier(), _tier: tier, _keepers: keepers }
     }
@@ -238,8 +237,7 @@ mod tests {
     }
 
     fn run<F: std::future::Future>(plan: FaultPlan, test: impl FnOnce(Keepers) -> F) -> F::Output {
-        let epoch = WallTime::from_system_time(std::time::SystemTime::now());
-        let det = DeterministicEffects::with_epoch(Seed(9), epoch, plan).unwrap();
+        let det = DeterministicEffects::new(Seed(9), plan).unwrap();
         let keepers = det.block_on(async { keepers(&det) });
         det.block_on(test(keepers))
     }

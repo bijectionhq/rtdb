@@ -197,7 +197,7 @@ async fn pool_retirement_retries_share_one_receipt_and_event() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: id.principal, key: id.key };
 
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
-    let (first, retry) = tokio::join!(
+    let (first, retry) = futures::join!(
         desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000, DispatchBudget::standard()),
         desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001, DispatchBudget::standard()),
     );
@@ -517,7 +517,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
-    let (a, b) = tokio::join!(
+    let (a, b) = futures::join!(
         desk.admit(&caller, &key, 2_000, req.clone()),
         desk.admit(&caller, &key, 2_000, req),
     );

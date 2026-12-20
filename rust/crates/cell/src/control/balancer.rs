@@ -57,15 +57,16 @@ impl ControlPlane {
                 }
                 loop {
                     tokio::select! {
-                        change = changes.changed() => {
-                            if change.is_err() { return; }
-                            break;
-                        }
+                        biased;
                         _ = recovery.tick() => {
                             match self.desk.records().recover_refused_moves_page(self.desk.cell(), after.as_deref()).await {
                                 Ok(next) => after = next,
                                 Err(error) => tracing::warn!(code = %error.code, "Could not scan for refused Moves"),
                             }
+                        }
+                        change = changes.changed() => {
+                            if change.is_err() { return; }
+                            break;
                         }
                     }
                 }

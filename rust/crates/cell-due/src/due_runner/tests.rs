@@ -361,6 +361,7 @@ async fn a_shard_hand_off_mid_fire_neither_double_fires_nor_loses_the_due() {
     let firing = old.fire_work(&work, false);
     tokio::pin!(firing);
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
@@ -392,6 +393,7 @@ async fn a_runner_that_stops_mid_fire_leaves_the_due_to_the_next_owner_at_its_cl
         let firing = old.fire_work(&work, false);
         tokio::pin!(firing);
         tokio::select! {
+            biased;
             _ = &mut firing => panic!("the held fire finished early"),
             _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
         }
@@ -479,6 +481,18 @@ fn t34_escalation_requires_non_zero_ceiling_and_caps_attempts() {
     let (s3, d3) = runner.record_failure(Some(&s2), 50_000, "err3".into());
     assert_eq!(d3, Duration::from_secs(30));
     assert_eq!(s3, DueItemState::Escalated { since_micros: 2_000, last_error: "err3".into(), attempts: 3 });
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancellation_precedes_ready_review_and_park() {
+    let (_, runner) = runner(Arc::new(MockExecutor::default()));
+    let runner = Arc::new(runner);
+    let db = Db(Uuid::from_u128(1));
+    runner.schedule_idle_park(db, Instant::from_std(runner.monotonic.now().into_std()));
+    let stop = CancellationToken::new();
+    stop.cancel();
+    runner.clone().run(stop).await;
+    assert!(runner.in_memory.lock().idle_parks.contains_key(&db));
 }
 
 #[test]
@@ -722,6 +736,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let firing = runner.fire_work(&work, false);
     tokio::pin!(firing);
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
@@ -819,6 +834,7 @@ async fn a_pool_move_fence_keeps_the_source_due_queued_before_and_during_its_act
     let firing = runner.fire_work(&work, false);
     tokio::pin!(firing);
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
@@ -900,11 +916,13 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
     let firing = runner.fire_work(&work, false);
     tokio::pin!(firing);
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
     let first = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().pop().unwrap();
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the act outlived its claim and was cut short"),
         () = tokio::time::sleep(ceiling * 3) => {}
     }
@@ -940,6 +958,7 @@ async fn an_act_whose_claim_is_retired_while_it_runs_stops_and_settles_nothing()
     let firing = runner.fire_work(&work, false);
     tokio::pin!(firing);
     tokio::select! {
+        biased;
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }

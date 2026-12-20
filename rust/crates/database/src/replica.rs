@@ -456,7 +456,7 @@ impl Replica {
                     monotonic.sleep_until(at).await;
                 }
                 let until = monotonic.now().saturating_add(LOG_POLL);
-                log.wait_after(applied, tokio::time::Instant::from_std(until.into_std())).await
+                log.wait_after(applied, until).await
             };
             tokio::select! {
                 biased;
@@ -728,6 +728,7 @@ impl ReplicaHandle {
                 .map(|state| state.clone()).map_err(|_| replica_closed())
         };
         let state = tokio::select! {
+            biased;
             state = reached => state?,
             () = self.monotonic.sleep_until(until) => self.applied(),
         };

@@ -22,7 +22,7 @@ use super::{KeeperDirectory, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRe
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
-        hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, [],
+        hints, CellId::new("cell").unwrap(), zones.names().to_vec(), Scale::default().node_buckets, rtdb_effects::system::wall(), [],
     ).unwrap())
 }
 
@@ -860,7 +860,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
 }
 
 fn now_ms() -> u64 {
-    u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap()
+    u64::try_from(rtdb_effects::system::wall().now().as_millis()).unwrap()
 }
 
 fn addresses(keeper: u128) -> [String; 2] {
@@ -977,6 +977,27 @@ async fn both_learned_addresses_expire_with_their_hint() {
     assert_eq!(discovery.locate(KeeperId(1)).await.unwrap(), addresses(1));
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(discovery.locate(KeeperId(1)).await.is_err(), "nothing resolves a keeper whose only hint has expired");
+}
+
+#[tokio::test]
+async fn placement_expires_at_the_injected_wall_reading() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let now = Arc::new(AtomicI64::new(999_000));
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let store = Arc::new(MemoryRegisters::new());
+    for member in keepers.members() {
+        advertise(store.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), 1000)).await;
+    }
+    let directory = KeeperDirectory::new(
+        store, cell.clone(), fixture_zones(&keepers).names().to_vec(), Scale::default().node_buckets,
+        rtdb_effects::manual::SharedWall::over(now.clone()), [],
+    ).unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let tier = tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(Arc::new(directory)));
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 3);
+    now.store(1_000_000, Ordering::Relaxed);
+    assert_eq!(tier.refresh_keepers().await.unwrap(), 0);
 }
 
 #[tokio::test]

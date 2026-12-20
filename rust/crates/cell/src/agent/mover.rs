@@ -425,6 +425,7 @@ pub(super) async fn watch_standing(mover: &Mover, cancellation: CancellationToke
             }
         }
         tokio::select! {
+            biased;
             _ = cancellation.cancelled() => return,
             _ = mover.exit.cancelled() => return,
             changed = standing.changed() => if changed.is_err() { return },

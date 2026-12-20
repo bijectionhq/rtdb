@@ -396,6 +396,7 @@ impl MembershipAgent {
                 return MembershipExit::Displaced;
             }
             tokio::select! {
+                biased;
                 _ = cancellation.cancelled() => {
                     self.withdraw().await;
                     return MembershipExit::Stopped;

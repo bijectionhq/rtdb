@@ -1060,7 +1060,7 @@ impl Membership {
                 progress.send_modify(|observed| observed.push(member));
             });
             let work = async {
-                let ((), direct) = tokio::join!(authority, direct);
+                let ((), direct) = futures::join!(authority, direct);
                 match direct {
                     Ok(coverage) => coverage,
                     Err(error) => {
@@ -2014,7 +2014,7 @@ mod tests {
             assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_children"));
             advertise(&records, &pool, &node_record("arrived", 60_000)).await;
 
-            let (first, late) = tokio::join!(&mut first, &mut late);
+            let (first, late) = futures::join!(&mut first, &mut late);
             assert!(matches!(first, DispatchResolution::Unknown));
             let DispatchResolution::Live(peers) = late else { panic!("The late caller lost its remaining budget") };
             assert_eq!(peers[0].node().as_str(), "arrived");
@@ -2329,7 +2329,7 @@ mod tests {
         second.refresh_authority(&registers, &pool).await.unwrap();
 
         advertise(&records, &pool, &node_record("b", now + 60_000)).await;
-        tokio::join!(
+        futures::join!(
             publish(&first, &registers, &pool, wall.as_ref()),
             publish(&second, &registers, &pool, wall.as_ref()),
         );

@@ -2082,7 +2082,7 @@ mod tests {
             assert!(poll!(&mut next).is_pending());
             drop(second);
             stamps.release.add_permits(2);
-            let both = async { tokio::join!(follower, next) };
+            let both = async { futures::join!(follower, next) };
             let (a, b) = tokio::time::timeout(Duration::from_secs(1), both).await.unwrap();
             assert!(a.is_ok() && b.is_ok());
             assert_eq!(stamps.rounds.load(Ordering::SeqCst), 4);
@@ -2398,7 +2398,7 @@ mod tests {
             let Claim::Sent(first) = send(1).await.unwrap() else { panic!("first slot") };
             let Claim::Sent(second) = send(2).await.unwrap() else { panic!("second slot") };
             assert!(matches!(send(3).await, Ok(Claim::Busy)));
-            let (first, second) = tokio::join!(first.complete(), second.complete());
+            let (first, second) = futures::join!(first.complete(), second.complete());
             assert_eq!(capacity.try_totals().unwrap().submit_groups, 2);
             assert!(segment.seat().unwrap().writer.room().await);
             assert_eq!(witnessed.latest(), None);
@@ -3092,7 +3092,7 @@ mod tests {
             assert_eq!(writer.unfenced(&log).await, Ok(true), "a segment due by its lifetime is unfenced, so it rolls in place");
 
             let in_flight = Lsn(first.0 + 1);
-            let (appended, rolled) = tokio::join!(writer.append(in_flight, record(), AppendKind::Other, verifier), writer.roll(old.id, None));
+            let (appended, rolled) = futures::join!(writer.append(in_flight, record(), AppendKind::Other, verifier), writer.roll(old.id, None));
             assert_eq!(appended.map(|appended| appended.end()), Ok(in_flight), "the append in flight lands");
             let end = rolled.expect("the roll");
             let stand = writer.stand();
@@ -3718,6 +3718,7 @@ mod tests {
         let mut pending = Box::pin(seat.send_group(&group, AppendKind::Other, None).await.unwrap());
         let claim = pending.expectation();
         tokio::select! {
+            biased;
             result = &mut pending => panic!("reply passed the suspended fence: {result:?}"),
             () = fence.entered.notified() => {}
         }
@@ -3792,8 +3793,8 @@ mod tests {
         assert!(packet.commitment().sealed_chain().is_some());
         if deliver {
             let late = queued.observe();
-            assert_eq!(late.end, b.last());
-            assert_eq!(late.authority, crate::segment_log::ObservedAuthority::HistoricalOnly);
+            assert_eq!(late.packet.end(), b.last());
+            assert_eq!(late.packet.authority(), crate::segment_log::ObservedAuthority::HistoricalOnly);
             assert!(matches!(seat.require_settlement(&[late.packet]),
                 Err(crate::segment_log::SegmentLogError::Unavailable)));
         } else {
@@ -4029,6 +4030,7 @@ mod tests {
         let snapshot = stand.retained_claims();
         let mut rolling = Box::pin(seat.writer.roll(stand.segment.id, None));
         tokio::select! {
+            biased;
             result = &mut rolling => panic!("roll passed pending registration: {result:?}"),
             () = entered.notified() => {}
         }
@@ -4097,6 +4099,7 @@ mod tests {
             fence.armed.store(true, Ordering::Release);
             let mut recovery = Box::pin(seat.recover_append(&log, from, 1));
             tokio::select! {
+                biased;
                 result = &mut recovery => panic!("recovery passed the suspended fence: {result:?}"),
                 () = fence.entered.notified() => {}
             }
@@ -4107,6 +4110,7 @@ mod tests {
                 fence.armed.store(true, Ordering::Release);
                 recovery = Box::pin(seat.recover_append(&log, from, 1));
                 tokio::select! {
+                    biased;
                     result = &mut recovery => panic!("retry passed the suspended fence: {result:?}"),
                     () = fence.entered.notified() => {}
                 }

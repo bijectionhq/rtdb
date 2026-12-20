@@ -385,7 +385,7 @@ mod tests {
         assert!(futures::poll!(first.as_mut()).is_pending());
         assert!(futures::poll!(second.as_mut()).is_pending());
         gate.add_permits(1);
-        let (first, second) = tokio::try_join!(first, second).unwrap();
+        let (first, second) = futures::try_join!(first, second).unwrap();
         assert!(Arc::ptr_eq(&first, &second));
         assert!(first.follower_ended());
         assert_eq!(followers.active(), 0);

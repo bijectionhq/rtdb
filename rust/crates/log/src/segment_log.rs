@@ -42,8 +42,9 @@ impl AppliedWatch {
     pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
         let applied = *self.applied.borrow();
         tokio::select! {
+            biased;
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
-            held = self.db_log.wait_after(applied, until), if self.db_log.seat().is_some() => held,
+            held = self.db_log.wait_after(applied, logkeeper_contract::effects::Tick::from_std(until.into_std())), if self.db_log.seat().is_some() => held,
             _ = tokio::time::sleep_until(until) => Ok(()),
         }
     }
@@ -446,7 +447,8 @@ impl Drop for Polling<'_> {
 /// Reads the committed position until it passes `applied` or `until` passes, publishing each read to `found`.
 /// Between reads of a caught-up log it pauses with bounded exponential backoff.
 async fn poll_committed<F>(
-    found: &tokio::sync::watch::Sender<u64>, applied: Lsn, until: tokio::time::Instant, mut read: impl FnMut() -> F,
+    clock: &dyn logkeeper_contract::effects::Monotonic, found: &tokio::sync::watch::Sender<u64>,
+    applied: Lsn, until: logkeeper_contract::effects::Tick, mut read: impl FnMut() -> F,
 ) -> Result<()>
 where
     F: Future<Output = Result<Lsn>>,
@@ -455,11 +457,11 @@ where
     loop {
         let committed = read().await?;
         found.send_replace(committed.0);
-        let now = tokio::time::Instant::now();
+        let now = clock.now();
         if committed > applied || now >= until {
             return Ok(());
         }
-        tokio::time::sleep_until(until.min(now + backoff)).await;
+        clock.sleep_until(until.min(now + backoff)).await;
         backoff = (backoff * 2).min(TAIL_POLL_MAX_BACKOFF);
     }
 }
@@ -866,7 +868,9 @@ impl SegmentLog {
     /// Waits until `until` for a committed record after `applied`, sharing one
     /// log long poll among this log's concurrent waiters.
     /// A caught-up log holds the waiter until `until`: the poll repeats with bounded exponential backoff, never spinning.
-    pub async fn wait_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
+    pub async fn wait_after(&self, applied: Lsn, until: logkeeper_contract::effects::Tick) -> Result<()> {
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let clock = seat.log.monotonic.as_ref();
         let tail = &*self.tail;
         let mut found = tail.found.subscribe();
         // Only a poll that ends after this wait began counts.
@@ -877,24 +881,19 @@ impl SegmentLog {
             ended.as_mut().enable();
             if let Ok(guard) = tail.polling.try_lock() {
                 let _polling = Polling { guard: Some(guard), ended: &tail.ended };
-                return self.poll_after(applied, until).await;
+                return poll_committed(clock, &tail.found, applied, until, || self.committed_after(applied)).await;
             }
             tokio::select! {
+                biased;
+                () = clock.sleep_until(until) => return Ok(()),
                 _ = found.changed() => {
                     if *found.borrow_and_update() > applied.0 {
                         return Ok(());
                     }
                 }
                 _ = &mut ended => {}
-                _ = tokio::time::sleep_until(until) => return Ok(()),
             }
         }
-    }
-
-    /// The shared poll: reads the log after `applied` until it holds a record or `until` passes, publishing each
-    /// committed position it finds so waiters behind a lower position wake without polling themselves.
-    async fn poll_after(&self, applied: Lsn, until: tokio::time::Instant) -> Result<()> {
-        poll_committed(&self.tail.found, applied, until, move || self.committed_after(applied)).await
     }
 
     /// The highest position the log holds committed, read by one page after `applied`: past `applied` when a record
@@ -1595,6 +1594,9 @@ fn continuous_opening(before: &crate::seat::Stand, after: &crate::seat::Stand) -
 
 impl PacketSettlement {
     pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
+
+    #[cfg(test)]
+    pub(crate) fn authority(&self) -> ObservedAuthority { self.authority }
 
     pub fn follows(&self, before: &Self) -> bool {
         self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
@@ -3380,13 +3382,14 @@ mod tests {
 
         let (found, _) = tokio::sync::watch::channel(0u64);
         let reads = AtomicUsize::new(0);
-        let start = tokio::time::Instant::now();
+        let clock = rtdb_effects::system::monotonic();
+        let start = clock.now();
         let until = start + std::time::Duration::from_secs(1);
-        poll_committed(&found, Lsn(4), until, || {
+        poll_committed(clock.as_ref(), &found, Lsn(4), until, || {
             reads.fetch_add(1, Ordering::Relaxed);
             std::future::ready(Ok(Lsn(4)))
         }).await.unwrap();
-        assert!(tokio::time::Instant::now() >= until);
+        assert!(clock.now() >= until);
         let reads = reads.load(Ordering::Relaxed);
         assert!((2..=10).contains(&reads), "a caught-up poll backs off between reads: {reads}");
         assert_eq!(*found.borrow(), 4);
@@ -3396,9 +3399,10 @@ mod tests {
     async fn a_tail_poll_returns_once_a_record_follows_the_applied_position() {
         let (found, _) = tokio::sync::watch::channel(0u64);
         let mut committed = [Lsn(4), Lsn(4), Lsn(6)].into_iter();
-        let until = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
-        poll_committed(&found, Lsn(4), until, || std::future::ready(Ok(committed.next().unwrap()))).await.unwrap();
-        assert!(tokio::time::Instant::now() < until);
+        let clock = rtdb_effects::system::monotonic();
+        let until = clock.now() + std::time::Duration::from_secs(60);
+        poll_committed(clock.as_ref(), &found, Lsn(4), until, || std::future::ready(Ok(committed.next().unwrap()))).await.unwrap();
+        assert!(clock.now() < until);
         assert_eq!(*found.borrow(), 6);
         assert!(committed.next().is_none());
     }

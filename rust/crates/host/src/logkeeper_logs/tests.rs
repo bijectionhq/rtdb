@@ -195,7 +195,7 @@ fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<I
     let zones = rtdb_log::keeper::Zones::new(names).unwrap();
     Arc::new(rtdb_log::keeper::KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
-        rtdb_log::keeper::Scale::default().node_buckets, [],
+        rtdb_log::keeper::Scale::default().node_buckets, rtdb_effects::system::wall(), [],
     ).unwrap())
 }
 

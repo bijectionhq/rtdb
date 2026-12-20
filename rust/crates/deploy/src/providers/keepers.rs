@@ -46,7 +46,7 @@ pub(super) fn open(
     let cell = CellId::new(identity.scope().cell)
         .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
     let directory = Arc::new(KeeperDirectory::new(
-        hints, cell, zones.names().to_vec(), scale.node_buckets, [],
+        hints, cell, zones.names().to_vec(), scale.node_buckets, rtdb_effects::system::wall(), [],
     ).map_err(tier_error)?);
     Ok(match replication {
         Replication::Standard => {

@@ -85,6 +85,7 @@ impl DueRunner {
             merge = false;
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             tokio::select! {
+                biased;
                 _ = stop.cancelled() => break,
                 () = self.until_wall(next) => {
                     let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());

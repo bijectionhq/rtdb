@@ -1118,7 +1118,7 @@ async fn a_lost_terminal_end_does_not_block_a_seal_at_a_later_head() {
     let cell = Cell::new("c1");
     let first_key = records.terminal_evidence_key(&cell, db, 4).unwrap();
 
-    let (first_result, ()) = tokio::join!(acts.seal_terminal(db, first.clone()), async {
+    let (first_result, ()) = futures::join!(acts.seal_terminal(db, first.clone()), async {
         gate.reached.notified().await;
         assert_eq!(records.terminal_evidence().read(&first_key).await.unwrap().unwrap().value, first);
         *trace.standing.lock() = (5, 11, Standing::default());

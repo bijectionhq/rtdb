@@ -1182,7 +1182,7 @@ mod tests {
         for member in [child, sibling] {
             record_child(&store, founder, member, FORK, None).await.unwrap();
         }
-        let (one, two) = tokio::join!(mark_placed_ever(&store, child), mark_placed_ever(&store, sibling));
+        let (one, two) = futures::join!(mark_placed_ever(&store, child), mark_placed_ever(&store, sibling));
         one.unwrap();
         two.unwrap();
         assert!(lineage(&store, founder).await.unwrap().placed_ever());
@@ -1382,7 +1382,7 @@ mod tests {
         delete_child_entries(&store, parent, child).await.unwrap();
         assert!(lineage(&store, parent).await.unwrap().has_live_children());
 
-        let (first, retry) = tokio::join!(forget_child(&store, parent, child), forget_child(&store, parent, child));
+        let (first, retry) = futures::join!(forget_child(&store, parent, child), forget_child(&store, parent, child));
         first.unwrap();
         retry.unwrap();
         assert!(!lineage(&store, parent).await.unwrap().has_live_children());
@@ -1403,7 +1403,7 @@ mod tests {
             manifest.child_edit = Some(ChildEdit { id: Uuid::new_v4(), child: first, change: ChildChange::Link(born) });
             Ok(true)
         }).await.unwrap();
-        let (retry, other) = tokio::join!(record_child(&store, parent, first, FORK, None), record_child(&store, parent, second, FORK, None));
+        let (retry, other) = futures::join!(record_child(&store, parent, first, FORK, None), record_child(&store, parent, second, FORK, None));
         retry.unwrap();
         other.unwrap();
         assert_eq!(children(&store, parent).await.unwrap(), BTreeSet::from([first, second]));

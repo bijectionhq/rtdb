@@ -513,7 +513,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(timers.armed(&staged).await.unwrap());
 
     fail_adoption.store(false, Ordering::SeqCst);
-    let (first, retry) = tokio::join!(
+    let (first, retry) = futures::join!(
         destination.adopt(db, Some(&orders), from.clone(), &authority),
         destination.adopt(db, Some(&orders), from.clone(), &authority),
     );
@@ -547,7 +547,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty(), "the pool it left can no longer claim it");
     assert!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().is_empty(), "and forgets it");
 
-    let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
+    let (old_fire, new_fire) = futures::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
     assert!(old_fire.unwrap());
     assert!(new_fire.unwrap());
     records.release_route_move(&cell_name, &from, db, &relocation).await.unwrap();
