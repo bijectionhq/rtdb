@@ -782,9 +782,8 @@ impl MemoryDatabase {
             history.retain(|version| version.0 <= cap);
             !history.is_empty()
         });
-        if let Some(member) = &self.member {
-            member.forget_undone(cap);
-        }
+        // Undone cuts cannot answer reads, but a hold must still capture them
+        // until reclaim removes the corresponding history entries.
         self.answers.get_mut().expect("memory answer holds").clear();
         self.reservations.clear();
         self.undo_receipts(cap);

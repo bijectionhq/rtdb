@@ -1355,6 +1355,22 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
 }
 
 #[test]
+fn a_hold_captures_undone_rows_once_even_when_the_table_generation_survives() {
+    use rtdb_typed::submit::{Hold, HoldAt};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "kept", b"unit/subject")]);
+    let cap = db.head;
+    apply(&mut db, 3, vec![put(2, "undone", b"unit/subject")]);
+    db.restore(cap, Timestamp(4)).unwrap();
+    apply(&mut db, 5, vec![Mutation::Erase(EraseUnits {
+        units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
+        hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
+    })]);
+    assert_eq!(held_count(&db), Answer::Count(2));
+}
+
+#[test]
 fn a_held_erase_checks_a_fork_versions_source_label_before_closing_the_unit() {
     use rtdb_typed::submit::{Hold, HoldAt};
     use rtdb_value::labels::LabelScope;
@@ -8829,13 +8845,16 @@ fn series_hold_distinguishes_retained_edits_and_fork_writers_but_counts_inherite
     let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
     apply(&mut parent, 3, vec![put(1)]);
     apply(&mut child, 3, vec![put(1)]);
-    apply(&mut parent, 4, vec![Mutation::Erase(EraseUnits {
+    let cap = parent.head;
+    apply(&mut parent, 4, vec![put(4)]);
+    parent.restore(cap, Timestamp(5)).unwrap();
+    apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
         hold: Some(Hold { id: b"legal".to_vec(), at: HoldAt::Source }),
     })]);
-    // Four original Puts including the displaced and retracted ones, then one per writer.
-    assert_eq!(held_count(&parent), Answer::Count(6));
-    child.purge(Timestamp(5)).unwrap();
+    // Four originals, one per writer and one undone but still retained.
+    assert_eq!(held_count(&parent), Answer::Count(7));
+    child.purge(Timestamp(7)).unwrap();
     for db in [&parent, &child] {
         assert!(db.history.values().all(|entry| entry.feed.iter().all(|event| !matches!(
             &event.change.action, ChangeAction::InstantSeries(Edit { op: Op::Put(_), .. })

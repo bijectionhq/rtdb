@@ -70,10 +70,6 @@ impl MemberHistory {
         }
     }
 
-    pub(super) fn forget_undone(&self, cap: u64) {
-        self.0.lock().expect("memory member history").retain(|position, _| *position <= cap);
-    }
-
     pub(super) fn forget_before(&self, floor: u64) {
         let mut cuts = self.0.lock().expect("memory member history");
         *cuts = cuts.split_off(&floor);
@@ -269,7 +265,6 @@ impl Family {
             let Some(member) = self.members[&id].lease.upgrade() else { continue };
             let closed = self.closed_units(id);
             let mut incarnations = BTreeSet::new();
-            // The newest admitted cut of an incarnation contains its earlier versions.
             for (position, state, feed) in member.newest_first()? {
                 // A fork can retain an inherited winner after its parent's cut was reclaimed.
                 for (key, rows) in &state.instant_series {
@@ -305,7 +300,8 @@ impl Family {
                         .ok_or(Refusal::EvidenceUnavailable)?);
                 }
                 for (name, table) in &state.tables {
-                    if name.is_legal_hold() || !incarnations.insert((name.clone(), table.generation)) {
+                    // A restore may reuse a table generation without its undone versions.
+                    if name.is_legal_hold() || !incarnations.insert((state.incarnation, name.clone(), table.generation)) {
                         continue;
                     }
                     for event in table.unit_events(&digests)
