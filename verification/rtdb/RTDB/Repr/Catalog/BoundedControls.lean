@@ -44,6 +44,58 @@ theorem retry_names_do_not_bind_a_distinct_descriptor :
       (Bounded.step bounded 4 (.publication changed)).1 = bounded ∧
       Catalog.decide reference 4 changed = .refused (.outputNotFresh 1) := by decide
 
+/-- A successful removal frames serving, but a prior positive retry
+survives exactly when neither side loses a lifetime. This concerns the
+bounded name decision only, without attributing the original descriptor. -/
+theorem retry_after_removal (state next : State) (atPos : Pos) (names : List Name)
+    (pub : Publication) (seen : retry state pub = true)
+    (removed : step state atPos (.removed names) = (next, .applied)) :
+    servingView next.view = servingView state.view ∧
+      (retry next pub = true ↔
+        (∀ file ∈ pub.outputs, file.name ∉ names) ∧ (∀ name ∈ pub.inputs, name ∉ names)) := by
+  unfold step at removed
+  split at removed
+  next =>
+    cases removed
+    refine ⟨rfl, ?_⟩
+    simp only [retry, Bool.and_eq_true, List.all_eq_true, State.view, TableCat.bornNames,
+      List.contains_iff_mem, List.mem_map, List.any_eq_true, beq_iff_eq,
+      List.mem_filter, Bool.not_eq_true', Bool.eq_false_iff] at seen ⊢
+    obtain ⟨⟨nonempty, outputs⟩, inputs⟩ := seen
+    constructor
+    · rintro ⟨⟨_, out⟩, ins⟩
+      constructor
+      · intro file h
+        obtain ⟨life, ⟨_, kept⟩, same⟩ := out file h
+        rw [← same]
+        exact kept
+      · intro name h
+        obtain ⟨life, ⟨_, kept⟩, same, _⟩ := ins name h
+        rw [← same]
+        exact kept
+    · rintro ⟨out, ins⟩
+      refine ⟨⟨nonempty, ?_⟩, ?_⟩
+      · intro file h
+        obtain ⟨life, mem, same⟩ := outputs file h
+        exact ⟨life, ⟨mem, by rw [same]; exact out file h⟩, same⟩
+      · intro name h
+        obtain ⟨life, mem, same, closed⟩ := inputs name h
+        exact ⟨life, ⟨mem, by rw [same]; exact ins name h⟩, same, closed⟩
+  next => contradiction
+
+theorem two_replacements_same_live_different_retry :
+    let file := fun name => (⟨name, name, name, 1, 2, true⟩ : File)
+    let initial := { flush with outputs := [file 1] }
+    let first := { flush with base := 3, inputs := [1], tail := none, outputs := [file 2] }
+    let second := { first with base := 4, inputs := [2], outputs := [file 3] }
+    let a := (step {} 3 (.publication initial)).1
+    let b := (step a 4 (.publication first)).1
+    let c := (step b 5 (.publication second)).1
+    let d := (step c 6 (.removed [1])).1
+    c.live = [file 3] ∧ servingView c.view = servingView d.view ∧
+      step c 7 (.publication first) = (c, .alreadyApplied) ∧
+      step d 7 (.publication first) = (d, .refused (.inputNotLive 1)) := by decide
+
 theorem removed_names_require_writer_freshness :
     let original : File := ⟨1, 10, 20, 1, 2, true⟩
     let replacement : File := ⟨2, 11, 21, 1, 2, true⟩
@@ -88,6 +140,8 @@ theorem a_late_plan_still_needs_the_current_erase_mask :
 #print axioms applied_views_agree
 #print axioms empty_output_retry_refuses_without_change
 #print axioms retry_names_do_not_bind_a_distinct_descriptor
+#print axioms retry_after_removal
+#print axioms two_replacements_same_live_different_retry
 #print axioms removed_names_require_writer_freshness
 #print axioms invalid_witness_payloads_can_differ
 #print axioms a_stale_live_entry_does_not_override_its_closed_life

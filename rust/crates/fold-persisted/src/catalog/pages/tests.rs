@@ -310,6 +310,41 @@ fn a_prepared_publication_can_borrow_only_the_current_checkpoint_page() {
 }
 
 #[tokio::test]
+async fn retry_after_two_replacements_depends_on_retained_lifetimes() {
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cold = || PageCache::new(MemoryBudget::new(0));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
+    let replace = |base, input, out| CatalogEvent::Publish(PublishRecord::new(&Publication {
+        table_oid: oid(&table()), base: Lsn(base), inputs: vec![output(input).name], tail: None,
+        outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+    }, vec![l0(out)]).unwrap());
+    let first = replace(2, 100, 101);
+    let initial = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(3), &first).unwrap();
+    let root = written(&initial, &empty, &store).await;
+    let opened = BoundedCatalog::install(root, store.clone(), names.clone(), cold(), &crate::BaseHead).await.unwrap();
+    let next = opened.step_loaded(Version(4), &replace(3, 101, 102), &NeverReadsSketches).await.unwrap().unwrap();
+    let root = written(&next, &opened, &store).await;
+    let retained = BoundedCatalog::install(root, store.clone(), names.clone(), cold(), &crate::BaseHead).await.unwrap();
+    let input = output(100).name;
+    let prior = retained.loaded_cat(&table()).await.unwrap();
+    assert_eq!(prior.life_of(&input).unwrap().removed, Some(Version(3)));
+    assert_eq!(prior.life_of(&output(101).name).unwrap().removed, Some(Version(4)));
+    let removed = retained.step_loaded(Version(5), &CatalogEvent::Removed(vec![input]), &NeverReadsSketches)
+        .await.unwrap().unwrap();
+    let root = written(&removed, &retained, &store).await;
+    let released = BoundedCatalog::install(root, store, names, cold(), &crate::BaseHead).await.unwrap();
+    let after = released.loaded_cat(&table()).await.unwrap();
+    assert!(after.life_of(&input).is_none());
+    assert_eq!(prior.live().map(|file| file.object).collect::<Vec<_>>(), [output(102)]);
+    assert_eq!(after.live().map(|file| file.object).collect::<Vec<_>>(), [output(102)]);
+    for (catalog, expected) in [(&retained, Decision::AlreadyApplied), (&released, Decision::InputNotLive(input))] {
+        let refusal = catalog.step_loaded(Version(6), &first, &NeverReadsSketches).await.unwrap().unwrap_err();
+        assert_eq!(refusal, CatalogRefusal::from(expected));
+    }
+}
+
+#[tokio::test]
 async fn published_table_bodies_reload_through_the_shared_page_cache() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let names = rtdb_keys::memory::object_name_key();

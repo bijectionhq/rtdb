@@ -6,6 +6,10 @@ Spec: [catalog.allium](../../spec/catalog.allium) · Lean namespace: `RTDB.Catal
 
 `rtdb-catalog` owns table publication and file lifetimes.
 The scan catalog projects the live descriptors of each table at the captured cut.
+A retry can need lifetimes that no longer appear in this projection.
+After A is replaced by B and B by C, retrying A to B can still return `AlreadyApplied`.
+Once `Removed` forgets A, the same retry encounters `InputNotLive` while C is still the sole live file.
+The bounded name check cannot authenticate a changed descriptor, settle an erase or authorize `Removed`.
 Each descriptor names its data, metadata and derived objects explicitly.
 `rtdb-fold-persisted` owns the paged root images.
 `rtdb-format::table_keys` validates trie keys and artefact packs and owns their typed invalid-input codes.
