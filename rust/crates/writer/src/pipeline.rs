@@ -995,7 +995,7 @@ fn missing_receipt() -> Anomaly {
     Anomaly::from_code(
         crate::errors::MISSING_RECEIPT,
         "The committed transaction did not produce a receipt",
-    )
+    ).with_prior_use_unknown()
 }
 
 

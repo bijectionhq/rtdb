@@ -769,12 +769,17 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A binding verdict records the binding point on the carrier share when installing positive fold state.
 -- Cancellation before constructing the writer future preserves the prior standing, even after successful admission.
 -- Before calling the writer the session arms InDoubt and restores the previous standing only on return, immediately before classifying that reply.
+-- The first writer poll may still be verifying claims, waiting for queue capacity or preparing reads.
+-- Queue transfer lets the actor continue after cancellation and precedes its reservation of unpublished room for a fresh order.
+-- Neither the first poll nor a later unrecorded refusal establishes whether an earlier order obtained that reservation.
 -- Dropping the pending send leaves the surviving call in doubt even when no cancellation branch runs.
 -- Dropping the entire call leaves no local standing or public reply and does not retract queued work.
 -- Prior-use uncertainty on a reply takes precedence over retryable reasons and KeyConflict.
 -- Only a definite comparison can send the caller to the original anchor for a taken-key abort.
 -- A stopped adapter submit or publication after polling reports prior use unknown without a recorded cut.
 -- Interrupted lookup provides no new decision, including when a later attempt can reach a successor.
+-- Missing or mismatched applied receipts, failed projection of a recorded decision and failed session result construction preserve the diagnostic with prior use unknown.
+-- A recorded refusal returned successfully still carries its original transaction position and assigned time.
 -- Failure to disclose the ordered outcome, admission or exact seal returns MAY_HAVE_APPLIED without inventing a refusal stamp or freeing armed placements.
 -- Withdrawal stops the current send with no effect, while equivocation stops with possible effect.
 -- Neither is retried automatically and neither clears an earlier outstanding send.

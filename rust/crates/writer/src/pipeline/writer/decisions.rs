@@ -1281,7 +1281,9 @@ impl WriterCore {
             resolved.receipt = self.write_view().disclose_admission(resolved.receipt).await?;
         }
         if !matches!(order, TransactionOrder::Granted { .. } | TransactionOrder::Typed { grant: Some(_), .. }) {
-            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await?.into_receipt();
+            let recorded = resolved.new_position.is_some() || resolved.receipt.replayed;
+            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.authority()).await
+                .map_err(|error| if recorded { error.with_prior_use_unknown() } else { error })?.into_receipt();
         }
         if !request.validates_only() && !resolved.receipt.replayed {
             self.require_live_seat().map_err(interrupted)?;

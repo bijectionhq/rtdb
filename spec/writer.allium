@@ -569,6 +569,10 @@ rule GroupCommitQueuedWrites {
     -- Embedded receipts expose that same coordinate as the version of the recorded cut.
     -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Each completed writer burst reports monotonic staging, longest intake, capacity and outstanding-append waits.
+    -- Apply hands back the inclusive interval from the first accepted position to the confirmed tail.
+    -- Each fresh waiter requires an original receipt for its database and retry key whose stream version maps to its own interval position.
+    -- Failure to match after publication reports prior use unknown to that waiter and its joiners.
+    -- A replacement covering that same interval cannot release the old sender's callback.
     -- Ordered append diagnostics derive applied <= quorum-confirmed <= submitted <= decided in log positions for one database and writer epoch.
     -- The stream maps the speculative decision version to a log position, and only a sent group extends the submitted tail.
     -- The exact successful oldest landing confirms its group before publication advances the applied prefix.

@@ -2026,13 +2026,26 @@ async fn dropping_a_queued_caller_does_not_withdraw_its_decision() {
     let (input, mut queue) = mpsc::channel(1);
     let actor = std::mem::replace(&mut writer.input, input);
     let request = put(1, 1, "queued");
+    {
+        let permit = writer.input.reserve().await.unwrap();
+        let mut waiting = std::pin::pin!(writer.transact(request.clone()));
+        assert!(futures::poll!(waiting.as_mut()).is_pending());
+        drop(permit);
+    }
+    assert!(matches!(queue.try_recv(), Err(mpsc::error::TryRecvError::Empty)));
     let queued = tokio::select! {
         work = queue.recv() => work.unwrap(),
         reply = writer.transact(request.clone()) => panic!("reply before dequeue: {reply:?}"),
     };
+    drop(queue);
+    assert_eq!(writer.transact(request.clone()).await.unwrap_err().code, crate::errors::WRITE_PIPELINE_CLOSED);
     writer.input = actor;
     writer.input.send(queued).await.unwrap();
     let original = writer.tx_status(&request.key).await.unwrap();
+    let later = writer.transact(put(2, 1, "queued")).await.unwrap();
+    assert!(later.basis.position() > original.basis.position());
+    assert!(later.system_time > original.system_time);
+    assert_eq!(writer.transact(put(1, 1, "changed")).await.unwrap_err().code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let retry = writer.transact(request).await.unwrap();
     assert!(retry.replayed);
     assert_eq!(retry, original);

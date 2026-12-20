@@ -8,6 +8,7 @@ inductive Reply where
   deriving Repr, DecidableEq
 
 structure Group where
+  sender : Nat
   basis : Nat
   last : Nat
   nonempty : basis < last
@@ -24,11 +25,11 @@ inductive State where
   deriving Repr, DecidableEq
 
 inductive Event where
-  | committed (identityMatches : Bool) (applied : Nat)
-  | refused (identityMatches : Bool)
-  | unavailable (identityMatches : Bool)
-  | checked (head : Nat) (matched : Option Nat) (mine : Bool) (applied : Nat)
-  | applied (through : Nat)
+  | committed (installed applied : Nat)
+  | refused (installed : Nat)
+  | unavailable (installed : Nat)
+  | checked (head : Nat) (matched : Option Nat) (installed : Nat) (applied : Nat)
+  | applied (installed through : Nat)
   | authorityLost
   deriving Repr, DecidableEq
 
@@ -43,18 +44,22 @@ def step (group : Group) (state : State) (event : Event) : State × Option Reply
   match state, event with
   | .finished _, _ => (state, none)
   | .pending _, .authorityLost => finish .unknown
-  | .pending (.appending _ _), .committed true applied => ackWhenApplied group applied
-  | .pending (.appending first uncertain), .refused true =>
-    finish (if Session.canRefuse uncertain (first == group.basis + 1) then .refused else .unknown)
-  | .pending (.appending first _), .unavailable true => (.pending (.checking (first - 1)), none)
-  | .pending (.checking minimumMatch), .checked head matched mine applied =>
+  | .pending (.appending _ _), .committed installed applied =>
+    if installed = group.sender then ackWhenApplied group applied else finish .unknown
+  | .pending (.appending first uncertain), .refused installed =>
+    if installed ≠ group.sender then finish .unknown
+    else finish (if Session.canRefuse uncertain (first == group.basis + 1) then .refused else .unknown)
+  | .pending (.appending first _), .unavailable installed =>
+    if installed ≠ group.sender then finish .unknown else (.pending (.checking (first - 1)), none)
+  | .pending (.checking minimumMatch), .checked head matched installed applied =>
     let matching := matched.filter (minimumMatch ≤ ·)
-    if !mine then finish .unknown
-    else match Session.afterUnavailable group.basis group.last head matching mine with
+    if installed ≠ group.sender then finish .unknown
+    else match Session.afterUnavailable group.basis group.last head matching true with
       | .committed => ackWhenApplied group applied
       | .resend first => (.pending (.appending first true), none)
       | .unknown => finish .unknown
-  | .pending .committed, .applied through => ackWhenApplied group through
+  | .pending .committed, .applied installed through =>
+    if installed = group.sender then ackWhenApplied group through else finish .unknown
   | _, _ => (state, none)
 
 private theorem reply_finishes (group : Group) (state : State) (event : Event) {reply : Reply}
@@ -86,25 +91,40 @@ theorem at_most_one_reply (group : Group) (state : State) (events : List Event) 
     | some reply => simp [advance, report, reply_finishes group state event report, finished_silent]
 
 theorem refusal_needs_an_original_attempt (group : Group) {first : Nat} {uncertain : Bool}
-    (report : (step group (.pending (.appending first uncertain)) (.refused true)).2 = some .refused) :
+    (report : (step group (.pending (.appending first uncertain)) (.refused group.sender)).2 = some .refused) :
     uncertain = false ∧ first = group.basis + 1 := by
   cases uncertain <;> simp [step, finish, Session.canRefuse] at report ⊢ <;> exact report
 
 theorem commit_waits_for_apply (group : Group) {first applied : Nat} {uncertain : Bool}
     (behind : applied < group.last) :
-    step group (.pending (.appending first uncertain)) (.committed true applied) =
+    step group (.pending (.appending first uncertain)) (.committed group.sender applied) =
       (.pending .committed, none) := by
   simp [step, ackWhenApplied, Session.ackIfApplied, RTDB.Read.Ack.mayAcknowledge, Nat.not_le_of_lt behind]
 
+/-- The sending writer allocation survives an in-place roll. A replacement
+cannot release the old callback, even after installing the identical prefix. -/
+theorem installed_reply (group : Group) (installed applied : Nat) :
+    (step group (begin group) (.committed installed applied)).2 = some .ack ↔
+      installed = group.sender ∧ group.last ≤ applied := by
+  have positive : 0 < group.last := Nat.lt_of_le_of_lt (Nat.zero_le _) group.nonempty
+  by_cases same : installed = group.sender <;> by_cases covered : group.last ≤ applied <;>
+    simp [step, begin, same, covered, ackWhenApplied, Session.ackIfApplied,
+      RTDB.Read.Ack.mayAcknowledge, positive, finish]
+
+theorem replaced_during_apply (group : Group) (installed applied : Nat)
+    (changed : installed ≠ group.sender) :
+    step group (.pending .committed) (.applied installed applied) = (.finished .unknown, some .unknown) := by
+  simp [step, changed, finish]
+
 theorem uncertain_retry_reports_unknown :
-    let group : Group := ⟨4, 6, by decide⟩
-    advance group (begin group) [.unavailable true, .checked 5 (some 5) true 4,
-      .refused true, .applied 6] = [.unknown] := by decide
+    let group : Group := ⟨7, 4, 6, by decide⟩
+    advance group (begin group) [.unavailable 7, .checked 5 (some 5) 7 4,
+      .refused 7, .applied 7 6] = [.unknown] := by decide
 
 theorem committed_group_waits_for_apply_and_replies_once :
-    let group : Group := ⟨4, 6, by decide⟩
-    advance group (begin group) [.committed false 6, .committed true 5, .applied 5,
-      .applied 6, .applied 7] = [.ack] := by decide
+    let group : Group := ⟨7, 4, 6, by decide⟩
+    advance group (begin group) [.committed 7 5, .applied 7 5,
+      .applied 7 6, .applied 7 7] = [.ack] := by decide
 
 /-- A session can see the first writer poll and the delivered reply, not the
 actor's later work. Only non-deciding attempts enter the retry prefix.
@@ -175,16 +195,58 @@ theorem abandoned_send {width : Nat} (nonempty : width ≠ 0) (sent : List Nat)
   rw [held, withdrawn, closed]
   exact ⟨doubt_absorbing later, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- Cuts of an unanswered local order. Reserve and prefetch are inside
+the first poll. Only send_boxed_work transfers ownership. Resource
+admission and publication are later actor actions. -/
+inductive OrderCut where
+  | unpolled | preparing | queued | admitted | published
+
+def OrderCut.observation : OrderCut → Unsettled
+  | .unpolled => .beforePoll
+  | .preparing | .queued | .admitted | .published => .dropped
+
+def OrderCut.handedOff : OrderCut → Bool
+  | .unpolled | .preparing => false
+  | .queued | .admitted | .published => true
+
+def OrderCut.reserved : OrderCut → Bool
+  | .unpolled | .preparing | .queued => false
+  | .admitted | .published => true
+
+theorem queue_does_not_imply_admission :
+    OrderCut.queued.handedOff = OrderCut.admitted.handedOff ∧
+    OrderCut.queued.observation = OrderCut.admitted.observation ∧
+    OrderCut.queued.reserved = false ∧ OrderCut.admitted.reserved = true := ⟨rfl, rfl, rfl, rfl⟩
+
+theorem poll_cannot_locate_handoff
+    (predict : Unsettled → Bool) :
+    ¬ ∀ cut : OrderCut, predict cut.observation = cut.handedOff := by
+  intro knows
+  have impossible : false = true := (knows .preparing).symm.trans (knows .published)
+  contradiction
+
+theorem unanswered_prefix (cut : OrderCut) (polled : cut ≠ .unpolled)
+    (later : List Unsettled) :
+    (cut.observation :: later).foldl afterSend .clean = .inDoubt := by
+  cases cut with
+  | unpolled => contradiction
+  | preparing | queued | admitted | published => exact doubt_absorbing later
+
+theorem unanswered_then_refused (cut : OrderCut) (polled : cut ≠ .unpolled)
+    (later : List Unsettled) :
+    (cut.observation :: .returned .definite :: later).foldl afterSend .clean = .inDoubt :=
+  unanswered_prefix cut polled (.returned .definite :: later)
+
 /-- The queued actor can finish either way after the caller stops polling.
 An unpolled send did not enter the queue and preserves earlier doubt. -/
 theorem dropped_reply_pair (later : List Unsettled) :
-    let group : Group := ⟨4, 6, by decide⟩
-    advance group (begin group) [.committed true 6] = [.ack] ∧
-    advance group (begin group) [.refused true] = [.refused] ∧
+    let group : Group := ⟨7, 4, 6, by decide⟩
+    advance group (begin group) [.committed 7 6] = [.ack] ∧
+    advance group (begin group) [.refused 7] = [.refused] ∧
     afterSend .clean .beforePoll = .clean ∧
     afterSend .inDoubt .beforePoll = .inDoubt ∧
-    (Unsettled.dropped :: .returned .definite :: later).foldl afterSend .clean = .inDoubt := by
+    (OrderCut.published.observation :: .returned .definite :: later).foldl afterSend .clean = .inDoubt := by
   dsimp only
-  exact ⟨by decide, by decide, rfl, rfl, doubt_absorbing later⟩
+  exact ⟨by decide, by decide, rfl, rfl, unanswered_then_refused .published (by intro h; cases h) later⟩
 
 end RTDB.Writer.Outcome

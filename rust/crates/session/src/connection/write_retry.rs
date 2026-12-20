@@ -76,7 +76,9 @@ pub async fn complete_write(
                 .map_err(Anomaly::with_prior_use_unknown)?;
             if original.key != key { return Err(wrong_receipt()); }
             let error = Anomaly::from_code(crate::errors::IDEMPOTENCY_CONFLICT, "The idempotency key names a different transaction");
-            Ok(TransactionResult::Aborted { tx_key: tx_key(&original)?, error: Some(RetainedAnomaly::new(error, memory)?) })
+            let tx_key = tx_key(&original)?;
+            let retained = RetainedAnomaly::new(error, memory).map_err(Anomaly::with_prior_use_unknown)?;
+            Ok(TransactionResult::Aborted { tx_key, error: Some(retained) })
         }
         Decided::Receipt(receipt) => receipt_result(receipt, memory),
     }
@@ -88,10 +90,10 @@ pub(crate) fn receipt_result(receipt: OrderedReceipt, memory: &Arc<MemoryBudget>
     match receipt.outcome {
         Outcome::Then => Ok(TransactionResult::Committed { tx_key: tx_key(&receipt)? }),
         Outcome::Refused { ref error } => {
-            let error = RetainedAnomaly::new(error.clone(), memory)?;
+            let error = RetainedAnomaly::new(error.clone(), memory).map_err(Anomaly::with_prior_use_unknown)?;
             Ok(TransactionResult::Aborted { tx_key: tx_key(&receipt)?, error: Some(error) })
         }
-        ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}"))),
+        ref outcome => Err(Anomaly::from_code(crate::errors::SESSION_OUTCOME, format!("A session write settled {outcome:?}")).with_prior_use_unknown()),
     }
 }
 
@@ -211,7 +213,7 @@ fn is_in_doubt(error: &Anomaly) -> bool {
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
     let tx_id = i64::try_from(receipt.basis.position())
-        .map_err(|_| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id"))?;
+        .map_err(|_| Anomaly::from_code(crate::errors::SESSION_OUTCOME, "A receipt's position exceeds a transaction id").with_prior_use_unknown())?;
     Ok(TransactionKey { tx_id: TxId(tx_id), system_time: receipt.system_time })
 }
 
@@ -546,6 +548,23 @@ mod tests {
         assert_eq!(refused.kind, Kind::Conflict(ConflictKind::SerializationFailure));
         assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
         assert_eq!(conflicts.count(), 1, "the node that refused counts it once");
+    }
+
+    #[tokio::test]
+    async fn a_decision_that_cannot_be_exposed_is_not_a_definite_refusal() {
+        let writer = FakeWriter::default();
+        writer.0.lock().unwrap().decisions.push_back(Outcome::Then);
+        commit(&writer, FirstAttempt::None, None).await.unwrap();
+        {
+            let mut rows = writer.0.lock().unwrap();
+            let (_, receipt) = rows.decided.get_mut(&client_key().ledger_key()).unwrap();
+            receipt.basis = rtdb_value::coord::Cut::new(receipt.basis.database_id(), u64::MAX);
+        }
+        let error = commit(&writer, FirstAttempt::None, None).await.err().unwrap();
+        assert_eq!(error.code, crate::errors::SESSION_OUTCOME);
+        assert!(error.prior_use_unknown());
+        assert_eq!(error.retry(), Retry::ResolveFirst);
+        assert_eq!(writer.0.lock().unwrap().applied, 1);
     }
 
     #[tokio::test]

@@ -64,6 +64,17 @@ Its commit reaches the writer under that typed `RetryIdentity` (or, without one,
 `Submitting::send` arms doubt before polling and restores the previous standing only when the writer returns a reply to classify.
 A dropped pending future leaves that doubt with the surviving caller.
 The session cannot observe the exact enqueue point inside the writer.
+The first poll can stop in claim verification, queue reservation or prefetch.
+Only `send_boxed_work` transfers ownership.
+For a fresh decision `admit` or `admit_prepared` reserves unpublished room and `Sequencer::grant` assigns the aligned version and time from the batch floor and predecessor.
+The original decision records its admission sample separately from its assigned time.
+`Prepared::acknowledge` checks packet coverage and settlement before `LoggedGroup::confirm` binds the FIFO interval.
+`publish_staged_with_evidence` checks the sending writer allocation and settlement again across apply.
+`applied_receipt` matches the original database, key and mapped position before scope projection.
+The ordered predecessor and staged transaction carry namespace and intent, which a receipt key alone cannot reconstruct.
+A joined retry instead reads its own anchored slot.
+A missing receipt, failed disclosure or failure to construct the session result preserves the reason with prior use unknown.
+Group acknowledgement, successful projection, delivery to the waiter and client observation are separate events.
 `WriterHandle::order` can distinguish a closed queue from loss of the reply sender after ownership passes to the actor.
 A closed receiver leaves the actor free to publish.
 A recovering seat or fenced receipt refresh cannot turn its last local prefix into a current negative answer.

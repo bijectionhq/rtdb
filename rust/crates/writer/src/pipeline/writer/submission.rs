@@ -428,6 +428,14 @@ pub(super) async fn burst(
     time.report(&database.options.database, elapsed, pipeline_depth);
 }
 
+/// The actor has already published. A missing or misdirected answer cannot certify non-application.
+fn applied_receipt(database: &WriterCore, key: &TxKey, position: Lsn, receipt: Option<Receipt>) -> Result<Receipt> {
+    receipt.filter(|receipt| {
+        !receipt.replayed && receipt.key == key.key && receipt.basis.database_id() == database.database_id()
+            && database.state().stream.lsn(receipt.basis.version()) == Some(position)
+    }).ok_or_else(missing_receipt)
+}
+
 async fn drive(
     database: &mut WriterCore,
     status: &Observations,
@@ -731,15 +739,7 @@ async fn drive(
         intake.published += waiters.len();
         for (work, position) in waiters.into_iter().zip(positions.map(Lsn)) {
             let key = work.key();
-            let result = match receipts.next() {
-                Some(receipt)
-                    if database.state().stream.lsn(Version(receipt.basis.position())) == Some(position)
-                        && receipt.key == key.key =>
-                {
-                    Ok(receipt)
-                }
-                _ => Err(missing_receipt()),
-            };
+            let result = applied_receipt(database, &key, position, receipts.next());
             let Work { origin, timing, .. } = work;
             joined.answer_parts(database, key, origin, timing, result).await;
         }
@@ -1644,7 +1644,8 @@ impl JoinedRetries {
                 Self::answer_joined_retries(database, retries).await;
             }
             let answer = database.write_view().project_receipt(receipt, origin.transaction().authority()).await
-                .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt);
+                .map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+                .map_err(Anomaly::with_prior_use_unknown);
             if let Some(timing) = timing { timing.report(database.options.monotonic.now()); }
             origin.reply(database, answer).await;
         })
@@ -1668,7 +1669,8 @@ impl JoinedRetries {
             // Joining reserves a turn, not an outcome. The committed row at the retry's anchor
             // decides even when a later member of the acknowledged group redacted the body.
             let answer = async {
-                let replayed = match view.retry_receipt(&retry.request, scope, None).await? {
+                let verdict = view.retry_receipt(&retry.request, scope, None).await.map_err(Anomaly::with_prior_use_unknown)?;
+                let replayed = match verdict {
                     Some(RetryVerdict::Replay(found)) => found,
                     Some(RetryVerdict::KeyConflict(found)) =>
                         return Err(view.retry_conflict(found, scope, &retry.request).await),
@@ -1677,6 +1679,7 @@ impl JoinedRetries {
                 };
                 let answer = if replayed.replayed { view.disclose_admission(replayed).await? } else { replayed };
                 view.project_receipt(answer, scope).await.map(rtdb_tx::ledger::ProjectedReceipt::into_receipt)
+                    .map_err(Anomaly::with_prior_use_unknown)
             }.await;
             if let Some(timing) = retry.timing { timing.report(database.options.monotonic.now()); }
             retry.origin.reply(database, answer).await;
@@ -2281,6 +2284,32 @@ mod tests {
         let second_frame = view.original_home_frame(second, view.cut_lsn(second.version()).unwrap(), HomeFrameLookup::Acknowledged)
             .await.unwrap().unwrap();
         assert_eq!(first_frame.witness, second_frame.witness);
+    }
+
+    #[tokio::test]
+    async fn only_the_original_at_the_waiters_offset_can_answer_publication() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let generation = writer.seat.phase.serving().unwrap().pipeline.generation();
+        let (first, _) = work(put(1, 1, "same"), epoch, generation);
+        let (other, _) = work(put(2, 1, "same"), epoch, generation);
+        let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch },
+            rtdb_tx::adapter::FreshPremises { generation: Some(generation) }).await.unwrap().receipt;
+        let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
+        let key = first.key();
+        assert_eq!(applied_receipt(&writer, &key, at, Some(receipt.clone())).unwrap(), receipt);
+        for refusal in [
+            applied_receipt(&writer, &key, at, None),
+            applied_receipt(&writer, &key, Lsn(at.0 + 1), Some(receipt.clone())),
+            applied_receipt(&writer, &other.key(), at, Some(receipt.clone())),
+            applied_receipt(&writer, &key, at, Some(Receipt { replayed: true, ..receipt })),
+        ] {
+            let error = refusal.unwrap_err();
+            assert_eq!(error.code, crate::errors::MISSING_RECEIPT);
+            assert!(error.prior_use_unknown());
+        }
     }
 
     #[tokio::test]

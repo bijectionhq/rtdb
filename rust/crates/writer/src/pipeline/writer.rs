@@ -3305,7 +3305,7 @@ impl WriteView<'_> {
         let projected = self.project_with_labels(receipt, labels).await;
         match projected {
             Ok(projected) => rtdb_tx::ledger::SubmitRefusal::KeyConflict { receipt: projected }.into(),
-            Err(error) => error,
+            Err(error) => error.with_prior_use_unknown(),
         }
     }
 

@@ -1032,8 +1032,8 @@ class WriterShellTests(ShellCase):
              'let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_front().expect("the batch that landed");',
              'let InFlight { waiters, writer_epoch, sent_at, through, .. } = flight.pop_back().expect("the batch that landed");'),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             "flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through });",
-             "flight.push_front(InFlight { waiters, writer_epoch, sent, sent_at, through });"),
+             "flight.push_back(InFlight { waiters, writer_epoch, sent, sent_at, through, bytes: encoded_group_bytes.max(1) });",
+             "flight.push_front(InFlight { waiters, writer_epoch, sent, sent_at, through, bytes: encoded_group_bytes.max(1) });"),
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "*gate = SendGate::Busy;", "*gate = SendGate::Open;"),
             ("nothing is sent behind a group that holds, and a group reserves deadlines only after older sends returned",
@@ -1236,6 +1236,13 @@ class WriterShellTests(ShellCase):
              "decisions.push(GroupDecision::Missed(repair));", "break;"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
+    def test_group_reply_requires_the_original_occurrence(self):
+        law = "fresh replies require the original database key and mapped waiter position"
+        for original in ("!receipt.replayed", "receipt.key == key.key",
+                         "receipt.basis.database_id() == database.database_id()",
+                         "database.state().stream.lsn(receipt.basis.version()) == Some(position)"):
+            self.check_rejected_replacements("group-commit", law, original, ("true",))
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
         shell = "group-commit"

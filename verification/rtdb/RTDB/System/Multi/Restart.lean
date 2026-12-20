@@ -1,3 +1,4 @@
+import RTDB.Writer.Sequencer
 import RTDB.Writer.Outcome
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.NativeHistory
@@ -1978,7 +1979,7 @@ namespace RTDB.System.Multi.RecoveredImage
 open _root_.Logkeeper.Ideal _root_.Logkeeper.Composition
 open RTDB.Core.Resolve
 open RTDB.Repr.Catalog
-open RTDB.Writer.Outcome (Unsettled afterSend doubt_absorbing)
+open RTDB.Writer.Outcome (Unsettled OrderCut afterSend unanswered_prefix)
 
 variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
   {states : Nat → Sys Nat W B X}
@@ -1989,11 +1990,12 @@ variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
 /-- A failed installation has no directory answer. Pending includes an
 occupied but masked key and a fingerprint conflict. Neither supplies a
 recorded refusal stamp to the submitter. -/
-theorem unanswered_inquiry (answer : Option (Retained.Observation A))
+theorem unanswered_inquiry (cut : OrderCut) (polled : cut ≠ .unpolled)
+    (answer : Option (Retained.Observation A))
     (pending : ∀ p d, answer ≠ some (.original p d)) (later : List Unsettled) :
     (answer.map Retained.Observation.settlement).getD .pending = .pending ∧
-    (Unsettled.dropped :: later).foldl afterSend .clean = .inDoubt := by
-  refine ⟨?_, doubt_absorbing later⟩
+    (cut.observation :: later).foldl afterSend .clean = .inDoubt := by
+  refine ⟨?_, unanswered_prefix cut polled later⟩
   cases answer with
   | none => rfl
   | some observation =>
@@ -2064,5 +2066,103 @@ theorem new_order_after_interruption (es : List (Retained.Event A))
   obtain ⟨body, found, _⟩ := absorbed_row es legal old member
   have vacant := fresh.1.2
   simp [same, found] at vacant
+
+/-- At the serialized predecessor, the owner has reserved resources and
+completed the route judgment. The sequencer supplies the actual position
+and time. No append verdict or miss from a previous inquiry is supplied. -/
+theorem granted_order (es : List (Retained.Event A))
+    (legal : orderedEvents (Retained.project []) es)
+    (turn : Retained.Turn A) (basis : StreamBasis) (p : Nat)
+    (previous : Option Int) (floor : Int)
+    (grant : RTDB.Writer.Sequencer.Grant) (decision : Retained.Decision A)
+    (issued : RTDB.Writer.Sequencer.grantOne .aligned ⟨basis.offset⟩ .owner floor turn.grant p
+      previous (RTDB.Writer.Sequencer.Request.observed floor false) = .ok grant)
+    (timed : grant.time = .ok turn.assigned)
+    (free : turn.pending.any (Retained.joins turn.request.slot) = false)
+    (ready : turn.ready (Retained.project es) = true)
+    (vacant : Retained.admissible (Retained.project es) turn.request.slot)
+    (window : Retained.checkWindow (Retained.project es) turn = .valid)
+    (route : turn.result = some decision) :
+    let tx : Retained.Tx A := ⟨turn.request, turn.grant, turn.assigned, decision, turn.units, turn.sample⟩
+    Retained.judge (Retained.project es) turn = .append tx ∧
+    p + basis.offset = tx.pos ∧ grant.version = tx.pos ∧
+    Core.History.Time.assign none previous (.observed floor) = .ok tx.time ∧ floor ≤ tx.time ∧
+    (∀ old, Retained.Event.tx old ∈ es → tx.request.slot ≠ old.request.slot) ∧
+    (∀ future : List (Retained.Event A), ¬ Retained.admissible
+      (future.foldl Retained.step (Retained.step (Retained.project es) (.tx tx))) tx.request.slot) := by
+  obtain ⟨aligned, version, _, stamp⟩ := RTDB.Writer.Sequencer.grantOne_ok issued
+  have empty : (Retained.project es).rows turn.request.slot = none := by
+    simpa using vacant.2
+  have miss : Retained.observe (Retained.project es) (.retry turn.request)
+      turn.retention true true = .miss := by
+    simp [Retained.observe, Retained.Query.slot, vacant.1, empty]
+  let tx : Retained.Tx A := ⟨turn.request, turn.grant, turn.assigned, decision, turn.units, turn.sample⟩
+  have made : Retained.judge (Retained.project es) turn = .append tx := by
+    simp [Retained.judge, free, ready, miss, window, route, tx]
+  obtain ⟨_, _, _, unique, future⟩ := new_order_after_interruption es legal turn tx made
+  have assigned := stamp.symm.trans timed
+  exact ⟨made, RTDB.Writer.Sequencer.version_eq aligned, version, assigned,
+    RTDB.Writer.Sequencer.observed_time_reaches_floor (observation := floor) (floor := floor)
+      (previous := previous) (lead := none) assigned, unique, future⟩
+
+/-- Single-packet burst. Physical observation fixes the sender and interval.
+The decoder may fail. Only a matching applied occurrence yields a retry
+answer, independently of whether the sender can still answer its waiter. -/
+theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
+    (inj : ChainInjective H) (le : i ≤ j)
+    {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {sealPayload : Nat → M → B} {authentic : W → Nat → BatchSeal D → Prop}
+    {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+    {batch : BatchSeal D} {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (collisionFree : ∀ a b, plainHash a = plainHash b → a = b)
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links acks fact)
+    (kept : (states j).lost expected.segment = none)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos)
+    (basis : StreamBasis) (decode : Nat → B → Option (Core.Framed V × Retained.Tx A))
+    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop)
+    {claim : RTDB.Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    (applied : Nat) :
+    let installed := claim.epoch
+    let sender := (line.prefixAt i).tenure.epochOf expected.segment
+    ∃ (group : RTDB.Writer.Outcome.Group) (h : p - expected.atPos < inputs.length),
+      group.sender = sender ∧ group.basis + 1 = expected.atPos ∧ group.last = expected.lastPos ∧
+      ((RTDB.Writer.Outcome.step group (RTDB.Writer.Outcome.begin group) (.committed installed applied)).2 = some .ack ↔
+        installed = sender ∧ expected.lastPos ≤ applied) ∧
+      (sender < installed → expected.lastPos ≤ claim.cover ∧
+        (RTDB.Writer.Outcome.step group (RTDB.Writer.Outcome.begin group)
+          (.committed installed applied)).2 ≠ some .ack) ∧
+      appliedTx basis decode p (history (states j) p) =
+        appliedTx basis decode p (sealPayload p (inputs[p - expected.atPos]'h).message) ∧
+      ∀ frame tx, appliedTx basis decode p (history (states j) p) = some (frame, tx) →
+        ∀ (prior : Retained.State A) (turn : Retained.Turn A) (duration : Nat),
+          Retained.judge prior turn = .append tx →
+          Retained.lapsed prior.floor tx.request.slot tx.time duration = false →
+          basis.position tx.pos = some p ∧ turn.request = tx.request ∧
+          turn.assigned = tx.time ∧ turn.sample = tx.admittedAt ∧
+          Retained.observe (Retained.step prior (.tx tx)) (.retry turn.request)
+            duration true true = .original tx.pos tx.decision := by
+  have positive : 0 < expected.atPos := (ev.toOperationAckBinding expected.atPos (Nat.le_refl _) (lo.trans hi)).pos_pos
+  let group : RTDB.Writer.Outcome.Group := ⟨(line.prefixAt i).tenure.epochOf expected.segment,
+    expected.atPos - 1, expected.lastPos, by omega⟩
+  obtain ⟨h, same⟩ := observed_slot line inj le collisionFree ev kept lo hi basis decode
+  refine ⟨group, h, rfl, by dsimp [group]; omega, rfl,
+    RTDB.Writer.Outcome.installed_reply group claim.epoch applied, ?_, same, ?_⟩
+  · intro later
+    obtain ⟨bound, covered, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
+    refine ⟨bound.trans covered, ?_⟩
+    intro ack
+    exact (Nat.ne_of_lt later) ((RTDB.Writer.Outcome.installed_reply group claim.epoch applied).mp ack).1.symm
+  intro frame tx opened prior turn duration made live
+  obtain ⟨_, _, req, _, stamp, _, _, sample, fresh⟩ := Retained.judge_append prior turn tx made
+  obtain ⟨_, mapped, answer⟩ := applied_retry basis decode p _ frame tx opened prior duration fresh.1 live
+  exact ⟨(basis.position_iff _ _).mpr mapped, req, stamp, sample, by rw [req]; exact answer⟩
+
+theorem same_body_other_offset (basis : StreamBasis) (v p q : Nat)
+    (first : basis.position v = some p) (different : p ≠ q) :
+    basis.version q ≠ some v := by
+  intro second
+  exact different (Option.some.inj (first.symm.trans ((basis.position_iff q v).mpr second)))
 
 end RTDB.System.Multi.RecoveredImage
