@@ -1,6 +1,24 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/history/src/history_pin.rs"],
+      "require": {
+        "closed pins prune before replay and only new names displace": "self\\.prune\\(lo\\);\\s+let until = if let Some\\(existing\\) = self\\.0\\.get\\(name\\) \\{\\s+merge_closed_until\\(\\*existing, observed\\)\\s+\\} else \\{\\s+if let Some\\(victim\\) = closed_victim\\(self\\.0\\.iter\\(\\)\\)\\.map\\(str::to_owned\\) \\{\\s+self\\.0\\.remove\\(&victim\\);\\s+\\}\\s+observed\\s+\\};\\s+self\\.0\\.insert\\(name\\.to_owned\\(\\), until\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
+      "require": {
+        "both folded placements absorb closed names before admission": "(?s)fn apply_cursor_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+let pin = fold_cursor_pin\\(.*?fn apply_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed-memory/src/memory/retention.rs"],
+      "require": {
+        "embedded feed refuses through the same close register": "if self\\.retention\\.closed\\.rejects\\(&name, request\\.until, self\\.retention\\.witnessed_lo\\) \\{\\s+return Err\\(closed_refusal\\(&name\\)\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],

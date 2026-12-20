@@ -10,6 +10,20 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_closed_pin_replay_cannot_choose_a_victim(self):
+        self.check_rejected_replacements(
+            "pin-floor", "closed pins prune before replay and only new names displace",
+            "self.prune(lo);", ("", "self.0.clear();"),
+        )
+        self.check_rejected_replacements(
+            "pin-floor", "both folded placements absorb closed names before admission",
+            "self.closed.rejects(&name, pin.expires, witnessed_lo)", ("false",), occurrences=2,
+        )
+        self.check_rejected_replacements(
+            "pin-floor", "embedded feed refuses through the same close register",
+            "self.retention.closed.rejects(&name, request.until, self.retention.witnessed_lo)", ("false",),
+        )
+
     def test_copy_opening_mutants(self):
         for law, original, mutant in (
             ("COPY file reserves before refusing footer disagreement",
