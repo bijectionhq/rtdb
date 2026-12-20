@@ -93,7 +93,7 @@ pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, same
     let step = decide_receipt(state);
     assert((route is Fresh) == (step is Proceed));
     assert((route is Expired) == (step is KeyExpired));
-    if route is Retained {
+    if let RetryRoute::Retained = route {
         if redacted {
             assert(step == ReceiptStep::<u64>::RetryUnverifiable { position: cut });
         } else if same {

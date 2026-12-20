@@ -15,7 +15,7 @@ pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bo
 }
 
 pub open spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
-    count as int + if selected && charged { 1 } else { 0 }
+    count as int + if selected && charged { 1int } else { 0int }
 }
 
 pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {

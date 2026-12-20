@@ -2,8 +2,8 @@
   {
     "name": "count_unselected",
     "file": "rust/crates/history/src/pin_charge.rs",
-    "find": "count as int + if selected && charged { 1 } else { 0 }",
-    "replace": "count as int + if charged { 1 } else { 0 }",
+    "find": "count as int + if selected && charged { 1int } else { 0int }",
+    "replace": "count as int + if charged { 1int } else { 0int }",
     "theorem": "link_count_step_spec"
   },
   {
