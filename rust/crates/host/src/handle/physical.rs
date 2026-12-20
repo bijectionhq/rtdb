@@ -7,9 +7,10 @@ impl HostHandle {
     /// Inspect a retained decision before resending the original adapter submission.
     pub async fn simulated_receipt(
         &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_value::retry_identity::RetryIdentity,
+        fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
         let result = self.simulated_seats(db)?.simulated_receipt(
-            db.serving_scope(), principal.receipt_namespace().into_bytes(), retry,
+            db.serving_scope(), principal.receipt_namespace().into_bytes(), retry, fingerprint,
         ).await?;
         self.simulated_seats(db)?;
         Ok(result)

@@ -54,11 +54,13 @@ impl Seats {
 
     /// Read the adapter's existing Home receipt. Unknown is not proof of non-execution.
     pub async fn simulated_receipt(
-        &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity,
+        &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity, fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx::transact::Receipt>> {
         let seat = self.physical_seat(scope).await?;
         let key = rtdb_typed::submit::receipt_key(&namespace, retry);
-        let result = seat.writer().tx_status(&key).await;
+        let result = seat.writer().anchored_receipt(
+            &key, None, rtdb_value::id::Place::Home, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint),
+        ).await;
         self.observed_seat(scope, &seat).await?;
         match result {
             Ok(receipt) if receipt.key == key => Ok(Some(receipt)),

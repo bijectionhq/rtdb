@@ -1252,8 +1252,8 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     #[cfg(feature = "sim")]
     {
         let unused = rtdb_value::retry_identity::RetryIdentity::perpetual([23; 16]).unwrap();
-        assert_eq!(node_handle.simulated_receipt(&attachment, &principal, &unused).await.unwrap(), None);
-        assert!(control_handle.simulated_receipt(&attachment, &principal, &unused).await.is_err());
+        assert_eq!(node_handle.simulated_receipt(&attachment, &principal, &unused, [23; 32]).await.unwrap(), None);
+        assert!(control_handle.simulated_receipt(&attachment, &principal, &unused, [23; 32]).await.is_err());
     }
     server.node().wire_query_context(attachment.catalog(), &principal, false, &tokio_util::sync::CancellationToken::new())
         .await.unwrap();
