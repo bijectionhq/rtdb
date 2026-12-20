@@ -3708,7 +3708,7 @@ mod tests {
         assert!(!old.same_opening(&seat.stand()));
         assert_eq!(seat.stand().retained_claims(), current);
         let observed = fresh.observe();
-        assert_eq!(observed.end, next);
+        assert_eq!(observed.packet.end(), next);
         seat.require_settlement(&[observed.packet]).unwrap();
         assert!(seat.stand().retained_claims().is_empty());
         assert!(seat.stand().is_current_authority());

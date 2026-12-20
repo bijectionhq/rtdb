@@ -703,6 +703,16 @@ theorem Timeline.packetExtent {i : Nat}
   have cut := packet.inCut
   omega
 
+/-- The suffix after an interior slot determines exactly the signed end.
+    Neither a member index witness nor a separate end observation is needed. -/
+theorem Timeline.packetThrough {i : Nat}
+    (packet : InstalledPacket H d0 plainHash sealPayload authentic (states i) expected inputs batch sr g)
+    {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos) :
+    p + (inputs.drop (p - expected.atPos + 1)).length = expected.lastPos := by
+  obtain ⟨_, span, _, inside⟩ := Timeline.packetExtent (states := states) (i := i) packet lo hi
+  rw [List.length_drop]
+  omega
+
 /-- A verified writer observation on this very prefix. Retain the lost
     exclusion here, without fabricating a reader or a sync deadline. -/
 theorem Timeline.observedPosition (line : Timeline H d0 key states)

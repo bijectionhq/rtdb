@@ -1641,11 +1641,7 @@ impl Eq for PacketSettlement {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ObservedGroup {
     pub packet: PacketSettlement,
-    pub segment: SegmentId,
-    pub at: Lsn,
-    pub end: Lsn,
     pub stamps: Stamps,
-    pub authority: ObservedAuthority,
 }
 
 /// Outcome of observing a completed batch of contiguous origin-bound verified append groups.
@@ -1771,7 +1767,6 @@ impl VerifiedGroupObservation {
     pub fn observe(mut self) -> ObservedGroup {
         let authority = self.origin.authority(self.end());
         let verified = self.verified.take().expect("unobserved reply");
-        let segment = verified.segment();
         let at = verified.at();
         let end = verified.end();
         if let Some(bounds) = verified.stamp_clock_bounds() {
@@ -1792,7 +1787,7 @@ impl VerifiedGroupObservation {
             receipt,
             authority,
         };
-        ObservedGroup { segment, at, end, stamps, authority, packet }
+        ObservedGroup { packet, stamps }
     }
 }
 
@@ -1922,21 +1917,22 @@ impl VerifiedPrefix {
         for group in self.prefix.into_iter().chain(self.last) {
             let group = group.observe();
             let authority = match observed.as_ref().map(|prev| prev.authority) {
-                None => group.authority,
+                None => group.packet.authority,
                 Some(ObservedAuthority::HistoricalOnly) => ObservedAuthority::HistoricalOnly,
-                Some(ObservedAuthority::RolledPredecessor) => match group.authority {
+                Some(ObservedAuthority::RolledPredecessor) => match group.packet.authority {
                     ObservedAuthority::HistoricalOnly => ObservedAuthority::HistoricalOnly,
                     ObservedAuthority::RolledPredecessor | ObservedAuthority::CurrentActive => {
                         ObservedAuthority::RolledPredecessor
                     }
                 },
-                Some(ObservedAuthority::CurrentActive) => group.authority,
+                Some(ObservedAuthority::CurrentActive) => group.packet.authority,
             };
             let mut packets = observed.take().map(|prior| prior.packets).unwrap_or_default();
+            let head = group.packet.end();
             packets.push(group.packet);
             observed = Some(ObservedAppend {
                 packets,
-                head: group.end,
+                head,
                 stamps: Some(group.stamps),
                 authority,
             });
@@ -3069,7 +3065,10 @@ mod tests {
         ).await, Err(WriteError::Definite(Refusal::Fenced))));
         let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
         assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
+        let retained = observed.packets[0].receipt;
         observed.packets[0].stand.mark_unknown();
+        assert_eq!(observed.packets[0].receipt, retained);
+        assert_eq!(observed.packets[0].authority, ObservedAuthority::RolledPredecessor);
         assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         seat.require_current().unwrap();
         let s2 = seat.segment();
@@ -3160,7 +3159,7 @@ mod tests {
         );
         assert_eq!(second.authority(), ObservedAuthority::HistoricalOnly);
         let late = second.observe();
-        assert_eq!((late.at, late.end, late.authority), (second_at, second_at, ObservedAuthority::HistoricalOnly));
+        assert_eq!((late.packet.receipt.expectation().at(), late.packet.end(), late.packet.authority), (second_at, second_at, ObservedAuthority::HistoricalOnly));
         assert!(late.packet.follows(&observed.packets[0]));
         let next = Lsn(second_at.0 + 1);
         assert_eq!(writer_b.segment().genesis.base, next);
@@ -3183,7 +3182,7 @@ mod tests {
             &[(next, KeeperRecord::plain(Bytes::from_static(b"successor"), [4; 32]))],
             AppendKind::Other, None,
         ).await.unwrap().await.unwrap().observe();
-        assert_eq!((fresh.end, fresh.authority), (next, ObservedAuthority::CurrentActive));
+        assert_eq!((fresh.packet.end(), fresh.packet.authority), (next, ObservedAuthority::CurrentActive));
         successor.require_settlement(&[fresh.packet]).unwrap();
         assert_eq!(successor.require_settlement(&history), Err(SegmentLogError::Unavailable));
     }
