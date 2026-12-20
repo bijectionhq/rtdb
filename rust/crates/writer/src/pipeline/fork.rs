@@ -292,11 +292,9 @@ impl Forks<'_> {
             let closed = head.snapshot().lineage_erasures().closed_units()
                 .map(rtdb_value::unit_digest::UnitDigest).collect();
             let mut series = meta.instant_series().rewrite_excluding(&closed)?;
-            series.series.retain(|key, _| filter.entries().iter()
-                .any(|entry| entry.admits(&key.table, &key.place, &key.series_id)));
+            series.series.retain(|key, _| filter.admits(&key.table, &key.place, &key.series_id));
             series.events.retain(|_, edits| {
-                edits.retain(|(_, edit)| filter.entries().iter()
-                    .any(|entry| entry.admits(&edit.table.table_ref(), &edit.place, &edit.series_id)));
+                edits.retain(|(_, edit)| filter.admits(&edit.table.table_ref(), &edit.place, &edit.series_id));
                 !edits.is_empty()
             });
             let meta = meta.with_instant_series(series);

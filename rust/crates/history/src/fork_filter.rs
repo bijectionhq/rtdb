@@ -168,6 +168,11 @@ impl ForkFilter {
     /// no place is never selected.
     pub fn contains(&self, table: &TableRef, key: &[u8]) -> bool {
         let Some((place, id)) = split_key(key) else { return false };
+        self.admits(table, place, id)
+    }
+
+    /// Rows, instant samples and their feed edits share one fork selection.
+    pub fn admits(&self, table: &TableRef, place: &[u8], id: &[u8]) -> bool {
         self.entries.iter().any(|entry| entry.admits(table, place, id))
     }
 }
@@ -228,6 +233,9 @@ mod tests {
         assert!(!filter.contains(&table(), &row_key(b"elsewhere", b"a")));
         assert!(!filter.contains(&TableRef::new("app", "other"), &row_key(b"acct", b"x")));
         assert!(!filter.contains(&table(), b"\xff\xff"));
+        for (place, id) in [(b"acct".as_slice(), b"x"), (b"accts", b"x"), (b"home", b"a"), (b"home", b"b")] {
+            assert_eq!(filter.admits(&table(), place, id), filter.contains(&table(), &row_key(place, id)));
+        }
         let other = ForkFilter::new(vec![
             ForkFilterEntry { table: TableRef::new("app", "other"), ..entry(family(b"acct"), None) },
             entry(family(b"acct"), None),

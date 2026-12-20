@@ -34,12 +34,8 @@ impl State {
             next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
             tables.insert(name.clone(), Arc::new(next));
         }
-        self.instant_series.retain(|(table, place, id), _| {
-            filter.contains(&table.table_ref(), &rtdb_value::place::row_key(place, id))
-        });
         self.tables = tables;
-        self.instant_series.retain(|(table, place, id), _| filter.entries().iter()
-            .any(|entry| entry.admits(&table.table_ref(), place, id)));
+        self.instant_series.retain(|(table, place, id), _| filter.admits(&table.table_ref(), place, id));
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections = self.sections.iter().filter_map(|(key, section)| {
             let kept = section.retaining(|entry| versions.contains(&entry.version));
