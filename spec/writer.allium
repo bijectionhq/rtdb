@@ -868,6 +868,7 @@ rule FlushOnBytesOrAge {
     -- The exact parked checkpoint supplies the sealed read bound for its own extent.
     -- A residual sweep after a failed candidate resumes beyond that identity within the same scope and repeats from the start before clearing the hold.
     -- A writer's drop pass can reconcile existing decisions in cyclic windows and sweeps outstanding SegmentRetirement rows (including a deferred parked predecessor under its Cold checkpoint) oldest-first before advancing tail drops, running full pre-drop preparation whenever no drop sender was registered yet.
+    -- When a sealed predecessor tail ends past the newest published root within the drop limit and the log head covers it, catalog publication is due even with no new data writes, and once dropping that tail advances the log floor the writer refreshes the root register so obsolete segment bases do not wedge reclamation.
     -- Explicit flush, park and recovery complete their ordered barriers before returning.
     -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.
     -- Every root a writer publishes (a flush, a park or an in-place restore) records the restorable floor in force on the head it is published under as its writer history floor, at most its own through, so each retained root names the oldest history it still answers for.

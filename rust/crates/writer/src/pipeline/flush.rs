@@ -1752,9 +1752,23 @@ impl FlushWriter<'_> {
         }
         match state.root_publishes.clone() {
             Some((_, newest)) => {
+                // When a sealed predecessor segment ends past the newest root (e.g. its tail holds
+                // the prior RootPublish/CoverRoot records), publishing a covering catalog root at
+                // the predecessor's end allows `drop_covered_segments` to drop that segment and
+                // prune its obsolete base from `RootRegister`, unblocking reclamation on idle DBs.
+                let drop_limit = self.database.drop_limit();
+                let uncovered_tail = self.database.db_log.seat().is_some_and(|seat| {
+                    let stand = seat.stand();
+                    let pred_end = stand.segment.genesis.predecessor_end();
+                    !stand.tail.is_empty()
+                        && pred_end.0 > newest.root_publish.through.0
+                        && pred_end <= drop_limit
+                        && state.head >= pred_end
+                });
                 if !head.catalog().image_complete(newest.root_publish.frontier)
                     || (self.database.withheld_root().is_none()
                         && state.names_newest_root()
+                        && !uncovered_tail
                         && !rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000))
                 {
                     return Ok(false);
@@ -1823,6 +1837,7 @@ impl FlushWriter<'_> {
         seat.writer.forget(&settled);
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
         let stand = seat.stand();
+        let floor_before = stand.floor();
         // A deferred park uses the same predecessor probe and oldest-first
         // sweep as every other covered segment. Its checkpoint remains usable
         // before the woken writer publishes its first root.
@@ -2149,7 +2164,16 @@ impl FlushWriter<'_> {
             Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
         }
         resumed?;
-        self.database.refresh().await
+        self.database.refresh().await?;
+        if self
+            .database
+            .db_log
+            .seat()
+            .is_some_and(|seat| seat.stand().floor() > floor_before)
+        {
+            self.database.flush_read().register_roots(writer_epoch, None).await?;
+        }
+        Ok(())
     }
 }
 
