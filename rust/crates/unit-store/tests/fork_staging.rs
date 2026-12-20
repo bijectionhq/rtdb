@@ -39,6 +39,7 @@ enum Scenario {
     AttachRefused,
     Closed,
     LostAttachReply,
+    RivalAttachment,
     Success,
     LostPayloadReply,
     LatePayloadReply,
@@ -56,7 +57,7 @@ enum Payload {
 async fn fork_payload_waits_for_durable_intent_and_admission() {
     for payload in [Payload::SealedBytes, Payload::SealedFile, Payload::Birth] {
         for scenario in [
-            Scenario::AttachRefused, Scenario::Closed, Scenario::LostAttachReply,
+            Scenario::AttachRefused, Scenario::Closed, Scenario::LostAttachReply, Scenario::RivalAttachment,
             Scenario::Success, Scenario::LostPayloadReply, Scenario::LatePayloadReply, Scenario::DrainedBeforeSend,
         ] {
             check_first_payload(payload, scenario).await;
@@ -76,6 +77,8 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
             attempt: OnceLock::new(),
             allocated: Notify::new(),
             release_allocation: Notify::new(),
+            attaching: Notify::new(),
+            rival_won: Notify::new(),
             transferring: Notify::new(),
             release_transfer: Notify::new(),
             payload_calls: AtomicUsize::new(0),
@@ -149,12 +152,20 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
                 staging.close_expired(attempt, 51).await.unwrap();
                 staging.drain(attempt, &units).await.unwrap();
             }
-            Scenario::LostAttachReply => provider.lose_reply_after.store(2, Ordering::SeqCst),
+            Scenario::LostAttachReply | Scenario::RivalAttachment => provider.lose_reply_after.store(2, Ordering::SeqCst),
             Scenario::Success | Scenario::LostPayloadReply | Scenario::LatePayloadReply | Scenario::DrainedBeforeSend => {}
         }
         provider.release_allocation.notify_one();
 
         if matches!(scenario, Scenario::AttachRefused | Scenario::Closed) { return; }
+        if scenario == Scenario::RivalAttachment {
+            provider.attaching.notified().await;
+            let allocated = ForkUpload { fence: ForkUploadFence::Allocated(token), ..unarmed.clone() };
+            writer.authorize(&allocated).await.unwrap();
+            provider.rival_won.notify_one();
+            provider.release_transfer.notify_one();
+            return;
+        }
         provider.transferring.notified().await;
         let phase = staging.observe(attempt).await.unwrap().unwrap().value;
         let ForkStagingPhase::Writing { uploads, .. } = phase else { panic!("attempt is closed"); };
@@ -191,6 +202,13 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
                 staging.close_expired(attempt, 51).await.unwrap();
                 staging.drain(attempt, &units).await.unwrap();
             }
+        }
+        Scenario::RivalAttachment => {
+            assert!(result.is_err());
+            assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
+            assert!(writer.clone().finish().await.is_err());
+            writer.abort().await.unwrap();
+            assert_eq!(staging.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
         }
         Scenario::DrainedBeforeSend => {
             assert!(result.is_err());
@@ -240,6 +258,8 @@ struct RecordingProvider {
     attempt: OnceLock<(ForkStaging, Uuid)>,
     allocated: Notify,
     release_allocation: Notify,
+    attaching: Notify,
+    rival_won: Notify,
     transferring: Notify,
     release_transfer: Notify,
     payload_calls: AtomicUsize,
@@ -257,10 +277,15 @@ impl BlobStore for RecordingProvider {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
+        let lose = key.as_str().contains("/fork-staging/")
+            && self.lose_reply_after.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)) == Ok(1);
+        if lose && self.scenario == Scenario::RivalAttachment {
+            self.attaching.notify_one();
+            self.rival_won.notified().await;
+            return Err(Error::Remote { key: key.to_string(), message: "attachment outcome unknown".into() });
+        }
         let out = self.inner.replace(key, tag, bytes).await?;
-        if key.as_str().contains("/fork-staging/")
-            && self.lose_reply_after.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)) == Ok(1)
-        {
+        if lose {
             assert!(matches!(out, ReplaceOutcome::Replaced(_)));
             return Err(Error::Remote { key: key.to_string(), message: "lost attach reply".into() });
         }

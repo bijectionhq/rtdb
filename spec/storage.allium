@@ -163,6 +163,8 @@
 -- Azure mints only a local run id before payload.
 -- Allocated records exact native custody before a separate Writing CAS to Attached authorizes the first payload.
 -- A failed custody write gets one cleanup-only retry, including while Draining still owns the unarmed slot, then direct cancellation if custody cannot be saved.
+-- A lost attachment reply authorizes only through the exact prepared WriteId in Register::update.
+-- Identical Attached bytes under a rival WriteId establish custody but grant the losing caller no transfer.
 -- Failed authorization leaves the recorded session for the due worker.
 -- Logkeeper ForkCancellation supplies releases_allocation for both empty cleanup paths and fences_transfer for authorized payloads.
 -- A closed Allocated slot accepts Fenced or AllocationReleased, never an object observation.

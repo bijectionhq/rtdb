@@ -180,10 +180,10 @@ impl WritingForkStaging {
             Ok(true)
         }).await;
         if let Err(error) = result {
-            // Only an unknown transport outcome can be settled by a fresh read-back. Definite
-            // refusals (closed/pending/denied) return immediately, and an interrupted read-back
-            // preserves the original OUTCOME_UNKNOWN error rather than downgrading doubt.
-            if !is_outcome_unknown(&error) {
+            // Register::update already settled this precise WriteId. Another
+            // writer can install identical Attached bytes with a different
+            // WriteId. Only custody is idempotent across those callers.
+            if !matches!(attached.fence, ForkUploadFence::Allocated(_)) || !is_outcome_unknown(&error) {
                 return Err(error);
             }
             let Ok(observed) = self.staging.observe(self.attempt).await else {

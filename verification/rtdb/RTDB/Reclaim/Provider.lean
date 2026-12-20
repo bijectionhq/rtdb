@@ -127,6 +127,24 @@ theorem delayed_commit_pays_only_its_handle (owed : List Handle) (h : Handle) :
   change h ∉ owed.filter (fun x => decide (x ≠ h))
   simp
 
+/-- Project every actual drain payment onto its exact handle. The register
+retains a handle iff no matching payment in the entire suffix is terminal. -/
+theorem payment_continuity (h : Handle) (owed : List Handle) (held : h ∈ owed)
+    (events : List (Handle × CancelSettlement)) :
+    h ∈ events.foldl (fun debt e => pay debt e.1 e.2) owed ↔
+      Transfer.owed h (events.map fun e => (e.1, cancelPhysicallySettled e.2)) := by
+  have general (debt : List Handle) (xs : List (Handle × CancelSettlement)) :
+      h ∈ xs.foldl (fun d e => pay d e.1 e.2) debt ↔
+        h ∈ debt ∧ Transfer.owed h (xs.map fun e => (e.1, cancelPhysicallySettled e.2)) := by
+    induction xs generalizing debt with
+    | nil => simp [Transfer.owed]
+    | cons e xs ih =>
+      rw [List.foldl_cons, ih]
+      rcases e with ⟨k, result⟩
+      cases result <;> simp [pay, settleCancelObligation, Transfer.owed, not_or,
+        cancelPhysicallySettled, and_assoc]
+  simpa [held] using general owed events
+
 -- The register owns a token before it owns any right to transfer.
 inductive Slot
   | unarmed
@@ -138,6 +156,20 @@ def authorize (phase : Phase) (slot : Slot) (request : Handle) : Option Slot :=
   match phase, slot with
   | .writing _, .allocated h => if h = request then some (.attached request) else none
   | _, _ => none
+
+/-- Lost attachment reply on a replaceable, deletable register. Two
+contenders can compute the same next slot. Only the matching write wins. -/
+theorem attachment_owner (h : Handle) (deadline mine winner : Nat) :
+    authorize (.writing deadline) (.allocated h) h = some (.attached h) ∧
+    (settleTaggedMutation false true true true (decide (winner = mine)) false = .landed ↔
+      Transfer.eligible (some winner) mine [] false) ∧
+    authorize (.writing deadline) (.attached h) h = none := by
+  by_cases same : winner = mine <;> simp [same, authorize, settleTaggedMutation, Transfer.eligible, MutationSends.foldPrior,
+    MutationSends.init]
+
+theorem rival_attachment :
+    settleTaggedMutation false true true true (decide (7 = 8)) false = .superseded ∧
+    settleTaggedMutation false true true true true false = .landed := by decide
 
 theorem authorization_requires_custody (phase : Phase) (slot : Slot) (h : Handle) :
     authorize phase slot h = some (.attached h) ↔
