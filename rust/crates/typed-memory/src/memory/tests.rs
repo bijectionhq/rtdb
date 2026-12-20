@@ -8827,6 +8827,13 @@ fn series_answer_guards(every_place: bool) {
         ChangeLimits::default(), &selection, &ReaderScope::Unrestricted).unwrap() else { panic!() };
     assert!(matches!(&groups[0].events[0].change.action,
         ChangeAction::InstantSeries(Edit { op: Op::Span { from: 15, to: Some(21) }, .. })));
+
+    let held = read(&db).recorded_answers[0].clone().unwrap();
+    apply(&mut db, 10, vec![put(1)]);
+    let inserted = db.cut().basis.position();
+    apply(&mut db, 11, vec![put(22)]);
+    assert!(matches!(check(&mut db, 12, held),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(at) }) if at == inserted));
 }
 
 fn series_hold_database() -> MemoryDatabase {

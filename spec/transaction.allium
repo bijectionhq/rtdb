@@ -29,6 +29,8 @@
 -- A point may be a purged put, so it remains a possible insertion even in a vacant interval.
 -- Any covering staged operation at the same table, place, id and instant masks the committed input regardless of the final staged label.
 -- All and Overlaps use respectively every start and the half-open window, including on an empty answer.
+-- On disagreement include intersecting removals when reporting the earliest admitted candidate competitor.
+-- If none is retained within the admitted replay window, report the transaction predecessor (for example on a clock crossing).
 -- At covers the predecessor through the probe, starting at negative infinity on vacancy.
 -- Present extends that interval through the first later visible sample or to positive infinity on vacancy.
 -- Ordering before the probe or at or beyond that first later boundary invalidates Present even without writes.

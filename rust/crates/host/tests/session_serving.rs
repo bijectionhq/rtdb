@@ -5073,7 +5073,9 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     assert!(matches!(restored.adapter, Some(Evidence::Applied { .. })));
     let (transient, _) = check(9, true).await.unwrap();
-    assert!(matches!(transient.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }))));
+    assert!(matches!(transient.adapter,
+        Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(at) }))
+            if at == written.basis.position()));
 }
 
 #[test]

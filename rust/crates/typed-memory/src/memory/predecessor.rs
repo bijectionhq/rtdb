@@ -518,14 +518,14 @@ impl Predecessor for PredecessorView<'_> {
             let selected = super::source::select_samples(&self.db.state, query, time, access, label, self.erased,
                 &mut rtdb_typed::workspace::Workspace::default(), rtdb_typed::read::series::Purpose::Replay).map_err(invalid)?;
             self.note_fold(name);
-            if !answer.agrees_series(&selected, time) { return Ok(conflict()); }
+            let agrees = answer.agrees_series(&selected, time);
             for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(at.basis.position()), std::ops::Bound::Unbounded)) {
                 if entry.feed.iter().any(|change| matches!(&change.change.action,
-                    ChangeAction::InstantSeries(edit) if selected.intersects(query, edit)
+                    ChangeAction::InstantSeries(edit) if selected.intersects(query, edit, agrees)
                         && rtdb_typed::changes::admits_series_event(edit, self.scope, change.visibility.as_ref())))
                 { return Ok(Some(Version(version))); }
             }
-            return Ok(None);
+            return Ok((!agrees).then_some(Version(self.db.head)));
         }
         let is_total = matches!(query.shape, Shape::Total { .. });
         let ordered = answer.reads_ordered_candidates(&table.def.def, access, label);

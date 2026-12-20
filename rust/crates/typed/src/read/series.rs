@@ -221,16 +221,20 @@ impl Selection {
             && !self.boundaries.values().flatten().any(|&at| t < at && at <= commit.0)
     }
 
-    /// Residual replay after origin-sensitive equality. A span cannot insert,
-    /// and removing a selected committed version cannot restore that version.
-    /// A retained point, however, may have been a put before body closure.
-    pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit) -> bool {
+    /// On disagreement retain the first candidate for the refusal diagnostic.
+    /// After equality, spans cannot add a transient winner and removing a
+    /// committed winner cannot restore its version. Points may be purged puts.
+    pub fn intersects(&self, query: &Query, edit: &crate::instant::Edit, agrees: bool) -> bool {
         use crate::instant::{Edit, Op};
         if edit.table != query.predicate.table || !selects(query, &edit.place, &edit.series_id) { return false; }
-        let at = match &edit.op {
-            Op::Put(sample) => sample.at_micros,
-            Op::Point(t) => *t,
-            Op::Span { .. } => return false,
+        let Some((first, last)) = edit.op.extent() else { return false; };
+        if matches!(&edit.op, Op::Span { .. }) && agrees { return false; }
+        // The dependency is contiguous before subtracting staged masks.
+        // Its closest possible contact with this extent decides overlap.
+        let at = match query.predicate.valid {
+            ValidSelect::All => first,
+            ValidSelect::Overlaps(window) => window.from.clamp(first, last),
+            ValidSelect::At(t) | ValidSelect::Present(t) => t.clamp(first, last),
         };
         let relevant = match query.predicate.valid {
             ValidSelect::All => true,
@@ -246,7 +250,8 @@ impl Selection {
                 }
             }
         };
-        relevant && Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, at).is_none()
+        relevant && (first != last
+            || Edit::deciding(&query.staged.instant_series, &edit.table, &edit.place, &edit.series_id, at).is_none())
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
@@ -332,15 +337,15 @@ mod tests {
             op: Op::Put(replacement), key_payload: vec![1], label: vec![1] };
         crate::changes::purge_series_event(&mut edit, |unit| *unit == UnitDigest::of(b"unit/closed"));
         assert_eq!(edit.op, Op::Point(20));
-        assert!(answer.intersects(&query, &edit));
+        assert!(answer.intersects(&query, &edit, true));
         edit.op = Op::Span { from: -10, to: Some(5) };
-        assert!(!answer.intersects(&query, &edit));
+        assert!(!answer.intersects(&query, &edit, true));
         edit.op = Op::Point(21);
-        assert!(!answer.intersects(&query, &edit));
+        assert!(!answer.intersects(&query, &edit, true));
         edit.place = vec![2];
-        assert!(answer.intersects(&query, &edit));
+        assert!(answer.intersects(&query, &edit, true));
         edit.series_id = vec![4];
-        assert!(!answer.intersects(&query, &edit));
+        assert!(!answer.intersects(&query, &edit, true));
     }
 
     #[test]
@@ -353,16 +358,16 @@ mod tests {
         let answer = select_at(&query, &[5, 20]);
         for (at, hit) in [(5, false), (7, false), (8, false), (9, true), (10, true),
                           (11, true), (20, true), (21, false)] {
-            assert_eq!(answer.intersects(&query, &edit(Op::Put(sample(at)))), hit);
+            assert_eq!(answer.intersects(&query, &edit(Op::Put(sample(at))), true), hit);
         }
-        assert!(!answer.intersects(&query, &edit(Op::Span { from: 9, to: Some(20) })));
-        assert!(answer.intersects(&query, &edit(Op::Point(15))));
+        assert!(!answer.intersects(&query, &edit(Op::Span { from: 9, to: Some(20) }), true));
+        assert!(answer.intersects(&query, &edit(Op::Point(15)), true));
         query.predicate.valid = ValidSelect::At(10);
-        assert!(!select_at(&query, &[]).intersects(&query, &edit(Op::Put(sample(11)))));
+        assert!(!select_at(&query, &[]).intersects(&query, &edit(Op::Put(sample(11))), true));
         query.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 10, to: Some(12) });
         let empty = select_at(&query, &[]);
-        assert!(empty.intersects(&query, &edit(Op::Put(sample(10)))));
-        assert!(!empty.intersects(&query, &edit(Op::Put(sample(12)))));
+        assert!(empty.intersects(&query, &edit(Op::Put(sample(10))), true));
+        assert!(!empty.intersects(&query, &edit(Op::Put(sample(12))), true));
     }
 
     #[test]

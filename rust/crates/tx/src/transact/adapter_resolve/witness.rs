@@ -223,21 +223,19 @@ pub(super) fn answer_changed(
         let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
             access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
             rtdb_typed::read::series::Purpose::Replay)?;
-        if !answer.agrees_series(&selected, time) {
-            return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
-        }
+        let agrees = answer.agrees_series(&selected, time);
         let since = answer.witness().cut().basis.version();
         let edits = view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded));
         let visibility = view.meta().visibility(&table.table_ref());
         for (&version, events) in edits {
-            if events.iter().any(|(_, edit)| selected.intersects(query, edit)
+            if events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
                 && rtdb_typed::changes::admits_series_event(edit, scope, visibility))
             {
                 return Ok(WitnessCheck::Checked { first: Some(version), expiry: None });
             }
         }
         return Ok(WitnessCheck::Checked {
-            first: None, expiry: None,
+            first: (!agrees).then(|| view.cut.basis.version()), expiry: None,
         });
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
