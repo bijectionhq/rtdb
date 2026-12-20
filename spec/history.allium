@@ -549,6 +549,8 @@ entity FeedPin {
 entity EmbeddedCursorPin {
     -- R62. An enrollment uses the read class of the same register and the same collection floor as other history pins.
     -- A partial cursor holds its whole commit at the floor so the remaining event positions stay readable.
+    -- Within that commit the handle validates and advances the event cursor without ordering another control cut.
+    -- A later commit uses the durable cursor fold with the same account, enrollment and deadline.
     -- Delivery leaves the pin in place; only a monotone consumer acknowledgement advances it.
     -- Expiry is fixed at enrollment, within ten minutes of enrollment and within the history window of the starting cut.
     -- When witnessed time reaches one minute before expiry, the feed reports the typed lapse warning even on an empty page.
@@ -635,6 +637,8 @@ rule PinRegisterBudget {
     -- Release, witnessed expiry, disposal and an in-place restore's ended claims free the key's slot in its own class.
     -- Out-of-order `[close, acquire]`: releasing a key that is not currently live records a bounded closed tombstone (capped at MAX_CLOSED_PINS) rather than dropping the close as a no-op; a late acquire for a closed key is refused (PinConflict) on admission and ignored on fold, never holds a slot, and bounds the tombstone to the rejected pin's expiry so it compacts at witnessed expiry.
     -- ClosedPins prunes only bounded entries at or below a witnessed floor before testing capacity.
+    -- The first absent feed close orders a control cut before publishing the tombstone.
+    -- Repeating a still-closed token consumes no position or slot.
     -- Repeat closes preserve known expiry and late placements merge by maximum without displacing another name.
     -- Only a new close at full surviving capacity evicts the earliest bounded expiry, then by name, with unknown expiry last.
     -- This capacity eviction limits the close guarantee to retained names.

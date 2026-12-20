@@ -284,13 +284,21 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A cursor acknowledgement must cover the enrolled cursor"));
         }
-        // A second handle obtained by retry may already have advanced this generation.
-        if held.after.is_some_and(|after| cursor.version().0 < after) { return Ok(()); }
-        if cursor == pin.cursor { return Ok(()); }
+        if held.covers_acknowledgement(cursor.version()) {
+            // A sibling handle can already have moved past a retired commit.
+            // Within the retained commit still validate a new event ordinal.
+            if held.after == Some(cursor.version().0) && cursor != pin.cursor {
+                self.cursor_pin_cut(cursor)?;
+                pin.cursor = cursor;
+            }
+            return Ok(());
+        }
         let cut_time = self.cursor_pin_cut(cursor)?.unwrap_or(Timestamp::MIN);
         let next = HistoryPinState { time: cut_time, after: Some(cursor.version().0), ..held };
-        check_window(next)?;
         let at = self.next_cut(time)?;
+        let next = rtdb_history::history_pin::fold_cursor_pin(
+            &pin.name, next, &self.retention.holds, DEFAULT_PIN_LIMITS, at, self.retention.witnessed_lo,
+        )?;
         self.retention.holds.insert(pin.name.clone(), next);
         pin.cursor = cursor;
         self.publish_control(at, time);
@@ -450,14 +458,13 @@ impl MemoryDatabase {
         self.require_live()?;
         let name = feed_pin_name(principal, client_id);
         let was_live = self.retention.live_pin(&name).is_some();
-        if was_live {
-            let at = self.next_cut(time)?;
-            self.retention.holds.remove(&name);
-            self.publish_control(at, time);
-        } else {
-            self.retention.holds.remove(&name);
+        if !was_live && self.retention.is_closed(&name) { return Ok(()); }
+        let at = self.next_cut(time)?;
+        self.retention.holds.remove(&name);
+        if !was_live {
             self.retention.closed.close(&name, self.retention.witnessed_lo);
         }
+        self.publish_control(at, time);
         Ok(())
     }
 

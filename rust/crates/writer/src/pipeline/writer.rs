@@ -3078,7 +3078,7 @@ impl Writes<'_> {
                     && held.cursor_started == pin.cursor_started.map(Timestamp)
                     && held.expires == Timestamp(pin.expires))
                 .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
-            if pin.after.zip(held.after).is_some_and(|(requested, current)| requested.0 <= current) {
+            if pin.after.is_some_and(|requested| held.covers_acknowledgement(requested)) {
                 return Ok(enrollment);
             }
         }

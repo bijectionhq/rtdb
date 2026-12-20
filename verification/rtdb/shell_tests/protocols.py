@@ -1096,6 +1096,20 @@ class ProtocolsShellTests(ShellCase):
             "feed.purge(units);", ("entry.feed.clear();",),
         )
 
+    def test_covered_cursor_progress_needs_no_control_cut(self):
+        self.check_rejected_replacements(
+            "change-feed", "the register covers equal and earlier acknowledged commits",
+            "requested.0 <= current", ("requested.0 < current", "requested.0 >= current"),
+        )
+        law = "embedded covered progress precedes control ordering and forward progress uses the durable fold"
+        self.check_rejected_replacements(
+            "change-feed", law, "held.covers_acknowledgement(cursor.version())", ("false",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                pin.cursor = cursor;",
+            ("pin.cursor = cursor;", "self.cursor_pin_cut(cursor)?;"),
+        )
+
     def test_embedded_cursor_acknowledgement_keeps_its_deadline(self):
         law = "embedded cursor acknowledgements move the existing pin without renewing it"
         for original, replacement in (
@@ -1127,7 +1141,7 @@ class ProtocolsShellTests(ShellCase):
             ("held.at == Some(enrollment.0)", "held.at.is_some()"),
             ("held.cursor_started == pin.cursor_started.map(Timestamp)", "held.cursor_started.is_some()"),
             ("held.expires == Timestamp(pin.expires)", "true"),
-            ("requested.0 <= current", "requested.0 < current"),
+            ("held.covers_acknowledgement(requested)", "true"),
             ("return Ok(enrollment);", "let _ = enrollment;"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
@@ -1135,8 +1149,7 @@ class ProtocolsShellTests(ShellCase):
     def test_a_live_cursor_pin_settles_an_acknowledgement_before_the_floor_lookup(self):
         law = "a live cursor pin settles an already covered acknowledgement before opening the retired cut"
         self.check_rejected_replacements(
-            "change-feed", law, "pin.after.is_some_and(|pinned| after.0 <= pinned)",
-            ("pin.after.is_some_and(|pinned| after.0 < pinned)", "pin.after.is_some()"),
+            "change-feed", law, "pin.covers_acknowledgement(after)", ("pin.after.is_some()",),
         )
         self.check_rejected_replacements(
             "change-feed", law, "if !pin.holds(pending) {", ("if false {",),

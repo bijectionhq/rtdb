@@ -411,4 +411,30 @@ theorem retry_keeps_generation (after generation warning upper : Nat) (early : u
 theorem stamping_head_changes_retry :
     replayEnrollment 1 1 2 10 4 ≠ some 3 ∧ replayEnrollment 1 2 2 10 4 = none := by decide
 
+/-- HistoryPinState.covers_acknowledgement, after liveness, generation and
+head checks. The second projection counts ordered control records. -/
+def acknowledge (held asked : Nat) : Nat × Nat :=
+  if asked ≤ held then (held, 0) else (asked, 1)
+
+theorem acknowledgement_frontier (held asked : Nat) :
+    (acknowledge held asked).1 = max held asked ∧
+    ((acknowledge held asked).2 = 0 ↔ asked ≤ held) := by
+  unfold acknowledge
+  by_cases h : asked ≤ held
+  · simp [h, Nat.max_eq_left h]
+  · simp [h, Nat.max_eq_right (Nat.le_of_not_ge h)]
+
+/-- After a lost reply, even an intervening forward acknowledgement by a
+second handle cannot cause another charge or move the register back. -/
+theorem covered_after_advance (held first later : Nat) (advanced : first ≤ later) :
+    acknowledge (acknowledge held later).1 first = ((acknowledge held later).1, 0) := by
+  have h : first ≤ (acknowledge held later).1 := by
+    unfold acknowledge
+    split <;> simp <;> omega
+  generalize he : (acknowledge held later).1 = current at h ⊢
+  simp [acknowledge, h]
+
+theorem equal_commit_must_not_append :
+    acknowledge 2 2 = (2, 0) ∧ (if 2 < 2 then 0 else 1 : Nat) ≠ 0 := by decide
+
 end RTDB.Core.PinCharge

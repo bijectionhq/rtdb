@@ -57,7 +57,7 @@ impl Forks<'_> {
                 "The cursor acknowledgement exceeds the admitted head"));
         }
         if let (Some(enrollment), Some(pin)) = (original_at, existing)
-            && pin.after.is_some_and(|pinned| after.0 <= pinned)
+            && pin.covers_acknowledgement(after)
         {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
             // `pending_lower_under()` is already a widened-once `SafeLowerBound` under the active

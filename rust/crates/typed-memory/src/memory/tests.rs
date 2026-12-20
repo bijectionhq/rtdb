@@ -831,7 +831,12 @@ fn early_feed_close_absorbs_replayed_placements_until_the_latest_expiry() {
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let name = feed_pin_name(b"reader", 7);
+    let before = db.cut();
     db.release_feed_pin(7, b"reader", Timestamp(1)).unwrap();
+    let closed = db.cut();
+    assert_eq!(closed.basis.position(), before.basis.position() + 1);
+    db.release_feed_pin(7, b"reader", Timestamp(1)).unwrap();
+    assert_eq!(db.cut(), closed);
     for until in [50, 80, 50] {
         let request = FeedPinRequest {
             database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(),
@@ -5797,7 +5802,7 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     db.release_feed_pin(7, b"another reader", Timestamp(21)).unwrap();
     assert_eq!(db.reclaim(Version(db.cut().basis.position())).unwrap(), held);
 
-    db.release_feed_pin(7, b"reader", Timestamp(21)).unwrap();
+    db.release_feed_pin(7, b"reader", Timestamp(22)).unwrap();
     let latest = db.cut();
     assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
     let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
@@ -5872,7 +5877,11 @@ fn memory_cursor_pin_warns_while_retained_and_advances_only_on_acknowledgement()
     let warning = page.pin_lapsing.expect("warning on the feed");
     assert_eq!(warning.cursor, cursor);
     assert!(warning.expires > pin.warning_at());
-    db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(2)), Timestamp(5)).unwrap();
+    let before = db.cut();
+    db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(2)), Timestamp(4)).unwrap();
+    assert_eq!(db.cut(), before);
+    assert_eq!(db.pin_register(&[]).occupancy.read, 1);
+    assert!(db.changes_held(&pin, cursor, Some(2), limits, &selection, &scope).is_err());
     assert_eq!(db.changes_held(&pin, ChangeCursor::Commit(Version(2)), Some(2), limits, &selection, &scope)
         .unwrap().pin_lapsing.unwrap().expires, warning.expires);
 

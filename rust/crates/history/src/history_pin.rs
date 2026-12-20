@@ -260,6 +260,12 @@ pub struct HistoryPinState {
 }
 
 impl HistoryPinState {
+    /// After generation and liveness admission, only crossing a commit can
+    /// move the register. Event progress belongs to the consumer's handle.
+    pub fn covers_acknowledgement(&self, requested: Version) -> bool {
+        self.after.is_some_and(|current| requested.0 <= current)
+    }
+
     /// Whether the pin still holds: it lapses only by [`rtdb_value::lapse::lapsed`] at its expiry.
     pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
         !rtdb_value::lapse::lapsed(self.expires, witnessed_lo)
