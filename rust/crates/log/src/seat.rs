@@ -4113,6 +4113,7 @@ mod tests {
         drop(reply);
         drop(pending);
         tokio::select! {
+            biased;
             result = seat.roll(origin.id, None) => panic!("roll passed registration: {result:?}"),
             () = gate.entered.notified() => {}
         }
@@ -4122,6 +4123,7 @@ mod tests {
         assert_eq!(seat.segment(), origin);
         assert!(seat.stand().unknown_seen());
         tokio::select! {
+            biased;
             result = seat.recover_append(&log, origin.id, epoch) => panic!("recovery passed registration: {result:?}"),
             () = gate.entered.notified() => {}
         }
