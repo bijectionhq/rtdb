@@ -56,6 +56,11 @@
 -- Seek the newest slot created by the cut, then check its retraction at that cut without falling back to an older slot.
 -- Continue only from an actual selected address under the same database, position, system time, incarnation, scope and erasure fingerprint.
 -- Before decoding an indexed transaction block, reserve for its expanded column buffers, decoded columns and owned samples including nested units.
+-- Checkpoint admission, packing, purge and native seek join signed time, value, label, metadata and commit origin at the same slot.
+-- The scratch reservation is the maximum expanded extent actually opened, shared across probes.
+-- Equal selections imply equal successful answers under a grant covering both complete peak charges.
+-- A smaller grant may admit one layout alone, including when a packed page also contains a large unseen row.
+-- A fully covered replay without delivery need not open that page.
 -- Skip committed slots covered by a staged edit before decoding their payloads, retaining staged survivors inside coalesced spans.
 -- An unrecorded page may stop at the first visible start beyond its limit and cannot supply a recorded digest.
 -- Every recorded page, including an empty page, binds all selected rows with their commit origins before pagination.

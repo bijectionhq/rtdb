@@ -12,7 +12,7 @@ pub(super) struct Cursor<'a> {
     store: &'a super::PersistedTimeSeriesStore,
     cut: Version,
     zones: &'a super::ZoneMapQuery,
-    decoded: Option<(usize, super::RecordBatch, Option<RoaringBitmap>)>,
+    decoded: Option<(usize, super::TimeSeriesBlock, Option<RoaringBitmap>)>,
     sample: Option<Sample>,
 }
 
@@ -55,30 +55,15 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
                     *scratch = bytes;
                 }
                 let mask = (!reverse && lo < hi).then(|| block.retractions.effective_at(self.cut));
-                self.decoded = Some((index, block.transaction_batch()?, mask));
+                self.decoded = Some((index, block.sample_block()?, mask));
             }
-            let (_, batch, _) = self.decoded.as_ref().expect("loaded transaction block");
-            let (origin, sample) = read_slot(batch, slot as usize)?;
+            let (_, decoded, _) = self.decoded.as_ref().expect("loaded transaction block");
+            let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, block.created_at)?;
             if sample.at_micros != instant { return Err(invalid("Invalid transaction slot")); }
             return Ok(Some((origin, self.sample.insert(sample))));
         }
         Ok(None)
     }
-}
-
-fn read_slot(batch: &super::RecordBatch, slot: usize) -> Result<(Version, Sample)> {
-    use arrow_array::{BinaryArray, Int64Array, TimestampMicrosecondArray};
-    use prost::Message;
-    let binary = |index| batch.column(index).as_any().downcast_ref::<BinaryArray>()
-        .map(|column| column.value(slot)).ok_or_else(|| invalid("Missing binary transaction column"));
-    let mut row = super::decode_sample(super::proto::instant_series_edit::Sample::decode(binary(3)?).map_err(super::malformed)?)?;
-    row.at_micros = batch.column(0).as_any().downcast_ref::<TimestampMicrosecondArray>()
-        .ok_or_else(|| invalid("Missing transaction time"))?.value(slot);
-    row.value = binary(1)?.to_vec();
-    row.label = binary(2)?.to_vec();
-    let origin = batch.column(4).as_any().downcast_ref::<Int64Array>()
-        .ok_or_else(|| invalid("Missing transaction origin"))?.value(slot);
-    Ok((Version(origin as u64), row))
 }
 
 impl InstantSeriesManifest {
@@ -209,9 +194,7 @@ impl InstantSeriesManifest {
                 replacement.validate()?;
                 retained.push(replacement);
             }
-            store.evidence = None;
-            store.slots.clear();
-            store.decode_bytes.clear();
+            *store = super::PersistedTimeSeriesStore { retained_floor: store.retained_floor, ..Default::default() };
             for block in retained { store.append_entry(block)?; }
         }
         next.series.retain(|_, store| !store.is_empty());
@@ -223,8 +206,7 @@ impl PersistedTimeSeriesBlock {
     pub(super) fn versioned_samples(&self) -> Result<Vec<(Version, Sample)>> {
         self.validate()?;
         let decoded = self.sample_block()?;
-        Self::origins(&decoded, self.created_at)?.into_iter().enumerate()
-            .map(|(slot, origin)| Ok((Version(origin as u64), Self::sample_at(&decoded, slot)?))).collect()
+        (0..decoded.len()).map(|slot| Self::versioned_at(&decoded, slot, self.created_at)).collect()
     }
 }
 
@@ -489,6 +471,74 @@ mod tests {
         assert!(!live.contains_key(&10));
         assert_eq!(live[&50].0, Version(1));
         assert_eq!(live[&20].0, Version(2));
+        Ok(())
+    }
+
+    #[test]
+    fn block_lookup_follows_rewind_and_partial_purge() -> Result<()> {
+        let first = put(-1, 1);
+        let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
+        let mut history = InstantSeriesManifest::replay(&[
+            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![key.table.clone()],
+                edits: vec![first, put(3, 2)], closed_units: Default::default() },
+            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+                edits: vec![put(5, 3)], closed_units: Default::default() },
+        ])?;
+        let mut old = history.series[&key].blocks().to_vec();
+        history.rewind(Version(1))?;
+        let mut clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
+        let store = clean.series.get_mut(&key).unwrap();
+        for block in &mut old {
+            let (_, delta) = block.retract_at(Version(3), [0].into_iter().collect())?.unwrap();
+            assert!(store.apply_retraction_delta(&delta).is_err());
+        }
+        let mut survivor = store.blocks()[0].clone();
+        store.append_entry(survivor.clone())?;
+        assert_eq!(store.blocks().len(), 1);
+        let (_, delta) = survivor.retract_at(Version(3), [0].into_iter().collect())?.unwrap();
+        assert_eq!(store.apply_retraction_delta(&delta)?, 1);
+        assert!(clean.live_samples(&key, Version(3), |_| false)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
+        use rtdb_value::labels::RowAccess;
+        let mut large = put(100, 3);
+        if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
+        let query = Query {
+            predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let source = InstantSeriesManifest::replay(&[
+            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![large.table.table_ref()],
+                edits: vec![large], closed_units: Default::default() },
+            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+                edits: vec![put(-10, 1), put(0, 2)], closed_units: Default::default() },
+        ])?;
+        let mut packed = source.clone();
+        packed.compact_through(Version(2))?;
+        let packed = InstantSeriesManifest::decode_standalone(&packed.encode_standalone()?)?;
+        let read = |manifest: &InstantSeriesManifest, purpose, budget: &mut Workspace|
+            manifest.select_samples(&query, Version(2), Timestamp(2), RowAccess::All, None, |_| false, budget, purpose);
+        let mut small = Workspace::unlimited();
+        let issued = read(&source, Purpose::Record, &mut small)?;
+        let mut large = Workspace::unlimited();
+        let again = read(&packed, Purpose::Record, &mut large)?;
+        assert!(small.peak() < large.peak());
+        assert!(read(&packed, Purpose::Record, &mut Workspace::new(large.peak() - 1)).is_err());
+        for manifest in [&source, &packed] {
+            let page = read(manifest, Purpose::Record, &mut Workspace::new(large.peak()))?;
+            let replay = read(manifest, Purpose::Replay, &mut Workspace::new(small.peak()))?;
+            for selection in [page, replay] {
+                assert_eq!(selection.digest, issued.digest);
+                assert_eq!(selection.erasure, issued.erasure);
+            }
+        }
+        assert_eq!(again.digest, issued.digest);
         Ok(())
     }
 

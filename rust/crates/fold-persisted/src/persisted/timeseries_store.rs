@@ -243,6 +243,7 @@ pub struct PersistedTimeSeriesStore {
     // Inherited from the manifest so detached Arrow scans retain the same cut boundary.
     retained_floor: u64,
     blocks: Vec<PersistedTimeSeriesBlock>,
+    by_id: BTreeMap<[u8; 32], usize>,
     /// Derived only from admitted inline blocks. Each chain is in creation order.
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
     /// Indexed by inline block number, derived in the same admission as slots.
@@ -334,6 +335,11 @@ impl PersistedTimeSeriesStore {
         })
     }
 
+    fn block_mut(&mut self, id: &[u8; 32]) -> Option<&mut PersistedTimeSeriesBlock> {
+        let index = *self.by_id.get(id)?;
+        Some(&mut self.blocks[index])
+    }
+
     /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
     pub fn append_entry(&mut self, entry: PersistedTimeSeriesBlock) -> Result<()> {
         self.append_registered(entry, Version(0))
@@ -341,7 +347,7 @@ impl PersistedTimeSeriesStore {
 
     fn append_registered(&mut self, entry: PersistedTimeSeriesBlock, registered_at: Version) -> Result<()> {
         entry.validate()?;
-        if let Some(existing) = self.blocks.iter_mut().find(|b| b.block_id == entry.block_id) {
+        if let Some(existing) = self.block_mut(&entry.block_id) {
             if existing.source != entry.source
                 || existing.encoded_bytes != entry.encoded_bytes
                 || existing.row_count != entry.row_count
@@ -363,19 +369,22 @@ impl PersistedTimeSeriesStore {
                 return Err(invalid("Invalid transaction block order"));
             }
             let (block, payload_bytes) = TimeSeriesBlock::decode_with_payload_size(bytes)?;
-            let samples = (0..block.len()).map(|slot| PersistedTimeSeriesBlock::sample_at(&block, slot))
-                .collect::<Result<Vec<_>>>()?;
-            let origins = PersistedTimeSeriesBlock::origins(&block, entry.created_at)?;
+            let mut origins = Vec::with_capacity(block.len());
+            let mut samples = Vec::with_capacity(block.len());
+            for slot in 0..block.len() {
+                let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(&block, slot, entry.created_at)?;
+                origins.push(origin);
+                samples.push(sample);
+            }
             // A run packs consecutive, disjoint creation intervals. Purge can
             // remove its newest row without changing its physical upper bound.
-            if origins.iter().any(|&v| {
-                let origin = Version(v as u64);
+            if origins.iter().any(|&origin| {
                 origin.0 == 0 || origin < registered_at || self.blocks.last().is_some_and(|prior| prior.created_at >= origin)
                     || (origin != entry.created_at && entry.created_at.0 > self.retained_floor)
             }) || (entry.created_at.0 > self.retained_floor && !entry.retractions.base().is_empty()) {
                 return Err(invalid("Invalid packed transaction creation interval"));
             }
-            let canonical = PersistedTimeSeriesBlock::sample_columns(&samples, origins.clone())?;
+            let canonical = PersistedTimeSeriesBlock::sample_columns(&samples, origins.iter().map(|v| v.0 as i64).collect())?;
             let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, &samples, &canonical, bytes.clone());
             descriptor.retractions = entry.retractions.clone();
             if canonical != block || descriptor != entry {
@@ -399,12 +408,13 @@ impl PersistedTimeSeriesStore {
             if self.blocks.is_empty() {
                 self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
             }
-            if let Some(evidence) = &mut self.evidence { evidence.append(&entry, origins.into_iter().map(|v| Version(v as u64)).zip(&samples)); }
+            if let Some(evidence) = &mut self.evidence { evidence.append(&entry, origins.into_iter().zip(&samples)); }
             self.decode_bytes.push(held);
             for (slot, sample) in samples.iter().enumerate() {
                 self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
             }
         }
+        self.by_id.insert(entry.block_id, self.blocks.len());
         self.blocks.push(entry);
         Ok(())
     }
@@ -596,10 +606,7 @@ impl PersistedTimeSeriesStore {
 
     /// Deterministically applies a durable [`CutRetractionDelta`] to the matching block.
     pub fn apply_retraction_delta(&mut self, delta: &CutRetractionDelta) -> Result<usize> {
-        let entry = self
-            .blocks
-            .iter_mut()
-            .find(|b| b.block_id == delta.block_id)
+        let entry = self.block_mut(&delta.block_id)
             .ok_or_else(|| invalid("CutRetractionDelta references an unknown block_id"))?;
         let added = entry.apply_retraction_delta(delta)?;
         self.refresh_masks();
@@ -823,6 +830,7 @@ impl PersistedTimeSeriesStore {
     /// The manifest admits the cut before changing any series.
     fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
+        self.by_id = self.blocks.iter().enumerate().map(|(i, b)| (b.block_id, i)).collect();
         self.decode_bytes.truncate(self.blocks.len());
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
         self.slots.retain(|_, chain| {
@@ -1672,7 +1680,7 @@ impl InstantSeriesCatalog {
         let mut guard = self.manifest.write();
         if let Some(store) = guard.series.get_mut(key) {
             for (block_id, mask) in masks {
-                if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
+                if let Some(entry) = store.block_mut(&block_id)
                     && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
                 {
                     store.refresh_masks();
@@ -1730,7 +1738,7 @@ impl InstantSeriesCatalog {
         let mut guard = self.manifest.write();
         if let Some(store) = guard.series.get_mut(key) {
             for (block_id, mask) in masks {
-                if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
+                if let Some(entry) = store.block_mut(&block_id)
                     && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
                 {
                     store.refresh_masks();
@@ -2345,11 +2353,12 @@ impl PersistedTimeSeriesBlock {
         Self::from_versioned_samples(created_at, samples, vec![created_at.0 as i64; samples.len()])
     }
 
-    fn origins(block: &TimeSeriesBlock, created_at: Version) -> Result<Vec<i64>> {
-        match block.column("origin") {
-            Some(TimeSeriesColumn::Int64(values)) if values.iter().all(|&v| v as u64 <= created_at.0) => Ok(values.clone()),
-            _ => Err(invalid("Invalid transaction sample origins")),
-        }
+    fn versioned_at(block: &TimeSeriesBlock, slot: usize, created_at: Version) -> Result<(Version, Sample)> {
+        let origin = match block.column("origin").and_then(|values| values.get(slot)) {
+            Some(TimeSeriesValueRef::Int64(v)) if v as u64 <= created_at.0 => Version(v as u64),
+            _ => return Err(invalid("Invalid transaction sample origin")),
+        };
+        Ok((origin, Self::sample_at(block, slot)?))
     }
 
     fn from_versioned_samples(created_at: Version, samples: &[Sample], origins: Vec<i64>) -> Result<Self> {
