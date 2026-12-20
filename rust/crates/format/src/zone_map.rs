@@ -6,7 +6,7 @@
 //! and derive all label and erasure-unit bits from a per-run salt destroyed upon cryptographic erasure.
 //! No raw plaintext label, key, or un-erased PII is ever stored in a [`PageZoneMap`].
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -61,12 +61,15 @@ pub fn derive_zone_map_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
 /// Uses a domain-separated SHA-256 keyed by the erasure-puncturable `zone_map_salt`,
 /// so raw label plaintext is never exposed and cryptographic erasure destroys linkability.
 pub fn label_bit(zone_map_salt: &[u8; 32], label: &[u8]) -> u64 {
+    1u64 << (label_stem(zone_map_salt, label)[0] & 63)
+}
+
+fn label_stem(zone_map_salt: &[u8; 32], label: &[u8]) -> Stem {
     let mut hash = Sha256::new_with_prefix(b"rtdb/zone-map-label/v1\0");
     hash.update(zone_map_salt);
     hash.update((label.len() as u64).to_be_bytes());
     hash.update(label);
-    let digest = hash.finalize();
-    1u64 << (digest[0] & 63)
+    hash.finalize().into()
 }
 
 /// Computes the 64-bit union mask for an iterator of labels or place bytes under `zone_map_salt`.
@@ -367,23 +370,34 @@ impl ZoneMapQuery {
 
     /// Pre-hashes label and closed-unit masks once for a single directory's `zone_map_salt`.
     pub fn compile(&self, zone_map_salt: &[u8; 32]) -> CompiledZoneMapQuery {
-        let clearance = self
-            .labels
-            .as_ref()
-            .map(|(domain, labels)| (*domain, label_mask(zone_map_salt, labels.iter().map(Vec::as_slice))));
+        self.compile_with(zone_map_salt, None)
+    }
+
+    fn compile_with(&self, salt: &[u8; 32], lattice: Option<&CompiledLabelLattice>) -> CompiledZoneMapQuery {
+        let clearance = self.labels.as_ref().map(|(domain, labels)| {
+            let Some(index) = lattice else {
+                return CompiledClearance { domain: *domain, bloom: label_mask(salt, labels), clause: None };
+            };
+            let mut bloom = 0;
+            let tags = labels.iter().map(|label| label_stem(salt, label))
+                .inspect(|tag| bloom |= 1u64 << (tag[0] & 63));
+            let clause = Some(index.compile(tags));
+            CompiledClearance { domain: *domain, bloom, clause }
+        });
         let (closed_unit_bloom, closed_unit_tags) =
             if self.prune_closed_units && !self.closed_unit_digests.is_empty() {
-                let bloom = unit_mask(zone_map_salt, self.closed_unit_digests.iter());
+                let bloom = unit_mask(salt, self.closed_unit_digests.iter());
                 let tags = self
                     .closed_unit_digests
                     .iter()
-                    .map(|digest| salted_unit_tag(zone_map_salt, digest))
+                    .map(|digest| salted_unit_tag(salt, digest))
                     .collect();
                 (bloom, tags)
             } else {
                 (0, Vec::new())
             };
         CompiledZoneMapQuery {
+            salt: *salt,
             clearance,
             valid_range: self.valid_range,
             erasure_epoch: self.erasure_epoch,
@@ -398,11 +412,19 @@ impl ZoneMapQuery {
     }
 }
 
-/// Directory-scoped compiled [`ZoneMapQuery`] for O(1) bitwise page pruning across every page
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CompiledClearance {
+    domain: LabelDomain,
+    bloom: u64,
+    clause: Option<LabelClauseMask>,
+}
+
+/// Directory-scoped compiled [`ZoneMapQuery`] for page pruning across every page
 /// sharing one `zone_map_salt` without recomputing SHA-256 hashes per page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledZoneMapQuery {
-    clearance: Option<(LabelDomain, u64)>,
+    salt: [u8; 32],
+    clearance: Option<CompiledClearance>,
     valid_range: Option<ValidTimeRange>,
     erasure_epoch: Option<u64>,
     closed_unit_bloom: u64,
@@ -410,8 +432,18 @@ pub struct CompiledZoneMapQuery {
 }
 
 impl CompiledZoneMapQuery {
-    /// Evaluates one page in O(1) time with zero false negatives.
+    /// Whether this directory query covers the page's full visibility domain.
+    pub fn covers_labels(&self, zm: &PageZoneMap) -> bool {
+        self.clearance.as_ref().is_some_and(|c| c.clause.is_some() && c.domain.matches_flags(zm.flags))
+            && zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
+    }
+
+    /// Evaluates a standalone page using the conservative salted Bloom summary.
     pub fn evaluate(&self, zm: &PageZoneMap) -> ZoneMapDecision {
+        self.evaluate_with(zm, None)
+    }
+
+    fn evaluate_with(&self, zm: &PageZoneMap, index: Option<(&CompiledLabelLattice, usize)>) -> ZoneMapDecision {
         if zm.is_empty() {
             return ZoneMapDecision::SkipEmpty;
         }
@@ -435,10 +467,13 @@ impl CompiledZoneMapQuery {
                 return ZoneMapDecision::SkipAllErased;
             }
         }
-        if let Some((domain, clearance_mask)) = self.clearance {
-            if domain.matches_flags(zm.flags)
+        if let Some(clearance) = &self.clearance {
+            if clearance.domain.matches_flags(zm.flags)
                 && (zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL) == 0
-                && (zm.label_bloom_or_bitset & clearance_mask) == 0
+                && match (index, &clearance.clause) {
+                    (Some((lattice, page)), Some(clause)) => !lattice.intersects(page, clause),
+                    _ => (zm.label_bloom_or_bitset & clearance.bloom) == 0,
+                }
             {
                 return ZoneMapDecision::SkipLabelClearance;
             }
@@ -561,15 +596,16 @@ impl PageZoneMap {
         zone_map_salt: &[u8; 32],
         label_column: Option<&str>,
     ) -> Result<Self> {
-        if events.is_empty() {
-            return Ok(Self::empty());
-        }
+        Ok(Self::indexed_batch(events, zone_map_salt, label_column)?.page)
+    }
+
+    pub(crate) fn indexed_batch(events: &EventBatch, zone_map_salt: &[u8; 32], label_column: Option<&str>) -> Result<IndexedPage> {
         let mut builder = PageZoneMapBuilder::new(zone_map_salt);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
             builder.observe_event_ref(&event, label_column);
         }
-        Ok(builder.finish())
+        Ok(builder.finish_indexed())
     }
 
     /// Builds a salted [`PageZoneMap`] from a slice of [`StoredEvent`]s.
@@ -761,10 +797,171 @@ pub struct PageDirectoryZoneMaps {
     pub pages: Vec<PageZoneMap>,
 }
 
+/// Sealed directory metadata keeps the page order and label dictionary together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexedZoneMaps {
+    pub(crate) maps: PageDirectoryZoneMaps,
+    pub(crate) lattice: CompiledLabelLattice,
+}
+
+type Stem = [u8; 32];
+
+/// Directory-local tag identities are full salted digests of opaque label bytes.
+/// A colon in an RTDB label has no special meaning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CompiledLabelLattice {
+    Compact { stems: Arc<[Stem]>, pages: Vec<u128> },
+    Overflow(Vec<Vec<Stem>>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LabelClauseMask {
+    Compact { stems: Arc<[Stem]>, bits: u128 },
+    Overflow(Vec<Stem>),
+}
+
+fn mask(stems: &[Stem], labels: impl IntoIterator<Item = Stem>) -> u128 {
+    labels.into_iter().filter_map(|tag| stems.binary_search(&tag).ok())
+        .fold(0, |bits, index| bits | (1u128 << index))
+}
+
+impl CompiledLabelLattice {
+    fn new(pages: Vec<Vec<Stem>>) -> Self {
+        let mut stems = BTreeSet::new();
+        for tag in pages.iter().flatten() {
+            stems.insert(*tag);
+            if stems.len() > u128::BITS as usize {
+                return Self::Overflow(pages);
+            }
+        }
+        let stems: Vec<_> = stems.into_iter().collect();
+        let pages = pages.into_iter().map(|tags| mask(&stems, tags)).collect();
+        Self::Compact { stems: stems.into(), pages }
+    }
+
+    fn compile(&self, labels: impl IntoIterator<Item = Stem>) -> LabelClauseMask {
+        match self {
+            Self::Compact { stems, .. } => LabelClauseMask::Compact { stems: Arc::clone(stems), bits: mask(stems, labels) },
+            Self::Overflow(_) => LabelClauseMask::Overflow(labels.into_iter().collect::<BTreeSet<_>>().into_iter().collect()),
+        }
+    }
+
+    fn intersects(&self, page: usize, query: &LabelClauseMask) -> bool {
+        match (self, query) {
+            (Self::Compact { stems, pages }, LabelClauseMask::Compact { stems: dictionary, bits }) =>
+                !Arc::ptr_eq(stems, dictionary) || pages.get(page).is_none_or(|tags| tags & bits != 0),
+            (Self::Overflow(pages), LabelClauseMask::Overflow(tags)) =>
+                pages.get(page).is_none_or(|labels| labels.iter().any(|tag| tags.binary_search(tag).is_ok())),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn encoded_len(&self) -> Option<usize> {
+        match self {
+            Self::Compact { stems, pages } => pages.len().checked_mul(16)?.checked_add(1 + stems.len() * 32),
+            Self::Overflow(pages) => pages.iter().try_fold(1usize, |n, tags| n.checked_add(4)?.checked_add(tags.len().checked_mul(32)?)),
+        }
+    }
+
+    pub(crate) fn encode(&self, bytes: &mut Vec<u8>) -> Result<()> {
+        match self {
+            Self::Compact { stems, pages } => {
+                bytes.push(u8::try_from(stems.len()).map_err(invalid)?);
+                bytes.extend_from_slice(stems.as_flattened());
+                for bits in pages { bytes.extend_from_slice(&bits.to_le_bytes()); }
+            }
+            Self::Overflow(pages) => {
+                bytes.push(129);
+                for tags in pages {
+                    bytes.extend_from_slice(&u32::try_from(tags.len()).map_err(invalid)?.to_le_bytes());
+                    bytes.extend_from_slice(tags.as_flattened());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn decode(rest: &mut &[u8], count: usize) -> Result<Self> {
+        fn take<'a>(rest: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
+            let (bytes, tail) = rest.split_at_checked(n).ok_or_else(|| invalid("Truncated label lattice"))?;
+            *rest = tail;
+            Ok(bytes)
+        }
+        fn tags(rest: &mut &[u8], n: usize) -> Result<Vec<Stem>> {
+            let bytes = take(rest, n.checked_mul(32).ok_or_else(|| invalid("Label lattice length overflow"))?)?;
+            let tags = bytes.as_chunks::<32>().0;
+            if !tags.windows(2).all(|pair| pair[0] < pair[1]) {
+                return Err(invalid("Noncanonical label lattice"));
+            }
+            Ok(tags.to_vec())
+        }
+        let width = take(rest, 1)?[0];
+        match width {
+            0..=128 => {
+                let stems = tags(rest, usize::from(width))?;
+                let mut pages = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let bits = u128::from_le_bytes(take(rest, 16)?.try_into().expect("mask width"));
+                    if bits.checked_shr(u32::from(width)).unwrap_or(0) != 0 {
+                        return Err(invalid("Unknown label slot"));
+                    }
+                    pages.push(bits);
+                }
+                Ok(Self::Compact { stems: stems.into(), pages })
+            }
+            129 => {
+                let mut pages = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let n = u32::from_le_bytes(take(rest, 4)?.try_into().expect("count width"));
+                    pages.push(tags(rest, n as usize)?);
+                }
+                Ok(Self::Overflow(pages))
+            }
+            _ => Err(invalid("Invalid label lattice width")),
+        }
+    }
+}
+
+/// A page and its distinct salted tags before directory-wide interning.
+pub struct IndexedPage {
+    pub(crate) page: PageZoneMap,
+    salt: [u8; 32],
+    tags: Vec<Stem>,
+}
+
+impl IndexedPage {
+    pub(crate) fn conservative(salt: [u8; 32]) -> Self {
+        Self { page: PageZoneMap::conservative_all(), salt, tags: Vec::new() }
+    }
+}
+
+impl IndexedZoneMaps {
+    pub fn maps(&self) -> &PageDirectoryZoneMaps { &self.maps }
+
+    pub fn from_indexed(zone_map_salt: [u8; 32], indexed: Vec<IndexedPage>) -> Result<Self> {
+        if indexed.iter().any(|page| page.salt != zone_map_salt) {
+            return Err(invalid("Page labels use a different directory salt"));
+        }
+        let (pages, tags) = indexed.into_iter().map(|entry| (entry.page, entry.tags)).unzip();
+        Ok(Self { maps: PageDirectoryZoneMaps { zone_map_salt, pages }, lattice: CompiledLabelLattice::new(tags) })
+    }
+
+    pub fn compile(&self, query: &ZoneMapQuery) -> CompiledZoneMapQuery {
+        query.compile_with(&self.maps.zone_map_salt, Some(&self.lattice))
+    }
+
+    pub fn evaluate(&self, page: usize, query: &CompiledZoneMapQuery) -> ZoneMapDecision {
+        if self.maps.zone_map_salt != query.salt { return ZoneMapDecision::MayMatch; }
+        let Some(zm) = self.maps.pages.get(page) else { return ZoneMapDecision::MayMatch; };
+        query.evaluate_with(zm, Some((&self.lattice, page)))
+    }
+}
+
 /// Incremental builder that folds events from one page into a [`PageZoneMap`].
 pub struct PageZoneMapBuilder {
     zone_map_salt: [u8; 32],
     row_count: usize,
+    labels: BTreeSet<Stem>,
     label_bloom_or_bitset: u64,
     erasure_unit_bloom: u64,
     min_valid_from: i64,
@@ -781,6 +978,7 @@ impl PageZoneMapBuilder {
         Self {
             zone_map_salt: *zone_map_salt,
             row_count: 0,
+            labels: BTreeSet::new(),
             label_bloom_or_bitset: 0,
             erasure_unit_bloom: 0,
             min_valid_from: i64::MAX,
@@ -930,7 +1128,9 @@ impl PageZoneMapBuilder {
     fn record_label(&mut self, label_bytes: Option<&[u8]>) {
         match label_bytes {
             Some(bytes) if !bytes.is_empty() => {
-                self.label_bloom_or_bitset |= label_bit(&self.zone_map_salt, bytes);
+                let stem = label_stem(&self.zone_map_salt, bytes);
+                self.label_bloom_or_bitset |= 1u64 << (stem[0] & 63);
+                self.labels.insert(stem);
             }
             _ => {
                 self.has_unlabeled_or_control = true;
@@ -948,6 +1148,11 @@ impl PageZoneMapBuilder {
                 Some(common) => common.retain(|digest| row_units.contains(digest)),
             }
         }
+    }
+
+    pub fn finish_indexed(mut self) -> IndexedPage {
+        let labels = std::mem::take(&mut self.labels);
+        IndexedPage { salt: self.zone_map_salt, page: self.finish(), tags: labels.into_iter().collect() }
     }
 
     pub fn finish(self) -> PageZoneMap {
@@ -1055,6 +1260,79 @@ mod tests {
             operation: StoredOperation::Put(cells),
             recency: None,
         }
+    }
+
+    #[test]
+    fn label_lattice_round_trips_and_matches_byte_clauses() {
+        let salt = [42; 32];
+        let mut state = 17u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            state
+        };
+        for width in [1usize, 7, 64, 127, 128, 129, 193] {
+            let labels: Vec<_> = (0..width).map(|i| (i as u64).to_le_bytes().to_vec()).collect();
+            let pages: Vec<_> = labels.chunks(5).collect();
+            let indexed = IndexedZoneMaps::from_indexed(salt, pages.iter().map(|page| {
+                let mut builder = PageZoneMapBuilder::new(&salt);
+                for tag in page.iter().rev().chain(page.iter()) {
+                    builder.observe_event(&put_event(1, (0, 10), Some(tag), &[]), Some("label"));
+                }
+                builder.finish_indexed()
+            }).collect()).unwrap();
+            assert_eq!(matches!(indexed.lattice, CompiledLabelLattice::Compact { .. }), width <= 128);
+            let mut bytes = vec![];
+            indexed.lattice.encode(&mut bytes).unwrap();
+            assert_eq!(indexed.lattice.encoded_len(), Some(bytes.len()));
+            let mut input = bytes.as_slice();
+            assert_eq!(CompiledLabelLattice::decode(&mut input, pages.len()).unwrap(), indexed.lattice);
+            assert!(input.is_empty());
+            assert!(CompiledLabelLattice::decode(&mut &bytes[..bytes.len()-1], pages.len()).is_err());
+            for _ in 0..24 {
+                let clauses: Vec<Vec<_>> = (0..3).map(|_| labels.iter().filter(|_| next() >> 61 == 0).cloned().collect()).collect();
+                let queries: Vec<_> = clauses.iter().map(|clause| {
+                    indexed.compile(&ZoneMapQuery::unrestricted().with_visibility_labels(clause.clone()))
+                }).collect();
+                for (i, page) in pages.iter().enumerate() {
+                    let actual: Vec<_> = queries.iter().map(|q| indexed.evaluate(i, q).may_match()).collect();
+                    let expected: Vec<_> = clauses.iter().map(|c| page.iter().any(|tag| c.contains(tag))).collect();
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn label_lattice_never_reinterprets_other_directory_slots() {
+        let salt = [7; 32];
+        let page = |tag: &[u8]| {
+            let mut builder = PageZoneMapBuilder::new(&salt);
+            builder.observe_event(&put_event(1, (0, 10), Some(tag), &[]), Some("label"));
+            builder.finish_indexed()
+        };
+        assert!(IndexedZoneMaps::from_indexed([8; 32], vec![page(b"a")]).is_err());
+        let first = IndexedZoneMaps::from_indexed(salt, vec![page(b"a")]).unwrap();
+        let other = IndexedZoneMaps::from_indexed(salt, vec![page(b"b")]).unwrap();
+        let query = first.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([b"b".to_vec()]));
+        assert!(!first.evaluate(0, &query).may_match());
+        assert!(other.evaluate(0, &query).may_match());
+    }
+
+    #[test]
+    fn label_lattice_retains_control_and_mismatched_domains() {
+        let salt = [9; 32];
+        let mut builder = PageZoneMapBuilder::new(&salt);
+        builder.observe_event(&put_event(1, (0, 10), Some(b"a"), &[]), Some("label"));
+        let labeled = builder.finish_indexed();
+        let mut builder = PageZoneMapBuilder::new(&salt);
+        builder.observe_event(&put_event(2, (0, 10), None, &[]), Some("label"));
+        let maps = IndexedZoneMaps::from_indexed(salt, vec![labeled, builder.finish_indexed()]).unwrap();
+        let places = maps.compile(&ZoneMapQuery::unrestricted().with_places([]));
+        let labels = maps.compile(&ZoneMapQuery::unrestricted().with_visibility_labels([]));
+        assert!(maps.evaluate(0, &places).may_match());
+        assert!(!maps.evaluate(0, &labels).may_match());
+        assert!(maps.evaluate(1, &labels).may_match());
+        assert!(!labels.covers_labels(&maps.maps.pages[1]));
     }
 
     #[test]

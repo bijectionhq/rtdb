@@ -460,7 +460,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let predicate_test = PageTest::for_scan(&self.read.scan, seed, |expression| async move {
             execution.evaluate_constant(expression).await
         }).await?;
-        let page_test = PageTest::all(vec![predicate_test, PageTest::for_visibility(&self.visibility, seed)]);
+        let visibility_test = PageTest::for_visibility(&self.visibility, seed);
         let zone_map_query = self.scan_zone_map_query();
         let table = &self.read.scan.table.name.table;
         let catalog = self.read.snapshot.trie_catalog();
@@ -615,12 +615,19 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     }
                     MetadataNode::Leaf { data_page_index, columns } => {
                         let columns = &columns.statistics()?;
-                        let zone_map_matches = match page_directory.and_then(|dir| dir.zone_map(*data_page_index).zip(dir.zone_map_salt())) {
-                            Some((zm, salt)) => compiled_zone_map.as_ref().is_none_or(|query| query.evaluate(zm).may_match())
-                                && page_test.matches_zone_map(zm, salt),
+                        let mut visibility = Some(&visibility_test);
+                        let zone_map_matches = match page_directory.and_then(|dir| dir.zone_map(*data_page_index).map(|zm| (dir, zm))) {
+                            Some((dir, zm)) => {
+                                if compiled_zone_map.as_ref().is_some_and(|query| query.covers_labels(zm)) {
+                                    visibility = None;
+                                }
+                                compiled_zone_map.as_ref().is_none_or(|query| dir.evaluate_compiled_zone_map_query(*data_page_index, query).may_match())
+                                    && dir.zone_map_salt().is_none_or(|salt| predicate_test.matches_zone_map(zm, salt))
+                            }
                             None => true,
                         };
-                        let (content_matches, temporal) = (self.leaf_matches(columns, &page_test, zone_map_matches)?, page_temporal(columns));
+                        let content_matches = self.leaf_matches(columns, &predicate_test, visibility, zone_map_matches)?;
+                        let temporal = page_temporal(columns);
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap, owned: trie.owned.clone() },
                             summary: PageSummary { page_index: 0, temporal,
@@ -669,6 +676,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         &self,
         columns: &rtdb_format::metadata::LeafStatistics<'_>,
         page_test: &PageTest,
+        visibility: Option<&PageTest>,
         zone_map_matches: bool,
     ) -> Result<bool> {
         if !self.visibility.hides_redacted_assertions() && columns.has_redacted_assertions() {
@@ -678,7 +686,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(false);
         }
         Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.evaluator.memory())).transpose()?.unwrap_or(true)
-            && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
+            && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?
+            && visibility.map(|test| test.matches(columns)).transpose()?.unwrap_or(true))
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<RangeReadBatch>> {
         if selected.len() < 2 || self.loaded.contains_key(&selected[0]) {
@@ -1582,6 +1591,35 @@ mod pruning_tests {
             valid_time: Interval::from_micros(valid.0, valid.1).unwrap(),
             operation: StoredOperation::Put(cells),
             recency: None,
+        }
+    }
+
+    #[test]
+    fn visibility_lattice_prunes_bloom_collisions_and_matches_place_lists() {
+        use rtdb_format::zone_map::{IndexedZoneMaps, PageZoneMapBuilder, ZoneMapQuery, label_bit};
+        let salt = [3; 32];
+        let tags: Vec<_> = (0u16..260).map(|i| i.to_be_bytes().to_vec()).collect();
+        for width in [128, 129] {
+            let pages: Vec<_> = tags[..width].chunks(3).collect();
+            let index = IndexedZoneMaps::from_indexed(salt, pages.iter().map(|page| {
+                let mut builder = PageZoneMapBuilder::new(&salt);
+                for place in *page {
+                    builder.observe_event(&put_event(make_iid(0, 1), 1, (0, 10), place, 1, &[]), None);
+                }
+                builder.finish_indexed()
+            }).collect()).unwrap();
+            let mut collision = false;
+            for allowed in tags.chunks(2) {
+                let query = index.compile(&ZoneMapQuery::unrestricted().with_places(allowed.to_vec()));
+                for (page, places) in pages.iter().enumerate() {
+                    let expected = places.iter().any(|place| allowed.contains(place));
+                    assert_eq!(index.evaluate(page, &query).may_match(), expected);
+                    collision |= !expected && allowed.iter().any(|tag| {
+                        index.maps().pages[page].label_bloom_or_bitset & label_bit(&salt, tag) != 0
+                    });
+                }
+            }
+            assert!(collision);
         }
     }
 

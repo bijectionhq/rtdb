@@ -16,7 +16,7 @@ use crate::{
     event::{StoredEvent, StoredOperation, written_basis},
     ipc::PageDecoder,
     zone_map::{
-        CompiledZoneMapQuery, PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap,
+        CompiledLabelLattice, CompiledZoneMapQuery, IndexedPage, IndexedZoneMaps, PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap,
         ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
     },
 };
@@ -204,7 +204,7 @@ pub struct PageDirectory {
     footer: Vec<u8>,
     digests: Vec<[u8; DIGEST_LEN]>,
     audit: Option<PageDirectoryAudit>,
-    zone_maps: Option<PageDirectoryZoneMaps>,
+    zone_maps: Option<IndexedZoneMaps>,
     charge: Arc<MemoryReservation>,
 }
 
@@ -314,12 +314,12 @@ impl PageDirectory {
             let frame = data.get(start..end).ok_or_else(|| invalid("Arrow frame exceeds its file"))?;
             let batch = decoder.decode_page(page, Buffer::from_slice_ref(frame))?;
             let zm = match EventBatch::new(batch) {
-                Ok(events) => PageZoneMap::from_event_batch(&events, &zone_map_salt, label_column)?,
-                Err(_) => PageZoneMap::conservative_all(),
+                Ok(events) => PageZoneMap::indexed_batch(&events, &zone_map_salt, label_column)?,
+                Err(_) => IndexedPage::conservative(zone_map_salt),
             };
             pages.push(zm);
         }
-        directory.zone_maps = Some(PageDirectoryZoneMaps { zone_map_salt, pages });
+        directory.zone_maps = Some(IndexedZoneMaps::from_indexed(zone_map_salt, pages)?);
         Ok(directory)
     }
 
@@ -348,18 +348,18 @@ impl PageDirectory {
             let (row_root, zm) = match EventBatch::new(batch) {
                 Ok(events) => (
                     TreeRoot::of(&event_batch_audit_leaves(&events, &page_salt)?),
-                    PageZoneMap::from_event_batch(&events, &zone_map_salt, label_column)?,
+                    PageZoneMap::indexed_batch(&events, &zone_map_salt, label_column)?,
                 ),
                 Err(_) => (
                     TreeRoot::of(&[audit_row_leaf(&page_salt, 0, frame)]),
-                    PageZoneMap::conservative_all(),
+                    IndexedPage::conservative(zone_map_salt),
                 ),
             };
             audit_pages.push(PageAuditEntry { page_salt, row_root });
             zm_pages.push(zm);
         }
         directory.audit = Some(PageDirectoryAudit { dir_salt, pages: audit_pages });
-        directory.zone_maps = Some(PageDirectoryZoneMaps { zone_map_salt, pages: zm_pages });
+        directory.zone_maps = Some(IndexedZoneMaps::from_indexed(zone_map_salt, zm_pages)?);
         Ok(directory)
     }
 
@@ -411,8 +411,8 @@ impl PageDirectory {
     }
 
     /// Attaches salted per-page zone maps for every page of this directory.
-    pub fn with_zone_maps(mut self, zone_maps: PageDirectoryZoneMaps) -> Result<Self> {
-        if zone_maps.pages.len() != self.digests.len() {
+    pub fn with_zone_maps(mut self, zone_maps: IndexedZoneMaps) -> Result<Self> {
+        if zone_maps.maps.pages.len() != self.digests.len() {
             return Err(invalid("Page zone map count differs from page count"));
         }
         self.zone_maps = Some(zone_maps);
@@ -424,15 +424,15 @@ impl PageDirectory {
     }
 
     pub fn zone_maps(&self) -> Option<&PageDirectoryZoneMaps> {
-        self.zone_maps.as_ref()
+        self.zone_maps.as_ref().map(IndexedZoneMaps::maps)
     }
 
     pub fn zone_map(&self, page: usize) -> Option<&PageZoneMap> {
-        self.zone_maps.as_ref().and_then(|zms| zms.pages.get(page))
+        self.zone_maps.as_ref().and_then(|zms| zms.maps.pages.get(page))
     }
 
     pub fn zone_map_salt(&self) -> Option<&[u8; 32]> {
-        self.zone_maps.as_ref().map(|zms| &zms.zone_map_salt)
+        self.zone_maps.as_ref().map(|zms| &zms.maps.zone_map_salt)
     }
 
     /// Evaluates whether `page` may match `filter` in O(1) time.
@@ -441,10 +441,10 @@ impl PageDirectory {
         let Some(zms) = &self.zone_maps else {
             return ZoneMapDecision::MayMatch;
         };
-        let Some(zm) = zms.pages.get(page) else {
+        let Some(zm) = zms.maps.pages.get(page) else {
             return ZoneMapDecision::MayMatch;
         };
-        zm.evaluate(Some(&zms.zone_map_salt), filter)
+        zm.evaluate(Some(&zms.maps.zone_map_salt), filter)
     }
 
     /// Returns true iff `page` may match `filter` (conservatively `true` when zone maps are absent).
@@ -455,20 +455,20 @@ impl PageDirectory {
     /// Compiles a salt-independent [`ZoneMapQuery`] once against this directory's `zone_map_salt`.
     /// Returns `None` for legacy `RTDBDIR1`/`RTDBDIR2` directories without zone maps.
     pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
-        self.zone_maps.as_ref().map(|zms| query.compile(&zms.zone_map_salt))
+        self.zone_maps.as_ref().map(|zms| zms.compile(query))
     }
 
-    /// Evaluates a pre-compiled [`CompiledZoneMapQuery`] against `page` in O(1) time.
+    /// Evaluates a pre-compiled [`CompiledZoneMapQuery`] against `page` using one mask intersection for compact labels.
     /// Legacy directories without zone maps conservatively return [`ZoneMapDecision::MayMatch`].
     pub fn evaluate_compiled_zone_map_query(
         &self,
         page: usize,
         compiled: &CompiledZoneMapQuery,
     ) -> ZoneMapDecision {
-        let Some(zm) = self.zone_map(page) else {
+        let Some(zms) = &self.zone_maps else {
             return ZoneMapDecision::MayMatch;
         };
-        compiled.evaluate(zm)
+        zms.evaluate(page, compiled)
     }
 
     /// Evaluates a salt-independent [`ZoneMapQuery`] against `page`.
@@ -477,10 +477,7 @@ impl PageDirectory {
         let Some(zms) = &self.zone_maps else {
             return ZoneMapDecision::MayMatch;
         };
-        let Some(zm) = zms.pages.get(page) else {
-            return ZoneMapDecision::MayMatch;
-        };
-        query.evaluate_page(zm, &zms.zone_map_salt)
+        zms.evaluate(page, &zms.compile(query))
     }
 
     /// Returns true iff `page` may match `query` (conservatively `true` when zone maps are absent).
@@ -568,7 +565,8 @@ impl PageDirectory {
                 .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
         }
         if let Some(zms) = &self.zone_maps {
-            total = zms.pages.len().checked_mul(PAGE_ZONE_MAP_LEN)
+            total = zms.maps.pages.len().checked_mul(PAGE_ZONE_MAP_LEN)
+                .and_then(|bytes| bytes.checked_add(zms.lattice.encoded_len()?))
                 .and_then(|bytes| bytes.checked_add(32))
                 .and_then(|bytes| bytes.checked_add(total))
                 .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))?;
@@ -608,13 +606,14 @@ impl PageDirectory {
             }
         }
         if let Some(zms) = &self.zone_maps {
-            if zms.pages.len() != self.digests.len() {
+            if zms.maps.pages.len() != self.digests.len() {
                 return Err(invalid("Page zone map count differs from page count"));
             }
-            bytes.extend_from_slice(&zms.zone_map_salt);
-            for zm in &zms.pages {
+            bytes.extend_from_slice(&zms.maps.zone_map_salt);
+            for zm in &zms.maps.pages {
                 zm.encode_into(bytes);
             }
+            zms.lattice.encode(bytes)?;
         }
         Ok(())
     }
@@ -707,7 +706,8 @@ impl PageDirectory {
                 zm_bytes = after_entry;
                 pages.push(PageZoneMap::decode(entry_bytes)?);
             }
-            Some(PageDirectoryZoneMaps { zone_map_salt: *zone_map_salt, pages })
+            let lattice = CompiledLabelLattice::decode(&mut rest, pages.len())?;
+            Some(IndexedZoneMaps { maps: PageDirectoryZoneMaps { zone_map_salt: *zone_map_salt, pages }, lattice })
         } else {
             None
         };

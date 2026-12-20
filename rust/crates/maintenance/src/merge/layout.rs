@@ -1,6 +1,6 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
-use rtdb_format::zone_map::{PageDirectoryZoneMaps, PageZoneMap, PageZoneMapBuilder, derive_zone_map_salt};
+use rtdb_format::zone_map::{IndexedPage, IndexedZoneMaps, PageDirectoryZoneMaps, PageZoneMapBuilder, derive_zone_map_salt};
 use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
@@ -121,7 +121,7 @@ struct FinalWriter<'a> {
     table: &'a TableRef,
     label_column: Option<&'a str>,
     zone_map_salt: [u8; 32],
-    zone_maps: Vec<PageZoneMap>,
+    zone_maps: Vec<IndexedPage>,
     earliest_retry_horizon: Option<Timestamp>,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
@@ -152,7 +152,7 @@ impl FinalWriter<'_> {
             self.ownership.observe(&units);
             zm_builder.observe_event_ref_with_units(&event, self.label_column, &units);
         }
-        self.zone_maps.push(zm_builder.finish());
+        self.zone_maps.push(zm_builder.finish_indexed());
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
         self.data.write_event_page(batch, self.memory)?;
         self.metadata_charges.push(metadata_charge);
@@ -422,15 +422,13 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
     pages(&mut output)?;
     let format = output.data.format();
     let data = output.data.finish()?.finish().map_err(crate::invalid)?;
-    let zone_maps = PageDirectoryZoneMaps {
-        zone_map_salt: output.zone_map_salt,
-        pages: output.zone_maps,
-    };
+    let indexed = IndexedZoneMaps::from_indexed(output.zone_map_salt, output.zone_maps)?;
+    let zone_maps = indexed.maps().clone();
     let iids = output.metadata.iid_prefixes();
     let (metadata, run_index, mut details) = match format {
         DataFormat::ArrowIpc => {
             let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?
-                .with_zone_maps(zone_maps.clone())?;
+                .with_zone_maps(indexed)?;
             let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
                 .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
             let _metadata_serialization = memory.reserve(serialization)?;
