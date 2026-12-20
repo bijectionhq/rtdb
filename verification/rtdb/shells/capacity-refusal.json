@@ -23,10 +23,13 @@
     {
       "paths": ["rust/crates/history/src/history_pin.rs"],
       "require": {
-        "the pin quota only charges a new key and shares the capacity refusal": "(?s)let \\(held, count\\) = live_membership\\(name, pin\\.class, pin\\.settling, pins\\.iter\\(\\)\\.copied\\(\\), witnessed\\);.*?Some\\(held\\) if held\\.time == pin\\.time && held\\.after == pin\\.after.*?admit_new_pin\\(name, pin, count, limits, witnessed\\)\\s*\\}\\s*\\}.*?fn admit_new_pin.*?if count >= limits\\.of\\(pin\\.class\\) \\{\\s*return Err\\(capacity_refusal\\(pin\\.class, name\\)\\);",
-        "ordinary pins and cursor enrollments read keyed membership and count under the same witness": "(?s)pub fn fold_cursor_pin.*?let \\(held, count\\) = live_membership\\(name, pin\\.class, pin\\.settling, pins, witnessed\\);.*?None => admit_new_pin\\(name, pin, count, limits, witnessed\\),.*?fn live_membership.*?for \\(key, pin\\) in pins \\{.*?if pin\\.class == class && charged\\(pin, asking, witnessed\\) \\{ count \\+= 1; \\}",
-        "a pin held over by its own request's commit is not charged against that request's placement": "(?s)pub fn charged\\(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<Timestamp>\\) -> bool \\{\\s*pin\\.holds\\(witnessed\\) && !asking\\.is_some_and\\(\\|asking\\| \\{\\s*asking\\.on == SettlesOn::Refusal\\s*&& pin\\.settling\\.is_some_and\\(\\|held\\| held\\.names\\(&asking\\.request\\) && held\\.on == SettlesOn::Commit\\)\\s*\\}\\).*?pub fn account_charge.*?charged\\(pin, settling, witnessed\\)",
-        "the operator's register counts by the same charge rule": "pins\\.into_iter\\(\\)\\.filter\\(\\|pin\\| charged\\(pin, None, witnessed\\)\\)\\.fold\\("
+        "ordinary and cursor admissions judge the selected account first": "(?s)pub fn fold_pin.*?admit_account\\(name, &pin, pins\\.iter\\(\\)\\.copied\\(\\), witnessed\\)\\?;\\s*admit_new_pin\\(name, pin, count, limits, witnessed\\).*?pub fn fold_cursor_pin.*?admit_account\\(name, &pin, pins\\.iter\\(\\)\\.copied\\(\\), witnessed\\)\\?;\\s*admit_new_pin\\(name, pin, count, limits, witnessed\\)",
+        "class admission projects only the selected register members": "(?s)fn live_membership.*?for \\(key, pin\\) in pins.*?count = pin_charge::count_step\\(count, pin.class == class, charged\\(pin, asking, witnessed\\)\\);.*?fn admit_new_pin.*?if !pin_charge::admits\\(count, limits.of\\(pin.class\\)\\).*?capacity_refusal\\(pin.class, name\\)",
+        "account admission uses exactly the scoped id and the same count step": "(?s)fn admit_account.*?!pin_charge::admits\\(account_charge\\(account, pin.settling, pins, witnessed\\), account.quota as usize\\).*?pub fn account_charge.*?held.id == account.id.*?pin_charge::count_step\\(count, selected, charged\\(pin, settling, witnessed\\)\\)",
+        "only opposite arms of one request receive credit": "(?s)pub fn charged.*?let placement = asking.is_some_and\\(\\|arm\\| arm.on == SettlesOn::Refusal\\);.*?held.names\\(&ask.request\\) && held.on == SettlesOn::Commit.*?pin_charge::charged\\(pin.holds\\(witnessed\\), placement, releases\\)",
+        "the operator reads every live member without a placement discount": "pin_charge::count_step\\(\\*count, true, charged\\(pin, None, witnessed\\)\\)",
+        "the backstop partitions by request within class": "(?s)fn after_settlement.*?None => \\*occupancy.class_mut\\(pin.class\\) \\+= 1.*?requests.entry\\(\\(pin.class, arm.request\\)\\).*?SettlesOn::Refusal => \\*placements \\+= 1.*?SettlesOn::Commit => \\*releases \\+= 1.*?\\*occupancy.class_mut\\(class\\) \\+= pin_charge::surviving\\(placements, releases\\)",
+        "installed defaults use the linked durable selector": "(?s)DEFAULT_PIN_LIMITS: PinLimits = PinLimits \\{\\s*read: pin_charge::default_slots\\(false\\),\\s*durable: pin_charge::default_slots\\(true\\),\\s*system: pin_charge::default_slots\\(false\\),"
       }
     },
     {
@@ -39,7 +42,7 @@
     {
       "paths": ["rust/crates/fold-persisted/src/meta/fold_meta.rs"],
       "require": {
-        "the register capacity backstop refuses per pin class with the same capacity refusal": "let held = PinOccupancy::of\\(retention\\.pins\\.values\\(\\), None\\);\\s*match \\[PinClass::Read, PinClass::Durable, PinClass::System\\]\\.into_iter\\(\\)\\.find\\(\\|class\\| held\\.of_class\\(\\*class\\) > limits\\.pins\\.of\\(\\*class\\)\\) \\{\\s*Some\\(class\\) => Err\\(Anomaly::capacity_exceeded\\(\\)"
+        "the register backstop bounds both settlement outcomes": "(?s)let held = PinOccupancy::after_settlement\\(retention.pins.values\\(\\)\\);.*?find\\(\\|class\\| !rtdb_value::budget::count_admits\\(0, held.of_class\\(\\*class\\), limits.pins.of\\(\\*class\\)\\)\\).*?Some\\(class\\) => Err\\(rtdb_history::history_pin::class_refusal\\(class\\)\\)"
       }
     }
   ]

@@ -19,7 +19,8 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at"
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "rtdb_value::lapse::before\\(CursorPinWindow::from_expiry\\(pin.expires\\).warn_at, witnessed.upper\\(\\)\\)",
+        "reopening cannot change the charged account and acknowledgement retains it": "(?s)require_same_account\\(&name, pin, account\\)\\?;.*?live.map_or\\(account, .*?pin.account\\).*?Some\\(enrollment\\), Some\\(pin\\), pin.account.*?settling: None, account,"
       }
     }
   ]

@@ -4,8 +4,8 @@
 //! expires. It holds the database's own files, so erasure reaches what it keeps as it reaches any other history.
 //! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
 //! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
-//! they drop a pin alike. Each pin is counted in the register class its holder declared (R45), and a database holds at
-//! most its class's budget of pins in each class; one more refuses `CapacityExceeded` naming the class and the holder.
+//! they drop a pin alike. Each pin is counted in the register class its holder declared (R45), and every settlement outcome
+//! fits its class budget. Both sides of a pending replacement hold until the request settles.
 //! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
 //! [`DbHead::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
@@ -269,6 +269,36 @@ mod tests {
         let released = release(&meta, "weekly")?;
         assert_eq!(released.oldest_pin(), Some(Timestamp(5)), "a release lets the floor rise to the next pin");
         assert_eq!(release(&released, "weekly")?.oldest_pin(), Some(Timestamp(5)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_register_keeps_both_arms_until_receipt_or_cancellation() -> Result<()> {
+        use rtdb_history::history_pin::{PinAccount, PinAccountAsked, PinClass, PinSettling, SettlesOn, settling_key};
+        let limits = HeadLimits { pins: PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
+        let account = PinAccount::of(b"table", 1);
+        let asked = [PinAccountAsked { holder: b"table".to_vec(), account }];
+        let arm = |meta: &DbHead, name: &str, on, at| meta.fold_control(&control_section(&HistoryPin {
+            name: name.into(), time: 5, expires: 100, after: None, original_at: None, cursor_started: None,
+            class: PinClass::Durable, account: Some(account),
+            settling: Some(PinSettling { request: settling_key(b"append"), on, fence: Timestamp(50) }),
+        }), at);
+        let old = arm(&DbHead::genesis([1; 16]).with_limits(limits), "old", SettlesOn::Commit, 1)?;
+        let both = arm(&old, "new", SettlesOn::Refusal, 2)?;
+        let live = both.pin_register(&asked, None);
+        assert_eq!((live.occupancy.durable, live.accounts[0].live), (2, 2));
+        assert!(arm(&both, "extra", SettlesOn::Refusal, 3).is_err());
+        let other_class = pin_at(&both, 3, "read", 5, 100, None)?;
+        assert_eq!(other_class.pin_register(&[], None).occupancy.read, 1);
+        for (head, survivor) in [
+            (both.settle_pins(b"append", true), "new"),
+            (both.settle_pins(b"append", false), "old"),
+            (both.witnessed(Timestamp(50)), "old"),
+        ] {
+            let read = head.pin_register(&asked, None);
+            assert_eq!((read.occupancy.durable, read.accounts[0].live), (1, 1));
+            assert_eq!(head.pin(survivor).unwrap().account, Some(account));
+        }
         Ok(())
     }
 

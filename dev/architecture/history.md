@@ -215,6 +215,10 @@ A full class never refuses another class: the `read` class is the read headroom,
 The default budget (`DEFAULT_PIN_LIMITS`) is 64 `read`, 192 `durable` and 64 `system` slots per database; the `durable` and `system` budgets together match the scoped-hold cap.
 `DbHead::pin_register` and the embedded `pin_register` answer one `PinRegister`, built by `PinRegister::read`: each class's budget and its live members at a keeper-witnessed lower bound, and each quota account the reader names with its live members (`ReadPinRegister` in `spec/history.allium`).
 The data verb `ReadPinRegister` exports it per database through the serving writer (`AdapterLifecyclePort::pin_register`, at a fresh keeper witness); it changes nothing, and a hosted reader names only its own accounts (scoped to its principal as its pins' accounts are), so it names no other holder.
+The control-fold backstop and recovery bound the largest possible settled count in each class.
+Each request contributes the larger of its placement and release counts, since a single receipt decides them all.
+The smaller side is temporary live excess, visible to operators and to unrelated admissions in that class.
+The account and class scans use the same member step, with no global assumption that all live counts fit.
 The register is the catalog's Budget shape: one admission decision, Logkeeper's `logkeeper_law::slot_admits` (named `rtdb_value::budget::count_admits_one`; Lean `Budget.slots`), decides each class (`Budget.classes`, `classes_admit_one`) and each account's quota, over the count `history_pin::charged` gives.
 A holder never counts the register itself: the one occupancy figure is the register's.
 A renewal of the same pin uses its existing slot.

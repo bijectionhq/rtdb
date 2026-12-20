@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::pin_charge;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
@@ -24,7 +25,11 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(36_525 * 24 * 60 * 
 /// its quota (`Budget.quotas_compose`); a holder that does not (every reader's hold in one class, unaccounted) meets the
 /// class as the backstop, which refuses an arbitrary late arrival. The read class is every live reader of the database
 /// together, across every program and every census traversal.
-pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits { read: 64, durable: 192, system: 64 };
+pub const DEFAULT_PIN_LIMITS: PinLimits = PinLimits {
+    read: pin_charge::default_slots(false),
+    durable: pin_charge::default_slots(true),
+    system: pin_charge::default_slots(false),
+};
 pub const CURSOR_PIN_MAX_LIFETIME: Duration = Duration::from_secs(10 * 60);
 pub const CURSOR_PIN_NOTICE: Duration = Duration::from_secs(60);
 /// The maximum number of early-close tombstones retained per database pin register to prevent out-of-order
@@ -51,6 +56,23 @@ pub enum PinClass {
 }
 
 impl PinClass {
+    pub const fn limit(self) -> LimitKind {
+        match self {
+            Self::Read => LimitKind::PinRead,
+            Self::Durable => LimitKind::PinDurable,
+            Self::System => LimitKind::PinSystem,
+        }
+    }
+
+    pub const fn from_limit(limit: LimitKind) -> Option<Self> {
+        match limit {
+            LimitKind::PinRead => Some(Self::Read),
+            LimitKind::PinDurable => Some(Self::Durable),
+            LimitKind::PinSystem => Some(Self::System),
+            _ => None,
+        }
+    }
+
     /// The class's stable name, which a capacity refusal reports.
     pub const fn name(self) -> &'static str {
         match self {
@@ -111,14 +133,43 @@ impl PinOccupancy {
     /// Counts the pins [`charged`] at `witnessed` with no new pin asking, each in the class that admitted it: every pin
     /// that still holds. The register's admission ([`fold_pin`]) counts by the same rule.
     pub fn of<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>, witnessed: Option<Timestamp>) -> Self {
-        pins.into_iter().filter(|pin| charged(pin, None, witnessed)).fold(Self::default(), |mut occupancy, pin| {
-            match pin.class {
-                PinClass::Read => occupancy.read += 1,
-                PinClass::Durable => occupancy.durable += 1,
-                PinClass::System => occupancy.system += 1,
+        let mut occupancy = Self::default();
+        for pin in pins {
+            let count = occupancy.class_mut(pin.class);
+            *count = pin_charge::count_step(*count, true, charged(pin, None, witnessed));
+        }
+        occupancy
+    }
+
+    fn class_mut(&mut self, class: PinClass) -> &mut usize {
+        match class {
+            PinClass::Read => &mut self.read,
+            PinClass::Durable => &mut self.durable,
+            PinClass::System => &mut self.system,
+        }
+    }
+
+    /// Maximum occupancy after settlement, per class. Pair only opposite arms in the same class and request.
+    /// The operator still sees both holds until the receipt or cancellation fence arrives.
+    pub fn after_settlement<'a>(pins: impl IntoIterator<Item = &'a HistoryPinState>) -> Self {
+        let mut occupancy = Self::default();
+        let mut requests = std::collections::BTreeMap::new();
+        for pin in pins {
+            match pin.settling {
+                None => *occupancy.class_mut(pin.class) += 1,
+                Some(arm) => {
+                    let (placements, releases) = requests.entry((pin.class, arm.request)).or_insert((0, 0));
+                    match arm.on {
+                        SettlesOn::Refusal => *placements += 1,
+                        SettlesOn::Commit => *releases += 1,
+                    }
+                }
             }
-            occupancy
-        })
+        }
+        for ((class, _), (placements, releases)) in requests {
+            *occupancy.class_mut(class) += pin_charge::surviving(placements, releases);
+        }
+        occupancy
     }
 
     pub const fn of_class(self, class: PinClass) -> usize {
@@ -512,7 +563,7 @@ fn admit_account<'a>(
     witnessed: Option<Timestamp>,
 ) -> Result<()> {
     match pin.account {
-        Some(account) if !count_admits_one(account_charge(account, pin.settling, pins, witnessed), account.quota as usize) => {
+        Some(account) if !pin_charge::admits(account_charge(account, pin.settling, pins, witnessed), account.quota as usize) => {
             Err(account_refusal(account, name))
         }
         _ => Ok(()),
@@ -528,10 +579,9 @@ fn admit_account<'a>(
 /// operator's register ([`PinRegister`]) count by this rule alone. It is Bijection.Laws.Lease `exempt` (a placement, unrecorded
 /// and settled by its request, takes over a token that request ends) under `chargedFor`, `handover_takes_slot`.
 pub fn charged(pin: &HistoryPinState, asking: Option<PinSettling>, witnessed: Option<Timestamp>) -> bool {
-    pin.holds(witnessed) && !asking.is_some_and(|asking| {
-        asking.on == SettlesOn::Refusal
-            && pin.settling.is_some_and(|held| held.names(&asking.request) && held.on == SettlesOn::Commit)
-    })
+    let placement = asking.is_some_and(|arm| arm.on == SettlesOn::Refusal);
+    let releases = pin.settling.zip(asking).is_some_and(|(held, ask)| held.names(&ask.request) && held.on == SettlesOn::Commit);
+    pin_charge::charged(pin.holds(witnessed), placement, releases)
 }
 
 /// The pins [`charged`] to `account` against a new pin armed with `settling`. With `settling` `None` it is the account's
@@ -540,9 +590,10 @@ pub fn account_charge<'a>(
     account: PinAccount, settling: Option<PinSettling>, pins: impl IntoIterator<Item = (&'a String, &'a HistoryPinState)>,
     witnessed: Option<Timestamp>,
 ) -> usize {
-    pins.into_iter()
-        .filter(|(_, pin)| pin.account.is_some_and(|held| held.id == account.id) && charged(pin, settling, witnessed))
-        .count()
+    pins.into_iter().fold(0, |count, (_, pin)| {
+        let selected = pin.account.is_some_and(|held| held.id == account.id);
+        pin_charge::count_step(count, selected, charged(pin, settling, witnessed))
+    })
 }
 
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
@@ -615,7 +666,7 @@ fn live_membership<'a>(
     let mut count = 0;
     for (key, pin) in pins {
         if pin.holds(witnessed) && key.as_str() == name { held = Some(*pin); }
-        if pin.class == class && charged(pin, asking, witnessed) { count += 1; }
+        count = pin_charge::count_step(count, pin.class == class, charged(pin, asking, witnessed));
     }
     (held, count)
 }
@@ -630,7 +681,7 @@ fn admit_new_pin(
     if !pin.holds(witnessed) {
         return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
     }
-    if !count_admits_one(count, limits.of(pin.class)) {
+    if !pin_charge::admits(count, limits.of(pin.class)) {
         return Err(capacity_refusal(pin.class, name));
     }
     Ok(pin)
@@ -638,14 +689,14 @@ fn admit_new_pin(
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
 pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
-    let limit = match class {
-        PinClass::Read => LimitKind::PinRead,
-        PinClass::Durable => LimitKind::PinDurable,
-        PinClass::System => LimitKind::PinSystem,
-    };
+    class_refusal(class).with_context("pin", holder.into())
+}
+
+/// A recovered register has no requesting holder.
+pub fn class_refusal(class: PinClass) -> Anomaly {
+    let limit = class.limit();
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)).code(), "Pin class full")
         .with_context("pin-class", class.name().into())
-        .with_context("pin", holder.into())
 }
 
 /// Refuses a late acquire for a pin token whose release already folded (out-of-order `[close, acquire]`).
@@ -751,12 +802,7 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
 
 /// The register class a capacity refusal names, if it came from the pin register.
 pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
-    match refusal.limit()? {
-        LimitKind::PinRead => Some(PinClass::Read),
-        LimitKind::PinDurable => Some(PinClass::Durable),
-        LimitKind::PinSystem => Some(PinClass::System),
-        _ => None,
-    }
+    PinClass::from_limit(refusal.limit()?)
 }
 
 /// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor

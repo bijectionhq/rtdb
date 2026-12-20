@@ -1,0 +1,24 @@
+{
+  "summary": "History register charge, selected count, maximum survivor count and account/class admission.",
+  "flags": ["--no-external-by-default", "--verify-module", "budget", "--verify-module", "production"],
+  "foreign_contracts": ["logkeeper-count-admits-one"],
+  "required_functions": {
+    "proof::production::charged": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::count_step": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::surviving": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::default_slots": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::admits": "rust/crates/history/src/pin_charge.rs"
+  },
+  "controls": {
+    "commit_arm_takes_another_release": {
+      "defect": "A refusal keeps both commit arms.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !(placement && releases)","replace":"pub fn charged(live: bool, placement: bool, releases: bool) -> bool {\n    live && !releases"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"charged","category":"postcondition not satisfied"}]
+    },
+    "foreign_member_charged": {
+      "defect": "A full unrelated class blocks the requested class.",
+      "mutate": [{"file":"rust/crates/history/src/pin_charge.rs","find":"if selected && charged { count + 1 }","replace":"if charged { count + 1 }"}],
+      "expect": [{"file":"rust/crates/history/src/pin_charge.rs","function":"count_step","category":"postcondition not satisfied"}]
+    }
+  }
+}

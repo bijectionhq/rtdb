@@ -1,0 +1,58 @@
+//! Scalar steps of the pin register fold. The caller projects one real register member at a time.
+#![allow(unexpected_cfgs)]
+
+#[cfg(not(verus_keep_ghost))]
+use rtdb_value::budget;
+#[cfg(verus_keep_ghost)]
+use crate::budget;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bool {
+    live && !(placement && releases)
+}
+
+pub open spec fn count_step_spec(count: usize, selected: bool, charged: bool) -> int {
+    count as int + if selected && charged { 1 } else { 0 }
+}
+
+pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {
+    if placements > releases { placements } else { releases }
+}
+
+pub open spec fn default_slots_spec(durable: bool) -> usize {
+    if durable { 192 } else { 64 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_slots_spec(durable)))]
+pub const fn default_slots(durable: bool) -> usize {
+    if durable { 192 } else { 64 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charged_spec(live, placement, releases)))]
+pub fn charged(live: bool, placement: bool, releases: bool) -> bool {
+    live && !(placement && releases)
+}
+
+/// Before processing a member, the count cannot exceed the number of preceding members.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count < usize::MAX,
+    ensures out as int == count_step_spec(count, selected, charged),
+))]
+pub fn count_step(count: usize, selected: bool, charged: bool) -> usize {
+    if selected && charged { count + 1 } else { count }
+}
+
+/// A single receipt decides every arming of the same request, including a batch of replacements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == surviving_spec(placements, releases)))]
+pub fn surviving(placements: usize, releases: usize) -> usize {
+    if placements > releases { placements } else { releases }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == budget::count_admits_one_spec(count, limit)))]
+pub fn admits(count: usize, limit: usize) -> bool {
+    budget::count_admits_one(count, limit)
+}

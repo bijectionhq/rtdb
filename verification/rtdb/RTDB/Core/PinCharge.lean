@@ -1,0 +1,301 @@
+import RTDB.Core.PinSettlement
+import Logkeeper.Budget
+
+set_option autoImplicit false
+
+namespace RTDB.Core.PinCharge
+
+open RTDB.Core.PinSettlement
+
+inductive Class where
+  | read | durable | system
+  deriving DecidableEq, Repr
+
+def defaultSlots (durable : Bool) : Nat := if durable then 192 else 64
+
+def defaultLimit (c : Class) : Nat := defaultSlots (decide (c = .durable))
+
+/-- The projections retained by HistoryPinState and preserved by disarming. -/
+structure Member where
+  pin : Pin
+  cls : Class
+  account : Option Nat
+
+inductive Scope where
+  | cls (c : Class)
+  | account (id : Nat)
+
+def selected : Scope → Member → Bool
+  | .cls c, m => decide (m.cls = c)
+  | .account a, m => decide (m.account = some a)
+
+/-- The requested class or scoped account at the register's own witness. -/
+def members (scope : Scope) (lo : Time) (register : List Member) : List Pin :=
+  (register.filter fun m => selected scope m && m.pin.holds lo).map Member.pin
+
+def charged (live placement releases : Bool) : Bool := live && !(placement && releases)
+
+def countStep (n : Nat) (inside charge : Bool) : Nat :=
+  n + if inside && charge then 1 else 0
+
+def releases (r : Req) (p : Pin) : Bool := decide (p.settling = some (r, .commit))
+
+/-- The Rust loop over the unfiltered register, including the operator read (placement = false). -/
+def scan (scope : Scope) (lo : Time) (r : Req) (placement : Bool) : List Member → Nat
+  | [] => 0
+  | m :: ms => countStep (scan scope lo r placement ms) (selected scope m)
+      (charged (m.pin.holds lo) placement (releases r m.pin))
+
+theorem scan_counts (scope : Scope) (lo : Time) (r : Req) (placement : Bool) (ms : List Member) :
+    scan scope lo r placement ms =
+      ((members scope lo ms).filter fun p => !(placement && releases r p)).length := by
+  induction ms with
+  | nil => rfl
+  | cons m ms ih =>
+    rw [scan, ih]
+    cases hs : selected scope m <;> cases hl : m.pin.holds lo <;>
+      cases hr : releases r m.pin <;> cases placement <;>
+      simp [members, countStep, charged, hs, hl, hr]
+
+theorem operator_counts (scope : Scope) (lo : Time) (r : Req) (ms : List Member) :
+    scan scope lo r false ms = (members scope lo ms).length := by
+  simp [scan_counts]
+
+/-- Settlement uses the actual receipt fold, including disarming and unrelated requests. -/
+theorem committed_count (r : Req) (ps : List Pin) :
+    (settleAll r true ps).length = (ps.filter fun p => !(true && releases r p)).length := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    unfold settleAll at *
+    cases h : p.settling with
+    | none => simp [settlePin, releases, h, ih]
+    | some arm =>
+      obtain ⟨q, on⟩ := arm
+      by_cases eq : q = r <;> cases on <;> simp [settlePin, releases, h, eq, ih]
+
+theorem placement_charge (scope : Scope) (lo : Time) (r : Req) (ms : List Member) :
+    scan scope lo r true ms = (settleAll r true (members scope lo ms)).length := by
+  rw [scan_counts, committed_count]
+
+/-- For one request's group the two receipts select complementary arms.
+The smaller side is precisely the temporary excess. -/
+def surviving (placements ends : Nat) : Nat := max placements ends
+
+theorem excess (placements ends : Nat) :
+    placements + ends = surviving placements ends + min placements ends := by
+  unfold surviving
+  omega
+
+def armed (r : Req) (on : SettlesOn) (ps : List Pin) : Nat :=
+  (ps.filter fun p => decide (p.settling = some (r, on))).length
+
+theorem receipt_partition (r : Req) (ps : List Pin) (commit : Bool) :
+    (settleAll r commit ps).length + armed r (if commit then .commit else .refusal) ps = ps.length := by
+  unfold settleAll armed
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    cases h : p.settling with
+    | none => simp [settlePin, h]; omega
+    | some arm =>
+      obtain ⟨q, on⟩ := arm
+      by_cases eq : q = r <;> cases on <;> cases commit <;>
+        simp [settlePin, h, eq] at * <;> omega
+
+theorem live_excess (r : Req) (ps : List Pin) :
+    ps.length = surviving (settleAll r true ps).length (settleAll r false ps).length +
+      min (armed r .refusal ps) (armed r .commit ps) := by
+  have yes := receipt_partition r ps true
+  have no := receipt_partition r ps false
+  change (settleAll r true ps).length + armed r .commit ps = ps.length at yes
+  change (settleAll r false ps).length + armed r .refusal ps = ps.length at no
+  unfold surviving
+  omega
+
+/-- Admitting a fresh placement bounds the commit result directly.
+Cancellation, including fence expiry, returns exactly the previous refusal result.
+No global fitting-register hypothesis is used. -/
+theorem admit_placement (scope : Scope) (lo : Time) (r : Req) (ms : List Member)
+    (p : Pin) (hp : p.settling = some (r, .refusal)) (limit : Nat)
+    (admit : (Logkeeper.Budget.slots limit).admit (scan scope lo r true ms) 1 = true) :
+    let ps := members scope lo ms
+    (settleAll r true (p :: ps)).length ≤ limit ∧
+    settleAll r false (p :: ps) = settleAll r false ps ∧
+    (p :: ps).length ≤ limit + armed r .commit ps := by
+  rw [Logkeeper.Budget.slots_admit_one, placement_charge] at admit
+  have partition := receipt_partition r (members scope lo ms) true
+  change (settleAll r true (members scope lo ms)).length + armed r .commit (members scope lo ms) = (members scope lo ms).length at partition
+  constructor
+  · simpa [settleAll, settlePin, hp] using Nat.succ_le_of_lt admit
+  constructor
+  · simp [settleAll, settlePin, hp]
+  · rw [List.length_cons]
+    omega
+
+/-- Resolve all requests with one outcome per request. A class and an account each
+run this fold on their own witnessed members, with no bound on unrelated scopes. -/
+def keeps (answer : Req → Bool) (p : Pin) : Bool :=
+  match p.settling with
+  | none => true
+  | some (r, .refusal) => answer r
+  | some (r, .commit) => !(answer r)
+
+def resolved (answer : Req → Bool) (ps : List Pin) := (ps.filter (keeps answer)).length
+
+theorem resolved_le_charge {answer : Req → Bool} {r : Req} (yes : answer r = true) (ps : List Pin) :
+    resolved answer ps ≤ (ps.filter fun p => !(true && releases r p)).length := by
+  unfold resolved
+  induction ps with
+  | nil => exact Nat.le_refl 0
+  | cons p ps ih =>
+    by_cases h : p.settling = some (r, .commit)
+    · have gone : keeps answer p = false := by simp [keeps, h, yes]
+      have ends : releases r p = true := by simp [releases, h]
+      simp only [List.filter_cons, gone, ends, Bool.true_and, Bool.not_true, Bool.false_eq_true, if_false]
+      exact ih
+    · have stays : releases r p = false := by simp [releases, h]
+      cases k : keeps answer p <;>
+        simp only [List.filter_cons, stays, k, Bool.true_and, Bool.not_false, Bool.false_eq_true,
+          if_true, if_false, List.length_cons] <;> omega
+
+/-- An installation history allows arbitrarily many independent requests.
+Ordinary acquisitions pay the full live count. A placement pays its scan. -/
+inductive Installed (limit : Nat) : List Pin → Prop where
+  | empty : Installed limit []
+  | ordinary {ps : List Pin} {p : Pin} : Installed limit ps → ps.length < limit → Installed limit (p :: ps)
+  | place {ps : List Pin} {p : Pin} {r : Req} : Installed limit ps → p.settling = some (r, .refusal) →
+      (ps.filter fun q => !(true && releases r q)).length < limit → Installed limit (p :: ps)
+  | release {ps p} : Installed limit (p :: ps) → Installed limit ps
+  | arm {ps : List Pin} {p : Pin} (r : Req) : Installed limit (p :: ps) → p.settling = none →
+      Installed limit ({ p with settling := some (r, .commit) } :: ps)
+  | settle {ps} (r : Req) (commit : Bool) : Installed limit ps → Installed limit (settleAll r commit ps)
+
+theorem install_placement (scope : Scope) (lo : Time) (r : Req) (ms : List Member)
+    (p : Pin) (hp : p.settling = some (r, .refusal)) (limit : Nat)
+    (prior : Installed limit (members scope lo ms))
+    (admit : (Logkeeper.Budget.slots limit).admit (scan scope lo r true ms) 1 = true) :
+    Installed limit (p :: members scope lo ms) := by
+  rw [Logkeeper.Budget.slots_admit_one, scan_counts] at admit
+  exact .place prior hp admit
+
+theorem resolved_settle (answer : Req → Bool) (r : Req) (commit : Bool) (ps : List Pin) :
+    resolved answer (settleAll r commit ps) =
+      resolved (fun q => if q = r then commit else answer q) ps := by
+  unfold resolved settleAll
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    cases h : p.settling with
+    | none => simp [settlePin, keeps, h, ih]
+    | some arm =>
+      obtain ⟨q, on⟩ := arm
+      by_cases eq : q = r <;> cases on <;> cases commit <;>
+        simp [settlePin, keeps, h, eq, ih, List.filter_cons]
+
+theorem installed_fits {limit ps} (history : Installed limit ps) (answer : Req → Bool) :
+    resolved answer ps ≤ limit := by
+  induction history generalizing answer with
+  | empty => simp [resolved]
+  | @ordinary ps p _ room _ =>
+    exact Nat.le_trans (List.length_filter_le _ _) (Nat.succ_le_of_lt room)
+  | @place ps p r _ hp room ih =>
+    have head : keeps answer p = answer r := by simp [keeps, hp]
+    cases yes : answer r with
+    | false =>
+      simpa only [resolved, List.filter_cons, head, yes, Bool.false_eq_true, if_false] using ih answer
+    | true =>
+      have bound := Nat.lt_of_le_of_lt (resolved_le_charge yes ps) room
+      simpa only [resolved, List.filter_cons, head, yes, if_true, List.length_cons] using Nat.succ_le_of_lt bound
+  | @release ps p _ ih =>
+    have bound := ih answer
+    cases k : keeps answer p <;> simp [resolved, List.filter_cons, k] at bound ⊢ <;> omega
+  | @arm ps p r _ hp ih =>
+    have bound := ih answer
+    cases k : answer r <;> simp [resolved, List.filter_cons, keeps, hp, k] at bound ⊢ <;> omega
+  | settle r commit _ ih =>
+    rw [resolved_settle]
+    exact ih _
+
+/-- Each bucket has one request and one class. The bound is attained by choosing
+the side with the larger number of survivors independently in every bucket. -/
+def groups (ps : List Pin) (keys : List Req) (answer : Req → Bool) : Nat :=
+  (keys.map fun r => if answer r then armed r .refusal ps else armed r .commit ps).sum
+
+def maximum (ps : List Pin) (keys : List Req) : Nat :=
+  (keys.map fun r => surviving (armed r .refusal ps) (armed r .commit ps)).sum
+
+theorem maximum_attained (ps : List Pin) (keys : List Req) :
+    groups ps keys (fun r => decide (armed r .commit ps ≤ armed r .refusal ps)) = maximum ps keys := by
+  unfold groups maximum
+  induction keys with
+  | nil => rfl
+  | cons r rs ih =>
+    rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, ih]
+    simp only [decide_eq_true_eq, surviving]
+    split <;> omega
+
+def booked (keys : List Req) (p : Pin) : Bool :=
+  match p.settling with
+  | none => true
+  | some (r, _) => decide (r ∈ keys)
+
+/-- Account for a register member exactly once, in its request bucket or in the unarmed count.
+The finite map supplies distinct keys. No coverage premise is required for the upper bound. -/
+theorem buckets (keys : List Req) (unique : keys.Nodup) (answer : Req → Bool) (ps : List Pin) :
+    (ps.filter fun p => p.settling.isNone).length + groups ps keys answer =
+      (ps.filter fun p => booked keys p && keeps answer p).length := by
+  induction keys with
+  | nil =>
+    simp only [groups, List.map_nil, List.sum_nil, Nat.add_zero]
+    congr 1
+    apply List.filter_congr
+    intro p _
+    cases h : p.settling with
+    | none => simp [booked, keeps, h]
+    | some arm => cases arm; simp [booked, h]
+  | cons r rs ih =>
+    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp unique
+    have splitGroup : groups ps (r :: rs) answer =
+        (if answer r then armed r .refusal ps else armed r .commit ps) + groups ps rs answer := by
+      simp [groups]
+    rw [splitGroup, Nat.add_comm _ (groups ps rs answer), ← Nat.add_assoc, ih rest]
+    clear ih splitGroup
+    induction ps with
+    | nil => simp [armed]
+    | cons p ps ih =>
+      cases h : p.settling with
+      | none => cases a : answer r <;> simp [armed, List.filter_cons, booked, keeps, h, a] at * <;> omega
+      | some arm =>
+        obtain ⟨q, on⟩ := arm
+        by_cases eq : q = r
+        · subst q
+          cases on <;> cases a : answer r <;>
+            simp [armed, List.filter_cons, booked, keeps, h, a, fresh] at * <;> omega
+        · cases on <;> cases a : answer r <;> cases b : answer q <;> by_cases mem : q ∈ rs <;>
+            simp [armed, List.filter_cons, booked, keeps, h, a, b, eq, mem] at * <;> omega
+
+theorem backstop_fits {limit ps} (history : Installed limit ps) (keys : List Req) (unique : keys.Nodup) :
+    (ps.filter fun p => p.settling.isNone).length + maximum ps keys ≤ limit := by
+  rw [← maximum_attained, buckets keys unique]
+  let answer := fun r => decide (armed r .commit ps ≤ armed r .refusal ps)
+  have subset : ∀ xs : List Pin, (xs.filter fun p => booked keys p && keeps answer p).length ≤ resolved answer xs := by
+    intro xs
+    unfold resolved
+    induction xs with
+    | nil => exact Nat.le_refl 0
+    | cons p ps ih =>
+      cases b : booked keys p <;> cases k : keeps answer p <;>
+        simp only [List.filter_cons, b, k, Bool.true_and, Bool.false_and, Bool.false_eq_true,
+          if_true, if_false, List.length_cons] <;> omega
+  exact Nat.le_trans (subset ps) (installed_fits history answer)
+
+/-- Dropping the placement test would exempt two commit arms on refusal. -/
+theorem commit_pair_overflows :
+    let old : Pin := ⟨1, some (7, .commit), 100, 50⟩
+    let next : Pin := ⟨2, some (7, .commit), 100, 50⟩
+    charged true false (releases 7 old) = true ∧
+    charged true true (releases 7 old) = false ∧
+    (settleAll 7 false [next, old]).length > 1 := by decide
+
+end RTDB.Core.PinCharge

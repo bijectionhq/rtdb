@@ -1,4 +1,15 @@
 {
+  "pin_charge": {
+    "rust/crates/history/src/pin_charge.rs": {
+      "charged_spec": "RTDB.Core.PinCharge.charged",
+      "count_step_spec": "RTDB.Core.PinCharge.countStep",
+      "surviving_spec": "RTDB.Core.PinCharge.surviving",
+      "default_slots_spec": "RTDB.Core.PinCharge.defaultSlots"
+    },
+    "rust/crates/value/src/budget.rs": {
+      "count_admits_one_spec": "Logkeeper.Budget.slots"
+    }
+  },
   "fold": {
     "rust/crates/fold-core/src/intake.rs": {
       "advances_coordinate_order": "RTDB.Core.Intake.admissible",

@@ -626,7 +626,10 @@ rule PinRegisterBudget {
     -- Accounts whose quotas sum within their class are never refused by the class while each stays within its quota (Logkeeper Budget.quotas_compose; history_pin test readers_within_quotas_that_fit_the_read_class_are_never_refused_by_the_class); holds that name no account meet the class itself, which refuses whichever arrives past it.
     -- A hold is scoped to the transaction that needs it, not to a call: one key per transaction, which every further use renews in its slot (a renewal is never refused for capacity), and which the transaction ends by its release or its settling request on the happy path, the key's expiry being the backstop only (Logkeeper Lease plus a Budget charge).
     -- One charge rule counts the class, the account quota and the register read (history_pin::charged): a live key charges unless the new key is a placement settled on its request's refusal and the held key is released by that same request's commit (a handover).
-    -- A handover takes the held key's slot over, so a full class admits it and holds budget + 1 live keys until the request settles; its receipt frees the held key and its fence frees the placement, so exactly one of the two survives (settle_pin).
+    -- For each request in one class, commit keeps its placements and refusal keeps its releases.
+    -- The durable backstop counts unarmed members plus the larger side per request, including during recovery.
+    -- The live excess over that bound is the sum of the smaller sides, never a discount between unrelated requests or classes.
+    -- A pending handover in a different class never blocks admission, even when both its arms are still live.
     -- So the budget bounds the charged keys at every admission and the live keys once no handover is unsettled; it is not a bound on live keys while one is.
     -- The register is the catalog's Budget shape (Logkeeper.Budget): each class is `slots`, the classes together are `classes`, and an account's quota is `slots`, each holding the charged count; the one admission decision is Logkeeper's logkeeper_law::slot_admits (named rtdb_value::budget::count_admits_one), Verus-ensured as `(slots limit).admit held 1` in Logkeeper's area budget, and Budget.classes_admit_one makes it the class partition's decision (a class admits by its own count beside a register whose every class fits).
     when: PinRequested(register, class, is_new_key)
@@ -636,9 +639,9 @@ rule PinRegisterBudget {
         or (class == system and register.system_charged < register.system_budget))
 
     ensures:
-        register.read_charged <= register.read_budget
-        register.durable_charged <= register.durable_budget
-        register.system_charged <= register.system_budget
+        (is_new_key and class == read) implies register.read_charged <= register.read_budget
+        (is_new_key and class == durable) implies register.durable_charged <= register.durable_budget
+        (is_new_key and class == system) implies register.system_charged <= register.system_budget
         register.read_live <= register.read_budget + register.read_unsettled_handovers
         register.durable_live <= register.durable_budget + register.durable_unsettled_handovers
         register.system_live <= register.system_budget + register.system_unsettled_handovers

@@ -15,6 +15,7 @@ pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;
 pub mod merkle;
+mod pin_charge;
 mod register;
 pub mod row_deadline;
 pub mod writer_evidence;

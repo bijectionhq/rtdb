@@ -1,0 +1,29 @@
+[
+  {
+    "name": "count_unselected",
+    "file": "rust/crates/history/src/pin_charge.rs",
+    "find": "count as int + if selected && charged { 1 } else { 0 }",
+    "replace": "count as int + if charged { 1 } else { 0 }",
+    "theorem": "link_count_step_spec"
+  },
+  {
+    "name": "undercharge_settlement",
+    "file": "rust/crates/history/src/pin_charge.rs",
+    "find": "pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {\n    if placements > releases",
+    "replace": "pub open spec fn surviving_spec(placements: usize, releases: usize) -> usize {\n    if placements < releases",
+    "theorem": "link_surviving_spec"
+  },
+  {
+    "name": "admit_at_quota",
+    "file": "rust/crates/value/src/budget.rs",
+    "find": "held as int + 1 <= limit as int",
+    "replace": "held as int <= limit as int",
+    "theorem": "link_count_admits_one_spec"
+  },
+  {
+    "name": "ignore_release",
+    "find": "charged live placement ends = true",
+    "replace": "charged live placement false = true",
+    "theorem": "link_charged_spec"
+  }
+]

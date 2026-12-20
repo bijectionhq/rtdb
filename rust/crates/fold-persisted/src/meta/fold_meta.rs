@@ -893,9 +893,9 @@ pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, ret
         None => {
             use rtdb_history::history_pin::{PinClass, PinOccupancy};
             // Every record's own class was judged on admission; this is the register's backstop per class.
-            let held = PinOccupancy::of(retention.pins.values(), None);
-            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| held.of_class(*class) > limits.pins.of(*class)) {
-                Some(class) => Err(Anomaly::capacity_exceeded().with_context("pin-class", class.name().into())),
+            let held = PinOccupancy::after_settlement(retention.pins.values());
+            match [PinClass::Read, PinClass::Durable, PinClass::System].into_iter().find(|class| !rtdb_value::budget::count_admits(0, held.of_class(*class), limits.pins.of(*class))) {
+                Some(class) => Err(rtdb_history::history_pin::class_refusal(class)),
                 None => Ok(()),
             }
         },
