@@ -35,6 +35,7 @@
 -- Reject a replacement whose prior incarnation remains unmasked at its creation, and reject mixed object and inline series.
 -- Seek the newest slot created by the cut, then check its retraction at that cut without falling back to an older slot.
 -- Continue only from an actual selected address under the same database, position, system time, incarnation, scope and erasure fingerprint.
+-- Before decoding an indexed transaction block, reserve for its expanded column buffers, decoded columns and owned samples including nested units.
 -- Skip committed slots covered by a staged edit before decoding their payloads, retaining staged survivors inside coalesced spans.
 -- An unrecorded page may stop at the first visible start beyond its limit and cannot supply a recorded digest.
 -- Every recorded page, including an empty page, binds all selected rows with their commit origins before pagination.

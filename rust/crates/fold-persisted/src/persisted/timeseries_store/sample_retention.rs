@@ -39,8 +39,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             if block.retractions.is_retracted_at(slot, self.cut) { continue; }
             if self.decoded.as_ref().is_none_or(|(held, _)| *held != index) {
                 self.decoded = None;
-                let bytes = block.encoded_bytes.saturating_mul(3)
-                    .saturating_add((block.row_count as u64).saturating_mul(256));
+                let bytes = *self.store.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
                 if bytes > *scratch {
                     budget.charge(bytes - *scratch)?;
                     *scratch = bytes;
@@ -89,9 +88,8 @@ impl InstantSeriesManifest {
         let mut found = Vec::new();
         let mut blocks = BTreeMap::new();
         for (key, store) in &self.series {
-            for block in store.blocks() {
-                admission.charge(block.encoded_bytes.saturating_mul(3)
-                    .saturating_add((block.row_count as u64).saturating_mul(256)))?;
+            for (index, block) in store.blocks().iter().enumerate() {
+                admission.charge(*store.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?)?;
                 for sample in block.checked_samples()?.into_iter().filter(&selected) {
                     admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
                     let address = (block.created_at, key.clone(), sample.at_micros);
@@ -184,6 +182,7 @@ impl InstantSeriesManifest {
                 retained.push(replacement);
             }
             store.slots.clear();
+            store.decode_bytes.clear();
             for block in retained { store.append_entry(block)?; }
         }
         next.series.retain(|_, store| !store.is_empty());
@@ -387,6 +386,11 @@ mod tests {
             |_| false, &mut Workspace::new(8192), purpose);
         assert!(read(Purpose::Page)?.digest.is_none());
         assert!(read(Purpose::Record).is_err());
+        let mut hidden = query.clone();
+        hidden.predicate.valid = ValidSelect::At(100);
+        let labels = [vec![2]].into();
+        assert!(history.select_samples(&hidden, Version(3), Timestamp(1), RowAccess::Labels(&labels),
+            Some("label"), |_| false, &mut Workspace::new(8192), Purpose::Page).is_err());
         let mut masked = query.clone();
         let mut removal = put(100, 1);
         removal.op = Op::Span { from: 21, to: None };

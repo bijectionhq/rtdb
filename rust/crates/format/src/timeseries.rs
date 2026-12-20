@@ -1736,6 +1736,13 @@ impl TimeSeriesBlock {
 
     /// Decodes an `RTDBTS02` binary buffer into a [`TimeSeriesBlock`].
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with_payload_size(bytes).map(|(block, _)| block)
+    }
+
+    /// The sum of the column extents before compression, including any
+    /// excess space declared for decompression. Immutable block admission
+    /// can retain this to reserve scratch before a later decode.
+    pub fn decode_with_payload_size(bytes: &[u8]) -> Result<(Self, u64)> {
         let parsed = Parsed::of(bytes, false)?;
         let row_count = parsed.timestamps.len();
         let mut columns = Vec::with_capacity(parsed.columns.len());
@@ -1745,7 +1752,7 @@ impl TimeSeriesBlock {
         }
         let mut block = Self::new_bundle(parsed.timestamps, columns)?;
         block.retractions = parsed.retractions;
-        Ok(block)
+        Ok((block, parsed.payload_bytes))
     }
 
     /// The live, non-null rows of the primary `Float64` column of `bytes` within inclusive `[t0, t1]`,
@@ -1844,6 +1851,7 @@ struct ParsedColumn<'a> {
 
 /// The parsed sections of an `RTDBTS02` block with column payloads decompressed (or skipped when `primary_only`).
 struct Parsed<'a> {
+    payload_bytes: u64,
     timestamps: Vec<i64>,
     columns: Vec<ParsedColumn<'a>>,
     retractions: RetractionBitmap,
@@ -1869,6 +1877,7 @@ impl<'a> Parsed<'a> {
             return Err(invalid("TimeSeriesBlock header bounds are not its timestamps'"));
         }
 
+        let mut payload_bytes = 0u64;
         let mut columns = Vec::with_capacity(if primary_only { 1 } else { column_count });
         for col_idx in 0..column_count {
             let (nlen_bytes, after_nlen) = rest
@@ -1946,6 +1955,7 @@ impl<'a> Parsed<'a> {
             if skip_decode {
                 continue;
             }
+            payload_bytes = payload_bytes.saturating_add(uncompressed_len.unwrap_or(payload_len) as u64);
             let payload = match uncompressed_len {
                 Some(uncomp) => std::borrow::Cow::Owned(
                     zstd::bulk::decompress(payload_slice, uncomp)
@@ -1970,7 +1980,7 @@ impl<'a> Parsed<'a> {
         if !rest.is_empty() {
             return Err(invalid("Trailing bytes in TimeSeriesBlock"));
         }
-        Ok(Self { timestamps, columns, retractions })
+        Ok(Self { timestamps, columns, retractions, payload_bytes })
     }
 }
 
@@ -2692,6 +2702,19 @@ mod tests {
         let mut writer = Float64BlockWriter::new(4).unwrap();
         writer.push(10, 1.0).unwrap();
         writer.push(9, 1.0).is_err() && Float64BlockWriter::new(0).is_err()
+    }
+
+    #[test]
+    fn decoded_extents_include_all_compressed_columns() {
+        let block = TimeSeriesBlock::from_columns(vec![1], vec![
+            ("value".into(), TimeSeriesColumn::from_bytes(&[vec![1; 65536]]).unwrap()),
+            ("label".into(), TimeSeriesColumn::from_bytes(&[vec![2; 1024]]).unwrap()),
+        ]).unwrap();
+        let encoded = block.encode().unwrap();
+        let (decoded, payload) = TimeSeriesBlock::decode_with_payload_size(&encoded).unwrap();
+        assert_eq!(decoded, block);
+        assert_eq!(payload, 65536 + 3 + 1024 + 2);
+        assert!(payload > 3 * encoded.len() as u64);
     }
 
     #[test]

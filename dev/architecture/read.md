@@ -217,6 +217,9 @@ Each inline append validates canonical columns and the prior incarnation’s mas
 Restore rebuilds the index, rewind truncates its chains and erasure rebuilds them after slot renumbering.
 The index occupies one entry per retained incarnation plus one chain per distinct start.
 It adds no checkpoint field.
+Admission also retains a per-block reservation derived from declared column expansion, decoded buffers and sample sizes including unit collections.
+The reader reserves the high-water mark before decoding, including candidates that later fail visibility.
+This account covers application buffers and excludes allocator and codec-internal overhead.
 
 At and Present probe backward and strictly forward as requested, skipping masked, expired, erased and inaccessible candidates.
 An unrecorded range page seeks inclusively to revalidate its anchor and stops at one visible lookahead.

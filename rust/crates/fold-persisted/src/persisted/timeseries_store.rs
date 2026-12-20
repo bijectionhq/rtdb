@@ -205,6 +205,8 @@ pub struct PersistedTimeSeriesStore {
     blocks: Vec<PersistedTimeSeriesBlock>,
     /// Derived only from admitted inline blocks. Each chain is in creation order.
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
+    /// Indexed by inline block number, derived in the same admission as slots.
+    decode_bytes: Vec<u64>,
 }
 
 impl PersistedTimeSeriesStore {
@@ -239,14 +241,19 @@ impl PersistedTimeSeriesStore {
         if self.blocks.first().is_some_and(|first| std::mem::discriminant(&first.source) != std::mem::discriminant(&entry.source)) {
             return Err(invalid("Cannot mix transaction and object blocks in one series"));
         }
-        if matches!(&entry.source, BlockSource::Inline(_)) {
+        if let BlockSource::Inline(bytes) = &entry.source {
             if self.blocks.last().is_some_and(|prior| prior.created_at >= entry.created_at) {
                 return Err(invalid("Invalid transaction block order"));
             }
-            let samples = entry.samples()?;
-            let mut canonical = PersistedTimeSeriesBlock::from_samples(entry.created_at, &samples)?;
-            canonical.retractions = entry.retractions.clone();
-            if canonical != entry { return Err(invalid("Inconsistent transaction block descriptor")); }
+            let (block, payload_bytes) = TimeSeriesBlock::decode_with_payload_size(bytes)?;
+            let samples = (0..block.len()).map(|slot| PersistedTimeSeriesBlock::sample_at(&block, slot))
+                .collect::<Result<Vec<_>>>()?;
+            let canonical = PersistedTimeSeriesBlock::sample_columns(&samples)?;
+            let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, &samples, &canonical, bytes.clone());
+            descriptor.retractions = entry.retractions.clone();
+            if canonical != block || descriptor != entry {
+                return Err(invalid("Inconsistent transaction block descriptor"));
+            }
             for sample in &samples {
                 if let Some(&(prior, slot)) = self.slots.get(&sample.at_micros).and_then(|chain| chain.last())
                     && !self.blocks[prior].retractions.is_retracted_at(slot, entry.created_at)
@@ -254,6 +261,15 @@ impl PersistedTimeSeriesStore {
                     return Err(invalid("Overlapping instant series incarnations"));
                 }
             }
+            // Parsed column buffers can coexist with the decoded columns.
+            // Include the owned sample copies and both protobuf and tree unit storage.
+            let decoded = payload_bytes.saturating_add(block.estimated_memory_bytes() as u64).saturating_add(1024);
+            let held = samples.iter().fold(decoded, |bytes, sample| {
+                let bytes = bytes.saturating_add(256).saturating_add(sample.label.len() as u64)
+                    .saturating_add(sample.value.len() as u64);
+                sample.units.iter().fold(bytes, |total, unit| total.saturating_add(512).saturating_add(unit.len() as u64))
+            });
+            self.decode_bytes.push(held);
             for (slot, sample) in samples.iter().enumerate() {
                 self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
             }
@@ -669,6 +685,7 @@ impl PersistedTimeSeriesStore {
     /// Rewinds in place to `cut`, dropping blocks created after `cut` and retraction deltas committed after `cut`.
     pub fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
+        self.decode_bytes.truncate(self.blocks.len());
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
         self.slots.retain(|_, chain| {
             chain.truncate(chain.partition_point(|(block, _)| *block < self.blocks.len()));
@@ -2134,6 +2151,11 @@ impl PersistedTimeSeriesBlock {
     /// Inline blocks are part of the same immutable log decision as their ordinary rows.
     /// No upload, mutable object pointer or second commit is needed to recover an acknowledged edit.
     pub fn from_samples(created_at: Version, samples: &[Sample]) -> Result<Self> {
+        let block = Self::sample_columns(samples)?;
+        Ok(Self::describe_samples(created_at, samples, &block, block.encode()?.into()))
+    }
+
+    fn sample_columns(samples: &[Sample]) -> Result<TimeSeriesBlock> {
         if samples.is_empty() || !samples.windows(2).all(|pair| pair[0].at_micros < pair[1].at_micros) {
             return Err(invalid("A transaction block requires distinct ordered instants"));
         }
@@ -2146,12 +2168,15 @@ impl PersistedTimeSeriesBlock {
             fields.at_micros = 0;
             fields.encode_to_vec()
         }).collect::<Vec<_>>();
-        let block = TimeSeriesBlock::from_columns(samples.iter().map(|row| row.at_micros).collect(), vec![
+        TimeSeriesBlock::from_columns(samples.iter().map(|row| row.at_micros).collect(), vec![
             ("value".into(), TimeSeriesColumn::from_bytes(&values)?),
             ("label".into(), TimeSeriesColumn::from_bytes(&labels)?),
             ("metadata".into(), TimeSeriesColumn::from_bytes(&metadata)?),
-        ])?;
-        let bytes = block.encode()?;
+        ])
+    }
+
+    fn describe_samples(created_at: Version, samples: &[Sample], block: &TimeSeriesBlock, bytes: Arc<[u8]>) -> Self {
+        let labels = samples.iter().map(|row| row.label.as_slice()).collect::<Vec<_>>();
         // Equal payloads committed twice are different MVCC incarnations.
         let block_id = TimeSeriesBlock::content_block_id(&[&created_at.0.to_be_bytes()[..], &bytes[..]].concat());
         let zone_map_salt = derive_zone_map_salt(&block_id);
@@ -2159,12 +2184,12 @@ impl PersistedTimeSeriesBlock {
         let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
             samples.iter().flat_map(|row| &row.units).map(|unit| UnitDigest::of(unit).0).collect()
         };
-        Ok(Self {
+        Self {
             block_id, created_at, encoded_bytes: bytes.len() as u64, row_count: samples.len(),
-            source: BlockSource::Inline(bytes.into()), zone_map_salt,
+            source: BlockSource::Inline(bytes), zone_map_salt,
             zone_map: block.to_zone_map(&zone_map_salt, &labels, &units),
             retractions: VersionedRetractions::empty(),
-        })
+        }
     }
 
     fn sample_block(&self) -> Result<TimeSeriesBlock> {
