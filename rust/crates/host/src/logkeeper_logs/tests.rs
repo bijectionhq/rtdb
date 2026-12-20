@@ -95,13 +95,16 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
     assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 
+    let (lose, mut lost) = tokio::sync::oneshot::channel();
     {
         let mut faults = recovery.faults.lock();
         let writes = faults.get_mut(&stored).unwrap();
         assert!(writes.busy > 0 && writes.busy == writes.polled && writes.stored == 0);
+        writes.lose_reply = Some(lose);
         writes.available = true;
     }
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    lost.try_recv().unwrap();
     assert_eq!(recovery.faults.lock()[&stored].stored, 1);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
 

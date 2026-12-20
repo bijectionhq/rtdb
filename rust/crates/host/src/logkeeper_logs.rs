@@ -46,6 +46,7 @@ pub(crate) struct RecoveryKeyBucket {
 #[derive(Default)]
 pub(crate) struct RecoveryWrites {
     pub(crate) available: bool,
+    pub(crate) lose_reply: Option<tokio::sync::oneshot::Sender<()>>,
     pub(crate) polled: u64,
     pub(crate) busy: u64,
     pub(crate) stored: u64,
@@ -71,6 +72,10 @@ impl logkeeper_proto::Objects for RecoveryKeyBucket {
             let result = self.inner.put_if(path, bytes, condition).await;
             if result.is_ok() && let Some(writes) = self.faults.lock().get_mut(path) {
                 writes.stored += 1;
+                if let Some(lost) = writes.lose_reply.take() {
+                    let _ = lost.send(());
+                    return Err(logkeeper_proto::RegisterError::Ambiguous);
+                }
             }
             result
         })

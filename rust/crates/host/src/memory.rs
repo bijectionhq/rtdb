@@ -427,6 +427,21 @@ impl MemoryMedia {
             .is_some_and(|writes| !std::mem::replace(&mut writes.available, true))
     }
 
+    /// Restore the path but lose the first successful conditional response.
+    /// The observer receives no tag and the follower must read back the bytes.
+    pub fn resume_secondary_losing_reply(
+        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+    ) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0));
+        let mut faults = self.recovery.faults.lock();
+        let writes = faults.get_mut(&path)?;
+        if writes.available { return None; }
+        let (send, receive) = tokio::sync::oneshot::channel();
+        writes.lose_reply = Some(send);
+        writes.available = true;
+        Some(receive)
+    }
+
     /// First polls, returned Busy errors and successful conditional writes since the fault was armed.
     pub fn secondary_writes(&self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId) -> Option<(u64, u64, u64)> {
         let path = format!("keys/{MEMORY_DOMAIN}/{}", keyhome::seg_path(db.0, segment.0));
