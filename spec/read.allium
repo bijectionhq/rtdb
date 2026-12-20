@@ -1244,6 +1244,7 @@ entity TypedChangeFeed {
     -- A row page alone cannot attest the absence of a separately delivered witness invalidation.
     -- Applied wakes and witness candidates include every retained series edit in (after, through], even without an ordinary row slot.
     -- A point removal, span or label replacement selects its table and place before scoped delivery judges disclosure.
+    -- A page visits each touched table’s whole-table witness posting at most once and a table touch covers every place posting on that table.
     -- The driver judges new witnesses, witnesses selected by covered applied activity, and clock-due witnesses.
     -- A stable judgment names the first instant at which time alone can invalidate the witness, its recheck_at; the hosted driver and the embedded engine (`MemoryDatabase::witness_verdict`) name it from the same footprint clock, so an idle feed wakes at its earliest interest recheck_at with no commit.
     -- A clock-due witness is judged at the non-folding stamp max(ordered time, witnessed now): the witnessed clock never advances the ordered time.

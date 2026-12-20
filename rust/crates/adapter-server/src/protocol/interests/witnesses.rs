@@ -160,17 +160,24 @@ impl Witnesses {
         if activity.is_uncertain() { return self.live.clone(); }
         let mut ids = self.fresh.clone();
         self.rechecks.due(judged, woken, &mut ids);
+        // A definition touch already selects every place in that table.
+        // Each other table pays for its whole-table posting only once.
+        let mut all = BTreeSet::new();
+        let mut whole = BTreeSet::new();
         for touch in activity.touches() {
-            let (table, place) = match touch {
-                FeedTouch::Table(table) => (table, None),
-                FeedTouch::Place(table, place) => (table, Some(place)),
-            };
-            let Some(watchers) = self.tables.get(table) else { continue; };
-            if let Some(place) = place {
-                ids.extend(&watchers.whole);
-                if let Some(matches) = watchers.places.get(place) { ids.extend(matches); }
-            } else {
-                ids.extend(&watchers.all);
+            match touch {
+                FeedTouch::Table(table) => {
+                    if let Some(watchers) = self.tables.get(table) {
+                        all.insert(table);
+                        ids.extend(&watchers.all);
+                    }
+                }
+                FeedTouch::Place(table, place) => {
+                    if all.contains(table) { continue; }
+                    let Some(watchers) = self.tables.get(table) else { continue; };
+                    if whole.insert(table) { ids.extend(&watchers.whole); }
+                    if let Some(matches) = watchers.places.get(place) { ids.extend(matches); }
+                }
             }
         }
         ids
@@ -280,6 +287,32 @@ mod tests {
         let mut membership = FeedActivity::default();
         membership.record(FeedTouch::Place(registry.clone(), keys.change_place(&registry, b"roster")));
         assert_eq!(witnesses.candidates(&membership, None, WallTime::from_micros(20)), BTreeSet::from([1]));
+    }
+
+    #[test]
+    fn many_places_share_whole_table_candidates_without_losing_exact_or_fresh_ids() {
+        let keys = LineageKeys::derive(&[7; 32]).unwrap();
+        let data = TableRef::new("app", "data");
+        let mut witnesses = Witnesses::default();
+        let mut watch = FeedWatch::default();
+        let section = SectionKey { table: data.clone(), identity: [1; 32], generation: 1 };
+        let wide = witnessed(&keys, "data", b"home", DerivedFootprint::ranges(section, vec![(vec![], vec![])]));
+        witnesses.insert(1, &wide, &mut watch);
+        witnesses.observed(1, None);
+        for (id, place) in [(2, b"a"), (3, b"b"), (4, b"c"), (5, b"d")] {
+            witnesses.insert(id, &witnessed(&keys, "data", place, DerivedFootprint::place_selection()), &mut watch);
+            if id != 5 { witnesses.observed(id, None); }
+        }
+        let mut page = FeedActivity::default();
+        for place in [b"a", b"b", b"x", b"y"] {
+            page.record(FeedTouch::Place(data.clone(), keys.change_place(&data, place)));
+        }
+        let now = WallTime::from_micros(20);
+        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([1, 2, 3, 5]));
+        witnesses.remove(1, &wide, &mut watch);
+        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([2, 3, 5]));
+        page.record(FeedTouch::Table(data));
+        assert_eq!(witnesses.candidates(&page, None, now), BTreeSet::from([2, 3, 4, 5]));
     }
 
     #[test]
