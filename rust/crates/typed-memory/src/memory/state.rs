@@ -104,7 +104,7 @@ impl State {
         }
         for (key, reduction) in series {
             let live = self.instant_series.entry(key).or_default();
-            reduction.overlay(live, |row| (batch.position(), row.clone()));
+            live.apply(batch.position(), &reduction);
         }
         for (ordinal, write) in writes.iter().enumerate() {
             match write {

@@ -158,6 +158,11 @@ impl Reduction {
         self.removed.insert(first, last);
     }
 
+    /// Inclusive committed intervals displaced before staged survivors are installed.
+    pub fn displaced(&self) -> impl Iterator<Item = (i64, i64)> + '_ {
+        self.removed.iter().map(|(&lo, &hi)| (lo, hi))
+    }
+
     pub fn masks(&self, at: i64) -> bool {
         self.removed.range(..=at).next_back().is_some_and(|(_, end)| at <= *end)
     }

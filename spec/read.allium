@@ -48,6 +48,11 @@
 -- Skip committed slots covered by a staged edit before decoding their payloads, retaining staged survivors inside coalesced spans.
 -- An unrecorded page may stop at the first visible start beyond its limit and cannot supply a recorded digest.
 -- Every recorded page, including an empty page, binds all selected rows with their commit origins before pagination.
+-- For recorded All and Overlaps, a covered address contributes its complete commitment and custody even before the anchor or after lookahead.
+-- Only delivery seeks from the anchor and stops at lookahead.
+-- Replay consumes complete covers without seeking payloads and still examines intervening edits for transient competitors.
+-- Use an inline cover only at or after its latest retained creation or mask delta, rebuilding after rewind and slot projection.
+-- Otherwise stream the resolved address in order through the same range commitment, including when a staged operation masks its last row.
 -- Ordering repeats the selection against the predecessor and rejects changed origins, vacancy or horizons.
 -- A recorded series answer cannot be downgraded to an ordinary live row witness.
 -- Native `RTDBTS02` instant-series point reads, range scans, and projected Arrow `RecordBatch` range conversions evaluate visibility at an explicit MVCC `Version` cut, skipping blocks whose `created_at` exceeds the cut and excluding rows whose index appears in `VersionedRetractions` at or below the cut without allocating a merged bitmap on point probes.

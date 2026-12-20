@@ -11,6 +11,7 @@ use std::{
 
 use arrow_array::RecordBatch;
 use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
+use rtdb_typed::read::series::range::Index;
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef};
 use parking_lot::RwLock;
@@ -198,6 +199,33 @@ pub struct StoreRetractOutcome {
     pub deltas: Vec<CutRetractionDelta>,
 }
 
+/// The latest resolved inline view is also exact at every admitted cut
+/// after the last creation or retraction. Base masks apply at every retained cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct InlineEvidence {
+    since: Version,
+    index: Index,
+}
+
+impl InlineEvidence {
+    fn append(&mut self, entry: &PersistedTimeSeriesBlock, samples: &[Sample]) {
+        self.since = self.since.max(entry.last_change());
+        for (slot, sample) in samples.iter().enumerate() {
+            if entry.retractions.is_retracted_at(slot as u32, self.since) {
+                self.index.remove(sample.at_micros, sample.at_micros);
+            } else {
+                self.index.put(entry.created_at, sample);
+            }
+        }
+    }
+}
+
+impl PersistedTimeSeriesBlock {
+    fn last_change(&self) -> Version {
+        self.retractions.deltas().last().map_or(self.created_at, |(at, _)| *at)
+    }
+}
+
 /// Collection of persisted `RTDBTS02` [`TimeSeriesBlock`] pages with O(1) zone-map pruning
 /// and MVCC cut-stamped roaring retraction overlays.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -207,6 +235,7 @@ pub struct PersistedTimeSeriesStore {
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
     /// Indexed by inline block number, derived in the same admission as slots.
     decode_bytes: Vec<u64>,
+    evidence: Option<InlineEvidence>,
 }
 
 impl PersistedTimeSeriesStore {
@@ -220,6 +249,33 @@ impl PersistedTimeSeriesStore {
 
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
+    }
+
+    /// Rewind can unmask old values. Reconstruct only from retained blocks.
+    /// No partial index is available if a block cannot be decoded.
+    fn rebuild_evidence(&mut self) {
+        self.evidence = None;
+        let Some(first) = self.blocks.first() else { return };
+        if !matches!(first.source, BlockSource::Inline(_)) { return; }
+        let mut evidence = InlineEvidence { since: first.created_at, index: Index::default() };
+        for block in &self.blocks {
+            let Ok(samples) = block.samples() else { return };
+            evidence.append(block, &samples);
+        }
+        self.evidence = Some(evidence);
+    }
+
+    /// Retractions only remove winners. A late mask for an older incarnation
+    /// must never remove its successor.
+    fn refresh_masks(&mut self) {
+        let Some(evidence) = &mut self.evidence else { return };
+        evidence.since = self.blocks.iter().map(PersistedTimeSeriesBlock::last_change).max().expect("inline evidence");
+        for (&at, chain) in &self.slots {
+            let &(block, slot) = chain.last().expect("nonempty slot chain");
+            if self.blocks[block].retractions.is_retracted_at(slot, evidence.since) {
+                evidence.index.remove(at, at);
+            }
+        }
     }
 
     /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
@@ -236,6 +292,7 @@ impl PersistedTimeSeriesStore {
             for (ver, bm) in entry.retractions.deltas() {
                 existing.retractions.record_delta(*ver, bm.clone());
             }
+            self.refresh_masks();
             return Ok(());
         }
         if self.blocks.first().is_some_and(|first| std::mem::discriminant(&first.source) != std::mem::discriminant(&entry.source)) {
@@ -269,6 +326,10 @@ impl PersistedTimeSeriesStore {
                     .saturating_add(sample.value.len() as u64);
                 sample.units.iter().fold(bytes, |total, unit| total.saturating_add(512).saturating_add(unit.len() as u64))
             });
+            if self.blocks.is_empty() {
+                self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
+            }
+            if let Some(evidence) = &mut self.evidence { evidence.append(&entry, &samples); }
             self.decode_bytes.push(held);
             for (slot, sample) in samples.iter().enumerate() {
                 self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
@@ -407,6 +468,8 @@ impl PersistedTimeSeriesStore {
             return Ok(StoreRetractOutcome::default());
         };
         let mut outcome = StoreRetractOutcome::default();
+        // Each await may fail or be cancelled after an earlier block changed.
+        self.evidence = None;
         for entry in &mut self.blocks {
             if entry.created_at > committed_at {
                 continue;
@@ -421,6 +484,7 @@ impl PersistedTimeSeriesStore {
                 outcome.deltas.push(delta);
             }
         }
+        self.rebuild_evidence();
         Ok(outcome)
     }
 
@@ -438,6 +502,8 @@ impl PersistedTimeSeriesStore {
             return Ok(StoreRetractOutcome::default());
         }
         let mut outcome = StoreRetractOutcome::default();
+        // Each await may fail or be cancelled after an earlier block changed.
+        self.evidence = None;
         for entry in &mut self.blocks {
             if entry.created_at > committed_at {
                 continue;
@@ -452,6 +518,7 @@ impl PersistedTimeSeriesStore {
                 outcome.deltas.push(delta);
             }
         }
+        self.rebuild_evidence();
         Ok(outcome)
     }
 
@@ -462,7 +529,9 @@ impl PersistedTimeSeriesStore {
             .iter_mut()
             .find(|b| b.block_id == delta.block_id)
             .ok_or_else(|| invalid("CutRetractionDelta references an unknown block_id"))?;
-        entry.apply_retraction_delta(delta)
+        let added = entry.apply_retraction_delta(delta)?;
+        self.refresh_masks();
+        Ok(added)
     }
 
     /// Persists an Arrow [`RecordBatch`] into a native `RTDBTS02` [`TimeSeriesBlock`] at `committed_at`.
@@ -694,12 +763,16 @@ impl PersistedTimeSeriesStore {
         for entry in &mut self.blocks {
             entry.rewind(cut);
         }
+        if self.evidence.as_ref().is_some_and(|view| view.since > cut) { self.rebuild_evidence(); }
     }
 
     /// Compacts all blocks' retraction deltas committed at or below `floor` into their base roaring bitmaps.
     pub fn compact_through(&mut self, floor: Version) {
         for entry in &mut self.blocks {
             entry.compact_through(floor);
+        }
+        if let Some(view) = &mut self.evidence {
+            view.since = self.blocks.iter().map(PersistedTimeSeriesBlock::last_change).max().expect("inline evidence");
         }
     }
 }
@@ -933,6 +1006,11 @@ impl InstantSeriesManifest {
                                 .filter(|(_, sample)| reduction.masks(sample.at_micros))
                                 .map(|(i, _)| i as u32).collect::<RoaringBitmap>();
                             block.retract_at(*version, mask)?;
+                        }
+                        if let Some(view) = &mut store.evidence {
+                            for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
+                            view.since = store.blocks.iter().map(PersistedTimeSeriesBlock::last_change)
+                                .max().expect("inline evidence");
                         }
                     }
                     if !reduction.append.is_empty() {
@@ -1489,6 +1567,7 @@ impl InstantSeriesCatalog {
                 if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
                     && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
                 {
+                    store.refresh_masks();
                     receipt.retracted_rows += added;
                     receipt.deltas.push(InstantSeriesDelta::RetractBlock {
                         key: key.clone(),
@@ -1546,6 +1625,7 @@ impl InstantSeriesCatalog {
                 if let Some(entry) = store.blocks.iter_mut().find(|b| b.block_id == block_id)
                     && let Some((added, cut_delta)) = entry.retract_at(committed_at, mask)?
                 {
+                    store.refresh_masks();
                     receipt.retracted_rows += added;
                     receipt.deltas.push(InstantSeriesDelta::RetractBlock {
                         key: key.clone(),

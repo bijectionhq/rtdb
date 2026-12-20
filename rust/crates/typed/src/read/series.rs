@@ -27,6 +27,9 @@ pub enum Purpose {
 /// A passive cursor lends one candidate until the next seek.
 /// The account reserves the largest decoded block once across the walk.
 pub trait Seek {
+    /// Only a view of the exact resolved committed timeline may offer evidence.
+    fn index(&self) -> Option<&range::Index> { None }
+
     fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
         -> Result<Option<(Version, &'a Sample)>>;
 }
@@ -36,6 +39,46 @@ impl Seek for &Timeline {
         -> Result<Option<(Version, &'a Sample)>>
     {
         Ok(overlay.unmasked(*self, lo, hi, reverse).next().map(|(_, (v, s))| (*v, s)))
+    }
+}
+
+/// A memory cut owns both the resolved starts and their evidence.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IndexedTimeline {
+    rows: Timeline,
+    index: range::Index,
+}
+
+impl IndexedTimeline {
+    pub fn apply(&mut self, version: Version, reduction: &Reduction) {
+        for (lo, hi) in reduction.displaced() { self.index.remove(lo, hi); }
+        reduction.overlay(&mut self.rows, |sample| {
+            self.index.put(version, sample);
+            (version, sample.clone())
+        });
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&Sample) -> bool) {
+        self.rows.retain(|&at, (_, sample)| {
+            if keep(sample) { return true; }
+            self.index.remove(at, at);
+            false
+        });
+    }
+}
+
+impl std::ops::Deref for IndexedTimeline {
+    type Target = Timeline;
+    fn deref(&self) -> &Timeline { &self.rows }
+}
+
+impl Seek for &IndexedTimeline {
+    fn index(&self) -> Option<&range::Index> { Some(&self.index) }
+
+    fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
+        -> Result<Option<(Version, &'a Sample)>>
+    {
+        Ok(overlay.unmasked(&self.rows, lo, hi, reverse).next().map(|(_, (v, s))| (*v, s)))
     }
 }
 
@@ -108,7 +151,9 @@ pub fn select<S: Seek>(
     }
     let mut rows = Vec::new();
     let mut boundaries = BTreeMap::<Address, Vec<i64>>::new();
-    let mut digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(b"rtdb.instant.selection/v1\0"));
+    let point = matches!(query.predicate.valid, ValidSelect::At(_) | ValidSelect::Present(_));
+    let domain = if point { b"rtdb.instant.selection/v1\0" } else { b"rtdb.instant.selection/v2\0" };
+    let mut digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(domain));
     let mut more = false;
     let mut found = cursor.is_none();
     let mut scratch = 0;
@@ -151,10 +196,26 @@ pub fn select<S: Seek>(
             ValidSelect::At(t) => [Some((i64::MIN, t, true)), None],
             ValidSelect::Present(t) => [Some((i64::MIN, t, true)), t.checked_add(1).map(|start| (start, i64::MAX, false))],
         };
-        let point = matches!(valid, ValidSelect::At(_) | ValidSelect::Present(_));
+
         for (mut lo, mut hi, reverse) in probes.into_iter().flatten() {
-            if !point && purpose == Purpose::Page && let Some((address, at)) = &cursor && address == &key {
-                lo = lo.max(*at);
+            let mut stream = None;
+            if !point && let Some(hash) = &mut digest {
+                let cover = match source.as_ref().and_then(Seek::index) {
+                    Some(index) if !overlays.contains_key(&key) && lo <= hi =>
+                        index.cover(lo, hi, time, access, visibility, place, &closed, &mut erasure, budget)?,
+                    _ => None,
+                };
+                if let Some(cover) = cover {
+                    cover.commit(hash, &key);
+                    if purpose == Purpose::Replay || more { continue; }
+                } else {
+                    stream = Some(range::Stream::default());
+                }
+            }
+            // Even after lookahead, subsequent addresses still contribute evidence.
+            if !point && stream.is_none() && let Some((address, at)) = &cursor {
+                if &key < address { continue; }
+                if address == &key { lo = lo.max(*at); }
             }
             while lo <= hi {
                 let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
@@ -173,18 +234,23 @@ pub fn select<S: Seek>(
                     } else if !deliver && purpose != Purpose::Replay {
                         more = true;
                         if purpose == Purpose::Page { break 'keys; }
+                        if !point && stream.is_none() { break; }
                     }
                     if point && purpose != Purpose::Page {
                         if !boundaries.contains_key(&key) { budget.charge((160 + place.len() + id.len()) as u64)?; }
                         boundaries.entry(key.clone()).or_default().push(at);
                     }
-                    if deliver || digest.is_some() {
+                    if let Some(stream) = &mut stream {
+                        stream.push(version, sample);
+                        erasure.add_unit_refs(&sample.units, budget)?;
+                    }
+                    if deliver || (point && digest.is_some()) {
                         let bytes = (512 + place.len() + id.len() + sample.label.len() + sample.value.len()
                             + sample.units.iter().map(|unit| unit.len() + 64).sum::<usize>()) as u64;
                         budget.charge(bytes)?;
                         let row = sample.clone().into_row(place.clone(), id.clone());
                         erasure.add_units(&row, budget)?;
-                        if let Some(hash) = &mut digest {
+                        if point && let Some(hash) = &mut digest {
                             budget.charge(bytes)?;
                             hash.update(bincode::serialize(&(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?);
                             budget.release(bytes);
@@ -207,6 +273,9 @@ pub fn select<S: Seek>(
                     let Some(next) = at.checked_add(1) else { break };
                     lo = next;
                 }
+            }
+            if let (Some(stream), Some(hash)) = (stream, &mut digest) {
+                stream.commit(hash, &key);
             }
         }
     }
@@ -443,6 +512,167 @@ mod tests {
         let later = SectionPageCut { cut: TimedCut { system_time: Timestamp(1), ..cut.cut }, ..cut };
         assert!(continued.page(&query, &later).is_err());
         assert_eq!(recorded.digest, read(&query, Purpose::Replay)?.digest);
+        Ok(())
+    }
+
+    #[test]
+    fn recorded_deep_page_visits_anchor_row_and_lookahead_but_replay_only_checks_custody() -> Result<()> {
+        use std::cell::Cell;
+        struct Counted<'a> {
+            live: &'a IndexedTimeline,
+            visits: &'a Cell<(usize, usize)>,
+        }
+        impl Seek for Counted<'_> {
+            fn index(&self) -> Option<&range::Index> { self.live.index() }
+
+            fn seek<'a>(&'a mut self, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool,
+                scratch: &mut u64, budget: &mut impl Admission) -> Result<Option<(Version, &'a Sample)>>
+            {
+                let found = self.live.seek(overlay, lo, hi, reverse, scratch, budget)?;
+                if let Some((_, row)) = found {
+                    let (count, bytes) = self.visits.get();
+                    self.visits.set((count + 1, bytes + row.value.len()));
+                }
+                Ok(found)
+            }
+        }
+        let visits = Cell::new((0, 0));
+        let mut reduction = Reduction::default();
+        for at in 0..1024 {
+            let mut row = sample(at);
+            row.value = vec![1; 64];
+            row.units.insert(vec![7; 8]);
+            reduction.push(&Op::Put(row));
+        }
+        let mut live = IndexedTimeline::default();
+        live.apply(Version(1), &reduction);
+        let key = (vec![1], vec![3]);
+        let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
+            scope: [0; 32], erasures: [0; 32], incarnation: 1 };
+        let calls = Cell::new(0);
+        let read = |q: &Query, purpose, budget: &mut Workspace| {
+            calls.set(0);
+            visits.set((0, 0));
+            select(q, |lower| (lower <= &key).then(|| (key.clone(), Counted { live: &live, visits: &visits })),
+                Timestamp(0), RowAccess::All, None, |_| { calls.set(calls.get() + 1); false }, budget, purpose)
+        };
+        let mut q = query(ValidSelect::All);
+        let Shape::InstantSeries { limit, .. } = &mut q.shape else { panic!() };
+        *limit = 900;
+        let first = read(&q, Purpose::Record, &mut Workspace::default())?;
+        let expected = first.digest;
+        let (Answer::Rows { resume: Some(anchor), .. }, _) = first.page(&q, &cut)? else { panic!() };
+        let Shape::InstantSeries { after, limit, .. } = &mut q.shape else { panic!() };
+        *after = Some(anchor);
+        *limit = 1;
+        let mut budget = Workspace::new(1024);
+        let next = read(&q, Purpose::Record, &mut budget)?;
+        assert_eq!(next.rows[0].0.valid.from, 900);
+        assert_eq!(next.digest, expected);
+        assert_eq!(calls.get(), 4);
+        assert_eq!(visits.get(), (3, 3 * 64));
+        assert_eq!(budget.peak(), 32 + 512 + 2 + 65 + 72);
+        let mut custody = Workspace::new(32);
+        assert_eq!(read(&q, Purpose::Replay, &mut custody)?.digest, expected);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(visits.get(), (0, 0));
+        assert_eq!(custody.peak(), 32);
+        assert!(read(&q, Purpose::Replay, &mut Workspace::new(31)).is_err());
+
+        q.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 100, to: Some(950) });
+        let indexed = read(&q, Purpose::Replay, &mut Workspace::default())?;
+        let scanned = select(&q, |lower| (lower <= &key).then(|| (key.clone(), &live.rows)),
+            Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Replay)?;
+        assert_eq!(indexed.digest, scanned.digest);
+        assert_eq!(indexed.erasure, scanned.erasure);
+        assert_ne!(indexed.digest, expected);
+        assert!(read(&q, Purpose::Record, &mut Workspace::default())?.page(&q, &cut).is_err());
+        q.staged.instant_series.push(Edit {
+            table: q.predicate.table.clone(), place: key.0.clone(), series_id: key.1.clone(),
+            op: Op::Point(999), key_payload: vec![3], label: vec![1],
+        });
+        let fallback = read(&q, Purpose::Replay, &mut Workspace::default())?;
+        assert_eq!(fallback.digest, indexed.digest);
+        assert_eq!(fallback.erasure, indexed.erasure);
+        assert_eq!(visits.get(), (850, 850 * 64));
+        assert_eq!(calls.get(), 850);
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_replacement_expiry_and_late_closure_force_exact_recording() -> Result<()> {
+        let q = query(ValidSelect::All);
+        let key = (vec![1], vec![3]);
+        let mut live = IndexedTimeline::default();
+        let mut edits = Reduction::default();
+        for at in [1, 2, 3] { edits.push(&Op::Put(sample(at))); }
+        live.apply(Version(1), &edits);
+        let read = |live: &IndexedTimeline, time, closed: bool| {
+            let labels = [vec![1]].into();
+            select(&q, |lower| (lower <= &key).then(|| (key.clone(), live)),
+                Timestamp(time), RowAccess::Labels(&labels), Some("label"),
+                |unit| closed && *unit == UnitDigest::of(&[9]), &mut Workspace::default(), Purpose::Record)
+        };
+        let initial = read(&live, 0, false)?;
+        let mut replace = Reduction::default();
+        replace.push(&Op::Put(sample(3)));
+        live.apply(Version(2), &replace);
+        let changed = read(&live, 0, false)?;
+        assert_eq!(initial.rows, changed.rows);
+        assert_ne!(initial.digest, changed.digest);
+        let mut hidden = sample(3);
+        hidden.label = vec![2];
+        replace.push(&Op::Put(hidden));
+        let mut late = sample(2);
+        late.expires_micros = Some(5);
+        late.units.insert(vec![9]);
+        replace.push(&Op::Put(late));
+        live.apply(Version(3), &replace);
+        let open = read(&live, 4, false)?;
+        let expired = read(&live, 5, false)?;
+        let closed = read(&live, 4, true)?;
+        assert!(open.more && !expired.more && !closed.more);
+        assert_eq!(open.rows, closed.rows);
+        assert_ne!(open.digest, closed.digest);
+        assert_eq!(expired.digest, closed.digest);
+        assert_eq!(closed.digest, select_at(&q, &[1]).digest);
+        assert!(open.erasure.intersects(|u| *u == UnitDigest::of(&[9]), |_, _| false));
+        assert_eq!(closed.erasure, AnswerErasure::default());
+        Ok(())
+    }
+
+    #[test]
+    fn covered_addresses_before_and_beyond_the_page_keep_their_units() -> Result<()> {
+        let mut q = query(ValidSelect::All);
+        let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
+            scope: [0; 32], erasures: [0; 32], incarnation: 1 };
+        let mut series = BTreeMap::new();
+        for n in 0..5u8 {
+            let mut row = sample(10);
+            row.units.insert(vec![n]);
+            let mut edits = Reduction::default();
+            edits.push(&Op::Put(row));
+            let mut live = IndexedTimeline::default();
+            live.apply(Version(1), &edits);
+            series.insert((vec![1], vec![3, n]), live);
+        }
+        let read = |q: &Query| select(q, |lower| series.range(lower.clone()..).next().map(|(k, v)| (k.clone(), v)),
+            Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Record);
+        let first = read(&q)?;
+        let digest = first.digest;
+        let (Answer::Rows { resume: Some(anchor), .. }, _) = first.page(&q, &cut)? else { panic!() };
+        let Shape::InstantSeries { after, .. } = &mut q.shape else { panic!() };
+        *after = Some(anchor);
+        let second = read(&q)?;
+        let (Answer::Rows { resume: Some(anchor), .. }, _) = second.page(&q, &cut)? else { panic!() };
+        let Shape::InstantSeries { after, .. } = &mut q.shape else { panic!() };
+        *after = Some(anchor);
+        let third = read(&q)?;
+        assert_eq!(third.rows[0].0.id, vec![3, 2]);
+        assert_eq!(third.digest, digest);
+        for n in 0..5u8 {
+            assert!(third.erasure.intersects(|u| *u == UnitDigest::of(&[n]), |_, _| false));
+        }
         Ok(())
     }
 

@@ -565,7 +565,7 @@ impl MemoryDatabase {
                 let state = Arc::make_mut(&mut entry.state);
                 if removed_samples {
                     state.instant_series.retain(|_, series| {
-                        series.retain(|_, (_, sample)| !erased_sample(sample));
+                        series.retain(|sample| !erased_sample(sample));
                         !series.is_empty()
                     });
                 }

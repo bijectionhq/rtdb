@@ -224,12 +224,26 @@ This account covers application buffers and excludes allocator and codec-interna
 At and Present probe backward and strictly forward as requested, skipping masked, expired, erased and inaccessible candidates.
 An unrecorded range page seeks inclusively to revalidate its anchor and stops at one visible lookahead.
 The cursor relies on immutable cut contents and binds the system clock as well as position, query, overlay, incarnation, scope and erasures.
-Recording and replay stream the complete selection to retain origin and unit evidence even beyond the returned page.
+Recording and replay commit the complete selection to retain origin and unit evidence even beyond the returned page.
+For All and Overlaps, each resolved memory timeline and the latest inline view own a persistent signed radix index.
+The latter covers retained cuts from the maximum creation or remaining mask delta onward, since compacted base masks apply throughout retained history.
+Rewind across that boundary rebuilds from retained blocks, and interrupted standalone mask changes discard evidence before suspension.
+Checkpoint admission and erasure rewrites derive fresh roots from validated inline samples.
+Ordered edits remove the reduced intervals before inserting surviving replacements.
+A staged address, an older cut or insufficient visibility evidence requires a full resolved scan through the same ordered commitment.
+The cursor restricts delivery alone, so every selected address contributes even after lookahead.
+Replay uses complete covered roots without decoding delivery rows and still consults the intervening event history.
 Only recorded observations can authorize replay.
 Scratch holds one decoded block and one candidate alongside the staged reduction, page, distinct recorded units and at most two recorded boundary instants per answering series.
 Individual seeks cost a tree descent plus a binary search in the creation chain and a check of the applicable mask deltas.
 A large block still needs a full column decode, interleaved starts can alternate blocks, and hidden runs, retracted starts, future-only chains and vacant prefixes can exhaust the addressed range.
-Full recorded range custody requires visiting every visible match even for limit one.
+A homogeneous fully covered address requires one policy check per common unit and one custody merge per unit, plus delivery of at most the anchor, limit and one visible lookahead across covered addresses.
+Partial windows descend at most 64 levels on each boundary and the ordered commitment holds at most 65 pending pieces.
+Heterogeneous attachments can require two visits to every leaf and repeated unit comparisons, with one digest charged per distinct retained unit.
+Index storage includes linear nodes, labels and attachment digests, with shared unchanged subtrees.
+Admission hashes sample bytes and replacements copy paths, while rewind can decode the entire retained series.
+Fallback reads every candidate in the affected window and hashes the visible sample bytes.
+Neither address enumeration nor history validation is bounded by the page limit.
 
 A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.
 Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.

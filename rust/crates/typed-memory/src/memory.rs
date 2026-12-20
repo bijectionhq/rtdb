@@ -208,7 +208,7 @@ struct HeldAnswer {
 
 #[derive(Clone, Default)]
 struct State {
-    instant_series: BTreeMap<(TableName, Vec<u8>, Vec<u8>), BTreeMap<i64, (Version, rtdb_typed::instant::Sample)>>,
+    instant_series: BTreeMap<(TableName, Vec<u8>, Vec<u8>), rtdb_typed::read::series::IndexedTimeline>,
     custody_edep: Option<u64>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     named_globals: imbl::OrdMap<Vec<u8>, Version>,

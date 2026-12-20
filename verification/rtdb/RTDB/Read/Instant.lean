@@ -111,6 +111,43 @@ theorem admitted_run (rows : List α) (nonempty : rows ≠ [])
     apply unclosed u
     simpa only [same x hx] using hu
 
+/-- Once a real selected anchor has been located, the prefix cannot
+change either delivery or the single visible lookahead. -/
+theorem anchored_page (prior page rest : List α) (anchor next : α) :
+    let selected := prior ++ (anchor :: (page ++ (next :: rest)))
+    let remaining := selected.drop (prior.length + 1)
+    remaining.take page.length = page ∧ remaining.drop page.length = next :: rest := by
+  have skip : ∀ xs : List α, (xs ++ (anchor :: (page ++ (next :: rest)))).drop
+      (xs.length + 1) = page ++ (next :: rest) := by
+    intro xs
+    induction xs with
+    | nil => rfl
+    | cons x xs ih => exact ih
+  dsimp only
+  rw [skip]
+  clear skip
+  induction page with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons x xs ih =>
+    exact ⟨congrArg (List.cons x) ih.1, ih.2⟩
+
+/-- Recording must include units on both sides of the delivered page,
+including any tail past the lookahead. -/
+theorem page_custody (prior page rest : List α) (attached : α → Prop) :
+    (∃ x ∈ prior ++ (page ++ rest), attached x) ↔
+      (∃ x ∈ prior, attached x) ∨ (∃ x ∈ page, attached x) ∨ (∃ x ∈ rest, attached x) := by
+  constructor
+  · rintro ⟨x, hx, hu⟩
+    rcases List.mem_append.mp hx with before | later
+    · exact Or.inl ⟨x, before, hu⟩
+    rcases List.mem_append.mp later with here | after
+    · exact Or.inr (Or.inl ⟨x, here, hu⟩)
+    · exact Or.inr (Or.inr ⟨x, after, hu⟩)
+  · rintro (⟨x, hx, hu⟩ | ⟨x, hx, hu⟩ | ⟨x, hx, hu⟩)
+    · exact ⟨x, List.mem_append.mpr (Or.inl hx), hu⟩
+    · exact ⟨x, List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inl hx))), hu⟩
+    · exact ⟨x, List.mem_append.mpr (Or.inr (List.mem_append.mpr (Or.inr hx))), hu⟩
+
 end Range
 
 /-- The order on the selected map is the order of its signed microsecond keys. -/

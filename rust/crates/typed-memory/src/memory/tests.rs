@@ -8834,6 +8834,17 @@ fn series_answer_guards(every_place: bool) {
     apply(&mut db, 11, vec![put(22)]);
     assert!(matches!(check(&mut db, 12, held),
         Err(Refusal::AssertFailed { guard: 0, competitor: Some(at) }) if at == inserted));
+
+    for (time, valid) in [(13, ValidSelect::All), (15, ValidSelect::Overlaps(ValidTime { from: 0, to: Some(23) }))] {
+        query.predicate.valid = valid;
+        let page = complete(db.read(std::slice::from_ref(&query), None,
+            &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+        let held = page.recorded_answers[0].clone().unwrap();
+        apply(&mut db, time, vec![put(22)]);
+        let replaced = db.cut().basis.position();
+        assert!(matches!(check(&mut db, time + 1, held),
+            Err(Refusal::AssertFailed { guard: 0, competitor: Some(at) }) if at == replaced));
+    }
 }
 
 fn series_hold_database() -> MemoryDatabase {

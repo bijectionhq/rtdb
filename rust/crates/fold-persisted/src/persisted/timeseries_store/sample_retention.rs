@@ -22,6 +22,10 @@ impl<'a> Cursor<'a> {
 }
 
 impl rtdb_typed::read::series::Seek for Cursor<'_> {
+    fn index(&self) -> Option<&rtdb_typed::read::series::range::Index> {
+        self.store.evidence.as_ref().filter(|view| self.cut >= view.since).map(|view| &view.index)
+    }
+
     fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction, lo: i64, hi: i64, reverse: bool,
         scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
         -> Result<Option<(Version, &'a Sample)>>
@@ -181,6 +185,7 @@ impl InstantSeriesManifest {
                 replacement.validate()?;
                 retained.push(replacement);
             }
+            store.evidence = None;
             store.slots.clear();
             store.decode_bytes.clear();
             for block in retained { store.append_entry(block)?; }
@@ -345,10 +350,17 @@ mod tests {
         ])?;
         let clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
         let fork = history.through(Version(1));
-        for manifest in [&history, &clean, &fork] {
+        for (manifest, since) in [(&history, Version(2)), (&clean, Version(2)), (&fork, Version(1))] {
             for cut in [Version(1), Version(2)] {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
                 let mut cursor = super::Cursor::new(&manifest.series[&key], cut);
+                let mut expected = rtdb_typed::read::series::range::Index::default();
+                for (version, row) in live.values() { expected.put(*version, row); }
+                if cut >= since {
+                    assert_eq!(cursor.index(), Some(&expected));
+                } else {
+                    assert!(cursor.index().is_none());
+                }
                 let overlay = rtdb_typed::instant::Reduction::default();
                 let mut scratch = 0;
                 let mut budget = Workspace::default();
@@ -385,7 +397,20 @@ mod tests {
         let read = |purpose| history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
             |_| false, &mut Workspace::new(8192), purpose);
         assert!(read(Purpose::Page)?.digest.is_none());
-        assert!(read(Purpose::Record).is_err());
+        let recorded = read(Purpose::Record)?;
+        assert_eq!(recorded.digest, read(Purpose::Replay)?.digest);
+        assert!(recorded.erasure.intersects(|unit| *unit == UnitDigest::of(&[1; 8]), |_, _| false));
+        let recovered = InstantSeriesManifest::decode_standalone(&history.encode_standalone()?)?;
+        let mut units = Workspace::new(128);
+        let replay = recovered.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut units, Purpose::Replay)?;
+        assert_eq!(recorded.digest, replay.digest);
+        assert_eq!(units.peak(), 128);
+        assert_eq!(recorded.erasure, replay.erasure);
+        assert!(recovered.select_samples(&query, Version(2), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), Purpose::Replay).is_err());
+        assert!(history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
+            |unit| *unit == UnitDigest::of(&[1; 8]), &mut Workspace::new(8192), Purpose::Replay).is_err());
         let mut hidden = query.clone();
         hidden.predicate.valid = ValidSelect::At(100);
         let labels = [vec![2]].into();
