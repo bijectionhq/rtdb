@@ -56,4 +56,13 @@ theorem linked_admission (scope : Scope) (lo : Int) (r limit : Nat) (ms : List M
       (RTDB.Core.PinSettlement.settleAll r true (members scope lo ms)).length < limit := by
   rw [linked_fold, placement_admits]
 
+theorem linked_installation (limit : Class → Nat) (ps : Class → List RTDB.Core.PinSettlement.Pin)
+    (keys : Class → List Nat) (checked : ∀ c, reserve (ps c) (keys c) ≤ limit c)
+    (c : Class) (lo : Int) (r : Nat) (placement : Bool) (ms : List Member) :
+    count_admits_one_spec (ms.foldl (linkedStep (.cls c) lo r placement) 0) (limit c) ↔
+      (Logkeeper.Budget.classes allClasses limit).admit
+        (fun x => if x = c then scan (.cls c) lo r placement ms else reserve (ps x) (keys x))
+        (Logkeeper.Budget.slotOf c) = true := by
+  rw [linked_fold, link_count_admits_one_spec, installed_scan limit ps keys checked]
+
 end RTDB.Link.pin_charge

@@ -278,7 +278,7 @@ impl HeadState {
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         Self::install_with(root, store, cache, live, lineage_keys, &crate::BaseHead, |catalog| {
             catalog.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
-        }).await
+        }).await?.with_limits(HeadLimits::default())
     }
 
     pub(crate) async fn install_with(
@@ -393,8 +393,8 @@ impl HeadState {
 
     /// This head with `limits` on its fold metadata's maps: they are not part of the image, so an installed head starts
     /// with the defaults.
-    pub fn with_limits(&self, limits: HeadLimits) -> Self {
-        self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)))
+    pub fn with_limits(&self, limits: HeadLimits) -> Result<Self> {
+        Ok(self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)?)))
     }
 
     pub fn cut(&self) -> Cut { self.meta.head() }
@@ -1278,7 +1278,7 @@ mod tests {
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         let limits = HeadLimits { tables: 3, ..HeadLimits::default() };
         assert_eq!(head.meta.limits(), HeadLimits::default(), "limits are not part of the image");
-        assert_eq!(head.with_limits(limits).meta.limits(), limits);
+        assert_eq!(head.with_limits(limits).unwrap().meta.limits(), limits);
         assert!(head.snapshot().trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1);

@@ -256,7 +256,7 @@ impl DbHead {
             LiveRows::new(crate::census::CensusFold::empty(active_register.clone()))
         };
         let fork_caps = fork_caps.iter().copied().chain(cap).collect::<Vec<_>>();
-        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent).with_limits(limits);
+        let fresh = DbHead::genesis(child).with_edge(edge).with_ancestors(parent_id, census_cutoff, parent);
         let Head { index: fresh, rest: HostRegisters(fresh_census, fresh_reservations) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
@@ -291,7 +291,7 @@ impl DbHead {
             CensusHostRegister { history: Arc::new(census_registers), ..fresh_census },
             fresh_reservations,
         );
-        let meta = Head { index: Arc::new(index), rest };
+        let meta = Head { index: Arc::new(index), rest }.with_limits(limits)?;
         meta.advance(Cut { basis: Basis::new(child, at.0), system_time: root.time })
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))

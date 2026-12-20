@@ -283,8 +283,15 @@ mod tests {
             class: PinClass::Durable, account: Some(account),
             settling: Some(PinSettling { request: settling_key(b"append"), on, fence: Timestamp(50) }),
         }), at);
-        let old = arm(&DbHead::genesis([1; 16]).with_limits(limits), "old", SettlesOn::Commit, 1)?;
+        let old = arm(&DbHead::genesis([1; 16]).with_limits(limits)?, "old", SettlesOn::Commit, 1)?;
         let both = arm(&old, "new", SettlesOn::Refusal, 2)?;
+        let both = both.with_limits(limits)?;
+        let smaller = HeadLimits { pins: PinLimits { durable: 0, ..limits.pins }, ..limits };
+        let rejected = both.clone().with_limits(smaller).unwrap_err();
+        assert_eq!(rejected.limit(), Some(rtdb_value::error::LimitKind::PinDurable));
+        assert_eq!(both.limits(), limits);
+        let retry = arm(&both, "new", SettlesOn::Refusal, 3)?;
+        assert_eq!(retry.pin_register(&asked, None), both.pin_register(&asked, None));
         let live = both.pin_register(&asked, None);
         assert_eq!((live.occupancy.durable, live.accounts[0].live), (2, 2));
         assert!(arm(&both, "extra", SettlesOn::Refusal, 3).is_err());
@@ -466,7 +473,7 @@ mod tests {
 
         assert_eq!(HeadLimits::default().pins, rtdb_history::history_pin::PinLimits { read: 64, durable: 192, system: 64 });
         let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
-        let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
+        let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits)?, "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
         assert_eq!(error.limit(), Some(LimitKind::PinRead));
         assert_eq!(rtdb_history::history_pin::refused_class(&error), Some(rtdb_history::history_pin::PinClass::Read));
@@ -515,7 +522,7 @@ mod tests {
         use rtdb_value::{coord::Version, error::LimitKind};
 
         let limits = HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..HeadLimits::default() };
-        let head = DbHead::genesis([1; 16]).with_limits(limits).witnessed(Timestamp(20));
+        let head = DbHead::genesis([1; 16]).with_limits(limits)?.witnessed(Timestamp(20));
         let expires = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
         let initial = HistoryPin {
             name: "cursor".into(), time: 10, expires: expires.0, after: Some(Version(2)),

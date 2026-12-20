@@ -90,7 +90,7 @@ pub struct ForkPin {
 
 /// The head of a database no flush has published yet.
 pub fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
-    let head = HeadState::empty(database_id(database), DbHead::genesis(*database.as_bytes()).with_limits(catalogs.fold_meta_limits),
+    let head = HeadState::empty(database_id(database), DbHead::genesis_with_limits(*database.as_bytes(), catalogs.fold_meta_limits),
         &catalogs.store, Arc::clone(&catalogs.cache), TrieConfig::default(), catalogs.lineage_keys.clone());
     let catalog = head.catalog().using_head_codec(catalogs.head_codec());
     catalogs.following(head.with_catalog(Arc::new(catalog)))
@@ -191,7 +191,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
             _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED => error,
             _ => refused(&error),
         })?
-        .with_limits(catalogs.fold_meta_limits);
+        .with_limits(catalogs.fold_meta_limits)?;
     if head.catalog().top_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.root
         || head.catalog().fold_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.fold
     {
@@ -365,7 +365,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     if let Some(floor) = fork.witnessed_floor {
         meta = meta.witnessed(floor);
     }
-    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
+    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)?), live, catalogs.lineage_keys.clone())?;
     Ok(catalogs.following(head))
 }
 
@@ -417,7 +417,7 @@ pub async fn open_imported_birth(
     if let Some(floor) = imported.witnessed_floor {
         meta = meta.witnessed(floor);
     }
-    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
+    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)?), live, catalogs.lineage_keys.clone())?;
     Ok(catalogs.following(head))
 }
 

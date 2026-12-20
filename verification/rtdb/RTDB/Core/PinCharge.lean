@@ -330,6 +330,47 @@ theorem backstop_fits {limit ps} (history : Installed limit ps) (keys : List Req
           ite_true, ite_false, List.length_cons] <;> omega
   exact Nat.le_trans (subset ps) (installed_fits history answer)
 
+/-- The installation check is sufficient even without the old generation's
+admission history. The grouped map must enumerate every arm exactly once. -/
+def reserve (ps : List Pin) (keys : List Req) : Nat :=
+  (ps.filter fun p => p.settling.isNone).length + maximum ps keys
+
+theorem recovered_fits (ps : List Pin) (keys : List Req) (unique : keys.Nodup)
+    (complete : ∀ p ∈ ps, booked keys p = true) (answer : Req → Bool) :
+    resolved answer ps ≤ reserve ps keys := by
+  have same : (ps.filter fun p => booked keys p && keeps answer p) = ps.filter (keeps answer) := by
+    apply List.filter_congr
+    intro p hp
+    simp [complete p hp]
+  unfold resolved reserve
+  rw [← same, ← buckets keys unique answer ps]
+  apply Nat.add_le_add_left
+  clear complete unique same
+  induction keys with
+  | nil => exact Nat.le_refl 0
+  | cons r rs ih =>
+    simp only [groups, maximum, List.map_cons, List.sum_cons] at ih ⊢
+    apply Nat.add_le_add _ ih
+    unfold surviving
+    split <;> omega
+
+def allClasses : List Class := [.read, .durable, .system]
+
+/-- At replacement the backstop is checked for all classes. A subsequent
+request pays the actual scan, including unrelated overlap in its class. -/
+theorem installed_scan (limit : Class → Nat) (ps : Class → List Pin) (keys : Class → List Req)
+    (checked : ∀ c, reserve (ps c) (keys c) ≤ limit c) (c : Class) (count : Nat) :
+    (Logkeeper.Budget.classes allClasses limit).admit
+      (fun x => if x = c then count else reserve (ps x) (keys x)) (Logkeeper.Budget.slotOf c) = true ↔
+      (Logkeeper.Budget.slots (limit c)).admit count 1 = true := by
+  apply Logkeeper.Budget.classes_scan_one (reserved := fun x => reserve (ps x) (keys x))
+  · exact (Logkeeper.Budget.classes_fits_iff ..).mpr (fun x _ => checked x)
+  · cases c <;> simp [allClasses]
+
+theorem omitted_bucket_undercharges :
+    let p : Pin := ⟨1, some (7, .commit), 100, 50⟩
+    reserve [p] [] = 0 ∧ resolved (fun _ => false) [p] = 1 := by decide
+
 /-- Insert A, then B, arm A, place its replacement and expire B before receipt.
 The register can enumerate B first for expiry regardless of insertion order. -/
 theorem interleaved_expiry :

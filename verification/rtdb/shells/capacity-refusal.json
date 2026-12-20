@@ -40,6 +40,12 @@
       }
     },
     {
+      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "require": {
+        "replacement checks the candidate limits before assigning them": "crate::meta::require_limits\\(&limits, &self.index.definitions, &self.index.retention\\)\\?;\\s*Arc::make_mut\\(&mut self.index\\).limits = limits;"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/meta/fold_meta.rs"],
       "require": {
         "the register backstop bounds both settlement outcomes": "(?s)let held = PinOccupancy::after_settlement\\(retention.pins.values\\(\\)\\);.*?find\\(\\|class\\| !rtdb_value::budget::count_admits\\(0, held.of_class\\(\\*class\\), limits.pins.of\\(\\*class\\)\\)\\).*?Some\\(class\\) => Err\\(rtdb_history::history_pin::class_refusal\\(class\\)\\)"

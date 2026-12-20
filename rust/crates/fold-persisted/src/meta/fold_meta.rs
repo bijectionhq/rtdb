@@ -302,8 +302,14 @@ pub struct CensusRegisterAt {
 impl DbHead {
     /// The head of the database `database_id` before its first entry: every register at genesis.
     pub fn genesis(database_id: [u8; 16]) -> Self {
+        Self::genesis_with_limits(database_id, HeadLimits::default())
+    }
+
+    pub(crate) fn genesis_with_limits(database_id: [u8; 16], limits: HeadLimits) -> Self {
         let cut = Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN };
-        Head { index: Arc::new(IndexHead::genesis(cut)), rest: HostRegisters::default() }
+        let mut index = IndexHead::genesis(cut);
+        index.limits = limits;
+        Head { index: Arc::new(index), rest: HostRegisters::default() }
     }
 
     /// The index registers, to fold into; a generation shared with another fold is copied first.
@@ -919,7 +925,7 @@ mod tests {
     #[test]
     fn a_full_map_refuses_busy_and_leaves_the_state_unchanged() -> Result<()> {
         let limits = HeadLimits { tables: 1, ..HeadLimits::default() };
-        let meta = DbHead::genesis([1; 16]).with_limits(limits).advance(cut(1))?;
+        let meta = DbHead::genesis_with_limits([1; 16], limits).advance(cut(1))?;
         let define = |meta: &DbHead, table: &str| meta.define(TableRef::new("public", table), BranchTable::default(), Timestamp::MIN);
         let meta = define(&meta, "a")?;
         let refused = define(&meta, "b").unwrap_err();
@@ -1015,7 +1021,7 @@ mod tests {
         let limits = HeadLimits { definitions_per_table: 2, ..HeadLimits::default() };
         let table = TableRef::new("public", "docs");
         let define = |meta: &DbHead, generation| meta.define(table.clone(), BranchTable { generation, ..BranchTable::default() }, Timestamp::MIN);
-        let meta = define(&define(&DbHead::genesis([1; 16]).with_limits(limits).advance(timed(1, 100))?, 1)?.advance(timed(2, 200))?, 2)?
+        let meta = define(&define(&DbHead::genesis_with_limits([1; 16], limits).advance(timed(1, 100))?, 1)?.advance(timed(2, 200))?, 2)?
             .advance(timed(3, 300))?;
         let refused = define(&meta, 3).unwrap_err();
         assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
@@ -1066,7 +1072,7 @@ mod tests {
         let indexed = |ttl| BranchTable {
             indexes: BTreeMap::from([(index.name.clone(), index.clone())]), ttl_micros: Some(ttl), ..BranchTable::default()
         };
-        let mut meta = DbHead::genesis([1; 16]).with_limits(limits);
+        let mut meta = DbHead::genesis_with_limits([1; 16], limits);
         for position in 1..=3 {
             meta = define_at(&meta, &table, position, indexed(position), Timestamp::MIN)?;
         }
@@ -1086,7 +1092,7 @@ mod tests {
     fn a_tied_cut_at_the_time_floor_keeps_its_earlier_definition() -> Result<()> {
         let limits = HeadLimits { definitions_per_table: 2, ..HeadLimits::default() };
         let table = TableRef::new("public", "docs");
-        let meta = DbHead::genesis([1; 16]).with_limits(limits)
+        let meta = DbHead::genesis_with_limits([1; 16], limits)
             .advance(timed(1, 20))?.define(table.clone(), generation(1), Timestamp::MIN)?
             .advance(timed(2, 20))?.define(table.clone(), generation(2), Timestamp::MIN)?
             .advance(timed(3, 30))?;

@@ -632,11 +632,13 @@ rule PinRegisterBudget {
     -- The default budget is 64 read, 192 durable and 64 system slots per database (DEFAULT_PIN_LIMITS).
     -- A holder composes its own quotas inside a class before it asks (Bijection admits a program's table quotas against the durable class at install); the register is the backstop that names the class.
     -- Each class is an installed total of its database, shared by every holder of every program: the read class counts every live reader together, every census traversal and query hold included.
-    -- Accounts whose quotas sum within their class are never refused by the class while each stays within its quota (Logkeeper Budget.quotas_compose; history_pin test readers_within_quotas_that_fit_the_read_class_are_never_refused_by_the_class); holds that name no account meet the class itself, which refuses whichever arrives past it.
+    -- For a complete partition with no pending handovers, accounts whose quotas sum within their class are never refused by the class while each stays within its quota (Logkeeper Budget.quotas_compose; history_pin test readers_within_quotas_that_fit_the_read_class_are_never_refused_by_the_class); holds that name no account meet the class itself, which refuses whichever arrives past it.
     -- A hold is scoped to the transaction that needs it, not to a call: one key per transaction, which every further use renews in its slot (a renewal is never refused for capacity), and which the transaction ends by its release or its settling request on the happy path, the key's expiry being the backstop only (Logkeeper Lease plus a Budget charge).
     -- One charge rule counts the class, the account quota and the register read (history_pin::charged): a live key charges unless the new key is a placement settled on its request's refusal and the held key is released by that same request's commit (a handover).
     -- For each request in one class, commit keeps its placements and refusal keeps its releases.
     -- The durable backstop counts unarmed members plus the larger side per request, including during recovery.
+    -- Installing a recovered head or replacing its limits first checks every class against this bound, with no credit for a requested or failed release.
+    -- A smaller non-fitting cap refuses with the native class limit before publication, leaving the previous generation authoritative.
     -- The live excess over that bound is the sum of the smaller sides, never a discount between unrelated requests or classes.
     -- A pending handover in a different class never blocks admission, even when both its arms are still live.
     -- So the budget bounds the charged keys at every admission and the live keys once no handover is unsettled; it is not a bound on live keys while one is.

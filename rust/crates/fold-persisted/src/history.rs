@@ -1005,7 +1005,7 @@ impl Head<HostRegisters> {
 
     /// The head whose cut and registers these checkpoint sections record.
     pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
-        Self::restore_through(snapshots, inventory, Version(0))
+        Self::restore_through(snapshots, inventory, Version(0))?.with_limits(crate::meta::HeadLimits::default())
     }
 
     pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
@@ -1132,9 +1132,10 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
     }
 
     /// This head with the register caps `limits` (G20), which a host sets from its configuration.
-    pub fn with_limits(mut self, limits: crate::meta::HeadLimits) -> Self {
+    pub fn with_limits(mut self, limits: crate::meta::HeadLimits) -> Result<Self> {
+        crate::meta::require_limits(&limits, &self.index.definitions, &self.index.retention)?;
         Arc::make_mut(&mut self.index).limits = limits;
-        self
+        Ok(self)
     }
 
     pub fn index(&self) -> &Arc<IndexHead> { &self.index }
@@ -1660,7 +1661,7 @@ mod tests {
     fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
         let inventory = crate::catalog::roots::base_inventory();
         let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
-        let head = initial(()).with_limits(limits);
+        let head = initial(()).with_limits(limits).unwrap();
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
