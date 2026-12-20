@@ -3699,11 +3699,14 @@ mod tests {
         let fresh = seat.send_group(&send(next), AppendKind::Other, None).await.unwrap();
         let c = fresh.expectation();
         let fresh = fresh.await.unwrap();
-        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(c)]);
+        let current = seat.stand().retained_claims();
+        let [RetainedClaim::Verified(packet)] = current.as_slice() else { panic!("expected successor packet") };
+        assert_eq!(c.refine(packet), Some(*packet));
+        assert!(packet.commitment().sealed_chain().is_some());
         drop(queued);
         assert_eq!(old.retained_claims(), snapshot);
         assert!(!old.same_opening(&seat.stand()));
-        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(c)]);
+        assert_eq!(seat.stand().retained_claims(), current);
         let observed = fresh.observe();
         assert_eq!(observed.end, next);
         seat.require_settlement(&[observed.packet]).unwrap();
