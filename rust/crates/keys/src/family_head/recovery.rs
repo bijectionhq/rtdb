@@ -89,14 +89,12 @@ impl Bucket {
 
     fn check(&self, policy: Window, at: Timestamp) -> Result<()> {
         StorageDomain::new(self.domain.as_str())?;
-        let [first, second] = &self.regional_keys;
+        self.checked_generations()?;
         let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
         let window = i64::try_from(policy.window_micros.get()).map_err(|_| invalid_bucket())?;
         let next = self.end(policy)?;
         let expiry = self.start.0.checked_add(window).ok_or_else(invalid_bucket)?;
-        if self.database.is_nil() || self.founder.is_nil() || self.class.is_empty()
-            || first.region.is_empty() || first.region >= second.region
-            || [first.generation, second.generation, self.escrow].iter().any(|key| key.database != self.database)
+        if self.founder.is_nil() || self.class.is_empty()
             || window < width || self.start == Timestamp::MIN || self.expires_at != Timestamp(expiry)
             || at < self.start || at >= next
         {
@@ -538,9 +536,16 @@ impl ReplicaSettlement {
         let Some(buckets) = journal.frozen_shipments(&head, erase).await? else {
             return Ok(Self::Pending);
         };
+        let mut inventory = BTreeSet::new();
+        for bucket in &buckets {
+            require_bucket_family(head.family(), bucket)?;
+            bucket.checked_generations()?;
+            if !inventory.insert((bucket.database, bucket.epoch)) {
+                return Err(fault("Frozen recovery inventory repeats a database bucket"));
+            }
+        }
         let mut settlements = Vec::with_capacity(buckets.len());
         for bucket in buckets {
-            require_bucket_family(head.family(), &bucket)?;
             let settlement = journal.bucket_settlement(&bucket).await?;
             if settlement.bucket != bucket {
                 return Err(fault("Replica settlement names a different recovery bucket"));

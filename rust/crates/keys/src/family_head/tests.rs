@@ -413,6 +413,8 @@ async fn replica_settlement_requires_the_committed_frozen_inventory_and_its_exac
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.unwrap(), ReplicaSettlement::Settled);
     let sibling = ErasureAddress { ordinal: 8, ..erase };
     assert_eq!(ReplicaSettlement::for_erase(&active, &home, &shipments, sibling).await.unwrap(), ReplicaSettlement::Pending);
+    shipments.frozen = Some(vec![bucket.clone(), bucket.clone()]);
+    assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());
     shipments.frozen = Some(vec![bucket.clone()]);
     shipments.settled.bucket.escrow.number += 1;
     assert!(ReplicaSettlement::for_erase(&active, &home, &shipments, erase).await.is_err());

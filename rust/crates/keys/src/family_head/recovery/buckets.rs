@@ -30,6 +30,25 @@ pub fn generation_name(generation: Generation) -> KeyName {
     KeyName { space: SpaceId(digest.finalize().into()), generation: generation.number }
 }
 
+fn epoch_generations(database: Uuid, epoch: NonZeroU64) -> Result<[Generation; 3]> {
+    let last = epoch.get().checked_mul(3).ok_or_else(|| fault("Recovery bucket generations exhausted"))?;
+    Ok([last - 2, last - 1, last].map(|number| Generation { database, number }))
+}
+
+impl Bucket {
+    /// Creation, shipment, restore and destruction must all open the same three key-home names.
+    pub(super) fn checked_generations(&self) -> Result<[Generation; 3]> {
+        let [first, second] = &self.regional_keys;
+        let expected = epoch_generations(self.database, self.epoch)?;
+        if self.database.is_nil() || first.region.is_empty() || first.region >= second.region
+            || [first.generation, second.generation, self.escrow] != expected
+        {
+            return Err(fault("Recovery bucket generations disagree with the database and epoch"));
+        }
+        Ok(expected)
+    }
+}
+
 /// One retention class of recovery buckets for one storage domain and region pair.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BucketSchedule {
@@ -72,8 +91,7 @@ impl BucketSchedule {
         let start = i64::try_from(start).map_err(|_| exhausted())?;
         let window = i64::try_from(self.window.window_micros.get()).map_err(|_| exhausted())?;
         let expires_at = start.checked_add(window).ok_or_else(exhausted)?;
-        let base = (epoch.get() - 1).checked_mul(3).ok_or_else(exhausted)?;
-        let generation = |offset: u64| Generation { database, number: base + offset };
+        let [first_key, second_key, escrow] = epoch_generations(database, epoch)?;
         let [first, second] = &self.regions;
         Ok(Bucket {
             domain: self.domain.as_str().to_owned(),
@@ -84,10 +102,10 @@ impl BucketSchedule {
             start: Timestamp(start),
             expires_at: Timestamp(expires_at),
             regional_keys: [
-                RegionalKey { region: first.clone(), generation: generation(1) },
-                RegionalKey { region: second.clone(), generation: generation(2) },
+                RegionalKey { region: first.clone(), generation: first_key },
+                RegionalKey { region: second.clone(), generation: second_key },
             ],
-            escrow: generation(3),
+            escrow,
         })
     }
 }
@@ -112,8 +130,7 @@ impl BucketGenerations {
         if bucket.domain != self.domain.as_str() {
             return Err(fault("Recovery bucket generations belong to another storage domain"));
         }
-        let [first, second] = &bucket.regional_keys;
-        Ok([first.generation, second.generation, bucket.escrow])
+        bucket.checked_generations()
     }
 
     /// Create the bucket's generations in series order. An existing live generation is adopted, so a retry completes
@@ -163,6 +180,15 @@ mod tests {
         first.check(schedule.window(), first.start).unwrap();
         second.check(schedule.window(), Timestamp(19)).unwrap();
         assert!(schedule.covering(database, founder, Timestamp(-1)).is_err());
+    }
+
+    #[test]
+    fn a_repeated_region_or_a_sibling_epochs_keys_cannot_discharge_a_bucket() {
+        let first = schedule().at_epoch(Uuid::from_u128(1), Uuid::from_u128(2), NonZeroU64::MIN).unwrap();
+        let mut repeated = first.clone();
+        repeated.regional_keys[1].generation = first.regional_keys[0].generation;
+        assert!(repeated.checked_generations().is_err());
+        assert!(Bucket { epoch: NonZeroU64::new(2).unwrap(), ..first }.checked_generations().is_err());
     }
 
     #[test]
