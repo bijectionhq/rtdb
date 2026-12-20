@@ -868,8 +868,14 @@ impl ReadCall {
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
                     let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else { unreachable!() };
+                    // record_pages issues one observation for a shared selection.
+                    // It already binds every rank input and the combined membership.
+                    let shared = records.get(index).is_some_and(Option::is_some);
+                    if fused.components.len() != queries.len() {
+                        return Err(Reason::InvalidReadWitness(proto::Empty {}));
+                    }
                     if let Some(records) = fuse_records.remove(&index) {
-                        if records.len() != queries.len() || fused.components.len() != queries.len() {
+                        if shared || records.len() != queries.len() {
                             return Err(Reason::InvalidReadWitness(proto::Empty {}));
                         }
                         for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
@@ -881,7 +887,7 @@ impl ReadCall {
                                 return Err(Reason::InvalidReadWitness(proto::Empty {}));
                             }
                         }
-                    } else if queries.iter().any(|query| query.predicate.has_membership()) {
+                    } else if !shared && queries.iter().any(|query| query.predicate.has_membership()) {
                         return Err(Reason::InvalidReadWitness(proto::Empty {}));
                     }
                 }
@@ -2097,7 +2103,7 @@ mod tests {
             use rtdb_typed::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
                 model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
-                query::{Query, Shape},
+                query::{FuseComponent, FuseRank, Projection, Query, Shape},
                 submit as typed,
             };
 
@@ -2121,7 +2127,9 @@ mod tests {
                     name: "by_category".into(),
                     kind: IndexKind::Total { group_by: vec!["category".into()], sums: Vec::new(), keeps_erased: false,
                         overflow: Default::default(), on_expire: Default::default(), bound: None },
-                }],
+                }, IndexDef { name: "words".into(), kind: IndexKind::Text {
+                    column: "category".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+                } }],
                 valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
             }), typed::Mutation::Define(TableDef {
@@ -2165,8 +2173,17 @@ mod tests {
                 shape: Shape::Rows { project: rtdb_typed::query::Projection::All, order: Vec::new(), limit: 10, after: None },
                 ..base.clone()
             };
+            let leg = FuseComponent {
+                predicate: union.predicate.clone(), project: Projection::All,
+                rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
+                weight: rtdb_typed::model::F64(1.0), staged: Default::default(),
+            };
+            let fused = Query {
+                shape: Shape::Fuse { components: vec![leg.clone(), leg], limit: 1, after: None },
+                ..union.clone()
+            };
             let request = ReadRequest {
-                queries: [base, union.clone()].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
+                queries: [base, union.clone(), fused].iter().map(|query| typed_wire::query_to_wire(query, None).unwrap()).collect(),
                 report_work: true,
                 ..read()
             };
@@ -2174,6 +2191,11 @@ mod tests {
             let read = Arc::new(protected_reading(&writer, Some(epoch)).await);
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
+            let shared = &page.answers[2];
+            assert!(!shared.recorded_answer.is_empty() && !shared.answer_recipe.is_empty());
+            let Some(proto::answer::Answer::Fused(inputs)) = &shared.answer else { unreachable!() };
+            assert_eq!(inputs.components.len(), 2);
+            assert!(inputs.components.iter().all(|leg| leg.recorded_answer.is_empty() && leg.answer_recipe.is_empty()));
             let seal = |number: usize| {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
                     page.answers[number].summary_footprint.as_ref().or_else(|| {

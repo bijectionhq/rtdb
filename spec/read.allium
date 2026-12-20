@@ -217,6 +217,8 @@
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- Embedded and hosted typed reads can omit recorded answers, including fused component observations, without changing row selection or continuation keys.
+-- A recorded shared fusion binds its ranked inputs and common membership once. Component records cannot accompany it.
+-- Without a shared record each indexed component must supply its own observation before hosted delivery.
 -- Both require an exact cut and a single query to redeem a held count.
 -- An exact typed read above the captured head retains the history selector's BasisAhead refusal in both engines.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
