@@ -790,15 +790,34 @@ Row-deadline reconciliation clears a deadline only by its id and armed deadline,
 A fire's act runs to its end: the runner renews its claim every quarter of the escalation ceiling (`Attempt::Renew`, `DueRunner::run_claimed`) instead of bounding the act, and stops the act only when a renewal finds the claim retired or renewals keep failing until half the claim is left.
 A shard tenure checks rank before every fire, stops admitting on rank loss and drains already started work.
 
-A slow due fire retains its claim in one standby slot per shard tenure after one five-second review interval.
-The next fire checks rank again, and if both slots fill, either return releases capacity.
-The tenure excludes only the exact outstanding queue key and requests repair after return.
-An overlapping tenure still needs a fresh generation CAS.
-Each tenure retains at most one extra fire and one time-index key, with the original 64-item batch, 128-entry repair page and node wake limit unchanged.
-A stopped tenure leaves the ownership map before its tasks drain.
-With T current and draining tenures the node may retain up to 2T fires, in addition to the queue state of each tenure.
-Repeated ownership changes with nonreturning calls can make T unbounded even for a fixed shard count.
-Two stuck calls, a stuck listing, lost ownership or a stalled executor can still prevent progress.
+The node agent runs one due director per pool.
+`review_buckets` retains one indexed worker per exact shard until join, even when a page, split, merge or fire never returns.
+A changed split or lost rank cancels the current grant and a new grant replaces the watch value.
+A delayed worker can observe only the latest grant and any one grant it was using.
+The director reaps completed workers before periodic review, so even reads slower than the interval cannot continually overtake a join.
+Each join reduces the finite set before another review can spawn.
+A grant racing worker exit can require the next successful review.
+
+`serve_bucket` owns the standby across successive `run_bucket` calls.
+After five seconds with empty standby the same unfinished foreground future moves there, keeping its permit and claim state.
+With an occupied standby only a foreground return or a joined child makes room.
+The worker suppresses that exact time-index key through reacquisition and repairs after return.
+An overlapping node or a successor in a different bucket still needs the indexed generation CAS.
+`fire_work` samples the successor deadline after move lookup, inside the measured claim interval.
+Otherwise a lookup lasting a ceiling would leave an immediately due successor even with aligned clocks and a prompt CAS.
+A return can mean stale selection, refusal or failed settlement.
+Neither release nor a keeper wake acknowledges collection.
+
+For B distinct indexed prefixes including draining and completed workers there are at most B worker tasks, B standby tasks and 2B unfinished local fires.
+B counts removed prefixes still draining as well as current topology, bounded by the binary prefixes of lengths 4 through 32 for one runner.
+The 64-item batch, 128-entry page and node wake limit are unchanged.
+Cached keys and continuation history still scale with the scan and queue.
+This bounds neither remote work after a lost reply nor the number of retries over time.
+With one inherited stall a finite ready suffix still gets offers given polling, timer service, returning directory and shard I/O, finite predecessors and a long enough grant.
+Two stuck fires, a blocked scanner, infinite insertions ahead or repeated loss before dispatch defeat that conclusion.
+Other workers do not await this shard, though wake permits, provider capacity and director service remain shared.
+Orderly shutdown waits for outstanding calls and has no deadline.
+
 A maintenance permit wait yields at the escalation ceiling and loses its place, so repeated saturation need not admit the writer.
 Once admitted, failover still needs the ordinary wake basis or a certified predecessor, a successful seal and an accepted serving hold.
 The current writer flushes and replans under tenure, while pool-level Collect can follow an existing key decision without any writer slot.

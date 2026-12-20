@@ -468,11 +468,15 @@ pub struct DueRunner {
     failures: TimerFailureCounters,
 }
 
-/// One shard this node fires, as its [`DueRunner`] holds it.
+/// Keep the worker indexed through rank loss until its join, including any draining fire.
 struct HeldBucket {
+    grant: watch::Sender<BucketGrant>,
+    task: tokio::task::Id,
+}
+
+#[derive(Clone)]
+struct BucketGrant {
     split: bool,
-    /// Tells this tenure's task apart from a later one of the same shard.
-    tenure: u64,
     stop: CancellationToken,
 }
 
@@ -598,8 +602,7 @@ impl DueRunner {
         let (review_ranges, _) = watch::channel(RangeRevisions::new());
         let mut range_tag = None;
         let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
-        let mut tenures: JoinSet<(DueBucket, u64)> = JoinSet::new();
-        let mut next_tenure = 0_u64;
+        let mut workers = JoinSet::new();
         loop {
             let next_idle = self
                 .in_memory
@@ -611,6 +614,17 @@ impl DueRunner {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => break,
+                // Reap before a slow directory read can leave every tick ready.
+                // No replacement spawns in this branch, so this prefix is finite.
+                Some(ended) = workers.join_next(), if !workers.is_empty() => {
+                    match ended {
+                        Ok(shard) => { held.remove(&shard); }
+                        Err(error) => {
+                            tracing::error!(%error, "A due shard worker failed");
+                            held.retain(|_, bucket| bucket.task != error.id());
+                        }
+                    }
+                }
                 _ = review.tick() => {
                     match self.registers.timers().range_revisions(&self.pool, range_tag.as_ref()).await {
                         Ok(RegisterRead::Changed(observed)) => {
@@ -623,14 +637,7 @@ impl DueRunner {
                         Ok(RegisterRead::Missing | RegisterRead::Unchanged) => {}
                         Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
                     }
-                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
-                }
-                Some(ended) = tenures.join_next(), if !tenures.is_empty() => {
-                    if let Ok((shard, tenure)) = ended
-                        && held.get(&shard).is_some_and(|current| current.tenure == tenure)
-                    {
-                        held.remove(&shard);
-                    }
+                    self.review_buckets(&mut held, &mut workers, &review_ranges, &cancellation).await;
                 }
                 _ = async {
                     match next_idle {
@@ -646,14 +653,14 @@ impl DueRunner {
                     let _ = self.run_in_memory_due(now).await;
                 }
                 _ = self.registers.timer_notices().topology().notified() => {
-                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
+                    self.review_buckets(&mut held, &mut workers, &review_ranges, &cancellation).await;
                 }
             }
         }
-        for shard in held.values() {
-            shard.stop.cancel();
-        }
-        while tenures.join_next().await.is_some() {}
+        // All grants are children of cancellation. Close the watches so
+        // workers waiting for another grant can finish draining.
+        drop(held);
+        while workers.join_next().await.is_some() {}
     }
 
     /// Sleeps until the wall-clock instant `at`, or forever when nothing is due.

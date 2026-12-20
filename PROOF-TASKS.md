@@ -1911,10 +1911,13 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Audit 7 S8: shard-owned due firing under a claim (sc-due)
 
 - status: todo
-- files: `rust/crates/cell-due/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell-due/src/due_runner.rs` (`report_due`, `DueRunner::{review_shards, run_shard, fire_work, fire_marker}`).
+- files: `rust/crates/cell-due/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell-due/src/due_runner.rs` (`report_due`, `DueRunner::{review_buckets, serve_bucket, run_bucket, fire_work, fire_marker}`).
 - obligation: (a) one invitation generation is fired at most once: a fire acts only after its CAS retires that generation (`retime(.., Attempt::Claim)`), and no other step re-indexes a retired generation; (b) no due is lost across a shard hand-off or a runner crash: at every step of `retime` the item is named by an indexed generation whose invitation is either a queue row or an entry of its shard summary's `publishing` set, which `rebuild`, `due_batch` and `repair_page` publish; (c) the act is bounded below the claim, so the successor never comes due while the act runs; (d) a report arms every invitation of its set before the record CAS, so the record never names an item the time index lacks.
 - Idle collection source extends the S8 projection with a one-slot standby, permit deferral, post-pass lease count and generation-checked settlement.
-  The prefix bound counts offers under continued rank, timer and task service.
+  The worker keeps one standby through permission changes and the foreground remains serial.
+  The prefix bound counts offers under continued rank, timer and task service, charging inherited stalls.
+  A blocked move lookup precedes both claim samples.
+  The aligned-clock counterhistory does not discharge cross-node clock or renewal obligations.
   The segment bound counts matching rotations and actual port polls separately.
   Rust correspondence, provider service and proof execution remain owed.
 - The foreign-source invitation obligation is archived with the [pre-removal S8 task](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#audit-7-s8-shard-owned-due-firing-under-a-claim-sc-due).

@@ -3,13 +3,11 @@
 use super::*;
 
 impl DueRunner {
-    /// Starts a tenure for each shard this node now ranks first for, and stops each tenure whose shard it no longer
-    /// owns or whose split changed.
+    /// Replace permission, never the worker or its outstanding fires, on a rank or split change.
     pub(super) async fn review_buckets(
         self: &Arc<Self>,
         held: &mut BTreeMap<DueBucket, HeldBucket>,
-        tenures: &mut JoinSet<(DueBucket, u64)>,
-        next_tenure: &mut u64,
+        workers: &mut JoinSet<DueBucket>,
         review_ranges: &watch::Sender<RangeRevisions>,
         cancellation: &CancellationToken,
     ) {
@@ -25,28 +23,51 @@ impl DueRunner {
             .into_iter()
             .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
             .collect();
-        held.retain(|shard, tenure| {
-            let keep = owned.get(shard) == Some(&tenure.split) && !tenure.stop.is_cancelled();
-            if !keep {
-                tenure.stop.cancel();
+        for (shard, bucket) in held.iter() {
+            let grant = bucket.grant.borrow();
+            if owned.get(shard) != Some(&grant.split) {
+                grant.stop.cancel();
             }
-            keep
-        });
+        }
         for (shard, split) in owned {
-            if held.contains_key(&shard) {
+            let next = || BucketGrant { split, stop: cancellation.child_token() };
+            if let Some(bucket) = held.get(&shard) {
+                if bucket.grant.borrow().stop.is_cancelled() {
+                    bucket.grant.send_replace(next());
+                }
                 continue;
             }
-            *next_tenure += 1;
-            let tenure = *next_tenure;
-            let stop = cancellation.child_token();
-            let (runner, stopping, owned_shard) = (Arc::clone(self), stop.clone(), shard.clone());
-            let review_range = review_ranges.subscribe();
-            tenures.spawn(async move {
-                runner.run_bucket(owned_shard.clone(), split, stopping, review_range).await;
-                (owned_shard, tenure)
-            });
-            held.insert(shard, HeldBucket { split, tenure, stop });
+            let (grant, grants) = watch::channel(next());
+            let task = workers.spawn(Arc::clone(self).serve_bucket(shard.clone(), grants, review_ranges.subscribe()));
+            held.insert(shard, HeldBucket { grant, task: task.id() });
         }
+    }
+
+    /// One foreground future and one standby for the whole worker lifetime.
+    /// A blocked page or foreground cannot create another scanner on reacquisition.
+    pub(super) async fn serve_bucket(
+        self: Arc<Self>, shard: DueBucket, mut grants: watch::Receiver<BucketGrant>, ranges: watch::Receiver<RangeRevisions>,
+    ) -> DueBucket {
+        let mut standby = JoinSet::new();
+        let mut standby_key = String::new();
+        loop {
+            let grant = grants.borrow_and_update().clone();
+            if !grant.stop.is_cancelled() {
+                self.run_bucket(shard.clone(), grant.split, &grant.stop, ranges.clone(), &mut standby, &mut standby_key).await;
+                // Local rank checks can end admission before the next directory review.
+                grant.stop.cancel();
+            }
+            if standby.is_empty() {
+                if matches!(grants.has_changed(), Ok(true)) { continue; }
+                break;
+            }
+            tokio::select! {
+                changed = grants.changed() => if changed.is_err() { break; },
+                Some(_) = standby.join_next() => (),
+            }
+        }
+        while standby.join_next().await.is_some() {}
+        shard
     }
 
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
@@ -55,8 +76,9 @@ impl DueRunner {
     /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
     ///
     /// [`DueRegisters::repair_page`]: crate::due_queue::DueRegisters::repair_page
-    pub(super) async fn run_bucket(
-        self: Arc<Self>, shard: DueBucket, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
+    async fn run_bucket(
+        self: &Arc<Self>, shard: DueBucket, mut split: bool, stop: &CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
+        standby: &mut JoinSet<bool>, standby_key: &mut String,
     ) {
         let timers = self.registers.timers();
         let notices = self.registers.timer_notices();
@@ -79,11 +101,7 @@ impl DueRunner {
         let mut announcement_after = String::new();
         let mut prefer_repair = false;
         let mut retry_repair = false;
-        // One slow fire may keep renewing independently. Keep its exact
-        // nomination out of repair until it returns, never its successors.
-        let mut standby = JoinSet::new();
-        let mut standby_key = String::new();
-        loop {
+        while !stop.is_cancelled() {
             if merge && split && cursor.is_none() && deadlines.is_empty() {
                 if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
                     tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
@@ -92,7 +110,7 @@ impl DueRunner {
             }
             merge = false;
             if !standby.is_empty() {
-                deadlines.remove(&standby_key);
+                deadlines.remove(&*standby_key);
             }
             let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
             let repair_due = prefer_repair && repair_at.is_some_and(|at| at <= Instant::from_std(self.monotonic.now().into_std()));
@@ -127,7 +145,7 @@ impl DueRunner {
                             ranks_first = false;
                             break;
                         }
-                        let runner = Arc::clone(&self);
+                        let runner = Arc::clone(self);
                         let key = work.key();
                         let mut fire = Box::pin(async move {
                             if let Err(error) = runner.fire_work(&work, split).await {
@@ -152,7 +170,7 @@ impl DueRunner {
                                     let _ = standby.join_next().await;
                                 }
                             } => {
-                                standby_key = key;
+                                *standby_key = key;
                                 standby.spawn(fire);
                             }
                         }
@@ -257,7 +275,5 @@ impl DueRunner {
             }
         }
         notices.unsubscribe(&self.pool, &shard, invitations);
-        // A rank change stops admission, never an already claimed act.
-        while standby.join_next().await.is_some() {}
     }
 }

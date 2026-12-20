@@ -190,13 +190,15 @@ impl DueRunner {
             return Ok(());
         }
         let ceiling = self.config.escalation_ceiling;
+        let fenced = self.holds_due_for_move(&work.marker).await?;
+        // A blocked move read must not age the successor outside the measured lease.
+        let claim_send = self.monotonic.now();
+        let claim_boot = self.monotonic.through_suspend();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if self.holds_due_for_move(&work.marker).await? {
+        if fenced {
             timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             return Ok(());
         }
-        let claim_send = self.monotonic.now();
-        let claim_boot = self.monotonic.through_suspend();
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };

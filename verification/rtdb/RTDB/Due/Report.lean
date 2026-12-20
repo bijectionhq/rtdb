@@ -424,6 +424,78 @@ theorem suffix_before_reinsertions {α : Type} (before rest wrapped : List α)
 theorem refill_without_rotation :
     64 ∉ (List.range 64 ++ [64]).take 64 := by decide
 
+/-- Equal-rate, aligned clocks without saturation, in milliseconds.
+Delay before sampling is arbitrary. Only the measured send-to-start delay
+can consume this deadline. The production skew and suspend margins are
+additional lease obligations, independent of local slot accounting. -/
+theorem claim_after_move_read (start readDelay sendDelay ceiling : Nat)
+    (timely : sendDelay < ceiling) :
+    start + readDelay + sendDelay < start + readDelay + ceiling ∧
+    (ceiling ≤ readDelay → start + ceiling ≤ start + readDelay + sendDelay) := by
+  omega
+
+/-- Outstanding exact time-index keys of one worker, newest first.
+An offer is at the rank-checked foreground branch, after selection and split.
+A lone predecessor at that branch has already moved to standby.
+Only the foreground return or joining the corresponding child releases a key.
+Promotion changes the poller but keeps the same future.
+A permission change includes revocation, cancellation and reacquisition. -/
+inductive BucketEvent where
+  | offer (key : Nat)
+  | release (key : Nat)
+  | promote
+  | permission
+
+def bucketStep (live : List Nat) : BucketEvent → List Nat
+  | .permission | .promote => live
+  | .release key => live.filter (fun k => k != key)
+  | .offer key =>
+    match live with
+    | [] => [key]
+    | [old] => if key = old then [old] else [key, old]
+    | _ :: _ :: _ => live
+
+theorem worker_capacity (events : List BucketEvent) (live : List Nat)
+    (bound : live.length ≤ 2) (unique : live.Nodup) :
+    (events.foldl bucketStep live).length ≤ 2 ∧ (events.foldl bucketStep live).Nodup := by
+  induction events generalizing live with
+  | nil => exact ⟨bound, unique⟩
+  | cons event rest ih =>
+    apply ih (bucketStep live event)
+    · cases event with
+      | permission | promote => exact bound
+      | release key => exact Nat.le_trans (List.length_filter_le _ _) bound
+      | offer key =>
+        cases live with
+        | nil => simp [bucketStep]
+        | cons old tail =>
+          cases tail with
+          | nil => by_cases same : key = old <;> simp [bucketStep, same]
+          | cons => exact bound
+    · cases event with
+      | permission | promote => exact unique
+      | release key => exact List.Pairwise.filter _ unique
+      | offer key =>
+        cases live with
+        | nil => simp [bucketStep]
+        | cons old tail =>
+          cases tail with
+          | nil => by_cases same : key = old <;> simp [bucketStep, same]
+          | cons => exact unique
+
+/-- Two held calls survive arbitrary churn. Forgetting the old worker
+would admit a third without a single return. Either return makes room. -/
+theorem churn_without_return (changes : Nat) :
+    (List.replicate changes BucketEvent.permission).foldl bucketStep [2, 1] = [2, 1] ∧
+    bucketStep [2, 1] (.offer 3) = [2, 1] ∧
+    (bucketStep [] (.offer 3) ++ [2, 1]).length = 3 ∧
+    bucketStep (bucketStep [2, 1] (.release 1)) (.offer 3) = [3, 2] ∧
+    bucketStep (bucketStep [2, 1] (.release 2)) (.offer 3) = [3, 1] := by
+  refine ⟨?_, rfl, rfl, rfl, rfl⟩
+  induction changes with
+  | zero => rfl
+  | succ n ih => simpa [List.replicate_succ, bucketStep] using ih
+
 /-- Project the serial loop and its single standby to eventual availability.
 A finite return (including a refusal) frees a slot, irrespective of which
 call finishes first. A nonreturning call needs the review timer and an
@@ -443,6 +515,45 @@ theorem standby_capacity (earlier : List (Option Nat)) (occupied : Bool) :
   | cons first rest ih =>
     cases first <;> cases occupied <;> simp [reachesNext, ih] <;> omega
 
+/-- Charge an inherited nonreturn against the same budget as a new one.
+A finite inherited call can delay progress until join but eventually releases.
+No permission change is itself an offer or a release. -/
+theorem resumed_collection_offer (occupied : Bool) (earlier rest wrapped : List Nat)
+    (target : Nat) (head : Head) (room : earlier.length < 64)
+    (returns : Nat → Option Nat)
+    (one : ((earlier.map returns).filter Option.isNone).length + (if occupied then 1 else 0) ≤ 1) :
+    target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
+    reachesNext occupied (earlier.map returns) = true ∧ (fire (.collect none) head).wakes = false := by
+  exact ⟨suffix_before_reinsertions earlier rest wrapped target 64 room,
+    (standby_capacity _ occupied).mpr one, rfl⟩
+
+/-- Recover the carried charge from the worker history at a fresh dispatch
+boundary. A returning predecessor can be joined before that boundary.
+The return observations are service premises, never inferred from rank. -/
+theorem collection_after_churn (events : List BucketEvent) (earlier rest wrapped : List Nat)
+    (target : Nat) (head : Head) (room : earlier.length < 64)
+    (returns : Nat → Option Nat)
+    (one : ((earlier.map returns).filter Option.isNone).length +
+      (((events.foldl bucketStep []).map returns).filter Option.isNone).length ≤ 1) :
+    (events.foldl bucketStep []).Nodup ∧ (events.foldl bucketStep []).length ≤ 2 ∧
+    target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
+    reachesNext (decide (0 < (((events.foldl bucketStep []).map returns).filter Option.isNone).length))
+      (earlier.map returns) = true ∧ (fire (.collect none) head).wakes = false := by
+  obtain ⟨bound, unique⟩ := worker_capacity events [] (by decide) (by simp)
+  refine ⟨unique, bound, resumed_collection_offer _ earlier rest wrapped target head room returns ?_⟩
+  simp only [decide_eq_true_eq]
+  split <;> omega
+
+theorem inherited_stall_blocks_second (held next : Nat) (rest : List (Option Nat)) :
+    bucketStep [held] .permission = [held] ∧
+    bucketStep [held] (.offer held) = [held] ∧
+    (next ≠ held → bucketStep [held] (.offer next) = [next, held]) ∧
+    reachesNext true (none :: rest) = false ∧ reachesNext false [none] = true := by
+  refine ⟨rfl, ?_, ?_, rfl, rfl⟩
+  · simp [bucketStep]
+  · intro different
+    simp [bucketStep, different]
+
 /-- A ready suffix has at most 63 earlier calls in this batch.
 The observations are for those calls in dispatch order. This guarantees
 an offer only, before current-generation, claim and head checks. -/
@@ -452,8 +563,7 @@ theorem idle_collection_offer (earlier rest wrapped : List Nat)
     (one : ((earlier.map returns).filter Option.isNone).length ≤ 1) :
     target ∈ ((earlier ++ target :: rest) ++ wrapped).take 64 ∧
     reachesNext false (earlier.map returns) = true ∧ (fire (.collect none) head).wakes = false := by
-  exact ⟨suffix_before_reinsertions earlier rest wrapped target 64 room,
-    (standby_capacity _ false).mpr (by simpa using one), rfl⟩
+  exact resumed_collection_offer false earlier rest wrapped target head room returns (by simpa using one)
 
 theorem both_slots_held (rest : List (Option Nat)) :
     reachesNext false (none :: none :: rest) = false := rfl

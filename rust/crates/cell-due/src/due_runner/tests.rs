@@ -1006,7 +1006,8 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
     }
     let stop = CancellationToken::new();
     let (_review, receiver) = watch::channel(RangeRevisions::new());
-    let tenure = tokio::spawn(Arc::new(runner).run_bucket(shard, false, stop.clone(), receiver));
+    let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: stop.clone() });
+    let tenure = tokio::spawn(Arc::new(runner).serve_bucket(shard, grants, receiver));
     tokio::time::timeout(BUCKET_REVIEW_EVERY * 3, async {
         while exec.purposes.lock().len() < 2 { tokio::time::sleep(Duration::from_millis(50)).await; }
     }).await.unwrap();
@@ -1019,6 +1020,66 @@ async fn one_slow_claim_yields_the_shard_but_two_fill_both_slots() {
     stop.cancel();
     tenure.await.unwrap();
     assert_eq!(exec.purposes.lock().iter().copied().collect::<BTreeSet<_>>().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
+    let exec = Arc::new(MockExecutor::default());
+    let owner = Arc::new(Owner(Mutex::new(true)));
+    let config = DueRunnerConfig::standard(logkeeper_contract::ClockBounds::DEFAULT).unwrap();
+    let (registers, runner) = runner_with(exec.clone(), config, owner.clone());
+    let pool = Pool::new("p");
+    let marker = |id, kind| DueMarker::of_db(pool.clone(), 0, kind, Db(Uuid::from_u128(id)));
+    let first = marker(1, DueKind::Collect);
+    let shard = first.prefix();
+    let timers = registers.timers();
+    let gate = exec.gate.acquire().await.unwrap();
+    timers.arm(&first, "n").await.unwrap();
+    let stop = CancellationToken::new();
+    let task = tokio::spawn(Arc::new(runner).run(stop.clone()));
+    let wait_for = |count| {
+        let exec = exec.clone();
+        async move {
+            tokio::time::timeout(BUCKET_REVIEW_EVERY * 4, async {
+                while exec.purposes.lock().len() < count { tokio::time::sleep(Duration::from_millis(50)).await; }
+            }).await.unwrap();
+        }
+    };
+    wait_for(1).await;
+    *owner.0.lock() = false;
+    tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
+    let healthy = (2..).map(|id| marker(id, DueKind::Maintenance)).find(|due| due.prefix() == shard).unwrap();
+    timers.arm(&healthy, "n").await.unwrap();
+    *owner.0.lock() = true;
+    wait_for(2).await;
+    assert_eq!(exec.purposes.lock()[1], healthy.db().unwrap());
+
+    let blocked: Vec<_> = (2..).map(|id| marker(id, DueKind::Collect))
+        .filter(|due| due.prefix() == shard).take(2).collect();
+    for due in &blocked { timers.arm(due, "n").await.unwrap(); }
+    wait_for(3).await;
+    for rank in [false, true, false, true] {
+        *owner.0.lock() = rank;
+        tokio::time::sleep(BUCKET_REVIEW_EVERY * 2).await;
+        assert_eq!(exec.purposes.lock().len(), 3);
+    }
+    let independent = (2..).map(|id| marker(id, DueKind::Maintenance)).find(|due| due.prefix() != shard).unwrap();
+    timers.arm(&independent, "n").await.unwrap();
+    wait_for(4).await;
+    assert_eq!(exec.purposes.lock()[3], independent.db().unwrap());
+    stop.cancel();
+    tokio::task::yield_now().await;
+    assert!(!task.is_finished());
+    drop(gate);
+    tokio::time::timeout(BUCKET_REVIEW_EVERY, task).await.unwrap().unwrap();
+    assert_eq!(exec.purposes.lock().len(), 4);
+    let mut unclaimed = 0;
+    for due in &blocked {
+        if matches!(timers.invitation(due).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None }) {
+            unclaimed += 1;
+        }
+    }
+    assert_eq!(unclaimed, 1);
 }
 
 #[tokio::test]
@@ -1036,7 +1097,8 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
 
     let gate = exec.gate.acquire().await.unwrap();
     let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
-    let tenure = tokio::spawn(Arc::clone(&runner).run_bucket(first.prefix(), false, CancellationToken::new(), review_range));
+    let (_grant, grants) = watch::channel(BucketGrant { split: false, stop: CancellationToken::new() });
+    let tenure = tokio::spawn(Arc::clone(&runner).serve_bucket(first.prefix(), grants, review_range));
     tokio::time::timeout(Duration::from_secs(5), async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.expect("the batch's first item fires");
