@@ -1021,13 +1021,13 @@ theorem later_registration (target : Nat) (events : List DemandEvent) (initial :
       | advertise => exact False.elim (absent entered)
       | retire id => exact False.elim (absent (List.mem_of_mem_erase entered))
       | fence expected =>
-        unfold demandStep at entered
+        rw [demandStep] at entered
         split at entered <;> exact False.elim (absent entered)
       | remove observed =>
-        unfold demandStep at entered
+        rw [demandStep] at entered
         split at entered <;> exact False.elim (absent entered)
       | register expected id =>
-        unfold demandStep at entered
+        rw [demandStep] at entered
         split at entered
         · rename_i admitted
           have same : target = id := (List.mem_cons.mp entered).resolve_right

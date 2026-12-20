@@ -44,17 +44,17 @@ private theorem surviving_eq {K Wk R X : Type} [DecidableEq K]
   rw [surviving, positions, ← List.map_drop, List.map_map]
   rfl
 
-open _root_.Logkeeper.Ideal.WalRestart (Scan PrefixDecoder staged seen reopened open_restart beacon_restart)
+open _root_.Logkeeper.Ideal.WalRestart (Scan PrefixDecoder PowerLoss seen reopened open_restart beacon_restart)
 
 /-- Local byte offsets and global record positions are distinct.
 The opened chain retains every position at the requested cut, including
 an undecodable row. Declaration of loss still blocks ideal_restart. -/
 theorem open_positions {K Wk R D X : Type} [DecidableEq K] {H : D → R → D} {d0 : D}
     (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (k : K) (S checkpoint cut : Nat)
-    {old payload disk : Nat → UInt8} {through signed base floor : Nat}
+    {old disk : Nat → UInt8} {through signed base floor : Nat}
     {synced : List Nat} {decode : (Nat → UInt8) → Option Scan} {scan : Scan}
     (released : signed ≤ through)
-    (power : ∀ i, disk i = old i ∨ disk i = staged old payload through i)
+    (power : PowerLoss old disk through)
     (codec : PrefixDecoder decode old through synced)
     (read : decode disk = some scan)
     (stamp : floor ≤ seen base synced)
@@ -646,8 +646,10 @@ theorem retry_and_debt (v w : View R A) (head : v.head = w.head)
   constructor
   · intro all
     have same := (all [] emptyLedger (by exact True.intro)).2
+    have keepAll {α : Type} (debts : List α) : debts.filter (fun _ => true) = debts :=
+      List.filter_eq_self.mpr fun _ _ => rfl
     simpa [settle, extend, receipts, transactions, keyedFrames, maskedDebts,
-      outstanding, emptyLedger] using same
+      outstanding, emptyLedger, keepAll] using same
   · rintro ⟨answers, debts⟩ delta ledger legal
     obtain ⟨runs, reached⟩ := Logkeeper.Catalog.Factors.guarded_residual
       Directory.permits Directory.step Directory.probe answers legal
@@ -668,7 +670,7 @@ theorem admitted_predecessor {cut : Cut} {decode : R → Option (Retained.Tx A)}
   | nil => simp [h, ordered, controls] at check
   | cons pair rest =>
     obtain ⟨f, r⟩ := pair
-    rw [h, ordered] at check
+    simp only [h, ordered] at check
     have link := (Bool.and_eq_true_iff.mp check).1
     simp only [follows, Bool.and_eq_true, beq_iff_eq, and_assoc] at link
     exact congrArg some (Prod.ext link.2.2.2.1
@@ -747,8 +749,8 @@ theorem masked_replacement (v : View R A) (s : Retained.State A) (tx : Retained.
     (delta : Tape R) (ledger : Ledger) (path : List (Retained.Event A)) :
     let full := { v with rows := directory (Retained.step (Retained.step s (.tx tx)) (.restore cap last)) }
     let prior := directory (Retained.step s (.restore cap last))
-    let small := { v with rows := { prior with lookup := fun k =>
-      if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩ else prior.lookup k } }
+    let small := { v with rows := { prior with
+      lookup := fun k => if k = tx.request.slot then some ⟨tx.pos, tx.time, none⟩ else prior.lookup k } }
     let replay := fun w => settle ledger (extend decode w delta)
     Logkeeper.Fold.guarded Directory.permits Directory.step full.rows (receipts decode delta) →
       Logkeeper.Fold.guarded Directory.permits Directory.step small.rows (receipts decode delta) ∧
@@ -2179,7 +2181,7 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
           turn.assigned = tx.time ∧ turn.sample = tx.admittedAt ∧
           Retained.observe (Retained.step prior (.tx tx)) (.retry turn.request)
             duration true true = .original tx.pos tx.decision := by
-  have positive : 0 < expected.atPos := (ev.toOperationAckBinding expected.atPos (Nat.le_refl _) (lo.trans hi)).pos_pos
+  have positive : 0 < expected.atPos := (ev.toOperationAckBinding expected.atPos (Nat.le_refl _) (Nat.le_trans lo hi)).pos_pos
   let group : RTDB.Writer.Outcome.Group := ⟨(line.prefixAt i).tenure.epochOf expected.segment,
     expected.atPos - 1, expected.lastPos, by omega⟩
   obtain ⟨h, same⟩ := observed_slot line inj le collisionFree ev kept lo hi basis decode
@@ -2187,7 +2189,7 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
     RTDB.Writer.Outcome.installed_reply group claim.epoch applied, ?_, same, ?_⟩
   · intro later
     obtain ⟨bound, covered, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
-    refine ⟨bound.trans covered, ?_⟩
+    refine ⟨Nat.le_trans bound covered, ?_⟩
     intro ack
     exact (Nat.ne_of_lt later) ((RTDB.Writer.Outcome.installed_reply group claim.epoch applied).mp ack).1.symm
   intro frame tx opened prior turn duration made live
