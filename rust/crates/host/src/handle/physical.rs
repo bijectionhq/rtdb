@@ -4,6 +4,17 @@ use rtdb_value::error::Result;
 use super::{Attachment, HostHandle};
 
 impl HostHandle {
+    /// Inspect a retained decision before resending the original adapter submission.
+    pub async fn simulated_receipt(
+        &self, db: &Attachment, principal: &rtdb_auth::Principal, retry: &rtdb_value::retry_identity::RetryIdentity,
+    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+        let result = self.simulated_seats(db)?.simulated_receipt(
+            db.serving_scope(), principal.receipt_namespace().into_bytes(), retry,
+        ).await?;
+        self.simulated_seats(db)?;
+        Ok(result)
+    }
+
     /// Flush and register the writer's retained root. Returns its LSN and digest.
     pub async fn simulated_persist(&self, db: &Attachment) -> Result<(u64, [u8; 32])> {
         let result = self.simulated_seats(db)?.simulated_persist(db.serving_scope()).await?;

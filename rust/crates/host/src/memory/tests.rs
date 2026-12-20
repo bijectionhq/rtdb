@@ -1248,6 +1248,12 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     }
     let server = attachment.session();
     let principal = server.authenticator().verify_password(name, "secret").await.unwrap();
+    #[cfg(feature = "sim")]
+    {
+        let unused = rtdb_value::retry_identity::RetryIdentity::perpetual([23; 16]).unwrap();
+        assert_eq!(node_handle.simulated_receipt(&attachment, &principal, &unused).await.unwrap(), None);
+        assert!(control_handle.simulated_receipt(&attachment, &principal, &unused).await.is_err());
+    }
     server.node().wire_query_context(attachment.catalog(), &principal, false, &tokio_util::sync::CancellationToken::new())
         .await.unwrap();
     drop(attachment);

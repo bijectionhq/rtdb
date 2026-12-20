@@ -90,6 +90,8 @@
 -- The ordered owner compares a keyed Submit's retained receipt before checking its current fence incarnation or enrollment.
 -- The retained slot gives replay, conflict, expiration or unverifiability under the existing canonical comparison and witnessed retention rule.
 -- On a miss, an obsolete incarnation or an enrollment that cannot admit the attempt leaves prior use of the key indeterminate.
+-- A hosted simulation may inspect the retained adapter receipt under the authenticated
+-- namespace and exact retry key before replay. Unknown status proves no absence of order.
 -- The reply uses MAY_HAVE_APPLIED with the typed reason, and the caller can request read-only status under the same key.
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.

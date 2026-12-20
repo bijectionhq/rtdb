@@ -52,6 +52,22 @@ impl Seats {
         Ok(seat)
     }
 
+    /// Read the adapter's existing Home receipt. Unknown is not proof of non-execution.
+    pub async fn simulated_receipt(
+        &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity,
+    ) -> Result<Option<rtdb_tx::transact::Receipt>> {
+        let seat = self.physical_seat(scope).await?;
+        let key = rtdb_typed::submit::receipt_key(&namespace, retry);
+        let result = seat.writer().tx_status(&key).await;
+        self.observed_seat(scope, &seat).await?;
+        match result {
+            Ok(receipt) if receipt.key == key => Ok(Some(receipt)),
+            Ok(_) => Err(Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "Receipt identity changed")),
+            Err(error) if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub async fn simulated_persist(&self, scope: &ServingScope) -> Result<(u64, [u8; 32])> {
         let seat = self.physical_seat(scope).await?;
         let root = seat.maintenance().retained_root(None).await?;
