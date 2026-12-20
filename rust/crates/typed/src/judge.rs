@@ -193,8 +193,10 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         let refused = |_| Refusal::ProtectedRowUnreadable;
         let column = self.view.label_column(&predicate.table);
         let support = match predicate.closed_places() {
-            Some(places) if column == Some(crate::model::PLACE) => DecisionSupport::Labels(places),
+            // A closed place can be write-only. Check the narrower authorized
+            // key set before falling back to whole-place read authority.
             _ if predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys)) => DecisionSupport::Written,
+            Some(places) if column == Some(crate::model::PLACE) => DecisionSupport::Labels(places),
             _ => DecisionSupport::Open,
         };
         self.visibility.clear(column.is_some(), support).map_err(refused)?;

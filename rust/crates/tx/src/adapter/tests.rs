@@ -1470,7 +1470,7 @@ fn a_guard_pinned_to_keys_the_request_writes_with_admitted_labels_may_disclose_t
     written.guards = vec![Guard::Absent { predicate: id_is(b"a") }];
     let write_only = scoped(b"elsewhere", b"home");
     assert_eq!(judge_scoped(&view(true), &write_only, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
-    assert!(matches!(judge_scoped(&view(false), &write_only, &written), Ok(Resolution::Append(_))));
+    assert!(matches!(judge_scoped(&view(false), &write_only, &written).unwrap(), Resolution::Append(_)));
 
     let mut other_arm = submit(vec![put(b"b", "bob")]);
     other_arm.guards = written.guards.clone();
@@ -1532,7 +1532,7 @@ fn a_written_key_guard_ignores_hidden_images_at_other_keys() {
     let mut written = submit(vec![put(b"a", "ada")]);
     written.guards = vec![Guard::Unchanged { predicate: id_is(b"a"), since: 3 }];
     for other in [false, true] {
-        assert!(matches!(judge_scoped(&view(other), &scoped(b"elsewhere", b"home"), &written), Ok(Resolution::Append(_))));
+        assert!(matches!(judge_scoped(&view(other), &scoped(b"elsewhere", b"home"), &written).unwrap(), Resolution::Append(_)));
     }
 }
 
