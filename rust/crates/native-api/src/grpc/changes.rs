@@ -69,7 +69,7 @@ impl NativeService {
             let wait = Duration::from_millis(request.wait_millis.unwrap_or_default());
             if wait > MAX_WAIT
                 || !(1..=MAX_CHANGE_GROUPS).contains(&request.limit)
-                || after.zip(until).is_some_and(|(after, until)| until < after)
+                || after.zip(until).is_some_and(|(after, until)| until.order(after).is_none_or(|order| order.is_lt()))
             {
                 return Err(status::incorrect("Invalid Changes interval, limit or wait"));
             }
