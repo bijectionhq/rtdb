@@ -197,9 +197,11 @@ async fn pool_retirement_retries_share_one_receipt_and_event() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: id.principal, key: id.key };
 
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
+    let first_budget = DispatchBudget::standard(&desk.monotonic);
+    let retry_budget = DispatchBudget::standard(&desk.monotonic);
     let (first, retry) = futures::join!(
-        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000, &DispatchBudget::standard(&rtdb_effects::system::monotonic())),
-        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001, &DispatchBudget::standard(&rtdb_effects::system::monotonic())),
+        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_000, &first_budget),
+        desk.retire_pool(pool.clone(), PoolRetirement::RetireIfEmpty, &key, 1_001, &retry_budget),
     );
     assert_eq!(first.unwrap(), expected);
     assert_eq!(retry.unwrap(), expected);
