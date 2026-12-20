@@ -1019,6 +1019,15 @@ impl SegmentKeys for CreatedKeys {
         self.home.delete(db, segment)
     }
 
+    fn follow_retirement<'a>(
+        &'a self,
+        domain: &'a logkeeper_contract::DomainId,
+        db: logkeeper_contract::DbId,
+        segment: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
+        self.home.follow_retirement(domain, db, segment)
+    }
+
     fn observe_retirement<'a>(
         &'a self,
         domain: &'a logkeeper_contract::DomainId,

@@ -115,7 +115,7 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let recovery = Arc::new(RecoveryKeyBucket {
         inner: MemoryKeyBucket::new("recovery"), refusing: std::sync::atomic::AtomicBool::new(false),
     });
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving.clone(), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms);
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
@@ -135,6 +135,15 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     recovery.refusing.store(false, SeqCst);
     assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
     assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
+
+    // Lose the answer before the journal CAS. A new process has neither
+    // a local puncture nor the original wrapping pool in its request.
+    let restarted = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let retry = SegmentKeyHome(restarted);
+    recovery.refusing.store(true, SeqCst);
+    assert_eq!(retry.reconcile(DbId(99), segment).await, KeyTombstone::Pending);
+    assert_eq!(retry.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
+    assert_eq!(retry.reconcile(db.db, segment).await, KeyTombstone::Retired);
 }
 
 #[tokio::test]

@@ -114,6 +114,29 @@ impl SegmentKeys for FaultySegmentKeys {
         })
     }
 
+    fn follow_retirement<'a>(
+        &'a self,
+        domain: &'a DomainId,
+        db: DbId,
+        segment: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<bool, SegmentKeyObservationError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "follow_retirement", format!("{}/{:?}", db.0, segment));
+            let lose_ack = self
+                .consultation
+                .consult_call_async(&self.process, &site)
+                .await
+                .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
+            let state = self.inner.follow_retirement(domain, db, segment).await?;
+            if lose_ack {
+                return Err(SegmentKeyObservationError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost follow_retirement ack".into(),
+                ));
+            }
+            Ok(state)
+        })
+    }
+
     fn observe_retirement<'a>(
         &'a self,
         domain: &'a DomainId,

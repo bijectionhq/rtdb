@@ -78,6 +78,9 @@ The `logkeeper-contract` entry in [Cargo.lock](../../Cargo.lock) selects the rel
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.
+A segment retirement follows the original primary tombstone even after a split.
+The host cannot start a live deletion through this operation.
+The database log reobserves both buckets before handing the acknowledgement to reclamation.
 One head at `head/<domain>/<hh>/<db:032x>` holds the authoritative pool and writer.
 A destination node pulls a move with one conditional swap.
 A Hot move fences and installs its successor, and a checkpointed move parks at the source before the destination rehomes the Cold image.

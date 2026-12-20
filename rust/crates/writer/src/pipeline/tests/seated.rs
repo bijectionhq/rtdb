@@ -70,8 +70,8 @@ struct MemoryKeyTombstones(Arc<logkeeper_testkit::MemorySegmentKeys>);
 impl SegmentKeyReconciliation for MemoryKeyTombstones {
     fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> BoxFuture<'_, KeyTombstone> {
         Box::pin(async move {
-            use logkeeper_contract::{SegmentKeyRetirement, SegmentKeys};
-            if matches!(self.0.observe_retirement(&scope().pool.domain, db, segment).await, Ok(SegmentKeyRetirement::Retired)) {
+            use logkeeper_contract::SegmentKeys;
+            if matches!(self.0.follow_retirement(&scope().pool.domain, db, segment).await, Ok(true)) {
                 KeyTombstone::Retired
             } else {
                 KeyTombstone::Pending
@@ -753,6 +753,12 @@ struct RacingDelete {
 }
 
 impl logkeeper_contract::SegmentKeys for RacingDelete {
+    fn follow_retirement<'a>(
+        &'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: SegmentId,
+    ) -> BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
+        panic!("probe attempted to follow a key")
+    }
+
     fn observe_retirement<'a>(
         &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, id: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
@@ -1414,7 +1420,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 
 #[tokio::test]
 async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings() {
-    use logkeeper_contract::{Key32, SegmentKeys};
+    use logkeeper_contract::{Key32, SegmentKeyObservationError};
     use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 
     let cell = Cell::new();
@@ -1429,11 +1435,19 @@ async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings()
     records.recover_segment_leases(&log).await.unwrap();
     assert!(records.retired_key_leases(DATABASE).await.unwrap().holds_unbounded(now));
     keys.mark_unsettled_retirement(&log.db, id);
+    keys.set_observe_override(log.db.db, id, Some(Err(SegmentKeyObservationError::Unavailable("secondary".into()))));
     records.recover_segment_leases(&log).await.unwrap();
-    assert!(records.retired_key_leases(DATABASE).await.unwrap().entries.is_empty());
-    keys.delete(&log.db, id).await.unwrap();
-    assert!(log.segment_key_state(&log.db, id).await.is_tombstoned());
-    assert!(!keys.has_live(id));
+    let pending = records.retired_key_leases(DATABASE).await.unwrap();
+    assert!(pending.entries.is_empty());
+    assert!(pending.pending_segments.contains(&Uuid::from_u128(id.0)));
+    keys.set_observe_override(log.db.db, id, None);
+
+    // One sibling completes follow and crashes before publishing a deadline.
+    let sibling = SegmentId(78);
+    records.register_segment_lease(DATABASE, sibling, Lsn(6), Lsn(8)).await.unwrap();
+    keys.mark_unsettled_retirement(&log.db, sibling);
+    assert!(log.reconcile_segment_drop(sibling).await.is_some());
+    assert!(!keys.is_deleted(id));
 
     let reopened = world.log(&cell, KEY, DATABASE);
     let recovered = CollectionRecords::new(cell.store.as_ref());
@@ -1441,6 +1455,11 @@ async fn residual_lease_reopens_by_identity_after_the_key_leaves_both_listings()
     recovered.reconcile_segment_drops(&reopened).await.unwrap();
     let leases = recovered.retired_key_leases(DATABASE).await.unwrap();
     assert!(leases.pending_segments.is_empty());
+    assert!(keys.is_deleted(id) && keys.is_deleted(sibling));
+    assert_eq!(keys.deletes(), 0);
+    let again = world.log(&cell, KEY, DATABASE);
+    recovered.recover_segment_leases(&again).await.unwrap();
+    assert_eq!(recovered.retired_key_leases(DATABASE).await.unwrap(), leases);
     assert!(leases.entries.iter().any(|entry| entry.scope == LeaseScope::Unbounded));
     assert!(leases.holds_unbounded(now));
     world.set_time(1_000_000_000);
@@ -1635,6 +1654,15 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
     assert!(world.holds_key(segment.id));
     assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
+
+    // Same row and refusal, but the original delete reached the primary.
+    let keys = world.roles().0;
+    keys.mark_unsettled_retirement(&log.db, segment.id);
+    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
+    assert!(matches!(records.drop_prepared_segment(&log, &segment, extent, coverage).await,
+        Ok(DropDisposition::Dropped)));
+    assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Settled(_))));
+    assert_eq!(keys.deletes(), 0);
 }
 
 #[tokio::test]

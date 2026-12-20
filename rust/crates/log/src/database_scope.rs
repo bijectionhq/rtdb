@@ -1343,7 +1343,7 @@ impl DatabaseLog {
     /// 3. Deletes at most `max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)` keys per pass and
     ///    confirms two-region [`SegmentKeyState::Tombstoned`] for each.
     /// 4. Settles non-protected primary-only partial tombstones (`Unsettled`) via
-    ///    [`SegmentKeyReconciliation::reconcile`] (`Change::Keep`) without touching live keys outside
+    ///    [`SegmentKeyReconciliation::reconcile`] (`follow_retirement`) without touching live keys outside
     ///    the ceiling, fails closed (`Refusal::Corrupted`) on secondary-only tombstones (`Diverged`),
     ///    and fails closed (`reconciliation_complete: false, more_remaining: true`) when
     ///    `segment_key_reconciliation` is `None`.
@@ -2820,16 +2820,9 @@ mod history_holding_tests {
                 let keys = Arc::clone(&self.keys);
                 let db_ref = self.db_ref.clone();
                 Box::pin(async move {
-                    match keys.observe_retirement(&db_ref.pool.domain, db, segment).await {
-                        Ok(SegmentKeyRetirement::Retired) => KeyTombstone::Retired,
-                        Ok(SegmentKeyRetirement::Unsettled) => {
-                            if keys.delete(&db_ref, segment).await.is_ok() {
-                                KeyTombstone::Retired
-                            } else {
-                                KeyTombstone::Pending
-                            }
-                        }
-                        _ => KeyTombstone::Pending,
+                    match keys.follow_retirement(&db_ref.pool.domain, db, segment).await {
+                        Ok(true) => KeyTombstone::Retired,
+                        Ok(false) | Err(_) => KeyTombstone::Pending,
                     }
                 })
             }

@@ -44,12 +44,9 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
         Box::pin(async move {
             // This is the pinned Logkeeper locator. The wrapping pool can change after Move.
             let path = keyhome::seg_path(db.0, segment.0);
-            if !matches!(self.0.read(&path).await, Err(keyhome::Error::Punctured)) {
-                return KeyTombstone::Pending;
-            }
-            match self.0.commit(&path, keyhome::Change::Keep).await {
-                Ok(settled) if matches!(settled.held, keyhome::Held::Retired) => KeyTombstone::Retired,
-                _ => KeyTombstone::Pending,
+            match self.0.follow_retirement(&path).await {
+                Ok(true) => KeyTombstone::Retired,
+                Ok(false) | Err(_) => KeyTombstone::Pending,
             }
         })
     }

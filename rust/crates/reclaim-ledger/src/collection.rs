@@ -1678,15 +1678,19 @@ impl<'a> CollectionRecords<'a> {
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
         };
         let outcome = self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?;
+        // Needed bars a fresh delete after a split. It cannot undo the
+        // earlier sender's regional acknowledgement and settled journal.
+        if outcome == DropDisposition::Dropped {
+            return Ok(outcome);
+        }
         match refusal {
             Refusal::Needed { .. } => {
-                if outcome == DropDisposition::Pending && let SegmentDropSend::First(attempt) = sender {
+                if let SegmentDropSend::First(attempt) = sender {
                     self.withdraw_segment_drop(attempt).await.map_err(DropCoveredError::Evidence)?;
                 }
                 Ok(DropDisposition::StillNeeded)
             }
             Refusal::NotFound => Ok(outcome),
-            _ if outcome == DropDisposition::Dropped => Ok(outcome),
             error => Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
     }
@@ -2150,11 +2154,27 @@ impl<'a> CollectionRecords<'a> {
     pub async fn recover_segment_leases(&self, log: &DatabaseLog) -> Result<()> {
         let database = log.database();
         let pending = self.retired_key_leases(database).await?.pending_segments;
+        use rtdb_log::SegmentKeyState;
         let mut confirmed = BTreeSet::new();
+        let mut follows = 0;
         for id in pending {
-            if log.segment_key_state(&log.db, SegmentId(id.as_u128())).await.is_tombstoned() {
-                confirmed.insert(id);
+            let segment = SegmentId(id.as_u128());
+            match log.segment_key_state(&log.db, segment).await {
+                SegmentKeyState::Tombstoned => {}
+                SegmentKeyState::Unsettled => {
+                    // Neither a live listing nor the post-split head has to
+                    // name this key again. Resume only the primary decision.
+                    if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
+                        continue;
+                    }
+                    follows += 1;
+                    if log.reconcile_segment_drop(segment).await.is_none() {
+                        continue;
+                    }
+                }
+                SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Inaccessible(_) => continue,
             }
+            confirmed.insert(id);
         }
         if confirmed.is_empty() {
             return Ok(());
@@ -3779,6 +3799,11 @@ mod tests {
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
         }
+        fn follow_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {
+            unimplemented!("clock-only witness test harness")
+        }
+
         fn observe_retirement<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::SegmentKeyRetirement, logkeeper_contract::SegmentKeyObservationError>> {
             unimplemented!("clock-only witness test harness")

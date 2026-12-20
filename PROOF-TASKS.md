@@ -521,6 +521,10 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   See SEALREC-v1 for the public post-drop replay blocker.
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
+- Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
+  `fair_retry_samples` requires eventual service of that address and readable copies.
+  `residual_lease_reopens_by_identity_after_the_key_leaves_both_listings` covers an outage and a lost follow reply.
+  Exact correspondence of storage tags, scheduling, recovery history and clock evidence remains owed.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
 - status (inherited floor in Heads and restore admissibility): written 6e920c5905
 - status (inherited floor evidence after pool adoption and archive collection): written f668980b09

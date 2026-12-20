@@ -93,7 +93,13 @@ Orphan collection retains the parked predecessor's key, and a Hot split retains 
 Logkeeper's drop call admits the fenced segment under verified coverage and sends its live key deletion.
 A covered retry verifies coverage and reopens the exact segment before asking Logkeeper to drop it again.
 Without that coverage or after a definite refusal, RTDB can only reconcile an existing key tombstone.
-The host reads the exact `db/<db>/seg/<segment>` object from its domain key home and follows an observed tombstone with `Change::Keep`.
+The host uses `KeyHome::follow_retirement` on the original `db/<db>/seg/<segment>` object.
+Only the authoritative terminal envelope can drive a conditional secondary copy.
+A new split refusal leaves the earlier regional settlement intact.
+Residual recovery attempts at most 16 follows per call and retains each pending identity until a fresh two-region answer and a witnessed lease deadline are recorded together.
+If the process crashes after copying, even an empty listing cannot remove that identity.
+Convergence requires fair scheduling of that identity, eventual access to both buckets and conditional write service.
+Repeated failure on earlier identities can prevent later retries from receiving service.
 The locator is stable across a pool move and independent of the wrapping key's availability.
 Both regions must acknowledge the key tombstone before the pass retires recovery slots or records settlement.
 The passive database log consumes that acknowledgement and retires the named segment's recovery slots for the journalled extent before collection records settlement.

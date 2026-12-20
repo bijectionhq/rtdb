@@ -239,6 +239,40 @@ def reopen (run : Run) (answer : Nat) (samples : Option (Nat × Nat))
     (previous upper duration : Nat) : Wait :=
   if retirementAfter run answer samples then .untilTime (max previous (upper + duration)) else .pending
 
+/-- The prior attempt may have lost its reply across a split. The retry
+reads only this generation's primary. After a successful follow a second
+restart can still fail to read a damaged secondary. A successful fresh
+pair starts the lease wait, even if a different sender landed the copy. -/
+theorem interrupted_reopen {run : Run} {p s retry done answer a b : Nat}
+    (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
+    (later : p ≤ retry) (follow : Followed run retry done)
+    (restart : done ≤ answer) (first : answer ≤ a) (second : answer ≤ b)
+    (previous upper duration : Nat) :
+    reopen run answer (some (a, b)) previous upper duration =
+      if (run.h b).damaged then .pending else .untilTime (max previous (upper + duration)) := by
+  have terminalAt := (run.interrupted_close seen later).1
+  have primary := (follow.erased terminalAt (Nat.le_trans restart first)).1
+  have secondary := (follow.erased terminalAt (Nat.le_trans restart second)).2
+  cases damage : (run.h b).damaged <;>
+    simp [reopen, retirementAfter, first, second, primary, secondary, damage, observeVerdict]
+
+/-- Fair service only supplies eventual bucket convergence. This still
+requires a later scheduled observation and a witnessed lease deadline. -/
+theorem fair_retry_samples {run : Run} {p s healed : Nat}
+    (seen : observeVerdict ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
+    (hp : p ≤ healed) (hs : s ≤ healed)
+    (clean : ∀ t, healed ≤ t → (run.h t).damaged = false)
+    (fair : ∀ t, healed ≤ t → Copy (run.h t).secondary (run.h t).primary →
+      ∃ u, t ≤ u ∧ (run.h u).secondary ≠ (run.h t).secondary) :
+    ∃ done, ∀ a b, done ≤ a → done ≤ b → retirementAfter run done (some (a, b)) := by
+  obtain ⟨done, _, stable⟩ := run.interrupted_converges seen hp hs clean fair
+  refine ⟨done, ?_⟩
+  intro a b ha hb
+  have pa := (observe_retired_iff_both_retired _).mp (stable a ha)
+  have pb := (observe_retired_iff_both_retired _).mp (stable b hb)
+  simp only [retirementAfter, decide_eq_true_eq]
+  exact ⟨ha, hb, (observe_retired_iff_both_retired _).mpr ⟨pb.1, pa.2.1, pb.2.2⟩⟩
+
 def discharged (lower : Nat) : Wait → Prop
   | .pending => False
   | .untilTime deadline => deadline ≤ lower
