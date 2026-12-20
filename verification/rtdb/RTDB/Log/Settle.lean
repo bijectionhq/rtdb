@@ -347,6 +347,29 @@ theorem verified_release {v : Verdict Append.Decision} {first last end_ : Nat}
   · subst v
     simp [releases] at ok
 
+/-- Exclusion is possible only for an uncertain packet on the installed path.
+This version uses the native guard directly, without a monotonicity premise. -/
+def retainedRelease (verified installed : Bool) (sentEpoch currentEpoch end_ first last : Nat)
+    (v : Verdict Append.Decision) (through : Option Nat) : Bool :=
+  sentEpoch == currentEpoch && releases end_ (first, last, v, through) &&
+    (through.isNone || (installed && !verified))
+
+theorem retained_verified_admitted {installed : Bool} {sent current end_ first last : Nat}
+    {v : Verdict Append.Decision} {through : Option Nat}
+    (ok : retainedRelease true installed sent current end_ first last v through = true) :
+    sent = current ∧ v = .decided .admitted ∧ last ≤ end_ := by
+  cases v with
+  | pending | revoked => simp [retainedRelease, releases] at ok
+  | decided d =>
+    cases d <;> cases through <;>
+      simp [retainedRelease, releases, endAgrees] at ok ⊢ <;> exact ok
+
+theorem same_end_different_custody :
+    retainedRelease false true 3 3 5 6 7 (.decided .excluded) (some 5) = true ∧
+    retainedRelease true true 3 3 5 6 7 (.decided .excluded) (some 5) = false ∧
+    retainedRelease false false 3 3 5 6 7 (.decided .excluded) (some 5) = false ∧
+    retainedRelease true true 3 4 7 6 7 (.decided .admitted) none = false := by decide
+
 theorem split_cannot_release (at_ last end_ : Nat) (starts : at_ ≤ end_) (short : end_ < last)
     (v : Verdict Append.Decision) (through : Option Nat) :
     releases end_ (at_, last, v, through) = false := by

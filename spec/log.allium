@@ -494,7 +494,12 @@ rule UnknownAppendResealsInPlace {
     -- Verified replies enter the same retained set before the send releases its capability read guard.
     -- The ordered owner removes a verified claim on observation.
     -- Until then the recovery snapshot includes it even if the owner drops the reply after replacement.
-    -- A verified claim cannot settle as excluded, and even a normal roll must cover its end.
+    -- A verified claim cannot settle as excluded.
+    -- Even an ordinary roll checks the whole snapshot against InstalledCut, including the verified ciphertext chain when the initial claim knew only plaintext.
+    -- An unbound low-level roll with outstanding claims refuses before taking the writer.
+    -- Cancellation after taking the writer restores the snapshot and leaves the opening unknown, even if an ordered observer consumed a reply meanwhile.
+    -- A changed registration binding invalidates the old acknowledgement before the new request starts.
+    -- If registration suspends publication, authority is read again after it completes.
     -- An inaccessible packet leaves the opening unknown.
     -- The writer's installed Hot head anchors every intervening edge (Logkeeper InstalledCut), and the first edge alone supplies the original end.
     -- Before publishing a successor the seat settles all retained claims, rechecks authority against the exact genesis and epoch and retains intervening edges across cancellation.
@@ -959,6 +964,10 @@ invariant DeclaredLossCoversSuffix {
 -- Each verified physical packet retains its sending seat, witness, stand, signed span, plaintext root, chain transition, ceiling and observed authority through settlement.
 -- The entire verified header must match the sending genesis.
 -- A node identifier alone gives no custody over the sending capability.
+-- The leased writer binds its recovery log and epoch at acquisition from the observed installation.
+-- An unleased handle binds them before its first seated send or recovery.
+-- Recovery, adjacency and observation settlement require that same epoch.
+-- A resumption on the same segment starts a distinct opening even when its signed chain continues.
 -- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
 -- Prepared record coverage checks every adjacent packet under the same seat and witness before accepting even matching group roots.
 -- A missing interior reply leaves the submission unsettled even when a later seal covers it.

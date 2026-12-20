@@ -888,49 +888,40 @@ impl SeatLifecycle<'_> {
             return Err(Anomaly::from_code(crate::errors::OPEN_WRITER,
                 "An active writer reopens only through a fresh database"));
         }
-        let installed_version = {
-            let installed = won.writer.installed_head();
-            if !installed.value.segment().is_some_and(|segment| segment.id == won.segment().id) {
-                return Err(rtdb_log::no_writer());
-            }
-            installed.version
-        };
         let observed = won.log.observe_head().await.map_err(log_anomaly)?;
-        if observed.head.version < installed_version
-            || !observed.matches_segment_tenure(won.segment(), observed.writer_epoch, false)
-        {
-            return Err(rtdb_log::no_writer());
-        }
+        let Won { log, writer, version: _, root, tail } = won;
+        let empty_tail = tail.is_empty();
+        let monotonic = self.database.monotonic();
+        let writer = Seat::leased(&log, &observed, writer, tail, move || monotonic.now().into_std())
+            .map_err(|_| rtdb_log::no_writer())?;
+        let segment = writer.segment();
         // Head versions only grow and a tenure keeps its first, so epochs order this writer's entries after every
         // earlier tenure's.
         let writer_epoch = AppendAuthority { epoch: WriterEpoch(observed.writer_epoch) };
         self.database.seat.admission.suspension = self.database.seat.grant
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
-        let cold = won.root.decode()?;
-        let opened = won.root.through;
-        let clean_cold = won.tail.is_empty()
+        let cold = root.decode()?;
+        let opened = root.through;
+        let clean_cold = empty_tail
             && opened == observed.head.value.recorded()
             && matches!(
-                won.segment().genesis.predecessor,
+                segment.genesis.predecessor,
                 Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
             );
-        let named = match &won.segment().genesis.predecessor {
-            Predecessor::Root { digest, through, chain, basis } if root_digest(&won.root.root) == *digest => {
+        let named = match &segment.genesis.predecessor {
+            Predecessor::Root { digest, through, chain, basis } if root_digest(&root.root) == *digest => {
                 if *through != opened {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root a wake opens from is not exact where its genesis names it"));
                 }
-                basis.check(&won.log.db, *through, chain, won.root.last_masking, Some(&won.root.root), won.log.verifier.as_ref())
+                basis.check(&log.db, *through, chain, root.last_masking, Some(&root.root), log.verifier.as_ref())
                     .map_err(|_| fence_refused())?;
                 Some(basis.clone())
             }
             _ => None,
         };
-        let Won { log, writer, version: _, root, tail } = won;
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
-        let monotonic = self.database.monotonic();
-        let writer = Seat::leased(&log, writer, tail, move || monotonic.now().into_std());
         let append_capacity = log.append_capacity().cloned();
         let cell_write_fence = log.cell_write_fence().cloned();
         self.database.db_log = self.database.db_log.seated(SeatedLog {

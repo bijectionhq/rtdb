@@ -253,7 +253,7 @@ impl SeatedLog {
         let stand = self.stand();
         if self.writer.is_withdrawn() || stand.fence_seen() || stand.segment.db() != &self.log.db {
             Err(SegmentLogError::Fenced)
-        } else if stand.unknown_seen() {
+        } else if stand.unknown_seen() || !self.writer.accepts_epoch(self.epoch.0) {
             Err(SegmentLogError::Unavailable)
         } else {
             Ok(())
@@ -267,7 +267,7 @@ impl SeatedLog {
         let current = self.stand();
         if packets.is_empty() || packets.windows(2).any(|pair| !pair[1].follows(&pair[0]))
             || packets.iter().any(|packet| {
-                packet.authority == ObservedAuthority::HistoricalOnly
+                packet.epoch != self.epoch || packet.authority == ObservedAuthority::HistoricalOnly
                     || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
                     || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
                     || packet.stand.segment.db() != &self.log.db
@@ -289,7 +289,7 @@ impl SeatedLog {
     /// lease clock on the pool's active policy floor, the rate this host is deployed under (X-5). The pool's envelope
     /// of observed keeper bounds never stands in for the acknowledging keepers' own.
     pub fn has_head_lease(&self) -> bool {
-        self.writer.has_head_lease()
+        self.writer.accepts_epoch(self.epoch.0) && self.writer.has_head_lease()
     }
 
     /// The epoch a scope check of this writer is judged at, and whether this writer still owns the head. Under the head
@@ -298,6 +298,7 @@ impl SeatedLog {
     /// version while retaining the writer's epoch, and a successor's head answers the epoch recorded there. The one owner
     /// of this choice for every scope check: the caller still refuses a head it does not own or a stand seen fenced.
     pub async fn head_epoch(&self) -> logkeeper_contract::ReadResult<(u64, bool)> {
+        if !self.writer.accepts_epoch(self.epoch.0) { return Err(Refusal::Fenced); }
         if self.has_head_lease() { return Ok((self.epoch.0, true)) }
         let (recorded, owns_head) = self.writer.observe_head_at(&self.log, self.epoch.0).await?;
         Ok((if owns_head { self.epoch.0 } else { recorded }, owns_head))
@@ -326,6 +327,7 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
+        self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
             .send_group(group, kind, max_wall_us, Arc::clone(&self.log.verifier))
@@ -343,6 +345,7 @@ impl SeatedLog {
         kind: AppendKind,
         max_wall_us: Option<i64>,
     ) -> WriteResult<SeatedPending> {
+        self.writer.bind_origin(&self.log, self.epoch.0)?;
         let pending = self
             .writer
             .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&self.log.verifier))
@@ -368,6 +371,7 @@ impl SeatedLog {
             at.0.checked_add(count as u64 - 1)
                 .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?,
         );
+        self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
         let (sent_stand, outcome) = self
             .writer
             .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&self.log.verifier))
@@ -1582,6 +1586,7 @@ pub enum ObservedAuthority {
 /// Passive evidence retained until publication. Only verified observation can mint it.
 #[derive(Clone, Debug)]
 pub struct PacketSettlement {
+    epoch: WriterEpoch,
     writer: std::sync::Weak<crate::seat::Seat>,
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
@@ -1589,11 +1594,18 @@ pub struct PacketSettlement {
     authority: ObservedAuthority,
 }
 
+// A live resume keeps the segment and its chain but replaces the opening.
+// Cross-segment adjacency still needs VerifiedPacket's direct signed roll.
+fn continuous_opening(before: &crate::seat::Stand, after: &crate::seat::Stand) -> bool {
+    before.segment.id != after.segment.id || before.same_opening(after)
+}
+
 impl PacketSettlement {
     pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
 
     pub fn follows(&self, before: &Self) -> bool {
-        self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
+        self.epoch == before.epoch && self.writer.ptr_eq(&before.writer) && self.witnessed.ptr_eq(&before.witnessed)
+            && continuous_opening(&before.stand, &self.stand)
             && self.receipt.follows(before.receipt, &self.stand.segment)
     }
 
@@ -1617,7 +1629,7 @@ impl PacketSettlement {
 
 impl PartialEq for PacketSettlement {
     fn eq(&self, other: &Self) -> bool {
-        self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
+        self.epoch == other.epoch && self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
             && self.stand.same_opening(&other.stand)
             && self.receipt == other.receipt && self.authority == other.authority
     }
@@ -1647,6 +1659,7 @@ pub struct ObservedAppend {
 
 #[derive(Clone)]
 struct AppendOrigin {
+    epoch: WriterEpoch,
     log: crate::DatabaseLog,
     writer: Arc<crate::seat::Seat>,
     witnessed: Arc<crate::WitnessedTime>,
@@ -1656,6 +1669,7 @@ struct AppendOrigin {
 impl AppendOrigin {
     fn from_seat(seat: &SeatedLog, sent_stand: Arc<crate::seat::Stand>) -> Self {
         Self {
+            epoch: seat.epoch,
             log: seat.log.clone(),
             writer: Arc::clone(&seat.writer),
             witnessed: Arc::clone(&seat.witnessed),
@@ -1664,7 +1678,7 @@ impl AppendOrigin {
     }
 
     fn same_seat(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.writer, &other.writer)
+        self.epoch == other.epoch && Arc::ptr_eq(&self.writer, &other.writer)
             && Arc::ptr_eq(&self.witnessed, &other.witnessed)
             && self.log.db == other.log.db
     }
@@ -1703,7 +1717,7 @@ pub struct VerifiedGroupObservation {
 impl Drop for VerifiedGroupObservation {
     fn drop(&mut self) {
         if let Some(verified) = &self.verified {
-            self.origin.sent_stand.mark_unknown_claim(verified.expectation());
+            self.origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
         }
     }
 }
@@ -1715,8 +1729,9 @@ impl VerifiedGroupObservation {
 
     /// Check the reserved prefix before publishing this group's witness.
     pub fn follows(&self, before: &PacketSettlement) -> bool {
-        before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
+        before.epoch == self.origin.epoch && before.writer.ptr_eq(&Arc::downgrade(&self.origin.writer))
             && before.witnessed.ptr_eq(&Arc::downgrade(&self.origin.witnessed))
+            && continuous_opening(&before.stand, &self.origin.sent_stand)
             && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
     }
 
@@ -1731,11 +1746,11 @@ impl VerifiedGroupObservation {
             || verified.header() != &origin.sent_stand.segment.genesis.header()
             || verified.at() != at
         {
-            origin.sent_stand.mark_unknown_claim(verified.expectation());
+            origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
             return Err(VerifiedAppendError::ExpectationMismatch);
         }
         if verified.end() != expected {
-            origin.sent_stand.mark_unknown_claim(verified.expectation());
+            origin.sent_stand.mark_unknown_claim(verified.packet().expectation());
             return Err(VerifiedAppendError::InvalidAck(
                 AppendVerificationError::EndMismatch { expected, actual: verified.end() },
             ));
@@ -1764,13 +1779,13 @@ impl VerifiedGroupObservation {
         }
         let faulty = self.origin.log.verifier.replication().clock_fault_tolerance();
         let bounds = self.origin.log.policy_floor();
-        let claim = verified.expectation();
         let receipt = verified.packet();
         let stamps = verified.into_stamps();
         self.origin.witnessed.committed(at, end);
         self.origin.witnessed.witnessed(end, stamps.clone(), faulty, bounds);
-        self.origin.sent_stand.observed_reply(claim);
+        self.origin.sent_stand.observed_reply(receipt.expectation());
         let packet = PacketSettlement {
+            epoch: self.origin.epoch,
             writer: Arc::downgrade(&self.origin.writer),
             witnessed: Arc::downgrade(&self.origin.witnessed),
             stand: Arc::clone(&self.origin.sent_stand),
@@ -1889,6 +1904,7 @@ impl VerifiedPrefix {
     fn push(&mut self, observation: VerifiedGroupObservation) -> std::result::Result<(), ()> {
         if let Some(previous) = &self.last {
             if !previous.origin.same_seat(&observation.origin)
+                || !continuous_opening(&previous.origin.sent_stand, &observation.origin.sent_stand)
                 || !observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)
             {
                 observation.origin.sent_stand.mark_unknown();
@@ -2633,6 +2649,7 @@ mod tests {
 
         fn origin(&self) -> AppendOrigin {
             AppendOrigin {
+                epoch: WriterEpoch(1),
                 log: self.log.clone(),
                 writer: Arc::clone(&self.writer),
                 witnessed: Arc::clone(&self.witnessed),
@@ -2888,6 +2905,26 @@ mod tests {
     }
 
     #[test]
+    fn matching_chains_cannot_bridge_two_openings_of_one_segment() {
+        let f = VerifiedFixture::new();
+        let other = crate::seat::Seat::reading(f.segment.clone(), Vec::new(), std::time::Instant::now);
+        let group = |n| f.verify_observation(
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        ).unwrap();
+        let first = group(1).observe().packet;
+        let mut next = group(2);
+        assert!(next.follows(&first));
+        next.origin.sent_stand = other.stand();
+        assert!(!next.follows(&first));
+        assert!(!next.observe().packet.follows(&first));
+        let mut prefix = VerifiedPrefix::default();
+        prefix.push(group(1)).unwrap();
+        let mut second = group(2);
+        second.origin.sent_stand = other.stand();
+        assert!(prefix.push(second).is_err());
+    }
+
+    #[test]
     fn adjacent_verified_replies_with_different_chains_do_not_join() {
         let f = VerifiedFixture::new();
         let bounds = logkeeper_contract::ClockBounds::DEFAULT;
@@ -3022,6 +3059,14 @@ mod tests {
 
         let seat = segment_log.seat().unwrap();
         seat.require_settlement(&observed.packets).unwrap();
+        let other_epoch = SeatedLog { epoch: WriterEpoch(2), ..seat.clone() };
+        assert_eq!(other_epoch.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
+        assert_eq!(other_epoch.writer.recover_append(&other_epoch.log, s1.id, 2).await,
+            Err(WriteError::Definite(Refusal::Fenced)));
+        assert!(matches!(other_epoch.send_group(
+            &[(seat.segment().genesis.base, KeeperRecord::plain(Bytes::from_static(b"stale"), [2; 32]))],
+            AppendKind::Other, None,
+        ).await, Err(WriteError::Definite(Refusal::Fenced))));
         let other_witness = SeatedLog { witnessed: Arc::new(crate::WitnessedTime::new()), ..seat.clone() };
         assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         observed.packets[0].stand.mark_unknown();
