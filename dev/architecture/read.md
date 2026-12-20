@@ -124,6 +124,8 @@ A page with disabled recording can have the same continuation without carrying a
 `Keyset::precedes_position` compares at the authored bound's precision, while `is_page_position` requires all returned ties for the definition and scope.
 Only the selected prefix is projected, with unrequested fields null in the full Arrow schema.
 A sparse null keeps its row and origin while a vacancy contributes no row.
+At an unresolved frontier, binary partition of the admitted staged map keeps equality in either direction.
+Admission still visits all edits, but merging builds keys for only logarithmically many probes and the retained additions.
 Staged queries use the typed path, where an edited key suppresses its committed timeline even if no staged row passes visibility.
 The common observation concerns admitted rows and their continuation at one cut, with physical decoding budgets and availability still local to each path.
 The same retained cut gives repeatable pages, and a sweep at head can reflect intervening writes.

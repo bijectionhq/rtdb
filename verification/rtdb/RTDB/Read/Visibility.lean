@@ -366,7 +366,6 @@ def scan {A : Type} : Nat → List (Option (List A)) →
   | n + 1, x :: xs =>
     let tail := scan (if x.isSome then n else n + 1) xs
     (x :: tail.1, tail.2)
-termination_by structural _ xs => xs
 
 theorem scan_partition {A : Type} (room : Nat) (source : List (Option (List A))) :
     (scan room source).1 ++ (scan room source).2 = source := by
@@ -397,6 +396,19 @@ theorem drained_answer {A B : Type} (pos : B → Position) (test : A → Bool) (
   rw [done, List.append_nil] at full
   simp [window_answer, done, full]
 
+theorem terminal_drained {A B : Type} (pos : B → Position) (test : A → Bool) (pick : A → B)
+    (limit : Nat) (source : List (Option (List A))) (page : List B)
+    (terminal : (window pos test pick limit source).1 = some (page, none)) :
+    (scan (limit + 1) source).2 = [] := by
+  have continuing (hits : List B) : finish pos limit true hits ≠ some (page, none) := by
+    cases h : (hits.take limit).getLast? <;> simp [finish, h]
+  rw [window_answer] at terminal
+  cases h : (scan (limit + 1) source).2 with
+  | nil => rfl
+  | cons x xs =>
+    rw [h] at terminal
+    exact False.elim (continuing _ terminal)
+
 /-- Staged additions strictly beyond the last settled storage key cannot
 enter this bounded merge. Equal keys, including later slices, stay in scope. -/
 def stage (descending : Bool) (last : Position) (kept : List Position) (x : Position) :=
@@ -420,10 +432,10 @@ theorem sparse_end_control :
     let a : Position := ⟨"p", "a", 1⟩
     let z : Position := ⟨"p", "z", 9⟩
     let test := fun x : Position => decide (5 ≤ x.start)
-    let prefix := [none, some [a], some []]
-    (window id test id 1 prefix).1 = some ([], none) ∧
-    (window id test id 1 (prefix ++ [none])).1 = none ∧
-    (window id test id 1 (prefix ++ [some [z]])).1 = none ∧
+    let seen := [none, some [a], some []]
+    (window id test id 1 seen).1 = some ([], none) ∧
+    (window id test id 1 (seen ++ [none])).1 = none ∧
+    (window id test id 1 (seen ++ [some [z]])).1 = none ∧
     finish id 1 false ([a, z].filter test) = some ([z], none) := by decide
 
 theorem same_answer_different_evidence :
@@ -454,6 +466,7 @@ end Primary
 #print axioms Primary.scan_partition
 #print axioms Primary.window_answer
 #print axioms Primary.drained_answer
+#print axioms Primary.terminal_drained
 #print axioms Primary.omit_staged_tail
 #print axioms Primary.sparse_end_control
 #print axioms Primary.same_answer_different_evidence

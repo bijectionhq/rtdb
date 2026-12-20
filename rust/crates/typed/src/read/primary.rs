@@ -877,12 +877,21 @@ pub(super) async fn answer<S: SectionSource>(
         let key = row.key();
         (!query.staged.edits(&key)).then_some((key, Some(version), (Cow::Owned(row), origin)))
     }).collect();
+    // Staged::additions traverses its storage-key map in ascending order.
+    // Liveness and clearance only filter that sequence. Keep the entire
+    // frontier key in either direction, including a replacement slice.
+    let additions = if more_keys {
+        let end = walk.frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
+        if reverse {
+            &additions[additions.partition_point(|row| row.key().as_slice() < end)..]
+        } else {
+            &additions[..additions.partition_point(|row| row.key().as_slice() <= end)]
+        }
+    } else {
+        additions
+    };
     for &row in additions {
-        let key = row.key();
-        if more_keys && walk.frontier.as_ref().is_some_and(|end| {
-            primary_cmp(reverse, &key, row.valid.from, (end, None)).is_gt()
-        }) { continue; }
-        candidates.push((key, None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
+        candidates.push((row.key(), None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
     }
     let keyset = |row: &Row| id_order.map_or_else(|| primary_keyset(row, temporal), |order| Keyset::of_page(order, row, spans_places, temporal));
     if let Some(order) = id_order {

@@ -1746,6 +1746,58 @@ fn empty_primary_window_needs_the_end_of_the_sparse_key_range() {
 }
 
 #[test]
+fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
+    use rtdb_typed::filter::{Column, OrderKey};
+    use rtdb_typed::query::Staged;
+    use rtdb_value::labels::LabelScope;
+
+    let scope = ReaderScope::scoped(LabelScope { read: [b"public".to_vec()].into(), ..Default::default() });
+    for descending in [false, true] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let id = |n: u8| if descending { 255 - n } else { n };
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes.clear();
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+        let committed = |n, label: &[u8]| {
+            let mut op = put(id(n), "committed", b"fixture/primary");
+            let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+            row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
+            op
+        };
+        apply(&mut db, 1, vec![
+            Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } },
+            committed(1, b"public"), committed(2, b"public"), committed(3, b"public"),
+        ]);
+        apply(&mut db, 2, vec![committed(1, b"hidden")]);
+        let staged = |n, label: &[u8]| Row {
+            id: vec![id(n)], place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: None,
+            units: [b"fixture/primary".to_vec()].into(),
+            columns: [("label".into(), Value::Binary(label.to_vec()))].into(),
+        };
+        let mut query = Query {
+            shape: Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit: 1, after: None,
+            },
+            staged: Staged::new(vec![staged(2, b"hidden"), staged(3, b"hidden"), staged(250, b"public")], vec![]).unwrap(),
+            ..text()
+        };
+        let read = |db: &MemoryDatabase, query: &Query| complete(db.read(
+            std::slice::from_ref(query), None, &scope, 1 << 20, Timestamp(3), None,
+        ));
+        let page = read(&db, &query).unwrap();
+        let Answer::Rows { rows, resume: None } = &page.result.answers[0].answer else { panic!("terminal staged row") };
+        assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
+        apply(&mut db, 3, vec![committed(127, b"public")]);
+        assert_eq!(read(&db, &query).err().unwrap().reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+        query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
+        let page = read(&db, &query).unwrap();
+        let Answer::Rows { rows, resume: Some(_) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
+        assert_eq!(rows, &vec![(staged(3, b"public"), AdapterOrigin::Staged)]);
+        assert!(page.recorded_answers[0].is_none());
+    }
+}
+
+#[test]
 fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
     use rtdb_typed::filter::{Column, OrderKey};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
