@@ -33,4 +33,27 @@ theorem placement_admits (scope : Scope) (lo : Int) (r limit : Nat) (ms : List M
       (RTDB.Core.PinSettlement.settleAll r true (members scope lo ms)).length < limit := by
   rw [link_count_admits_one_spec, Logkeeper.Budget.slots_admit_one, placement_charge]
 
+open scoped Classical
+
+/-- Evaluate the extracted member and counter contracts in register iteration order. -/
+noncomputable def linkedStep (scope : Scope) (lo : Int) (r : Nat) (placement : Bool) (n : Nat) (m : Member) : Nat :=
+  (count_step_spec n (selected scope m)
+    (decide (charged_spec (m.pin.holds lo) placement (releases r m.pin)))).toNat
+
+theorem linked_fold (scope : Scope) (lo : Int) (r : Nat) (placement : Bool) (ms : List Member) :
+    ms.foldl (linkedStep scope lo r placement) 0 = scan scope lo r placement ms := by
+  have step : linkedStep scope lo r placement = accumulate scope lo r placement := by
+    funext n m
+    unfold linkedStep accumulate
+    rw [link_count_step_spec, Int.toNat_natCast]
+    congr 1
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq, link_charged_spec]
+  rw [step, fold_counts, Nat.zero_add]
+
+theorem linked_admission (scope : Scope) (lo : Int) (r limit : Nat) (ms : List Member) :
+    count_admits_one_spec (ms.foldl (linkedStep scope lo r true) 0) limit ↔
+      (RTDB.Core.PinSettlement.settleAll r true (members scope lo ms)).length < limit := by
+  rw [linked_fold, placement_admits]
+
 end RTDB.Link.pin_charge

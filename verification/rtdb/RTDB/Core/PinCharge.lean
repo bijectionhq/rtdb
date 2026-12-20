@@ -46,6 +46,33 @@ def scan (scope : Scope) (lo : Time) (r : Req) (placement : Bool) : List Member 
   | m :: ms => countStep (scan scope lo r placement ms) (selected scope m)
       (charged (m.pin.holds lo) placement (releases r m.pin))
 
+/-- The production iterator carries an accumulator, starting at zero.
+This also bounds every prefix before another member is processed. -/
+def accumulate (scope : Scope) (lo : Time) (r : Req) (placement : Bool) (n : Nat) (m : Member) : Nat :=
+  countStep n (selected scope m) (charged (m.pin.holds lo) placement (releases r m.pin))
+
+theorem fold_counts (scope : Scope) (lo : Time) (r : Req) (placement : Bool) (ms : List Member) (n : Nat) :
+    ms.foldl (accumulate scope lo r placement) n = n + scan scope lo r placement ms := by
+  induction ms generalizing n with
+  | nil => simp [scan]
+  | cons m ms ih =>
+    rw [List.foldl_cons, ih, scan]
+    unfold accumulate countStep
+    omega
+
+theorem prefix_room (scope : Scope) (lo : Time) (r : Req) (placement : Bool)
+    (ms : List Member) (capacity : Nat) (room : ms.length < capacity) :
+    ms.foldl (accumulate scope lo r placement) 0 < capacity := by
+  rw [fold_counts, Nat.zero_add]
+  suffices scan scope lo r placement ms ≤ ms.length from Nat.lt_of_le_of_lt this room
+  clear room
+  induction ms with
+  | nil => exact Nat.le_refl 0
+  | cons m ms ih =>
+    rw [scan, List.length_cons]
+    unfold countStep
+    split <;> omega
+
 theorem scan_counts (scope : Scope) (lo : Time) (r : Req) (placement : Bool) (ms : List Member) :
     scan scope lo r placement ms =
       ((members scope lo ms).filter fun p => !(placement && releases r p)).length := by
@@ -166,6 +193,9 @@ inductive Installed (limit : Nat) : List Pin → Prop where
   | ordinary {ps : List Pin} {p : Pin} : Installed limit ps → ps.length < limit → Installed limit (p :: ps)
   | place {ps : List Pin} {p : Pin} {r : Req} : Installed limit ps → p.settling = some (r, .refusal) →
       (ps.filter fun q => !(true && releases r q)).length < limit → Installed limit (p :: ps)
+  | reorder {ps qs : List Pin} : Installed limit ps → ps.Perm qs → Installed limit qs
+  | renew {ps : List Pin} {p : Pin} (untilTime : Time) : Installed limit (p :: ps) → p.expires ≤ untilTime →
+      Installed limit ({ p with expires := untilTime } :: ps)
   | release {ps p} : Installed limit (p :: ps) → Installed limit ps
   | arm {ps : List Pin} {p : Pin} (r : Req) : Installed limit (p :: ps) → p.settling = none →
       Installed limit ({ p with settling := some (r, .commit) } :: ps)
@@ -190,8 +220,11 @@ theorem resolved_settle (answer : Req → Bool) (r : Req) (commit : Bool) (ps : 
     | none => simp [settlePin, keeps, h, ih]
     | some arm =>
       obtain ⟨q, on⟩ := arm
-      by_cases eq : q = r <;> cases on <;> cases commit <;>
-        simp [settlePin, keeps, h, eq, ih, List.filter_cons]
+      by_cases eq : q = r
+      · subst q
+        cases on <;> cases commit <;> simp [settlePin, keeps, h, ih]
+      · cases on <;> cases a : answer q <;>
+          simp [settlePin, keeps, h, eq, a, ih, List.filter_cons]
 
 theorem installed_fits {limit ps} (history : Installed limit ps) (answer : Req → Bool) :
     resolved answer ps ≤ limit := by
@@ -207,6 +240,12 @@ theorem installed_fits {limit ps} (history : Installed limit ps) (answer : Req �
     | true =>
       have bound := Nat.lt_of_le_of_lt (resolved_le_charge yes ps) room
       simpa only [resolved, List.filter_cons, head, yes, if_true, List.length_cons] using Nat.succ_le_of_lt bound
+  | reorder _ perm ih =>
+    unfold resolved
+    rw [← (perm.filter (keeps answer)).length_eq]
+    exact ih answer
+  | renew untilTime _ _ ih =>
+    simpa [resolved, List.filter_cons, keeps] using ih answer
   | @release ps p _ ih =>
     have bound := ih answer
     cases k : keeps answer p <;> simp [resolved, List.filter_cons, k] at bound ⊢ <;> omega
@@ -289,6 +328,25 @@ theorem backstop_fits {limit ps} (history : Installed limit ps) (keys : List Req
         simp only [List.filter_cons, b, k, Bool.true_and, Bool.false_and, Bool.false_eq_true,
           if_true, if_false, List.length_cons] <;> omega
   exact Nat.le_trans (subset ps) (installed_fits history answer)
+
+/-- Insert A, then B, arm A, place its replacement and expire B before receipt.
+The register can enumerate B first for expiry regardless of insertion order. -/
+theorem interleaved_expiry :
+    let a : Pin := ⟨1, none, 100, 50⟩
+    let b : Pin := ⟨2, none, 20, 0⟩
+    let old := { a with settling := some (7, .commit) }
+    let next : Pin := ⟨3, some (7, .refusal), 100, 50⟩
+    Installed 2 [next, old, b] ∧ Installed 2 [next, old] ∧
+      settleAll 7 true [next, old] = [{ next with settling := none }] ∧
+      settleAll 7 false [next, old] = [a] := by
+  intro a b old next
+  have first : Installed 2 [a] := .ordinary .empty (by decide)
+  have both : Installed 2 [b, a] := .ordinary first (by simp)
+  have armedA : Installed 2 [old, b] := .arm 7 (.reorder both (.swap _ _ _)) rfl
+  have moving : Installed 2 [next, old, b] := .place (r := 7) armedA rfl (by change 1 < 2; decide)
+  have beforeExpiry : Installed 2 [b, next, old] :=
+    .reorder moving (.trans (.cons next (.swap _ _ _)) (.swap _ _ _))
+  exact ⟨moving, .release beforeExpiry, rfl, rfl⟩
 
 /-- Dropping the placement test would exempt two commit arms on refusal. -/
 theorem commit_pair_overflows :
