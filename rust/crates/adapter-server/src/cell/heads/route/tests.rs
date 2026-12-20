@@ -395,7 +395,7 @@ async fn private_restore_retry() {
             LogConfig::new(Q), memory.identities(), roots,
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
-        registers.bind_log(&log, scope.clone(), None);
+        registers.bind_log(&log, scope.clone(), None).unwrap();
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
         PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
     };

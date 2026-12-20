@@ -240,7 +240,7 @@ impl KeeperCell {
     ) -> (Arc<logkeeper::Log>, Arc<crate::scoped_head::ScopedHeadRegisters>) {
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(self.shared.node_ports.entropy.clone(), self.shared.registers.clone()));
         let log = Arc::new(self.handle_on(node, roots, registers.clone()));
-        registers.bind_log(&log, self.scope(), Some(root_time));
+        registers.bind_log(&log, self.scope(), Some(root_time)).unwrap();
         (log, registers)
     }
 

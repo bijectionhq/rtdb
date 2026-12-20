@@ -133,6 +133,18 @@ The conditional write preserves the annex, Cold image and feed key, and authoriz
 The preparation object's compare-and-swap removes entries whose version is strictly before the predecessor of a published seal and advances its retirement watermark.
 A private restore uses its published base for this bound until it exposes its working head.
 The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.
+The passive scoped register binds once to the tier client and keeps its served database as the source of cell and pool.
+The host checks that client and certificate node before sharing its address with the routed revocation ledger.
+The served exception compares full placement, including the pool name omitted from a head key.
+A head lease can spare a seat a head read, but cannot select a record format or replace a fence.
+The served log rolls Hot and replays through Logkeeper's feed below the new base.
+A failed replay installs no writer in the ledger.
+A replacement cannot use an empty roll over a served writer's nonempty history as a checked frame cut.
+For an advancing ordinary cut, the judge compares up to 32 positions to the requested interval before interpreting any opening.
+A contiguous short page permits a separate exact endpoint read.
+Only the consumed suffix and an in-segment terminal target need frame interpretation.
+Earlier bytes have keeper evidence only.
+See `RTDB.Log.FrameCommitment.fenced_frame_requires_slot` and `cut_window_exact`.
 The fenced-cut judge reports a definite validation failure as `RegisterError::Refused` before publishing the replacement.
 Logkeeper returns `WriteError::Definite(Refusal::JudgeRefused)` with its code and detail after the first refused put.
 An authenticated frame with a retired critical opening returns `FRAME_EXTENSION_UNSUPPORTED`, mapped to the existing `rtdb/frame-extension-unsupported` anomaly.

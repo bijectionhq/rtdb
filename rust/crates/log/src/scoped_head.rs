@@ -517,21 +517,22 @@ impl HeadCensus {
 
 struct BoundLog {
     client: Weak<Log>,
-    scope: Scope,
     served: DbRef,
     root_time: Option<RootTime>,
 }
 
 enum CutSource<'a> {
-    Opaque,
+    Served,
+    Untracked,
     Frames { log: &'a Weak<Log>, root_time: RootTime },
 }
 
 impl BoundLog {
     fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
         match self.root_time {
-            Some(root_time) if db != &self.served => CutSource::Frames { log: &self.client, root_time },
-            Some(_) | None => CutSource::Opaque,
+            _ if db == &self.served => CutSource::Served,
+            Some(root_time) => CutSource::Frames { log: &self.client, root_time },
+            None => CutSource::Untracked,
         }
     }
 }
@@ -549,9 +550,19 @@ impl ScopedHeadRegisters {
         self
     }
 
-    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
-        let served = crate::served::node_served_log(scope.cell.clone(), scope.pool.clone(), log.node());
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, served, root_time });
+    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) -> ReadResult<()> {
+        let served = crate::served::node_served_log(scope.cell, scope.pool, log.node());
+        self.source.set(BoundLog { client: Arc::downgrade(log), served, root_time })
+            .map_err(|_| Refusal::InvalidBasis)
+    }
+
+    /// The host must replay through the client whose register grants the served exception.
+    pub fn served_database(&self, client: &Arc<Log>, node: NodeId) -> ReadResult<DbRef> {
+        let bound = self.source.get().ok_or(Refusal::Unreachable)?;
+        if !bound.client.ptr_eq(&Arc::downgrade(client)) || client.node() != node {
+            return Err(Refusal::NotInScope);
+        }
+        Ok(bound.served.clone())
     }
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
@@ -595,7 +606,7 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, observed: &HeadObservation, id: Uuid,
     ) -> ReadResult<Digest32> {
         let bound = self.source.get().ok_or(Refusal::Unreachable)?;
-        if bound.scope.cell != db.cell || bound.scope.pool != db.pool {
+        if bound.served.cell != db.cell || bound.served.pool != db.pool {
             return Err(Refusal::NotInScope);
         }
         let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
@@ -618,7 +629,7 @@ impl ScopedHeadRegisters {
         let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?;
         let observed = self.read(db, turn.as_ref()).await?;
         let current = &observed.head;
-        if self.source.get().is_some_and(|bound| current.pool != bound.scope.pool) {
+        if self.source.get().is_some_and(|bound| current.pool != bound.served.pool) {
             return Err(Refusal::NotInScope);
         }
         check_seal_predecessor(current, envelope.expected())?;
@@ -857,7 +868,7 @@ impl ScopedHeadRegisters {
 
     pub async fn read(&self, db: &DbRef, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
         if let Some(bound) = self.source.get()
-            && (bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain)
+            && (bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain)
         {
             return Err(Refusal::NotInScope);
         }
@@ -926,7 +937,7 @@ impl ScopedHeadRegisters {
     /// The administrative time lookup can read the original history while the new head is private.
     pub async fn observe_restore_basis(&self, db: &DbRef) -> ReadResult<HeadObservation> {
         if let Some(bound) = self.source.get()
-            && (bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain)
+            && (bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain)
         {
             return Err(Refusal::NotInScope);
         }
@@ -1369,17 +1380,30 @@ impl ScopedHeadRegisters {
         Ok(true)
     }
 
-    async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> rtdb_value::error::Result<RecordedCut> {
+    async fn cut(
+        &self, source: CutSource<'_>, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
+    ) -> rtdb_value::error::Result<RecordedCut> {
         let malformed = || crate::log_error(Refusal::Corrupted);
+        if matches!(source, CutSource::Served) { return Ok(RecordedCut::default()); }
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
             cause: logkeeper_contract::EndCause::Split { .. }, ..
         });
         if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !keeps_cut { return Ok(RecordedCut::default()); }
         if let Some((current, _, cut, _)) = before {
+            // A nonempty fenced segment on a frame-aware log always contributed a
+            // digest. An empty roll cannot turn an opaque predecessor into that evidence.
+            if matches!(source, CutSource::Frames { .. }) && cut.frame_digest.is_none()
+                && matches!(&current.head, Head::Hot { genesis, .. }
+                    if matches!(&genesis.predecessor, Predecessor::Segment { base, end, .. } if base <= end)
+                        || current.db == crate::served::node_served_log(
+                            current.db.cell.clone(), current.db.pool.clone(), genesis.writer_node))
+            {
+                return Err(Anomaly::from_code(crate::errors::RECORD_OPENING, "Missing fenced predecessor opening"));
+            }
             if current.head.recorded() == at { return Ok(*cut); }
         }
-        let Some(CutSource::Frames { log, root_time }) = self.source.get().map(|bound| bound.cut_source(&next.db))
+        let CutSource::Frames { log, root_time } = source
             else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
             (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
@@ -1407,7 +1431,7 @@ impl ScopedHeadRegisters {
                 let time_micros = root_time(root)?;
                 Ok(RecordedCut { time_micros, ..RecordedCut::default() })
             }
-            _ => Ok(RecordedCut::default()),
+            _ => Err(malformed()),
         }
     }
 }
@@ -1459,6 +1483,10 @@ where
     step().await
 }
 
+fn covers_page(records: &[(Lsn, logkeeper_contract::Record)], from: u64, through: Lsn) -> bool {
+    records.iter().map(|(lsn, _)| lsn.0).eq(from..=through.0)
+}
+
 async fn recovered_cut(
     prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut, facts: &dyn FrameFacts,
     replication: Replication,
@@ -1467,18 +1495,20 @@ async fn recovered_cut(
     let malformed = || rtdb_value::error::Anomaly::from_code(
         crate::errors::RECORD_OPENING, "Invalid record in the fenced head cut",
     );
+    if at < segment.genesis.base { return Err(malformed()); }
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
     let mut current = None::<logkeeper_contract::PlainBatch>;
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
         let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
-        let mut records: Vec<_> = page.records.into_iter().take_while(|(lsn, _)| *lsn <= through).collect();
-        if records.last().is_none_or(|(lsn, _)| *lsn != through) || records.len() as u64 != through.0 - from + 1 {
-            // Some batches exceed a read's byte limit. Read the required suffix directly in that case.
+        let mut records = page.records;
+        let last = records.last().ok_or_else(malformed)?.0;
+        if last > through || !covers_page(&records, from, last) { return Err(malformed()); }
+        if last < through {
+            // Only a contiguous short prefix can trigger the byte-limit fallback.
             records = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?.records;
-            if records.first().is_none_or(|(lsn, _)| *lsn != through) { return Err(malformed()); }
-            records.truncate(1);
+            if !covers_page(&records, through.0, through) { return Err(malformed()); }
         }
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
@@ -1500,7 +1530,8 @@ async fn recovered_cut(
                 FenceTime::Terminal { original } => {
                     let time = if original >= segment.genesis.base {
                         let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
-                        let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
+                        let [(lsn, record)] = page.records.as_slice() else { return Err(malformed()); };
+                        if *lsn != original { return Err(malformed()); }
                         let batch = resume_certification(move || prefix.plain_batch(original)).await.map_err(crate::log_error)?;
                         let verified = verify_opening(segment, original, record, &batch, replication)?;
                         let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
@@ -1617,14 +1648,14 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
 
 impl ScopedHeadRegisters {
     fn directory_key(&self, domain: &logkeeper_contract::DomainId) -> Result<String, RegisterError> {
-        if self.source.get().is_some_and(|bound| &bound.scope.pool.domain != domain) {
+        if self.source.get().is_some_and(|bound| &bound.served.pool.domain != domain) {
             return Err(malformed());
         }
         Ok(logkeeper::locator::retirement_directory_key(domain))
     }
 
     fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
-        if self.source.get().is_some_and(|bound| bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain) {
+        if self.source.get().is_some_and(|bound| bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain) {
             return Err(malformed());
         }
         Ok(kind.key(db))
@@ -1687,6 +1718,19 @@ impl ScopedHeadRegisters {
                 if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            let source = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(&next.db));
+            if matches!(source, CutSource::Served) {
+                // A served log is born empty and only rolls Hot. Its slot cannot import a
+                // parked cut, a private restore or an annex from another placement.
+                if register_input.is_some() || !next.annex.is_empty()
+                    || before.as_ref().is_some_and(|(head, _, cut, _)| head.db != next.db || *cut != RecordedCut::default())
+                    || !matches!((&next.head, &before),
+                        (Head::Cold(logkeeper_contract::ColdImage { basis: RootBasis::Empty, .. }), None)
+                        | (Head::Hot { .. }, Some(_)))
+                {
+                    return Err(malformed());
+                }
+            }
             let prepared = if let Some((head, ..)) = before.as_ref()
                 && (head.db.pool != next.db.pool || envelope.is_some_and(|seal| matches!(seal.next(), Next::Move { .. })))
             {
@@ -1702,7 +1746,7 @@ impl ScopedHeadRegisters {
                     return Err(RegisterError::Lost);
                 }
                 let destination = self.source.get().ok_or_else(malformed)?;
-                if destination.scope.pool != next.db.pool || destination.scope.cell != next.db.cell
+                if destination.served.pool != next.db.pool || destination.served.cell != next.db.cell
                     || head.feed_key != next.feed_key || head.annex != next.annex
                     || !matches!((&head.head, &next.head),
                         (Head::Cold(before), Head::Cold(after)) if before == after)
@@ -1817,7 +1861,7 @@ impl ScopedHeadRegisters {
             {
                 self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?
             } else {
-                self.cut(&next, before.as_ref()).await.map_err(cut_refusal)?
+                self.cut(source, &next, before.as_ref()).await.map_err(cut_refusal)?
             };
             let resumed = if let Some(control) = HeadAnnex::decode(&next.annex)
                 .and_then(|annex| annex.selected_control(ControlKind::Resume))
@@ -1928,7 +1972,9 @@ mod tests {
             let served = node_served_log(scope.cell.clone(), scope.pool.clone(), NodeId(1));
             let open = || {
                 let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
-                (Revocations::over(log.clone(), log, served.clone()), registers)
+                let address = registers.served_database(&log, NodeId(1)).unwrap();
+                assert_eq!(address, served);
+                (Revocations::over(log.clone(), log, address), registers)
             };
             let db = Uuid::from_u128(42);
             let (first, _) = open();
@@ -1942,6 +1988,77 @@ mod tests {
             assert_eq!(observed.head.value.recorded(), Lsn(1));
             assert_eq!(observed.cut, RecordedCut::default());
         });
+    }
+
+    #[test]
+    fn served_selection_requires_the_bound_client_node_and_full_placement() {
+        use logkeeper_contract::{NoRoots, PoolName};
+
+        with_scoped_cell(async |cell| {
+            let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let (replacement, fresh) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let served = registers.served_database(&log, NodeId(1)).unwrap();
+            assert_eq!(registers.served_database(&log, NodeId(2)), Err(Refusal::NotInScope));
+            assert_eq!(registers.served_database(&replacement, NodeId(1)), Err(Refusal::NotInScope));
+            assert_eq!(registers.bind_log(&replacement, cell.scope(), None), Err(Refusal::InvalidBasis));
+            assert_eq!(fresh.served_database(&replacement, NodeId(1)), Ok(served.clone()));
+            let bound = registers.source.get().unwrap();
+            assert!(matches!(bound.cut_source(&served), CutSource::Served));
+            let mut moved = served.clone();
+            moved.pool.name = PoolName::new("other").unwrap();
+            assert!(moved.same_database(&served));
+            for other in [
+                moved,
+                DbRef { cell: CellId::new("other").unwrap(), ..served.clone() },
+                DbRef { db: DbId(served.db.0 ^ 1), ..served.clone() },
+                crate::served::node_served_log(served.cell.clone(), served.pool.clone(), NodeId(2)),
+            ] {
+                assert!(matches!(bound.cut_source(&other), CutSource::Frames { .. }));
+            }
+        });
+    }
+
+    #[test]
+    fn replacing_the_node_cannot_carry_an_opaque_cut_across_an_empty_roll() {
+        use logkeeper_contract::{NoRoots, ServedClaim};
+
+        with_scoped_cell(async |cell| {
+            let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let served = registers.served_database(&log, NodeId(1)).unwrap();
+            let ledger = crate::served::Revocations::over(log.clone(), log, served.clone());
+            ledger.serve(Uuid::from_u128(42), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.unwrap();
+            drop(ledger);
+            tokio::time::advance(cell.quiet() * 2).await;
+            let (owner, _) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let reopened = crate::served::Revocations::over(owner.clone(), owner, served.clone());
+            assert_eq!(reopened.open().await.unwrap(), vec![Uuid::from_u128(42)]);
+            drop(reopened);
+            tokio::time::advance(cell.quiet() * 2).await;
+            let (owner, _) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let rolled = crate::served::Revocations::over(owner.clone(), owner, served.clone());
+            assert_eq!(rolled.open().await.unwrap(), vec![Uuid::from_u128(42)]);
+            drop(rolled);
+            tokio::time::advance(cell.quiet() * 2).await;
+            let (other, judge) = cell.scoped_handle(2, Arc::new(NoRoots), |_| Ok(None));
+            let before = judge.read(&served, None).await.unwrap();
+            assert_eq!(before.head.value.recorded(), Lsn(1));
+            let seal = SealEnvelope::new(&served, before.head.version, Next::Hot { checkpoint: None, last_allowed: None });
+            let error = other.seal(seal).await.err().unwrap();
+            assert_eq!(crate::write_error(error).code, crate::errors::RECORD_OPENING);
+            assert_eq!(judge.read(&served, None).await.unwrap(), before);
+        });
+    }
+
+    #[test]
+    fn a_fenced_page_covers_the_requested_interval_once_in_order() {
+        let covers = |positions: &[u64]| {
+            let records: Vec<_> = positions.iter().map(|n| (Lsn(*n), logkeeper_contract::Record::plain(Bytes::new(), [0; 32]))).collect();
+            covers_page(&records, 5, Lsn(7))
+        };
+        assert!(covers(&[5, 6, 7]));
+        for positions in [&[][..], &[5, 7], &[5, 5, 7], &[6, 5, 7], &[5, 6, 7, 8]] {
+            assert!(!covers(positions));
+        }
     }
 
     #[test]

@@ -329,7 +329,7 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch,
             rtdb_log::keeper::node_ports(&rtdb_effects::system::effects()),
         ).unwrap());
-        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
+        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None))).unwrap();
         let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(source));
         let destination = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {

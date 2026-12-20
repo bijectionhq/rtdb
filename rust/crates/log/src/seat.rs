@@ -2234,7 +2234,7 @@ mod tests {
                 scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.verifier(), Arc::new(NoRoots),
                 crate::keeper::node_ports(effects),
             ).unwrap());
-            judge.bind_log(&log, scope.clone(), Some(|_| Ok(None)));
+            judge.bind_log(&log, scope.clone(), Some(|_| Ok(None))).unwrap();
             let db = crate::PoolLog::new(log, keepers.verifier(), crate::CellLimits::TEST_DEFAULT, scope.clone())
                 .with_scoped_heads(judge).database(uuid::Uuid::from_u128(51));
             (db, attempts)

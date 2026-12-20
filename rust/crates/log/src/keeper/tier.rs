@@ -272,7 +272,8 @@ impl LogTier {
             ),
         }.map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
-        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);
+        self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time)
+            .map_err(|_| io::Error::other("the head register is already bound"))?;
         *stored = Some(Arc::clone(&client));
         Ok(client)
     }

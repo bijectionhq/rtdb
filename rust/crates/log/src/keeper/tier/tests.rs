@@ -199,6 +199,14 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     ).unwrap().with_root_time(|_| Ok(None));
     let tier = open(1, &pool);
     let log = tier.log().unwrap();
+    let served = tier.scoped_heads().served_database(&log, NodeId(1)).unwrap();
+    let ledger = || crate::served::Revocations::over(log.clone(), log.clone(), served.clone());
+    let claim = uuid::Uuid::from_u128(52);
+    ledger().serve(claim, logkeeper_contract::SegmentId(5), Lsn(1), logkeeper_contract::ServedClaim { position: Lsn(3) })
+        .await.unwrap();
+    tokio::time::advance(Q * 2).await;
+    assert_eq!(ledger().open().await.unwrap(), vec![claim]);
+    assert_eq!(tier.scoped_heads().read(&served, None).await.unwrap().cut, RecordedCut::default());
     let db = DbRef { cell: cell.clone(), pool, db: DbId(51) };
     let created = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
     let Sealed::Hot { head, writer } = log.seal(logkeeper_contract::SealEnvelope::new(&db, created.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap()

@@ -314,6 +314,103 @@ theorem keeper_trim_preserves_each_original_commitment (kept : KeeperCommits) (c
 
 theorem a_dropped_slot_has_no_frame_commitment (offset : Nat) : plainCommit none offset = none := rfl
 
+/-- The full DbRef projection includes the placement name even though the head key omits it.
+The served id function abstracts node_served_log without assuming hash injectivity. -/
+abbrev ScopedDatabase := Nat × Nat × Nat × Nat
+
+def servedAddress (servedId : Nat → Nat → Nat) (cell domain pool node : Nat) : ScopedDatabase :=
+  (cell, domain, pool, servedId cell node)
+
+/-- One newly fenced position on a frame-aware register, after the keeper fence.
+The outer option refuses missing evidence. Only the exact served slot needs no frame.
+The slot offset is relative to the independently supplied segment base. -/
+def fencedOpening (served target : ScopedDatabase) (hashes : Hashes)
+    (signedAt : Nat → Nat → Bytes → Bool) (segment base position : Nat)
+    (live : Option KeeperCommits) (decoded : Option (SealedFrame Ciphertext)) : Option (Option Opening) :=
+  if target = served then some none
+  else decoded.bind fun frame =>
+    if base ≤ position ∧ hashes.commitment frame.opening = frame.commit ∧
+        plainCommit live (position - base) = some frame.commit ∧ signedAt segment position frame.commit = true
+    then some (some frame.opening) else none
+
+theorem only_bound_served_skips_opening (served target : ScopedDatabase) (hashes : Hashes)
+    (signedAt : Nat → Nat → Bytes → Bool) (segment base position : Nat)
+    (live : Option KeeperCommits) (decoded : Option (SealedFrame Ciphertext)) :
+    fencedOpening served target hashes signedAt segment base position live decoded = some none ↔
+      target = served := by
+  by_cases same : target = served
+  · simp [fencedOpening, same]
+  · cases decoded with
+    | none => simp [fencedOpening, same]
+    | some frame =>
+      simp only [fencedOpening, if_neg same, Option.bind_some]
+      split <;> simp [same]
+
+theorem fenced_frame_requires_slot (served target : ScopedDatabase) (hashes : Hashes)
+    (signedAt : Nat → Nat → Bytes → Bool) (segment base position : Nat)
+    (live : Option KeeperCommits) (decoded : Option (SealedFrame Ciphertext)) (opening : Opening)
+    (selected : fencedOpening served target hashes signedAt segment base position live decoded = some (some opening)) :
+    target ≠ served ∧ base ≤ position ∧
+      plainCommit live (position - base) = some (hashes.commitment opening) ∧
+      signedAt segment position (hashes.commitment opening) = true := by
+  by_cases same : target = served
+  · simp [fencedOpening, same] at selected
+  cases decoded with
+  | none => simp [fencedOpening, same] at selected
+  | some frame =>
+    simp only [fencedOpening, if_neg same, Option.bind_some] at selected
+    split at selected
+    · rename_i checks
+      obtain ⟨le, digest, kept, signed⟩ := checks
+      have eq : frame.opening = opening := Option.some.inj (Option.some.inj selected)
+      rw [← eq, digest]
+      exact ⟨same, le, kept, signed⟩
+    · contradiction
+
+theorem checked_read_opens_fenced_slot (served target : ScopedDatabase) (different : target ≠ served)
+    (hashes : Hashes) (signedAt : Nat → Nat → Bytes → Bool) (agrees : Metadata → Bytes → Bool)
+    (segment base position : Nat) (frame : SealedFrame Ciphertext) (decrypted : Option Payload) (plain : Bytes)
+    (live : Option KeeperCommits) (le : base ≤ position)
+    (kept : plainCommit live (position - base) = some frame.commit)
+    (read : checkRead hashes signedAt agrees segment position frame decrypted = .plaintext plain) :
+    fencedOpening served target hashes signedAt segment base position live (some frame) = some (some frame.opening) := by
+  obtain ⟨digest, signed, _⟩ := a_read_returns_content_only_after_both_commitment_checks
+    hashes signedAt agrees segment position frame decrypted plain read
+  simp [fencedOpening, different, le, digest, kept, signed]
+
+/-- Same physical head key, different placement. Missing bytes cannot yield a frame there. -/
+theorem moved_slot_cannot_skip (servedId : Nat → Nat → Nat) (cell domain pool other node : Nat)
+    (moved : other ≠ pool) (hashes : Hashes) (signedAt : Nat → Nat → Bytes → Bool) :
+    fencedOpening (servedAddress servedId cell domain pool node) (servedAddress servedId cell domain other node)
+      hashes signedAt 1 1 1 none (none : Option (SealedFrame Unit)) = none := by
+  simp [fencedOpening, servedAddress, moved]
+
+/-- The window comes from the fence and the read budget, independently of returned positions.
+A short page only supplies a reason to fetch the endpoint separately. -/
+def cutWindow (start count : Nat) (page reread : List Nat) : Option (List Nat) :=
+  let expected := List.range' start (count + 1)
+  if page = expected then some page
+  else if page ≠ [] ∧ page.length < expected.length ∧ page = expected.take page.length ∧
+      reread = [start + count] then some reread
+  else none
+
+theorem cut_window_exact (start count : Nat) (page reread used : List Nat)
+    (accepted : cutWindow start count page reread = some used) :
+    used = List.range' start (count + 1) ∨
+      (page.length < count + 1 ∧ used = [start + count]) := by
+  simp only [cutWindow] at accepted
+  split at accepted
+  · rename_i full
+    exact Or.inl ((Option.some.inj accepted).symm.trans full)
+  · split at accepted
+    · rename_i short
+      exact Or.inr ⟨by simpa using short.2.1, (Option.some.inj accepted).symm.trans short.2.2.2⟩
+    · contradiction
+
+theorem repeated_interior_cannot_trigger_reread :
+    cutWindow 5 2 [5, 5, 7] [7] = none ∧ cutWindow 5 2 [6, 5, 7] [7] = none ∧
+    cutWindow 5 2 [] [7] = none ∧ cutWindow 5 2 [5] [7] = some [7] := by decide
+
 /-! SUBSALT-HIDING: every keyless opening carries a domain-separated sub-salt derived from the record salt, never
 the record salt itself (`frame_header.rs` `restore_open_salt`, `restore_digest`; `lineage.rs` `fork_filter_salt`,
 `fork_filter_digest`; `record_payload.rs` `RecordPayload::{restored_opening, fork_filter_opening}`,

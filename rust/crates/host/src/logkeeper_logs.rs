@@ -399,9 +399,11 @@ impl LogkeeperLogs {
         let _ = built.set(Arc::downgrade(&tier));
         // What this node serves from unended tails is kept in its own served log, the same database across restarts.
         let roles = tier.log().map_err(tier_error)?;
+        let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
+        let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
         let revocations = Arc::new(rtdb_log::served::Revocations::over(
             Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
-            rtdb_log::served::node_served_log(cell.clone(), own.clone(), logkeeper_contract::NodeId(identity.node().as_uuid().as_u128())),
+            served,
         ));
         Ok(Arc::new(Self {
             tier,
