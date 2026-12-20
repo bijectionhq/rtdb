@@ -57,4 +57,18 @@ theorem eviction_counterexample :
     1 ∈ catalog ∧ 1 ∉ afterEviction ++ misses := by
   decide
 
+/-- A covered catalog can occur with several different recovery bodies.
+    The seal selects by body digest, independently of listing order. -/
+theorem sealed_selection {α : Type} (digest : α → Nat) (seal : Nat)
+    (images : List α) (image : α) :
+    image ∈ images.filter (fun i => digest i == seal) ↔
+      image ∈ images ∧ digest image = seal := by
+  simp [List.mem_filter]
+
+theorem same_catalog_distinct_debt :
+    let images : List (Nat × Nat) := [(7, 1), (7, 2)]
+    images.filter (fun i => i.1 == 7) = images ∧
+      images.filter (fun i => i.2 == 1) = [(7, 1)] := by
+  decide
+
 end RTDB.Reclaim.PhysicalRetirement

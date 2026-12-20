@@ -657,9 +657,12 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     let next = Next::Hot { checkpoint: None, last_allowed: None };
     let Sealed::Hot { writer, .. } = log.heads.seal(SealEnvelope::new(&log.db, version, next)).await.unwrap() else { panic!("wake") };
     writer.send(Lsn(1), (0..7).map(|_| Record::plain(Bytes::from_static(b"record"), [0; 32])).collect()).unwrap().await.unwrap();
+    let mut twin = root.clone();
+    twin.depth += 1;
+    let twin = ColdRoot::Root(twin);
     let cold = ColdRoot::Root(root);
     let cp = writer.checkpoint(Lsn(7), root_digest(&cold.encode().unwrap()), Lsn(0)).unwrap();
-    let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp))).unwrap().object().encode().unwrap();
+    let bytes = ColdImage::of(&cold, RootBasis::Checkpoint(Box::new(cp.clone()))).unwrap().object().encode().unwrap();
     let object = root_object(CHILD, Lsn(7), 1, &bytes).unwrap();
     let key = object.key().clone();
     object.write(store.as_ref(), bytes).await.unwrap();
@@ -672,13 +675,21 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert!(matches!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(ColdRoot::Empty { .. })));
     records.write_root_register(CHILD, 1, [(4, [2; 32])], Some((7, [1; 32]))).await.unwrap();
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(4));
-    records.write_root_register(CHILD, 1, [(7, [1; 32])], None).await.unwrap();
-    assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), Some(7));
+    assert_eq!(records.cover_boundary(CHILD, 1, [1; 32], &cp).await.unwrap(), Some((7, [1; 32])));
     family.refresh(CHILD).await.unwrap();
     assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Covered));
+    let competing = writer.checkpoint(Lsn(7), root_digest(&twin.encode().unwrap()), Lsn(0)).unwrap();
+    let bytes = ColdImage::of(&twin, RootBasis::Checkpoint(Box::new(competing))).unwrap().object().encode().unwrap();
+    let other = root_object(CHILD, Lsn(7), 2, &bytes).unwrap();
+    let other_key = other.key().clone();
+    other.write(store.as_ref(), bytes).await.unwrap();
+    assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Held));
+    assert_eq!(super::covered_image(&store, CHILD, &family.root_set).await.unwrap(), Some(cold));
+    cell.erasure.object_retirement().retire(store.as_ref(), &key).await.unwrap();
+    assert!(super::covered_image(&store, CHILD, &family.root_set).await.is_err());
     records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
     family.refresh(CHILD).await.unwrap();
-    assert!(matches!(pass.root_custody(&family, CHILD, &key).await.unwrap(), super::RootCustody::Unheld));
+    assert!(matches!(pass.root_custody(&family, CHILD, &other_key).await.unwrap(), super::RootCustody::Unheld));
     assert_eq!(super::read_cut(&store, CHILD).await.unwrap().published.last().map(|root| root.0), None, "a listed object cannot resurrect a withdrawn observation");
 }
 

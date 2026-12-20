@@ -39,11 +39,9 @@ pub(super) async fn retire_root_objects(
     let records = CollectionRecords::new(store.as_ref());
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let cut = retained_cut(db, Some(&registry));
-    let objects = durable_roots::root_objects(store.as_ref(), db).await?;
-    let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
-        ColdRoot::Root(root) if cut.published.last() == Some(&root_identity(root)) => Some(root),
-        _ => None,
-    }) else { return Ok(0) };
+    let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;
+    let Some(newest) = inventory.selected.as_ref() else { return Ok(0) };
+    let objects = &inventory.objects;
     if records.is_disposed(db).await? {
         return Ok(0);
     }
@@ -134,6 +132,7 @@ pub(super) async fn retire_root_objects(
         // An intervening observation can change the ranking and the restore basis,
         // even if the candidate itself was never retained.
         if records.read_root_register(db).await?.as_ref() != Some(&registry) { break; }
+        if records.claims(db).await?.contains_key(key) { continue; }
         let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;
         if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {
             continue;
@@ -156,10 +155,8 @@ fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRe
             | logkeeper_contract::Predecessor::Segment { checkpoint: Some(checkpoint), .. } => matches_checkpoint(checkpoint),
             _ => Ok(false),
         },
-        Head::Cold(image) => match ColdRoot::decode(&image.root)? {
-            ColdRoot::Root(current) => Ok(root_identity(&current) == root_identity(newest)),
-            _ => Ok(false),
-        },
+        Head::Cold(image) => Ok(image.cut.through == newest.through
+            && image.root == ColdRoot::Root(newest.clone()).encode()?),
         Head::End { .. } => Ok(false),
     }
 }

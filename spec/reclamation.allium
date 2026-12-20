@@ -567,6 +567,11 @@ entity DisposalSettled {
 -- The collection custodian controls object retirement.
 -- A reference consults the referrer and any listing catalog at their current roots.
 -- Collection checks the database, position and digest of the complete stored publication before releasing a claim or retiring a root object.
+-- A registered seal selects the checkpoint body by its full digest and physical position, including outstanding erase obligations.
+-- A competing body at the same catalog coordinate keeps its claim and participates in the history-floor walk.
+-- Without a seal, conflicting recovery bodies at a covered coordinate prevent selection and claim discharge.
+-- Replacing an old recovery basis requires the parked body itself or its exact predecessor checkpoint.
+-- Before deleting an old root the collector checks claims again alongside registration and lineage.
 -- Every retained root and birth edge protects manifest objects, original file descriptors and their lineage-scoped successors.
 -- The live collector refuses missing or mismatched manifests before a negative reachability decision.
 -- An upload claim or a pending root still blocks collection through the ordinary publication protocol.

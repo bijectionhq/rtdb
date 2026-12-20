@@ -1008,15 +1008,60 @@ pub(super) async fn read_cut(store: &UnitStore, member: Uuid) -> Result<RootSet>
     Ok(retained_cut(member, checkpoint.as_ref()))
 }
 
-/// A listing can contain a newer upload whose publication never landed.
-/// Match the catalog coordinate, which may precede the checkpoint position.
+/// Keep the entire listing for retirement, including losing copies. Only a
+/// registered image can supply recovery evidence. A seal binds the original
+/// bytes, including outstanding erases, even when two catalogs are identical.
+struct RootInventory {
+    objects: Vec<(ObjectKey, durable_roots::ColdRoot)>,
+    selected: Option<durable_roots::RootRef>,
+}
+
+impl RootInventory {
+    async fn read(store: &UnitStore, member: Uuid, register: &RootRegister) -> Result<Self> {
+        Self::at(store, member, register, register.root_published().max()).await
+    }
+
+    async fn at(
+        store: &UnitStore, member: Uuid, register: &RootRegister, target: Option<RegisteredRoot>,
+    ) -> Result<Self> {
+        let mut objects = Vec::new();
+        let mut selected = None;
+        for (key, image) in durable_roots::root_images(store, member).await? {
+            let decoded = image.decode()?;
+            if let durable_roots::ColdRoot::Root(root) = &decoded
+                && Some(history_floor::root_identity(root)) == target
+                && registered_image(register, root, &image)
+            {
+                if selected.as_ref().is_some_and(|held| held != root) {
+                    return Err(Anomaly::from_code(crate::errors::UNCERTIFIED_COVERAGE,
+                        "A covered catalog has competing recovery images"));
+                }
+                selected = Some(root.clone());
+            }
+            objects.push((key, decoded));
+        }
+        Ok(Self { objects, selected })
+    }
+}
+
+fn registered_image(register: &RootRegister, root: &durable_roots::RootRef, image: &durable_roots::ColdImage) -> bool {
+    let identity = history_floor::root_identity(root);
+    register.root_published().any(|published| published == identity)
+        && register.sealed_object(identity).is_none_or(|digest| {
+            root.through.0 == identity.0 && logkeeper_contract::root_digest(&image.root) == digest
+        })
+}
+
 pub(super) async fn covered_image(store: &UnitStore, member: Uuid, cut: &RootSet) -> Result<Option<durable_roots::ColdRoot>> {
     let Some(&target) = cut.published.last() else {
         return durable_roots::birth_object(store, member).await?.map(|image| image.decode()).transpose();
     };
-    for (_, image) in durable_roots::root_objects(store, member).await?.into_iter().rev() {
-        if let durable_roots::ColdRoot::Root(root) = &image && history_floor::root_identity(root) == target {
-            return Ok(Some(image));
+    if let Some(register) = CollectionRecords::new(store).read_root_register(member).await?
+        && register.epoch == cut.registered_epoch && register.root_published().max() == Some(target)
+    {
+        let inventory = RootInventory::read(store, member, &register).await?;
+        if let Some(root) = inventory.selected {
+            return Ok(Some(durable_roots::ColdRoot::Root(root)));
         }
     }
     Err(StorageError::MissingObject(durable_roots::roots_prefix_key(member)?.to_string()).into())
@@ -2128,11 +2173,24 @@ impl Reclamation<'_> {
             Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(RootCustody::Unheld),
             Err(error) => return Err(error.into()),
         };
-        Ok(match rtdb_fold_persisted::durable_roots::RootObject::stored(db, key, &bytes)?.decode()? {
+        let image = durable_roots::RootObject::stored(db, key, &bytes)?;
+        Ok(match image.decode()? {
             rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => {
                 let identity = history_floor::root_identity(&root);
-                if family.root_set.published.contains(&identity) { RootCustody::Covered }
-                else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
+                if family.root_set.published.contains(&identity) {
+                    let store = self.storage.store().as_ref();
+                    let Some(register) = CollectionRecords::new(store).read_root_register(db).await? else {
+                        return Ok(RootCustody::Held);
+                    };
+                    if register.epoch != family.root_set.registered_epoch || !registered_image(&register, &root, &image) {
+                        return Ok(RootCustody::Held);
+                    }
+                    if register.sealed_object(identity).is_none() {
+                        let inventory = RootInventory::at(store, db, &register, Some(identity)).await?;
+                        if inventory.selected.as_ref() != Some(&root) { return Ok(RootCustody::Held); }
+                    }
+                    RootCustody::Covered
+                } else if family.root_set.live.contains(&(db, identity.0, identity.1)) { RootCustody::Held }
                 else { RootCustody::Unheld }
             }
             rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }

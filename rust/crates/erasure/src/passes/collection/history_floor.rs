@@ -1,5 +1,5 @@
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::durable_roots::{self, ColdRoot, RootRef};
+use rtdb_fold_persisted::durable_roots::{ColdRoot, RootRef};
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_reclaim_ledger::collection::segment_collection_frontier;
 use rtdb_value::coord::Version;
@@ -77,12 +77,9 @@ impl Reclamation<'_> {
         let db = log.database();
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let cut = read_cut(store, db).await?;
-        let objects = durable_roots::root_objects(store, db).await?;
-        let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
-            ColdRoot::Root(root) if cut.published.last() == Some(&root_identity(root)) => Some(root),
-            _ => None,
-        }) else { return Ok(false) };
+        let Some(register) = records.read_root_register(db).await? else { return Ok(true) };
+        let inventory = RootInventory::read(store, db, &register).await?;
+        let Some(newest) = inventory.selected.as_ref() else { return Ok(true) };
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
@@ -98,9 +95,9 @@ impl Reclamation<'_> {
         {
             return Ok(true);
         }
-        for (_, root) in &objects {
+        for (_, root) in &inventory.objects {
             match root {
-                ColdRoot::Root(root) if root_identity(root) == root_identity(newest) => {}
+                ColdRoot::Root(root) if root == newest => {}
                 ColdRoot::Root(root) => {
                     if root.root_publish.writer_history_floor < required {
                         return Ok(true);
@@ -128,6 +125,7 @@ impl Reclamation<'_> {
         let Some(candidate) = certified_collection_version(
             Version(required), Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };
+        if records.read_root_register(db).await?.as_ref() != Some(&register) { return Ok(true); }
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)
     }
