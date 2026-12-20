@@ -277,6 +277,38 @@ theorem take_interval (bounds : Nat × Nat) (rest registry : List (Nat × Nat))
     · exact ⟨bounds, List.mem_cons.mpr (Or.inl rfl), e, he, lo, hi, dest⟩
     · exact ⟨b, List.mem_cons.mpr (Or.inr hb), e, (List.mem_filter.mp he).1, lo, hi, dest⟩
 
+/-- Charge every extracted occurrence even when the member union
+deduplicates its destination. Later overlapping ranges only see survivors. -/
+def intervalWork : List (Nat × Nat) → List (Nat × Nat) → Nat
+  | [], _ => 0
+  | b :: rest, keys =>
+    (keys.filter (fun k => decide (b.1 ≤ k.1 ∧ k.1 < b.2))).length +
+      intervalWork rest (keys.filter (fun k => decide (¬ (b.1 ≤ k.1 ∧ k.1 < b.2))))
+
+theorem interval_work (bounds keys : List (Nat × Nat)) :
+    intervalWork bounds keys ≤ keys.length := by
+  induction bounds generalizing keys with
+  | nil => simp [intervalWork]
+  | cons b rest ih =>
+    have partition (xs : List (Nat × Nat)) :
+        (xs.filter (fun k => decide (b.1 ≤ k.1 ∧ k.1 < b.2))).length +
+        (xs.filter (fun k => decide (¬ (b.1 ≤ k.1 ∧ k.1 < b.2)))).length = xs.length := by
+      induction xs with
+      | nil => rfl
+      | cons x xs h =>
+        by_cases hit : b.1 ≤ x.1 ∧ x.1 < b.2
+        · have keep : ¬ ¬ (b.1 ≤ x.1 ∧ x.1 < b.2) := fun no => no hit
+          simp only [List.filter_cons, decide_eq_true hit, decide_eq_false keep,
+            Bool.false_eq_true, ite_true, ite_false, List.length_cons]
+          omega
+        · simp only [List.filter_cons, decide_eq_false hit, decide_eq_true hit,
+            Bool.false_eq_true, ite_true, ite_false, List.length_cons]
+          omega
+    rw [intervalWork]
+    have count := partition keys
+    have bound := ih (keys.filter (fun k => decide (¬ (b.1 ≤ k.1 ∧ k.1 < b.2))))
+    omega
+
 /-- At a place used once the direct interval scan is the whole
 registry contribution. An unseen last grant can change that decision. -/
 theorem one_interval (direct : List Nat) (bounds : Nat × Nat) (registry : List (Nat × Nat))

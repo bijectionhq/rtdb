@@ -384,7 +384,8 @@ At a place used once it streams each eligible key through MembershipRange::membe
 At repeated places it projects rows once per section, arity, member column and fixed window and partitions ordered keys by destination family.
 Taking a key removes it only from this transient union, so overlapping selectors still hold separate witnesses.
 For P projections and I intervals, charge I ordered projection lookups, the actual histories resolved, and the sum over projections of R row visits, encoding bytes and O((R + I_p) log(R + 2)) ordered comparisons for R candidates and I_p intervals there.
-Every matching key pays for at most one removal per projection, plus destination insertion and byte comparisons.
+Each nonempty selector uses one bounded extraction iterator without cloning a selected key to seek it again.
+Every matching key pays for at most one removal per projection, plus tree rebalancing, destination insertion and byte comparisons.
 Scratch holds all resolved places and their projected key and member bytes until the union finishes.
 Distinct windows can still require P complete passes and a cold scan can differ only at its final grant.
 The original recording walk still observes each selector separately for custody, budget, refusal order and digest.

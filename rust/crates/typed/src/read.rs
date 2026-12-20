@@ -766,9 +766,9 @@ impl RegistryReplay {
         if let Some(keys) = families.get_mut(&membership.family) {
             let (lo, hi) = &membership.range;
             if lo < hi {
-                while let Some(key) = keys.range::<Vec<u8>, _>(lo..hi).next().map(|(key, _)| key.clone()) {
-                    members.insert(keys.remove(&key).expect("selected registry key"));
-                }
+                use std::ops::Bound::{Excluded, Included};
+                let selected = keys.extract_if((Included(lo), Excluded(hi)), |_, _| true);
+                members.extend(selected.map(|(_, member)| member));
             }
         }
         Ok(members)

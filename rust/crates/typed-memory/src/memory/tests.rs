@@ -6775,6 +6775,15 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
             rows.iter(), RowAccess::All, None).unwrap());
     }
     assert_eq!(direct_union, union);
+    let mut team: Vec<_> = dependencies.iter().copied().filter(|d| d.family == b"team").collect();
+    team.sort_by(|x, y| x.range.0.cmp(&y.range.0));
+    let mut both = (*team[0]).clone();
+    both.range.1.clone_from(&team[1].range.1);
+    let mut overlap = read::RegistryReplay::for_ranges([&both, team[1]].into_iter());
+    assert_eq!(overlap.take_members(&grants.def.def, grants.generation, &both,
+        rows.iter(), RowAccess::All, None).unwrap(), BTreeSet::from([a.to_vec()]));
+    assert!(overlap.take_members(&grants.def.def, grants.generation, team[1],
+        rows.iter(), RowAccess::All, None).unwrap().is_empty());
     let mut stale = (*dependencies[0]).clone();
     stale.section.generation += 1;
     assert!(replay.take_members(&grants.def.def, grants.generation, &stale,
