@@ -75,7 +75,7 @@ impl HeldAnswers {
     pub async fn reserve(
         &self, admission: WitnessAdmission, handles: std::collections::BTreeSet<AnswerHandle>,
     ) -> Result<WitnessBatch> {
-        self.custody.reserve(admission, handles).await
+        self.custody.reserve(admission, self.database, handles).await
     }
 
     pub async fn hold(&self, admission: &WitnessBatch, handle: AnswerHandle, body: Vec<u8>) -> Result<()> {
@@ -86,7 +86,7 @@ impl HeldAnswers {
     }
 
     pub async fn confirm(&self, batch: &WitnessBatch) -> Result<()> {
-        self.custody.confirm(batch).await
+        self.custody.confirm(batch, self.database).await
     }
 
     pub async fn get(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
@@ -206,6 +206,27 @@ mod tests {
         let (opened, retirement) = leaf.open_with_retirement(&StorageRoot::root()).unwrap();
         let (store, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
         (Arc::new(store), ObjectRetirement::new(Arc::new(retirement)))
+    }
+
+    #[tokio::test]
+    async fn only_the_issuing_database_can_reserve_and_confirm_its_batch() {
+        let (store, retirement) = answer_store();
+        let home = HeldAnswers::new(store.ephemeral_custody(), Uuid::nil());
+        let other = HeldAnswers::new(store.ephemeral_custody(), Uuid::from_u128(1));
+        let admission = home.admit().await.unwrap();
+        let first = AnswerHandle::from_body(1, b"one");
+        let last = AnswerHandle::from_body(2, b"two");
+        assert!(other.reserve(admission.clone(), [first].into()).await.is_err());
+        assert!(matches!(store.head_fresh(&home.key(first).unwrap()).await, Err(Error::MissingObject(_))));
+        let batch = home.reserve(admission, [first, last].into()).await.unwrap();
+        home.hold(&batch, first, b"one".to_vec()).await.unwrap();
+        home.hold(&batch, last, b"two".to_vec()).await.unwrap();
+        assert!(other.confirm(&batch).await.is_err());
+        home.confirm(&batch).await.unwrap();
+        home.purge_matching(&store, &retirement, |body| Ok(body == b"one")).await.unwrap();
+        assert!(home.confirm(&batch).await.is_err());
+        assert!(home.get(first).await.is_err());
+        assert_eq!(home.get(last).await.unwrap().as_ref(), b"two");
     }
 
     #[tokio::test]

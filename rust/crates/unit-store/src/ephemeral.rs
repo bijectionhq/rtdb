@@ -177,9 +177,9 @@ impl EphemeralCustody {
     /// Announce every key before checking the generation, so even a purge on
     /// another mount must see or revoke every authorized conditional fill.
     pub async fn reserve(
-        &self, admission: WitnessAdmission, handles: BTreeSet<AnswerHandle>,
+        &self, admission: WitnessAdmission, database: Uuid, handles: BTreeSet<AnswerHandle>,
     ) -> rtdb_value::error::Result<WitnessBatch> {
-        if !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
+        if admission.database != database || !admission.provider.ptr_eq(&Arc::downgrade(&self.inner))
             || handles.iter().any(|handle| handle.position < admission.fence.floor || handle.position >= i64::MAX as u64)
         {
             return Err(AnswerReadToken::invalid());
@@ -203,8 +203,8 @@ impl EphemeralCustody {
     }
 
     /// Acknowledge the complete batch only while all of its leases are live.
-    pub async fn confirm(&self, batch: &WitnessBatch) -> rtdb_value::error::Result<()> {
-        if !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
+    pub async fn confirm(&self, batch: &WitnessBatch, database: Uuid) -> rtdb_value::error::Result<()> {
+        if batch.admission.database != database || !batch.admission.provider.ptr_eq(&Arc::downgrade(&self.inner)) {
             return Err(AnswerReadToken::invalid());
         }
         let minimum = batch.tags.keys().map(|handle| handle.position).min().ok_or_else(AnswerReadToken::invalid)?;
@@ -285,13 +285,13 @@ mod tests {
         let bytes = Bytes::from_static(b"witness");
         let before = REGISTER_READS.get();
         let other = AnswerHandle::from_body(2, b"witness");
-        let admission = custody.reserve(admission, BTreeSet::from([lease, other])).await.unwrap();
+        let admission = custody.reserve(admission, db, BTreeSet::from([lease, other])).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
         custody.hold(&admission, db, other, bytes.clone()).await.unwrap();
         custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
         custody.hold(&admission, db, lease, bytes.clone()).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 2);
-        custody.confirm(&admission).await.unwrap();
+        custody.confirm(&admission, db).await.unwrap();
         assert_eq!(REGISTER_READS.get(), before + 3);
         assert_eq!(custody.read_exact(&key, 7).await.unwrap(), bytes);
         assert!(custody.hold(&admission, Uuid::from_u128(1), lease, bytes.clone()).await.is_err());
@@ -316,16 +316,16 @@ mod tests {
         let stale = custody.admit(db).await.unwrap();
         let old = custody.admit(db).await.unwrap();
         let key = witness_key(db, handle).unwrap();
-        let old = custody.reserve(old, BTreeSet::from([handle])).await.unwrap();
+        let old = custody.reserve(old, db, BTreeSet::from([handle])).await.unwrap();
         let old_tag = old.tags[&handle].clone().unwrap();
         store.change_witness_fence(db, WitnessChange::Raise(7)).await.unwrap();
         store.change_witness_fence(db, WitnessChange::Purge).await.unwrap();
-        assert!(custody.reserve(stale, BTreeSet::from([handle])).await.is_err());
+        assert!(custody.reserve(stale, db, BTreeSet::from([handle])).await.is_err());
         retirement.retire_lease(&custody, &key).await.unwrap();
 
         let reopened = crate::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings()).ephemeral_custody();
         let fresh = reopened.admit(db).await.unwrap();
-        let fresh = reopened.reserve(fresh, BTreeSet::from([handle])).await.unwrap();
+        let fresh = reopened.reserve(fresh, db, BTreeSet::from([handle])).await.unwrap();
         let new_tag = fresh.tags[&handle].clone();
         assert_ne!(new_tag.as_ref(), Some(&old_tag));
         assert_eq!(custody.inner.leases.fill(&key, &old_tag, bytes.clone()).await.unwrap(), ReplaceOutcome::Conflict);
@@ -349,7 +349,7 @@ mod tests {
         let handle = AnswerHandle::from_body(7, &bytes);
         let admission = custody.admit(db).await.unwrap();
         let key = witness_key(db, handle).unwrap();
-        let admission = custody.reserve(admission, BTreeSet::from([handle])).await.unwrap();
+        let admission = custody.reserve(admission, db, BTreeSet::from([handle])).await.unwrap();
         let tag = admission.tags[&handle].clone();
         store.change_witness_fence(db, WitnessChange::Raise(8)).await.unwrap();
         retirement.retire_lease(&custody, &key).await.unwrap();

@@ -111,4 +111,47 @@ theorem drain_requires_deadline :
       opened < purged ∧ purged < handed ∧ handed < deadline :=
   ⟨0, 1, 2, 3, by decide⟩
 
+/-- The nonempty reservation map contributes exactly its keys' positions.
+No assumption that they are sorted by cut is required. -/
+theorem batch_floor (floor first : Nat) (rest : List Nat) :
+    floor ≤ rest.foldl min first ↔ ∀ cut ∈ first :: rest, floor ≤ cut := by
+  induction rest generalizing first with
+  | nil => simp
+  | cons next rest ih =>
+    rw [List.foldl_cons, ih]
+    simp [Nat.le_min, and_assoc]
+
+/-- Each address spends the same post-reservation observation, even if a
+later position was filled first. Confirmation applies this law again. -/
+theorem batch_authorized (generation floor : Nat → Nat) (sample validate first : Nat)
+    (rest : List Nat) (same : generation sample = generation validate)
+    (kept : floor validate ≤ rest.foldl min first)
+    (a : Attempt) (issued : a.sample = sample) (checked : a.validate = validate)
+    (bound : a.cut ∈ first :: rest) : Authorized generation floor a := by
+  unfold Authorized
+  rw [issued, checked]
+  exact ⟨same, (batch_floor _ _ _).mp kept a.cut bound⟩
+
+/-- After a lost fill reply the retained bytes, if any, must open under the
+original address. No receipt is reconstructed from the reservation tag. -/
+def redeem {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after floor cut : Nat) (loaded : Option Body) : Option Body :=
+  if before = after ∧ floor ≤ cut ∧ loaded = some expected then loaded else none
+
+theorem redeem_exact {Body : Type} [DecidableEq Body] (expected : Body)
+    (before after floor cut : Nat) (loaded : Option Body) :
+    redeem expected before after floor cut loaded = some expected ↔
+      before = after ∧ floor ≤ cut ∧ loaded = some expected := by
+  unfold redeem
+  split
+  next valid => exact ⟨fun _ => valid, fun _ => valid.2.2⟩
+  next invalid => simp [invalid]
+
+theorem lost_reply_distinguishes_reloads (body : Nat) :
+    redeem body 3 3 7 7 none = none ∧
+    redeem body 3 3 7 7 (some body) = some body ∧
+    redeem body 3 4 7 7 (some body) = none ∧
+    redeem body 3 3 8 7 (some body) = none := by
+  simp [redeem]
+
 end RTDB.Read.WitnessCustody

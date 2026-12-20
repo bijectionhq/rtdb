@@ -29,15 +29,17 @@
         "rust/crates/unit-store/src/ephemeral.rs"
       ],
       "require": {
-        "reservation precedes fence validation and the only fill uses its tag": "(?s)admission\\.database != database \\|\\| !admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?self\\.entropy\\.fill_bytes\\(&mut nonce\\[8\\.\\.\\]\\).*?self\\.inner\\.leases\\.reserve\\(&key, nonce\\)\\.await\\?.*?self\\.inner\\.leases\\.pending\\(&key, &self\\.read_ctx\\.current\\(\\)\\)\\.await\\?.*?let fence = self\\.fence\\(database\\)\\.await\\?;.*?if fence\\.generation != admission\\.generation \\|\\| handle\\.position < fence\\.floor.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?Ok\\(\\(key, reserved\\)\\).*?let \\(key, reserved\\) = self\\.authorize\\(admission, database, handle, &bytes\\)\\.await\\?;.*?if let Some\\(tag\\) = reserved.*?self\\.inner\\.leases\\.fill\\(&key, &tag, bytes\\.clone\\(\\)\\)\\.await\\?.*?Ok\\(found\\) if found == bytes => Ok\\(\\(\\)\\)"
+        "reservation precedes fence validation and the only fill uses its tag": "(?s)if fence\\.generation != admission\\.fence\\.generation \\|\\| minimum < fence\\.floor.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?pub async fn reserve.*?if admission\\.database != database \\|\\| !admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?let minimum = handles\\.iter\\(\\)\\.map\\(\\|handle\\| handle\\.position\\)\\.min\\(\\).*?self\\.check_fence\\(&admission, minimum\\)\\.await\\?;.*?for handle in handles.*?self\\.entropy\\.fill_bytes\\(&mut nonce\\[8\\.\\.\\]\\).*?self\\.inner\\.leases\\.reserve\\(&key, nonce\\)\\.await\\?.*?self\\.inner\\.leases\\.pending\\(&key, &self\\.read_ctx\\.current\\(\\)\\)\\.await\\?.*?tags\\.insert\\(handle, reserved\\);\\s*\\}\\s*let fence = self\\.check_fence\\(&admission, minimum\\)\\.await\\?;.*?Ok\\(WitnessBatch \\{ admission: WitnessAdmission \\{ fence, \\.\\.admission \\}, tags \\}\\).*?pub async fn hold.*?if let Some\\(tag\\) = batch\\.tags\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?.*?self\\.inner\\.leases\\.fill\\(&key, tag, bytes\\.clone\\(\\)\\)\\.await\\?.*?Ok\\(found\\) if found == bytes => Ok\\(\\(\\)\\)",
+        "only bound handles spend a read admission": "(?s)pub async fn hold.*?if batch\\.admission\\.database != database \\|\\| !batch\\.admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?AnswerHandle::from_body\\(handle\\.position, &bytes\\) != handle.*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?batch\\.tags\\.get\\(&handle\\)\\.ok_or_else\\(AnswerReadToken::invalid\\)\\?",
+        "confirmation checks the entire batch on the issuing mount": "(?s)pub async fn confirm.*?if batch\\.admission\\.database != database \\|\\| !batch\\.admission\\.provider\\.ptr_eq\\(&Arc::downgrade\\(&self\\.inner\\)\\).*?return Err\\(AnswerReadToken::invalid\\(\\)\\);.*?let minimum = batch\\.tags\\.keys\\(\\)\\.map\\(\\|handle\\| handle\\.position\\)\\.min\\(\\).*?self\\.check_fence\\(&batch\\.admission, minimum\\)\\.await\\.map\\(drop\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/database/src/read_tokens.rs"
+        "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "only bound handles spend a read admission": "(?s)if !handles\\.contains\\(&handle\\) \\{ return Err\\(AnswerReadToken::invalid\\(\\)\\); \\}.*?self\\.answers\\.home\\.hold\\(admission, handle, body\\)\\.await\\?;"
+        "the adapter confirms after sealing the batch": "(?s)wire\\.answer_recipe = observation\\.recipe\\.into\\(\\);.*?read\\.confirm_answers\\(&tokens\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;"
       }
     },
     {
@@ -45,7 +47,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "the admitted mask covers each held component": "(?s)self\\.recorded_answers\\.iter\\(\\)\\.chain\\(self\\.fuse_records\\.values\\(\\)\\.flatten\\(\\)\\)\\.flatten\\(\\).*?head\\.fold\\(\\)\\.check_answer_erasure\\(answer\\.erasure\\(\\)\\)\\?;.*?handles\\.insert\\(answer\\.record_parts\\(\\)\\?\\.0\\);.*?self\\.custody = Some\\(\\(admission, handles\\)\\);"
+        "the admitted mask covers each held component": "(?s)self\\.recorded_answers\\.iter\\(\\)\\.chain\\(self\\.fuse_records\\.values\\(\\)\\.flatten\\(\\)\\)\\.flatten\\(\\).*?head\\.fold\\(\\)\\.check_answer_erasure\\(answer\\.erasure\\(\\)\\)\\?;.*?handles\\.insert\\(answer\\.record_parts\\(\\)\\?\\.0\\);.*?self\\.custody = Some\\(tokens\\.reserve_answers\\(admission, handles\\)\\.await\\?\\);.*?if let Some\\(batch\\) = &self\\.custody \\{ tokens\\.confirm_answers\\(batch\\)\\.await\\?; \\}"
       }
     },
     {
@@ -53,7 +55,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "recording samples custody before opening the masks": "(?s)let custody = if record_answers && !strict_scan.*?Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\).*?let \\(admission, captured_head\\) = match at.*?self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?.*?rows\\.bind_answers\\(custody, &head\\)\\?;"
+        "recording samples custody before opening the masks": "(?s)let custody = if record_answers && !strict_scan.*?Some\\(self\\.tokens\\.admit_answers\\(\\)\\.await\\?\\).*?let \\(admission, captured_head\\) = match at.*?self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?.*?rows\\.bind_answers\\(&self\\.tokens, custody, &head\\)\\.await\\?;"
       }
     },
     {
