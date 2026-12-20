@@ -94,10 +94,10 @@ def dependency_sources(specs, package, lake, emit):
     raise ValueError(f"missing Logkeeper source at locked revision {revision}")
 
 
-def generate(specs, replacements=None):
+def generate(specs, replacements=None, *, selftest=False):
     runner = load_portable_runner()
-    project = runner.Project(ROOT, LINK, PACKAGE, "RTDB.Link", "Std",
-                             runner.load_generators(LINK / "mappings.py"))
+    generators = None if selftest else runner.load_generators(LINK / "mappings.py")
+    project = runner.Project(ROOT, LINK, PACKAGE, "RTDB.Link", "Std", generators)
     areas = [SimpleNamespace(name=name, specs=files, types={})
              for name, files in specs.items()]
     return runner.generate(project, areas, replacements)
@@ -147,7 +147,7 @@ def theorem_range(theorem, contents):
     return contents.count("\n", 0, start.start()) + 1, contents.count("\n", 0, end) + 1
 
 
-def check_control(lake, package, specs, proof, baseline, control, dependencies):
+def check_control(lake, package, specs, proof, baseline, control, dependencies, *, selftest=False):
     original_proof = proof.read_text()
     source_path = control.get("file")
     generated = package / MODULE / "Generated.lean"
@@ -155,7 +155,7 @@ def check_control(lake, package, specs, proof, baseline, control, dependencies):
         proof.write_text(replace_once(original_proof, control))
     else:
         source = dependencies[source_path] if source_path in dependencies else (ROOT / source_path).read_text()
-        generated.write_text(generate(specs, {**dependencies, source_path: replace_once(source, control)}))
+        generated.write_text(generate(specs, {**dependencies, source_path: replace_once(source, control)}, selftest=selftest))
     try:
         build(lake, package, "RTDB.Link.Generated")
         result = run(lake, package, "env", "lean", "--json", str(proof.relative_to(package)))
@@ -222,7 +222,7 @@ def main():
         package = Path(tmp)
         module = prepare_package(package, args.selftest)
         dependencies = dependency_sources(specs, package, args.lake, False)
-        baseline = generate(specs, dependencies)
+        baseline = generate(specs, dependencies, selftest=args.selftest)
         generated = module / "Generated.lean"
         for area, files in specs.items():
             generated.write_text(baseline)
@@ -235,7 +235,7 @@ def main():
             controls = json.loads(controls_file.read_text()) if controls_file.is_file() else []
             print(f"{area}: equivalences and axiom audit passed", flush=True)
             for control in controls:
-                check_control(args.lake, package, specs, proof, baseline, control, dependencies)
+                check_control(args.lake, package, specs, proof, baseline, control, dependencies, selftest=args.selftest)
 
 
 if __name__ == "__main__":
