@@ -117,7 +117,10 @@ impl<'a> ErasureRecords<'a> {
         let at = |time: Option<i64>| time.map(Timestamp);
         let frames_destroyed_at = record_at(purge.logs.values().map(|log| at(log.frames_destroyed)));
         let images_retired_at = record_at(purge.logs.values().map(|log| at(log.images_retired)));
-        let evidence = purge.progress;
+        let mut evidence = purge.progress;
+        evidence.audited.extend(evidence.physical_reviews.iter().map(|(at, digest)| {
+            format!("review:{at:016x}:{}", rtdb_value::ordered_hex::hex_bytes(digest))
+        }));
         let routers_at = record_at(routers.iter().map(|retirement| at(evidence.router_retired_at.get(retirement).copied())));
         let evidence = PurgeFacts {
             erased, databases,
@@ -338,6 +341,7 @@ impl MemberPurge {
         self.progress.index_sections = add(self.progress.index_sections, member.progress.index_sections)?;
         self.progress.settled = self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right));
         self.progress.audited.extend(member.progress.audited);
+        self.progress.physical_reviews.extend(member.progress.physical_reviews);
         self.progress.keyrings.extend(member.progress.keyrings);
         self.progress.landed.extend(member.progress.landed);
         self.progress.judged.extend(member.progress.judged);

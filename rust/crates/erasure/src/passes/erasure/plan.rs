@@ -81,8 +81,19 @@ impl SourceCut {
     /// Whether the receipt at `recorded` was decided before the erase.
     fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
 
-    pub(super) fn audit_name(self, object: &ObjectKey) -> String {
-        format!("source-cut:{}:{:016x}:{}", rtdb_value::ordered_hex::hex_bytes(&self.line.0), self.through, crate::progress::audited_name(object))
+    pub(super) fn audit_name(self, table: &TableRef, object: &ObjectKey) -> String {
+        use sha2::{Digest, Sha256};
+
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.erase.audit-view.v1");
+        hash.update(self.line.0);
+        hash.update(self.through.to_be_bytes());
+        hash.update(self.below.to_be_bytes());
+        for part in [table.schema.as_bytes(), table.table.as_bytes(), object.as_str().as_bytes()] {
+            hash.update((part.len() as u64).to_be_bytes());
+            hash.update(part);
+        }
+        rtdb_value::ordered_hex::hex_bytes(&hash.finalize())
     }
 }
 
@@ -712,7 +723,10 @@ mod tests {
         assert_eq!(inherited.slot(&table, iid, time, 8, 0), None);
         assert_eq!(own.subjects(&subjects).slot(&table, iid, time, 8, 0), Some(Slot::Tombstone));
         let physical = ObjectKey::new("data/object").unwrap();
-        assert_ne!(source.audit_name(&physical), own.audit_name(&physical));
+        let name = source.audit_name(&table, &physical);
+        assert_ne!(name, own.audit_name(&table, &physical));
+        assert_ne!(name, source.audit_name(&TableRef::new("other", "docs"), &physical));
+        assert_ne!(name, SourceCut { below: 4, ..source }.audit_name(&table, &physical));
         assert!(sources.bind(database_id(Uuid::from_u128(99))).is_err());
     }
 

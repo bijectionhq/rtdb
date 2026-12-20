@@ -1806,7 +1806,7 @@ mod erase_retirement {
             EraseProgress::Covered { db: DATABASE.into_bytes(), through: position },
             EraseProgress::Settled { at_micros: Some(25), family_mask_digest: historical.evidence.family_mask_digest },
             EraseProgress::FramesDestroyed { db: DATABASE.into_bytes(), through: position, at_micros: 30 },
-            EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, keyrings: original, lower: 25, at_micros: 26 },
+            EraseProgress::ImagesRetired { db: DATABASE.into_bytes(), through: position, inventory: [8; 32], keyrings: original, lower: 25, at_micros: 26 },
         ] {
             records.write(DATABASE, position, &fact).await.unwrap();
         }

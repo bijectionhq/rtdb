@@ -8,6 +8,7 @@
 //! object moves through them, so an object that moves during the review is seen in at least one.
 
 use rtdb_log::{DatabaseLog, Witnessed};
+use sha2::{Digest, Sha256};
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, root_ref}, history::DbHead};
 use rtdb_reclaim_ledger::collection::Claim;
 use rtdb_unit_store::{publication::claims::Claimant, unit_name::KeyFamily};
@@ -66,6 +67,27 @@ fn holds_rows(key: &ObjectKey) -> Result<bool> {
     Ok(matches!(KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch))
 }
 
+/// One review commits to each retained image and each independently named upload, including inherited claims.
+/// Root digests bind inline samples even when compaction preserves the logical version.
+fn image_inventory(
+    member: Uuid, roots: &BTreeSet<(Uuid, u64, [u8; 32])>, names: BTreeSet<(u8, [u8; 32])>,
+) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.erase.image-inventory.v1");
+    hash.update(member.as_bytes());
+    hash.update((roots.len() as u64).to_be_bytes());
+    for (owner, through, digest) in roots {
+        hash.update(owner.as_bytes());
+        hash.update(through.to_be_bytes());
+        hash.update(digest);
+    }
+    for (kind, name) in names {
+        hash.update([kind]);
+        hash.update(name);
+    }
+    hash.finalize().into()
+}
+
 impl Collector {
     /// Records that `log`'s database stores no catalog image, census page or unrooted upload the erase at `position` of
     /// `issuer` covers once its collection records prove it, and otherwise says what holds one. Wakes no database.
@@ -86,9 +108,9 @@ impl Collector {
             return Ok(Standing::owed(ImagesHeld::KeyLease, entry.erase_by, now));
         }
         match self.images_through(member, issuer, position, now, &entry.units).await? {
-            Ok(through) => {
+            Ok((through, inventory)) => {
                 self.record(issuer, position, &EraseProgress::ImagesRetired {
-                    db: *member.as_bytes(), through, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
+                    db: *member.as_bytes(), through, inventory, keyrings: evidence.keyrings_digest(), lower: now.lower().0, at_micros: now.upper().0,
                 }).await?;
                 let current = EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
                     .evidence(issuer, position).await?;
@@ -104,11 +126,11 @@ impl Collector {
     /// The oldest root `member` keeps, once everything it stores reflects the erase; zero where it keeps none.
     async fn images_through(
         &self, member: Uuid, issuer: Uuid, position: u64, now: Witnessed, units: &[[u8; 32]],
-    ) -> Result<std::result::Result<u64, ImagesHeld>> {
+    ) -> Result<std::result::Result<(u64, [u8; 32]), ImagesHeld>> {
         let store = self.storage.store();
         let records = CollectionRecords::new(store.as_ref());
         if let Some(disposal) = records.disposal_settled(member).await? {
-            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok(disposal.end) } else { Err(ImagesHeld::KeyLease) });
+            return Ok(if disposal.lease_deadline.judge(now) == DeadlineVerdict::Past { Ok((disposal.end, image_inventory(member, &BTreeSet::new(), BTreeSet::new()))) } else { Err(ImagesHeld::KeyLease) });
         }
         if self.storage.fork_staging(rtdb_store::register::Db(member))?.has_writers().await? {
             return Ok(Err(ImagesHeld::Upload));
@@ -169,6 +191,14 @@ impl Collector {
             if holds_rows(&key)? && self.stores(&key).await? { return Ok(Err(ImagesHeld::Retired)); }
         }
 
+        let mut names = BTreeSet::new();
+        let mut record = |kind: u8, key: &ObjectKey| {
+            names.insert((kind, <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes()))));
+        };
+        for claim in claims.values().chain(inherited.iter().flat_map(|map| map.values())).flatten() {
+            record(0, &claim.key);
+        }
+        for key in &superseded { record(1, key); }
         let mut unproven = BTreeMap::new();
         // Read after the claims: a later erase's upload is claimed only once the failure before it is recorded.
         let audit_failed = EraseProgressRecords::new(store.as_ref(), self.storage.domain_name()).evidence(issuer, position).await?.audit_failed;
@@ -186,6 +216,7 @@ impl Collector {
             }
         }
         for page in pages {
+            record(2, &page.key);
             if !claims.contains_key(&page.key) && !superseded.contains(&page.key) {
                 unproven.insert(page.key, ImagesHeld::Unregistered);
             }
@@ -221,7 +252,7 @@ impl Collector {
                 return Ok(Err(ImagesHeld::KeyLease));
             }
         }
-        Ok(Ok(oldest.unwrap_or_default()))
+        Ok(Ok((oldest.unwrap_or_default(), image_inventory(member, roots, names))))
     }
 
     /// Every database `member` descends from, whose erase jobs reach its files: those its newest root names and those the
@@ -281,6 +312,12 @@ mod tests {
     use super::*;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
+
+    #[test]
+    fn equal_cut_and_count_do_not_identify_a_restored_image() {
+        let inventory = |digest| image_inventory(DATABASE, &[(DATABASE, 7, digest)].into(), BTreeSet::new());
+        assert_ne!(inventory([1; 32]), inventory([2; 32]));
+    }
 
     fn claims(claimants: &[Claimant]) -> Vec<Claim> {
         let object = ObjectKey::new("catalog/ab/page").unwrap();

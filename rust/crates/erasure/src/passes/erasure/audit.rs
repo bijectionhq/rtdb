@@ -93,7 +93,7 @@ pub(super) struct ContentAudit<'a> {
     dependencies: super::plan::ReceiptDependencies,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    /// Each object read clean, by [`audited_name`]: by an earlier pass, or by this one.
+    /// Each object read clean, by source view and role: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
     /// Clean verdicts read since the last checkpoint.
     pending: BTreeSet<String>,
@@ -164,7 +164,7 @@ impl<'a> ContentAudit<'a> {
         let held = self.dependencies.may_hold(table, file, self.closed_units)?;
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
-        let name = source.audit_name(&key);
+        let name = source.audit_name(table, &key);
         let name = if held { format!("held-attachment:{name}") } else { name };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
@@ -194,7 +194,7 @@ impl<'a> ContentAudit<'a> {
         let mut read = Read::Clean;
         for held in &file.sections {
             let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
-            let name = source.audit_name(&key);
+            let name = format!("section:{}", source.audit_name(table, &key));
             let found = match self.known(&name) {
                 Some(known) => known,
                 None if !self.admit() => Read::Unread,

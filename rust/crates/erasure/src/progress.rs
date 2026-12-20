@@ -84,7 +84,7 @@ pub enum EraseProgress {
     /// `db` stores no catalog image, census page or unrooted upload that can hold what the erase covers: every root it
     /// keeps, the oldest at `through`, reflects the erase, and collection finished with everything older.
     /// `lower` and `at_micros` are the lower and upper bounds of the keeper witness that judged it.
-    ImagesRetired { db: [u8; 16], through: u64, keyrings: [u8; 32], lower: i64, at_micros: i64 },
+    ImagesRetired { db: [u8; 16], through: u64, inventory: [u8; 32], keyrings: [u8; 32], lower: i64, at_micros: i64 },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row.
     AuditFailed { family_mask_digest: [u8; 32] },
@@ -93,6 +93,8 @@ pub enum EraseProgress {
 /// What the erase job recorded for one erase, read from its progress records at once.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseEvidence {
+    /// Verified physical review records, scoped to their original job even when a later pass discharges it.
+    pub physical_reviews: BTreeSet<(u64, [u8; 32])>,
     /// The newest root through which each database was covered.
     pub covered: BTreeMap<Uuid, u64>,
     /// The oldest root through which each database was covered: the first one to hold no file the erase reached.
@@ -457,12 +459,19 @@ impl<'a> EraseProgressRecords<'a> {
     /// its key name, and decoded. Any malformed key, opening error, digest mismatch, or decode
     /// error aborts the call.
     pub async fn read_all(&self, issuer: Uuid, position: u64) -> Result<Vec<EraseProgress>> {
+        Ok(self.open_records(issuer, position).await?.into_values().collect())
+    }
+
+    async fn open_records(&self, issuer: Uuid, position: u64) -> Result<BTreeMap<[u8; 32], EraseProgress>> {
         let prefix = self.position_prefix(issuer, position);
-        let mut records = Vec::new();
+        let mut records = BTreeMap::new();
         for object in self.store.list(Some(&ObjectKey::new(prefix.clone())?)).await? {
-            let expected_digest = parse_progress_digest(&prefix, &object.key)?;
+            let digest = parse_progress_digest(&prefix, &object.key)?;
             let bytes = self.store.read_object(&object.key, ObjectRead::Whole).await?;
-            records.push(verify_and_decode(&object.key, expected_digest, &bytes)?);
+            let record = verify_and_decode(&object.key, digest, &bytes)?;
+            if records.insert(digest, record).is_some() {
+                return Err(fault("The erase progress inventory repeats a physical record"));
+            }
         }
         Ok(records)
     }
@@ -500,7 +509,12 @@ impl<'a> EraseProgressRecords<'a> {
     /// Every fact the erase job recorded for `(issuer, position)`, from one verified read.
     pub async fn evidence(&self, issuer: Uuid, position: u64) -> Result<EraseEvidence> {
         let mut out = EraseEvidence::default();
-        for record in self.read_all(issuer, position).await? {
+        for (digest, record) in self.open_records(issuer, position).await? {
+            if matches!(&record, EraseProgress::FramesDestroyed { .. } | EraseProgress::ImagesRetired { .. }
+                | EraseProgress::Disposed { .. } | EraseProgress::RouterRetired { .. } | EraseProgress::RewriteClaimed { .. })
+            {
+                out.physical_reviews.insert((position, digest));
+            }
             match record {
                 EraseProgress::Covered { db, through } => {
                     let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
@@ -556,7 +570,7 @@ impl<'a> EraseProgressRecords<'a> {
                     let found = out.held_frames.entry(db).or_insert((since_micros, held));
                     *found = (*found).max((since_micros, held));
                 }
-                EraseProgress::ImagesRetired { db, through: _, keyrings, lower, at_micros } => {
+                EraseProgress::ImagesRetired { db, keyrings, lower, at_micros, .. } => {
                     out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
                     out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
                 }
@@ -900,10 +914,13 @@ mod tests {
         assert!(recovered.reader_leases_expired(100));
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         EraseProgressRecords::new(sealing.as_ref(), "test").write(issuer, 7, &EraseProgress::ImagesRetired {
-            db: *issuer.as_bytes(), through: 7, keyrings: recovered.keyrings_digest(), lower: 100, at_micros: 101,
+            db: *issuer.as_bytes(), through: 7, inventory: [8; 32], keyrings: recovered.keyrings_digest(), lower: 100, at_micros: 101,
         }).await.unwrap();
         keys.publish().await.unwrap();
-        assert!(reader.evidence(issuer, 7).await.unwrap().images_retired(issuer));
+        let retired = reader.evidence(issuer, 7).await.unwrap();
+        assert!(retired.images_retired(issuer));
+        assert!(retired.physical_reviews.is_superset(&recovered.physical_reviews));
+        assert_eq!(retired.physical_reviews.len(), recovered.physical_reviews.len() + 1);
         let (keys, sealing) = sealing_handle(&units, issuer).await;
         let writer = EraseProgressRecords::new(sealing.as_ref(), "test");
         writer.write(issuer, 7, &intent(8, 150)).await.unwrap();
