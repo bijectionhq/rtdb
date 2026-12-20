@@ -2,7 +2,7 @@
 
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::register::RegisterStore;
-use rtdb_typed::purge::PurgeEvidence;
+use rtdb_typed::purge::{PurgeEvidence, StoreSurface};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -59,11 +59,20 @@ enum Receipt {
 pub struct PurgeArchive<'a> {
     registers: &'a RegisterStore,
     domain: &'a str,
+    recovery_history: bool,
 }
 
 impl<'a> PurgeArchive<'a> {
-    pub fn new(registers: &'a RegisterStore, domain: &'a str) -> Self {
-        Self { registers, domain }
+    pub(crate) fn new(registers: &'a RegisterStore, domain: &'a str, recovery_history: bool) -> Self {
+        Self { registers, domain, recovery_history }
+    }
+
+    fn check(&self, receipt: &ArchivedPurge, issuer: Uuid, position: u64) -> Result<()> {
+        receipt.check(issuer, position)?;
+        if self.recovery_history && !receipt.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica) {
+            return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt omits configured recovery history"));
+        }
+        Ok(())
     }
 
     fn key(&self, issuer: Uuid, position: u64) -> Result<String> {
@@ -76,12 +85,12 @@ impl<'a> PurgeArchive<'a> {
             return Ok(None);
         };
         let Receipt::Published(receipt) = record.value else { return Ok(None) };
-        receipt.check(issuer, position)?;
+        self.check(&receipt, issuer, position)?;
         Ok(Some(receipt))
     }
 
     pub async fn prepare(&self, issuer: Uuid, position: u64, receipt: ArchivedPurge) -> Result<()> {
-        receipt.check(issuer, position)?;
+        self.check(&receipt, issuer, position)?;
         let key = self.key(issuer, position)?;
         // Losing create is safe: publish opens and checks the winner at this same key.
         let _ = cas(self.registers, &key, None, &Receipt::Prepared(receipt)).await?;
@@ -94,11 +103,11 @@ impl<'a> PurgeArchive<'a> {
         let record = read::<Receipt>(self.registers, &key).await?.ok_or_else(missing)?;
         match record.value {
             Receipt::Published(receipt) => {
-                receipt.check(issuer, position)?;
+                self.check(&receipt, issuer, position)?;
                 Ok(receipt)
             }
             Receipt::Prepared(receipt) => {
-                receipt.check(issuer, position)?;
+                self.check(&receipt, issuer, position)?;
                 if cas(self.registers, &key, Some(&record.tag), &Receipt::Published(receipt.clone())).await?.applied().is_some() {
                     return Ok(receipt);
                 }
@@ -112,7 +121,7 @@ impl<'a> PurgeArchive<'a> {
 mod tests {
     use super::*;
     use rtdb_log::terminal_register::Registers;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, StoreSurface, SurfaceLine, SurfaceState};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState};
     use rtdb_value::coord::Cut;
 
     fn receipt(issuer: Uuid, position: u64) -> ArchivedPurge {
@@ -143,18 +152,38 @@ mod tests {
         let mut original = receipt(issuer, 8);
         original.evidence.databases.push(child);
         original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::DisposedEnd(12));
-        let archive = PurgeArchive::new(registers.objects(), "domain");
+        let archive = PurgeArchive::new(registers.objects(), "domain", false);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert!(archive.prepare(issuer, 9, original.clone()).await.is_err());
         archive.prepare(issuer, 8, original.clone()).await.unwrap();
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
 
         let later = ArchivedPurge { observed: Timestamp(91), ..original.clone() };
-        let reopened = PurgeArchive::new(registers.objects(), "domain");
+        let reopened = PurgeArchive::new(registers.objects(), "domain", false);
         reopened.prepare(issuer, 8, later).await.unwrap();
         assert_eq!(reopened.publish(issuer, 8).await.unwrap(), original);
         assert_eq!(archive.publish(issuer, 8).await.unwrap(), original);
         assert_eq!(reopened.read(issuer, 8).await.unwrap(), Some(original));
+    }
+
+    #[tokio::test]
+    async fn recovery_history_cannot_publish_or_reopen_a_proposal_missing_replica() {
+        let registers = Registers::in_memory();
+        let issuer = Uuid::from_u128(1);
+        let local = PurgeArchive::new(registers.objects(), "domain", false);
+        let recovery = PurgeArchive::new(registers.objects(), "domain", true);
+        let proposed = receipt(issuer, 8);
+        assert!(recovery.prepare(issuer, 8, proposed.clone()).await.is_err());
+        local.prepare(issuer, 8, proposed).await.unwrap();
+        assert!(recovery.publish(issuer, 8).await.is_err());
+        local.publish(issuer, 8).await.unwrap();
+        assert!(recovery.read(issuer, 8).await.is_err());
+
+        let mut complete = receipt(issuer, 9);
+        let replica = SurfaceLine { surface: StoreSurface::Replica, ..complete.evidence.surfaces[0].clone() };
+        complete.evidence.surfaces.push(replica);
+        recovery.prepare(issuer, 9, complete.clone()).await.unwrap();
+        assert_eq!(recovery.publish(issuer, 9).await.unwrap(), complete);
     }
 
     #[test]
@@ -182,7 +211,7 @@ mod tests {
         let issuer = Uuid::from_u128(1);
         let mut pending = receipt(issuer, 8);
         pending.evidence.surfaces[0].state = SurfaceState::Pending;
-        let archive = PurgeArchive::new(registers.objects(), "domain");
+        let archive = PurgeArchive::new(registers.objects(), "domain", false);
         assert!(archive.prepare(issuer, 8, pending).await.is_err());
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
     }

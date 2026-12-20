@@ -1047,7 +1047,7 @@ impl Collector {
             Ok(None) => return Ok(ArchiveVisit::Pending),
             Ok(Some(_)) => {}
         }
-        let receipt = marks.purge_archive().publish(issuer, position).await?;
+        let receipt = marks.purge_archive(store).publish(issuer, position).await?;
         Ok(if self.settle_archived(&receipt, turn).await? { ArchiveVisit::Reviewed } else { ArchiveVisit::Pending })
     }
 

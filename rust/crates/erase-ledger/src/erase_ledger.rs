@@ -195,8 +195,8 @@ impl MaskingMarks {
         Self { registers, domain, clock, held: Arc::default() }
     }
 
-    pub fn purge_archive(&self) -> super::purge_archive::PurgeArchive<'_> {
-        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain)
+    pub fn purge_archive(&self, store: &UnitStore) -> super::purge_archive::PurgeArchive<'_> {
+        super::purge_archive::PurgeArchive::new(self.registers.objects(), &self.domain, store.has_recovery_history())
     }
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.

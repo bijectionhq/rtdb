@@ -146,7 +146,7 @@ impl ErasureStorage {
     }
 
     pub(crate) fn purge_archive(&self) -> Option<rtdb_erase_ledger::purge_archive::PurgeArchive<'_>> {
-        self.masking_marks.as_ref().map(MaskingMarks::purge_archive)
+        self.masking_marks.as_ref().map(|marks| marks.purge_archive(self.store.as_ref()))
     }
 
     pub(crate) async fn purge_positions(&self, issuer: Uuid) -> Result<(Vec<u64>, bool)> {

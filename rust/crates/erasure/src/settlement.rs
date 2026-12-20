@@ -55,7 +55,7 @@ impl<'a> ErasureRecords<'a> {
     }
 
     fn purge_archive(&self) -> Option<PurgeArchive<'a>> {
-        self.marks.map(MaskingMarks::purge_archive)
+        self.marks.map(|marks| marks.purge_archive(self.store))
     }
 
     /// The archived purged state of the erase at `position`, once retirement has collected its ledger entry.
