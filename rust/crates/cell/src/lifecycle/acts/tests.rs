@@ -503,8 +503,19 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
 
     *trace.fail_next_exact_report.lock() = true;
     assert!(acts.resume(db, 12, cut, order.clone(), DueSet::empty()).await.is_err());
-    let replayed = acts.resume(db, 12, cut, order, DueSet::empty()).await.unwrap();
-    assert!(matches!(replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == id));
+    let replayed = acts.resume(db, 12, cut, order.clone(), DueSet::empty()).await.unwrap();
+    assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == &id));
+    let pool = Pool::new("p1");
+    let rival = rtdb_cell_records::records::ReceiptRecord {
+        request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None,
+        outcome: None, issued_at_millis: order.key.issued_at_millis,
+    };
+    assert!(acts.records.begin_receipt(&pool, &order.key, &rival).await.unwrap().is_ok());
+    acts.records.finish_receipt(&pool, &order.key, rival.request_fingerprint, replayed.clone()).await.unwrap();
+    let result = acts.records.finish_receipt(&pool, &order.key, order.fingerprint, replayed.clone()).await.unwrap();
+    let rtdb_store::register::UpdateOutcome::Unchanged(Some(held)) = result else { panic!("expected rival receipt") };
+    assert_eq!(held.value.outcome.as_ref(), Some(&replayed));
+    assert_eq!(suspension::confirms_resume(&held.value, &order, &replayed).unwrap_err().code, rtdb_log::errors::LOG_UNKNOWN);
     assert_eq!(trace.events.lock().iter().filter(|event| event.starts_with("seat:v")).count(), 1);
 }
 

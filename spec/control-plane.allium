@@ -2550,6 +2550,8 @@ rule ReportArmsInvitationsBeforeRecord {
     -- A cover over a stored record therefore joins its set toward firing and keeps the record's own position, so it outranks no exact report of the tenure that stays when the seal is refused.
     -- A cover below the stored position is ignored, and a cover with no stored record is stored at its own position, below every exact report at that version.
     -- The exact report after a seal that ends or parks the head names the committed head version and physical log position returned by that seal.
+    -- Before replacing a completed Resume, both the initial receipt and any finish result must match the selected request fingerprint and exact outcome to confirm retention.
+    -- A conflicting record leaves Resume unsettled even when its outcome alone matches.
     -- The exact report of a seat or a completed Resume names the writer epoch it seated, the version of the seal that began the tenure, and not the later version of a standing written over that head.
     -- A writer-derived exact report names the same epoch across every roll and orders within it by the physical position the writer has applied on its own log.
     -- A report ranked at a version a roll or an annex write reached inside a tenure would make every later report of that tenure stale.

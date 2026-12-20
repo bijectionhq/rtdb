@@ -154,17 +154,14 @@ impl LifecycleActs {
         let key = self.records.receipt_key(pool, &order.key)?;
         let receipt = self.records.receipts().read(&key).await?;
         if let Some(record) = receipt {
-            if record.value.request_fingerprint != order.fingerprint {
-                return Err(resume_unsettled());
-            }
             let outcome = resume_outcome(completed);
-            if let Some(recorded) = record.value.outcome {
-                return if recorded == outcome { Ok(()) } else { Err(resume_unsettled()) };
+            if confirms_resume(&record.value, order, &outcome)? {
+                return Ok(());
             }
             self.report_resume(db, completed).await?;
             match self.records.finish_receipt(pool, &order.key, order.fingerprint, outcome.clone()).await? {
                 UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record))
-                    if record.value.outcome.as_ref() == Some(&outcome) => return Ok(()),
+                    if confirms_resume(&record.value, order, &outcome)? => return Ok(()),
                 _ => {}
             }
         }
@@ -182,6 +179,21 @@ impl LifecycleActs {
         self.heads.run_hygiene(db).await
     }
 
+}
+
+pub(super) fn confirms_resume(
+    record: &rtdb_cell_records::records::ReceiptRecord,
+    order: &ResumeOrder,
+    outcome: &LifecycleOutcome,
+) -> Result<bool> {
+    if record.request_fingerprint != order.fingerprint {
+        return Err(resume_unsettled());
+    }
+    match &record.outcome {
+        None => Ok(false),
+        Some(held) if held == outcome => Ok(true),
+        Some(_) => Err(resume_unsettled()),
+    }
 }
 
 fn resume_outcome(completed: &CompletedResume) -> LifecycleOutcome {

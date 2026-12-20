@@ -1,4 +1,5 @@
 import Std
+import Logkeeper.Catalog
 
 set_option linter.unusedSimpArgs false
 
@@ -233,6 +234,42 @@ theorem admission_touches_only_its_own_key {Key Out : Type} [DecidableEq Key] (p
       · simp [held, same]
     | none => simp [held, finish, begin, update, different]
 
+open Logkeeper.Catalog.Factors
+
+/-- Only the completed part of a held record. Retain the binding when
+projecting the outcome, even on an unchanged finish. -/
+def completion {Out : Type} (r : Receipt Out) : Option (Nat × Out) :=
+  r.outcome.map (fun o => (r.fingerprint, o))
+
+/-- The cut is relative to the conditional write, not to the return from
+finish. The held record is the one at that cut, possibly a rival's. -/
+theorem finish_reload {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
+    (key : Key) (fingerprint : Nat) (outcome : Out) (published : Bool)
+    (r : Receipt Out) (held : pool.receipts key = some r) :
+    ((if published then finish pool key fingerprint outcome else pool).receipts key).bind completion =
+      publish (completion r)
+        (if r.fingerprint = fingerprint then some (fingerprint, outcome) else none) published := by
+  have image :
+      ((if published then finish pool key fingerprint outcome else pool).receipts key).bind completion =
+        (publish r.outcome (if r.fingerprint = fingerprint then some outcome else none) published).map
+          (fun o => (r.fingerprint, o)) := by
+    cases published <;> cases ho : r.outcome <;> by_cases same : r.fingerprint = fingerprint <;>
+      simp [finish, held, ho, same, update_same, completion, publish]
+  rw [image, reload_step]
+  by_cases same : r.fingerprint = fingerprint <;> simp [same, completion]
+
+/-- A lost reply after publication cannot authorize another dispatch
+while admission remains open, even when the new proposal differs. -/
+theorem retry_after_lost_finish {Key Out : Type} [DecidableEq Key] (pool : Pool Key Out)
+    (key : Key) (fp : Nat) (first next : Out) (issued now skew : Int)
+    (pending : pool.receipts key = some ⟨fp, none⟩)
+    (openKey : checks (Out := Out) issued now skew pool.expiredThrough = none) :
+    let saved := finish pool key fp first
+    admitRequest saved key issued now skew fp next = (.replayed first, saved) := by
+  apply a_recorded_key_replays_without_dispatching
+  · simpa [finish, pending, update] using openKey
+  · simp [finish, pending, update_same]
+
 /-! Negative controls: each guard-ablated step breaks the law named beside it. -/
 
 namespace Controls
@@ -244,6 +281,10 @@ private def finished : Pool Nat Nat := ⟨fun key => if key = 1 then some ⟨7, 
 /-- `finish_receipt` without its unfinished-receipt guard (`a_recorded_outcome_is_never_overwritten`). -/
 private def finishOverwriting (pool : Pool Nat Nat) (key fingerprint outcome : Nat) : Pool Nat Nat :=
   update pool key ⟨fingerprint, some outcome⟩
+
+theorem equal_outcome_does_not_confirm_a_rival :
+    ((finish finished 1 8 3).receipts 1).bind completion = some (7, 3) ∧
+      (admitRequest (finish finished 1 8 3) 1 20 20 5 8 3).1 = .conflict := by decide
 
 theorem a_finish_without_its_guard_overwrites_the_recorded_outcome :
     (finishOverwriting finished 1 7 4).receipts 1 = some ⟨7, some 4⟩ ∧
