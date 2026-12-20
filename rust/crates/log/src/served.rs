@@ -59,6 +59,16 @@ struct Walk {
     steps: usize,
 }
 
+trait ReadGenesis {
+    fn read(&mut self, walk: &Walk) -> impl std::future::Future<Output = logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>> + Send;
+}
+
+impl ReadGenesis for &(dyn SegmentReads + '_) {
+    async fn read(&mut self, walk: &Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef> {
+        self.genesis(&walk.db, walk.at, &walk.members).await
+    }
+}
+
 /// What settlements decided and the settler has not yet put in the log.
 #[derive(Default)]
 struct Owed {
@@ -202,12 +212,12 @@ impl Revocations {
     /// segment's end (at most [`MAX_LINEAGE_WALK`] segments a pass, resumed at the next), then appends every owed record
     /// and applies it. Whatever fails stays owed. A walk that reaches the lineage's start without meeting the served
     /// segment (a head older than the claim) leaves the claim to the next checked head read.
-    pub async fn settle_owed(&self, segments: &dyn SegmentReads) -> Result<()> {
-        self.settle_with(async |walk: &Walk| segments.genesis(&walk.db, walk.at, &walk.members).await).await
+    pub fn settle_owed<'a>(&'a self, segments: &'a dyn SegmentReads) -> impl std::future::Future<Output = Result<()>> + Send + 'a {
+        self.settle_with(segments)
     }
 
     async fn settle_with(
-        &self, mut genesis: impl AsyncFnMut(&Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef>,
+        &self, mut genesis: impl ReadGenesis,
     ) -> Result<()> {
         let mut wake = WakeOnCancel(Some(&self.wake));
         let walks = self.owed.lock().walks.clone();
@@ -217,7 +227,7 @@ impl Revocations {
             // awaiting genesis. Never hold the observer's lock over I/O.
             let start = walk.at;
             loop {
-                let read = genesis(&walk).await;
+                let read = genesis.read(&walk).await;
                 let segment = match read {
                     Ok(segment) => segment,
                     Err(refusal) => {
@@ -456,10 +466,15 @@ mod tests {
         }
         let mut reads = 0;
         {
-            let pass = revocations.settle_with(async |_: &Walk| {
-                reads += 1;
-                std::future::pending().await
-            });
+            struct Pending<'a>(&'a mut usize);
+            impl ReadGenesis for Pending<'_> {
+                async fn read(&mut self, _: &Walk) -> logkeeper_contract::ReadResult<logkeeper_contract::SegmentRef> {
+                    *self.0 += 1;
+                    std::future::pending().await
+                }
+            }
+            fn require_send<T: Send>(future: T) -> T { future }
+            let pass = require_send(revocations.settle_with(Pending(&mut reads)));
             tokio::pin!(pass);
             assert!(futures::poll!(&mut pass).is_pending());
             assert_eq!(revocations.owed.lock().walks.len(), 2);
