@@ -58,7 +58,11 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
                 | LimitKind::BatchSize
                 | LimitKind::KeySize
                 | LimitKind::RowCount
-                | LimitKind::RowDeadlines,
+                | LimitKind::RowDeadlines
+                | LimitKind::PinRead
+                | LimitKind::PinDurable
+                | LimitKind::PinSystem
+                | LimitKind::PinAccount,
             ) => SqlState("54000"),
         },
         Kind::Unsupported(_) => SqlState("0A000"),

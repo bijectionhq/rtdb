@@ -358,7 +358,8 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let receipts = four_rooted_writes(&cell, &mut writer).await;
     let position = |index: usize| Version(receipts[index].basis.position());
     let [first, second, third, fourth] = [position(0), position(1), position(2), position(3)];
-    let grant = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first }).await.unwrap();
+    let account = Some(rtdb_history::history_pin::PinAccount::of(b"reader", 1));
+    let grant = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first, account }).await.unwrap();
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, first.0);
     let log = cell.logs.observer(DATABASE);
     let retained = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
@@ -367,8 +368,12 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
 
     let mut writer = cell.writer(DATABASE, 2).await;
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, first.0);
-    let reopened = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first }).await.unwrap();
+    let reopened = writer.forks().update_cursor_pin("cursor".into(), Enroll { after: first, account: None }).await.unwrap();
     assert_eq!((reopened.enrollment, reopened.window), (grant.enrollment, grant.window));
+    let switched = Enroll { after: first, account: Some(rtdb_history::history_pin::PinAccount::of(b"other", 1)) };
+    assert!(writer.forks().update_cursor_pin("cursor".into(), switched).await.is_err());
+    let refused = writer.forks().update_cursor_pin("extra".into(), Enroll { after: first, account }).await.unwrap_err();
+    assert_eq!(rtdb_history::history_pin::refused_account(&refused), account.map(|a| a.id));
     let stale = Acknowledge { enrollment: Version(grant.enrollment.0 - 1), after: third };
     assert!(writer.forks().update_cursor_pin("cursor".into(), stale).await.is_err());
     let ack = Acknowledge { enrollment: grant.enrollment, after: third };
@@ -397,7 +402,7 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     assert_eq!(log.observe_head().await.unwrap().head.value.recorded(), keeper_position);
     let pin = writer.head().meta.pin("cursor").unwrap();
     assert_eq!((pin.after, pin.expires), (Some(third.0), grant.window.expires));
-    assert!(writer.forks().update_cursor_pin("cursor".into(), Enroll { after: second }).await.is_err());
+    assert!(writer.forks().update_cursor_pin("cursor".into(), Enroll { after: second, account }).await.is_err());
 
     cell.at(grant.window.expires.0 + 1_000_000);
     for retried in [earlier, ack] {

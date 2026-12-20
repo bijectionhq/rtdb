@@ -455,6 +455,8 @@ Each witness keeps its own judgment and any pending invalidation drains through 
 ### Cursor pins and witnessed changes
 
 A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.
+Its optional `cursor_account` uses the same principal and quota namespace as a named feed pin.
+A reconnect cannot transfer its live slot to another account.
 `CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
 `AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.
 If another stream has already acknowledged a later commit in the same live enrollment, an eligible acknowledgement still receives `CursorAcknowledged` and the durable pin keeps its later commit and original deadline.

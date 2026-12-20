@@ -1657,7 +1657,7 @@ mod tests {
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
-        assert_eq!(refused.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
+        assert_eq!(refused.limit(), Some(rtdb_value::error::LimitKind::PinRead));
         assert_eq!(rtdb_history::history_pin::refused_class(&refused), Some(rtdb_history::history_pin::PinClass::Read));
         assert!(one.index().history_pin("b").is_none());
     }

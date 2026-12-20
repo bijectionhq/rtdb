@@ -75,7 +75,7 @@ pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> 
 }
 
 /// A quota account as a pin or a register read names it: a nonempty holder and its quota.
-fn feed_pin_account(account: &WirePinAccount) -> Result<FeedPinAccount, Status> {
+pub fn feed_pin_account(account: &WirePinAccount) -> Result<FeedPinAccount, Status> {
     if account.holder.is_empty() {
         return Err(invalid_request_status("adapter feed pin account must name its holder"));
     }

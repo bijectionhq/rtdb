@@ -737,7 +737,10 @@ rule PinAccountQuota {
     -- A renewal that supplies different quota terms, including an account on a previously uncharged pin, is refused PinConflict.
     -- Both engines append a renewal only for an extension or a new arming accepted by the register.
     -- Settlement disarms a surviving pin and keeps its account charged until the pin ends.
-    -- A change-cursor enrollment may name a quota account too (the embedded data plane's enroll_cursor account; a recorded enrollment's account on the durable fold): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin admit_account), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
+    -- A change-cursor enrollment may name a quota account too (ChangesOpen.cursor_account scoped by the authenticated opener, or the embedded enroll_cursor account): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin admit_account), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
+    -- A live cursor reopen preserves omitted terms and rejects a different account or quota, including across writer recovery.
+    -- Acknowledgement and supersession preserve the recorded account without readmission.
+    -- Native capacity limits distinguish PinRead, PinDurable, PinSystem and PinAccount; data CapacityExceeded retains the class or scoped account.
     -- Lean Bijection.Laws.Lease: Register.charged, installed_admits_within_quota, acquire_refused_names_account.
     when: PinAccountAsked(account, pin, handed_over)
     ensures:

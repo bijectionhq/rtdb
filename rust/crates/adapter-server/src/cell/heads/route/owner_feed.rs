@@ -360,6 +360,10 @@ impl ChangeFeedPort for OwnerFeedPort {
     fn monotonic(&self) -> Arc<dyn Monotonic> { Arc::clone(&self.monotonic) }
 
 
+    fn cursor_account(&self, _account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {
+        Err(invalid_owner_feed())
+    }
+
     async fn update_cursor_pin(&self, _: u64, _: CursorPinCommand) -> Reply<CursorPinGrant> {
         Err(invalid_owner_feed())
     }

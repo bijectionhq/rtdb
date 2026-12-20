@@ -1253,6 +1253,10 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { rtdb_effects::system::monotonic() }
 
 
+    fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {
+        Ok(rtdb_history::history_pin::PinAccount::of(&account.holder, account.quota))
+    }
+
     async fn update_cursor_pin(
         &self, id: u64, command: rtdb_history::history_pin::CursorPinCommand,
     ) -> Outcome<rtdb_history::history_pin::CursorPinGrant> {
@@ -1611,13 +1615,13 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
     use rtdb_value::coord::Version;
 
     let backend = FeedBackend::at(4);
-    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), ..feed_open(1) }, 1 << 20);
+    let (commands, mut replies) = open_feed(&backend, proto::ChangesOpen { cursor_pin_id: Some(23), cursor_account: Some(proto::PinAccount { holder: Bytes::from_static(b"reader"), quota: 2 }), ..feed_open(1) }, 1 << 20);
     let Outcome::CursorPinned(pinned) = next_outcome(&mut replies).await else { panic!("pin admission"); };
     assert_eq!(pinned.cursor.unwrap().position, 1);
     register(&commands, 1, at_home());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("a delivered page"); };
-    assert_eq!(*backend.pin_commands.lock().unwrap(), [(23, CursorPinCommand::Enroll { after: Version(1) })]);
+    assert_eq!(*backend.pin_commands.lock().unwrap(), [(23, CursorPinCommand::Enroll { after: Version(1), account: Some(rtdb_history::history_pin::PinAccount::of(b"reader", 2)) })]);
 
     let cursor = proto::ChangeCursor { position: page.through.unwrap().position, event: page.through_event };
     let ack = |cursor| Ok(proto::ChangesCommand { command: Some(Command::AcknowledgeCursor(cursor)) });

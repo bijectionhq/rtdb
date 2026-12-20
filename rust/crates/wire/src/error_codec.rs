@@ -217,6 +217,10 @@ pub fn wire_limit(limit: NativeLimit) -> WireLimit {
         NativeLimit::KeySize => WireLimit::KeySize,
         NativeLimit::RowCount => WireLimit::RowCount,
         NativeLimit::RowDeadlines => WireLimit::RowDeadlines,
+        NativeLimit::PinRead => WireLimit::PinRead,
+        NativeLimit::PinDurable => WireLimit::PinDurable,
+        NativeLimit::PinSystem => WireLimit::PinSystem,
+        NativeLimit::PinAccount => WireLimit::PinAccount,
     }
 }
 
@@ -233,6 +237,10 @@ pub fn native_limit(limit: WireLimit) -> Option<NativeLimit> {
         WireLimit::KeySize => NativeLimit::KeySize,
         WireLimit::RowCount => NativeLimit::RowCount,
         WireLimit::RowDeadlines => NativeLimit::RowDeadlines,
+        WireLimit::PinRead => NativeLimit::PinRead,
+        WireLimit::PinDurable => NativeLimit::PinDurable,
+        WireLimit::PinSystem => NativeLimit::PinSystem,
+        WireLimit::PinAccount => NativeLimit::PinAccount,
     })
 }
 
@@ -969,6 +977,10 @@ mod tests {
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),
             (Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter), ErrorKind::ForbiddenConstraintAboveWriter),
             (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowDeadlines)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinRead)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinDurable)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinSystem)), ErrorKind::IncorrectLimitExceeded),
+            (Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::PinAccount)), ErrorKind::IncorrectLimitExceeded),
             (Kind::Unsupported(UnsupportedKind::Unsupported), ErrorKind::Unsupported),
             (Kind::Unsupported(UnsupportedKind::ReservationDisabled), ErrorKind::UnsupportedReservationDisabled),
             (Kind::Unsupported(UnsupportedKind::BehindSchema), ErrorKind::UnsupportedBehindSchema),

@@ -1189,6 +1189,8 @@ entity TypedChangeFeed {
     -- No advance leaves without an admitting interest or after a required seal fails.
     -- Multiple collection advances between observations can coalesce into the newest boundary.
     -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
+    -- ChangesOpen.cursor_account requires cursor_pin_id and a nonempty holder, scoped as PinFeedRequest.account.
+    -- The writer charges enrollment against that account before the read class and preserves its terms on acknowledgement and reopen.
     -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.
     -- The writer is called under the opener's own authority for the pin controls.
     -- An eligible acknowledgement can succeed after another stream has already advanced the same enrollment farther.

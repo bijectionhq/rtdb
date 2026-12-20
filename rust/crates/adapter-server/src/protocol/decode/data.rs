@@ -412,6 +412,7 @@ pub struct DecodedChangesOpen {
     pub event_limits: Option<ChangeLimits>,
     pub seal: Option<proto::SealKind>,
     pub cursor_pin_id: Option<u64>,
+    pub cursor_account: Option<rtdb_adapter_api::typed::FeedPinAccount>,
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
     pub pin_id: Option<u64>,
@@ -427,6 +428,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
         require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
+        require(open.cursor_account.is_none() || open.cursor_pin_id.is_some(), "a cursor account requires cursor enrollment")?;
         require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         require(owner_scope.is_none() || open.cursor_pin_id.is_none(), "an owner feed uses an already admitted named pin")?;
@@ -444,6 +446,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             }),
             seal: evidence.then_some(seal),
             cursor_pin_id: open.cursor_pin_id,
+            cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
@@ -1117,6 +1120,7 @@ mod tests {
                 after: Some(event.clone()), limit_events: 9, limit_bytes: 4096,
             }),
             cursor_pin_id: Some(0),
+            cursor_account: None,
             owner_scope: None,
             through: None,
             pin_id: None,
@@ -1130,6 +1134,13 @@ mod tests {
         assert_eq!(admitted.limit_groups, 3);
         assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
         assert_eq!(admitted.cursor_pin_id, Some(0));
+        open.cursor_account = Some(proto::PinAccount::default());
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+        open.cursor_account.as_mut().unwrap().holder = Bytes::from_static(b"cursors");
+        open.cursor_pin_id = None;
+        assert!(DecodedChangesOpen::try_from(&open).is_err());
+        open.cursor_pin_id = Some(0);
+        open.cursor_account = None;
         assert_eq!(admitted.seal, Some(proto::SealKind::Exact));
 
         open.after = 0;

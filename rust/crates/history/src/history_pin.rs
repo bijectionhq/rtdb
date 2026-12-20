@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use rtdb_value::budget::count_admits_one;
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 ///
@@ -362,7 +362,7 @@ pub struct CursorPinWindow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CursorPinCommand {
-    Enroll { after: Version },
+    Enroll { after: Version, account: Option<PinAccount> },
     Acknowledge { enrollment: Version, after: Version },
 }
 
@@ -419,7 +419,7 @@ impl CursorPinWindow {
 }
 
 /// A live pin cannot change quota accounts by renewing instead of acquiring a slot.
-fn require_same_account(name: &str, held: HistoryPinState, asked: Option<PinAccount>) -> Result<()> {
+pub fn require_same_account(name: &str, held: HistoryPinState, asked: Option<PinAccount>) -> Result<()> {
     if asked.is_some() && asked != held.account {
         return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold with different quota terms")
             .with_context("pin", name.into()));
@@ -543,7 +543,7 @@ pub fn account_charge<'a>(
 
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
 pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
-    Anomaly::capacity_exceeded()
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinAccount)).code(), "Pin account full")
         .with_context("pin-account", account.id.iter().map(|byte| format!("{byte:02x}")).collect::<String>().into())
         .with_context("pin-quota", i64::from(account.quota).into())
         .with_context("pin", holder.into())
@@ -551,6 +551,7 @@ pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
 
 /// The quota account a capacity refusal names, if the pin register refused over an account's quota.
 pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
+    if refusal.limit() != Some(LimitKind::PinAccount) { return None; }
     let hex = refusal.context.get("pin-account")?.as_str()?;
     let bytes = (0..hex.len()).step_by(2).map(|at| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
         .collect::<Option<Vec<u8>>>()?;
@@ -568,11 +569,14 @@ pub fn fold_cursor_pin<'a>(
         return Err(conflict());
     };
     // A cursor enrollment is owned by its live consumer and lapses within ten minutes: it is always a read hold.
-    if pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
+    if pin.settling.is_some() || pin.class != PinClass::Read || after >= position || enrolled > position || !pin.holds(witnessed) {
         return Err(conflict());
     }
     let pins: Vec<_> = pins.into_iter().collect();
     let (held, count) = live_membership(name, pin.class, pin.settling, pins.iter().copied(), witnessed);
+    if held.is_some_and(|held| held.account != pin.account) {
+        return Err(conflict());
+    }
     match (enrolled == position, held) {
         (true, held) => {
             let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
@@ -630,7 +634,12 @@ fn admit_new_pin(
 
 /// The refusal of a full register class, naming the class and the holder whose new pin it refuses.
 pub fn capacity_refusal(class: PinClass, holder: &str) -> Anomaly {
-    Anomaly::capacity_exceeded()
+    let limit = match class {
+        PinClass::Read => LimitKind::PinRead,
+        PinClass::Durable => LimitKind::PinDurable,
+        PinClass::System => LimitKind::PinSystem,
+    };
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(limit)).code(), "Pin class full")
         .with_context("pin-class", class.name().into())
         .with_context("pin", holder.into())
 }
@@ -738,10 +747,10 @@ fn closed_eviction_victim<'a>(closed: impl IntoIterator<Item = (&'a String, &'a 
 
 /// The register class a capacity refusal names, if it came from the pin register.
 pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
-    match refusal.context.get("pin-class").and_then(|class| class.as_str()) {
-        Some("read") => Some(PinClass::Read),
-        Some("durable") => Some(PinClass::Durable),
-        Some("system") => Some(PinClass::System),
+    match refusal.limit()? {
+        LimitKind::PinRead => Some(PinClass::Read),
+        LimitKind::PinDurable => Some(PinClass::Durable),
+        LimitKind::PinSystem => Some(PinClass::System),
         _ => None,
     }
 }
@@ -789,7 +798,7 @@ mod tests {
         let pins = BTreeMap::from([(String::from("first"), held)]);
         let new = HistoryPinState { expires: Timestamp(30), at: Some(4), ..held };
         let full = fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(19))).unwrap_err();
-        assert_eq!(full.kind, Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
+        assert_eq!(full.limit(), Some(LimitKind::PinRead));
         assert_eq!(refused_class(&full), Some(PinClass::Read));
         assert_eq!(full.context.get("pin").and_then(|pin| pin.as_str()), Some("second"), "the refusal names the requesting holder");
         assert_eq!(full.context.len(), 2, "the refusal discloses no other holder and no count");

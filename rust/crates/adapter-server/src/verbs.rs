@@ -357,7 +357,16 @@ pub fn change_feed<P: ChangeFeedPort>(
         let monotonic = port.monotonic();
         let grant = if let Some(id) = open.cursor_pin_id {
             let sent = monotonic.now();
-            let command = CursorPinCommand::Enroll { after: rtdb_value::coord::Version(starting.position) };
+            let command = CursorPinCommand::Enroll {
+                after: rtdb_value::coord::Version(starting.position),
+                account: match open.cursor_account.as_ref().map(|account| port.cursor_account(account)).transpose() {
+                    Ok(account) => account,
+                    Err(reason) => {
+                        yield FeedFrame::Control(reply(refused(reason)));
+                        return;
+                    }
+                },
+            };
             match port.update_cursor_pin(id, command).await {
                 Ok(grant) => {
                     let remaining = grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0).max(0);

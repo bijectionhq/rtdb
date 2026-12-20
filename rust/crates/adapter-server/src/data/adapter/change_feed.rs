@@ -328,6 +328,10 @@ impl ChangeFeedPort for FeedPort {
     fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
 
 
+    fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {
+        Ok(scoped_pin_account(&crate::protocol::principal::submit_principal(&self.opened.principal), account))
+    }
+
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {
         self.opened.bound_scope().await?;
         let name = format!("cursor:{}", principal_pin_name(&self.opened.principal, id));

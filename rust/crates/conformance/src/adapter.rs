@@ -140,6 +140,9 @@ impl Adapter {
             database: self.target.name.clone(),
             event_pages: positioned.then(wire::ChangePageOptions::default),
             cursor_pin_id: cursor_pin,
+            cursor_account: cursor_pin.map(|_| wire::PinAccount {
+                holder: Bytes::from_static(b"conformance-cursors"), quota: 4,
+            }),
             owner_scope: None,
             through: None,
             pin_id: None,

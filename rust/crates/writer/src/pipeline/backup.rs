@@ -27,14 +27,18 @@ impl Forks<'_> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = self.database.authority()?;
         let witnessed = self.database.keeper_time().await?;
-        let (after, original_at, existing) = match command {
-            CursorPinCommand::Enroll { after } => {
+        let (after, original_at, existing, account) = match command {
+            CursorPinCommand::Enroll { after, account } => {
                 if self.database.head().meta.pin_closed(&name, Some(witnessed.lower())) {
                     return Err(rtdb_history::history_pin::closed_refusal(&name));
                 }
-                if let Some(pin) = self.database.head().meta.pin(&name)
+                let live = self.database.head().meta.pin(&name).filter(|pin| pin.holds(Some(witnessed.lower())));
+                if let Some(pin) = live {
+                    rtdb_history::history_pin::require_same_account(&name, pin, account)?;
+                }
+                if let Some(pin) = live
                     && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
-                    && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
+                    && pin.after == Some(after.0)
                     // Inside its notice (no keeper witness places it before `warn_at`, the exact boundary that warns
                     // the consumer) a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
                     && rtdb_value::lapse::before(CursorPinWindow::from_expiry(pin.expires).warn_at, witnessed.upper())
@@ -44,7 +48,7 @@ impl Forks<'_> {
                         witnessed_upper: witnessed.upper(),
                     });
                 }
-                (after, None, None)
+                (after, None, None, live.map_or(account, |pin| pin.account))
             }
             CursorPinCommand::Acknowledge { enrollment, after } => {
                 let head = self.database.head();
@@ -52,7 +56,7 @@ impl Forks<'_> {
                     .filter(|pin| pin.at == Some(enrollment.0) && pin.cursor_started.is_some()
                         && pin.holds(Some(witnessed.lower())))
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
-                (after, Some(enrollment), Some(pin))
+                (after, Some(enrollment), Some(pin), pin.account)
             }
         };
         let head = self.database.head();
@@ -108,7 +112,7 @@ impl Forks<'_> {
         let pin = rtdb_fold_persisted::sections::HistoryPin {
             name, time: time.unwrap_or(Timestamp::MIN).0, expires: window.expires.0, after: Some(after),
             original_at, cursor_started: Some(started.0), class: PinClass::Read,
-            settling: None, account: None,
+            settling: None, account,
         };
         let enrollment = self.database.writes().order_cursor_pin(epoch, pin, append_before).await?;
         Ok(CursorPinGrant {

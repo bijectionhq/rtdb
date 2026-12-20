@@ -26,6 +26,10 @@ enum LimitKind {
   reserved 10;
   reserved "LIMIT_KIND_CALLER_LABEL_BYTES";
   LIMIT_KIND_ROW_DEADLINES = 11;
+  LIMIT_KIND_PIN_READ = 12;
+  LIMIT_KIND_PIN_DURABLE = 13;
+  LIMIT_KIND_PIN_SYSTEM = 14;
+  LIMIT_KIND_PIN_ACCOUNT = 15;
 }
 
 // Closed Foundation error kind hierarchy.

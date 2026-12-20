@@ -141,6 +141,8 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     fn monotonic(&self) -> Arc<dyn logkeeper_contract::effects::Monotonic>;
 
 
+    fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason>;
+
     async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
 
     /// Admits a credential independently of the feed opener and other handles.
