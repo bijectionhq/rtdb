@@ -46,6 +46,7 @@
         "keeper/src/core/live.rs"
       ],
       "require": {
+        "live extension refuses incomplete ordered seal coverage": "if !super::Segments::accepted_coverage\\(from, records\\.len\\(\\), seals\\) \\{\\s+return Err\\(SegRefusal::Forged\\);",
         "trim moves the original commitment before advancing the base": "for\\s+at\\s+in\\s+self\\.base\\.0\\.\\.new_base\\.0\\s+\\{\\s+let\\s+record\\s+=\\s+self\\.window\\.record\\(Lsn\\(at\\)\\)\\.expect\\(\"a\\s+record\\s+per\\s+position\"\\);\\s+self\\.history\\.push_commit\\(record\\.plain_commit\\);\\s+\\}[\\s\\S]*?self\\.base_chain\\s+=\\s+self\\.chain_at\\(Lsn\\(new_base\\.0\\s+-\\s+1\\)\\)\\.expect\\(\"a\\s+chain\\s+per\\s+record\"\\);\\s+self\\.base\\s+=\\s+new_base;",
         "trimmed and held commitments resolve at their original positions": "let\\s+Some\\(index\\)\\s+=\\s+low\\.checked_sub\\(self\\.genesis\\.base\\.0\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+Some\\(\\(low,\\s+self\\.history\\.commits\\(index,\\s+\\(high\\s+-\\s+low\\s+\\+\\s+1\\)\\s+as\\s+usize\\)\\?\\)\\)[\\s\\S]*?Some\\(\\(low,\\s+commits\\)\\)\\s+if\\s+pos\\s+<\\s+trimmed_end\\s+=>\\s+\\{\\s+commits\\.get\\(usize::try_from\\(pos\\.checked_sub\\(\\*low\\)\\?\\)\\.ok\\(\\)\\?\\)\\.copied\\(\\)\\s+\\}\\s+_\\s+=>\\s+self\\.held\\(Lsn\\(pos\\)\\)\\.map\\(\\|record\\|\\s+record\\.plain_commit\\),"
       }
@@ -63,12 +64,20 @@
         "keeper/src/core/apply.rs"
       ],
       "require": {
+        "accepted spans must fold in stored order to the last record": "count != 0 && seals\\.iter\\(\\)\\.try_fold\\(before, \\|covered, seal\\| \\{\\s+law::accepted_seal_end\\(before, covered, seal\\.previous_last\\.0, seal\\.last\\.0\\)\\s+\\}\\) == Some\\(stop - 1\\)",
         "dropping replaces the live segment with its tombstone": "Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(\\&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Tombstone::of\\(live\\),[\\s\\S]*?self\\.restore_slot\\(segment,\\s+Slot::Tombstone\\(tombstone\\)\\);"
+      }
+    },
+    {
+      "paths": ["keeper/src/store/change.rs"],
+      "require": {
+        "stored accepted events use the live coverage decision before replay": "fn decode_stored_event\\([^{}]+\\{\\s+let event = wire::decode_event\\(bytes\\)\\?;\\s+if let Event::Accepted \\{ at, records, seals, \\.\\. \\} = &event\\s+&& !Segments::accepted_coverage\\(\\*at, records\\.len\\(\\), seals\\)\\s+\\{\\s+return None;\\s+\\}\\s+Some\\(event\\)"
       }
     },
     {
       "paths": ["law/src/segment.rs"],
       "require": {
+        "accepted ends cannot regress or skip a position": "pub fn accepted_seal_end\\([^{}]+\\{\\s+if before < last && covered <= last && previous <= covered && previous < last \\{\\s+Some\\(last\\)\\s+\\} else \\{\\s+None",
         "only an installed cut excludes and only the claim's own packet is admitted": "(?s)pub fn settle_append\\(.*?if lost \\{\\s+AppendSettled::Lost\\s+\\} else if installed \\{\\s+if end < at \\{\\s+AppendSettled::Excluded\\s+\\} else if end < last \\|\\| !packet_matches \\{\\s+AppendSettled::Corrupted\\s+\\} else \\{\\s+AppendSettled::Admitted\\s+\\}\\s+\\} else if !quorum_holds \\{\\s+AppendSettled::Undecided\\s+\\} else if packet_matches \\{\\s+AppendSettled::Admitted\\s+\\} else \\{\\s+AppendSettled::Corrupted\\s+\\}"
       }
     }

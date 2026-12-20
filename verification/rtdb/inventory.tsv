@@ -1422,7 +1422,7 @@ verification/rtdb/RTDB/System/Execution/ErasureRead.lean	-	lean	keep	r-w10-syste
 verification/rtdb/RTDB/System/Execution/HeldEvidence.lean	-	lean	keep	r-w10-system	A held receipt identifies the original retained slot and its digest on the log port	design	active
 verification/rtdb/RTDB/System/Execution/Port.lean	-	lean	keep	r-w10-system	Guard validation scans the actual committed physical slots and refuses overlapping authenticated erase ranges	design	active
 verification/rtdb/RTDB/System/Execution/Sessions.lean	-	lean	keep	r-w10-system	Idle replay sessions create no demand and exposed replies follow the current log contract	design	active
-verification/rtdb/dependencies/logkeeper-frame-commitment.json	-	shell	keep	lk-w9	the signed leaf hashes the position and commitment [Logkeeper]	design	active
+verification/rtdb/dependencies/logkeeper-frame-commitment.json	-	shell	keep	lk-w9	the signed leaf hashes the position and commitment, live and stored Accepted spans require ordered coverage [Logkeeper]	design	active
 verification/rtdb/dependencies/logkeeper-restorable-floor.json	-	shell	keep	lk-w9	the annex CAS returns the written version or a matching readback [Logkeeper]	design	active
 verification/rtdb/dependencies/logkeeper-seat-roll.json	-	shell	keep	lk-w9	reseal returns a fresh writer only from the seal of its own head version [Logkeeper]	design	active
 verification/rtdb/dependencies/logkeeper-segment-continuity.json	-	shell	keep	lk-w9	fence recovery checks identities under the predecessor segment and returns the certified quorum [Logkeeper]	design	active
