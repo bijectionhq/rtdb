@@ -1,4 +1,8 @@
 -- allium: 3
+-- A native limit refusal carries its class in status metadata and data replies, including the pin class or account budget.
+-- Missing or unknown class evidence never authorizes selecting a default class.
+-- A positive unit key absence stops retry of that read, while an unsettled write remains unknown even if it names a missing key.
+-- A swap below the inclusive closure uses GenerationBelowFloor without fabricating a row mutation or wrapping.
 -- Session commit diagnostics measure each resolution and decision attempt separately from the outer submission.
 -- Timing events contain durations and counts without SQL, keys, values or caller identity.
 -- A session write on a live seated writer may resolve optimistically against its locally published durable head without a pre-write quorum round, refreshing family erasure masks whenever the database has ancestors.

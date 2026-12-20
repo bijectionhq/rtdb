@@ -401,7 +401,16 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::Forbidden(_) => Anomaly::from_code(crate::protocol::errors::INSTALLATION_FORBIDDEN, "The database id is another installation's, or the installation is in a pool this node may not administer"),
         Reason::Unsupported(unsupported) => Anomaly::from_code(crate::protocol::errors::POOL_UNSUPPORTED, format!("The pool refused {}", unsupported.feature))
             .with_context("feature", unsupported.feature.clone().into()),
-        Reason::LimitExceeded(limit) => Anomaly::from_code(crate::protocol::errors::LIMIT_EXCEEDED, format!("The pool refused limit {:?}", limit.kind())),
+        Reason::KeyMissing(_) => Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::KeyMissing).code(), "Missing unit key"),
+        Reason::GenerationBelowFloor(_) => Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::GenerationBelowFloor).code(), "Generation closed"),
+        Reason::LimitExceeded(limit) => match proto::refusal::LimitKind::try_from(limit.kind) {
+            Ok(class) if class != proto::refusal::LimitKind::Unspecified => {
+                let code = class.native().map_or(crate::protocol::errors::LIMIT_EXCEEDED,
+                    |native| Kind::Incorrect(IncorrectKind::LimitExceeded(native)).code());
+                Anomaly::from_code(code, format!("The pool refused limit {class:?}"))
+            }
+            _ => Anomaly::from_code(crate::protocol::errors::ADMIN_UNAVAILABLE, "The pool omitted the limit class"),
+        },
         Reason::InvalidRequest(_) => Anomaly::from_code(crate::protocol::errors::INVALID_REQUEST, "The pool refused an invalid request"),
         Reason::Busy(refusal) => busy(BusyKind::Busy).with_busy_code(refusal.code.clone()),
         Reason::SpanBusy(_) => busy(BusyKind::SpanBusy),

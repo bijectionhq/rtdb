@@ -453,6 +453,19 @@ message Refusal {
     LIMIT_KIND_SPLIT_CHILDREN = 13;
     // Maximum encoded request bytes across all queries of a Read or SealedRead.
     LIMIT_KIND_READ_REQUEST_BYTES = 14;
+    // Native admission classes survive a data reply as well as status metadata.
+    LIMIT_KIND_MEMORY_BUDGET = 15;
+    LIMIT_KIND_CONFIGURATION = 16;
+    LIMIT_KIND_PROGRAM = 17;
+    LIMIT_KIND_MESSAGE_SIZE = 18;
+    LIMIT_KIND_REQUEST_SIZE = 19;
+    LIMIT_KIND_QUERY_SPILL = 20;
+    LIMIT_KIND_KEY_SIZE = 21;
+    LIMIT_KIND_ROW_COUNT = 22;
+    LIMIT_KIND_PIN_READ = 23;
+    LIMIT_KIND_PIN_DURABLE = 24;
+    LIMIT_KIND_PIN_SYSTEM = 25;
+    LIMIT_KIND_PIN_ACCOUNT = 26;
   }
 
   // DEFINITE: the request or one indivisible feed item exceeded a closed protocol limit. Nothing was applied.
@@ -697,6 +710,8 @@ message Refusal {
     // NOT_APPLIED: the read's expect_epochs differs from the structural epochs in force at its cut.
     // Refresh what the changed epochs cover, then retry with the observed epochs.
     EpochMismatch epoch_mismatch = 159;
+    // Positive unit key absence. Does not settle an in-flight write.
+    Empty key_missing = 160;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

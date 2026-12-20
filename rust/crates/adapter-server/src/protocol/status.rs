@@ -60,6 +60,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::SealUnavailable(_)
         | Reason::RetryUnverifiable(_)
         | Reason::KeyExpired(_)
+        | Reason::KeyMissing(_)
         | Reason::Cancelled(_)
         | Reason::Internal(_) => RefusalEffect::MayHaveApplied,
 
@@ -234,6 +235,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::VectorUncalibrated(_) => Code::Unavailable,
         Reason::GenerationEnded(_)
         | Reason::GenerationBelowFloor(_)
+        | Reason::KeyMissing(_)
         | Reason::Fenced(_)
         | Reason::FencesUnconfirmed(_)
         | Reason::LayoutGenerationStale(_)

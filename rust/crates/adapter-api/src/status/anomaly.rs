@@ -16,6 +16,52 @@ use proto::{
     },
 };
 
+impl From<AnomalyLimit> for LimitKind {
+    fn from(class: AnomalyLimit) -> Self {
+        match class {
+            AnomalyLimit::MemoryBudget => Self::MemoryBudget,
+            AnomalyLimit::Configuration => Self::Configuration,
+            AnomalyLimit::Program => Self::Program,
+            AnomalyLimit::MessageSize => Self::MessageSize,
+            AnomalyLimit::RequestSize => Self::RequestSize,
+            AnomalyLimit::QuerySpill => Self::QuerySpill,
+            AnomalyLimit::BatchSize => Self::BatchSize,
+            AnomalyLimit::KeySize => Self::KeySize,
+            AnomalyLimit::RowCount => Self::RowCount,
+            AnomalyLimit::RowDeadlines => Self::RowDeadlines,
+            AnomalyLimit::PinRead => Self::PinRead,
+            AnomalyLimit::PinDurable => Self::PinDurable,
+            AnomalyLimit::PinSystem => Self::PinSystem,
+            AnomalyLimit::PinAccount => Self::PinAccount,
+        }
+    }
+}
+
+impl LimitKind {
+    /// Protocol-only bounds have no corresponding native budget.
+    pub fn native(self) -> Option<AnomalyLimit> {
+        Some(match self {
+            Self::MemoryBudget => AnomalyLimit::MemoryBudget,
+            Self::Configuration => AnomalyLimit::Configuration,
+            Self::Program => AnomalyLimit::Program,
+            Self::MessageSize => AnomalyLimit::MessageSize,
+            Self::RequestSize => AnomalyLimit::RequestSize,
+            Self::QuerySpill => AnomalyLimit::QuerySpill,
+            Self::BatchSize => AnomalyLimit::BatchSize,
+            Self::KeySize => AnomalyLimit::KeySize,
+            Self::RowCount => AnomalyLimit::RowCount,
+            Self::RowDeadlines => AnomalyLimit::RowDeadlines,
+            Self::PinRead => AnomalyLimit::PinRead,
+            Self::PinDurable => AnomalyLimit::PinDurable,
+            Self::PinSystem => AnomalyLimit::PinSystem,
+            Self::PinAccount => AnomalyLimit::PinAccount,
+            Self::Unspecified | Self::Deadlines | Self::PageBytes | Self::WatchFrameBytes
+            | Self::CapabilityChainBytes | Self::PageSize | Self::FeedKeyBytes | Self::CallerLabelBytes
+            | Self::FeedIntervals | Self::SplitChildren | Self::ReadRequestBytes => return None,
+        })
+    }
+}
+
 fn overload_dimension(dimension: Overload) -> OverloadDimension {
     match dimension {
         Overload::AwakeState => OverloadDimension::AwakeState,
@@ -218,6 +264,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
         Kind::Incorrect(IncorrectKind::ErasedAggregateField) => Reason::ErasedAggregateField(Empty {}),
+        Kind::Unavailable(UnavailableKind::KeyMissing) => Reason::KeyMissing(Empty {}),
         Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
@@ -239,6 +286,9 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             kind: LimitKind::RowDeadlines.into(),
             limit: Some(rtdb_history::row_deadline::MAX_ROW_DEADLINES as u64),
             feed_item: None,
+        }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(class)) => Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::from(class).into(), limit: None, feed_item: None,
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {
@@ -336,6 +386,26 @@ pub fn reason_for_anomaly(error: &Anomaly) -> Reason {
 mod tests {
     use super::*;
     use rtdb_value::error::{Code, UnsupportedKind};
+    #[test]
+    fn data_replies_preserve_absence_floor_and_native_budget() {
+        let reason = |kind: Kind| reason_for_anomaly(&Anomaly::from_code(kind.code(), "refused"));
+        assert!(matches!(reason(Kind::Unavailable(UnavailableKind::KeyMissing)), Reason::KeyMissing(_)));
+        assert!(matches!(reason(Kind::Unavailable(UnavailableKind::SegmentExpired)), Reason::Unavailable(_)));
+        assert!(matches!(reason(Kind::Conflict(ConflictKind::GenerationBelowFloor)),
+            Reason::GenerationBelowFloor(floor) if floor == Default::default()));
+        for class in [AnomalyLimit::MemoryBudget, AnomalyLimit::Configuration, AnomalyLimit::Program,
+            AnomalyLimit::MessageSize, AnomalyLimit::RequestSize, AnomalyLimit::QuerySpill, AnomalyLimit::KeySize,
+            AnomalyLimit::RowCount, AnomalyLimit::BatchSize, AnomalyLimit::RowDeadlines,
+            AnomalyLimit::PinRead, AnomalyLimit::PinDurable, AnomalyLimit::PinSystem, AnomalyLimit::PinAccount] {
+            assert_eq!(LimitKind::from(class).native(), Some(class));
+            match reason(Kind::Incorrect(IncorrectKind::LimitExceeded(class))) {
+                Reason::LimitExceeded(bound) => assert_eq!(bound.kind().native(), Some(class)),
+                Reason::CapacityExceeded(capacity) => assert!(capacity.pin_class != 0 || !capacity.pin_account.is_empty()),
+                other => panic!("Lost {class:?} in {other:?}"),
+            }
+        }
+    }
+
     const CAPABILITY_REFUSED: Code = Code::new("rtdb.auth/workload-grant", Kind::Forbidden(ForbiddenKind::PermissionDenied));
     const CLAIMED_ID_TAKEN: Code = Code::new("rtdb.multi/claimed-id-taken", Kind::Forbidden(ForbiddenKind::OutOfScope));
     const ERASE_FAMILY: Code = Code::new("rtdb/erase-family", Kind::Unsupported(UnsupportedKind::Unsupported));

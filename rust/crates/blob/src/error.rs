@@ -40,7 +40,7 @@ pub const SUCCESSOR_MOVED: Code = Code::new("rtdb.storage/successor-moved", Kind
 /// The code of [`Error::SwapGenerationClosed`]: a decided refusal, not contention. The same generation is refused
 /// again, so a retry must choose a generation above the floor the error carries (`closed_through` in its context).
 pub const SWAP_GENERATION_CLOSED: Code =
-    Code::new("rtdb.storage/swap-generation-closed", Kind::Conflict(ConflictKind::Conflict));
+    Code::new("rtdb.storage/swap-generation-closed", Kind::Conflict(ConflictKind::GenerationBelowFloor));
 /// The code of [`Error::KeyHomeBusy`]: the key home throttled the request, or has not yet settled it across its regions;
 /// nothing this request wrote is in doubt.
 pub const KEY_HOME_BUSY: Code = Code::new("rtdb.storage/key-home-busy", Kind::Busy(BusyKind::Busy));
@@ -305,7 +305,7 @@ mod tests {
         assert!(!closed.is_unknown_write());
         let anomaly = rtdb_value::error::Anomaly::from(closed);
         assert_eq!(anomaly.code.name, SWAP_GENERATION_CLOSED.name);
-        assert!(anomaly.is(&Kind::Conflict(ConflictKind::Conflict)));
+        assert!(anomaly.is(&Kind::Conflict(ConflictKind::GenerationBelowFloor)));
         assert!(!anomaly.is(&Kind::Busy(BusyKind::Busy)));
         assert_eq!(anomaly.context["closed_through"], serde_json::json!(15));
     }

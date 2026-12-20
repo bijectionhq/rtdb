@@ -94,6 +94,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::KeyConflict(Empty {}),
         Reason::KeyExpired(Empty {}),
+        Reason::KeyMissing(Empty {}),
         Reason::Unavailable(Empty {}),
         Reason::Unauthorized(refusal::Unauthorized {
             root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
@@ -266,6 +267,7 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
             | Reason::SealUnavailable(_)
             | Reason::RetryUnverifiable(_)
             | Reason::KeyExpired(_)
+            | Reason::KeyMissing(_)
             | Reason::Cancelled(_)
             | Reason::Internal(_)
     )

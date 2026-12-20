@@ -434,9 +434,10 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectInvalidArgText => Kind::Incorrect(IncorrectKind::InvalidArgText),
         ErrorKind::IncorrectInvalidArgBinary => Kind::Incorrect(IncorrectKind::InvalidArgBinary),
         ErrorKind::IncorrectUnknownBasis => Kind::Incorrect(IncorrectKind::UnknownBasis),
-        ErrorKind::IncorrectLimitExceeded => {
-            Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
-        }
+        ErrorKind::IncorrectLimitExceeded => match limit {
+            Some(class) => Kind::Incorrect(IncorrectKind::LimitExceeded(class)),
+            None => Kind::Fault(FaultKind::Internal),
+        },
         ErrorKind::IncorrectUnitIdTooShort => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
@@ -764,6 +765,17 @@ mod tests {
         assert_eq!(decoded.expected_calibration_bound(), Some(0.25));
         let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
         assert_eq!(decode_anomaly(&unrelated).expected_calibration_bound(), None);
+    }
+
+    #[test]
+    fn missing_limit_evidence_never_names_a_program_budget() {
+        let kind = Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::Program));
+        let mut wire = encode_anomaly(&Anomaly::from_code(kind.code(), "limit"));
+        assert_eq!(decode_anomaly(&wire).kind, kind);
+        for class in [None, Some(0), Some(i32::MAX)] {
+            wire.diagnostics.as_mut().unwrap().limit = class;
+            assert_eq!(decode_anomaly(&wire).kind, Kind::Fault(FaultKind::Internal));
+        }
     }
 
     #[test]

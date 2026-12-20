@@ -606,6 +606,8 @@ impl Kind {
                 | BusyKind::FenceCensusUnsettled
                 | BusyKind::SpanBusy,
             ) => Retry::Later,
+            // A positive absence is final for this key. It cannot settle an earlier write.
+            Self::Unavailable(UnavailableKind::KeyMissing) => Retry::Never,
             Self::Unavailable(UnavailableKind::Stopping | UnavailableKind::PeerIo | UnavailableKind::TerminalUnsealed) => {
                 Retry::Now
             }
@@ -613,7 +615,6 @@ impl Kind {
                 UnavailableKind::Unavailable
                 | UnavailableKind::ReadRestartsExhausted
                 | UnavailableKind::VectorUncalibrated
-                | UnavailableKind::KeyMissing
                 | UnavailableKind::OutcomeUnknown
                 | UnavailableKind::LogUnavailable
                 | UnavailableKind::SegmentExpired,
@@ -1417,8 +1418,9 @@ mod tests {
             let fault = Kind::Fault(leaf);
             assert_eq!((fault.category(), fault.retry(), fault.effect()), (AnomalyCategory::Fault, Retry::Never, OutcomeEffect::MayHaveApplied));
         }
+        let missing = Kind::Unavailable(UnavailableKind::KeyMissing);
+        assert_eq!((missing.retry(), missing.effect()), (Retry::Never, OutcomeEffect::MayHaveApplied));
         for (leaf, was) in [
-            (Kind::Unavailable(UnavailableKind::KeyMissing), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Unavailable(UnavailableKind::OutcomeUnknown), Kind::Unavailable(UnavailableKind::Unavailable)),
             (Kind::Incorrect(IncorrectKind::NotDisposed), Kind::Incorrect(IncorrectKind::Invalid)),
             (Kind::Incorrect(IncorrectKind::NotEnded), Kind::Incorrect(IncorrectKind::Invalid)),
