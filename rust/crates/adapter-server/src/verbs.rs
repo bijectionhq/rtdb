@@ -12,7 +12,7 @@ use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
-use std::{collections::{BTreeMap, HashMap}, future::Future, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, HashMap}, future::Future, sync::Arc};
 
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -290,6 +290,45 @@ fn cursor_covers(through: &proto::ChangeCursor, after: &proto::ChangeCursor) -> 
     }
 }
 
+/// Passive state of the feed. Only witnesses still owing rows enter this
+/// queue, so delivery readiness is a prefix in observed position order.
+#[derive(Default)]
+struct PendingInvalidations {
+    by_id: BTreeMap<InterestId, proto::WitnessInvalidated>,
+    by_position: BTreeSet<(u64, InterestId)>,
+}
+
+impl PendingInvalidations {
+    fn through(&self) -> Option<u64> {
+        self.by_position.last().map(|&(position, _)| position)
+    }
+
+    fn insert(&mut self, invalidated: proto::WitnessInvalidated) {
+        let id = invalidated.id;
+        if let std::collections::btree_map::Entry::Vacant(slot) = self.by_id.entry(id) {
+            let at = invalidated.observed.as_ref().expect("checked witness cut").position;
+            self.by_position.insert((at, id));
+            slot.insert(invalidated);
+        }
+    }
+
+    fn remove(&mut self, id: &InterestId) -> Option<proto::WitnessInvalidated> {
+        let invalidated = self.by_id.remove(id)?;
+        let at = invalidated.observed.as_ref().expect("checked witness cut").position;
+        self.by_position.remove(&(at, *id));
+        Some(invalidated)
+    }
+
+    fn drain(&mut self, mut ready: impl FnMut(InterestId, u64) -> bool) -> BTreeMap<InterestId, proto::WitnessInvalidated> {
+        let mut delivered = BTreeMap::new();
+        while let Some(&(at, id)) = self.by_position.first() {
+            if !ready(id, at) { break; }
+            delivered.insert(id, self.remove(&id).expect("a queued invalidation owns its reply"));
+        }
+        delivered
+    }
+}
+
 /// One live typed change feed: the Active Object of one Changes stream, bound to `bound` and opened by `open`. It
 /// selects over the client's commands (registrations, renewals, unregistrations, half-close), the earliest lapse of an
 /// interest's authority, and the database's applied advances, and holds the feed's persistent interest index, each
@@ -417,13 +456,13 @@ pub fn change_feed<P: ChangeFeedPort>(
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
         let mut witness_position = position;
-        let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
+        let mut pending_invalidations = PendingInvalidations::default();
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
             let witnessed = interests.has_witnesses().then_some(witness_position);
             let witness_wake = interests.next_witness_wake();
-            let drain_through = pending_invalidations.values().filter_map(|pending| pending.observed.as_ref().map(|cut| cut.position)).max();
+            let drain_through = pending_invalidations.through();
             let read = FeedRead {
                 interests: &interests, after: position, after_event: after_event.as_ref(), open: &open,
                 witness_after: witnessed, drain_through,
@@ -623,20 +662,27 @@ pub fn change_feed<P: ChangeFeedPort>(
                             interests.witness_observed(id, recheck);
                         }
                         if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
+                        let mut delivered = pending_invalidations.drain(|id, observed| {
+                            let Some(Target::Witnessed(witness)) = interests.target(id) else { return true; };
+                            witness.interest.drained(position, after_event.is_some(), observed)
+                        });
                         for invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
-                            if !matches!(interests.target(invalidated.id), Some(Target::Witnessed(_))) {
-                                Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied))?;
-                            }
-                            interests.witness_invalidated(invalidated.id);
-                            pending_invalidations.entry(invalidated.id).or_insert(invalidated);
-                        }
-                        let delivered = pending_invalidations.extract_if(.., |id, invalidated| {
-                            let Some(Target::Witnessed(witness)) = interests.target(*id) else { return true; };
+                            let id = invalidated.id;
                             let observed = invalidated.observed.as_ref().expect("checked witness cut").position;
-                            witness.interest.drained(position, after_event.is_some(), observed)
-                        }).collect::<Vec<_>>();
-                        owed |= progressed && !pending_invalidations.is_empty();
+                            let drained = match interests.target(id) {
+                                Some(Target::Witnessed(witness)) => Ok(witness.interest.drained(position, after_event.is_some(), observed)),
+                                _ => Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied)),
+                            }?;
+                            interests.witness_invalidated(id);
+                            if delivered.contains_key(&id) || pending_invalidations.by_id.contains_key(&id) { continue; }
+                            if drained {
+                                delivered.insert(id, invalidated);
+                            } else {
+                                pending_invalidations.insert(invalidated);
+                            }
+                        }
+                        owed |= progressed && pending_invalidations.through().is_some();
                         for (id, invalidated) in delivered {
                             if interests.unregister(id) {
                                 released.push(reply(Reply::WitnessInvalidated(invalidated)));

@@ -194,4 +194,16 @@ theorem partial_delivery_excludes_last (last : Nat) (positive : 0 < last) :
   intro version
   omega
 
+/-- Once immediate witnesses are removed, the first pending cause
+blocks every later cause, including ties on a partial version. -/
+theorem pending_drain_prefix (position first later : Nat) (partialPage : Bool)
+    (ordered : first ≤ later)
+    (blocked : ¬ (position > first ∨ (position = first ∧ partialPage = false))) :
+    ¬ (position > later ∨ (position = later ∧ partialPage = false)) := by
+  cases partialPage <;> simp_all <;> omega
+
+theorem pending_drain_horizon (position left right : Nat) :
+    max left right ≤ position ↔ left ≤ position ∧ right ≤ position := by
+  omega
+
 end RTDB.Read.Changes
