@@ -353,4 +353,186 @@ def answer [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis 
     (_meets : Key → Bool) (window : Window) : Except Refusal (List (Row Key Value)) :=
   .ok (capturedAnswer events basis window)
 
+theorem Operation.valid_sound (op : Operation Value) :
+    op.valid = none ↔ op.isErase = true := by cases op <;> simp [valid, isErase]
+
+theorem Operation.erasesAt_sound (op : Operation Value) (t : Int) :
+    op.erasesAt t = true ↔ op = .erase ∨ ∃ bound, op = .eraseBefore bound ∧ t < bound := by
+  cases op <;> simp [erasesAt]
+
+theorem Operation.isErase_sound (op : Operation Value) :
+    op.isErase = true ↔ ∃ t, op.erasesAt t = true := by
+  cases op with
+  | eraseBefore bound => exact ⟨fun _ => ⟨bound - 1, by simp [erasesAt]; omega⟩, fun _ => rfl⟩
+  | erase => exact ⟨fun _ => ⟨0, rfl⟩, fun _ => rfl⟩
+  | _ => simp [isErase, erasesAt]
+
+theorem Event.covers_sound (e : Event Key Value) (t : Int) :
+    e.covers t = true ↔ ∃ s, e.op.valid = some s ∧ s.mem t := by
+  cases h : e.op.valid <;> simp [covers, h, Option.any]
+
+theorem Event.earlier_sound {a b : Event Key Value} :
+    a.earlier b = true ↔ a.time < b.time ∨ a.time = b.time ∧ a.ordinal < b.ordinal := by
+  simp [earlier]
+
+theorem Event.time_sound {a b : Event Key Value} (h : a.earlier b = true) :
+    a.time ≤ b.time := by
+  rcases earlier_sound.mp h with lt | ⟨eq, _⟩
+  · exact Int.le_of_lt lt
+  · exact Int.le_of_eq eq
+
+theorem Event.ordinal_sound {a b : Event Key Value} (eq : a.time = b.time) :
+    a.earlier b = true ↔ a.ordinal < b.ordinal := by
+  rw [earlier_sound]
+  simp [eq]
+
+theorem inCut_sound {b b' : Basis} {e : Event Key Value} (advanced : b.cut ≤ b'.cut)
+    (visible : inCut b e = true) : inCut b' e = true :=
+  decide_eq_true (Int.le_trans (of_decide_eq_true visible) advanced)
+
+theorem gated_sound (b : Basis) (e : Event Key Value) (late : b.cap ≤ e.time) :
+    gated b e = true ↔ e.op.isErase = true := by
+  simp [gated, Int.not_lt_of_ge late]
+
+theorem erases_sound [DecidableEq Key] {a e : Event Key Value} (h : erases a e = true) :
+    a.iid = e.iid ∧ e.earlier a = true ∧ a.op.isErase = true := by
+  simp only [erases, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, h.1.2, (Operation.isErase_sound _).mpr ⟨_, h.2⟩⟩
+
+theorem admittedMask_sound [DecidableEq Key] {b : Basis} {a e : Event Key Value}
+    (h : admittedMask b a e = true) : e.time ≤ a.time ∧ a.time ≤ b.seen ∧ a.iid = e.iid := by
+  simp only [admittedMask, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨same, earlier, _⟩ := erases_sound h.2
+  exact ⟨Event.time_sound earlier, h.1, same⟩
+
+theorem capturedHistory_sound [DecidableEq Key] {es : List (Event Key Value)}
+    {b : Basis} {e : Event Key Value} (mem : e ∈ es) (lost : e ∉ capturedHistory es b) :
+    e.op.isErase = false ∧ ∃ a ∈ es, admittedMask b a e = true := by
+  simp [capturedHistory, mem] at lost
+  exact lost
+
+theorem liveIn_sound [DecidableEq Key] {es : List (Event Key Value)} {b : Basis}
+    {e : Event Key Value} (live : liveIn es b e = true) :
+    e.op.isErase = false ∧ e.time < b.cap ∧ ∀ a ∈ es, erases a e = false := by
+  simp [liveIn, gated, List.any_eq_false] at live
+  exact ⟨live.1.2, live.1.1.resolve_left (by simp [live.1.2]), live.2⟩
+
+theorem liveEvents_sound [DecidableEq Key] {es : List (Event Key Value)} {b : Basis}
+    {e : Event Key Value} (live : e ∈ liveEvents es b) :
+    e ∈ es ∧ e.time ≤ b.cut ∧ e.time < b.cap := by
+  obtain ⟨cut, admitted⟩ := List.mem_filter.mp live
+  exact ⟨(List.mem_filter.mp cut).1, of_decide_eq_true (List.mem_filter.mp cut).2,
+    (liveIn_sound admitted).2.1⟩
+
+theorem atAdmission_sound {b : Basis} {e : Event Key Value} (future : b.cut < e.time) :
+    atAdmission b e = true ↔ e.time ≤ b.seen ∧ e.op.isErase = true := by
+  simp [atAdmission, inCut, Int.not_le_of_gt future]
+
+theorem liveAdmitted_sound [DecidableEq Key] {es : List (Event Key Value)} {b : Basis}
+    {e : Event Key Value} (live : e ∈ liveAdmitted es b) :
+    e ∈ capturedHistory es b ∧ e.time ≤ b.seen ∧ e.time ≤ b.cut ∧ e.time < b.cap := by
+  have ordinary := (liveIn_sound (List.mem_filter.mp live).2).1
+  exact (live_admitted_ordinary_iff es b e ordinary).mp live
+
+theorem newestFirst_sound [Ord Key] {a b : Event Key Value}
+    (same : compare a.iid b.iid = .eq) (h : newestFirst a b = true) : b.time ≤ a.time := by
+  simp only [newestFirst, same, Bool.not_eq_true'] at h
+  apply Int.le_of_not_gt
+  intro later
+  have earlier : a.earlier b = true := Event.earlier_sound.mpr (.inl later)
+  simp [earlier] at h
+
+theorem winner_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
+    {key : Key} {system valid : Int} {e : Event Key Value}
+    (h : winner es b key system valid = some e) :
+    e ∈ liveEvents es b ∧ e.iid = key ∧ e.time ≤ system ∧ e.covers valid = true := by
+  unfold winner at h
+  have mem := List.mem_mergeSort.mp (List.mem_of_mem_head? h)
+  simpa [and_assoc] using mem
+
+theorem sysTo_sound (es : List (Event Key Value)) (e : Event Key Value) (p : Int) :
+    sysTo (es ++ [e]) p ≤ sysTo es p := by
+  simp only [sysTo, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  split
+  · exact Int.min_le_left ..
+  · exact Int.le_refl _
+
+private theorem cellBounds_sound {s : Span} {later : List (Event Key Value)} (proper : s.lo ≤ s.hi) :
+    ∀ x ∈ cellBounds s later, s.lo ≤ x ∧ x ≤ s.hi :=
+  fun _ h => cellBoundsWithin proper h
+
+private theorem cells_sound {s : Span} {later : List (Event Key Value)} (proper : s.lo ≤ s.hi)
+    {c : Span} (mem : c ∈ cells s later) : s.mem c.lo ∧ c.lo < c.hi := by
+  have pos := cellsProper mem
+  exact ⟨(cells_cover c.lo proper).mp ⟨c, mem, Int.le_refl _, pos⟩, pos⟩
+
+private theorem ceilingSegments_sound {s : Span} {later : List (Event Key Value)} (proper : s.lo ≤ s.hi)
+    {c : Span} {limit p : Int} (mem : (c, limit) ∈ ceilingSegments s later) (inside : c.mem p) :
+    sysTo later p = limit := by
+  obtain ⟨cell, included, eq⟩ := List.mem_map.mp mem
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  exact (sysToConstantInCell proper included p inside).symm
+
+theorem canonicalCeiling_sound {valid : Span} (proper : valid.lo ≤ valid.hi)
+    (later : List (Event Key Value)) {p a b : Int}
+    (l : covered p a (canonicalCeiling valid later)) (r : covered p b (canonicalCeiling valid later)) :
+    a = b :=
+  ((canonicalCeiling_spec proper later p a).mp l).2.symm.trans
+    ((canonicalCeiling_spec proper later p b).mp r).2
+
+/-- Each materialized row comes from the same authorized put. Neither a
+    tombstone nor an empty system interval can introduce a row. -/
+theorem rowsFor_sound {e : Event Key Value} {later : List (Event Key Value)} {r : Row Key Value}
+    (mem : r ∈ rowsFor e later) :
+    e.iid = r.iid ∧ e.coord = r.coord ∧ (∃ valid, e.op = .put r.value valid) ∧
+      r.system.lo = e.time ∧ r.system.lo < r.system.hi := by
+  cases h : e.op with
+  | put v s =>
+    simp only [rowsFor, h, List.mem_filterMap] at mem
+    obtain ⟨⟨cell, cap⟩, _, out⟩ := mem
+    split at out
+    · rename_i valid
+      cases out
+      exact ⟨rfl, rfl, ⟨s, rfl⟩, rfl, valid⟩
+    · contradiction
+  | _ => simp [rowsFor, h] at mem
+
+theorem rows_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
+    {r : Row Key Value} (h : r ∈ rows es b) :
+    ∃ e ∈ liveEvents es b, e.iid = r.iid ∧ e.coord = r.coord ∧ ∃ valid, e.op = .put r.value valid := by
+  obtain ⟨e, inLive, out⟩ := List.mem_flatMap.mp h
+  obtain ⟨key, coord, op, _⟩ := rowsFor_sound out
+  exact ⟨e, List.mem_mergeSort.mp inLive, key, coord, op⟩
+
+theorem admittedRows_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
+    {r : Row Key Value} (h : r ∈ admittedRows es b) :
+    ∃ e ∈ capturedHistory es b, e.iid = r.iid ∧ e.coord = r.coord ∧
+      e.time ≤ b.seen ∧ e.time ≤ b.cut ∧ e.time < b.cap ∧ ∃ valid, e.op = .put r.value valid := by
+  obtain ⟨e, inLive, out⟩ := List.mem_flatMap.mp h
+  obtain ⟨key, coord, op, _⟩ := rowsFor_sound out
+  obtain ⟨mem, seen, cut, cap⟩ := liveAdmitted_sound (List.mem_mergeSort.mp inLive)
+  exact ⟨e, mem, key, coord, seen, cut, cap, op⟩
+
+theorem capturedAnswer_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
+    {w : Window} {r : Row Key Value} (h : r ∈ capturedAnswer es b w) :
+    ∃ e ∈ capturedHistory es b, e.iid = r.iid ∧ e.time = r.time ∧ e.ordinal = r.ordinal ∧
+      e.time ≤ b.seen ∧ e.time ≤ b.cut ∧ e.time < b.cap ∧ ∃ valid, e.op = .put r.value valid := by
+  obtain ⟨source, mem, emitted⟩ := List.mem_filterMap.mp h
+  obtain ⟨e, captured, key, coord, seen, cut, cap, op⟩ := admittedRows_sound mem
+  obtain ⟨ord, iid, value⟩ := Row.ordinal_sound emitted
+  refine ⟨e, captured, key.trans iid.symm, ?_, ?_, seen, cut, cap, ?_⟩
+  · rw [(Row.time_sound emitted).1, Event.time, Row.time, coord]
+  · rw [ord, Event.ordinal, Row.ordinal, coord]
+  · rw [value]
+    exact op
+
+theorem answer_sound [DecidableEq Key] [Ord Key] {es : List (Event Key Value)} {b : Basis}
+    {meets : Key → Bool} {w : Window} {output : List (Row Key Value)} (ok : answer es b meets w = .ok output)
+    {r : Row Key Value} (included : r ∈ output) :
+    r.time ≤ b.seen ∧ r.time ≤ b.cut ∧ r.time < b.cap ∧
+      ∃ e ∈ es, e.iid = r.iid ∧ e.time = r.time ∧ e.ordinal = r.ordinal ∧ ∃ s, e.op = .put r.value s := by
+  cases ok
+  obtain ⟨e, mem, key, time, ord, seen, cut, cap, op⟩ := capturedAnswer_sound included
+  exact ⟨time ▸ seen, time ▸ cut, time ▸ cap, e, (List.mem_filter.mp mem).1, key, time, ord, op⟩
+
 end RTDB.Core.Temporal
