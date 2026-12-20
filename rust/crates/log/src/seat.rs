@@ -11,9 +11,9 @@ use std::{
 };
 
 use logkeeper_contract::{
-    AcknowledgedClockBounds, AppendDecision, AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
+    AcknowledgedClockBounds, AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
     DurablePoint, EndCause, Head, HeadVersion, IdentityVerifier, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, RootBasis, Sealed,
-    SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, Verdict, VerifiedAppend,
+    SegmentId, SegmentReads, SegmentRef, TenureEvidence, TenureSigner, Unknown, UnknownCause, VerifiedAppend,
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer,
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
@@ -1649,59 +1649,41 @@ async fn settlement_agrees(
 ) -> WriteResult<bool> {
     for &entry in claims {
         let claim = entry.expectation();
-        let (end, settled) = match &evidence {
-            RecoveryEvidence::Live(end) => (*end, claim.settle(
+        let settled = match &evidence {
+            RecoveryEvidence::Live(_) => claim.settle(
                 log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
-            ).await),
-            RecoveryEvidence::Rolled(cut) => (cut.end(), cut.settle(&claim, log.segments.as_ref()).await),
+            ).await,
+            RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
         };
-        let verdict = claim_verdict(&settled);
-        if matches!(verdict, Verdict::Pending) {
-            return Err(WriteError::unknown(UnknownCause::Append));
-        }
-        let covered = matches!(&settled, Ok(AppendSettlement::Lost(lost)) if lost.covered);
-        let through = match settled {
-            Ok(AppendSettlement::Excluded { through }) => Some(through),
-            _ => None,
-        };
-        if !end_agrees(verdict, through, covered, claim.at(), claim.last(), end)
-            || (through.is_some() && (matches!(&evidence, RecoveryEvidence::Live(_))
-                || matches!(entry, RetainedClaim::Verified(_))))
-        {
-            return Ok(false);
-        }
-        if matches!(verdict, Verdict::Revoked) {
-            stand.mark_fenced();
-            return Err(Refusal::Fenced.into());
+        match settled {
+            // InstalledCut::read already compared the first successor end with both endpoints
+            // and checked packet identity. Only a separate live frontier still needs comparison.
+            Ok(AppendSettlement::Admitted(_)) => {
+                if let RecoveryEvidence::Live(end) = &evidence
+                    && *end < claim.last()
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(AppendSettlement::Excluded { .. }) => {
+                if !matches!((&evidence, entry), (RecoveryEvidence::Rolled(_), RetainedClaim::Uncertain(_))) {
+                    return Ok(false);
+                }
+            }
+            Ok(AppendSettlement::Lost(lost)) => {
+                // Only a head read can return a loss. A covered claim still constrains the live end.
+                let RecoveryEvidence::Live(end) = &evidence else { return Ok(false) };
+                if lost.covered && *end < claim.last() {
+                    return Ok(false);
+                }
+                stand.mark_fenced();
+                return Err(Refusal::Fenced.into());
+            }
+            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => return Ok(false),
+            Ok(AppendSettlement::Undecided) | Err(_) => return Err(WriteError::unknown(UnknownCause::Append)),
         }
     }
     Ok(true)
-}
-
-/// One settlement read of a claim in the settlement order (`Logkeeper.Settlement`, `RTDB.Log.Settle.readVerdict`): the
-/// answer's own verdict ([`AppendSettlement::verdict`]), a read that found evidence contradicting the claim
-/// `decided corrupted`, and a read that reached no evidence `pending`.
-fn claim_verdict(settled: &ReadResult<AppendSettlement>) -> Verdict<AppendDecision> {
-    match settled {
-        Ok(settlement) => settlement.verdict(),
-        Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Verdict::Decided(AppendDecision::Corrupted),
-        Err(_) => Verdict::Pending,
-    }
-}
-
-/// Whether a recovered `end` agrees with the claim `[at, last]` as its `verdict` decides it (`RTDB.Log.Settle.endAgrees`):
-/// `pending` cannot release the opening, `decided admitted` an end covering the claim, `decided excluded` exactly the installed
-/// cut's end `through` before the claim, `decided corrupted` never agrees. At the top, `revoked`, only what the loss
-/// frontier still promises is required: an end covering the claim when the frontier covers it (`covered`,
-/// `LostClaim::covered`, `Settlement.Frontier.covered_iff`), nothing otherwise.
-fn end_agrees(verdict: Verdict<AppendDecision>, through: Option<Lsn>, covered: bool, at: Lsn, last: Lsn, end: Lsn) -> bool {
-    match verdict {
-        Verdict::Pending => false,
-        Verdict::Decided(AppendDecision::Admitted) => end >= last,
-        Verdict::Decided(AppendDecision::Excluded) => through == Some(end) && end < at,
-        Verdict::Decided(AppendDecision::Corrupted) => false,
-        Verdict::Revoked => !covered || end >= last,
-    }
 }
 
 /// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or
@@ -1867,28 +1849,31 @@ mod tests {
     /// The lease clock's rate bound the head-lease tests judge with.
     const RATE: u32 = logkeeper_contract::DEFAULT_MAX_RATE_PPM;
 
-    #[test]
-    fn a_loss_that_covers_the_claim_requires_the_end_to_cover_it() {
-        let (at, last) = (Lsn(5), Lsn(7));
-        let admitted = Verdict::Decided(AppendDecision::Admitted);
-        let excluded = Verdict::Decided(AppendDecision::Excluded);
-        assert!(!end_agrees(Verdict::Revoked, None, true, at, last, Lsn(6)));
-        assert!(end_agrees(Verdict::Revoked, None, true, at, last, Lsn(7)));
-        // A loss whose durable point ends before the claim checks nothing.
-        assert!(end_agrees(Verdict::Revoked, None, false, at, last, Lsn(4)));
-        assert!(!end_agrees(admitted, None, false, at, last, Lsn(6)));
-        assert!(end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(4)));
-        assert!(!end_agrees(excluded, Some(Lsn(4)), false, at, last, Lsn(5)));
-        assert!(!end_agrees(Verdict::Decided(AppendDecision::Corrupted), None, false, at, last, Lsn(7)));
-        assert!(!end_agrees(Verdict::Pending, None, false, at, last, Lsn(0)));
-    }
-
-    #[test]
-    fn a_read_maps_into_the_settlement_order() {
-        assert_eq!(claim_verdict(&Ok(AppendSettlement::Undecided)), Verdict::Pending);
-        assert_eq!(claim_verdict(&Ok(AppendSettlement::Excluded { through: Lsn(4) })), Verdict::Decided(AppendDecision::Excluded));
-        assert_eq!(claim_verdict(&Err(Refusal::Corrupted)), Verdict::Decided(AppendDecision::Corrupted));
-        assert_eq!(claim_verdict(&Err(Refusal::Unreachable)), Verdict::Pending);
+    #[tokio::test]
+    async fn installed_cut_decides_the_packet_but_only_uncertain_claims_can_be_excluded() {
+        let (world, handle, capability) = hot_writer().await;
+        let log = database_log(&world, handle, capability.segment().db());
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
+        let stand = seat.stand();
+        let first = stand.segment.genesis.base;
+        let reply = seat.append(first, record(), AppendKind::Other, identities(&world)).await.unwrap();
+        let packet = RetainedClaim::Verified(reply.packet().expectation());
+        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(first.0 + 1), &record(), None).unwrap();
+        let mut two = record();
+        two.extend(record());
+        let split = AppendExpectation::for_records(stand.segment.id, first, &two, None).unwrap();
+        assert_eq!(settlement_agrees(&log, &stand, &[packet], RecoveryEvidence::Live(Lsn(first.0 - 1))).await, Ok(false));
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)], RecoveryEvidence::Live(first)).await,
+            Err(WriteError::unknown(UnknownCause::Append)));
+        let writer = seat.held.write().await.take().unwrap();
+        let Ok(fresh) = writer.reseal(None).await else { panic!("failed to install successor") };
+        let rolled = || RecoveryEvidence::Rolled(logkeeper_contract::InstalledCut::from_writer(
+            &stand.segment, &[], fresh.as_ref(), log.verifier.as_ref(),
+        ).unwrap());
+        assert_eq!(settlement_agrees(&log, &stand, &[packet, RetainedClaim::Uncertain(beyond)], rolled()).await, Ok(true));
+        assert_eq!(settlement_agrees(&log, &stand, &[packet, RetainedClaim::Verified(beyond)], rolled()).await, Ok(false));
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(split)], rolled()).await, Ok(false));
+        assert_eq!(settlement_agrees(&log, &stand, &[RetainedClaim::Uncertain(beyond)], RecoveryEvidence::Live(first)).await, Ok(false));
     }
 
     fn identities(world: &Arc<std::sync::Mutex<MemoryLogWorld>>) -> Arc<dyn IdentityVerifier> {
@@ -3336,6 +3321,18 @@ mod tests {
             durable: Some(cp.clone()),
             successor: Some((scope.pool.clone(), cp_child_log.db.db)),
         })).await.unwrap();
+
+        let cp_seat = Seat::new(cp_writer, Vec::new(), std::time::Instant::now);
+        let stand = cp_seat.stand();
+        let covered = AppendExpectation::for_records(stand.segment.id, Lsn(1), &record(), None).unwrap();
+        let beyond = AppendExpectation::for_records(stand.segment.id, Lsn(2), &record(), None).unwrap();
+        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(covered)],
+            RecoveryEvidence::Live(Lsn(0))).await, Ok(false));
+        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(covered)],
+            RecoveryEvidence::Live(Lsn(1))).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert_eq!(settlement_agrees(&cp_lost_log, &stand, &[RetainedClaim::Uncertain(beyond)],
+            RecoveryEvidence::Live(Lsn(0))).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert!(stand.fence_seen());
 
         let cp_predecessor = DatabaseId::from(cp_lost_id);
         let durable = DurablePoint::Checkpoint(Box::new(cp.clone()));

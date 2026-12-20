@@ -9,7 +9,7 @@ set_option linter.unusedSimpArgs false
 # RTDB's settlements as instances of `Logkeeper.Settlement`
 
 `spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
-`Seat::require_live_authority`, `claim_verdict`, `end_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
+`Seat::require_live_authority`, `settlement_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
 `rust/crates/value/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed/src/purge.rs`
 `PurgeEvidence::record_at`; `rust/crates/erasure/src/passes/collection.rs` `prune_settled_disposing_children` and
 `rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.
@@ -304,15 +304,15 @@ theorem a_lost_reply_that_landed_settles_once (g : Append.Evidence) (hle : liveF
   revert hle hc
   rcases g with _ | (_ | _ | (_ | _)) | (_ | _ | _) <;> decide
 
-/-! ### The recovered end, judged over the verdict (`seat.rs` `claim_verdict`, `end_agrees`) -/
+/-! ### The recovered end, judged over the verdict (`seat.rs` `settlement_agrees`) -/
 
-/-- `claim_verdict`: a read's answer in the order; a read that reached no evidence (`none`) is pending, and a read
+/-- A read's answer in the order; a read that reached no evidence (`none`) is pending, and a read
     that found contradicting evidence answers `some .corrupted`. -/
 def readVerdict : Option Append.Settled → Verdict Append.Decision
   | some s => s.verdict
   | none => .pending
 
-/-- `end_agrees`: whether a recovered `end_` agrees with the claim `[at_, last]` as its verdict decides it.
+/-- Whether a recovered `end_` agrees with the claim `[at_, last]` as its verdict decides it.
     `through` is the installed cut's end an exclusion names; `covered` is `LostClaim::covered`. -/
 def endAgrees (v : Verdict Append.Decision) (through : Option Nat) (covered : Bool) (at_ last end_ : Nat) : Bool :=
   match v with
@@ -363,6 +363,26 @@ theorem retained_verified_admitted {installed : Bool} {sent current end_ first l
   | decided d =>
     cases d <;> cases through <;>
       simp [retainedRelease, releases, endAgrees] at ok ⊢ <;> exact ok
+
+/-- The immediate installed successor supplies both the decision and the
+end. The native match only has to discriminate custody on exclusion.
+A live end from another observation cannot use this simplification. -/
+theorem installed_release (verified : Bool) (sent current first last end_ : Nat) (own : Bool) :
+    let result := Append.settle (.installed (.read end_ first last own))
+    retainedRelease verified true sent current end_ first last result.verdict
+      (if result = .excluded then some end_ else none) =
+      (sent == current && match result with
+        | .admitted => true
+        | .excluded => !verified
+        | _ => false) := by
+  by_cases before : end_ < first
+  · simp [Append.CutEnd.read, before, Append.settle, Append.Settled.verdict,
+      retainedRelease, releases, endAgrees]
+  by_cases split : end_ < last
+  · simp [Append.CutEnd.read, before, split, Append.settle, Append.Settled.verdict,
+      retainedRelease, releases, endAgrees]
+  cases own <;> simp [Append.CutEnd.read, before, split, Nat.le_of_not_lt split, Append.settle,
+    Append.Settled.verdict, retainedRelease, releases, endAgrees]
 
 theorem same_end_different_custody :
     retainedRelease false true 3 3 5 6 7 (.decided .excluded) (some 5) = true ∧

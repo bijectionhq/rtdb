@@ -13,6 +13,13 @@ An empty or over-ceiling quorum gives `Unknown(Corrupted)`.
 Only a wholly refused batch can report definite `WallAhead` with the greatest reported keeper time.
 Possible acceptance or a committed prefix keeps the outcome unknown.
 
+A keeper can replay a complete change after a lost reply.
+The seat still needs authenticated packet settlement against the sending segment.
+`InstalledCut::settle` judges the packet against the first successor, including a split or a different packet below the same tip.
+`settlement_agrees` accepts its exclusion only for an uncertain claim.
+A live resumption has a separately observed frontier and must check coverage again.
+An inaccessible packet leaves the opening unresolved, even if a replacement already covers its position.
+
 A seated log can prepare a verified interval without advancing the shared keeper clock.
 Each stand owns a witness monitor that runs on the callers’ tasks.
 An idle caller takes the round mutex immediately and challenges for itself.

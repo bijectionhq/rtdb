@@ -485,7 +485,7 @@ rule UnknownAppendSettlesLive {
     -- A recovery waits only on witnessed time: given one keeper time round past its deadline (Premise ledger X-20) it fences, with no premise on how the host schedules it (`RTDB.Log.Settle.progress_given_witnessed_advance`).
     -- `Corrupted` withdraws the seat; a `Fenced` answer, an unanswered round outside a wait, a seat without its capability and every other answer take the fence path at once.
     -- The claim is a verdict in Logkeeper's one settlement order (`Logkeeper.Settlement`, pending < decided < revoked; `RTDB.Log.Settle`): an authorized `Resumed` is `decided admitted`, exactly what `law::settle_append` decides from a quorum holding the packet (`resumed_is_settle`), and no later read lowers it, so a later declared loss raises it to `revoked`, never to `excluded` (`a_lost_reply_that_landed_settles_once`).
-    -- The end a recovery reaches is judged over that verdict (`seat.rs` `claim_verdict`, `end_agrees`; `RTDB.Log.Settle.endAgrees`): at the top it owes only what the loss frontier still promises (`LostClaim::covered`, `revoked_agrees_iff`).
+    -- The independent live frontier must cover every admission and each claim covered by declared loss (`settlement_agrees`, `RTDB.Log.Settle.revoked_agrees_iff`).
     when: UnknownAppendSettledLive(seat, previous_epoch, frontier, resumed, resumed_through, quorum_holds_frontier, authority_held, undecided, witnessed_past, fenced)
     requires:
         not (resumed and fenced)
@@ -503,12 +503,15 @@ rule UnknownAppendResealsInPlace {
     -- A seal which loses to a different authority deposes the writer.
     -- No RTDB append is used to establish the recovered end.
     -- The sending stand keeps every distinct unknown claim's request identity: its pre-reply AppendExpectation on that segment (`Stand::mark_unknown_claim`, `Stand::retained_claims`).
-    -- After the reseal installs, the claim is settled by that identity from the installed successor (Logkeeper `AppendExpectation::settle`, `law::settle_append`), and the recovered end must agree: the claim's own packet when the end covers it, exactly that end before it otherwise.
+    -- After the reseal installs, the claim is settled by that identity from the installed successor (Logkeeper `InstalledCut::settle`, `law::settle_append`), and the recovered end must agree: the claim's own packet when the end covers it, exactly that end before it otherwise.
     -- A position alone is not the packet: an end through `last` over another packet withdraws the seat `Corrupted` (`Seat::install_settled`).
     -- Verified replies enter the same retained set before the send releases its capability read guard.
     -- The ordered owner removes a verified claim on observation.
     -- Until then the recovery snapshot includes it even if the owner drops the reply after replacement.
     -- A verified claim cannot settle as excluded.
+    -- InstalledCut::settle derives inclusion or exclusion from the first successor itself, so only an uncertain claim can accept its exclusion.
+    -- A complete local frame may survive without a delivered reply, while a torn active frame supplies no decision and a failed open leaves the claim unresolved.
+    -- Neither a recovered frame nor its absence alone decides quorum admission, exclusion or current writer authority.
     -- Even an ordinary roll checks the whole snapshot against InstalledCut, including the verified ciphertext chain when the initial claim knew only plaintext.
     -- An unbound low-level roll with outstanding claims refuses before taking the writer.
     -- Cancellation after taking the writer restores the snapshot and leaves the opening unknown, even if an ordered observer consumed a reply meanwhile.
@@ -518,16 +521,16 @@ rule UnknownAppendResealsInPlace {
     -- The writer's installed Hot head anchors every intervening edge (Logkeeper InstalledCut), and the first edge alone supplies the original end.
     -- Before publishing a successor the seat settles all retained claims, rechecks authority against the exact genesis and epoch and retains intervening edges across cancellation.
     -- A revoked claim provides no permission to resume.
-    when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, landed, retried, settled_admitted, settled_excluded)
+    when: UnknownAppendRecovered(seat, previous_epoch, recovered_end, first, last, verified, retried, settled_admitted, settled_excluded)
     requires:
         not (settled_admitted and settled_excluded)
     ensures:
         seat.epoch == previous_epoch
         settled_admitted or settled_excluded
-        landed == (recovered_end >= last)
-        retried implies recovered_end < first
-        settled_admitted implies recovered_end >= last
-        settled_excluded implies recovered_end < first
+        settled_admitted == (recovered_end >= last)
+        settled_excluded == (recovered_end < first)
+        verified implies settled_admitted
+        retried implies settled_excluded
 }
 
 rule DurablePrefixCuts {

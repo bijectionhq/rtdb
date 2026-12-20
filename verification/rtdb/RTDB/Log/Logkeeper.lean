@@ -873,6 +873,70 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
     | false => rfl
     | true => exact False.elim (Nat.ne_of_lt later (Settle.retained_verified_admitted ok).1)
 
+section Physical
+
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Ideal.WalRestart
+
+/-- One local change for a verified packet, with the original association supplied
+by the accepted-change decoder. The positional reader derives the association
+on disk. Refusal to open remains possible. Replacement covers the whole
+acknowledged packet even if delivery was lost, without releasing its callback. -/
+theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    {State : Type} {q : Queue} (reach : Reach q) (f : WalNamespace.Segment State)
+    {priorTickets initialEnd n generation : Nat} {body : Bodies} {prior : List Nat}
+    (earlier : Frames (_root_.Logkeeper.WalPrefix.readTicket f.codec f.old) 24 prior initialEnd)
+    (extent : frameEnd initialEnd body (q.durable - priorTickets) ≤ f.codec.extent)
+    (encode : AssignedGroups q priorTickets q.durable initialEnd body f.codec f.old)
+    (power : PowerLoss f.old f.disk (frameEnd initialEnd body (q.durable - priorTickets)))
+    (reply : _root_.Logkeeper.Keeper.GroupCommit.waitForTicket q.durable
+      (priorTickets + n + 1) q.failed = .reply)
+    (accepted : List UInt8 → List (Nat × BatchSeal D))
+    (sent : (fact.seg, batch) ∈ accepted (body (n+1))) :
+    let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
+    let opened := Receipt.reopen generation f true (prior.length + n)
+    (∀ bytes, opened = some (some bytes) → (fact.seg, batch) ∈ accepted bytes) ∧
+    Receipt.reload true none (body (n+1)) x opened =
+      (WalNamespace.recover generation [f]).map (fun _ => some (Receipt.read true x)) ∧
+    (∀ recovered, Receipt.reload true none (body (n+1)) x opened = some (some recovered) →
+      recovered = Receipt.read true x ∧
+      ∀ end_ epoch, Settle.retainedRelease true true epoch epoch end_
+        recovered.atPos recovered.lastPos (.decided .excluded) (some end_) = false) ∧
+    ∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
+      ((∃ t, (states i).installed opener = some t) ∨
+       ((line.prefixAt i).tenure.epochOf expected.segment < claim.epoch ∧
+        expected.lastPos ≤ claim.cover ∧
+        Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
+          claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false)) := by
+  let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
+  have ticket := Receipt.ticket_reload (expected := generation) reach f earlier extent encode power reply x
+  refine ⟨?_, ticket.2.2, ?_, line.replacement_claim inj le ev segOf guardAt won⟩
+  · intro bytes opened
+    have bound := ((_root_.Logkeeper.Keeper.GroupCommit.reply_iff_release
+      (reach_inv reach).durable_le).mp reply).2.2.1
+    have exactBody := Receipt.released_body reach f earlier extent encode power (n := n) (by omega)
+    change Receipt.reopen generation f true (prior.length + n) = some (some bytes) at opened
+    rw [Receipt.reopen_active, exactBody] at opened
+    cases h : WalNamespace.recover generation [f] <;> simp [h] at opened
+    subst bytes
+    exact sent
+  · intro recovered found
+    change Receipt.reload true none (body (n+1)) x
+      (Receipt.reopen generation f true (prior.length + n)) = some (some recovered) at found
+    rw [ticket.2.2] at found
+    cases h : WalNamespace.recover generation [f] <;> simp [h] at found
+    refine ⟨found.symm, ?_⟩
+    intro end_ epoch
+    simp [Settle.retainedRelease]
+
+end Physical
+
 /-- Independent replay has no sender vector. A page is an actual read,
     separate from existence of a checkpoint. Pass the certified commitment
     to the partial opener even when opening will fail. -/
