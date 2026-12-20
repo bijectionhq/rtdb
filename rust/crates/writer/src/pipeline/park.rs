@@ -75,7 +75,7 @@ impl WriterCore {
     /// Returns the single writer's authority once home holds the full history for a park.
     pub(super) async fn prepare_park(&mut self) -> Result<AppendAuthority> {
         self.refresh().await?;
-        self.authority()
+        Ok(self.settled_prefix()?.authority)
     }
 }
 

@@ -74,7 +74,7 @@ use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
-use super::flush::{CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
+use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut};
 use super::{
     Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     SegmentLog, Speculation, Uuid, missing_receipt, next,
@@ -1295,27 +1295,18 @@ impl WriterHandle {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
-        self.publish_job_leased(0, record, planned).await
-    }
-
-    async fn publish_job_leased(
-        &self, upload_expires: u64, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
-    ) -> Result<CatalogDecision> {
-        let request = PublicationRequest::prepare(record, planned)?;
-        self.offer_publication(request, |mut prepared, reply| {
-            prepared.with_upload_expires(upload_expires);
-            Submission::Publication(prepared, reply)
-        }).await
+        self.offer_publication(PublicationRequest::prepare(record, planned)?, None).await
     }
 
     /// Keep the original, unwitnessed request across retries. A cut may change the
     /// catalog while this caller is preparing an entry or while it is queued.
-    async fn offer_publication<T>(
-        &self, request: PublicationRequest, submit: impl Fn(Box<PreparedPublication>, Reply<T>) -> Submission,
-    ) -> Result<T> {
+    async fn offer_publication(
+        &self, request: PublicationRequest, job: Option<(&rtdb_maintenance::jobs::JobRoot, CheckpointOwner)>,
+    ) -> Result<CatalogDecision> {
         loop {
-            let prepared = self.prefetch_publication(request.clone()).await?;
-            let result = self.request(|reply| submit(Box::new(prepared), reply)).await;
+            let mut prepared = self.prefetch_publication(request.clone()).await?;
+            if let Some((root, owner)) = job { prepared.bind_job(root, owner)?; }
+            let result = self.request(|reply| Submission::Publication(Box::new(prepared), reply)).await;
             match result {
                 Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved {
                     cause: rtdb_value::error::PublicationMoveCause::Root,
@@ -1376,7 +1367,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
     async fn publish_job(
         &self, root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<CatalogDecision> {
-        WriterHandle::publish_job_leased(self, root.upload_expires, record, planned).await
+        self.offer_publication(PublicationRequest::prepare(record, planned)?, Some((root, CheckpointOwner::Writer))).await
     }
 
     async fn publish_cold_offload(
@@ -1386,7 +1377,7 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<CatalogDecision> {
         offload.check_root(root)?;
-        self.publish_job_leased(root.upload_expires, offload.publication, planned).await
+        self.offer_publication(PublicationRequest::prepare(offload.publication, planned)?, Some((root, CheckpointOwner::Writer))).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
@@ -1757,8 +1748,8 @@ impl CutLifecycle {
 }
 
 /// A policy decision borrows the applied prefix only until the next mutable writer turn.
-struct SettledPrefix<'a> {
-    authority: AppendAuthority,
+pub(super) struct SettledPrefix<'a> {
+    pub(super) authority: AppendAuthority,
     state: &'a super::Committed,
     policy: &'a super::flush::FlushCut,
 }
@@ -1774,15 +1765,25 @@ impl SettledPrefix<'_> {
 }
 
 impl WriterCore {
-    fn settled_prefix(&self) -> Result<SettledPrefix<'_>> {
+    fn flush_pressure(&self) -> bool {
+        let budget = &self.write_state.unpublished;
+        self.flush_cut.flow.window(budget.limits().unpublished_bytes, budget.unpublished(), 1) == 0
+    }
+
+    pub(super) fn settled_prefix(&self) -> Result<SettledPrefix<'_>> {
         let epoch = self.flush_read().settled_authority()?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::FLUSH_UNSETTLED, "A flush cut waits for the writes in flight to settle")
         })?;
         Ok(SettledPrefix { authority: epoch, state: self.state(), policy: &self.flush_cut })
     }
 
-    fn settled_flush(&mut self, epoch: AppendAuthority) -> Result<super::flush::FlushWriter<'_>> {
+    fn require_settled_epoch(&self, epoch: AppendAuthority) -> Result<()> {
         if self.settled_prefix()?.authority.epoch != epoch.epoch { return Err(no_writer()); }
+        Ok(())
+    }
+
+    fn settled_flush(&mut self, epoch: AppendAuthority) -> Result<super::flush::FlushWriter<'_>> {
+        self.require_settled_epoch(epoch)?;
         Ok(self.flush_writer())
     }
 }
@@ -1847,10 +1848,7 @@ impl Writer {
             let monotonic = database.monotonic();
             let writer_recovery_due = writer_recovery_schedule.sync(database.seat.phase.recovering(), monotonic.now());
             let recovery = database.db_log.seat().and_then(|seat| recovery_schedule.plan_next(seat, monotonic.now()));
-            let budget = &database.write_state.unpublished;
-            let used = budget.unpublished();
-            let limit = budget.limits().unpublished_bytes;
-            let pressure = database.flush_cut.flow.window(limit, used, 1) == 0;
+            let pressure = database.flush_pressure();
             let idle_cut = if !cuts.is_active()
                 && database.options.flush_max_age != std::time::Duration::ZERO
                 && let Ok(prefix) = database.settled_prefix()
@@ -1900,10 +1898,10 @@ impl Writer {
                         *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting, Continuation::IfDue)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
-                            let mut reconsider = database.settled_prefix().is_ok_and(|prefix| prefix.bytes_due());
+                            let mut interleaved = false;
                             for turn in waiting.release() {
                                 if pending.is_none() { pending = controls.try_recv().ok(); }
-                                if turn.allows_writes() && !pressure && pending.is_none() && barrier.is_none()
+                                if turn.allows_writes() && !database.flush_pressure() && pending.is_none() && barrier.is_none()
                                     && database.settled_prefix().is_ok()
                                     && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
                                 {
@@ -1911,7 +1909,7 @@ impl Writer {
                                         Ok(Submission::Write(work)) if work.batchable() => {
                                             Box::pin(burst(&mut database, &status, &mut input, &mut barrier,
                                                 &mut controls, &mut pending, &mut revocations, work, submission::Turn::BeforePublication)).await;
-                                            reconsider = true;
+                                            interleaved = true;
                                         }
                                         Ok(other) => barrier = Some(other),
                                         Err(_) => {}
@@ -1923,7 +1921,7 @@ impl Writer {
                                     Box::pin(turn.commit(&mut database, &status)).await;
                                 }
                             }
-                            if reconsider && pending.is_none() {
+                            if pending.is_none() && database.settled_prefix().is_ok_and(|prefix| interleaved || prefix.bytes_due()) {
                                 *upload = start_cut(&mut database).await;
                                 status.publish(&database);
                             }
@@ -2714,7 +2712,6 @@ impl Writes<'_> {
         &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
         self.database.refresh_for_write().await?;
-        let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
         let authority = self.database.settled_prefix()?.authority;
         self.database.flush_writer().log_punctures(authority).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
@@ -2748,7 +2745,7 @@ impl Writes<'_> {
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
                     let mark = self.database.erasure_reader.mark();
-                    Version(self.apply_router(epoch.0, &mark, Request::Router(request)).await?.basis.position())
+                    Version(self.apply_router(authority.epoch.0, &mark, Request::Router(request)).await?.basis.position())
                 }
             };
             retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
@@ -2804,7 +2801,7 @@ impl Writes<'_> {
         let family_mask_read = self.database.family_hold_mask_read();
         self.database.require_admitted(kernel.kind())?;
         let admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
-        let authority = self.database.authority()?;
+        let authority = self.database.settled_prefix()?.authority;
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.witness().await?;
         let census_moment = self.database.census_moment_at(witnessed.upper()).await?;
@@ -3298,6 +3295,7 @@ impl Writes<'_> {
     pub(super) async fn append_section_group(
         &mut self, writer_epoch: AppendAuthority, entries: Vec<rtdb_history::Entry>,
     ) -> Result<Lsn> {
+        self.database.require_settled_epoch(writer_epoch)?;
         let mut writes = Vec::with_capacity(entries.len());
         for sections in entries {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;

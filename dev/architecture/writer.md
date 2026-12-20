@@ -134,6 +134,20 @@ These observations do not enter the replicated log.
 
 ## Policy flush preparation
 
+`FlushRead::settled_authority` reads the actor's current serving epoch, applied fold, acknowledged end, speculative queue and physical reservation cursor.
+A transaction can occupy the queue before its acknowledgement, and a Beacon can reserve the successor without occupying the queue.
+`SeatedLog::require_current` separately rejects a withdrawn, fenced or unresolved opening.
+The epoch can exceed the applied epoch when a successor owes its first boundary.
+Recovery retains its seat to settle the suffix and rebuild the cursor before serving.
+
+The actor releases at most 16 queued publications plus one catalog turn.
+Each ordinary turn may yield one intake window under current pressure.
+The actor reacquires the prefix after the window, and each section group checks it before reserving consecutive positions.
+A pending cut can survive this refusal.
+After application the same cut can continue against its own frozen frontier, subject to the existing catalog, retention and erase checks.
+A job carries its upload epoch through each preparation, so a new writer cannot adopt a prior epoch's lease by preparing the same files again.
+A successful local check cannot promise a future quorum or a delivered reply.
+
 After the first upload the writer resolves erasures and asks the current catalog which tables require a newer erase witness.
 It captures the pending cut, catalog and ledger mark alongside either the original files or a replacement upload frozen under the resolved masks.
 One cancellable worker completes any replacement, binds each witness to its table, records keyring names in order and encodes the table entries.

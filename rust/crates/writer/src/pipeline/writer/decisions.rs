@@ -1303,7 +1303,10 @@ impl WriterCore {
     ) -> Result<Option<Receipt>> {
         use rtdb_tx::transact::RetryVerdict;
         match order {
-            TransactionOrder::Maintenance(permit) => permit.check(self, request)?,
+            TransactionOrder::Maintenance(permit) => {
+                permit.check(self, request)?;
+                self.settled_prefix()?;
+            }
             _ => {
                 if let Some((_, submit)) = request.adapter_submit() {
                     maintenance_authority::require_public_submit(submit)?;

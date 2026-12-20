@@ -1,5 +1,6 @@
 import Std
 import RTDB.Writer.RootLife
+import RTDB.Writer.Window
 import Logkeeper.Fold
 import Logkeeper.Settlement
 
@@ -2392,6 +2393,88 @@ instance (w : W) (e : Entry) : Decidable (Appends w e) := by
   unfold Appends
   infer_instance
 
+/-- The window position is the next physical reservation on this Home line.
+The local opening supplies its epoch only while current and clear.
+The captured epoch belongs to the job or continuation, not to the retry preparing it.
+The domain of pending receipts is every key of the window, independent of the job. -/
+def HeldPrefix {K B : Type} (w : W) (s : RTDB.Writer.Window.State K B)
+    (epoch captured appliedEpoch ack : Nat) (opening : Option Nat) : Prop :=
+  w.seatPhase epoch = .serving captured ∧ opening = some epoch ∧ appliedEpoch ≤ epoch ∧
+  ack = w.rs.lsn ∧ s.position = w.rs.lsn + 1 ∧ ∀ k, s.staged k = none
+
+/-- A due, non-overlapping cut after reacquisition emits the exact next frame.
+The boundary obligation follows from the reachable seat, not from the scheduler. -/
+theorem held_flush_appends {K B : Type} {s : RTDB.Writer.Window.State K B}
+    {w : W} {epoch captured appliedEpoch ack : Nat} {opening : Option Nat}
+    (reach : Reachable fixed w) (held : HeldPrefix w s epoch captured appliedEpoch ack opening)
+    (idle : w.rolling = false) (free : w.rs.cut = none) (dirty : w.rs.dirty = true) :
+    Appends w .cut ∧ (advance w .cut).rs.lsn = s.position ∧
+    ¬ HeldPrefix (advance w .cut) s epoch captured appliedEpoch ack opening := by
+  have allowed : canAppend fixed w :=
+    ⟨seatPhase_serving held.1, Or.inl ((writer_settled reach epoch).serving captured held.1 idle)⟩
+  have emits : advance w .cut = w.emit .cut := by
+    change W.onFlush fixed w = _
+    rw [W.onFlush, if_pos (show canAppend fixed w ∧ w.rs.cut = none ∧ w.rs.dirty = true from ⟨allowed, free, dirty⟩)]
+  unfold Appends
+  rw [emits]
+  refine ⟨⟨rfl, rfl⟩, held.2.2.2.2.1.symm, ?_⟩
+  intro stale
+  have before := held.2.2.2.1
+  have after : ack = w.rs.lsn + 1 := stale.2.2.2.1
+  omega
+
+/-- Even equal physical ends cannot license a staged decision.
+After applying that transaction and acknowledging that key, every other key
+must still be clear, and the previous acknowledged end no longer works. -/
+theorem admission_then_apply {K B : Type} [DecidableEq K] [DecidableEq B]
+    {s : RTDB.Writer.Window.State K B} {w : W} {epoch captured appliedEpoch ack : Nat}
+    {opening : Option Nat} (held : HeldPrefix w s epoch captured appliedEpoch ack opening)
+    (reach : Reachable fixed w) (idle : w.rolling = false)
+    (request : RTDB.Writer.Window.Request K B) (sample : RTDB.Writer.Window.Witness)
+    (receipt : RTDB.Writer.Window.Receipt B) (d : Decision)
+    (decided : RTDB.Writer.Window.decideRequest s request sample = .decided receipt) :
+    let staged := (RTDB.Writer.Window.step s request sample).2
+    let applied := step fixed w (.tx d)
+    let drained := RTDB.Writer.Window.acknowledge staged request.key
+    ¬ HeldPrefix w staged epoch captured appliedEpoch ack opening ∧
+    ¬ HeldPrefix applied drained epoch captured epoch ack opening ∧
+    HeldPrefix applied drained epoch captured epoch (ack + 1) opening := by
+  have allowed : canAppend fixed w :=
+    ⟨seatPhase_serving held.1, Or.inl ((writer_settled reach epoch).serving captured held.1 idle)⟩
+  have emits : step fixed w (.tx d) = w.emit (.tx d) := by
+    change W.onTx fixed w d = _
+    rw [W.onTx, if_pos allowed]
+  have stagedEq : (RTDB.Writer.Window.step s request sample).2 =
+      RTDB.Writer.Window.stageDecided s request.key receipt := by
+    simp [RTDB.Writer.Window.step, decided]
+  rw [stagedEq, emits]
+  intro staged applied drained
+  obtain ⟨serves, live, _, endEq, pos, empty⟩ := held
+  refine ⟨?_, ?_, serves, live, Nat.le_refl _, congrArg Nat.succ endEq, ?_, ?_⟩
+  · intro raced
+    have impossible := raced.2.2.2.2.2 request.key
+    simp [staged, RTDB.Writer.Window.stageDecided, RTDB.Writer.Window.update] at impossible
+  · intro stale
+    have later : ack = w.rs.lsn + 1 := stale.2.2.2.1
+    omega
+  · simp [drained, staged, RTDB.Writer.Window.acknowledge, RTDB.Writer.Window.stageDecided,
+      RTDB.Writer.Window.update, pos, applied, W.emit, W.recorder, Recorder.record, absorb]
+  · intro other
+    by_cases same : other = request.key <;>
+      simp [drained, staged, RTDB.Writer.Window.acknowledge, RTDB.Writer.Window.stageDecided,
+        RTDB.Writer.Window.update, same, empty]
+
+/-- A retained seat cannot substitute for a serving prefix.
+An unanswered attempt and a fence both block maintenance even after replay catches up. -/
+theorem retry_prefix {K B : Type} {w : W} (reach : Reachable fixed w) (recovering : w.phase = .recovering)
+    (s : RTDB.Writer.Window.State K B) (epoch : Nat) (outcome : Recovery) :
+    let after := step fixed w (.retry outcome)
+    HeldPrefix after s epoch epoch epoch after.rs.lsn (some epoch) ↔
+      retryPhase outcome = .serving ∧ s.position = after.rs.lsn + 1 ∧ ∀ k, s.staged k = none := by
+  intro after
+  have phase : after.phase = retryPhase outcome := retry_progress reach recovering outcome
+  cases outcome <;> simp [HeldPrefix, W.seatPhase, phase, retryPhase]
+
 /-- Fail at the first missing or substituted emission, even if replay alone
 would have admitted the requested entry. -/
 def submitLog (w : W) (entries : List Entry) : Option W :=
@@ -2700,6 +2783,26 @@ theorem blind_unrecorded :
       ((exec fixed init lostOnce).log.foldl Recorder.record (exec fixed init lostOnce).base).frames =
         (exec fixed init lostOnce).frames := by
   decide
+
+/-- A real decision followed by a cut. A reserved control leaves the ends equal,
+and a replacement writer may serve the same fold, yet neither can reuse this admission. -/
+theorem flush_after_quiescence :
+    let w := step fixed init tx
+    let s := { RTDB.Writer.Window.Controls.emptyState with position := 2 }
+    HeldPrefix w s 1 1 1 1 (some 1) ∧ Appends w .cut ∧
+    ¬ HeldPrefix w { s with position := 3 } 1 1 1 1 (some 1) ∧
+    ¬ HeldPrefix w s 2 1 1 1 (some 2) ∧ ¬ HeldPrefix w s 1 1 1 1 none := by
+  intro w s
+  have held : HeldPrefix w s 1 1 1 1 (some 1) := ⟨rfl, rfl, Nat.le_refl _, rfl, rfl, fun _ => rfl⟩
+  have reach : Reachable fixed w := reachable_step (w := init) ⟨[], rfl⟩ tx
+  refine ⟨held, (held_flush_appends reach held rfl rfl rfl).1, ?_, ?_, ?_⟩
+  · intro h
+    exact (by decide : (3 : Nat) ≠ 2) h.2.2.2.2.1
+  · intro h
+    have bad : RTDB.Writer.SeatRoll.Phase.serving 2 = .serving 1 := h.1
+    cases bad
+  · intro h
+    cases h.2.1
 
 /-- A transaction, then two cuts with no publication between. -/
 def twoCuts : List Entry := [.tx (.at .sibling 0), .cut, .cut]

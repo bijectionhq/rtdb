@@ -296,7 +296,18 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a settled epoch is returned only after checking the writer prefix": "fn settled_authority\\(&self\\) -> Result<Option<AppendAuthority>> \\{\\s*let epoch = self\\.database\\.authority\\(\\)\\?;\\s*Ok\\(self\\.settled_for_flush\\(epoch\\)\\?\\.then_some\\(epoch\\)\\)\\s*\\}"
+        "a settled epoch checks the live serving opening and the entire reservation frontier": "fn settled_authority\\(&self\\) -> Result<Option<AppendAuthority>> \\{\\s*let epoch = self\\.database\\.authority\\(\\)\\?;\\s*let seat = self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let state = self\\.database\\.state\\(\\);\\s*if seat\\.epoch != epoch\\.epoch \\|\\| state\\.epoch > epoch\\.epoch \\{ return Err\\(no_writer\\(\\)\\); \\}\\s*self\\.database\\.require_live_seat\\(\\)\\?;\\s*let writer = self\\.database\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*Ok\\(\\(writer\\.acknowledged == state\\.head\\s*&& writer\\.pipeline\\.in_flight\\(\\) == 0\\s*&& writer\\.next == next\\(state\\.head\\)\\?\\)\\.then_some\\(epoch\\)\\)\\s*\\}",
+        "retirement and job planning read a settled root": "fn job_root\\(&self\\) -> Option<JobRoot> \\{\\s*let writer_epoch = self\\.settled_authority\\(\\)\\.ok\\(\\)\\?\\?;",
+        "an upload retains its original job epoch through re-preparation": "fn bind_job\\([^\\n]*\\) -> Result<\\(\\)> \\{\\s*if self\\.epoch\\.epoch\\.0 != root\\.epoch \\{ return Err\\(no_writer\\(\\)\\); \\}\\s*self\\.upload_expires = root\\.upload_expires;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "each section group reacquires the serving prefix before reserving any positions": "async fn append_section_group\\([^)]*\\) -> Result<Lsn> \\{\\s*self\\.database\\.require_settled_epoch\\(writer_epoch\\)\\?;\\s*let mut writes = Vec::with_capacity\\(entries\\.len\\(\\)\\);\\s*for sections in entries \\{\\s*let mut write = self\\.reserve_control\\(writer_epoch, Record::Beacon\\)\\?;",
+        "every retry binds the original job before submission": "let mut prepared = self\\.prefetch_publication\\(request\\.clone\\(\\)\\)\\.await\\?;\\s*if let Some\\(\\(root, owner\\)\\) = job \\{ prepared\\.bind_job\\(root, owner\\)\\?; \\}\\s*let result = self\\.request\\(\\|reply\\| Submission::Publication"
       }
     },
     {

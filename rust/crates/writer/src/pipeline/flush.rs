@@ -773,7 +773,7 @@ pub(super) struct PublicationBasis {
 
 impl FlushRead<'_> {
     pub(super) fn publication_basis(&self) -> Result<PublicationBasis> {
-        let epoch = self.database.authority()?;
+        let epoch = self.database.settled_prefix()?.authority;
         let state = self.database.state();
         Ok(PublicationBasis {
             head: state.transactions.head().clone(),
@@ -810,7 +810,8 @@ enum PublicationDependency {
 }
 
 /// The submitter of a maintenance pass can prepare its own checkpoint after receiving the verdict.
-enum CheckpointOwner {
+#[derive(Clone, Copy)]
+pub(super) enum CheckpointOwner {
     Writer,
     Submitter,
 }
@@ -891,11 +892,12 @@ impl PublicationBasis {
 }
 
 impl PreparedPublication {
-    pub(super) fn with_upload_expires(&mut self, upload_expires: u64) {
-        self.upload_expires = upload_expires;
-    }
-    pub(super) fn checkpoint_on_submitter(&mut self) {
-        self.checkpoint = CheckpointOwner::Submitter;
+    /// Preparing again may change the catalog basis, never the epoch protecting the uploaded objects.
+    pub(super) fn bind_job(&mut self, root: &JobRoot, checkpoint: CheckpointOwner) -> Result<()> {
+        if self.epoch.epoch.0 != root.epoch { return Err(no_writer()); }
+        self.upload_expires = root.upload_expires;
+        self.checkpoint = checkpoint;
+        Ok(())
     }
 
     pub(super) fn record(&self) -> &PublishRecord { self.request.record() }
@@ -978,7 +980,7 @@ impl JobCheckpoint {
 
 impl FlushWriter<'_> {
     pub(super) fn fork_scan(&self) -> Result<Option<ForkScan>> {
-        let epoch = self.database.authority()?;
+        let epoch = self.database.settled_prefix()?.authority;
         let head = self.database.state().transactions.head();
         let at = head.meta.fork_caps().iter().map(|cap| cap.at)
             .chain(head.meta.fork_edge().map(|edge| edge.through.0)).max();
@@ -987,7 +989,7 @@ impl FlushWriter<'_> {
 
     pub(super) async fn materialize_fork(&mut self, prepared: MaterializedFork) -> Result<()> {
         let MaterializedFork { scan, entry } = prepared;
-        self.database.require_authority(scan.epoch)?;
+        self.database.flush_read().require_settled_root(scan.epoch)?;
         let current = self.database.state().transactions.head();
         if Arc::ptr_eq(&current.meta, &scan.head.meta) && Arc::ptr_eq(current.catalog(), scan.head.catalog()) {
             self.database.writes().append_sections(scan.epoch, entry).await?;
@@ -996,7 +998,7 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn job_checkpoint(&mut self) -> Result<Option<JobCheckpoint>> {
-        let epoch = self.database.authority()?;
+        let epoch = self.database.settled_prefix()?.authority;
         if !self.catalog_due(epoch)? { return Ok(None); }
         let (checkpoint, dropped) = self.prepare_cut(epoch, &RootCut::Head).await?;
         Ok(Some(JobCheckpoint { epoch, checkpoint, dropped }))
@@ -1005,7 +1007,7 @@ impl FlushWriter<'_> {
     /// A concurrent group can make the image obsolete. Its next flush covers the publication.
     pub(super) async fn install_job_root(&mut self, image: JobRootImage) -> Result<Option<(AppendAuthority, SegmentScan)>> {
         let JobRootImage { epoch, pages, dropped } = image;
-        self.database.require_authority(epoch)?;
+        self.database.flush_read().require_settled_root(epoch)?;
         let state = self.database.state();
         let basis = &pages.basis;
         if state.head != basis.through || !Arc::ptr_eq(&state.transactions.head().meta, &basis.meta)
@@ -1034,7 +1036,7 @@ impl FlushWriter<'_> {
         self.database.refresh().await?;
         let mut prepared = self.database.flush_read().publication_basis()?
             .prepare(publication, &self.database.buffers).await?;
-        prepared.with_upload_expires(request.root.upload_expires);
+        prepared.bind_job(&request.root, CheckpointOwner::Writer)?;
         let decision = match self.publish_derived(prepared).await {
             Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LedgerOvertaken)) => return Ok(None),
             decided => decided?,
@@ -1052,7 +1054,7 @@ impl FlushWriter<'_> {
     /// Runs one flush cut if policy calls for it, and reports the log position of its `RootPublish`.
     pub async fn flush(&mut self) -> Result<Option<Lsn>> {
         self.database.refresh().await?;
-        let writer_epoch = self.database.authority()?;
+        let writer_epoch = self.database.settled_prefix()?.authority;
         if let Some(published) = self.finish_raised_floor(writer_epoch).await? {
             return Ok(Some(published));
         }
@@ -1063,6 +1065,7 @@ impl FlushWriter<'_> {
 
     /// Publishes a replayed floor raise that a previous writer did not finish.
     pub(super) async fn finish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let raised = self.database.floor_raise_pending().await?;
         if raised {
             self.database.flush_read().advance_history_floor(writer_epoch).await?;
@@ -1110,16 +1113,15 @@ impl FlushWriter<'_> {
     /// index through the newest completed transaction: later writes apply to a new segment while the upload runs. Only
     /// an undecided timed write, or an append still in flight, holds a cut back.
     pub(super) async fn begin_cut(&mut self, writer_epoch: AppendAuthority, trigger: Trigger) -> Result<Option<CutUpload>> {
-        if self.database.state().cut.is_none() {
-            let settled = self.database.flush_read().settled_for_flush(writer_epoch)?;
-            let state = self.database.state();
-            if !settled {
-                return match trigger {
-                    Trigger::Policy => Ok(None),
-                    Trigger::Park => Err(Anomaly::from_code(crate::errors::FLUSH_UNSETTLED,
-                        "A flush cut waits for the writes in flight to settle")),
-                };
-            }
+        if !self.database.flush_read().settled_for_flush(writer_epoch)? {
+            return match trigger {
+                Trigger::Policy => Ok(None),
+                Trigger::Park => Err(Anomaly::from_code(crate::errors::FLUSH_UNSETTLED,
+                    "A flush cut waits for the writes in flight to settle")),
+            };
+        }
+        let state = self.database.state();
+        if state.cut.is_none() {
             let head = state.transactions.head();
             if !self.database.flush_cut.due(head, Timestamp(self.database.options.wall.now().as_micros()), trigger) {
                 return Ok(None);
@@ -1224,6 +1226,7 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn append_tables(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<RootCut>> {
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let Some(plan) = self.plan_tables(uploaded).await? else { return Ok(None) };
         self.commit_tables(writer_epoch, plan.prepare().await?).await
     }
@@ -1231,7 +1234,7 @@ impl FlushWriter<'_> {
     pub(super) async fn commit_tables(
         &mut self, writer_epoch: AppendAuthority, prepared: PreparedTables,
     ) -> Result<Option<RootCut>> {
-        self.database.require_authority(writer_epoch)?;
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let TableBasis { cut, catalog, erase } = prepared.basis;
         let Some(pending) = &self.database.state().cut else { return Ok(None) };
         if pending.at != cut.at || pending.tip != cut.tip || !Arc::ptr_eq(&pending.meta, &cut.meta) {
@@ -1265,6 +1268,7 @@ impl FlushWriter<'_> {
     /// overtook, whose sketch pages the job would only have to puncture, is cut again rather than published.
     pub(super) async fn publish_root(&mut self, writer_epoch: AppendAuthority, cut: RootCut) -> Result<Lsn> {
         for _ in 0..DROP_ATTEMPTS {
+            self.database.flush_read().require_settled_root(writer_epoch)?;
             let dropped = self.drop_inherited_sketches(writer_epoch).await?;
             let Some((publish, retires, upload_expires)) = self.stage_root(writer_epoch, &cut).await? else {
                 continue;
@@ -1312,13 +1316,11 @@ impl FlushWriter<'_> {
 
     async fn checkpoint(&mut self, writer_epoch: AppendAuthority, cut: &RootCut, upload_expires: u64) -> Result<Checkpoint> {
         if matches!(cut, RootCut::Head) { self.open_for_checkpoint(writer_epoch).await?; }
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let state = self.database.state();
         let (through, meta) = match cut {
             RootCut::Flush { through, meta } => (*through, Arc::clone(meta)),
-            RootCut::Head => {
-                self.database.flush_read().require_settled_root(writer_epoch)?;
-                (state.stream.version(state.head)?, Arc::clone(&state.transactions.head().meta))
-            }
+            RootCut::Head => (state.stream.version(state.head)?, Arc::clone(&state.transactions.head().meta)),
         };
         let head = state.transactions.head();
         let covered = i64::try_from(through.0).map(TxId)
@@ -1347,6 +1349,7 @@ impl FlushWriter<'_> {
     }
 
     pub(super) async fn prepare_cut(&mut self, writer_epoch: AppendAuthority, cut: &RootCut) -> Result<(Checkpoint, bool)> {
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let dropped = self.drop_inherited_sketches(writer_epoch).await?;
         let upload_expires = self.database.flush_read().upload_lease_expires().await;
         Ok((self.checkpoint(writer_epoch, cut, upload_expires).await?, dropped))
@@ -1373,7 +1376,7 @@ impl FlushWriter<'_> {
     pub(super) async fn commit_cut(
         &mut self, writer_epoch: AppendAuthority, prepared: PreparedCut, dropped: bool,
     ) -> Result<Option<CutWork>> {
-        if self.database.authority()?.epoch != writer_epoch.epoch { return Err(no_writer()); }
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let state = self.database.state();
         let basis = &prepared.pages.basis;
         if basis.pending_tip(state) != Some(prepared.tip) { return Ok(None); }
@@ -1415,6 +1418,7 @@ impl FlushWriter<'_> {
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let root_publish = basis.publication(&image, chain, reader_lease_floor, writer_history_floor)?;
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         self.database.flush_read().advance_restorable_floor(
             writer_epoch, t_through, meta.readable_window(),
         ).await?;
@@ -1769,7 +1773,7 @@ impl FlushWriter<'_> {
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
     pub async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        self.database.require_authority(writer_epoch)?;
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         self.drop_seated_segments(writer_epoch).await
     }
 
@@ -1791,7 +1795,7 @@ impl FlushWriter<'_> {
     pub(super) async fn drop_prepared_segments(
         &mut self, writer_epoch: AppendAuthority, evidence: SegmentEvidence,
     ) -> Result<()> {
-        self.database.require_authority(writer_epoch)?;
+        self.database.flush_read().require_settled_root(writer_epoch)?;
         let continuing = self.database.residual_sweep.take();
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let SegmentEvidence { segment, published, coverage, settled, resumed } = evidence;
@@ -2277,14 +2281,14 @@ pub async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> 
 
 impl FlushRead<'_> {
     pub(in crate::pipeline) async fn policy_head(&self, epoch: AppendAuthority) -> Result<rtdb_log::scoped_head::HeadObservation> {
-        if self.database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
+        self.require_settled_root(epoch)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        if seat.epoch != epoch.epoch { return Err(no_writer()); }
         let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
         if !seat.matches_observed(&observed) {
             seat.stand().mark_fenced();
             return Err(no_writer());
         }
+        self.database.require_live_seat()?;
         Ok(observed)
     }
 
@@ -2421,7 +2425,7 @@ impl FlushRead<'_> {
 
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        let writer_epoch = self.database.seat.phase.epoch()?;
+        let writer_epoch = self.settled_authority().ok()??;
         self.database.state().newest_root()
             .filter(|root| self.database.state().root_history.covers((root.root_publish.through.0, root.root_publish.root)))
             .map(|root| JobRoot::covering(
@@ -2434,6 +2438,7 @@ impl FlushRead<'_> {
     pub(super) async fn job_root_leased(&self) -> Option<JobRoot> {
         let root = self.job_root()?;
         let expires = self.upload_lease_expires().await;
+        self.database.require_live_seat().ok()?;
         Some(root.with_upload_expires(expires))
     }
 
@@ -2566,29 +2571,32 @@ impl FlushRead<'_> {
         Ok(())
     }
 
+    /// The actor owns the fold and reservations, but the log can revoke the opening independently.
+    /// A control reserves a position without staging a transaction.
     pub(super) fn settled_authority(&self) -> Result<Option<AppendAuthority>> {
         let epoch = self.database.authority()?;
-        Ok(self.settled_for_flush(epoch)?.then_some(epoch))
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let state = self.database.state();
+        if seat.epoch != epoch.epoch || state.epoch > epoch.epoch { return Err(no_writer()); }
+        self.database.require_live_seat()?;
+        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
+        Ok((writer.acknowledged == state.head
+            && writer.pipeline.in_flight() == 0
+            && writer.next == next(state.head)?).then_some(epoch))
     }
 
     fn publication_order(&self) -> Result<(AppendAuthority, Lsn)> {
         let epoch = self.settled_authority()?.ok_or_else(|| Anomaly::from_code(crate::errors::PUBLISH_UNSETTLED,
             "A derived publication waits for the in-flight writes to apply"))?;
-        let state = self.database.state();
-        if state.cut.is_some() { return Err(cut_in_progress()); }
-        let successor = next(state.head)?;
-        if self.database.seat.phase.writer().ok_or_else(no_writer)?.next != successor {
-            return Err(Anomaly::from_code(crate::errors::PUBLISH_UNSETTLED,
-                "The next publication would not immediately follow the applied prefix"));
-        }
-        Ok((epoch, successor))
+        if self.database.state().cut.is_some() { return Err(cut_in_progress()); }
+        Ok((epoch, self.database.seat.phase.serving().ok_or_else(no_writer)?.next))
     }
 
-    /// A cut freezes the applied head after pending transactions have settled.
     pub(super) fn settled_for_flush(&self, writer_epoch: AppendAuthority) -> Result<bool> {
-        let state = self.database.state();
-        let writer = self.database.seat.phase.writer().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
-        Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0)
+        match self.settled_authority()? {
+            Some(current) if current.epoch != writer_epoch.epoch => Err(no_writer()),
+            current => Ok(current.is_some()),
+        }
     }
 
     pub(super) fn root_checkpoint(&self, through: Lsn) -> rtdb_reclaim_ledger::root_history::RootCheckpoint {
@@ -2767,6 +2775,27 @@ mod publication_tests {
         ) -> Result<JobReply> {
             unreachable!("no remote workers")
         }
+    }
+
+    #[tokio::test]
+    async fn preparing_again_cannot_retag_a_previous_writers_job() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut first = cell.writer(DATABASE, 1).await;
+        first.apply_transaction(&put(1, 1, "base")).await.unwrap();
+        first.flush_writer().flush().await.unwrap().unwrap();
+        let root = first.flush_read().job_root().unwrap();
+        let request = cell.jobs.compaction_requests(DATABASE, root).await.unwrap().remove(0);
+        let record = cell.jobs.build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap().unwrap();
+        let mut next = cell.writer(DATABASE, 2).await;
+        let before = next.state().head;
+        assert_ne!(next.authority().unwrap().epoch.0, root.epoch);
+        let error = next.flush_writer().accept_job(&request, JobReply::Built(record.clone())).await.unwrap_err();
+        assert_eq!(error.code, no_writer().code);
+        assert_eq!(next.state().head, before);
+        let actor = crate::WriterHandle::new(next);
+        let error = actor.accept_job(request, JobReply::Built(record)).await.unwrap_err();
+        assert_eq!(error.code, no_writer().code);
     }
 
     #[tokio::test]

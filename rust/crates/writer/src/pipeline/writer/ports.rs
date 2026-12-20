@@ -1145,20 +1145,16 @@ impl WriterHandle {
     }
 
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
-        let upload_expires = request.root.upload_expires;
+        let root = request.root;
         let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
-        match self.publish_maintenance(request, upload_expires).await {
+        match self.publish_maintenance(request, &root).await {
             Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => Ok(None),
             decided => decided.map(Some),
         }
     }
 
-    async fn publish_maintenance(&self, request: PublicationRequest, upload_expires: u64) -> Result<Decision> {
-        let decision = self.offer_publication(request, |mut prepared, reply| {
-            prepared.checkpoint_on_submitter();
-            prepared.with_upload_expires(upload_expires);
-            Submission::Publication(prepared, reply)
-        }).await?;
+    async fn publish_maintenance(&self, request: PublicationRequest, root: &JobRoot) -> Result<Decision> {
+        let decision = self.offer_publication(request, Some((root, super::CheckpointOwner::Submitter))).await?;
         if decision == Decision::Applied {
             if let Err(error) = self.settle_job_fork().await {
                 tracing::warn!(code = %error.code.name, "Reclamation will retry fork materialization");
@@ -1341,7 +1337,7 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
     async fn publish_job(
         &self, root: &JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<Decision> {
-        self.publish_maintenance(PublicationRequest::prepare(record, planned)?, root.upload_expires).await
+        self.publish_maintenance(PublicationRequest::prepare(record, planned)?, root).await
     }
 
     async fn publish_cold_offload(
@@ -1351,7 +1347,7 @@ impl rtdb_maintenance::jobs::JobWriter for &WriterHandle {
         planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<Decision> {
         offload.check_root(root)?;
-        self.publish_maintenance(PublicationRequest::prepare(offload.publication, planned)?, root.upload_expires).await
+        self.publish_maintenance(PublicationRequest::prepare(offload.publication, planned)?, root).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {

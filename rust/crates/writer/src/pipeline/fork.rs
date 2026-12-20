@@ -420,13 +420,13 @@ impl Forks<'_> {
     /// left to skip. Answers whether any capped or masked file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
+            let writer_epoch = self.database.settled_prefix()?.authority;
             let head = self.database.state().transactions.head();
             let meta = &head.meta;
             let edge = meta.fork_edge();
             let at = meta.fork_caps().iter().map(|cap| cap.at)
                 .chain(edge.map(|edge| edge.through.0)).max();
             let Some(at) = at else { return Ok(false) };
-            let writer_epoch = self.database.authority()?;
             if rtdb_maintenance::masked_files_remain(head.catalog())
                 || rtdb_maintenance::capped_files_remain(head.catalog(), self.database.catalogs().head_codec(), at).await?
                 || edge.is_some() && rtdb_maintenance::inherited_files_remain(head.catalog()).await?

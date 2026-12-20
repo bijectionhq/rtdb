@@ -1674,6 +1674,50 @@ async fn a_planned_entry_carries_its_grants_version_and_the_append_checks_its_po
 }
 
 #[tokio::test]
+async fn maintenance_reopens_after_each_control_and_speculative_write_lands() {
+    use crate::test_support::{Cell, DATABASE};
+    use super::super::{flush::Trigger, tests::put};
+    use rtdb_maintenance::jobs::RetirementOwner;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut db = cell.writer(DATABASE, 1).await;
+    db.apply_transaction(&put(1, 1, "base")).await.unwrap();
+    db.flush_writer().flush().await.unwrap().unwrap();
+    let root = db.flush_read().job_root().unwrap();
+    let epoch = db.settled_prefix().unwrap().authority;
+    let control = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
+    assert_eq!(db.seat.phase.serving().unwrap().pipeline.in_flight(), 0);
+    assert_eq!(db.seat.phase.serving().unwrap().acknowledged, db.state().head);
+    assert!(db.flush_read().publication_basis().is_err());
+    assert!(db.flush_read().job_root().is_none());
+    assert!(matches!(db.flush_read().retirement_owners_leased().await.as_slice(), [RetirementOwner::Unavailable(_)]));
+    assert!(db.flush_writer().job_checkpoint().await.is_err());
+    db.writes().commit_one(epoch, control).await.unwrap();
+    assert_eq!(db.flush_read().job_root().unwrap().digest, root.digest);
+
+    db.apply_transaction(&put(2, 2, "frozen")).await.unwrap();
+    let upload = db.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
+    let Planned::Append(write) = db.writes().decide_one(
+        &put(3, 3, "racing"), TransactionOrder::Local, &VerifiedClaims::default(), None,
+        rtdb_tx::adapter::FreshPremises::NONE,
+    ).await.unwrap() else { panic!("expected a fresh decision") };
+    assert_eq!(db.seat.phase.serving().unwrap().pipeline.in_flight(), 1);
+    assert!(db.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().is_none());
+    assert!(db.flush_writer().begin_cut(epoch, Trigger::Park).await.is_err());
+    assert!(db.flush_read().job_root().is_none());
+    assert!(db.settled_flush(epoch).is_err());
+    db.writes().commit_one(epoch, write).await.unwrap();
+    let files = upload.upload().await.unwrap();
+    db.settled_flush(epoch).unwrap().finish_cut(epoch, files).await.unwrap().unwrap();
+    assert!(db.flush_read().job_root().unwrap().through > root.through);
+    assert!(db.flush_writer().flush().await.unwrap().is_some());
+    db.db_log.seat().unwrap().stand().mark_fenced();
+    assert!(db.settled_prefix().is_err());
+    assert!(db.flush_read().job_root().is_none());
+}
+
+#[tokio::test]
 async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_withdrawal() {
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::put;

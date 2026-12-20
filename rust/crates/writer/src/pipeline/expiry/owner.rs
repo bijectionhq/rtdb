@@ -124,7 +124,7 @@ impl WriterCore {
 
     pub(in crate::pipeline) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
-        let Role::Writer(_) = self.role() else { return Err(rtdb_log::no_writer()); };
+        self.settled_prefix()?;
         let Some(next) = self.row_expiry_due() else { return Ok(false); };
         let now = self.options.wall.now().as_micros();
         if next > now { return Ok(false); }

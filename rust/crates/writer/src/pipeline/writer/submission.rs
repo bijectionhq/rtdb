@@ -297,7 +297,8 @@ impl Turn<'_> {
             Self::Foreground(Some(CutTask::Files { task, .. })) => task.is_finished(),
             Self::Foreground(Some(CutTask::Checkpoint { task, .. })) => task.is_finished(),
             Self::Foreground(None) => {
-                let state = database.state();
+                // This hint can only stop intake. The writer reacquires settlement after the burst.
+                let Some(state) = database.seat.phase.prefix() else { return true };
                 state.cut.is_some() || database.flush_cut.due(
                     state.transactions.head(), Timestamp(database.options.wall.now().as_micros()),
                     super::super::flush::Trigger::Policy,

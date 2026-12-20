@@ -609,9 +609,12 @@ mod tests {
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
         assert!(authority.append(vec![write, control], 0).await.is_ok());
         assert!(db.state().head < head);
+        assert!(db.settled_prefix().is_err());
         let _ = db.writes().begin_write_recovery(AttemptError::Local(missing_receipt()));
         assert!(db.seat.phase.recovering());
+        assert!(db.flush_read().settled_for_flush(epoch).is_err());
         db.writes().recover_writer().await.unwrap();
+        assert_eq!(db.settled_prefix().unwrap().state.head, head);
 
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, head);
