@@ -1,13 +1,18 @@
 //! Derivation of signed sections over stored event histories.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
 use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage}, projection::VersionId, section::{IndexDelta, Section}};
-use rtdb_value::{error::Result, id::Iid, time::{EventOp, Interval}};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, time::{EventOp, Interval, RowVersion}, timestamp::Timestamp};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
     event.header().version().into()
+}
+
+/// Distinct valid-time pieces can share the same source version.
+pub(super) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
+    (event.header().version(), event.valid_time.lower())
 }
 
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
@@ -29,10 +34,26 @@ pub fn derive_file<'a, I: ProjectableImage>(
     histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
     image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
 ) -> Result<Section> {
-    let held: BTreeSet<_> = file.iter().map(|event| event.header().version()).collect();
+    let inconsistent = || Anomaly::from_code(crate::errors::CORRUPT_PAGE,
+        "An index repair could not match each file event exactly once in retained history");
+    let mut owned = BTreeMap::new();
+    for event in file {
+        if owned.insert(piece(event), Some(event)).is_some() { return Err(inconsistent()); }
+    }
     let mut derived = derive_events(
-        std::slice::from_ref(target), histories.values().flatten(), |event| held.contains(&event.header().version()), image,
+        std::slice::from_ref(target), histories.values().flatten(),
+        |event| {
+            let Some(slot) = owned.get_mut(&piece(event)) else { return Ok(false); };
+            let original = slot.take().ok_or_else(inconsistent)?;
+            // Recency and physical field order can differ between the file and the history read.
+            if original.retained_history_fingerprint()? != event.retained_history_fingerprint()? {
+                return Err(inconsistent());
+            }
+            Ok(true)
+        },
+        image,
     )?;
+    if owned.values().any(Option::is_some) { return Err(inconsistent()); }
     Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
 }
 
@@ -40,7 +61,7 @@ pub fn derive_file<'a, I: ProjectableImage>(
 pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     indexes: &[IndexTarget<'_, I::Backfill>],
     events: impl IntoIterator<Item = &'a E>,
-    emit: impl Fn(&E) -> bool,
+    mut emit: impl FnMut(&E) -> Result<bool>,
     image: impl Fn(&'a E) -> Result<Option<I>>,
 ) -> Result<IndexDelta> {
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
@@ -51,7 +72,7 @@ pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
     for event in events {
         let header = event.header();
         let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-        let stamp = emit(event).then_some((at, header.system_from.0));
+        let stamp = emit(event)?.then_some((at, header.system_from.0));
         let held = rows.entry(header.iid).or_default();
         derive_event(held, event, image(event)?, stamp, indexes, &mut delta);
     }

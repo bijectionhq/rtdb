@@ -263,6 +263,37 @@ theorem signed_splice (w : α → Int) (before touched after edges : List α) :
   simp only [weight_append]
   omega
 
+/-- One repair slot, projected to the history occurrences of its piece.
+The key includes the valid start. Other events still update the timeline.
+A spent slot rejects another occurrence and a pending slot rejects EOF. -/
+def consumePiece : Option Nat → List Nat → Bool
+  | none, [] => true
+  | some expected, actual :: rest => (expected == actual) && consumePiece none rest
+  | _, _ => false
+
+theorem piece_exactly_once (expected : Nat) (matchesAtKey : List Nat) :
+    consumePiece (some expected) matchesAtKey = true ↔ matchesAtKey = [expected] := by
+  cases matchesAtKey with
+  | nil => simp [consumePiece]
+  | cons actual rest =>
+    cases rest <;> simp [consumePiece, eq_comm]
+
+/-- At every pin the two repairs partition the same ordered replay.
+The signed weight of an event may depend on its entire preceding history.
+A zero or negative weight is allowed. -/
+theorem repair_partition (owns : α → Bool) (w : α → Int) (events : List α) :
+    weight w (events.filter owns) + weight w (events.filter (fun x => !owns x)) =
+      weight w events := by
+  induction events with
+  | nil => simp [weight]
+  | cons e es ih =>
+    cases h : owns e <;> simp [List.filter_cons, h, weight] <;> omega
+
+theorem version_only_duplicates :
+    let pieces : List (Nat × Int) := [(2, 10), (2, 25)]
+    (pieces.filter (fun p => p.1 == 2)).length = 2 ∧
+    (pieces.filter (fun p => p == (2, 10))).length = 1 := by decide
+
 theorem hidden_replacement :
     let visible : Nat → Int := fun v => if v = 1 then 1 else 0
     weight visible [1] - weight visible [1] + weight visible [2] = 0 ∧

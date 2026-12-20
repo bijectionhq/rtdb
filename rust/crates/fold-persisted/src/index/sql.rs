@@ -25,7 +25,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, version_of}, repaired_sections_at, section_missing};
+use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, version_of}, repaired_sections_at, section_missing};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
@@ -383,11 +383,11 @@ pub fn write_entries(
     targets: &[IndexTarget<'_>], events: &[StoredEvent], histories: &[Vec<StoredEvent>], class: &PlacementClass,
 ) -> Result<IndexDelta> {
     let Some(target) = targets.first() else { return Ok(IndexDelta::new()); };
-    let written = events.iter().map(|event| event.header().version()).collect::<BTreeSet<_>>();
+    let written = events.iter().map(piece).collect::<BTreeSet<_>>();
     derive_events(
         targets,
         histories.iter().flatten().chain(events),
-        |event| written.contains(&event.header().version()),
+        |event| Ok(written.contains(&piece(event))),
         |event| SqlImage::at_read(event, &target.key, class, None),
     )
 }
@@ -682,6 +682,37 @@ mod tests {
         let first = put(1, "west", Value::Binary(geometry), Interval::ALL);
         let replacement = put(2, "east", Value::Binary(vec![9]), Interval::from_micros(10, 20).unwrap());
         let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
+        let repair = |file: &[StoredEvent], history| {
+            let retained = BTreeMap::from([(first.iid, history)]);
+            derive_target(&target, &PlacementClass::Home, file, &retained)
+        };
+        let file = std::slice::from_ref(&replacement);
+        let mut changed = replacement.clone();
+        changed.valid_time = Interval::from_micros(10, 21).unwrap();
+        for incomplete in [
+            vec![first.clone()],
+            vec![replacement.clone(), replacement.clone(), first.clone()],
+            vec![changed, first.clone()],
+        ] {
+            assert_eq!(repair(file, incomplete).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        }
+        let mut sibling = replacement.clone();
+        sibling.valid_time = Interval::from_micros(25, 30).unwrap();
+        let split = vec![sibling.clone(), replacement.clone(), first.clone()];
+        let both = repair(&[replacement.clone(), sibling.clone()], split.clone()).unwrap();
+        let one = repair(file, split.clone()).unwrap();
+        let other = repair(std::slice::from_ref(&sibling), split).unwrap();
+        assert!(!one.is_empty() && !other.is_empty());
+        let delta = write_entries(
+            std::slice::from_ref(&target), file, &[vec![sibling, first.clone()]], &PlacementClass::Home,
+        ).unwrap();
+        assert_eq!(one, Section::new(delta[&target.key].clone()));
+        assert_eq!(both, Section::new(one.into_entries().into_iter().chain(other.into_entries()).collect()));
+        let repeated = [replacement.clone(), replacement.clone()];
+        assert_eq!(repair(&repeated, histories[&first.iid].clone()).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        let mut repacked = replacement.clone();
+        repacked.recency = Some(Timestamp(30));
+        assert_eq!(repair(file, vec![repacked, first.clone()]).unwrap(), repair(file, histories[&first.iid].clone()).unwrap());
         let delta = write_entries(
             std::slice::from_ref(&target), std::slice::from_ref(&replacement), &[vec![first.clone()]], &PlacementClass::Home,
         ).unwrap();

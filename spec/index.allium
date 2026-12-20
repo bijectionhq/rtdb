@@ -532,13 +532,28 @@ rule CarrySectionsThroughFlushAndMerge {
 
 rule DeriveMissingSection {
     -- Stage 5 (round-27 E1 repair): a file's section is a pure function of its rows and their rows' retained history, so
-    -- a read finding it missing or damaged derives it again and gives the same answer. There is no decline.
+    -- a read finding it missing or damaged derives it again and gives the same answer from intact retained inputs.
+    -- Loss of the section alone cannot justify declining the read.
     -- Loss of the named section object takes the same repair path as a missing catalog entry or damaged bytes.
     -- Repair uses the captured view and preserves its read-lease and custody refusals.
+    -- Each file piece selects one retained event by source version and valid start with matching retained fact fingerprint.
+    -- Missing, repeated or substituted pieces are corrupt input and cannot certify a partial or empty section.
+    -- Other pieces establish before-images without emitting, even when they share the source version.
     when: SectionRepaired(state, file_entries, derived)
 
     ensures:
         derived = file_entries
+}
+
+rule RefuseInconsistentSectionRepair {
+    -- The file supplies one occurrence per (row version, valid start).
+    -- The history must supply the same occurrence once, with the same retained fact fingerprint.
+    when: SectionPieceCompared(state, file_occurrences, history_occurrences, file_fact, history_fact, published)
+    requires: file_occurrences != 1 or history_occurrences != 1 or file_fact != history_fact
+
+    ensures:
+        published = false
+        state.entries unchanged
 }
 
 rule MaterializeMissingSections {

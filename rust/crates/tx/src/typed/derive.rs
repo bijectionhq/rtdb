@@ -673,7 +673,7 @@ fn occupancy_posting(event: &StoredEvent, applied_at: Option<u64>) -> Result<Opt
 #[cfg(test)]
 fn derive_rows(defined: &Defined, generation: u64, cut_time: Timestamp, events: Vec<StoredEvent>) -> Result<IndexDelta> {
     let indexes: Vec<_> = index_targets(defined, generation, cut_time.0).collect();
-    derive_events(&indexes, &events, |_| true, |event| retained_image(defined, generation, event))
+    derive_events(&indexes, &events, |_| Ok(true), |event| retained_image(defined, generation, event))
 }
 
 /// A filtered birth materializes the inherited sections from the exact retained events it copies.
@@ -701,7 +701,7 @@ fn derive_fork_events<'a>(
     let indexes: Vec<_> = index_targets(defined, generation, cut_time.0).collect();
     let postings = events.iter().filter(|event| event.header().op == EventOp::Put)
         .map(|event| columnar_occupancy(defined, event, None)).collect::<Result<Vec<_>>>()?;
-    let mut sections = derive_events(&indexes, &events, |_| true, |event| {
+    let mut sections = derive_events(&indexes, &events, |_| Ok(true), |event| {
         let in_generation = generation == 0 || cells::event_written_position(event).is_some_and(|written| written >= generation);
         if event.header().op == EventOp::Put && in_generation { columnar_image(defined, event).map(Some) } else { Ok(None) }
     })?;
@@ -744,7 +744,7 @@ pub fn witness_commits(
         let StoredOperation::Put(stored) = &event.operation else { return None };
         access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
     }).collect();
-    let delta = derive_events(&indexes, events.iter().copied(), committed, |event| retained_image(defined, generation, event))?;
+    let delta = derive_events(&indexes, events.iter().copied(), |event| Ok(committed(event)), |event| retained_image(defined, generation, event))?;
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
         let sliced = carries_valid_slices(&target.projection);
@@ -1834,7 +1834,7 @@ mod tests {
         let elsewhere = put(2, 1, &vector(b"b", b"annex", 50.0));
         let target = router_target(&defined, &router, 10).unwrap().unwrap();
         let events = vec![new.clone(), old.clone(), elsewhere.clone()];
-        let signed = derive_events(&[target], &events, |_| true, |event| retained_image(&defined, 0, event)).unwrap();
+        let signed = derive_events(&[target], &events, |_| Ok(true), |event| retained_image(&defined, 0, event)).unwrap();
         assert_eq!(signed[&key].len(), 3);
         assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
         assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_index::projection::vector_generation_prefix(b"home", 8))));

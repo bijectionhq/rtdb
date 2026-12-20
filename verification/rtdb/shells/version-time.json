@@ -112,7 +112,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::record_effect::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), committed,"
+        "a typed witness emits commits after its cut by version": "(?s)let committed = \\|event: &StoredEvent\\| crate::record_effect::event_after\\(event, after\\);.*?let delta = derive_events\\(&indexes, events\\.iter\\(\\)\\.copied\\(\\), \\|event\\| Ok\\(committed\\(event\\)\\),"
       }
     },
     {

@@ -270,6 +270,11 @@ It nets that read's transaction-local events with the retained sections and appl
   Locating a run takes logarithmic comparisons per version, while moving the suffix and posting all affected keys can still take linear work in slices and emitted entries.
   Projections that store the row's valid slices retract the original exact assertion keys and reassert the fragments under that source version at the replacing event's position.
   `persisted::file_row_groups` reads bounded groups of rows under the file's fork cap and the lineage erase masks, with every retained event of each selected row.
+  Each file piece consumes one matching history occurrence by row version and valid start in `derive_file`.
+  Equal versions at different valid starts must not cause sibling pieces to emit twice across two repairs.
+  The retained fact fingerprint binds the slice end, operation and image independently of recency and physical field order.
+  A duplicate, mismatch or outstanding piece refuses the whole derivation with `CORRUPT_PAGE`.
+  This checks the selected file against the history read and still relies on the snapshot enumerating other files that supply before-images.
   Backfill publishes the signed runs of one file and projection together on the file's descriptor.
   A build failure can leave a coded diagnostic on that file's descriptor, where persisted coverage reports it as a missing section with a stalled build.
   `Read::Describe` includes one recorded stall code per live stage with a failed missing section at its pinned cut.
