@@ -5,6 +5,9 @@
 -- Tail backoff and held keeper reads spend the monotonic budget of their log and keeper respectively.
 -- Keeper placement compares all hints in a refresh to one sample of the directory wall clock.
 -- The rooted writer port uses the same installation and sync history at each observation.
+-- A simulated AfterSync observation attributes only the fresh Accepted suffix of this member and WAL open.
+-- The original segment and wire batch start determine the commitment offset even after an overlapping retry.
+-- A ticket alone records a decision before flush. Neither that decision nor one local sync supplies a quorum or caller delivery.
 -- A takeover cover bounds the verified packet through its actual writer fact.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.

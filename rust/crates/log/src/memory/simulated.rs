@@ -16,7 +16,7 @@ use logkeeper_contract::{
     KeyDigest, Member, NodeId, PoolId, Role, SignKind, Signer, StoreIncarnation,
 };
 use logkeeper_keeper::{
-    ClockReading, Held, KeeperIdentity, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
+    ClockReading, Held, KeeperIdentity, SimAppendTicket, SimDisk, SimDiskFaults, SimKeeperConfig, SimKeeperStore, StoreMint,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::{Mutex, RwLock};
@@ -37,6 +37,21 @@ pub struct AppendCut {
     pub seal: BatchSeal,
     pub commitments: Vec<Digest32>,
     pub hit: Option<SimWalCut>,
+    pub ticket: Option<SimAppendTicket>,
+}
+
+impl AppendCut {
+    /// Offset in the original wire batch, even when the Accepted frame
+    /// contains only its new suffix. The caller still opens the commitment
+    /// against the seal and joins the original member and segment.
+    pub fn synced_offset(&self, position: Lsn) -> Option<usize> {
+        let ticket = self.ticket.as_ref()?;
+        if self.hit != Some(SimWalCut::AfterSync) || position < ticket.first_new {
+            return None;
+        }
+        let offset = usize::try_from(position.0.checked_sub(self.first.0)?).ok()?;
+        (offset < self.commitments.len() && self.seal.holds(position)).then_some(offset)
+    }
 }
 
 enum Schedule {
@@ -402,13 +417,12 @@ impl SimulatedKeepers {
             {
                 let member = self.members.read().iter().find(|m| m.keeper == keeper)
                     .cloned().ok_or(PortError::Unreachable)?;
-                let mut attempt = AppendCut {
-                    member, segment: *segment, first: *at, seal: *seal,
-                    commitments: records.iter().map(|record| record.plain_commit).collect(),
-                    hit: None,
+                let (segment, first, seal) = (*segment, *at, *seal);
+                let commitments = records.iter().map(|record| record.plain_commit).collect();
+                let (reply, hit, ticket) = running.store.step_with_wal_cut(caller, request, now_ms, wall_us, reading, cut);
+                let attempt = AppendCut {
+                    member, segment, first, seal, commitments, hit, ticket,
                 };
-                let (reply, hit) = running.store.step_with_wal_cut(caller, request, now_ms, wall_us, reading, cut);
-                attempt.hit = hit;
                 *schedule = Schedule::Observed(Box::new(attempt));
                 return reply.map(Held::Answer).map_err(|_| PortError::Unreachable);
             }

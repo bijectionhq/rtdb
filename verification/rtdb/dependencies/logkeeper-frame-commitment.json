@@ -12,7 +12,7 @@
     {
       "paths": ["contract/src/segment.rs"],
       "require": {
-        "masking pages advance from a valid floor without wrapping": "(?s)pub fn masking_fold\\(.*?if last >= next \\{\\s+return None;\\s+\\}\\s+records\\.iter\\(\\)\\.try_fold.*?\\(\\*at == next && \\*at <= end && at\\.0 < u64::MAX\\)\\.then.*?Lsn\\(logkeeper_law::masking_step\\(last\\.0, at\\.0 - 1, record\\.masking\\)\\),\\s+Lsn\\(at\\.0 \\+ 1\\)"
+        "masking pages advance from a valid floor without wrapping": "(?s)pub fn masking_fold\\(.*?if last >= next \\{\\s+return None;\\s+\\}.*?let after = next\\.0\\.checked_add\\(u64::try_from\\(records\\.len\\(\\)\\)\\.ok\\(\\)\\?\\)\\?;\\s+if !records\\.is_empty\\(\\) && after - 1 > end\\.0 \\{\\s+return None;\\s+\\}\\s+let mut last = last;\\s+for \\(expected, \\(at, record\\)\\) in \\(next\\.0\\.\\.after\\)\\.zip\\(records\\) \\{\\s+if at\\.0 != expected \\{\\s+return None;\\s+\\}\\s+last = Lsn\\(logkeeper_law::masking_step\\(last\\.0, expected - 1, record\\.masking\\)\\);\\s+\\}\\s+Some\\(\\(last, Lsn\\(after\\)\\)\\)"
       }
     },
     {

@@ -480,6 +480,11 @@ mod keeper_cell_tests {
         let attempt = keepers.take_append_cut().unwrap();
         assert_eq!(attempt.hit, Some(SimWalCut::AfterSync));
         assert_eq!(attempt.first, Lsn(2));
+        assert_eq!(attempt.ticket.as_ref().unwrap().first_new, Lsn(2));
+        assert_eq!(attempt.synced_offset(Lsn(1)), None);
+        assert_eq!(attempt.synced_offset(Lsn(2)), Some(0));
+        assert_eq!(attempt.synced_offset(Lsn(3)), Some(1));
+        assert_eq!(attempt.synced_offset(Lsn(4)), None);
         assert_eq!(attempt.commitments, vec![[2; 32], [3; 32]]);
         assert_eq!(attempt.seal.chain, verified.chain());
         assert!(!keepers.has_append_cut());
