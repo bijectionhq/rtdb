@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey}};
-use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
+use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowWindow, SectionSource, VectorRouting}};
 
 use super::{CarryBook, MemoryDatabase, State};
 
@@ -124,8 +124,6 @@ impl SectionSource for MemorySections<'_> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
     }
-
-    type RankedSections = LocalRankedSections<HeldSections>;
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
@@ -271,13 +269,6 @@ impl SectionSource for MemorySections<'_> {
             }).contains(version)
         });
         Ok(HeldSections { cut: self.cut.basis.position(), sections, mask })
-    }
-
-    async fn ranked_sections(
-        &self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>,
-        routers: &[CommittedRouter], budget: &mut Budget,
-    ) -> Result<Self::RankedSections> {
-        self.sections(key, range, routers, budget).await.map(LocalRankedSections)
     }
 
     async fn routers(&self, _: &mut Budget) -> Result<Vec<CommittedRouter>> { Ok(Vec::new()) }

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, Sectio
 use rtdb_format::event::StoredOperation;
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::SectionKey};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
-use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, LocalRankedSections, RankedPageSource, VectorRouting}};
+use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Result, id::TableRef, index_key::KeyRange, labels::{ReaderScope, RowAccess},
@@ -96,7 +96,7 @@ impl read::Admission for Budget<'_> {
 
 impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
-    type Sections = LocalRankedSections<IndexSections>;
+    type Sections = IndexSections;
 
     fn generation(&self, table: &TableRef) -> u64 { self.first().meta.table(table).map_or(0, |def| def.generation) }
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
@@ -177,7 +177,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
                 Repair { memory: self.memory, derivation }).await?;
             held.push(if self.merged() { sections.retaining_places(|place| part.owns(place))? } else { sections });
         }
-        Ok(LocalRankedSections(IndexSections::union(held).ok_or_else(crate::errors::invalid_record)?))
+        IndexSections::union(held).ok_or_else(crate::errors::invalid_record)
     }
 
     /// Each owner's router of a place is its own (SHARD-v2 R57 §3): the replay routes through every owner's at the pin.

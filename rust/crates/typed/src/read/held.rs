@@ -14,7 +14,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
 };
 
-use super::{OwnerSectionSource, RankedPageSource, RankedSectionViews, ReadSections, SectionSource};
+use super::{OwnerSectionSource, RankedPageSource, ReadSections, SectionSource};
 
 /// How far a held window may reach beyond the read's sought ranges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,7 +141,7 @@ pub(crate) struct HeldRanked<T> {
     windows: Vec<(BTreeSet<Vec<u8>>, T)>,
 }
 
-impl<T: RankedSectionViews> HeldRanked<T> {
+impl<T: ReadSections> HeldRanked<T> {
     /// One window over `range` at every place where the reader sees every row, otherwise one window per place.
     pub(crate) async fn open<S: RankedPageSource<Sections = T>>(
         captured: &S, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, enclosing: bool,
@@ -163,13 +163,30 @@ impl<T: RankedSectionViews> HeldRanked<T> {
 
     /// Each held place's views, in place order.
     pub(crate) fn sources(&self) -> Vec<RankedSectionsAtPlace<'_>> {
-        self.windows.iter().flat_map(|(places, sections)| sections.sources(places)).collect()
+        self.windows.iter().flat_map(|(places, held)| {
+            let sections = held.read();
+            places.iter().map(move |place| RankedSectionsAtPlace { place, sections })
+        }).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_sections_still_contribute_every_selected_place_in_order() {
+        struct Empty(rtdb_index::section::EraseMask);
+        impl ReadSections for Empty {
+            fn read(&self) -> IndexRead<'_> { IndexRead::new(&[], 0, &self.0) }
+        }
+        let held = HeldRanked { windows: vec![
+            (BTreeSet::from([b"b".to_vec(), b"a".to_vec()]), Empty(Default::default())),
+            (BTreeSet::from([b"c".to_vec()]), Empty(Default::default())),
+        ] };
+        let places: Vec<_> = held.sources().into_iter().map(|view| view.place).collect();
+        assert_eq!(places, [b"a".as_slice(), b"b".as_slice(), b"c".as_slice()]);
+    }
 
     fn at(place: &[u8], suffix: &[u8]) -> KeyRange {
         let lo = [ordered_place(place).as_slice(), suffix].concat();

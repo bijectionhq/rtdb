@@ -20,13 +20,13 @@ use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
-use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
+use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
     query::Query,
-    read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
+    read::{self, AdapterOrigin, AdapterRow, KeyIndex, OwnerSectionSource, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, TypedAnswer, unknown_table},
     recorded_answer::RecordedAnswer,
 };
 use rtdb_value::{
@@ -1358,8 +1358,6 @@ impl SectionSource for DurableSections<'_> {
             self.scope.for_table(label.is_some()), label, |unit| masks.closes(&unit.0), budget, self.series_purpose)
     }
 
-    type RankedSections = LocalRankedSections<IndexSections>;
-
     fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<rtdb_text_epochs::epochs::PublishedStatistics>, rtdb_text_epochs::epochs::PartitionLimit> {
@@ -1569,15 +1567,6 @@ impl SectionSource for DurableSections<'_> {
 
     async fn routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {
         self.range.vector_routers(budget).await
-    }
-
-
-
-    async fn ranked_sections(
-        &self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>,
-        routers: &[CommittedRouter], budget: &mut ReadBudget,
-    ) -> Result<LocalRankedSections<IndexSections>> {
-        self.sections(key, range, routers, budget).await.map(LocalRankedSections)
     }
 }
 

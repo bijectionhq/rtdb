@@ -287,7 +287,6 @@ pub trait OwnerSectionSource: Sync {
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: OwnerSectionSource {
     fn instant_selection(&self, query: &Query, budget: &mut Self::Budget) -> Result<series::Selection>;
-    type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
     fn stage_progress(&self, key: &SectionKey) -> impl Future<Output = Result<StageProgress>> + Send;
@@ -341,11 +340,6 @@ pub trait SectionSource: OwnerSectionSource {
     ) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
 
     fn finish_ranked(&mut self) {}
-
-    fn ranked_sections(
-        &self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>,
-        routers: &[CommittedRouter], budget: &mut Self::Budget,
-    ) -> impl Future<Output = Result<Self::RankedSections>> + Send;
 }
 
 /// The fixed lookup indexes used to locate candidate places and rows.
@@ -393,15 +387,10 @@ pub trait ReadSections: Send + Sync {
     fn read(&self) -> IndexRead<'_>;
 }
 
-/// The same admitted per-place views are consumed by statistics and candidate scoring.
-pub trait RankedSectionViews: Send + Sync {
-    fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>>;
-}
-
 /// Signed inputs of a ranked page at its admitted cut and evaluation clock.
 pub trait RankedPageSource: Sync {
     type Budget: Admission;
-    type Sections: RankedSectionViews;
+    type Sections: ReadSections;
 
     fn generation(&self, table: &TableRef) -> u64;
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
@@ -425,7 +414,7 @@ pub struct ServingRanked<'a, S>(pub &'a S);
 
 impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     type Budget = S::Budget;
-    type Sections = S::RankedSections;
+    type Sections = S::Sections;
 
     fn generation(&self, table: &TableRef) -> u64 { self.0.generation(table) }
     fn visibility_column(&self, table: &TableRef) -> Option<&str> { self.0.visibility_column(table) }
@@ -438,20 +427,12 @@ impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, budget: &mut Self::Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         self.0.rows(def, ranges, None, budget).await
     }
-    async fn sections(&self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
-        self.0.ranked_sections(key, range, places, routers, budget).await
+    async fn sections(&self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>, routers: &[CommittedRouter], budget: &mut Self::Budget) -> Result<Self::Sections> {
+        self.0.sections(key, range, routers, budget).await
     }
     async fn routers(&self, budget: &mut Self::Budget) -> Result<Vec<CommittedRouter>> { self.0.routers(budget).await }
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { self.0.applied_version() }
     fn vector_routing(&self) -> VectorRouting { self.0.vector_routing() }
-}
-
-pub struct LocalRankedSections<S>(pub S);
-
-impl<S: ReadSections> RankedSectionViews for LocalRankedSections<S> {
-    fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>> {
-        places.iter().map(|place| RankedSectionsAtPlace { place, sections: self.0.read() }).collect()
-    }
 }
 
 pub struct ReadResult {
@@ -3096,7 +3077,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
         for (index, cell) in local.into_iter().enumerate() {
             cells.push((cell.lower_bound, place, cell.path, index < calibrated));
         }
-        inputs.push((id, places, sections));
+        inputs.push((id, sections));
     }
     cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
     let mut inspected = VectorStatistics::default();
@@ -3104,13 +3085,12 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let range = rtdb_index::projection::vector_flat_range(place);
         let places = BTreeSet::from([place.to_vec()]);
         let sections = captured.sections(key, &range, &places, &[], budget).await?;
-        for source in sections.sources(&places) {
-            let local = plan.statistics(&source)?;
-            inspected = inspected.combine(local)?;
-            if local.covered_candidates == 0 { continue; }
-            let limit = ranking.flat_place_limit();
-            score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, Some(limit)).await?;
-        }
+        let source = RankedSectionsAtPlace { place, sections: sections.read() };
+        let local = plan.statistics(&source)?;
+        inspected = inspected.combine(local)?;
+        if local.covered_candidates == 0 { continue; }
+        let limit = ranking.flat_place_limit();
+        score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, Some(limit)).await?;
     }
     for (bound, place, path, required) in cells {
         // Every retained bound precedes all excluded cells across all places.
@@ -3119,11 +3099,10 @@ async fn vector_ann_answer<S: RankedPageSource>(
             break;
         }
         calibration_remaining -= required as usize;
-        let (id, places, sections) = &inputs[place];
-        for source in sections.sources(places) {
-            let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
-            score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
-        }
+        let (id, sections) = &inputs[place];
+        let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
+        let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
+        score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
     if awaiting_activation_calibration && ranking.passed_small_population_bound() {
         return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
