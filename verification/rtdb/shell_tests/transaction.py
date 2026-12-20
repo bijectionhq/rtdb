@@ -4011,7 +4011,7 @@ class TransactionShellTests(ShellCase):
     def test_held_answer_erase_premise_uses_admitted_dependencies(self):
         for law, original, replacement in (
             ("hosted answers gather erase dependencies while the answering cut and scope are held",
-             "RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;", "None;"),
+             "&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,", "None;"),
             ("the same held erasure premise applies to staged-free recipe registration",
              "check_erasure(&self.erasure)?;", ""),
             ("the family purge retires held ranges before recording settlement",
@@ -4034,9 +4034,11 @@ class TransactionShellTests(ShellCase):
             ("embedded held custody binds its address to its own unit dependencies",
              "let erasure = answer.erasure().clone();", "let erasure = AnswerErasure::default();"),
             ("embedded held custody binds its address to its own unit dependencies",
+             "|record| self.hold_read_answer(record),", "|_| Ok(None),"),
+            ("shared page recording retains each answer and each fused component with its own dependencies",
              "scope, &component, input).await?;", "scope, query, answer).await?;"),
-            ("embedded held custody binds its address to its own unit dependencies",
-             "records.push(record.map(|record| self.hold_read_answer(record)).transpose()?);", "records.push(None);"),
+            ("shared page recording retains each answer and each fused component with its own dependencies",
+             "components.push(record.map(&mut retain).transpose()?);", "components.push(None);"),
             ("embedded purge retires exactly the intersecting held answers",
              ".retain(|_, held| !held.erasure.intersects(|unit| units.contains(unit), |_, _| false));", ".clear();"),
         ):
@@ -4493,8 +4495,8 @@ class TransactionShellTests(ShellCase):
              "repaired_sections_at(part.head.snapshot(), self.buffers, key, range, self.position,",
              ("repaired_sections_at(part.head.snapshot(), self.buffers, key, range, part.head.cut().basis.position(),",)),
             ("a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)",
-             "recorded_answers.push(recorded);",
-             ("recorded_answers.push(recorded.filter(|answer| local_sections || !answer.requires_local_signed_replay()));",)),
+             "let recorded_answers = records.answers;",
+             ("let recorded_answers = records.answers.into_iter().flatten().filter(|answer| local_sections || !answer.requires_local_signed_replay());",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

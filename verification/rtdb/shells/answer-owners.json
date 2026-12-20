@@ -46,7 +46,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)": "recorded_answers\\.push\\(recorded\\);"
+        "a placed database records a signed-replay answer at issuance, held across the owners the read pinned (SHARD-v2 R38)": "(?s)let records = result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;\\s*let answers = result\\.answers;\\s*let recorded_answers = records\\.answers;"
       }
     }
   ]

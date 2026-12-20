@@ -7,7 +7,7 @@
 use super::*;
 use rtdb_typed::erase::binding;
 use rtdb_value::{
-    domain::{DomainBucket, DomainDecl, DomainName, DomainShape, MAX_DOMAINS},
+    domain::{DomainBucket, DomainDecl},
     epochs::{DomainAdvance, EpochExpectation, EpochRefusal, ObservedEpochs, StructuralEpochs, StructuralMask},
 };
 
@@ -22,7 +22,6 @@ impl State {
         let BatchOutcome::Writes { branch, writes, erasures, .. } = outcome else { return Ok(StructuralMask::default()) };
         let mut mask = if erasures.is_empty() { StructuralMask::default() } else { StructuralMask::ERASURE_ONLY };
         let mut declared = BTreeMap::<&TableName, Option<&DomainDecl>>::new();
-        let mut introduced = BTreeMap::<&DomainName, DomainShape>::new();
         for write in writes {
             let held = |table: &TableName| declared.get(table).copied()
                 .unwrap_or_else(|| self.tables.get(table).and_then(|table| table.def.def.domain.as_ref()));
@@ -30,19 +29,12 @@ impl State {
                 Write::Define { def, .. } => {
                     mask = mask.union(&StructuralMask::CATALOG_ONLY);
                     if let Some(domain) = &def.domain {
-                        let shape = self.epochs.domain(&domain.name).map(|epoch| epoch.shape())
-                            .or_else(|| introduced.get(&domain.name).copied());
-                        let admitted = match shape {
-                            Some(shape) => shape == domain.shape(),
-                            None => self.epochs.domains().count() + introduced.len() < MAX_DOMAINS,
-                        };
-                        if !admitted {
+                        if self.epochs.admit_domain(declared.values().filter_map(|domain| *domain), domain).is_err() {
                             let mutation = request.selected_ops(*branch).expect("a judged branch was submitted").iter()
                                 .position(|op| op.definition().is_some_and(|defined| defined.table == def.table))
                                 .expect("a new domain declaration was submitted");
                             return Err(Refusal::IncompatibleDefinition { mutation, table: def.table.clone() });
                         }
-                        if shape.is_none() { introduced.insert(&domain.name, domain.shape()); }
                         mask.add(&domain.name, DomainAdvance::all(domain.shape()));
                     }
                     declared.insert(&def.table, def.domain.as_ref());
@@ -85,7 +77,6 @@ impl MemoryDatabase {
     pub fn check_structural_epochs(&self, version: Option<Version>, expected: &EpochExpectation) -> Result<ObservedEpochs, EpochRefusal> {
         let state = self.retained(version.map_or(self.head, |version| version.0)).map_err(EpochRefusal::Refused)?;
         let independent = self.erasures.lock().expect("memory erase ledger").independent(DatabaseId(self.id));
-        expected.require_complete_erasure(independent)?;
         state.epochs.check(expected, independent)
     }
 }

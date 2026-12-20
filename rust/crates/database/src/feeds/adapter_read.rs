@@ -779,32 +779,20 @@ async fn read_typed_at_mode_inner(
         }
         (read::ReadResult { answers, fuse_inputs, work: merged_work.clone() }, merged_work)
     };
-    let mut answers = result.answers;
-    let fuse_inputs = &mut result.fuse_inputs;
 
     if let Some(([query], observation, request)) = &redemption {
         let defined = &definitions[&query.predicate.table];
-        let answer = &mut answers[0];
+        let answer = &mut result.answers[0];
         answer.count_contributors = Some(count_contributors::page(
             &source, defined, &mut admission, scope, query, cut, answer, observation, request,
         ).await?);
     }
-    let mut recorded_answers = Vec::new();
-    let mut fuse_records = BTreeMap::new();
-    if record_answers && redemption.is_none() {
-        recorded_answers.reserve(queries.len());
-        for (index, (query, answer)) in queries.iter().zip(&answers).enumerate() {
-            let recorded = RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer).await?;
-            if recorded.is_none() && let Some(inputs) = fuse_inputs.get(&index) {
-                let mut records = Vec::with_capacity(inputs.len());
-                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
-                    records.push(RecordedAnswer::record(&source, &mut admission, &definitions, cut, incarnation, scope, &component, input).await?);
-                }
-                fuse_records.insert(index, records);
-            }
-            recorded_answers.push(recorded);
-        }
-    }
+    let records = result.record_pages(
+        &source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,
+    ).await?;
+    let answers = result.answers;
+    let recorded_answers = records.answers;
+    let fuse_records = records.components;
     let mut coverage_publications = Vec::new();
     if queries.iter().any(Query::is_describe) {
         coverage_publications.push((rtdb_writer::cut_evidence::HOME_OWNER, head.state().catalog().at()));

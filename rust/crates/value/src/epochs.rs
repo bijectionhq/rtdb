@@ -161,13 +161,32 @@ impl StructuralEpochs {
         }
     }
 
+    /// Admit a table declaration against retained domains and declarations in the same commit.
+    pub fn admit_domain<'a>(
+        &'a self, pending: impl IntoIterator<Item = &'a DomainDecl>, domain: &DomainDecl,
+    ) -> crate::error::Result<()> {
+        use crate::domain::MAX_DOMAINS;
+        let refuse = |message: String| Anomaly::from_code(crate::errors::DOMAIN_INVALID, message);
+        let mut known: BTreeMap<_, _> = self.domains().map(|(name, epoch)| (name, epoch.shape())).collect();
+        for declared in pending {
+            known.entry(&declared.name).or_insert(declared.shape());
+        }
+        match known.get(&domain.name) {
+            Some(shape) if *shape != domain.shape() =>
+                Err(refuse(format!("The dependency domain {} is declared with another partitioning", domain.name))),
+            None if known.len() >= MAX_DOMAINS => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
+            _ => Ok(()),
+        }
+    }
+
     /// Checks `expected` against these epochs. A checked entry must name a domain declared here, and every entry must
     /// take the domain's shape (a bucket exactly for a partitioned domain), refused Unsupported otherwise; an
     /// observe-only entry naming a domain not declared here observes no epoch, explicitly. Then every epoch it names
     /// must equal its epoch here, refused [`EpochMismatch`] otherwise. A hit answers the epochs of every entry, in order.
     /// `complete_erasure` is whether this database's erasure epoch is complete (an independent root): otherwise no
-    /// erasure epoch is observed, and the caller has refused an expectation of one.
+    /// erasure epoch is observed, and an expectation of one is refused.
     pub fn check(&self, expected: &EpochExpectation, complete_erasure: bool) -> std::result::Result<ObservedEpochs, EpochRefusal> {
+        expected.require_complete_erasure(complete_erasure)?;
         let unsupported = |message: String| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_UNDECLARED, message));
         let domains = expected.domains.iter().map(|entry| {
             match (self.domains.get(&entry.domain), entry.bucket) {

@@ -168,6 +168,39 @@ enum AnswerValue<'a> {
         resume: Option<&'a crate::query::RankedPosition>, served: Vec<Option<(Nearness, bool, F64, u64)>>, truncated: &'a [bool] },
 }
 
+/// Observations in query order, including component observations for fused pages.
+pub struct PageRecords<T> {
+    pub answers: Vec<Option<T>>,
+    pub components: BTreeMap<usize, Vec<Option<T>>>,
+}
+
+impl crate::read::ReadResult {
+    /// Capture dependencies before releasing the source. The engine chooses how to retain each observation.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record_pages<S: SectionSource, T>(
+        &self, source: &S, budget: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, cut: TimedCut,
+        incarnation: u64, scope: &ReaderScope, queries: &[Query], record_answers: bool,
+        mut retain: impl FnMut(RecordedAnswer) -> Result<T>,
+    ) -> Result<PageRecords<T>> {
+        let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
+        if !record_answers { return Ok(records); }
+        records.answers.reserve(queries.len());
+        for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
+            let recorded = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
+            if recorded.is_none() && let Some(inputs) = self.fuse_inputs.get(&index) {
+                let mut components = Vec::with_capacity(inputs.len());
+                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
+                    let record = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
+                    components.push(record.map(&mut retain).transpose()?);
+                }
+                records.components.insert(index, components);
+            }
+            records.answers.push(recorded.map(&mut retain).transpose()?);
+        }
+        Ok(records)
+    }
+}
+
 impl RecordedAnswer {
     pub fn can_record(query: &Query) -> bool {
         Self::can_record_selection(query, query.predicate.has_membership())

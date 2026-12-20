@@ -226,20 +226,12 @@ impl MemoryDatabase {
             };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
-        let mut recorded_answers = Vec::with_capacity(queries.len());
-        let mut fuse_records = BTreeMap::new();
-        for (index, (answer, query)) in result.answers.iter().zip(queries).enumerate() {
-            let recorded = RecordedAnswer::record(&source, &mut budget, definitions, cut, self.state.incarnation, scope, query, answer).await?;
-            if recorded.is_none() && let Some(inputs) = result.fuse_inputs.get(&index) {
-                let mut records = Vec::with_capacity(inputs.len());
-                for (component, input) in query.fuse_queries().expect("fusion inputs have queries").zip(inputs) {
-                    let record = RecordedAnswer::record(&source, &mut budget, definitions, cut, self.state.incarnation, scope, &component, input).await?;
-                    records.push(record.map(|record| self.hold_read_answer(record)).transpose()?);
-                }
-                fuse_records.insert(index, records);
-            }
-            recorded_answers.push(recorded.map(|record| self.hold_read_answer(record)).transpose()?);
-        }
+        let records = result.record_pages(
+            &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, true,
+            |record| self.hold_read_answer(record),
+        ).await?;
+        let recorded_answers = records.answers;
+        let fuse_records = records.components;
         if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. })) {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);

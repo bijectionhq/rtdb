@@ -369,10 +369,18 @@
     },
     {
       "paths": [
+        "rust/crates/typed/src/recorded_answer.rs"
+      ],
+      "require": {
+        "shared page recording retains each answer and each fused component with its own dependencies": "(?s)for \\(index, \\(query, answer\\)\\) in queries\\.iter\\(\\)\\.zip\\(&self\\.answers\\)\\.enumerate\\(\\) \\{\\s*let recorded = RecordedAnswer::record\\(source, budget, definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;\\s*if recorded\\.is_none\\(\\) && let Some\\(inputs\\) = self\\.fuse_inputs\\.get\\(&index\\) \\{\\s*let mut components = Vec::with_capacity\\(inputs\\.len\\(\\)\\);\\s*for \\(component, input\\) in query\\.fuse_queries\\(\\)\\.expect\\([^)]*\\)\\.zip\\(inputs\\) \\{\\s*let record = RecordedAnswer::record\\(source, budget, definitions, cut, incarnation, scope, &component, input\\)\\.await\\?;\\s*components\\.push\\(record\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);\\s*\\}\\s*records\\.components\\.insert\\(index, components\\);\\s*\\}\\s*records\\.answers\\.push\\(recorded\\.map\\(&mut retain\\)\\.transpose\\(\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "embedded held custody binds its address to its own unit dependencies": "(?s)fn hold_read_answer\\(&self, answer: RecordedAnswer\\) -> Result<AnswerObservation> \\{\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;\\s*let sealer = TokenSealer::new\\(self\\.id\\);\\s*let sealed = sealer\\.seal::<AnswerReadToken>\\(0, &self\\.key, &handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\);\\s*let recipe = sealer\\.seal::<AnswerRecipeToken>\\(0, &self\\.key, &recipe\\)\\?\\.into_bytes\\(\\);\\s*let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers\\.lock\\(\\)\\.expect\\([^)]*\\)\\.insert\\(handle, HeldAnswer \\{ body, erasure \\}\\);\\s*Ok\\(AnswerObservation \\{ sealed, recipe \\}\\).*?for \\(index, \\(answer, query\\)\\) in result\\.answers\\.iter\\(\\)\\.zip\\(queries\\)\\.enumerate\\(\\) \\{\\s*let recorded = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, query, answer\\)\\.await\\?;\\s*if recorded\\.is_none\\(\\) && let Some\\(inputs\\) = result\\.fuse_inputs\\.get\\(&index\\) \\{\\s*let mut records = Vec::with_capacity\\(inputs\\.len\\(\\)\\);\\s*for \\(component, input\\) in query\\.fuse_queries\\(\\)\\.expect\\([^)]*\\)\\.zip\\(inputs\\) \\{\\s*let record = RecordedAnswer::record\\(&source, &mut budget, &definitions, cut, self\\.state\\.incarnation, scope, &component, input\\)\\.await\\?;\\s*records\\.push\\(record\\.map\\(\\|record\\| self\\.hold_read_answer\\(record\\)\\)\\.transpose\\(\\)\\?\\);\\s*\\}\\s*fuse_records\\.insert\\(index, records\\);\\s*\\}\\s*recorded_answers\\.push\\(recorded\\.map\\(\\|record\\| self\\.hold_read_answer\\(record\\)\\)\\.transpose\\(\\)\\?\\);"
+        "embedded held custody binds its address to its own unit dependencies": "(?s)fn hold_read_answer\\(&self, answer: RecordedAnswer\\) -> Result<AnswerObservation> \\{\\s*let \\(handle, body, recipe\\) = answer\\.record_parts\\(\\)\\?;\\s*let sealer = TokenSealer::new\\(self\\.id\\);\\s*let sealed = sealer\\.seal::<AnswerReadToken>\\(0, &self\\.key, &handle\\.to_bytes\\(\\)\\)\\?\\.into_bytes\\(\\);\\s*let recipe = sealer\\.seal::<AnswerRecipeToken>\\(0, &self\\.key, &recipe\\)\\?\\.into_bytes\\(\\);\\s*let erasure = answer\\.erasure\\(\\)\\.clone\\(\\);\\s*self\\.answers\\.lock\\(\\)\\.expect\\([^)]*\\)\\.insert\\(handle, HeldAnswer \\{ body, erasure \\}\\);\\s*Ok\\(AnswerObservation \\{ sealed, recipe \\}\\).*?result\\.record_pages\\(\\s*&source, &mut budget, definitions, cut, self\\.state\\.incarnation, scope, queries, true,\\s*\\|record\\| self\\.hold_read_answer\\(record\\),\\s*\\)\\.await\\?;"
       }
     },
     {
@@ -396,7 +404,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)let mut result = read::TypedPages::plan\\(queries\\)\\.evaluate\\(\\s*&mut source, &mut admission, &definitions, cut, scope,.*?RecordedAnswer::record\\(&source, &mut admission, &definitions, cut, incarnation, scope, query, answer\\)\\.await\\?;"
+        "hosted answers gather erase dependencies while the answering cut and scope are held": "(?s)read::TypedPages::plan\\(queries\\)\\s*\\.with_max_page_bytes\\(max_page_bytes\\)\\s*\\.evaluate\\(\\s*&mut source, &mut admission, &definitions, cut, scope,.*?result\\.record_pages\\(\\s*&source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption\\.is_none\\(\\), Ok,\\s*\\)\\.await\\?;"
       }
     },
     {

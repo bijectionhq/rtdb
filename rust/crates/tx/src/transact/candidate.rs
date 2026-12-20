@@ -775,19 +775,9 @@ impl<'a> Candidate<'a> {
     ///
     /// [`MAX_DOMAINS`]: rtdb_value::domain::MAX_DOMAINS
     fn admit_domain(&self, domain: &rtdb_value::domain::DomainDecl) -> Result<()> {
-        use rtdb_value::domain::{DomainShape, MAX_DOMAINS};
-        let refuse = |message: String| Anomaly::from_code(rtdb_value::errors::DOMAIN_INVALID, message);
-        let mut known: BTreeMap<&rtdb_value::domain::DomainName, DomainShape> = self.meta.index().structural_epochs().domains()
-            .map(|(name, epoch)| (name, epoch.shape())).collect();
-        for declared in self.meta.tables(self.cut.basis).filter_map(|(_, definition)| definition.domain.as_ref()) {
-            known.entry(&declared.name).or_insert(declared.shape());
-        }
-        match known.get(&domain.name) {
-            Some(shape) if *shape != domain.shape() =>
-                Err(refuse(format!("The dependency domain {} is declared with another partitioning", domain.name))),
-            None if known.len() >= MAX_DOMAINS => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
-            _ => Ok(()),
-        }
+        self.meta.index().structural_epochs().admit_domain(
+            self.meta.tables(self.cut.basis).filter_map(|(_, definition)| definition.domain.as_ref()), domain,
+        )
     }
 
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
