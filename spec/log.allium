@@ -1,4 +1,8 @@
 -- allium: 3
+-- The rooted writer port uses the same installation and sync history at each observation.
+-- A later verified page covering a surviving effective position carries its original bytes at that physical slot.
+-- A declared loss below the position reports the certified frontier and cannot serve as a terminal seal.
+
 -- Only clones of one seat share a long poll.
 -- Reseating detaches all earlier notifications and uses the new verifier for replication, while a cold log uses its installed profile.
 -- Stopped append diagnostics distinguish an unconfirmed append, register or keeper act from a reply ending at the wrong position.

@@ -1,4 +1,6 @@
 import RTDB.Log.Port
+import RTDB.Writer.Safety
+import Logkeeper.Ideal.Durability
 import Logkeeper.Composition
 import Logkeeper.Ideal.Theorems
 
@@ -52,6 +54,63 @@ theorem Timeline.interval (line : Timeline H d0 key states) {i j : Nat} (le : i 
   induction le with
   | refl => exact .refl _ _
   | step _ ih => exact ih.trans (line.adjacent _)
+
+open _root_.Logkeeper.Ideal.Export (ExportClaim ExportAttempt export_ideal_faithful)
+
+private def claimImage (c : Writer.Claim) : ExportClaim := ⟨c.owner, c.epoch, c.cover⟩
+
+private def attemptImage (a : Writer.AppendAttempt) : ExportAttempt :=
+  ⟨a.call, a.owner, a.epoch, a.first⟩
+
+/-- The timeline already carries the installation and sync decisions.
+Only call routing and the observed claim guard come from outside Sys.
+A quiet interval cannot be inferred from a successor's base. -/
+def Prefix.terminal {a : Sys Nat W R X} (x : Prefix H d0 key a)
+    (inj : ChainInjective H) (segOf : Nat → Nat)
+    (guardAt : Writer.Claim → Writer.Guard → Prop) : Writer.TerminalLog :=
+  let log := export_ideal_faithful inj x.rooted.syncTrace.reachable x.tenure segOf
+  { claimed := fun c => log.claimed (claimImage c)
+    opened := fun c => log.opened (claimImage c)
+    effective := log.effective
+    acknowledged := log.acknowledged
+    fenced := fun a => log.fenced (attemptImage a)
+    appended := fun a => log.appended (attemptImage a)
+    headLin := log.headLin
+    opening_is_claim := fun c => log.opening_is_claim (claimImage c)
+    effective_has_opening := fun h => log.effective_has_opening h
+    cover_bounds_earlier := fun c => log.cover_bounds_earlier (claimImage c)
+    after_cover := fun c => log.after_cover (claimImage c)
+    appended_effective := fun {a index} h =>
+      log.appended_effective (attempt := attemptImage a) (index := index) h
+    definite_fence := fun {a} h => log.definite_fence (attempt := attemptImage a) h
+    epochs_unique := fun h k => log.epochs_unique h k
+    head_covers_acks := fun h => log.head_covers_acks h
+    claimedGuarded := fun c guard => log.claimed (claimImage c) ∧ guardAt c guard
+    ended := log.ended
+    quietHead := fun c => log.quietHead (claimImage c)
+    guarded_claim_is_claim := fun _ _ h => h.1
+    seal_exact := fun c => log.seal_exact (claimImage c)
+    end_terminal := fun h => log.end_terminal h }
+
+/-- An actual acknowledgement bounds even the last interior operation
+under a later writer. The quantified effective position can belong to
+any roll of that later tenure. The bound is historical, not a read. -/
+theorem Timeline.ack_before_successor (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {op : AppendOp D} {clock : Nat → Int} {fact : Fact Nat}
+    (ack : OperationAckBinding H d0 (states i) (line.prefixAt i).tenure op
+      (line.prefixAt i).sync clock fact)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {owner epoch p : Nat} (older : ack.tenure < epoch)
+    (next : ((line.prefixAt j).terminal inj segOf guardAt).effective owner epoch p) :
+    op.pos ≤ fact.pos ∧ fact.pos < p ∧
+      ¬ ((line.prefixAt j).terminal inj segOf guardAt).effective owner epoch op.pos := by
+  obtain ⟨recorded, _, unique⟩ := ack.export_continuation inj (line.interval le) segOf
+  exact ⟨ack.factCovers, Writer.Safety.one_effective_tenure
+    ((line.prefixAt j).terminal inj segOf guardAt).toFencedLog
+    (previous := (line.prefixAt i).tenure.writerKey ack.gen.writer) (next := owner)
+    (oldEpoch := ack.tenure) (newEpoch := epoch) (p := fact.pos) (q := p) older recorded next,
+    fun wrong => (Nat.ne_of_gt older) (unique owner epoch wrong).2⟩
 
 /-- Clock arithmetic uses only the same authorized cell and the same
 nonce-bound answers. Project a later roster back to the original installed
@@ -195,6 +254,45 @@ theorem page_record_committed [DecidableEq K]
   exact p1_proof_walk_sound injective reachable response.verified (by omega) (by omega)
     previous response.records[i] extension walk
 
+/-- For an effective slot recover its actual segment and original bytes.
+The page offset is derived, never supplied. A declared loss can instead
+truncate this slot, in which case the later port cannot report End. -/
+theorem Timeline.effective_survives_to_replay_page (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    {owner epoch p : Nat}
+    (effective : ((line.prefixAt i).terminal inj segOf guardAt).effective owner epoch p) :
+    ∃ S, (line.prefixAt i).tenure.ownerOf S = owner ∧
+      (line.prefixAt i).tenure.epochOf S = epoch ∧
+      ((history (states j) p = (states i).log S p ∧
+        ∀ page : VerifiedPage H d0 (states j), page.after < p →
+          p ≤ page.after + page.records.length →
+          ((states i).log S p, p) ∈ page.records.zipIdx (page.after + 1)) ∨
+       ∃ L, (states j).lost S = some L ∧ L.through < p ∧
+         (states j).frontier = L.through ∧
+         ∀ z, ¬ ((line.prefixAt j).terminal inj segOf guardAt).ended z) := by
+  obtain ⟨S, _, _, installed, own, ep, gen, base, committed⟩ := effective
+  refine ⟨S, own, ep, ?_⟩
+  have reached := (line.prefixAt i).rooted.syncTrace.reachable
+  have pos := Nat.le_trans (_root_.Logkeeper.Ideal.Export.gen_base_pos reached gen) base
+  rcases replacement_outcome inj reached installed committed pos (line.interval le).steps with
+      ⟨same, _⟩ | ⟨L, lost, above, _, frontier⟩
+  · refine Or.inl ⟨same, ?_⟩
+    intro page lo hi
+    let k := p - page.after - 1
+    have inside : k < page.records.length := by dsimp [k]; omega
+    have slot : page.after + k + 1 = p := by dsimp [k]; omega
+    have read := (page_record_committed inj (line.prefixAt j).rooted.syncTrace.reachable page k inside).1
+    rw [slot] at read
+    refine List.mem_iff_getElem.mpr ⟨k, by simpa using inside, ?_⟩
+    rw [List.getElem_zipIdx]
+    exact Prod.ext (read.symm.trans same) (by omega)
+  · refine Or.inr ⟨L, lost, above, frontier, ?_⟩
+    intro z ended
+    have kept : (states j).lost S = none := ended.1.2 S
+    rw [lost] at kept
+    contradiction
+
 theorem page_records [DecidableEq K]
     (injective : ChainInjective H) (reachable : Reachable H d0 s)
     (response : VerifiedPage H d0 s) {floor : Nat} (retained : floor ≤ response.after) :
@@ -322,7 +420,6 @@ theorem acknowledged_record_on_successor_page
 
 open _root_.Logkeeper.DurableTime (Answer ClockBounds DurableAt OnlineBounds holds)
 open _root_.Logkeeper.Composition (BoundFreshPostSyncRound effective_append_durable_round)
-open _root_.Logkeeper.Ideal.Export (export_ideal_faithful)
 
 /-- The *same* instant works for the entire acknowledged interval. The clock
 round can come from the successor. The storage quorum and the operation

@@ -27,7 +27,7 @@
 ---- Environment premises (elaborate to RTDB.Env)
 
 -- Log provider (LogContract), e.g. Logkeeper.
--- Discharged for Logkeeper by refining Writer/Port.FencedLog and TerminalLog from Logkeeper's Ideal.Sys under the export class of the Provider contract section below (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys"); until then the port is assumed.
+-- Log.Logkeeper.Prefix.terminal instantiates the writer ports from a rooted keeper history under LK-1 (unchecked source).
 
 entity LogAppend {
     -- One append a writer sent, on one segment: refused, stored by a minority, effective, or acknowledged.
@@ -427,7 +427,12 @@ invariant EncoderIdentity {
 -- effective_step: the first Ideal.Sys now at which Committed holds. An append that is sent and never Committed has no image in FencedLog.
 -- appended(attempt, index): Committed on the attempt's segment at an index at or above its first position.
 -- fenced(attempt): a quorum of the segment's members is fenced before any member admitted the attempt's first position.
--- headLin(invoked, head): a fresh read invoked at that instant answered at that cut (answerQuorum, answerBeacon or answerCold).
+-- headLin(invoked, head) uses a position bound in the writer port.
+-- A recorded fresh read answered at head, and all writer acknowledgements through invoked predate its actual invocation time.
+-- The writer fact names its group end. Interior slots are effective without separate replies.
+-- The rooted history tracks strictly increasing opening epochs and preserves rolls.
+-- Correspondence to concrete opening versions, call-to-segment routing and observed guards remains external to Ideal.Sys.
+-- claimedGuarded requires both the installed claim and its observed guard. Equality of cuts proves no quiet duration.
 -- quietHead(claim, z): the head the claim's first segment was installed over is Cold with through = z, or the predecessor's seal record holds E = z.
 -- ended(z): the head is done and its hot or cold terminal request names z. A declared loss is not ended: its acknowledged records above the lost end are lost by design (DeclaredLoss), so TerminalLog.end_terminal would be false for it.
 -- Quorum maps to Logkeeper Replication::quorum with accepts_members fixing the member count (contract/src/identity.rs MEMBERS 3, QUORUM 2): every quorum is more than half of a genesis's members.
@@ -1169,7 +1174,9 @@ guarantee SerialHistory {
     -- premises: LogSegment.FencedAppendExclusive, LogSegment.PrefixDurable, ConditionalRegister.ConditionalCasAtomic; for head-lease reads also LogSegment.FenceRequiresQuiet, ClockInterval.RateBounded on the host lease clock and on each keeper's local clock, and ClockInterval.CountsSuspension on the host lease clock (no keeper-witnessed instant enters the lease).
     -- class: safety; host Clock (head lease) for the linearizable reading only.
     -- law: C1 (OneEpochPerPosition, InstantsStrictlyIncrease, VersionsNeverReused); log, writer, history; refined by the head register, one fenceable quorum segment per tenure and one seal rule (log.allium HeadSealIsTheOnlyAuthorityChange, UnknownSealSettledByTheHead, HeadLeaseExcludesASuccessorFence).
-    -- Open: Writer/Port.FencedLog and TerminalLog are assumed ports; the refinement map and its export class (hypothesis LK-1, step-guard correspondences LK-3 to LK-9) are stated in the Provider contract section, and no export theorem from Logkeeper Ideal.Sys exists yet (PROOF-TASKS "FencedLog and TerminalLog from Logkeeper Ideal.Sys", with its negative control retryingLog).
+    -- Timeline.ack_before_successor uses the actual writer fact endpoint in Writer.Safety.one_effective_tenure.
+    -- Timeline.effective_survives_to_replay_page derives the page slot or identifies a declared loss below it.
+    -- Neither a returned page nor physical persistence follows from the historical port alone.
     -- Open: the head-lease reading is not an image of any Ideal.Sys step; it rests on the lease class LK-12 to LK-14 and external X-5, X-6 over Logkeeper law::fence_wait with HolderFence, logkeeper_contract::head_lease_holds and log/src/seat.rs has_head_lease on a suspend-counting lease clock, and no theorem states it (PROOF-TASKS "Head lease outside Ideal.Sys").
     (for l in Line:
         (for a in l.records: for b in l.records:
