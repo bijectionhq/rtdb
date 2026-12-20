@@ -187,6 +187,65 @@ theorem missing_publication :
   rw [surviving_eq, surviving_eq, List.length_map, List.length_map]
   exact ⟨rfl, rfl, rfl⟩
 
+/-- The dropped key belongs to the predecessor. Read the committed
+successor prefix through both controls across that effect. -/
+theorem coverage_survives {R : Type} (row : Nat → R) :
+    surviving (NativeHistory.keyDropped row) 3 12 = surviving (NativeHistory.coverageState row) 3 12 := by
+  let v : _root_.Logkeeper.Catalog.CutView.View := ⟨12, 3, 12⟩
+  have lo : v.floor ≤ v.cut := show 3 ≤ 12 by decide
+  have hi : v.cut ≤ v.head := Nat.le_refl 12
+  have stable := read_steps NativeHistory.injective (NativeHistory.coverage_reachable row)
+    (show (NativeHistory.coverageState row).head = .hot 2 by rfl)
+    (show (NativeHistory.coverageState row).installed 2 = some NativeHistory.installedAt by rfl) some
+    (_root_.Logkeeper.Fold.free (Nat × R)) v (NativeHistory.coverage_committed row)
+    (NativeHistory.release_steps row) rfl lo hi
+  rw [read_admitted _ _ (NativeHistory.keyDropped row) v lo hi,
+      read_admitted _ _ (NativeHistory.coverageState row) v lo hi] at stable
+  have same : events some (_root_.Logkeeper.Ideal.history (NativeHistory.keyDropped row)) 12 =
+      events some (_root_.Logkeeper.Ideal.history (NativeHistory.coverageState row)) 12 :=
+    Option.some.inj stable
+  unfold surviving
+  rw [same]
+
+/-- The continuation with an actual RootCovered section. Submit the
+publication prefix to the writer, then replay the singleton Beacon that
+carries the section. The same decoded controls reconstruct the retirement
+winner after the key step, even if the register swap reply was lost. -/
+theorem positioned_restart {R : Type} (row : Nat → R) (frame : R → Option Frame)
+    (codec : ∀ p, 1 ≤ p → p ≤ 12 → frame (row p) = NativeHistory.coverageFrames[p - 1]?)
+    (decode : R → Option NativePublication.Positioned.Section) (digest : Nat)
+    (pub : decode (row 11) = some (.publish ⟨3, digest⟩ 43))
+    (cov : decode (row 12) = some (.cover ⟨3, digest⟩ 11)) :
+    let prefixLog := throughCut 11 live.base.rs live.log
+    (surviving (NativeHistory.keyDropped row) 3 12).mapM frame =
+      some (NativeHistory.coverageFrames.drop 3) ∧
+    replay verify claimed.base.rs (prefixLog ++ [.beacon]) = some NativeHistory.coverageWriter.rs ∧
+    ∃ r, NativePublication.Positioned.rebuild row
+        (decode (_root_.Logkeeper.Ideal.history (NativeHistory.keyDropped row) 11))
+        (decode (_root_.Logkeeper.Ideal.history (NativeHistory.keyDropped row) 12)) = some r ∧
+      (r.localRoots 3).winner = some digest := by
+  intro prefixLog
+  have sent : Schedule.submitLog claimed prefixLog = some (prefixLog.foldl advance claimed) := rfl
+  have seated : Schedule.Reachable fixed claimed :=
+    Schedule.reachable_step (w := old) ⟨oldEvents, rfl⟩ (.claim opening 0)
+  obtain ⟨reached, log, base, _⟩ := Schedule.refines seated prefixLog (Schedule.submitted sent)
+  have replica := Schedule.replay_total reached
+  rw [base, log] at replica
+  refine ⟨?_, Schedule.replay_snoc (log := prefixLog) (e := .beacon) replica rfl, ?_⟩
+  · rw [coverage_survives, surviving_eq]
+    change [row 4,row 5,row 6,row 7,row 8,row 9,row 10,row 11,row 12].mapM frame = _
+    simp only [List.mapM_cons, codec 4 (by decide) (by decide), codec 5 (by decide) (by decide),
+      codec 6 (by decide) (by decide), codec 7 (by decide) (by decide), codec 8 (by decide) (by decide),
+      codec 9 (by decide) (by decide), codec 10 (by decide) (by decide), codec 11 (by decide) (by decide),
+      codec 12 (by decide) (by decide)] <;> rfl
+  · obtain ⟨r, restored, gate, _⟩ := RetirementA.positioned_retirement row digest decode pub cov
+    refine ⟨r, ?_, gate.promoted⟩
+    change NativePublication.Positioned.rebuild row (decode (row 11)) (decode (row 12)) = _
+    change ((decode (row 12)).bind fun control =>
+      NativePublication.Positioned.rebuild row (decode (row 11)) (some control)) = _ at restored
+    rw [cov] at restored ⊢
+    exact restored
+
 end Primary
 
 namespace Alternate

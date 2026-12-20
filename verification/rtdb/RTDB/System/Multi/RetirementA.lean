@@ -873,6 +873,38 @@ theorem live_drop_admitted (row : Nat → R) (catalog : D) :
    ⟨NativeHistory.«seal», rfl, rfl⟩, rfl, rfl, NativeHistory.verified row,
    NativePublication.won row catalog, Nat.le_refl 3, rfl, ⟨1, rfl⟩, seg1_manifest_covers row⟩
 
+/-- The extra committed control only extends segment 2. Transfer the
+predecessor manifest by projecting its actual key, seal and log fields. -/
+private theorem coverage_manifest (row : Nat → R) :
+    ManifestCovers (NativeHistory.signed row) (NativeHistory.coverageState row) NativeHistory.oldGen
+      ⟨1, 1, 3⟩ [publishedBirthPack row, publishedPack row] := by
+  obtain ⟨gen, base, span, all⟩ := seg1_manifest_covers row
+  refine ⟨gen, base, span, ?_⟩
+  intro p lo hi
+  obtain ⟨pack, mem, ready, seg, writer, start, key, build⟩ := all p lo hi
+  exact ⟨pack, mem, ready, seg, writer, start, key,
+    ⟨build.gen, build.keyLive, build.sealed, build.span, build.fromLog, build.vector⟩⟩
+
+/-- Gate the first key effect on the reconstructed register. A partial
+collection leaves the second effect available under the same checkpoint. -/
+theorem positioned_retirement (row : Nat → R) (digest : Nat)
+    (decode : R → Option NativePublication.Positioned.Section)
+    (pub : decode (row 11) = some (.publish ⟨3, digest⟩ 43))
+    (cov : decode (row 12) = some (.cover ⟨3, digest⟩ 11)) :
+    ∃ r, NativePublication.Positioned.restore row decode = some r ∧
+      LiveDropGate (NativeHistory.signed row) digest (NativeHistory.coverageState row)
+        ⟨1, 1, 3⟩ NativeHistory.oldGen 2 (NativeHistory.root row) r.localRoots
+        3 false [publishedBirthPack row, publishedPack row] ∧
+      Steps NativeHistory.link NativeHistory.seed (NativeHistory.coverageState row) (NativeHistory.keyDropped row) ∧
+      ∃ t, Step NativeHistory.link NativeHistory.seed (NativeHistory.keyDropped row) t ∧
+        history t 11 = row 11 ∧ history t 12 = row 12 := by
+  obtain ⟨rebuilt, gate, _⟩ := NativePublication.Positioned.restore_exact row digest decode pub cov
+  exact ⟨_, rebuilt,
+    ⟨rfl, show (2 : Nat) ≠ 1 by decide, ⟨NativeHistory.liveGen, NativeHistory.installedAt, rfl, rfl, rfl⟩,
+      ⟨NativeHistory.«seal», rfl, rfl⟩, rfl, rfl, NativeHistory.coverage_verified row,
+      gate, Nat.le_refl 3, rfl, ⟨1, rfl⟩, coverage_manifest row⟩,
+    NativeHistory.release_steps row, NativeHistory.resume_release row⟩
+
 /-- Withheld 03 publication, lagging reader floor, pending older segment, absent manifest,
     or a partial manifest covering only `batch1` (`1..1`, omitting `2..3`) each block live drop. -/
 theorem drop_refusals (row : Nat → R) (catalog : D) :

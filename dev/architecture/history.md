@@ -50,7 +50,11 @@ A hot RootPublish names the frozen image and a later RootCovered names that exac
 RootHistory folds those positions and preserves first coverage on re-publication.
 The certified RootRef contains a checkpoint through the image cut, including the last publication reference for coverage crossing the cut.
 Opening reapplies every subsequent frame, including writes between the cut and publication.
-The live writer projects this history at the newest covered cut and the retained physical boundaries.
+RootHistory::retained selects the latest covered cut and required physical boundaries for both frozen checkpoints and the live register.
+The live register also retains the positions of the newest and staged candidates.
+At a contested position it takes the installed seal first.
+Collection derives fork genesis release from the nonempty published set.
+The broader protected set can veto deletion through reachability and keyring custody without releasing a claim.
 Each conditional register edit selects winners and pending boundary uploads from its own tagged input, since a writerless recovery may operate under the same epoch.
 Only sealed observations can supplement the restored hot history on takeover or same-seat recovery.
 The register codec refuses duplicate identities, overlap between pending and covered identities and conflicting winners before any observation or conditional replacement.
@@ -59,6 +63,8 @@ A pending upload remains visible to collection even when a sibling wins.
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
 For ordinary retirement, SegmentScan checks Committed::contains_root_publish and RootHistory::covers before requesting the checkpoint and rechecks the winner before dropping.
+When the register carries a seal, PublishedCheckpoint resolves its complete object digest, checks the requested catalog or publication on those bytes and rechecks the digest at retirement.
+A restored register with missing object bytes cannot authorize that drop.
 A synthetic opening can wait for the next applied boundary publication.
 Park and both restore paths take the registered identity from the installed Cold head.
 A wake uses the same decoder on the exact object that its checkpoint names.

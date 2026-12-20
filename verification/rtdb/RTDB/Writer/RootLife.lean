@@ -205,6 +205,20 @@ theorem compact_projection (id : RootId) (s : Positioned) (p q : List Observatio
   | false => simp [retained]
   | true => simp [compact, basis rfl]
 
+/-- A second clean may forget more positions. A basis still consulted by
+the reader must have survived both cuts. Physical holds may change freely. -/
+theorem resumed_collection (id : RootId) (s : Positioned) (p q tail : List Observation)
+    (first second required held : Bool)
+    (kept : required = true → first = true ∧ second = true) :
+    retained (replay id (compact (replay id (compact (replay id s p) first) q) second) tail)
+      required held = retained (replay id s (p ++ q ++ tail)) required held := by
+  cases required with
+  | false => simp [retained]
+  | true =>
+    obtain ⟨a, b⟩ := kept rfl
+    rw [positioned_checkpoint id s (p ++ q) tail, positioned_checkpoint id s p q]
+    simp [compact, a, b]
+
 /-- A lost reply leaves no observation of its own. The first landed control
 after an arbitrary suffix of ordinary writes closes precisely the matching line. -/
 theorem resumed_after_writes (id : RootId) (p pos : Nat) (writes : List Observation)

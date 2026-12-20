@@ -396,6 +396,25 @@ private def publish : Run (ready row) :=
 
 def published := (publish row).now
 
+/-- Alternate continuation of the primary publication. Position 12 here
+is a singleton coverage Beacon. It cannot also contain the terminal decision
+of the original two-record packet. -/
+private def appendCoverage : Run (published row) :=
+  let w := write (start (published row)) 2 liveGen installedAt (row 12) rfl rfl (show 12 ≤ 15 by decide)
+  let a := accept w 2 liveGen 12 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 12)
+  commit a 2 liveGen installedAt 12 rfl rfl rfl (by decide) (Nat.le_succ 11)
+    (Nat.le_refl 12) (Nat.le_refl 12)
+
+def coverageState := (appendCoverage row).now
+
+def coverageWriter : Schedule.W :=
+  (Schedule.exec Schedule.fixed Writes.Primary.old ((Writes.Primary.liveEvents false).take 10)).emit .beacon
+
+def coverageFrames := coverageWriter.frames.map (Frame.shift 40)
+
+theorem coverage_frames :
+    coverageFrames = frames.take 11 ++ [⟨2,12,52,.beacon,43,120,51,120,12⟩] := rfl
+
 /-- The ideal checkpoint needs a total ghost log. Use the same padding
 as Sys.init outside its certified prefix, never later writer decisions. -/
 def root : Checkpoint (Digest R) R :=
@@ -481,6 +500,29 @@ theorem ready_committed : Committed (ready row) 2 10 :=
 
 theorem published_committed : Committed (published row) 2 11 :=
   counted rfl (Nat.le_refl 11) (Nat.le_refl 11)
+
+theorem coverage_reachable : Reachable link seed (coverageState row) :=
+  (appendCoverage row).steps.reachable ((append_steps row).reachable (ready_reachable row))
+
+theorem coverage_committed : Committed (coverageState row) 2 12 :=
+  counted rfl (Nat.le_refl 12) (Nat.le_refl 12)
+
+theorem coverage_verified : (root row).Verified link seed (coverageState row) :=
+  ⟨rfl, «seal», rfl, rfl, rfl⟩
+
+private def releaseKey : Run (coverageState row) :=
+  push (start (coverageState row))
+    (.dropKey _ 1 (root row) «seal» rfl (coverage_verified row) (Nat.le_refl 3))
+
+def keyDropped := (releaseKey row).now
+
+theorem release_steps : Steps link seed (coverageState row) (keyDropped row) :=
+  (releaseKey row).steps
+
+/-- Process loss after the key step leaves the covered successor intact. -/
+theorem resume_release :
+    ∃ t, Step link seed (keyDropped row) t ∧ history t 11 = row 11 ∧ history t 12 = row 12 :=
+  ⟨_, .drop _ 1 (root row) «seal» rfl ⟨rfl, «seal», rfl, rfl, rfl⟩ (Nat.le_refl 3) rfl, rfl, rfl⟩
 
 theorem committed : Committed (restart row) 2 13 :=
   counted rfl (Nat.le_refl 13) (Nat.le_refl 13)
@@ -1560,6 +1602,72 @@ theorem interruptions :
     | exact show ¬ ((none : Option D) = some catalog ∨ catalog ∈ ([] : List D)) by simp
     | exact show ¬ ((none : Option D) = some catalog) by simp
     | exact id
+
+namespace Positioned
+
+open _root_.RTDB.Writer.RootLife (RootId project observe compact)
+
+/-- The decoder reads a singleton section. The physical positions of the
+two frames come from the retained history, never from their payloads. -/
+inductive Section where
+  | publish (id : RootId) (frontier : Nat)
+  | cover (id : RootId) (publication : Nat)
+  deriving DecidableEq
+
+/-- Only the surviving publication can propose a catalog. On a restart
+between the two controls its pending line survives the checkpoint. -/
+def rebuild (row : Nat → R) (publication : Option Section) (coverage : Option Section) :
+    Option (Recording row Nat) := do
+  let some (.publish id 43) := publication | none
+  guard (id.through = 3)
+  let pending := compact (observe id {} (.publish id 11)) true
+  let saved := put row id.digest
+  let point := saved.image.identity
+  let install := fun proposal => (⟨.landed saved.image (applied row id.digest),
+    write saved.pending 2 (.hot [0, point.1] proposal none)⟩ : Recording row Nat)
+  match coverage with
+  | none => some (install (.withheld point))
+  | some (.cover target ref) =>
+    if project (observe id pending (.cover target ref 12)) then some (install (.covered point)) else none
+  | some (.publish ..) => none
+
+/-- The extension is committed before the register edit. Recovering it
+does not require a remembered success reply or a cached hot winner. -/
+def restore (row : Nat → R) (decode : R → Option Section) :=
+  (decode (history (coverageState row) 12)).bind fun control =>
+    rebuild row (decode (history (coverageState row) 11)) (some control)
+
+theorem restore_exact (row : Nat → R) (digest : Nat) (decode : R → Option Section)
+    (publishedAt : decode (row 11) = some (.publish ⟨3, digest⟩ 43))
+    (coveredAt : decode (row 12) = some (.cover ⟨3, digest⟩ 11)) :
+    restore row decode = some (record row digest (.afterSwap [.current])) ∧
+    publicationGate (record row digest (.afterSwap [.current])) ∧
+    ((record row digest (.afterSwap [.current])).book.value.roots 0).winner = some none := by
+  refine ⟨?_, rfl, rfl⟩
+  change ((decode (row 12)).bind fun control => rebuild row (decode (row 11)) (some control)) = _
+  rw [publishedAt, coveredAt]
+  let id : RootId := ⟨3, digest⟩
+  have accepted := (_root_.RTDB.Writer.RootLife.coverage_exact id id 11 11 12).2
+    ⟨show 3 < 11 by decide, rfl, rfl, by decide⟩
+  have pending : compact (observe id {} (.publish id 11)) true = ⟨some 11, none, none⟩ := by
+    simp [compact, observe, id]
+  change (if project (observe id (compact (observe id {} (.publish id 11)) true) (.cover id 11 12)) then
+    some (record row digest (.afterSwap [.current])) else none) = _
+  rw [pending, if_pos accepted]
+
+theorem refused_or_withheld (row : Nat → R) :
+    let p := some (Section.publish ⟨3, 37⟩ 43)
+    let c := some (Section.cover ⟨3, 37⟩ 11)
+    rebuild row none c = none ∧
+    rebuild row (some (.publish ⟨4, 37⟩ 43)) c = none ∧
+    rebuild row p (some (.cover ⟨3, 37⟩ 10)) = none ∧
+    rebuild row p (some (.cover ⟨3, 38⟩ 11)) = none ∧
+    rebuild row p (some (.cover ⟨4, 37⟩ 11)) = none ∧
+    (rebuild row p none).map (fun r => (r.localRoots 3).winner) = some none ∧
+    (rebuild row p c).map (fun r => (r.localRoots 3).winner) = some (some 37) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+end Positioned
 
 /-- A new writer has a checked image for replay. Only a matching winner
     exempts this ordinary image from withholding. A checked parked wake

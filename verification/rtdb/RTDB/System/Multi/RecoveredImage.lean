@@ -945,6 +945,20 @@ private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opene
   canonical := Or.inl rfl
   decoded := Or.inl rfl
 
+/-- Even a faithful register restoration and the same catalog pages cannot
+replace the certified object. X-8 must keep the actual lookup readable. -/
+theorem restored_without_object (xs : Chunk V A) :
+    let registration := (sampleRegistration V).observed
+    let intact := storeA row registration xs
+    let lost := { intact with lookup := fun _ => none }
+    (intact.register 1 3).winner = some [none] ∧
+    lost.register = intact.register ∧ lost.pages = intact.pages ∧
+    Nonempty (Opened intact (referenceA row)) ∧ ¬ Nonempty (Opened lost (referenceA row)) := by
+  refine ⟨rfl, rfl, rfl, ⟨openedA row (sampleRegistration V).observed xs⟩, ?_⟩
+  rintro ⟨read⟩
+  have absent := read.found
+  cases absent
+
 private theorem plainA (codec : Multi.Record.Codec V A Command)
     (producer : Multi.Record.Producer V A) (items : Chunk V A)
     (plain : ∀ i ∈ items, i.command = none) :
