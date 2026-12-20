@@ -114,25 +114,71 @@ impl SegmentKeys for FaultySegmentKeys {
         })
     }
 
+    fn retirement_database<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId, after: Option<logkeeper_contract::DbId>,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "retirement_database", domain.as_str().to_owned());
+            let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
+                .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
+            let result = self.inner.retirement_database(domain, after).await?;
+            if lose_ack {
+                return Err(SegmentKeyObservationError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost retirement_database ack".into(),
+                ));
+            }
+            Ok(result)
+        })
+    }
+
+    fn list_page<'a>(
+        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "list_page", db.0.to_string());
+            let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            let result = self.inner.list_page(db, after, limit).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost list_page ack".into(),
+                ));
+            }
+            Ok(result)
+        })
+    }
+
+    fn inspect_live<'a>(
+        &'a self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
+        Box::pin(async move {
+            let site = CallSite::new("segment-keys", "inspect_live", format!("{}/{:?}", db.0, segment));
+            let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
+                .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
+            let result = self.inner.inspect_live(db, segment).await?;
+            if lose_ack {
+                return Err(SegmentKeyError::Unavailable(
+                    "rtdb.segment-keys/ack-lost: deterministic fault lost inspect_live ack".into(),
+                ));
+            }
+            Ok(result)
+        })
+    }
+
     fn retirement_candidates<'a>(
-        &'a self,
-        domain: &'a DomainId,
-        db: DbId,
-    ) -> BoxFuture<'a, std::result::Result<Vec<SegmentId>, SegmentKeyObservationError>> {
+        &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
         Box::pin(async move {
             let site = CallSite::new("segment-keys", "retirement_candidates", db.0.to_string());
-            let lose_ack = self
-                .consultation
-                .consult_call_async(&self.process, &site)
-                .await
+            let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyObservationError::Unavailable(error.to_string()))?;
-            let candidates = self.inner.retirement_candidates(domain, db).await?;
+            let result = self.inner.retirement_candidates(domain, db, after, limit).await?;
             if lose_ack {
                 return Err(SegmentKeyObservationError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost retirement_candidates ack".into(),
                 ));
             }
-            Ok(candidates)
+            Ok(result)
         })
     }
 

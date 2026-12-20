@@ -722,7 +722,11 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     let (handle, mut driver) = if stateless_analytical {
         stateless_analytical_node(settings, domain, supervision).await?
     } else {
-        node(settings, domain, supervision).await?
+        // Followers and stateless readers share the log constructor but
+        // never own regional key repair.
+        let started = node(settings, domain, supervision).await?;
+        logs.start_retirements()?;
+        started
     };
     let cancellation = driver.cancellation();
     let served = Arc::clone(&logs);

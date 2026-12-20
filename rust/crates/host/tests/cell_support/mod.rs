@@ -1019,12 +1019,28 @@ impl SegmentKeys for CreatedKeys {
         self.home.delete(db, segment)
     }
 
+    fn retirement_database<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId, after: Option<logkeeper_contract::DbId>,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
+        self.home.retirement_database(domain, after)
+    }
+
+    fn list_page<'a>(
+        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
+        self.home.list_page(db, after, limit)
+    }
+
+    fn inspect_live<'a>(
+        &'a self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
+        self.home.inspect_live(db, segment)
+    }
+
     fn retirement_candidates<'a>(
-        &'a self,
-        domain: &'a logkeeper_contract::DomainId,
-        db: logkeeper_contract::DbId,
-    ) -> BoxFuture<'a, std::result::Result<Vec<SegmentId>, logkeeper_contract::SegmentKeyObservationError>> {
-        self.home.retirement_candidates(domain, db)
+        &'a self, domain: &'a logkeeper_contract::DomainId, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
+        self.home.retirement_candidates(domain, db, after, limit)
     }
 
     fn follow_retirement<'a>(

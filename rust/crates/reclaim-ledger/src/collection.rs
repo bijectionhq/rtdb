@@ -3911,9 +3911,28 @@ mod tests {
     }
 
     impl logkeeper_contract::SegmentKeys for AuthenticTestClock {
-        fn retirement_candidates<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId)
-            -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::SegmentId>, logkeeper_contract::SegmentKeyObservationError>> {
-            panic!("clock-only witness attempted to list retirement candidates")
+        fn retirement_database<'a>(
+            &'a self, _: &'a logkeeper_contract::DomainId, _: Option<logkeeper_contract::DbId>,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::DbId>, logkeeper_contract::SegmentKeyObservationError>> {
+            panic!("unexpected retirement_database in isolated test port")
+        }
+
+        fn list_page<'a>(
+            &'a self, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
+            panic!("unexpected list_page in isolated test port")
+        }
+
+        fn inspect_live<'a>(
+            &'a self, _: logkeeper_contract::DbId, _: logkeeper_contract::SegmentId,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<logkeeper_contract::ListedSegmentKey>, logkeeper_contract::SegmentKeyError>> {
+            panic!("unexpected inspect_live in isolated test port")
+        }
+
+        fn retirement_candidates<'a>(
+            &'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize,
+        ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(Vec<logkeeper_contract::SegmentId>, Option<logkeeper_contract::SegmentId>), logkeeper_contract::SegmentKeyObservationError>> {
+            panic!("unexpected retirement_candidates in isolated test port")
         }
 
         fn create<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_contract::Key32)

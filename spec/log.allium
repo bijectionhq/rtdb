@@ -1031,6 +1031,9 @@ invariant DeclaredLossCoversSuffix {
 -- Disposal independently samples the exact key again after a live parked read returns a page, advancing trim, Punctured, Lapsed or NotFound.
 -- Only a newly confirmed regional tombstone makes this race terminal.
 -- A contradictory puncture or missing page retries, preserving key-home errors, while a lapsed segment remains a drop obligation.
+-- Ordinary node startup and reopen activate primary segment discovery on the domain client, independently of any database wake or head install.
+-- Followers and stateless analytical readers do not start repair.
+-- A scheduled turn, cursor advance or listing cannot acknowledge retirement or pay a lease.
 -- An advancing trim or successful read does not prove retirement.
 -- `Punctured` (a retired `K_S`) proves `HistoryRelease::Dropped`, `Lapsed` (a live or absent `K_S`) reports `HistoryLossEvidence::Lapsed`, and a pending retirement arrives as retryable `Unreachable`.
 -- Row-deadline settlement (`decided_row_deadline_roots` and `ScopedHeadRegisters::settle_row_deadline_reservation`) preserves `Busy`, `StorageDenied`, and `JudgeRefused("rtdb/history-lost")` across register errors, and retries `Refusal::NotFound` only when the reserved position is genuinely uncommitted on an active segment.

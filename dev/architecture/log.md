@@ -78,6 +78,9 @@ The `logkeeper-contract` entry in [Cargo.lock](../../Cargo.lock) selects the rel
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
 The domain is also the key home's scope and is immutable for a database.
+The ordinary branch of `start_node` calls `LogkeeperLogs::start_retirements` on the cached tier client at every startup.
+Followers and stateless analytical readers share construction without starting this service.
+The worker reconstructs database identities from bounded primary key names, including when a provisioned cursor is unreadable.
 A segment retirement follows the original primary tombstone even after a split.
 The host cannot start a live deletion through this operation.
 The database log reobserves both buckets before handing the acknowledgement to reclamation.

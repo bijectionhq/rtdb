@@ -319,6 +319,30 @@ async fn logs_for_pool_with_port(
 }
 
 #[tokio::test]
+async fn maintenance_start_finds_primary_retirement_without_a_head_or_provisioned_cursor() {
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
+    let db = logkeeper_contract::DbRef {
+        cell: CellId::new("cell").unwrap(),
+        pool: logkeeper_testkit::test_pool("pool"),
+        db: logkeeper_contract::DbId(7),
+    };
+    let id = logkeeper_contract::SegmentId(42);
+    keys.mark_unsettled_retirement(&db, id);
+    let (logs, _) = logs_for_pool_with_keys(&keepers, &store, "pool", keys.clone()).await;
+    tokio::task::yield_now().await;
+    assert!(!keys.is_deleted(id));
+    logs.start_retirements().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !keys.is_deleted(id) {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(keys.deletes(), 0);
+}
+
+#[tokio::test]
 async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
     let (logs, writer_key) = keeper_logs().await;
     let log = logs.of(&Pool::new("pool")).await.unwrap();
