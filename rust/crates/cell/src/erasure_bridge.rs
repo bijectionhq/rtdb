@@ -180,6 +180,10 @@ impl DomainCollection {
 
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
+    async fn admit_pending(&self, floor: &ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        self.reach.admit_pending(&self.erasure_for(floor), db, through, digest).await
+    }
+
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
         self.retirement_windows.map(rtdb_erase_ledger::retirement::EnabledRetirement::windows)
     }
@@ -253,6 +257,10 @@ impl Default for ReadOnlyReclaim {
 
 #[async_trait::async_trait]
 impl DomainReclaim for ReadOnlyReclaim {
+    async fn admit_pending(&self, _: &ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower cannot publish roots"))
+    }
+
     async fn collect(&self, _: &ParkedFloor, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
         Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }

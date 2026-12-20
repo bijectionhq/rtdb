@@ -9,7 +9,8 @@
         "retirement finishes only after settling the captured revision": "(?s)let Some\\(mut settlement\\) = collection\\.prepare_settlement\\(&record_key, &record, self\\.seals_of\\(&expanded\\)\\.await\\?\\)\\.await\\? else \\{\\s*collected\\.pending \\+= 1;\\s*continue;\\s*\\};.*?self\\.settle_retired_objects\\(\\s*family, db, record_database, Some\\(&mut settlement\\), recorded, seals, &claims, &added,\\s*\\)\\.await\\?;\\s*collected\\.deleted \\+= deleted;\\s*if left \\|\\| !settlement\\.finish\\(\\)\\.await\\? \\{\\s*collected\\.pending \\+= 1;",
         "every collector reaches a root's files through the one reachable_files (SHARD-v2 \u00a72, K11)": "async fn visit_catalog_objects<F>\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\),\\s*storage\\.head_codec\\(\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
         "an object collection keeps is never punctured (SHARD-v2 \u00a72, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !added\\.contains\\(key\\) && deleted\\.contains\\(key\\)\\)",
-        "an exact object the same record adds stays out of collection": "(?s)let readers = if at\\.is_some\\(\\) \\{ ReachReaders::Any \\} else \\{ ReachReaders::OtherThan\\(db\\) \\};\\s*for key in retired\\.into_iter\\(\\)\\.filter\\(\\|key\\| !added\\.contains\\(key\\)\\) \\{\\s*if claims\\.get\\(&key\\)\\.is_some_and\\(\\|claims\\| at\\.is_some\\(\\) \\|\\| claims\\.iter\\(\\)\\.any\\(leased_swap_claim\\)\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*family\\.refresh\\(db\\)\\.await\\?;\\s*match family\\.decide\\(db, &key, at, &no_claims, false, readers\\)\\.await\\?.*?if !revision\\.reserve\\(&key\\)\\.await\\? \\{\\s*left = true;\\s*break;\\s*\\}\\s*self\\.storage\\.object_retirement\\(\\)\\.retire\\(store, &key\\)\\.await\\?;"
+        "the catalog walk admits every visited physical key after staging": "(?s)pub async fn admit_pending.*?visit_catalog_objects\\(storage, &\\[db_root\\(db, through, digest\\)\\], false, &cache, \\|key\\| async move \\{\\s*store\\.admit_object\\(&key\\)\\.await\\?;\\s*store\\.head_fresh\\(&key\\)\\.await\\?;\\s*Ok\\(true\\)",
+        "an exact object the same record adds stays out of collection": "(?s)let readers = if at\\.is_some\\(\\) \\{ ReachReaders::Any \\} else \\{ ReachReaders::OtherThan\\(db\\) \\};\\s*for key in retired\\.into_iter\\(\\)\\.filter\\(\\|key\\| !added\\.contains\\(key\\)\\) \\{\\s*if claims\\.get\\(&key\\)\\.is_some_and\\(\\|claims\\| at\\.is_some\\(\\) \\|\\| claims\\.iter\\(\\)\\.any\\(leased_swap_claim\\)\\) \\{\\s*left = true;\\s*continue;\\s*\\}\\s*let probe = RetirementProbe::begin\\(store, &key\\)\\.await\\?;.*?claims\\(db\\)\\.await\\?\\.contains_key\\(&key\\).*?family\\.refresh\\(db\\)\\.await\\?;\\s*match family\\.decide\\(db, &key, at, &no_claims, false, readers\\)\\.await\\?.*?if !revision\\.reserve\\(probe\\)\\.await\\? \\{\\s*left = true;\\s*break;\\s*\\}\\s*if let Some\\(current\\) = self\\.seal_of\\(&key\\)\\.await\\?\\s*&& Some\\(current\\) != seal\\s*\\{\\s*return Err\\(StorageError::ConflictingObject.*?self\\.storage\\.object_retirement\\(\\)\\.retire\\(store, &key\\)\\.await\\?;"
       },
       "forbid": {
         "collection keeps no file reach of its own beside reachable_files (SHARD-v2 \u00a72, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
@@ -20,8 +21,34 @@
         "rust/crates/reclaim-ledger/src/collection.rs"
       ],
       "require": {
+        "a successful record reserve also needs the physical close": "(?s)pub async fn reserve\\(&mut self, probe: RetirementProbe\\).*?if tag != self\\.tag \\{ return Ok\\(false\\); \\}.*?record\\.reserved\\.insert.*?ReplaceOutcome::Conflict => return Ok\\(false\\),.*?Ok\\(probe\\.close\\(self\\.store\\)\\.await\\?\\)",
         "republication preserves captured seals and invalidates stale completion": "(?s)self\\.store\\.delete_tagged\\(&self\\.key, &self\\.tag\\)\\.await\\?, rtdb_blob::DeleteOutcome::Deleted.*?self\\.record\\(store\\)\\.await\\?;.*?store\\.head_fresh\\(object\\.key\\(\\)\\)\\.await\\?;.*?merged\\.seals = self\\.seals\\.union\\(&other\\.seals\\)\\.cloned\\(\\)\\.collect\\(\\);.*?if merged\\.added\\.iter\\(\\)\\.any\\(\\|object\\| merged\\.reserved\\.contains\\(object\\.key\\(\\)\\)\\) \\{\\s*return None;.*?let Some\\(\\(bytes, tag\\)\\) = self\\.store\\.get_tagged\\(key\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let mut current = Retirement::decode\\(&bytes\\)\\?;\\s*if &current != observed \\{ return Ok\\(None\\); \\}\\s*current\\.seals\\.extend\\(seals\\);.*?self\\.store\\.replace\\(key, &tag, current\\.encode\\(\\)\\?\\)\\.await\\? \\{\\s*ReplaceOutcome::Replaced\\(tag\\) => tag,\\s*ReplaceOutcome::Conflict => return Ok\\(None\\),",
         "a retirement record never retires a key it adds (SHARD-v2 \u00a72, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/retirement.rs"
+      ],
+      "require": {
+        "only a quiescent observed revision can close": "(?s)match self\\.observed.*?Admission::Closed, _\\) => Ok\\(true\\).*?Admission::Open \\{ sends: 0, \\.\\. \\}, tag.*?store\\.replace\\(&self\\.register, &tag, bytes\\)\\.await\\?.*?Admission::Open \\{ \\.\\. \\}, _\\) => Ok\\(false\\)",
+        "admissions and exact provider sends invalidate the sampled revision": "(?s)let Admission::Open \\{ revision, sends \\} = state else \\{ return Err\\(conflict\\(\\)\\); \\};.*?Change::Admit => sends,.*?Change::Send => sends\\.checked_add\\(1\\).*?Change::Answer => sends\\.checked_sub\\(1\\).*?revision: revision\\.checked_add\\(1\\).*?self\\.replace\\(&key, &tag, next\\.encode"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "an unknown upload keeps its outstanding send": "(?s)let pending = self\\.begin_create\\(key\\)\\.await\\?;.*?put_sealed\\(.*?put_sealed_file\\(.*?if written\\.as_ref\\(\\)\\.is_err_and\\(Error::is_unknown_write\\) \\{\\s*return written\\.map.*?pending\\.answer\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "pending registration precedes physical admission": "(?s)async fn register_pending.*?write\\.record_for_publication.*?self\\.register_roots\\(epoch, Some\\(publish\\)\\)\\.await\\?;\\s*self\\.database\\.options\\.reclaim\\.admit_pending\\(\\s*self\\.database\\.options\\.database, publish\\.through\\.0, publish\\.root,\\s*\\)\\.await\\?;"
       }
     },
     {

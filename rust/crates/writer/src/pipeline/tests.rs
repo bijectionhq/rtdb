@@ -3506,6 +3506,20 @@ async fn register(cell: &Cell, writer: &WriterCore, roots: Vec<rtdb_reclaim_ledg
 }
 
 #[tokio::test]
+async fn pending_admission_fences_a_file_even_when_the_delta_omits_it() {
+    use rtdb_unit_store::retirement::RetirementProbe;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, root, files) = flushed(&cell).await;
+    let file = &files[0];
+    let stale = RetirementProbe::begin(&cell.store, file).await.unwrap();
+    writer.options.reclaim.admit_pending(DATABASE, root.0, root.1).await.unwrap();
+    assert!(!stale.close(&cell.store).await.unwrap());
+    assert!(RetirementProbe::begin(&cell.store, file).await.unwrap().close(&cell.store).await.unwrap());
+    assert!(writer.options.reclaim.admit_pending(DATABASE, root.0, root.1).await.is_err());
+}
+
+#[tokio::test]
 async fn a_deregistered_root_leaves_nothing_behind_in_the_registry() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

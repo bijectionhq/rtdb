@@ -185,7 +185,9 @@ impl ClaimName {
 
     pub async fn publish(self, store: &UnitStore) -> Result<Claimed> {
         let claim_key = Self::encode(self.database, self.claimant, self.ring, &self.object)?;
+        store.require_open_name(&self.object).await?;
         store.put(&claim_key, Bytes::from_static(&[1])).await?;
+        store.admit_object(&self.object).await?;
         Ok(Claimed { object: self.object, claim_key })
     }
 }

@@ -2485,6 +2485,10 @@ impl FlushRead<'_> {
             None => false,
         };
         self.register_roots(epoch, Some(publish)).await?;
+        self.database.options.reclaim.admit_pending(
+            self.database.options.database, publish.through.0, publish.root,
+        ).await?;
+
         Ok(retires)
     }
 

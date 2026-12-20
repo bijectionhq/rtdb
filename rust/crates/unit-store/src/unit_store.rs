@@ -523,10 +523,15 @@ impl UnitStore {
         let key = unit.name.key();
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let entropy = self.keys.entropy().as_ref();
+        let pending = self.begin_create(key).await?;
         let written = match &unit.body {
             SealedBody::Bytes(sealed) => self.inner.put_sealed(key, sealed.clone(), staging, entropy).await,
             SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
         };
+        if written.as_ref().is_err_and(Error::is_unknown_write) {
+            return written.map(|()| Some(unit.stored));
+        }
+        pending.answer().await?;
         match written {
             Ok(()) => Ok(Some(unit.stored)),
             Err(Error::ConflictingObject(_)) => Ok(None),
@@ -989,6 +994,8 @@ impl UnitStore {
         if bytes.len() != length { return Err(wrong_size(key, length)); }
         Ok(bytes)
     }
+
+    pub(crate) fn admission_mount(&self) -> &rtdb_blob::RegisterSpace { &self.inner.registers }
 
     /// Fresh bytes of a plaintext-family object and the tag a [`Self::replace`] or [`Self::delete_tagged`] of them
     /// names, from one observation.
@@ -1830,6 +1837,22 @@ mod tests {
         let keys = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
         let (store, spaces) = UnitStore::open_provider(opened, keys, PlaintextTier::Off).unwrap();
         (blob, store, spaces, retirement)
+    }
+
+    #[tokio::test]
+    async fn a_lost_create_reply_cannot_be_discharged_by_another_send() {
+        use crate::retirement::RetirementProbe;
+        let (_, store, _, _) = provider_store().await;
+        let key = ObjectKey::new("~objects/db/pending").unwrap();
+        let old = RetirementProbe::begin(&store, &key).await.unwrap();
+        let unknown = store.begin_create(&key).await.unwrap();
+        assert!(!old.close(&store).await.unwrap());
+        store.begin_create(&key).await.unwrap().answer().await.unwrap();
+        let restart = store.clone();
+        assert!(!RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
+        unknown.answer().await.unwrap();
+        assert!(RetirementProbe::begin(&restart, &key).await.unwrap().close(&restart).await.unwrap());
+        assert!(store.begin_create(&key).await.is_err());
     }
 
     #[derive(Clone, Default)]

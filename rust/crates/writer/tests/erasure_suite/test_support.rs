@@ -91,6 +91,11 @@ impl TestCollection {
 
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for TestCollection {
+    async fn admit_pending(&self, floor: &ParkedFloor, db: uuid::Uuid, through: u64, digest: [u8; 32]) -> rtdb_value::error::Result<()> {
+        let storage = erasure_storage(floor, self, rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES);
+        self.reach.admit_pending(&storage, db, through, digest).await
+    }
+
     async fn collect(
         &self,
         floor: &ParkedFloor,

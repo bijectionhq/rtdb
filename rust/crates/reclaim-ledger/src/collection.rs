@@ -22,7 +22,7 @@
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{retirement::RetirementProbe, unit_store::UnitStore};
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -479,9 +479,12 @@ pub struct RetirementSettlement<'a> {
 impl RetirementSettlement<'_> {
     pub fn at(&self) -> u64 { self.at }
 
-    /// Linearize against same-record re-admission *before* touching provider bytes.
+    /// Bind the record revision and the physical name observed before the reach probe.
     /// A retry inherits the reservation, including after an ambiguous erase.
-    pub async fn reserve(&mut self, object: &ObjectKey) -> Result<bool> {
+    pub async fn reserve(&mut self, probe: RetirementProbe) -> Result<bool> {
+        let object = probe.object();
+        // Checkpoint objects have a separate, positioned retirement authority.
+        if !rtdb_unit_store::unit_name::is_unit(object) { return Err(malformed_retirement()); }
         let Some((bytes, tag)) = self.store.get_tagged(&self.key).await? else { return Ok(false) };
         if tag != self.tag { return Ok(false); }
         let mut record = Retirement::decode(&bytes)?;
@@ -497,7 +500,9 @@ impl RetirementSettlement<'_> {
                 ReplaceOutcome::Conflict => return Ok(false),
             }
         }
-        Ok(true)
+        // Losing the second CAS leaves conservative local evidence. A
+        // retry must repeat the reach probe, even for an inherited reservation.
+        Ok(probe.close(self.store).await?)
     }
 
     pub fn seals(&self) -> &[(ObjectKey, UnitSeal)] { &self.seals }
@@ -537,6 +542,7 @@ impl RetirementWrite {
         let retires = self.record(store).await?;
         for object in &self.retirement.added {
             store.head_fresh(object.key()).await?;
+            store.admit_object(object.key()).await?;
         }
         Ok(retires)
     }
@@ -1439,6 +1445,10 @@ impl<'a> CollectionRecords<'a> {
         let mut current = Retirement::decode(&bytes)?;
         if &current != observed { return Ok(None); }
         current.seals.extend(seals);
+        // The same name cannot change sealing identity across retries.
+        if current.seals.iter().map(|(key, _)| key).collect::<BTreeSet<_>>().len() != current.seals.len() {
+            return Err(malformed_retirement());
+        }
         let tag = if current == *observed {
             tag
         } else {

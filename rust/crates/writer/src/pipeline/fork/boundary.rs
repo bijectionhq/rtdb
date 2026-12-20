@@ -114,6 +114,8 @@ impl WriterCore {
             let registered = (end.0, root.root_publish.root);
             records.stage_boundary(database, epoch, registered).await?
                 .ok_or_else(|| ambiguous("A later publication overtook the boundary before staging"))?;
+            self.options.reclaim.admit_pending(database, registered.0, registered.1).await?;
+
             if !self.erasure_work().masking_current(&masked_under).await? { continue; }
             put_root(store.as_ref(), database, epoch, &root, checkpoint.clone()).await?;
             self.cover_boundary().await?;

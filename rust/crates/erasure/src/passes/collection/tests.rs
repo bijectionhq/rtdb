@@ -14,7 +14,7 @@ use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
 use rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, memory::MemoryBlobStore};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
-use super::{Collected, Disposal, Reclamation, disposal};
+use super::{Collected, Disposal, Reclamation, RetirementProbe, disposal};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -694,7 +694,7 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     let mut stale = records.prepare_settlement(&address, &observed, vec![(key(1), seal)]).await.unwrap().unwrap();
     let next = Retirement::from_keys(9, [8; 32], [key(3)], [key(2)]).unwrap();
     records.write_retirement(CHILD, &next).await.unwrap();
-    assert!(!stale.reserve(&key(2)).await.unwrap());
+    assert!(!stale.reserve(RetirementProbe::begin(&store, &key(2)).await.unwrap()).await.unwrap());
     assert!(!stale.finish().await.unwrap());
     assert!(records.prepare_settlement(&address, &observed, vec![]).await.unwrap().is_none());
 
@@ -705,19 +705,84 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     assert_eq!(merged.added_keys(), [key(2)]);
     let mut retry = restart.prepare_settlement(&address, &merged, vec![]).await.unwrap().unwrap();
     assert_eq!(retry.seals(), &[(key(1), seal)]);
-    assert!(retry.reserve(&key(1)).await.unwrap());
+    assert!(retry.reserve(RetirementProbe::begin(&store, &key(1)).await.unwrap()).await.unwrap());
     // After authorization and before provider deletion: a competing addition
     // must lose even if the collector crashes and another process resumes.
     let rival = Retirement::from_keys(9, [8; 32], [], [key(1)]).unwrap();
     assert!(records.write_retirement(CHILD, &rival).await.is_err());
     let (_, resumed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
     let mut retry = records.prepare_settlement(&address, &resumed, vec![]).await.unwrap().unwrap();
-    assert!(retry.reserve(&key(1)).await.unwrap());
+    assert!(retry.reserve(RetirementProbe::begin(&store, &key(1)).await.unwrap()).await.unwrap());
     assert!(restart.write_retirement(CHILD, &rival).await.is_err());
     assert!(retry.finish().await.unwrap());
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
     // The old record is gone. A new register still cannot publish a missing addition.
     assert!(rival.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
+}
+
+struct LostEraseReply(Arc<MemoryBlobStore>);
+
+#[async_trait::async_trait]
+impl rtdb_blob::BlobRetirement for LostEraseReply {
+    fn namespace(&self) -> &rtdb_blob::NamespaceId {
+        rtdb_blob::BlobRetirement::namespace(self.0.as_ref())
+    }
+
+    async fn erase(&self, key: &ObjectKey) -> rtdb_blob::Result<rtdb_blob::EraseOutcome> {
+        rtdb_blob::BlobRetirement::erase(self.0.as_ref(), key).await?;
+        Err(rtdb_blob::Error::Remote { key: key.to_string(), message: "lost erase reply".into() })
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> rtdb_blob::Result<rtdb_blob::DeleteOutcome> {
+        rtdb_blob::BlobRetirement::delete_tagged(self.0.as_ref(), key, tag).await
+    }
+}
+
+#[tokio::test]
+async fn another_root_invalidates_the_probe_and_completion_never_reopens_a_name() {
+    use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let key = ObjectKey::new(format!("~objects/{}/again", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"first")).await;
+    let records = CollectionRecords::new(&store);
+    let first = Retirement::from_keys(7, [1; 32], [key.clone()], []).unwrap();
+    records.write_retirement(CHILD, &first).await.unwrap();
+    let (address, observed) = records.retirements(CHILD).await.unwrap().pop().unwrap();
+    let seal = store.seal_of(&key).await.unwrap();
+    let mut pass = records.prepare_settlement(&address, &observed, vec![(key.clone(), seal)]).await.unwrap().unwrap();
+    let stale = RetirementProbe::begin(&store, &key).await.unwrap();
+    let other = Retirement::from_keys(9, [2; 32], [], [key.clone()]).unwrap();
+    other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.unwrap();
+    assert!(!pass.reserve(stale).await.unwrap());
+    assert!(cell.raw.holds(&key).await);
+
+    let rival = RetirementProbe::begin(&store, &key).await.unwrap();
+    assert!(pass.reserve(RetirementProbe::begin(&store, &key).await.unwrap()).await.unwrap());
+    assert!(!rival.close(&store).await.unwrap());
+    assert!(other.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
+    let uncertain = ObjectRetirement::new(Arc::new(rtdb_blob::RetirementHandle::new(
+        Arc::new(LostEraseReply(Arc::clone(&cell.raw.0))), &StorageRoot::root(),
+    ).unwrap()));
+    assert!(uncertain.retire(&store, &key).await.is_err());
+    assert!(!cell.raw.holds(&key).await);
+    drop(pass);
+
+    let restart = CollectionRecords::new(&store);
+    let pending = restart.retirements(CHILD).await.unwrap();
+    let mut retry = restart.prepare_settlement(&address, &pending[0].1, vec![]).await.unwrap().unwrap();
+    assert_eq!(retry.seals(), &[(key.clone(), seal)]);
+    assert!(retry.reserve(RetirementProbe::begin(&store, &key).await.unwrap()).await.unwrap());
+    let lost = restart.prepare_settlement(&address, &pending[0].1, vec![]).await.unwrap().unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    pass.collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert!(!lost.finish().await.unwrap());
+    assert!(restart.retirements(CHILD).await.unwrap().is_empty());
+    assert!(store.admit_object(&key).await.is_err());
+    let tag = UploadTag::erase_job(Arc::clone(&store), CHILD, 2);
+    let (_, writer) = store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(*CHILD.as_bytes())).publication(tag);
+    assert!(writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_layout::FIXED, Bytes::from_static(b"new")).await.is_err());
+    assert!(!cell.raw.holds(&key).await);
 }
 
 #[tokio::test]

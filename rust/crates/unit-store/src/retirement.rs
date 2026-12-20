@@ -3,6 +3,10 @@
 //! [`ObjectRetirement`] wraps the provider's [`RetirementHandle`], and it is the only way collection deletes a unit, an
 //! immutable object or a register. A role that holds none (a writer, a compaction worker) cannot retire an object.
 
+use bytes::Bytes;
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
+use sha2::{Digest, Sha256};
+
 use crate::unit_store::UnitStore;
 use std::sync::Arc;
 
@@ -28,6 +32,9 @@ impl ObjectRetirement {
     /// An object under an active provider hold (`EraseOutcome::Held`) is refused as `Unavailable`
     /// so the collector never counts it as deleted and retries on the next pass.
     pub async fn retire(&self, store: &UnitStore, key: &ObjectKey) -> Result<()> {
+        if !self.0.covers_registers(store.admission_mount()) {
+            return Err(Error::InvalidKey(key.to_string()).into());
+        }
         store.forget(key).await?;
         let family = KeyFamily::of(key)?;
         store.retire_recovery_copy(key, family).await?;
@@ -59,5 +66,147 @@ impl ObjectRetirement {
                 format!("Object {key} is held until {until:?} and cannot be deleted yet"),
             )),
         }
+    }
+}
+
+/// One register per physical name in the provider root, shared across databases,
+/// root digests and retirement records. Never remove it, even after completion.
+/// Changing the bytes on every admission also fences content-derived provider tags.
+fn admission_key(object: &ObjectKey) -> StorageResult<ObjectKey> {
+    let digest = Sha256::digest(object.as_str().as_bytes());
+    ObjectKey::new(format!("collection/object-admission/{digest:x}"))
+}
+
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Admission {
+    Open { revision: u64, sends: u64 },
+    Closed,
+}
+
+impl Admission {
+    fn encode(self, key: &ObjectKey) -> StorageResult<Bytes> {
+        serde_json::to_vec(&self).map(Bytes::from).map_err(|_| Error::ConflictingObject(key.to_string()))
+    }
+
+    async fn read(store: &UnitStore, key: &ObjectKey) -> StorageResult<Option<(Self, Tag)>> {
+        let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None); };
+        let state = serde_json::from_slice(&bytes).map_err(|_| Error::ConflictingObject(key.to_string()))?;
+        Ok(Some((state, tag)))
+    }
+}
+
+/// The observation must precede the reach and claim probes. Closing a newer
+/// revision would silently authorize deletion against obsolete evidence.
+pub struct RetirementProbe {
+    mount: rtdb_blob::RegisterSpace,
+    object: ObjectKey,
+    register: ObjectKey,
+    observed: (Admission, Tag),
+}
+
+impl RetirementProbe {
+    pub async fn begin(store: &UnitStore, object: &ObjectKey) -> StorageResult<Self> {
+        if crate::page_view::PageView::parse(object)?.is_some() {
+            return Err(Error::InvalidKey(object.to_string()));
+        }
+        let register = admission_key(object)?;
+        let initial = Admission::Open { revision: 0, sends: 0 };
+        let observed = match store.create(&register, initial.encode(&register)?).await? {
+            CreateOutcome::Created(tag) => (initial, tag),
+            CreateOutcome::Occupied => Admission::read(store, &register).await?
+                .ok_or_else(|| Error::MissingObject(register.to_string()))?,
+        };
+        Ok(Self { mount: store.admission_mount().clone(), object: object.clone(), register, observed })
+    }
+
+    pub fn object(&self) -> &ObjectKey { &self.object }
+
+    pub fn has_pending_send(&self) -> bool {
+        matches!(self.observed.0, Admission::Open { sends, .. } if sends != 0)
+    }
+
+    pub async fn close(self, store: &UnitStore) -> StorageResult<bool> {
+        let mount = store.admission_mount();
+        if self.mount.namespace() != mount.namespace() || self.mount.prefix() != mount.prefix() {
+            return Err(Error::InvalidKey(self.object.to_string()));
+        }
+        match self.observed {
+            (Admission::Closed, _) => Ok(true),
+            (Admission::Open { sends: 0, .. }, tag) => {
+                let bytes = Admission::Closed.encode(&self.register)?;
+                Ok(matches!(store.replace(&self.register, &tag, bytes).await?, ReplaceOutcome::Replaced(_)))
+            }
+            (Admission::Open { .. }, _) => Ok(false),
+        }
+    }
+}
+
+enum Change { Admit, Send, Answer }
+
+/// One permit per physical create. Cancellation, process loss and unknown
+/// replies leave the count outstanding. A later successful retry accounts
+/// only for its own send, even when it found the expected bytes.
+pub(crate) struct PendingCreate<'a> {
+    store: &'a UnitStore,
+    object: &'a ObjectKey,
+}
+
+impl PendingCreate<'_> {
+    pub(crate) async fn answer(self) -> StorageResult<()> {
+        self.store.change_admission(self.object, Change::Answer).await
+    }
+}
+
+impl UnitStore {
+    pub(crate) async fn begin_create<'a>(&'a self, object: &'a ObjectKey) -> StorageResult<PendingCreate<'a>> {
+        self.change_admission(object, Change::Send).await?;
+        Ok(PendingCreate { store: self, object })
+    }
+
+    /// Called after installing durable protection. Absence means any collector
+    /// must still install its first revision and then read that protection.
+    pub async fn admit_object(&self, object: &ObjectKey) -> StorageResult<()> {
+        self.change_admission(object, Change::Admit).await
+    }
+
+    async fn change_admission(&self, object: &ObjectKey, change: Change) -> StorageResult<()> {
+        let key = admission_key(object)?;
+        let conflict = || Error::ConflictingObject(object.to_string());
+        let mut backoff = self.cas_backoff();
+        loop {
+            backoff.wait().await;
+            let Some((state, tag)) = Admission::read(self, &key).await? else {
+                match change {
+                    Change::Admit => return Ok(()),
+                    Change::Answer => return Err(conflict()),
+                    Change::Send => {
+                        let initial = Admission::Open { revision: 0, sends: 1 };
+                        if matches!(self.create(&key, initial.encode(&key)?).await?, CreateOutcome::Created(_)) {
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                }
+            };
+            let Admission::Open { revision, sends } = state else { return Err(conflict()); };
+            let sends = match change {
+                Change::Admit => sends,
+                Change::Send => sends.checked_add(1).ok_or_else(conflict)?,
+                Change::Answer => sends.checked_sub(1).ok_or_else(conflict)?,
+            };
+            let next = Admission::Open { revision: revision.checked_add(1).ok_or_else(conflict)?, sends };
+            if matches!(self.replace(&key, &tag, next.encode(&key)?).await?, ReplaceOutcome::Replaced(_)) {
+                return Ok(());
+            }
+        }
+    }
+
+    pub(crate) async fn require_open_name(&self, object: &ObjectKey) -> StorageResult<()> {
+        let key = admission_key(object)?;
+        if let Some((Admission::Closed, _)) = Admission::read(self, &key).await? {
+            return Err(Error::ConflictingObject(object.to_string()));
+        }
+        Ok(())
     }
 }

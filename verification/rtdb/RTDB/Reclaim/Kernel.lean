@@ -1,5 +1,6 @@
 import Std
 import Logkeeper.WitnessedTime
+import Logkeeper.Admission
 
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
@@ -923,8 +924,8 @@ end Controls
 
 /- One key under one retirement identity. A successful reserve CAS
 changes the pending register. Compatible joins retain that bit. A collector
-can remove the record only after provider erase, and an erased immutable
-name is never allocated again. -/
+can remove the record only after provider erase.
+The physical gate below outlives that record. -/
 namespace Reservation
 inductive State where
   | available | added | reserved | erased
@@ -962,6 +963,105 @@ theorem revision_check_alone_fails :
     reserve .available = some .reserved ∧ publish .available = true ∧
     publish .reserved = false ∧ decide (State.erased ≠ .reserved) = true ∧
     publish .erased = false := by decide
+/- The physical key, not the retirement identity, indexes this history.
+UnitStore.change_admission changes the revision on every successful CAS.
+RetirementProbe.close consumes exactly the revision from before the reach probe.
+A pending send counts even if its process vanished. -/
+inductive Gate where
+  | available (revision sends : Nat)
+  | closed
+  deriving DecidableEq
+
+inductive Change : Gate → Gate → Prop where
+  | admit (r n) : Change (.available r n) (.available (r + 1) n)
+  | send (r n) : Change (.available r n) (.available (r + 1) (n + 1))
+  | answer (r n) : Change (.available r (n + 1)) (.available (r + 1) n)
+  | close (r) : Change (.available r 0) .closed
+  | unchanged (g) : Change g g
+
+def closeAt (observed : Nat) : Gate → Bool
+  | .available r 0 => decide (observed = r)
+  | _ => false
+
+theorem closed_stays {g : Gate} (h : Change .closed g) : g = .closed := by
+  cases h
+  rfl
+
+theorem lost_send_blocks (r n : Nat) :
+    closeAt r (.available r (n + 1)) = false := rfl
+
+theorem other_root_invalidates (r n : Nat) :
+    closeAt r (.available (r + 1) n) = false := by
+  cases n <;> simp [closeAt]
+
+def AtLeast (floor : Nat) : Gate → Prop
+  | .available r _ => floor ≤ r
+  | .closed => True
+
+theorem revision_floor {state : Nat → Gate}
+    (steps : ∀ t, Change (state t) (state (t + 1)))
+    {a b floor : Nat} (order : a ≤ b) (initial : AtLeast floor (state a)) :
+    AtLeast floor (state b) := by
+  induction order with
+  | refl => exact initial
+  | step h ih =>
+    have advance : ∀ {g g'}, Change g g' → AtLeast floor g → AtLeast floor g' := by
+      intro g g' change bound
+      cases change <;> simp only [AtLeast] at * <;> first | assumption | trivial | omega
+    exact advance (steps _) ih
+
+/- A successful admission is indexed by the revision it installs.
+The correspondence premise for earlier admissions is explicit: a still-live
+root or claim is visible to the scan, or its provider send is outstanding.
+Neither an erased response nor a second send discharges that premise. -/
+theorem physical_retirement {I : Type} (state : Nat → Gate)
+    (steps : ∀ t, Change (state t) (state (t + 1)))
+    (admit : I → Nat) (acquired settled reached : I → Prop)
+    (sample fence revision sends : Nat)
+    (sampled : state sample = .available revision sends)
+    (beforeClose : state (fence - 1) = .available revision 0)
+    (sealedAt : state fence = .closed)
+    (drained : sends = 0)
+    (negative : ∀ i, ¬ reached i)
+    (accepted : ∀ i, acquired i → ∃ r n m,
+      state (admit i - 1) = .available r n ∧ state (admit i) = .available (r + 1) m)
+    (seen : ∀ i, acquired i → admit i ≤ sample → ¬ settled i → reached i ∨ 0 < sends)
+    (i : I) (live : acquired i) : admit i < fence ∧ settled i := by
+  have persistent : ∀ t, state t = .closed → state (t + 1) = .closed := by
+    intro t h
+    have step := steps t
+    rw [h] at step
+    exact closed_stays step
+  have excludes : ∀ j, fence ≤ admit j → ¬ acquired j := by
+    intro j late
+    apply Logkeeper.Admission.sealed_excludes (closed := fun t => state t = .closed)
+      sealedAt persistent _ late
+    intro yes
+    obtain ⟨_, _, _, _, opened⟩ := accepted j yes
+    rw [opened]
+    simp
+  have drain : ∀ j, admit j < fence → acquired j → settled j := by
+    intro j early yes
+    by_cases prior : admit j ≤ sample
+    · by_contra active
+      rcases seen j yes prior active with hit | pending
+      · exact negative j hit
+      · omega
+    · obtain ⟨r, n, m, prev, next⟩ := accepted j yes
+      have lo := revision_floor steps (show sample ≤ admit j - 1 by omega)
+        (floor := revision) (by rw [sampled]; exact Nat.le_refl _)
+      have hi := revision_floor steps (show admit j ≤ fence - 1 by omega)
+        (floor := r + 1) (by rw [next]; exact Nat.le_refl _)
+      rw [prev] at lo
+      rw [beforeClose] at hi
+      simp only [AtLeast] at lo hi
+      omega
+  exact Logkeeper.Admission.retired (admit := admit) (conflicts := acquired)
+    (settled := settled) (fence := fence) excludes drain i live
+
+theorem record_only_misses_another_root :
+    publish .available = true ∧ closeAt 4 (.available 4 0) = true ∧
+    closeAt 4 (.available 5 0) = false ∧ closeAt 5 (.available 5 1) = false := by decide
 end Reservation
 
 end RTDB.Reclaim.Kernel

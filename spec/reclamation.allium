@@ -350,7 +350,23 @@ rule CollectUnreachableObjects {
     -- Only a covered catalog walk can transfer writer claims on its units even when the candidate delta has already drained.
     -- Each ordinary erase first reserves its key on that exact tagged retirement. A prior competing addition defeats the reservation.
     -- The pending record retains the reservation across restart and compatible joins. A later addition of that key conflicts before publication, including during provider erase.
-    -- After joining retirement and before registering a root, the writer reads fresh provider metadata for each addition. A completed erase cannot be readmitted by recreating the register. Erased immutable names are never reallocated.
+    -- The writer checks each addition before staging, then admits the entire physical catalog after installing the pending hold.
+    -- The same reach walk covers files, staging, cold manifests, pages and successors even if the added delta missed a name.
+    -- Sealed boundary recovery uses the same post-staging admission before promotion.
+    -- A claim is admitted after its durable write and before it can authorize an upload.
+    -- In one storage root, the physical unit name selects a single permanent admission register across databases and catalog identities.
+    -- Every admitted change of an existing open register advances its revision, including a retry of the same name.
+    -- Absence at admission precedes the collector installing its initial revision and reading the hold.
+    -- Each sealed write charges a send before provider mutation and releases it only on a definite answer for that send.
+    -- An unknown or interrupted send remains outstanding across process loss, including after another upload observes matching content.
+    -- Without terminal provider evidence such a debt can block physical retirement indefinitely.
+    -- Collection observes the revision before refreshing claims and reach, then conditionally closes that revision only with no outstanding sends.
+    -- A conflicting revision requires a new probe, including when a prior pass already reserved the record locally.
+    -- The closed name cannot be allocated again, even after a lost erase reply, process restart or removal of the retirement record.
+    -- A changed seal refuses erase, and provider uncertainty preserves the record and puncture evidence for exact replay.
+    -- A fresh closed observation allows idempotent erase of the same name after checking reach and leases again.
+    -- Final disposal, orphan reclamation and late catalog sweeps also close sealed names before destructive settlement.
+    -- This requires durable linearizable tagged reads and conditional writes, complete protected reach and no out-of-band writes or rollback of the register.
     -- Before deleting an ordinary candidate, the collector joins its seal and sealed successor evidence into the observed retirement revision.
     -- A concurrent republication preserves the seals and unions the candidate sets, with additions taking precedence.
     -- A changed revision interrupts deletion and only a conditional delete of the settled revision can acknowledge completion.

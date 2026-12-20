@@ -404,7 +404,7 @@ impl ParkedFloorReader for WriterParkedFloor {
     }
 }
 
-fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
+pub(crate) fn erasure_storage(floor: &crate::ParkedFloor, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
     ErasureStorage::new(
         floor.domain(),
         Arc::clone(floor.store()),
@@ -440,6 +440,11 @@ struct DomainCollection {
 
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
+    async fn admit_pending(&self, floor: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        let storage = erasure_storage(floor, self.registers.clone(), self.objects.clone());
+        self.reach.admit_pending(&storage, db, through, digest).await
+    }
+
     async fn collect(
         &self, floor: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
@@ -483,6 +488,10 @@ struct FixtureCollection(ErasureStorage);
 
 #[async_trait::async_trait]
 impl DomainReclaim for FixtureCollection {
+    async fn admit_pending(&self, _: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        ByReachability::without_retirement().admit_pending(&self.0, db, through, digest).await
+    }
+
     async fn collect(
         &self, _: &crate::ParkedFloor, log: &rtdb_log::DatabaseLog,
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,

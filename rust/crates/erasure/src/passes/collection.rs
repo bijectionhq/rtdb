@@ -41,7 +41,7 @@ use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
 use rtdb_blob::error::Error as StorageError;
 use rtdb_unit_store::keyrings::KeyringRegions;
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{retirement::RetirementProbe, unit_store::UnitStore};
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
@@ -301,6 +301,18 @@ impl ByReachability {
             }
             Err(error) => Err(error),
         }
+    }
+
+    /// The pending hold precedes this walk. Use the same physical closure as
+    /// collection, including objects absent from the writer's incremental delta.
+    pub async fn admit_pending(&self, storage: &ErasureStorage, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        let cache = crate::storage::page_cache(storage.options().cache_bytes, &storage.options().memory);
+        let store = storage.store().as_ref();
+        visit_catalog_objects(storage, &[db_root(db, through, digest)], false, &cache, |key| async move {
+            store.admit_object(&key).await?;
+            store.head_fresh(&key).await?;
+            Ok(true)
+        }).await.map(drop)
     }
 
     /// Fires the database's retained collection work and audits that same database.
@@ -1525,6 +1537,12 @@ impl Reclamation<'_> {
                 left = true;
                 continue;
             }
+            let probe = RetirementProbe::begin(store, &key).await?;
+            // Claims can arrive after this pass took its inventory.
+            if settlement.is_some() && CollectionRecords::new(store).claims(db).await?.contains_key(&key) {
+                left = true;
+                continue;
+            }
             family.refresh(db).await?;
             match family.decide(db, &key, at, &no_claims, false, readers).await? {
                 RemovalDecision::Delete => {}
@@ -1543,14 +1561,23 @@ impl Reclamation<'_> {
                     batch.leases.prepare(self, &[lease_scope]).await?;
                 }
                 // A republish can add this very key or extend the set of seals.
-                if !revision.reserve(&key).await? {
+                if !revision.reserve(probe).await? {
                     left = true;
                     break;
+                }
+                if let Some(current) = self.seal_of(&key).await?
+                    && Some(current) != seal
+                {
+                    return Err(StorageError::ConflictingObject(key.to_string()).into());
                 }
                 self.storage.object_retirement().retire(store, &key).await?;
             } else {
                 // Final retirement carries no seals. Settle before losing the stored header.
-                self.puncture_then_delete(family, &mut batch, &key, seal, &[lease_scope]).await?;
+                if rtdb_unit_store::unit_name::is_unit(&key) && !probe.close(store).await? {
+                    left = true;
+                    continue;
+                }
+                self.puncture_then_delete(family, &mut batch, &key, self.seal_of(&key).await?, &[lease_scope]).await?;
             }
             if let Some(claims_of_key) = claims.get(&key) {
                 batch.releases.push(Release::Deleted(claims_of_key));
@@ -1758,7 +1785,7 @@ impl Reclamation<'_> {
     /// current root of the lineage reaches, keeping what a `Publish` beyond `db`'s newest root names. An object a root
     /// reaches loses its tag instead. A leased erase upload requires both expiry and closure, even after
     /// the issuer ends or the ledger entry leaves. Only the subsequent fresh reach walk can release it.
-    /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
+    /// Recheck candidate claims after sampling their physical admission revision.
     async fn collect_orphans(
         &self, family: &mut Reachability<'_>, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication,
     ) -> Result<usize> {
@@ -1841,6 +1868,15 @@ impl Reclamation<'_> {
         // An archive upload past its floor has expired: no claim or log tail keeps it, only reach does.
         let expired_claims = Claims::default();
         for (key, claims_of_key) in candidates {
+            let probe = if rtdb_unit_store::unit_name::is_unit(key) {
+                let probe = RetirementProbe::begin(store, key).await?;
+                if collection.claims(db).await?.get(key).is_some_and(|now| now.iter().any(|claim| !claims_of_key.contains(claim))) {
+                    continue;
+                }
+                Some(probe)
+            } else {
+                None
+            };
             family.refresh(db).await?;
             let evidence = if expired.contains(key) { &expired_claims } else { &claims };
             let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
@@ -1895,6 +1931,11 @@ impl Reclamation<'_> {
                 tracing::warn!(database = %db, object = %key, code = %error.code.name,
                     "Keeping erase-job candidate because erase reachability could not be proved");
                 if first_error.is_none() { first_error = Some(error); }
+                continue;
+            }
+            if let Some(probe) = probe
+                && (!probe.close(store).await? || self.seal_of(key).await? != seals.get(key).copied())
+            {
                 continue;
             }
             // X08-3: a missing sealed object whose upload keyring may still be live keeps its claim until
@@ -1998,6 +2039,8 @@ impl Reclamation<'_> {
             if self.storage.units().keys().settle(seal.ring()).await? != KeyringRegions::Retired {
                 continue;
             }
+            let probe = RetirementProbe::begin(store, &key).await?;
+            if collection.claims(db).await?.contains_key(&key) { continue; }
             family.refresh(db).await?;
             match family.decide(db, &key, None, &no_claims, ended, ReachReaders::Any).await {
                 Ok(RemovalDecision::Delete) => {}
@@ -2008,6 +2051,7 @@ impl Reclamation<'_> {
                     continue;
                 }
             }
+            if !probe.close(store).await? || self.seal_of(&key).await? != Some(seal) { continue; }
             // These keyrings were already settled in both regions. Only the page is deleted.
             leases.prepare(self, &[LeaseScope::Unbounded]).await?;
             self.storage.object_retirement().retire(store, &key).await?;
@@ -2207,6 +2251,8 @@ impl Reclamation<'_> {
         }
         let expanded = super::erasure::retirement_successors(store, self.storage.units(), recorded_keys).await?;
         for key in expanded {
+            // An empty HEAD is not a handoff for a delayed create.
+            if RetirementProbe::begin(store, &key).await?.has_pending_send() { return Ok(false); }
             match store.head_fresh(&key).await {
                 Ok(_) | Err(rtdb_blob::error::Error::InvalidRange { .. } | rtdb_blob::error::Error::CorruptUnit { .. }) => kept.push(key),
                 Err(rtdb_blob::error::Error::MissingObject(_)) => {}
@@ -2363,6 +2409,11 @@ impl Reclamation<'_> {
         {
             return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
         }
+        // An unresolved create may have only a claim and no listed bytes.
+        // Leave its authority with orphan settlement until the send resolves.
+        if outstanding.keys().any(rtdb_unit_store::unit_name::is_unit) {
+            return Ok(Swept { deleted: 0, gone: false, condemned: None, incidents: Vec::new() });
+        }
         let mut listed = inventory.objects_and_claims;
         // A descendant can read the erase ledger and progress through the lineage's live fork edges.
         let mut ledger_kept = self.has_lineage_holds(db_id).await?;
@@ -2390,6 +2441,11 @@ impl Reclamation<'_> {
         let mut reached = Vec::new();
         let no_claims = Claims::default();
         for key in listed {
+            let probe = if rtdb_unit_store::unit_name::is_unit(&key) {
+                Some(RetirementProbe::begin(store, &key).await?)
+            } else {
+                None
+            };
             family.refresh(db_id).await?;
             let decision = match family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any).await {
                 Ok(decision) => decision,
@@ -2414,6 +2470,12 @@ impl Reclamation<'_> {
             }
             if !collection.is_disposed(db_id).await? {
                 return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST, "A disposed database id is no longer marked disposed"));
+            }
+            if let Some(probe) = probe
+                && (!probe.close(store).await? || self.seal_of(&key).await? != seals.get(&key).copied())
+            {
+                kept = true;
+                continue;
             }
             self.puncture_then_delete(family, &mut batch, &key, seals.get(&key).copied(), &[LeaseScope::Unbounded]).await?;
             count += 1;

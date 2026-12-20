@@ -587,6 +587,10 @@ impl DatabaseOpener {
 /// [`ParkedFloor`] reader so collection inspects parked floors independently of the opener.
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for DatabaseOpener {
+    async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        self.reclaim.admit_pending(&self.parked_floor(), db, through, digest).await
+    }
+
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
         self.reclaim.erase_retirement_windows()
     }
@@ -660,6 +664,10 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DomainReclaim for Retiring {
+        async fn admit_pending(&self, _: &ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+            unreachable!()
+        }
+
         fn erase_retirement_windows(&self) -> Option<Windows> {
             Some(self.0.windows())
         }

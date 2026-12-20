@@ -35,7 +35,7 @@ const FIRST_RESEND_PAUSE: Duration = Duration::from_millis(100);
 /// [`settle_immutable`], so it does not matter which send landed. Once any send answers unknown, a later definite
 /// refusal or unsettled/interrupted read-back speaks for that attempt only and never downgrades the call from unknown
 /// (`MutationSends`). A register create has no such identity and is never sent again.
-async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32]) -> Result<Published> {
+pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, digest: [u8; 32], sends_limit: u32) -> Result<Published> {
     let size = bytes.len() as u64;
     let mut pause = FIRST_RESEND_PAUSE;
     let mut attempts = 1;
@@ -60,7 +60,7 @@ async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, di
             },
             Err(error) if error.is_unknown_write() => {
                 sends.record(Sent::Unknown);
-                if attempts < PUBLISH_SENDS {
+                if attempts < sends_limit {
                     unknown_error = Some(error);
                     tokio::time::sleep(pause).await;
                     pause *= 4;
@@ -87,7 +87,7 @@ async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes, di
 /// and refuses `Error::ConflictingObject` on any mismatch. Exists is never silent success.
 pub async fn publish(store: &dyn BlobStore, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
     let digest = sha256(&bytes);
-    create_content(store, key, bytes, digest).await
+    create_content(store, key, bytes, digest, PUBLISH_SENDS).await
 }
 
 /// Two-pass immutable file publication (Pass L §3.2): hashes the file first, creates from its bytes,
@@ -97,6 +97,12 @@ pub async fn publish_file(
     key: &ObjectKey,
     source: &Path,
 ) -> Result<Published> {
+    publish_file_with_limit(store, key, source, PUBLISH_SENDS).await
+}
+
+pub(crate) async fn publish_file_with_limit(
+    store: &dyn BlobStore, key: &ObjectKey, source: &Path, sends_limit: u32,
+) -> Result<Published> {
     let (digest, expected_size) = file_sha256(source)?;
     let bytes = crate::object::read_staged_file(source).await.map_err(|error| Error::io(source, error))?;
     if bytes.len() as u64 != expected_size || sha256(&bytes) != digest {
@@ -105,7 +111,7 @@ pub async fn publish_file(
             source.display()
         )));
     }
-    create_content(store, key, Bytes::from(bytes), digest).await
+    create_content(store, key, Bytes::from(bytes), digest, sends_limit).await
 }
 
 /// Provider-gathered evidence from reading back a target object after an ended-session completion

@@ -4352,6 +4352,10 @@ struct RefusedJobs(Arc<dyn crate::reclaim::WriterReclaim>);
 
 #[async_trait::async_trait]
 impl crate::reclaim::WriterReclaim for RefusedJobs {
+    async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()> {
+        self.0.admit_pending(db, through, digest).await
+    }
+
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { self.0.erase_retirement_windows() }
 
     async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> { self.0.collect(log, head).await }

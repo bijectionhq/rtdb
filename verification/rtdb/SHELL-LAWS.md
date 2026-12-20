@@ -5424,6 +5424,8 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `shared-reach` · Read the additional listed images in a placed retirement record | **GONE BY DESIGN** | The Home path still asks the reachability kernel about each exact removal candidate and protects retained readers and registered birth roots. |
 | `shared-reach` · Re-admission protects the same object from its retirement record | **REBOUND** | The added set excludes its keys from both deletion and puncture. |
+| `shared-reach` · A pending catalog can include keys missing from the delta | **REBOUND** | Every physical name visited after staging must pass the same admission register that the collector sampled before checking reach. |
+| `shared-reach` · A delayed unit create can outlive its sender | **REBOUND** | A send without a definite answer prevents closure even if another upload returned identical content. |
 | `shared-reach` · Retire bound successors with the exact original objects | **REBOUND** | Ordinary and final settlement share the successor-before-recorded-object order. |
 
 ## PC-D10 binding after E3

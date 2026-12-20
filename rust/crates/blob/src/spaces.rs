@@ -219,11 +219,14 @@ impl UnitSpace {
     }
 
     pub async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Published> {
-        self.0.publish(key, bytes).await
+        // A retry after an unknown create could still land after retirement.
+        // UnitStore charges one durable obligation for exactly one send.
+        let digest = crate::object::sha256(&bytes);
+        crate::publish::create_content(self.0.store.as_ref(), &self.qualify(key)?, bytes, digest, 1).await
     }
 
     pub async fn publish_file(&self, key: &ObjectKey, source: &Path) -> Result<Published> {
-        self.0.publish_file(key, source).await
+        crate::publish::publish_file_with_limit(self.0.store.as_ref(), &self.qualify(key)?, source, 1).await
     }
 
     pub async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -733,6 +736,11 @@ impl RetirementHandle {
 
     pub fn namespace(&self) -> &NamespaceId {
         self.retirement.namespace()
+    }
+
+    /// The namespace alone does not distinguish two roots of one bucket.
+    pub fn covers_registers(&self, registers: &RegisterSpace) -> bool {
+        self.namespace() == registers.namespace() && &self.registers_prefix == registers.prefix()
     }
 
     /// Exact all-versions erasure of a unit key under `units/`.

@@ -31,6 +31,9 @@ pub enum DisposalProgress {
 /// admitted needs its pass.
 #[async_trait::async_trait]
 pub trait WriterReclaim: Send + Sync {
+    /// Admit the exact catalog after installing its pending hold.
+    async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()>;
+
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
 
     /// Deletes what the roots of `log`'s database retired that nothing current in its lineage still reaches, as of
@@ -58,6 +61,8 @@ pub trait WriterReclaim: Send + Sync {
 /// collection reads a parked database's floor independently of the writer opener.
 #[async_trait::async_trait]
 pub trait DomainReclaim: SuccessorSource {
+    async fn admit_pending(&self, floor: &crate::parked_floor::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()>;
+
     fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
 
     /// Deletes what `log`'s database's roots retired that nothing current in its lineage still reaches, as of `head`.

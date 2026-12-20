@@ -220,10 +220,17 @@ impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for NoneFollowed {
     }
 }
 
-struct NoopCollection;
+struct NoopCollection(rtdb_unit_store::retirement::ObjectRetirement);
 
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for NoopCollection {
+    async fn admit_pending(&self, floor: &crate::ParkedFloor, db: Uuid, through: u64, digest: [u8; 32]) -> rtdb_value::error::Result<()> {
+        let storage = crate::test_support::cell::erasure_storage(
+            floor, rtdb_log::terminal_register::Registers::in_memory(), self.0.clone(),
+        );
+        rtdb_erasure::ByReachability::without_retirement().admit_pending(&storage, db, through, digest).await
+    }
+
     async fn collect(
         &self, _: &rtdb_writer::ParkedFloor, _: &rtdb_log::DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
@@ -272,7 +279,7 @@ impl DifferentialCell {
         };
         let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
         let keyrings = rtdb_keys::memory::memory_keyrings(lease.clone()).expect("a key home in memory opens");
-        let (opened, _retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
+        let (opened, retirement) = rtdb_blob::memory::MemoryBlobStore::new("test")
             .open_with_retirement(&rtdb_blob::StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, _spaces) = rtdb_unit_store::unit_store::UnitStore::open_provider(
@@ -283,6 +290,7 @@ impl DifferentialCell {
             rtdb_log::terminal_register::Registers::in_memory(),
             domain.as_str().to_owned(), Arc::clone(units.keys().clock()),
         );
+        let reclaim = Arc::new(NoopCollection(rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement))));
         let storage = rtdb_writer::DatabaseOpener::new(rtdb_writer::OpenerParts {
             replication: logkeeper_contract::Replication::Standard,
             interpreters: crate::OpenerInterpreters::aligned(),
@@ -292,11 +300,11 @@ impl DifferentialCell {
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: Arc::new(IncidentRecorder::default()),
-            reclaim: Arc::new(NoopCollection),
+            reclaim: reclaim.clone(),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::isolated() },
         }).expect("fresh root cache");
         let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
-            domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), Arc::new(NoopCollection),
+            domain, units, Arc::clone(storage.page_cache()), Arc::clone(&settings.lineage_secrets), reclaim.clone(),
             Default::default(), Arc::clone(&settings.memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT),
