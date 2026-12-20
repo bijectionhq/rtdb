@@ -533,6 +533,7 @@ async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&crate::pipeline::tests::put(1, 1, "pin basis")).await.unwrap();
     let database = writer.writes().adapter_writer().await.unwrap().db_log;
     let cut = writer.head().cut();
     let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
@@ -565,6 +566,7 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&crate::pipeline::tests::put(1, 1, "pin basis")).await.unwrap();
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
         let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
@@ -1846,6 +1848,7 @@ async fn seeded_read_holders_fill_the_installed_class_across_writer_replay() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&crate::pipeline::tests::put(1, 1, "pin basis")).await.unwrap();
     let cut = writer.head().cut();
     let after = cut.basis.position();
     let until = Timestamp(cut.system_time.0 + 60_000_000);
@@ -1894,6 +1897,7 @@ async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
         let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
+        writer.apply_transaction(&crate::pipeline::tests::put(1, 1, "pin basis")).await.unwrap();
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual([seed; 16]).unwrap();
         let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
