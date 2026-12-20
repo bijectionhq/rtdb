@@ -258,6 +258,9 @@ use "./history.allium" as history
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- History supplies the selected log cut and its optional recorded data time.
+-- Catalog binding and statement opening derive the row prefix from that same cut and captured fold metadata.
+-- Loading table files preserves that metadata and propagates pending erasure or residency failures before exposing rows.
+-- The applied frontier may include later control records and cannot stand in for the row-fold version.
 -- An admitted cut at or above the row-fold version reads the whole row fold without a row-prefix cap.
 -- An admitted cut below the row-fold version caps row visibility by version and uses a system-time cap only when it has a recorded data time.
 -- Head and Exact that History admits introduce no future-basis refusal of their own.

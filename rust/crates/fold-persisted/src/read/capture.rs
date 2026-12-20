@@ -22,7 +22,7 @@ use rtdb_value::{
 };
 
 use super::partition_share::PartitionShare;
-use super::{Read, ReadCut, RowPrefix, check_erasure_pending, check_read_floor, read_prefix};
+use super::{Read, ReadCut, check_erasure_pending, check_read_floor, read_prefix};
 use crate::HeadState;
 use crate::history::DbHead;
 use crate::snapshot::Snapshot;
@@ -315,7 +315,6 @@ pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
 pub struct AdmittedCut {
     head: HeadState,
     cut: ReadCut,
-    rows: RowPrefix,
     basis: TemporalBasis,
     cap: Option<Timestamp>,
 }
@@ -339,8 +338,7 @@ impl AdmittedCut {
 
     fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
         let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(head.cut()).recorded_time)?;
-        let rows = RowPrefix::at(&head, cut);
-        Ok(Self { head, cut, rows, basis, cap })
+        Ok(Self { head, cut, basis, cap })
     }
 
     pub fn head(&self) -> &HeadState {
@@ -394,50 +392,34 @@ impl AdmittedCut {
     pub fn for_window(&self, exclusive_cap: Timestamp) -> Result<TemporalBasis> {
         basis_for_window(self.basis, exclusive_cap)
     }
-}
-
-/// The one admitted database cut that a statement binds against and opens.
-#[derive(Clone, Debug)]
-pub struct AdmittedRead(AdmittedCut);
-
-impl AdmittedRead {
-    pub fn new(cut: AdmittedCut) -> Self { Self(cut) }
-
-    pub fn cut(&self) -> ReadCut { self.0.cut() }
-
-    pub fn catalog(&self) -> &AdmittedCut { &self.0 }
 
     /// The catalog a statement binds against, with no table made resident.
     pub fn unloaded(&self, storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
-        let admitted = self.catalog();
-        let read = statement_cap(read_prefix(admitted.head(), None, admitted.cut(), admitted.rows)?, admitted)?;
-        Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
+        let read = statement_cap(read_prefix(self.head(), None, self.cut())?, self)?;
+        Ok(DatabaseCapture::new(self.cut(), self.basis(), self.cap(), NonEmpty::single(Partition::whole(read)), storage))
     }
 
     /// Opens exactly the stored tables the bound statement scans.
     pub async fn open(&self, tables: &[TableRef], storage: Arc<BufferPool>) -> Result<DatabaseCapture> {
-        let admitted = self.catalog();
-        let read = admitted.open_read(tables).await?;
-        Ok(DatabaseCapture::new(admitted.cut(), admitted.basis(), admitted.cap(), NonEmpty::single(Partition::whole(read)), storage))
+        let read = self.open_read(tables).await?;
+        Ok(DatabaseCapture::new(self.cut(), self.basis(), self.cap(), NonEmpty::single(Partition::whole(read)), storage))
     }
-}
 
-impl AdmittedCut {
-    /// Opens the selected tables under the same row prefix established at admission.
+    /// Opens the selected tables against the admitted fold. Residency replaces only the snapshot.
     pub async fn open_read(&self, tables: &[TableRef]) -> Result<Read> {
         check_erasure_pending(self.head(), self.cut().basis, tables).await?;
         let head = self.head().make_resident(tables).await?;
-        statement_cap(read_prefix(&head, None, self.cut(), self.rows)?, self)
+        statement_cap(read_prefix(&head, None, self.cut())?, self)
     }
 }
 
-impl rtdb_fold_core::erasure::EraseBasis for AdmittedRead {
+impl rtdb_fold_core::erasure::EraseBasis for AdmittedCut {
     fn erase_position(&self) -> u64 {
-        rtdb_fold_core::erasure::EraseBasis::erase_position(self.catalog().head())
+        rtdb_fold_core::erasure::EraseBasis::erase_position(self.head())
     }
 
     fn erase_masks(&self) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
-        rtdb_fold_core::erasure::EraseBasis::erase_masks(self.catalog().head())
+        rtdb_fold_core::erasure::EraseBasis::erase_masks(self.head())
     }
 }
 
@@ -728,9 +710,7 @@ mod tests {
             let opened = open_basis(
                 &head, &storage, head.basis_head(), request, Version(0), head.catalog().fold().read_floor(), None, &head,
             ).await?;
-            let selected = AdmittedCut::from_basis(opened, None)?;
-            assert_eq!(selected.rows, RowPrefix::Whole);
-            let admitted = AdmittedRead::new(selected);
+            let admitted = AdmittedCut::from_basis(opened, None)?;
             let unloaded = admitted.unloaded(Arc::clone(&storage))?;
             let opened = admitted.open(&[], Arc::clone(&storage)).await?;
             for capture in [unloaded, opened] {
@@ -771,9 +751,8 @@ mod tests {
                 &head, &storage, head.basis_head(), BasisRequest::Exact(version), Version(0),
                 head.catalog().fold().read_floor(), None, &head,
             ).await?;
-            let selected = AdmittedCut::from_basis(opened, None)?;
-            assert_eq!(selected.cut().recorded_time, time);
-            let admitted = AdmittedRead::new(selected);
+            let admitted = AdmittedCut::from_basis(opened, None)?;
+            assert_eq!(admitted.cut().recorded_time, time);
             let unloaded = admitted.unloaded(Arc::clone(&storage))?;
             let opened = admitted.open(&[], Arc::clone(&storage)).await?;
             for capture in [unloaded, opened] {
@@ -795,7 +774,7 @@ mod tests {
     async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
         let (head, storage) = empty_head();
         let cut = ReadCut::row_fold(head.cut());
-        let admitted = AdmittedRead::new(AdmittedCut::from_head(head, cut, None).unwrap());
+        let admitted = AdmittedCut::from_head(head, cut, None).unwrap();
         assert_eq!(admitted.cut(), cut);
         let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();
         assert_eq!(unloaded.cut(), cut);

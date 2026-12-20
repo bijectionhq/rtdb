@@ -98,6 +98,65 @@ private theorem physical_basis_has_recorded_times {Value : Type}
     exact ⟨rfl, rfl⟩
   · contradiction
 
+/-- Additional restrictions installed by read_prefix on durable assertions.
+The snapshot's own limits, statement cap, overlays and masks are separate. -/
+def rowPrefixAllows (foldEnd cut : Pos) (recorded : Option Time) (position : Pos) (time : Time) : Prop :=
+  if foldEnd ≤ cut then True
+  else position ≤ cut ∧ ∀ limit, recorded = some limit → time ≤ limit
+
+/-- Equal recorded times cannot replace the version test, even when both
+selections are from the same immutable fold. -/
+theorem tied_prefix_separator :
+    ¬ rowPrefixAllows 2 1 (some 100) 2 100 ∧ rowPrefixAllows 2 2 (some 100) 2 100 := by
+  simp [rowPrefixAllows]
+
+/-- On the physical view's ordered stream, derive both bounds from a batch
+actually located in the row fold. Inert slots can put the cut above that fold.
+The version check still applies when History has no recorded time. -/
+theorem row_prefix_at_physical_cut {Value : Type}
+    (view : Log.View (Compose.Database.Slot Value)) (foldEnd cut : Pos)
+    {position : Pos} {frame : Framed Value} {batch : Batch Value}
+    (valid : WF (view.history.filterMap Core.frameEntry)) (positive : 0 < position)
+    (resident : (view.history.take foldEnd)[position - 1]? = some (some frame))
+    (stored : frame.stored.entry = .batch batch) :
+    rowPrefixAllows foldEnd cut (Resolve.lastBatchTime ((view.history.take cut).map frameEntry))
+      position batch.t_c ↔ position ≤ cut := by
+  obtain ⟨index, _⟩ := List.getElem?_eq_some_iff.mp resident
+  rw [List.length_take] at index
+  have within : position - 1 < foldEnd := Nat.lt_of_lt_of_le index (Nat.min_le_left _ _)
+  rw [List.getElem?_take_of_lt within] at resident
+  unfold rowPrefixAllows
+  split
+  · have included : position ≤ cut := by omega
+    exact iff_of_true trivial included
+  · refine ⟨And.left, fun included => ⟨included, ?_⟩⟩
+    intro limit atLimit
+    have byCut := (batch_time_matches_physical_cut view cut valid positive resident stored).mpr included
+    simpa [recordedTimeThrough, atLimit] using byCut
+
+/-- Connect the version filter to the ordinary event branch of the captured
+read. Erasures instead use the seen horizon in physical_scan_admits_a_later_recorded_erase. -/
+theorem row_prefix_matches_admission {Value : Type}
+    (view : Log.View (Compose.Database.Slot Value)) (foldEnd : Pos)
+    {cut seen position : Pos} {cap : Time} {basis : Temporal.Basis}
+    {frame : Framed Value} {batch : Batch Value} (event : Temporal.Event Iid Value)
+    (valid : WF (view.history.filterMap Core.frameEntry))
+    (captured : physicalReadBasis view cut seen cap = some basis)
+    (positive : 0 < position)
+    (resident : (view.history.take foldEnd)[position - 1]? = some (some frame))
+    (stored : frame.stored.entry = .batch batch)
+    (ordinary : event.op.isErase = false) (stamp : event.time = batch.t_c) :
+    Temporal.atAdmission basis event = true ↔
+      event.time ≤ basis.seen ∧ rowPrefixAllows foldEnd cut
+        (Resolve.lastBatchTime ((view.history.take cut).map frameEntry)) position event.time := by
+  simp only [Temporal.atAdmission, ordinary, Bool.false_or, Temporal.inCut, Bool.and_eq_true,
+    decide_eq_true_eq, stamp, (physical_basis_has_recorded_times captured).1]
+  rw [row_prefix_at_physical_cut view foldEnd cut valid positive resident stored]
+  obtain ⟨index, _⟩ := List.getElem?_eq_some_iff.mp resident
+  rw [List.length_take] at index
+  rw [List.getElem?_take_of_lt (Nat.lt_of_lt_of_le index (Nat.min_le_left _ _))] at resident
+  rw [batch_time_matches_physical_cut view cut valid positive resident stored]
+
 theorem recorded_time_stable_at_old_cut {Value : Type} {earlier later : Log.View (Compose.Database.Slot Value)}
     (grows : earlier.Grows later) {cut : Pos} (recorded : cut ≤ earlier.head) :
     recordedTimeThrough later cut = recordedTimeThrough earlier cut := by

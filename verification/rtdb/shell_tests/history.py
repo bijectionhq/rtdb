@@ -845,7 +845,7 @@ class HistoryShellTests(ShellCase):
 
     def test_admitted_rows_keep_history_time_and_the_row_fold_boundary(self):
         for law, original, mutants in (
-            ("admission keeps History's optional recorded time and selects the row prefix once",
+            ("admission keeps History's optional recorded time and retains only the prefix inputs",
              "recorded_time: opened.recorded_time()",
              ("recorded_time: Some(opened.recorded_time().unwrap_or(Timestamp::MIN))",)),
             ("the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time",
@@ -853,6 +853,9 @@ class HistoryShellTests(ShellCase):
              ("cut.basis.version() > head.meta.head().basis.version()",
               "cut.basis.version() == head.meta.head().basis.version()",
               "cut.basis.version() >= head.applied_version()")),
+            ("the whole row fold applies neither a version cap nor a time cap",
+             "match RowPrefix::at(root, cut) {",
+             ("match RowPrefix::at(root, ReadCut::row_fold(root.cut())) {",)),
             ("the whole row fold applies neither a version cap nor a time cap",
              "RowPrefix::Whole => snapshot,",
              ("RowPrefix::Whole => snapshot.with_position_cap(cut.basis.version()),",)),

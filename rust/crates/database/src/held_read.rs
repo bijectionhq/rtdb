@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::{erasure::{EraseBasis, LineageErasures}, temporal::time_map::batches_table};
-use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, DatabaseCapture, ReadCut};
+use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, ReadCut};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
 /// A read the cell admitted: a cut of one head, or across shards (SHARD-v1 §4) each touched shard's cut at one
 /// version. Binding reads its catalog unloaded; a statement opens exactly the stored tables it scans.
 #[derive(Clone, Debug)]
-pub struct HeldRead(AdmittedRead);
+pub struct HeldRead(AdmittedCut);
 
 impl HeldRead {
     /// The read's cut: its own at one shard, the version `v_r` across shards.
@@ -38,7 +38,7 @@ impl HeldRead {
     /// Commits to the erasure state this read answers under: the admitted family closure and the head's own folded
     /// erases, as every sealed continuation context stamps it.
     pub fn erasure_fingerprint(&self) -> [u8; 32] {
-        self.0.catalog().head().erasure_fingerprint()
+        self.0.head().erasure_fingerprint()
     }
 
     /// Refuses `rtdb/erased-since-basis` unless this read answers under the erasure state `sealed` committed to when an
@@ -54,11 +54,11 @@ impl HeldRead {
 
     /// The restore incarnation of the exact admitted catalog cut.
     pub fn history_incarnation(&self) -> u64 {
-        self.0.catalog().head().meta.incarnation_at(self.cut().basis.position())
+        self.0.head().meta.incarnation_at(self.cut().basis.position())
     }
 
     /// The admitted read, for the query engine that binds a statement against it and opens its tables.
-    pub fn into_admitted(self) -> AdmittedRead {
+    pub fn into_admitted(self) -> AdmittedCut {
         self.0
     }
 
@@ -69,19 +69,13 @@ impl HeldRead {
 
     /// One partition: the catalog part's read at its own cut, with no table resident, over `storage`'s files.
     pub fn catalog_capture(&self, storage: &DatabaseFiles) -> Result<DatabaseCapture> {
-        AdmittedRead::new(self.0.catalog().clone()).unloaded(Arc::clone(storage.engine_files()))
+        self.0.unloaded(Arc::clone(storage.engine_files()))
     }
 }
 
 impl From<AdmittedCut> for HeldRead {
     fn from(cut: AdmittedCut) -> Self {
-        Self(AdmittedRead::new(cut))
-    }
-}
-
-impl From<AdmittedRead> for HeldRead {
-    fn from(read: AdmittedRead) -> Self {
-        Self(read)
+        Self(cut)
     }
 }
 

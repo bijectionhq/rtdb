@@ -14,7 +14,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
-pub use capture::{AdmittedCut, AdmittedRead, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
+pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for_read};
 
 use std::{ops::Deref, sync::Arc};
 
@@ -89,15 +89,15 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Resu
     if suffix.is_some() && cut != root.cut() {
         return Err(Anomaly::from_code(crate::errors::SUFFIX_CUT, "A read over a suffix reads at the top of its root"));
     }
-    read_prefix(root, suffix, selected, RowPrefix::at(root, selected))
+    read_prefix(root, suffix, selected)
 }
 
-fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut, rows: RowPrefix) -> Result<Read> {
+fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Result<Read> {
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     let reads_suffix = suffix.is_some();
     let (snapshot, meta) = match suffix {
         None => {
-            let snapshot = match rows {
+            let snapshot = match RowPrefix::at(root, cut) {
                 RowPrefix::Whole => snapshot,
                 RowPrefix::Capped { position, time } => {
                     let snapshot = snapshot.with_position_cap(position);
@@ -419,8 +419,8 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_tied_sql_cut_keeps_its_label_declaration_and_excludes_later_assertions() -> Result<()> {
+    #[tokio::test]
+    async fn a_tied_sql_cut_keeps_its_label_declaration_and_excludes_later_assertions() -> Result<()> {
         use crate::live::LiveIndex;
         use rtdb_value::{labels::Visibility, position::{TransactionKey, TxId}, time::{EventHeader, EventOp, EventPosition, Interval}};
 
@@ -440,10 +440,16 @@ mod tests {
             position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
             iid: Iid::MIN, system_from: Timestamp(100), commit_position: 0, valid_time: Interval::ALL, op,
         };
-        assert_eq!(read.snapshot().label_column(&docs()), Some("old"));
-        assert!(read.snapshot().admits_event_position(&event(1, EventOp::Put)));
-        assert!(!read.snapshot().admits_event_position(&event(2, EventOp::Delete)));
-        assert!(read.snapshot().admits_event_position(&event(2, EventOp::Erase)));
+        let admitted = AdmittedCut::from_head(root.clone(), read.cut(), None)?;
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let catalog = admitted.unloaded(Arc::clone(&storage))?;
+        let opened = admitted.open(&[docs()], storage).await?;
+        for selected in [&read, catalog.partitions().first().read(), opened.partitions().first().read()] {
+            assert_eq!(selected.snapshot().label_column(&docs()), Some("old"));
+            assert!(selected.snapshot().admits_event_position(&event(1, EventOp::Put)));
+            assert!(!selected.snapshot().admits_event_position(&event(2, EventOp::Delete)));
+            assert!(selected.snapshot().admits_event_position(&event(2, EventOp::Erase)));
+        }
 
         let overlaid = read.snapshot().with_transaction_segments(key(3), &BTreeMap::new())?;
         assert!(overlaid.admits_event_position(&event(3, EventOp::Put)));

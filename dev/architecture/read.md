@@ -64,7 +64,10 @@ The cursor does not bind file inventory.
 Temporal resolution and index derivation order row events at one system time by transaction version, then by ordinal within the transaction.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 History selects the applied Home version and supplies its recorded data time as an option.
-Admission selects `RowPrefix::Whole` at or above the row-fold version.
+`HeldRead` passes the same `AdmittedCut` through the session to `DatabaseSnapshot::admitted` for binding and `opened` for statement execution.
+`HeadState::make_resident` replaces the snapshot through `with_snapshot`, preserving the captured metadata even if a writer has advanced.
+`read_prefix` derives `RowPrefix::Whole` at or above that metadata's row-fold version on each committed open.
+A later applied control record does not advance this boundary.
 An earlier cut selects `RowPrefix::Capped`, which always bounds row visibility by version and bounds it by system time when History supplied one.
 Snapshot still checks a supplied time cap against its history floor and transaction head.
 SQL and typed index declarations, generations and router projections use that version when reading a pinned owner.

@@ -168,10 +168,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/read/capture.rs"
+        "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "The statement binds against the admitted Home cut without loading tables": "let admitted = self.catalog\\(\\);\\s*let read = statement_cap\\(read_prefix\\(admitted.head\\(\\), None, admitted.cut\\(\\), admitted.rows\\)\\?, admitted\\)\\?;"
+        "table residency keeps the captured fold metadata": "(?s)pub async fn make_resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<HeadState> \\{(?:(?!\\n    \\}).)*?let snapshot = self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_trie_catalog\\(Arc::new\\(view\\)\\);\\s*Ok\\(self\\.clone\\(\\)\\.with_snapshot\\(snapshot\\)\\)\\s*\\}"
       }
     },
     {
@@ -179,7 +179,15 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The statement opens its selected stored tables at that same cut": "let admitted = self.catalog\\(\\);\\s*let read = admitted.open_read\\(tables\\)\\.await\\?;[\\s\\S]*?pub async fn open_read\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(self.head\\(\\), self.cut\\(\\)\\.basis, tables\\)\\.await\\?;\\s*let head = self.head\\(\\)\\.make_resident\\(tables\\)\\.await\\?;\\s*statement_cap\\(read_prefix\\(&head, None, self.cut\\(\\), self.rows\\)\\?, self\\)\\s*\\}"
+        "The statement binds against the admitted Home cut without loading tables": "pub fn unloaded\\(&self, storage: Arc<BufferPool>\\) -> Result<DatabaseCapture> \\{\\s*let read = statement_cap\\(read_prefix\\(self\\.head\\(\\), None, self\\.cut\\(\\)\\)\\?, self\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "The statement opens its selected stored tables at that same cut": "let read = self\\.open_read\\(tables\\)\\.await\\?;[\\s\\S]*?pub async fn open_read\\(&self, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(self.head\\(\\), self.cut\\(\\)\\.basis, tables\\)\\.await\\?;\\s*let head = self.head\\(\\)\\.make_resident\\(tables\\)\\.await\\?;\\s*statement_cap\\(read_prefix\\(&head, None, self.cut\\(\\)\\)\\?, self\\)\\s*\\}"
       }
     },
     {

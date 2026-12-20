@@ -356,7 +356,7 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
 }
 
 /// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`],
-/// which a bound statement opens ([`rtdb_fold_persisted::read::AdmittedRead::open`]).
+/// which a bound statement opens ([`rtdb_fold_persisted::read::AdmittedCut::open`]).
 pub async fn admit(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<AdmittedCut> {
     AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)
 }

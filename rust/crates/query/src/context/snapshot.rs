@@ -1,6 +1,6 @@
 use super::{Arc, BTreeMap, BTreeSet, BufferPool, MemoryBudget, MemoryReservation, Result, SystemProviders, Timestamp, invalid};
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
+use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog, SystemRelationFamily, SystemRelationId};
 use rtdb_value::{error::Anomaly, id::TableRef, logical::LogicalType, ordered::StructFields};
@@ -17,7 +17,7 @@ pub struct DatabaseSnapshot {
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
     /// The cell-admitted read each statement opens its own stored tables from (Pass J §3.1 stage 4); `None` where
     /// the partitions were opened before the context was built.
-    pub(super) admitted: Option<AdmittedRead>,
+    pub(super) admitted: Option<AdmittedCut>,
 }
 
 impl DatabaseSnapshot {
@@ -43,9 +43,9 @@ impl DatabaseSnapshot {
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
-    /// which each statement replaces by [`AdmittedRead::open`] over exactly the stored tables it scans.
+    /// which each statement replaces by [`AdmittedCut::open`] over exactly the stored tables it scans.
     pub fn admitted(
-        admitted: AdmittedRead, storage: Arc<BufferPool>,
+        admitted: AdmittedCut, storage: Arc<BufferPool>,
         scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     ) -> Result<Self> {
         let unloaded = admitted.unloaded(Arc::clone(&storage))?;

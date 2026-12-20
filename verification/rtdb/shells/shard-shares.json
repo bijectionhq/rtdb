@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "The admitted Home read serves one whole partition": "DatabaseCapture::new\\(admitted\\.cut\\(\\), admitted\\.basis\\(\\), admitted\\.cap\\(\\), NonEmpty::single\\(Partition::whole\\(read\\)\\), storage\\)"
+        "The admitted Home read serves one whole partition": "DatabaseCapture::new\\(self\\.cut\\(\\), self\\.basis\\(\\), self\\.cap\\(\\), NonEmpty::single\\(Partition::whole\\(read\\)\\), storage\\)"
       }
     },
     {

@@ -241,7 +241,7 @@
         "a captured read carries the exact version into the primary snapshot and its label declarations": "(?s)RowPrefix::Capped \\{ position, time \\} => \\{\\s*let snapshot = snapshot\\.with_position_cap\\(position\\);\\s*match time \\{\\s*Some\\(time\\) => snapshot\\.with_system_time_cap\\(Some\\(time\\)\\)\\?,\\s*None => snapshot,\\s*\\}.*?let label_version = if reads_suffix \\{ meta\\.head\\(\\)\\.basis\\.version\\(\\) \\} else \\{ cut\\.basis\\.version\\(\\) \\};.*?label_columns_at\\(&meta, label_version\\).*?meta\\.tables_at_version\\(version\\)",
         "published text epochs cannot cover an exact erase later than the selected version": "if erasures\\.boundaries\\(&key\\.table\\)\\.is_some_and\\(\\|rows\\| \\{\\s*rows\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|boundary\\| \\{\\s*head\\.meta\\.erase_on_history\\(boundary\\.issuer, boundary\\.version\\.0\\)\\.is_none_or\\(\\|erased_at\\| erased_at > at\\)\\s*\\}\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);",
         "the row fold is whole at or above its version, otherwise capped by the selected version and optional recorded time": "if cut\\.basis\\.version\\(\\) >= head\\.meta\\.head\\(\\)\\.basis\\.version\\(\\) \\{\\s*Self::Whole\\s*\\} else \\{\\s*Self::Capped \\{ position: cut\\.basis\\.version\\(\\), time: cut\\.recorded_time \\}\\s*\\}",
-        "the whole row fold applies neither a version cap nor a time cap": "match rows \\{\\s*RowPrefix::Whole => snapshot,\\s*RowPrefix::Capped"
+        "the whole row fold applies neither a version cap nor a time cap": "match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,\\s*RowPrefix::Capped"
       }
     },
     {
@@ -307,7 +307,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "admission keeps History's optional recorded time and selects the row prefix once": "(?s)pub fn from_basis\\(.*?let cut = ReadCut \\{ basis: opened\\.cut\\(\\), recorded_time: opened\\.recorded_time\\(\\) \\};\\s*Self::new\\(opened\\.into_coverage\\(\\)\\.clone\\(\\), cut, cap\\).*?fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(head.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*let rows = RowPrefix::at\\(&head, cut\\);\\s*Ok\\(Self \\{ head, cut, rows, basis, cap \\}\\)"
+        "admission keeps History's optional recorded time and retains only the prefix inputs": "(?s)pub fn from_basis\\(.*?let cut = ReadCut \\{ basis: opened\\.cut\\(\\), recorded_time: opened\\.recorded_time\\(\\) \\};\\s*Self::new\\(opened\\.into_coverage\\(\\)\\.clone\\(\\), cut, cap\\).*?fn new\\(head: HeadState, cut: ReadCut, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*let basis = temporal_basis_for\\(cut\\.recorded_time, ReadCut::row_fold\\(head.cut\\(\\)\\)\\.recorded_time\\)\\?;\\s*Ok\\(Self \\{ head, cut, basis, cap \\}\\)"
       }
     },
     {

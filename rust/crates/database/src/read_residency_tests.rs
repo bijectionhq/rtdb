@@ -12,7 +12,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::read::{AdmittedCut, AdmittedRead, ReadCut};
+use rtdb_fold_persisted::read::{AdmittedCut, ReadCut};
 
 use super::read_capture::CapturedHead;
 use rtdb_unit_store::cache::BufferPool;
@@ -79,13 +79,31 @@ async fn installed_head() -> HeadState {
         LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.unwrap()
 }
 
-fn admitted(head: HeadState) -> AdmittedRead {
+fn admitted(head: HeadState) -> AdmittedCut {
     let cut = ReadCut::row_fold(head.cut());
-    AdmittedRead::new(AdmittedCut::from_head(head, cut, None).unwrap())
+    AdmittedCut::from_head(head, cut, None).unwrap()
 }
 
 fn buffers() -> Arc<BufferPool> {
     Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()))
+}
+
+#[tokio::test]
+async fn held_catalog_and_resident_tables_share_the_admitted_fold() {
+    use rtdb_fold_core::erasure::EraseBasis;
+
+    let cut = admitted(installed_head().await);
+    let held = super::held_read::HeldRead::from(cut.clone());
+    let selected = held.into_admitted();
+    let catalog = selected.unloaded(buffers()).unwrap();
+    let resident = selected.open(&[docs()], buffers()).await.unwrap();
+    for capture in [catalog, resident] {
+        let read = capture.partitions().first().read();
+        assert_eq!(read.cut(), cut.cut());
+        assert!(Arc::ptr_eq(&read.head().meta, &cut.head().meta));
+        assert_eq!(read.erase_position(), cut.erase_position());
+        assert!(Arc::ptr_eq(&read.erase_masks(), &cut.erase_masks()));
+    }
 }
 
 #[tokio::test]

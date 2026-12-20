@@ -138,7 +138,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "(?s)if suffix\\.is_some\\(\\) && cut != root\\.cut\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUFFIX_CUT,[^;]*;\\s*\\}\\s*read_prefix\\(root, suffix, selected, RowPrefix::at\\(root, selected\\)\\).*?match suffix \\{\\s*None => \\{\\s*let snapshot = match rows \\{\\s*RowPrefix::Whole => snapshot,.*?\\(snapshot, Arc::clone\\(&root\\.meta\\)\\)\\s*\\},\\s*Some\\(suffix\\) => \\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?, Arc::clone\\(suffix\\.meta\\)\\),\\s*\\};.*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)"
+        "a read over a suffix takes the suffix's metadata and a read at the root's cut the root's": "(?s)if suffix\\.is_some\\(\\) && cut != root\\.cut\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUFFIX_CUT,[^;]*;\\s*\\}\\s*read_prefix\\(root, suffix, selected\\).*?match suffix \\{\\s*None => \\{\\s*let snapshot = match RowPrefix::at\\(root, cut\\) \\{\\s*RowPrefix::Whole => snapshot,.*?\\(snapshot, Arc::clone\\(&root\\.meta\\)\\)\\s*\\},\\s*Some\\(suffix\\) => \\(snapshot\\.with_staged\\(suffix\\.writes\\)\\?, Arc::clone\\(suffix\\.meta\\)\\),\\s*\\};.*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)"
       }
     },
     {
