@@ -3645,6 +3645,47 @@ fn scoped_vector_pages(
 }
 
 #[test]
+fn a_delayed_vector_refill_expires_the_staged_winner_without_unmasking_its_base() {
+    use rtdb_typed::query::Staged;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let mut definition = scoped_vector_table(rtdb_typed::model::PLACE);
+    let Mutation::DefineGoverned { def, .. } = &mut definition else { unreachable!() };
+    def.expires = true;
+    apply(&mut db, 1, vec![definition]);
+    let mut winner = scoped_vector(b"one", 1, (1.0, 0.0), "keep", b"");
+    apply(&mut db, 2, vec![
+        put_scoped_vector(winner.clone()),
+        put_scoped_vector(scoped_vector(b"one", 2, (0.0, 1.0), "keep", b"")),
+        put_scoped_vector(scoped_vector(b"two", 3, (1.0, 0.0), "keep", b"")),
+    ]);
+    winner.expires = Some(5);
+    let mut query = scoped_vector_query(&[b"one", b"two"], Staged::new(vec![winner], vec![]).unwrap());
+    let Shape::Vector { limit, .. } = &mut query.shape else { unreachable!() };
+    *limit = 1;
+    let scope = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() });
+    let capture = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope,
+        1 << 20, db.cut().system_time, None)).unwrap();
+    let first = capture(&db);
+    let Answer::Nearest { page, served } = &first.result.answers[0].answer else { unreachable!() };
+    assert_eq!((page.rows[0].0.0.id[0], served.examined), (1, 2));
+    let guard = first.recorded_answers[0].clone().unwrap().guard();
+    let visibility = scope.clone().for_decision();
+    let check = |db: &mut MemoryDatabase, time: u8| db.submit(&Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+        guards: vec![guard.clone()], ops: Vec::new(), alternative: None, within: None,
+    }, [4; 32], &visibility, Timestamp(i64::from(time)));
+    assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
+    assert!(matches!(check(&mut db, 5), Err(Refusal::AssertFailed { guard: 0, .. })));
+    apply(&mut db, 6, vec![put_scoped_vector(scoped_vector(b"two", 4, (1.0, 0.0), "keep", b""))]);
+    let fresh = capture(&db);
+    let Answer::Nearest { page, served } = &fresh.result.answers[0].answer else { unreachable!() };
+    assert_eq!((page.rows[0].0.0.id[0], served.examined), (2, 1));
+    assert!(page.resume.is_none());
+}
+
+#[test]
 fn a_place_scoped_nearest_read_ranks_only_admitted_places_like_its_exact_reference() {
     use rtdb_typed::query::Staged;
     use rtdb_value::labels::LabelScope;
