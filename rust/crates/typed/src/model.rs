@@ -89,7 +89,7 @@ macro_rules! total_float {
         impl Serialize for $name {
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 if serializer.is_human_readable() {
-                    serializer.serialize_u64(self.order_key())
+                    serializer.serialize_str(&format!("{:016x}", self.order_key()))
                 } else {
                     self.0.serialize(serializer)
                 }
@@ -101,7 +101,11 @@ macro_rules! total_float {
                 if !decoder.is_human_readable() {
                     return <$float>::deserialize(decoder).map(Self);
                 }
-                let key = u64::deserialize(decoder)?;
+                let text = String::deserialize(decoder)?;
+                if text.len() != 16 || !text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                    return Err(serde::de::Error::custom("expected a 16-digit lowercase float key"));
+                }
+                let key = u64::from_str_radix(&text, 16).map_err(serde::de::Error::custom)?;
                 #[allow(clippy::cast_possible_truncation)]
                 let value = Self(rtdb_value::float_order::f64_from_key(key) as $float);
                 if value.order_key() != key {
@@ -155,7 +159,7 @@ mod float_tests {
 
     #[test]
     fn persisted_keys_reflect_order_and_binary_samples_keep_payloads() {
-        let samples = [f64::NEG_INFINITY, -0.0, 0.0, f64::INFINITY, f64::NAN,
+        let samples = [f64::NEG_INFINITY, -0.0, 0.0, f64::from_bits(1), f64::INFINITY, f64::NAN,
             f64::from_bits(0xfff0_0000_0000_0001)];
         for x in samples.map(F64) {
             let encoded = serde_json::to_string(&x).unwrap();
@@ -163,10 +167,12 @@ mod float_tests {
             let physical = bincode::serialize(&x).unwrap();
             assert_eq!(bincode::deserialize::<F64>(&physical).unwrap().0.to_bits(), x.0.to_bits());
             for y in samples.map(F64) {
-                assert_eq!(x == y, encoded == serde_json::to_string(&y).unwrap());
+                assert_eq!(x.cmp(&y), encoded.cmp(&serde_json::to_string(&y).unwrap()));
             }
         }
         assert!(serde_json::from_str::<F64>("0").is_err());
+        assert!(serde_json::from_str::<F64>(r#""0000000000000000""#).is_err());
+        assert!(serde_json::from_str::<F64>(r#""FFFFFFFFFFFFFFFF""#).is_err());
         assert!(serde_json::from_str::<F64>("null").is_err());
         assert!(serde_json::from_value::<F32>(serde_json::to_value(F64(1.0 + f64::EPSILON)).unwrap()).is_err());
     }

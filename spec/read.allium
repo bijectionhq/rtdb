@@ -126,7 +126,7 @@
 -- The bounded in-memory evidence neither supplies a row nor suppresses live segments or another published file.
 -- Typed floats and vector components use the value total order.
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
--- Human-readable typed float identities use the unsigned binary64 order key, widening vector components exactly.
+-- Human-readable typed float identities use the unsigned binary64 order key as 16 lowercase hexadecimal digits, widening vector components exactly.
 -- Decoding rejects keys that fail to round-trip at the declared width, including alternate NaN keys.
 -- Physical binary samples retain their original payload bits.
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
