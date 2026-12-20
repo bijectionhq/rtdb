@@ -592,13 +592,9 @@ impl<'a> Candidate<'a> {
         match written {
             Written::Put(mut cells, expires_at) => {
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
-                let until = expires_at.map_or(valid.upper(), |at| at.clamp(valid.lower(), valid.upper()));
-                if until > valid.lower() {
-                    writes.push((Interval::new(valid.lower(), until)?, Some(cells)));
-                }
-                if until < valid.upper() {
-                    writes.push((Interval::new(until, valid.upper())?, None));
-                }
+                let (live, expired) = put_intervals(valid, expires_at)?;
+                if let Some(span) = live { writes.push((span, Some(cells))); }
+                if let Some(span) = expired { writes.push((span, None)); }
             }
             Written::Delete(carried) => {
                 units.clone_from(carried);
@@ -1170,7 +1166,15 @@ fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
     Ok(())
 }
 
-fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
+/// The stored put and trailing deletion, either of which can be absent.
+pub(super) fn put_intervals(valid: Interval, expires_at: Option<Timestamp>) -> Result<(Option<Interval>, Option<Interval>)> {
+    let until = expires_at.map_or(valid.upper(), |at| at.clamp(valid.lower(), valid.upper()));
+    let live = (until > valid.lower()).then(|| Interval::new(valid.lower(), until)).transpose()?;
+    let expired = (until < valid.upper()).then(|| Interval::new(until, valid.upper())).transpose()?;
+    Ok((live, expired))
+}
+
+pub(super) fn expiry(time: Timestamp, ttl: u64) -> Result<Timestamp> {
     let duration = i64::try_from(ttl).ok().filter(|ttl| *ttl > 0);
     duration.and_then(|ttl| time.0.checked_add(ttl)).map(Timestamp).ok_or_else(|| {
         Anomaly::from_code(crate::errors::INVALID_TTL, "TTL must be a positive interval in the timestamp range")
