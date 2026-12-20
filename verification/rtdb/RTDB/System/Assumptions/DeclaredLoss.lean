@@ -1,4 +1,5 @@
 import Logkeeper.Settlement
+import Logkeeper.Served
 import RTDB.Log.Logkeeper
 import RTDB.Serve.Lease
 import RTDB.System.Assumptions
@@ -58,6 +59,48 @@ theorem control_residue_raises_an_incident_above_the_frontier :
   obtain ⟨-, -, at_frontier, -⟩ := Logkeeper.Settlement.Frontier.served_settles () [(), (), ()] 2 2 ()
     (Logkeeper.Settlement.Frontier.Holds.intro (by decide) rfl) _ rfl
   exact ⟨by simpa using above, by simpa using at_frontier⟩
+
+section ServedReplay
+
+open _root_.Logkeeper.Served
+
+/-- After the first recorded loss, even a larger delayed Kept cannot
+change what Revocations::serve or settlement discovery sees. This
+compares two durable replay prefixes, not a queued decision with a
+durable one. The caller projects one existing (database, segment) tail. -/
+theorem late_keep_after_loss (prior later : List Event) (f through p : Nat)
+    (first : (prior.foldl step Tail.init).lost = none) :
+    ((((prior ++ [.revoked f]) ++ [.kept through]) ++ later).foldl step Tail.init).observe p =
+      (((prior ++ [.revoked f]) ++ later).foldl step Tail.init).observe p := by
+  apply substitute_replay
+  rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+  have recorded : ((prior ++ [Event.revoked f]).foldl step Tail.init).lost = some f := by
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+    simp [step, first, no_loss_live prior first]
+    unfold Tail.lose
+    split <;> rfl
+  generalize (prior ++ [Event.revoked f]).foldl step Tail.init = t at recorded ⊢
+  cases t with
+  | mk w k l =>
+    change l = some f at recorded
+    subst l
+    simp only [step]
+    split <;> rfl
+
+/-- A refused attempt can owe a Claim record. Once a loss is recorded,
+a request crossing it revokes even if the outstanding claim survived.
+The caller still has to append durably before it can raise the incident. -/
+theorem crossing_after_replay (prefix : List Event) (f p : Nat)
+    (recorded : (prefix.foldl step Tail.init).lost = some f) (above : f < p) :
+    let replay := prefix.foldl step Tail.init
+    replay.pending = false ∧ replay.lost.filter (fun bound => decide (bound < p)) = some f ∧
+      ((prefix ++ [.claim p]).foldl step Tail.init).w.incidents = [0] := by
+  dsimp only
+  refine ⟨?_, ?_, claim_above_loss_once prefix recorded above⟩
+  · simp [Tail.pending, recorded]
+  · simp [recorded, above]
+
+end ServedReplay
 
 /-! ## X-10, composed: `aLoss` keeps an acknowledged segment unlost -/
 

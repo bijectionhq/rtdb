@@ -533,6 +533,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replayed_loss_before_a_delayed_keep_still_refuses_the_first_crossing() {
+        let world = world();
+        let (reader, _) = process(&world);
+        let db = DbId(DB.as_u128());
+        let segment = SegmentId(5);
+        reader.serve(DB, segment, Lsn(1), claim(2)).await.unwrap();
+        {
+            // The writer is gone after the records landed, before local apply.
+            let mut turn = reader.log().await.unwrap();
+            let log = turn.take().unwrap();
+            log.append(&[
+                ServedRecord::Revoked { db, segment, frontier: Lsn(3) },
+                ServedRecord::Kept { db, segment, through: Lsn(2) },
+            ]).await.unwrap();
+        }
+        reader.serve(DB, segment, Lsn(1), claim(3)).await.unwrap();
+        assert!(reader.raised().is_empty());
+        assert!(reader.open_databases().is_empty());
+        reader.serve(DB, segment, Lsn(1), claim(4)).await.unwrap_err();
+        reader.serve(OTHER, segment, Lsn(1), claim(4)).await.unwrap();
+        let (reopened, _) = process(&world);
+        assert_eq!(reopened.open().await.unwrap(), vec![OTHER]);
+        reopened.serve(DB, segment, Lsn(1), claim(4)).await.unwrap_err();
+        assert_eq!(reopened.raised(), vec![RevocationIncident { db, segment, claim: claim(4), frontier: Lsn(3) }]);
+    }
+
+    #[tokio::test]
     async fn a_restarted_process_replays_its_feed_and_settles_the_claims_it_served_before_it_died() {
         let world = world();
         {
