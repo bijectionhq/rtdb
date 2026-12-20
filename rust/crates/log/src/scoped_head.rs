@@ -1563,13 +1563,17 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            if condition == Condition::Absent || bytes.len() != 16 { return Err(malformed()); }
+            if condition == Condition::Absent || !kind.valid_payload(&bytes) { return Err(malformed()); }
             // Equal cursor values can recur. Read-back cannot identify the winning reservation.
             #[cfg(feature = "sim")]
-            let lower = u128::from_be_bytes(bytes.as_ref().try_into().map_err(|_| malformed())?);
+            let last = match kind {
+                MaintenanceCursor::Retirement => u128::from_be_bytes(bytes.as_ref().try_into().map_err(|_| malformed())?)
+                    .checked_sub(1).map(SegmentId),
+                MaintenanceCursor::Orphan => None,
+            };
             let tag = self.store.put_if(&key, bytes, condition).await?;
             #[cfg(feature = "sim")]
-            if kind == MaintenanceCursor::Retirement && let Some(last) = lower.checked_sub(1).map(SegmentId)
+            if let Some(last) = last
                 && let Some((_, _, hit)) = self.lost_cursor.lock().expect("cursor simulation")
                     .take_if(|(database, ids, _)| *database == db.db && ids.contains(&last))
             {
@@ -2058,6 +2062,36 @@ mod tests {
         b.put_directory(&domain, zero.clone(), Condition::Matches(tag.clone())).await.unwrap();
         assert_eq!(a.put_directory(&domain, next, Condition::Matches(tag)).await, Err(RegisterError::Lost));
         assert_eq!(open().get_directory(&domain).await.unwrap().unwrap().0, zero);
+    }
+
+    #[test]
+    fn only_the_orphan_slot_accepts_a_bounded_link_checkpoint() {
+        use logkeeper::HeadRegister;
+        use logkeeper_contract::NoRoots;
+        use MaintenanceCursor::{Orphan, Retirement};
+
+        with_scoped_cell(async |cell| {
+            let scope = cell.scope();
+            let db = DbRef { cell: scope.cell, pool: scope.pool, db: DbId(42) };
+            let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
+            let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+            let seal = SealEnvelope::new(&db, cold.version, Next::Hot { checkpoint: None, last_allowed: None });
+            let (head, writer) = log.seal(seal).await.unwrap().into_parts();
+            // The adapter admits shape only. Logkeeper checks the binding against the fresh page.
+            let mut payload = vec![0; 73];
+            payload[55] = 1;
+            writer.unwrap().segment().genesis.header().put(&mut payload);
+            let payload = Bytes::from(payload);
+            let (zero, tag) = registers.get_cursor(&db, Orphan).await.unwrap().unwrap();
+            let (_, retirement) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
+            assert_eq!(registers.put_cursor(&db, Retirement, payload.clone(), Condition::Matches(retirement)).await, Err(malformed()));
+            assert_eq!(registers.put_cursor(&db, Orphan, payload.slice(..73), Condition::Matches(tag.clone())).await, Err(malformed()));
+            let saved = registers.put_cursor(&db, Orphan, payload.clone(), Condition::Matches(tag.clone())).await.unwrap();
+            assert_eq!(registers.put_cursor(&db, Orphan, zero.clone(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
+            assert_eq!(registers.get_cursor(&db, Orphan).await.unwrap().unwrap().0, payload);
+            registers.put_cursor(&db, Orphan, zero, Condition::Matches(saved)).await.unwrap();
+            assert_eq!(registers.read(&db, None).await.unwrap().head, head);
+        });
     }
 
     #[tokio::test]

@@ -150,6 +150,11 @@
 -- RTDB reports Logkeeper's storage denial and its own store's denial as the one storage permission refusal, which is never retried.
 -- A port that returns an RTDB store denial to Logkeeper keeps it a typed denial, never an unreachable or absent read.
 -- Missing required register data is a permanent integrity failure.
+-- Scoped maintenance writes require the prior tag in the selected database and cursor kind.
+-- Retirement stores exactly a 16-byte lower bound.
+-- Only the orphan slot may extend that bound with a Logkeeper link checkpoint (2048 bytes total at most).
+-- The adapter checks shape, leaving the installation and ordered page binding to Logkeeper under intact protocol-only writes.
+-- Losing a reply requires a fresh read and neither a saved link nor a page advance proves deletion.
 -- A point asks for the signed packet and one record at the selected physical position.
 -- Verify the nominated database, segment, writer binding, replication, span, segment cutoff, committed or fenced bound, header, record commitment and positioned path before returning the frame.
 -- A reader keeps the actual signed commit even when a compatible later seal exists.
