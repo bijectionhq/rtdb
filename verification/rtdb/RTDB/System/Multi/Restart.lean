@@ -24,6 +24,22 @@ def surviving {K Wk R X : Type} [DecidableEq K] (s : _root_.Logkeeper.Ideal.Sys 
     (checkpoint cut : Nat) : List R :=
   ((events some (_root_.Logkeeper.Ideal.history s) cut).drop checkpoint).map Prod.snd
 
+/-- Erase the position tags before evaluating a concrete history. This
+avoids reducing the growing event prefix through each appended singleton. -/
+private theorem surviving_eq {K Wk R X : Type} [DecidableEq K]
+    (s : _root_.Logkeeper.Ideal.Sys K Wk R X) (checkpoint cut : Nat) :
+    surviving s checkpoint cut =
+      ((List.range cut).drop checkpoint).map (fun i => _root_.Logkeeper.Ideal.history s (i + 1)) := by
+  have positions (h : Nat → R) :
+      events some h cut = (List.range cut).map (fun i => (i + 1, h (i + 1))) := by
+    induction cut with
+    | zero => rfl
+    | succ n ih =>
+      rw [events, ih, List.range_succ, List.map_append]
+      rfl
+  rw [surviving, positions, ← List.map_drop, List.map_map]
+  rfl
+
 /-- At the committed cut, the surviving records in a later ideal state
 decode to the actual emitted frames. The writer may already have restarted.
 The opening is the acknowledged prefix and the recovered end is the cut.
@@ -70,6 +86,16 @@ def throughCut (cut : Nat) (rs : Schedule.RS) : List Entry → List Entry
   | e :: es =>
     if rs.lsn < cut then e :: throughCut cut (Schedule.absorb rs e) es else []
 
+/-- Use recorder refinement instead of reducing every writer transition
+to compare the two lists of frames. -/
+private theorem recorded_frames {start : W} {entries : List Entry}
+    (seated : Schedule.Reachable fixed start) (empty : start.log = [])
+    (sent : Schedule.submitLog start entries = some (entries.foldl advance start)) :
+    (entries.foldl advance start).frames = (entries.foldl Recorder.record start.base).frames := by
+  have recEq := (Schedule.refines seated entries (Schedule.submitted sent)).2.2.2
+  rw [empty, List.nil_append] at recEq
+  exact congrArg Recorder.frames recEq
+
 namespace Primary
 
 open NativeHistory.Writes.Primary
@@ -80,6 +106,18 @@ def restartLog : List Entry := throughCut 13 live.base.rs live.log
 
 def claimed : W := Schedule.step fixed old (.claim opening 0)
 
+private theorem submitted :
+    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) := rfl
+
+private theorem decoded {R : Type} (row : Nat → R) (frame : R → Option Frame)
+    (codec : ∀ p, frame (row p) = NativeHistory.atLsn p) :
+    (surviving (NativeHistory.finalState row) 3 13).mapM frame =
+      some (((restartLog.foldl Recorder.record claimed.base).frames.drop claimed.base.frames.length).map
+        (Frame.shift 40)) := by
+  rw [surviving_eq]
+  change [row 4,row 5,row 6,row 7,row 8,row 9,row 10,row 11,row 12,row 13].mapM frame = _
+  simp only [List.mapM_cons, codec] <;> rfl
+
 theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
     (codec : ∀ p, frame (row p) = NativeHistory.atLsn p) :
     (RetirementA.suffix row).mapM frame = some ((NativeHistory.frames.drop 3).take 10) := by
@@ -88,11 +126,11 @@ theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
   have cut := ideal_restart NativeHistory.injective (NativeHistory.reachable row)
     (S := 2) rfl (NativeHistory.live_installed row) ⟨13, 3, 15⟩
     (NativeHistory.committed row) (NativeHistory.extension row) rfl (by decide)
-    claimed (by decide) seated rfl restartLog rfl 40 frame (by
-      change [row 4,row 5,row 6,row 7,row 8,row 9,row 10,row 11,row 12,row 13].mapM frame = _
-      simp only [List.mapM_cons, codec] <;> rfl)
+    claimed (by decide) seated rfl restartLog submitted 40 frame (decoded row frame codec)
   rw [RetirementA.suffix_eq]
-  exact cut.1
+  have projected := cut.1
+  rw [surviving_eq, recorded_frames seated rfl submitted] at projected
+  exact projected
 
 /-- The suffix contains the publication. Losing its header refuses decoding.
 Reading the extended head as the old cut instead introduces two more records. -/
@@ -103,6 +141,7 @@ theorem missing_publication :
     (surviving (NativeHistory.finalState row) 3 13).length = 10 := by
   intro row
   rw [RetirementA.suffix_eq]
+  rw [surviving_eq, surviving_eq, List.length_map, List.length_map]
   exact ⟨rfl, rfl, rfl⟩
 
 end Primary
@@ -121,6 +160,18 @@ def restartLog : List Entry := throughCut 17 live.base.rs live.log
 
 def claimed : W := Schedule.step fixed lost (.claim taken 0)
 
+private theorem submitted :
+    Schedule.submitLog claimed restartLog = some (restartLog.foldl advance claimed) := rfl
+
+private theorem decoded {R : Type} (row : Nat → R) (frame : R → Option Frame)
+    (codec : ∀ p, frame (row p) = NativeHistory.alternateAt p) :
+    (surviving (NativeHistory.Alt.finalState row) 11 17).mapM frame =
+      some (((restartLog.foldl Recorder.record claimed.base).frames.drop claimed.base.frames.length).map
+        (Frame.shift 40)) := by
+  rw [surviving_eq]
+  change [row 12,row 13,row 14,row 15,row 16,row 17].mapM frame = _
+  simp only [List.mapM_cons, codec] <;> rfl
+
 theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
     (codec : ∀ p, frame (row p) = NativeHistory.alternateAt p) :
     (RetirementA.alternateSuffix row).mapM frame = some ((NativeHistory.alternate.drop 11).take 6) := by
@@ -128,11 +179,11 @@ theorem restart_frames {R : Type} (row : Nat → R) (frame : R → Option Frame)
   have cut := ideal_restart NativeHistory.injective (NativeHistory.Alt.reachable row)
     (S := 3) (time := NativeHistory.Alt.installedAt) rfl rfl ⟨17, 11, 19⟩
     (NativeHistory.Alt.committed row) (NativeHistory.Alt.extension row) rfl (by decide)
-    claimed (by decide) seated rfl restartLog rfl 40 frame (by
-      change [row 12,row 13,row 14,row 15,row 16,row 17].mapM frame = _
-      simp only [List.mapM_cons, codec] <;> rfl)
+    claimed (by decide) seated rfl restartLog submitted 40 frame (decoded row frame codec)
   rw [RetirementA.alternateSuffix_eq]
-  exact cut.1
+  have projected := cut.1
+  rw [surviving_eq, recorded_frames seated rfl submitted] at projected
+  exact projected
 
 end Alternate
 
