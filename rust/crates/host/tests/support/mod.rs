@@ -30,14 +30,16 @@ use rustls::pki_types::CertificateDer;
 
 /// Passive deterministic fault decorator over any [`SegmentKeys`] handle.
 struct FaultySegmentKeys {
+    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
     inner: Arc<dyn SegmentKeys>,
     consultation: Consultation,
     process: ProcessIdentity,
 }
 
 impl FaultySegmentKeys {
-    fn new(inner: Arc<dyn SegmentKeys>, consultation: Consultation, process: ProcessIdentity) -> Self {
+    fn new(inner: Arc<dyn SegmentKeys>, consultation: Consultation, process: ProcessIdentity, effects: &Effects) -> Self {
         Self {
+            clock: Arc::clone(effects.monotonic()),
             inner,
             consultation,
             process,
@@ -132,13 +134,15 @@ impl SegmentKeys for FaultySegmentKeys {
     }
 
     fn list_page<'a>(
-        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
         Box::pin(async move {
+            let start = self.clock.now();
             let site = CallSite::new("segment-keys", "list_page", db.0.to_string());
             let lose_ack = self.consultation.consult_call_async(&self.process, &site).await
                 .map_err(|error| SegmentKeyError::Unavailable(error.to_string()))?;
-            let result = self.inner.list_page(db, after, limit).await?;
+            let remaining = remaining.saturating_sub(self.clock.now().saturating_duration_since(start));
+            let result = self.inner.list_page(db, after, limit, remaining).await?;
             if lose_ack {
                 return Err(SegmentKeyError::Unavailable(
                     "rtdb.segment-keys/ack-lost: deterministic fault lost list_page ack".into(),
@@ -287,6 +291,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             let DomainMedia { storage, due_keys, session_state } = domain;
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Node(NodeProviders {
+                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone(), &effects)),
                 effects,
                 cloudwatch,
                 identity,
@@ -295,7 +300,6 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
-                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone())),
                 domain: DomainMedia { storage, due_keys, session_state },
                 region_recovery,
                 network: Arc::new(FaultyNetwork::new(network, consultation.clone(), process)) as Arc<dyn Network>,
@@ -323,6 +327,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             };
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Follower(FollowerProviders {
+                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone(), &effects)),
                 effects,
                 cloudwatch,
                 identity,
@@ -331,7 +336,6 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
                 heads: Arc::new(FaultyRegisters::new(ArcObjects(heads), consultation.clone(), process.clone())),
                 log: KeeperBoundary::standard(Arc::new(FaultyKeepers::new(ArcKeeperPort(port), consultation.clone(), process.clone())), placement),
                 keeper_verifier,
-                segment_keys: Arc::new(FaultySegmentKeys::new(segment_keys, consultation.clone(), process.clone())),
                 storage,
                 due_keys,
                 session_state,

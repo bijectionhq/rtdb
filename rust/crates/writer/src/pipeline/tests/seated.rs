@@ -779,7 +779,7 @@ impl logkeeper_contract::SegmentKeys for RacingDelete {
     }
 
     fn list_page<'a>(
-        &'a self, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize,
+        &'a self, _: logkeeper_contract::DbId, _: Option<logkeeper_contract::SegmentId>, _: usize, _: std::time::Duration,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
         panic!("unexpected list_page in isolated test port")
     }

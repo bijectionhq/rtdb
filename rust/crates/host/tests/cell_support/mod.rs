@@ -1026,9 +1026,9 @@ impl SegmentKeys for CreatedKeys {
     }
 
     fn list_page<'a>(
-        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize,
+        &'a self, db: logkeeper_contract::DbId, after: Option<logkeeper_contract::SegmentId>, limit: usize, remaining: std::time::Duration,
     ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_contract::ListedSegmentKeyPage, logkeeper_contract::SegmentKeyError>> {
-        self.home.list_page(db, after, limit)
+        self.home.list_page(db, after, limit, remaining)
     }
 
     fn inspect_live<'a>(
