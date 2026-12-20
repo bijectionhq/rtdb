@@ -2073,6 +2073,64 @@ theorem Suffix.loss_cut (tail : Suffix line src i n xs j k ys)
     exact tail.short_read pub binding read prior folded (.retry request) duration available
       (Nat.lt_of_le_of_lt (within.trans (Nat.le_of_eq cut)) above)
 
+/-- A requested occurrence at a loss cut cannot turn into a miss
+through replacement. Only the covered branch needs a physical opening.
+A short read stays behind, including between this reader and the loss
+frontier. Material failure exposes no directory at all. -/
+theorem Suffix.loss_replacement (tail : Suffix line src i n xs j k ys)
+    (pub : Protected line src store i n ⟨m, Retained.project (events xs)⟩ ref)
+    (binding : Binding store) (read : Opened store ref)
+    (prior : Run line src i n xs) (folded : materialize src xs = some m)
+    {t segment p : Nat} {loss : LostRec Nat B} (inj : ChainInjective H)
+    (lost : (states t).lost segment = some loss) (earlier : j ≤ t)
+    (within : k ≤ (states t).frontier) (positive : 0 < p)
+    (tx : Retained.Tx A) (duration : Nat) (available : Bool)
+    (opened : p ≤ k → ∃ frame group,
+      openSlot src.basis src.openFrame (loss.root p, p) = some frame ∧
+      streamEvents src.basis src.codec.events frame = some group ∧
+      Retained.Event.tx tx ∈ group)
+    (replacement : Directory A)
+    (admit : Logkeeper.Fold.guarded Directory.permits Directory.step replacement (events ys))
+    (reads : ∀ path : List (Retained.Event A),
+      Logkeeper.Fold.guarded Directory.permits Directory.step
+        (directory (Retained.project (events (xs ++ ys)))) path →
+      ∀ q n, (path.foldl Directory.step (directory (Retained.project (events (xs ++ ys))))).probe
+        (q, n, true, true) =
+        (path.foldl Directory.step ((events ys).foldl Directory.step replacement)).probe
+          (q, n, true, true)) :
+    ∃ other, (events ys).foldlM (Logkeeper.Fold.guardStep Directory.permits Directory.step)
+      replacement = some other ∧
+      let answer := (materialize src (xs ++ ys)).map (fun _ =>
+        other.observe (.retry tx.request) duration available (decide (p ≤ k)))
+      answer ≠ some .miss ∧
+      (loss.through < p → answer =
+        (materialize src (xs ++ ys)).map (fun _ => Retained.Observation.behind)) := by
+  let actual := directory (Retained.project (events (xs ++ ys)))
+  obtain ⟨other, ran, same⟩ :=
+    (Directory.selected_iff actual replacement (events ys)).mpr ⟨admit, reads⟩
+  have probes := Directory.all_probes (x := actual) (y := other)
+    ((Directory.cuts_iff actual other).mp same [] trivial)
+  have obs := congrArg Prod.fst (Option.some.inj
+    (probes (.retry tx.request, duration, available, decide (p ≤ k))))
+  have eq : (replay src read.view ys).map (fun pair =>
+      pair.2.observe (.retry tx.request) duration available (decide (p ≤ k))) =
+      (materialize src (xs ++ ys)).map (fun _ =>
+        other.observe (.retry tx.request) duration available (decide (p ≤ k))) := by
+    rw [(tail.installed pub binding read prior folded).2.1]
+    cases materialize src (xs ++ ys) with
+    | none => rfl
+    | some _ => exact congrArg some obs
+  obtain ⟨_, kept, behind⟩ := tail.loss_cut pub binding read prior folded inj lost earlier
+    within positive tx.request duration available
+  refine ⟨other, ran, ?_, fun above => eq.symm.trans (behind above)⟩
+  intro miss
+  obtain ⟨_, _, caught, _, excludes⟩ :=
+    (tail.miss pub binding read prior folded tx.request duration available
+      (decide (p ≤ k))).mp (eq.trans miss)
+  have covered := of_decide_eq_true caught
+  obtain ⟨frame, group, physical, decoded, member⟩ := opened covered
+  exact excludes tx (kept covered physical decoded member) rfl
+
 /-- The timeline interval contains every intervening installation and
 may include interrupted opens. Only the final reader needs to have opened.
 Coverage compares physical positions before mapping into stream versions. -/
@@ -3088,6 +3146,7 @@ end Witnesses
 #print axioms Suffix.selected_summary
 #print axioms Suffix.summary
 #print axioms Suffix.new_order
+#print axioms Suffix.loss_replacement
 #print axioms Suffix.loss_cut
 #print axioms Suffix.successors
 #print axioms repeated_effects
