@@ -49,7 +49,7 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             if self.decoded.as_ref().is_none_or(|(held, ..)| *held != index) {
                 if !block.overlaps(lo, hi, self.zones) { continue; }
                 self.decoded = None;
-                let bytes = *self.store.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
+                let bytes = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
                 if bytes > *scratch {
                     budget.charge(bytes - *scratch)?;
                     *scratch = bytes;
@@ -100,7 +100,7 @@ impl InstantSeriesManifest {
         let mut blocks = BTreeMap::new();
         for (key, store) in &self.series {
             for (index, block) in store.blocks().iter().enumerate() {
-                admission.charge(*store.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?)?;
+                admission.charge(store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes)?;
                 for (origin, sample) in block.versioned_samples()?.into_iter().filter(|(_, row)| selected(row)) {
                     admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
                     let address = (origin, key.clone(), sample.at_micros);
@@ -824,7 +824,7 @@ impl super::PersistedTimeSeriesStore {
                 output.append_entry(block.clone())?;
                 continue;
             }
-            let extent = *self.decode_bytes.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
+            let extent = self.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
             if starts.len() + block.row_count > 16384 || bytes.saturating_add(extent) > 8 * 1024 * 1024 {
                 output.append_run(&mut run)?;
                 starts.clear();

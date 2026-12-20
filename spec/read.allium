@@ -73,6 +73,8 @@
 -- Only delivery seeks from the anchor and stops at lookahead.
 -- Replay consumes complete covers without seeking payloads and still examines intervening edits for transient competitors.
 -- Use an inline cover only at or after its latest retained creation or mask delta, rebuilding after rewind and slot projection.
+-- A mask advances the covered cut only for a recorded change and removes a start only for its newest physical slot.
+-- Apply each successful block repair before suspending for another block, even if a later load refuses.
 -- Otherwise stream the resolved address in order through the same range commitment, including when a staged operation masks its last row.
 -- Ordering repeats the selection against the predecessor and rejects changed origins, vacancy or horizons.
 -- A recorded series answer cannot be downgraded to an ordinary live row witness.

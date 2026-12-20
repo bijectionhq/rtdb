@@ -234,7 +234,13 @@ The cursor relies on immutable cut contents and binds the system clock as well a
 Recording and replay commit the complete selection to retain origin and unit evidence even beyond the returned page.
 For All and Overlaps, each resolved memory timeline and the latest inline view own a persistent signed radix index.
 The latter covers retained cuts from the maximum creation or remaining mask delta onward, since compacted base masks apply throughout retained history.
-Rewind across that boundary rebuilds from retained blocks, and interrupted standalone mask changes discard evidence before suspension.
+Rewind across that boundary rebuilds from retained blocks.
+Each inline extent also shares one immutable signed start per physical slot across manifest clones.
+After recording a nonempty delta, repair consults only its submitted bits, including any redundant ones, and removes only matching chain tails before another block load can suspend or refuse.
+For B blocks, S distinct starts and M submitted bits this costs one identity lookup in O(log(B + 1)) per addressed block and M chain searches in O(log(S + 1)) each, plus at most 64 branch levels per winning removal and their summary work.
+Duplicate-only deltas skip repair.
+This excludes bitmap subtraction against earlier deltas, block discovery and decoding, manifest copies and projection.
+The ordered transaction already holds disjoint displacement intervals and removes them directly, advancing the cover boundary from accepted masks.
 Checkpoint admission and erasure rewrites derive fresh roots from validated inline samples.
 Ordered edits remove the reduced intervals before inserting surviving replacements.
 Recording and replay walk the gaps between reduced masks and merge visible surviving puts at origin zero.
@@ -267,6 +273,8 @@ Staged validation, delivery and cold scans check their own candidates, including
 Index storage includes linear nodes, labels and attachment digests, with shared unchanged subtrees.
 Admission hashes sample bytes and replacements copy paths, while rewind can decode the entire retained series.
 Fallback reads every candidate in the affected window and hashes the visible sample bytes.
+Sum the expanded extents over actual block opens including repeats for decode charges, while scratch uses their maximum.
+Two uncovered histories can agree through lookahead and every subsequent slot except the final visible leaf, where a different origin changes the recorded commitment.
 Neither address enumeration nor history validation is bounded by the page limit.
 
 A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.

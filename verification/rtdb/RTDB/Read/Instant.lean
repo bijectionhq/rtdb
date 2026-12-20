@@ -405,6 +405,33 @@ theorem latest_slot {created masked : Nat → Prop} {last : Nat}
   · rintro ⟨rfl, live⟩
     exact ⟨member, live⟩
 
+/-- Encode physical (block, slot) identities by naturals. For a fixed start,
+count all submitted probes, including bits for unrelated starts, and
+observe whether the physical tail was removed. -/
+def maskRepair (tail : Nat) : List Nat → Bool × Nat
+  | [] => (false, 0)
+  | slot :: rest =>
+    let next := maskRepair tail rest
+    (decide (slot = tail) || next.1, next.2 + 1)
+
+theorem maskRepair_work (tail : Nat) (bits : List Nat) :
+    ((maskRepair tail bits).1 = true ↔ tail ∈ bits) ∧
+    (maskRepair tail bits).2 = bits.length := by
+  induction bits with
+  | nil => simp [maskRepair]
+  | cons slot rest ih =>
+    simp [maskRepair, ih.1, ih.2, show slot = tail ↔ tail = slot from eq_comm]
+
+theorem repaired_latest_slot {created masked : Nat → Prop} {last : Nat}
+    (member : created last) (latest : ∀ v, created v → v ≤ last)
+    (replaced : ∀ v, created v → v < last → masked v)
+    (physical : Nat → Nat) (bits : List Nat) (v : Nat) :
+    (created v ∧ ¬ (masked v ∨ physical v ∈ bits)) ↔
+      (v = last ∧ ¬ masked last ∧ (maskRepair (physical last) bits).1 ≠ true) := by
+  rw [latest_slot (masked := fun w => masked w ∨ physical w ∈ bits) member latest
+    (fun w hw lt => Or.inl (replaced w hw lt)) v]
+  simp only [not_or, ne_eq, (maskRepair_work (physical last) bits).1]
+
 /-- After rejecting a candidate, the next reverse probe loses no visible predecessor. -/
 theorem seek_before (p : Int → Prop) (t k x : Int) (le : k ≤ t)
     (gap : ∀ y, k ≤ y → y ≤ t → ¬ p y) :
