@@ -341,7 +341,7 @@ impl Query {
         if !self.admits_section() {
             return Err("A section position must continue the same committed read operator".into());
         }
-        if !self.is_describe() && def.instant_series != matches!(self.shape, Shape::InstantSeries { .. }) {
+        if !self.is_describe() && def.instant_series() != matches!(self.shape, Shape::InstantSeries { .. }) {
             return Err("Instant series require the native series operator".into());
         }
         self.predicate.check_read(def)?;
@@ -387,7 +387,7 @@ impl Query {
                 row_project(projection)?;
                 check_order(order, def)?;
                 if crate::read::primary_order(self, order) {
-                    return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time);
+                    return crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time());
                 }
                 if projection.admits_expired() {
                     return Err("Expiry requires primary row order".into());
@@ -395,7 +395,7 @@ impl Query {
                 match after {
                     Some(after) if after.0.len() == order.len() + 1 => Ok(()),
                     Some(after) if (after.0.len() == order.len() + 2
-                        || (def.valid_time && after.0.len() == order.len() + 3 && after.valid_start(order).is_some()))
+                        || (def.valid_time() && after.0.len() == order.len() + 3 && after.valid_start(order).is_some()))
                         && after.place(order).is_some_and(|place| {
                         (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
                     }) => Ok(()),
@@ -427,7 +427,7 @@ impl Query {
                 if !self.staged.is_empty() || self.section_after.is_some() {
                     return Err("A primary row page requires a committed view and a storage-key continuation".into());
                 }
-                crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time)
+                crate::read::check_primary_cursor(&self.predicate, after.as_ref(), def.valid_time())
             }
             Shape::StrictScan { cells, project: projection, .. } => {
                 if u128::from(cells.start) >= cells.end_wide() || !self.predicate.every_place()
@@ -456,7 +456,7 @@ impl Query {
             Shape::EmptyRange { index, lower, upper, .. } => {
                 if self.predicate.places.len() != 1 || !self.predicate.families.is_empty()
                     || self.predicate.filter.is_some() || self.predicate.valid != ValidSelect::All
-                    || !self.staged.is_empty() || self.section_after.is_some() || def.valid_time || def.expires
+                    || !self.staged.is_empty() || self.section_after.is_some() || def.valid_time() || def.expires
                 {
                     return Err("An empty-range read requires one explicit place of a committed table without valid time or expiry".into());
                 }
@@ -603,7 +603,7 @@ impl Query {
         let mode = Nearness::resolve(*near, *recall);
         let window = match generation {
             Some(generation) => {
-                let cursor_layout = if def.valid_time && !matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)) { 4u8 } else { 1u8 };
+                let cursor_layout = if def.valid_time() && !matches!(self.predicate.valid, crate::filter::ValidSelect::At(_)) { 4u8 } else { 1u8 };
                 let ranking = self.ranked_digest(cut, project, *limit, (cursor_layout, index, vector, mode, within));
                 RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?
             }
@@ -935,8 +935,7 @@ mod tests {
                 ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None },
             ],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,

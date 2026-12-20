@@ -596,7 +596,7 @@ async fn row_expiry_deadlines_retire_superseded_slices_in_the_replacement_append
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let mut definition = adapter_definition();
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.expires = true;
     let slice = |expires| {
         let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, b"k", expires) else { unreachable!() };
@@ -784,7 +784,7 @@ async fn a_v1_occupancy_file_requires_backfill_before_serving_a_census() {
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let mut def = adapter_definition();
-    def.valid_time = true;
+    def.valid_mode = (true).into();
     let adapter::Mutation::Put { table, mut row } = put_unit(b"prior", b"value", UNIT) else { unreachable!() };
     row.valid_from = Some(adapter::Instant::At(17));
     row.valid_to = Some(adapter::Instant::At(25));
@@ -957,7 +957,7 @@ async fn row_expiry_sweep_advances_past_a_page_that_keeps_its_row() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let mut definition = adapter_definition();
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.expires = true;
     let slice = |from, to, expires| {
         let adapter::Mutation::Put { table, mut row } = expiring_put(b"a", b"partly-live", expires) else { unreachable!() };
@@ -991,7 +991,7 @@ async fn row_expiry_sweep_does_not_repeat_a_validated_deadline_after_restart() {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let mut definition = adapter_definition();
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.expires = true;
     let slice = |from, to, expires| {
         let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, b"both", expires) else { unreachable!() };
@@ -1633,7 +1633,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
     cell.at(1_000);
     let mut definition = adapter_definition();
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     let slice = |id: &[u8], from| {
         let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
         row.valid_from = Some(adapter::Instant::At(from));

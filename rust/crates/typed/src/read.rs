@@ -643,7 +643,7 @@ pub fn membership_dependency(
     let section = section_key(def, &membership.registry.index, generation)
         .ok_or_else(|| invalid_predicate("No membership section"))?;
     let range = membership.selector.key_range(&membership.registry.place)?;
-    let valid = def.valid_time.then(|| membership_valid(membership.registry, time).section_window());
+    let valid = def.valid_time().then(|| membership_valid(membership.registry, time).section_window());
     Ok(MembershipRange {
         section, range, place: membership.registry.place.clone(), family: family.to_vec(), arity: columns.len(), member_column, valid,
     })
@@ -673,7 +673,7 @@ fn membership_columns<'a>(def: &'a TableDef, membership: MembershipOperand<'_>) 
     if def.expires {
         return Err(invalid_predicate("A place set needs a membership index without row expiry"));
     }
-    if !def.valid_time && membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All) {
+    if !def.valid_time() && membership.registry.valid.is_some_and(|valid| valid != ValidSelect::All) {
         return Err(invalid_predicate("The membership table has no valid time"));
     }
     if membership.registry.valid.is_some_and(|valid| valid.section_window().width() == 0) {
@@ -1281,7 +1281,7 @@ async fn answer_at<S: SectionSource>(
         let table = name.table_ref();
         let access = scope.for_table(captured.visibility_column(&table).is_some());
         let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
-        if defined.def.instant_series {
+        if defined.def.instant_series() {
             for &(number, query) in &selected {
                 let selection = captured.instant_selection(query, admission)?;
                 if let Some(digest) = selection.digest { series_digests.insert(number, digest); }
@@ -1860,7 +1860,7 @@ fn table_scan_properties(def: &TableDef, access: RowAccess<'_>, paged: bool) -> 
     crate::algebra::Properties::index_scan(
         Vec::new(),
         false,
-        if def.valid_time { crate::algebra::ValidTime::FixedInstant } else { crate::algebra::ValidTime::Atemporal },
+        if def.valid_time() { crate::algebra::ValidTime::FixedInstant } else { crate::algebra::ValidTime::Atemporal },
         table_disclosure(def, access),
         paged,
         None,
@@ -1981,7 +1981,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
     let Shape::Rows { order, after: None, .. } = &query.shape else {
         return Err(invalid_predicate("A binding candidate page needs an ordered selection"));
     };
-    if !crate::erase::binding::is_system_table(&query.predicate.table) || defined.def.valid_time
+    if !crate::erase::binding::is_system_table(&query.predicate.table) || defined.def.valid_time()
         || query.predicate.places.len() != 1 || !query.predicate.families.is_empty()
     {
         return Err(invalid_predicate("A binding candidate page needs one exact place on a binding table"));
@@ -2471,7 +2471,7 @@ async fn spatial_answer<S: SectionSource>(
     });
     let meta = if access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time
+        && !defined.def.valid_time()
         && !defined.def.expires
         && query.staged.is_empty()
         && !query.predicate.has_membership()
@@ -2696,7 +2696,7 @@ async fn ordered_answer<S: SectionSource>(
         for ((entry, _, keys), histories) in batch.into_iter().zip(found) {
             {
                 let mut versions = histories;
-                if defined.def.valid_time { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
+                if defined.def.valid_time() { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
                 for (version, (row, origin)) in versions {
                     // A retained key can name a row whose current ordered values have moved.
                     if !keys.iter().any(|key| plan.matches_entry(key, &row)) { continue; }
@@ -2713,7 +2713,7 @@ async fn ordered_answer<S: SectionSource>(
                             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                             return Ok((Answer::Rows { rows, resume: last }, footprint));
                         }
-                        let next_key = Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time);
+                        let next_key = Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time());
                         if let Some(cap) = max_page_bytes {
                             let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
                                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
@@ -2877,7 +2877,7 @@ async fn vector_page<S: RankedPageSource>(
     let meta = if mode.requires_exact()
         && access == RankedAccess::Unrestricted
         && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time
+        && !defined.def.valid_time()
         && !defined.def.expires
         && query.staged.is_empty()
         && !query.predicate.has_membership()
@@ -3018,7 +3018,7 @@ async fn score_vector_candidates<S: RankedPageSource>(
     loop {
         let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
-        let versions: BTreeSet<_> = batch.iter().map(|candidate| (candidate.version, defined.def.valid_time.then_some(candidate.slice))).collect();
+        let versions: BTreeSet<_> = batch.iter().map(|candidate| (candidate.version, defined.def.valid_time().then_some(candidate.slice))).collect();
         let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
         let found = captured.rows(defined, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
         for (version, (row, origin)) in found.into_iter().flatten() {
@@ -3133,7 +3133,7 @@ async fn text_page<S: RankedPageSource>(
     }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
-    let valid = if defined.def.valid_time { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
+    let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
     let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
@@ -3175,7 +3175,7 @@ async fn text_page<S: RankedPageSource>(
     let terms: Vec<_> = text.scoring_terms().collect();
     // A hidden write can make an epoch available at a previously empty place.
     let published = if access == RowAccess::All && query.staged.is_empty() && !terms.is_empty()
-        && !defined.def.valid_time
+        && !defined.def.valid_time()
         && valid.section_window().from < valid.section_window().to
     {
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
@@ -3241,7 +3241,7 @@ async fn text_page<S: RankedPageSource>(
     }
     let mut window = match boundary {
         RankBoundary::Captured(cut) => query.text_window(cut, generation.finalize().into(),
-            scored.ranking_digest(defined.def.valid_time && !matches!(valid, ValidSelect::At(_))))?,
+            scored.ranking_digest(defined.def.valid_time() && !matches!(valid, ValidSelect::At(_))))?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
     }.with_max_page_bytes(max_page_bytes);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
@@ -3256,7 +3256,7 @@ async fn text_page<S: RankedPageSource>(
             .filter(|hit| {
                 // Untimed postings carry physical commit slices, not logical row starts.
                 let start = match hit.document {
-                    Document::Stored { slice, .. } => defined.def.valid_time.then_some(slice.from),
+                    Document::Stored { slice, .. } => defined.def.valid_time().then_some(slice.from),
                     Document::Staged(row) => Some(row.valid.from),
                 };
                 window.may_include_text(hit.score, &hit.id, &hit.place, start)
@@ -3279,7 +3279,7 @@ async fn text_page<S: RankedPageSource>(
         for hit in candidates {
             match hit.document {
                 Document::Stored { partition, version, slice } => {
-                    for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time.then_some(slice))).into_iter().flatten() {
+                    for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
                         window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
                     }
                 }
@@ -3291,7 +3291,7 @@ async fn text_page<S: RankedPageSource>(
     let meta = if unrestricted
         && access == RowAccess::All
         && captured.visibility_column(&table).is_none()
-        && !defined.def.valid_time
+        && !defined.def.valid_time()
         && !defined.def.expires
         && query.staged.is_empty()
         && !query.predicate.has_membership()
@@ -3326,7 +3326,7 @@ async fn text_page<S: RankedPageSource>(
 }
 
 fn visible_rank_slice(defined: &Defined, row: &Row) -> Option<rtdb_index::section::ValidSlice> {
-    defined.def.valid_time.then(|| ValidSelect::Overlaps(row.valid).section_window())
+    defined.def.valid_time().then(|| ValidSelect::Overlaps(row.valid).section_window())
 }
 
 async fn total_answer<S: SectionSource>(
@@ -3865,7 +3865,7 @@ fn row_answer_bounded<'r, R: Clone + 'r>(
             } else {
                 (&[][..], true)
             };
-            row_page(selected, order, primary, include_place, def.valid_time, project, effective_limit(*limit), after.as_ref(), budget, max_page_bytes)?
+            row_page(selected, order, primary, include_place, def.valid_time(), project, effective_limit(*limit), after.as_ref(), budget, max_page_bytes)?
         }
         Shape::Count | Shape::CompleteCount => Answer::Count(selected.count() as u64),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {

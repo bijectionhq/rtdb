@@ -1106,7 +1106,7 @@ fn declared_key_receipt_uses_the_bound_column_coordinate() {
             ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
             ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
         ],
-        indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
     };
     let enrollment = ReactionInterest::new_keyed(

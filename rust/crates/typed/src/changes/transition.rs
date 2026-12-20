@@ -90,7 +90,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                 && row.expires.is_none() && row.valid == ValidTime::ALWAYS
                 && (*projection != ChangeProjection::Full || row.conforms(def).is_ok())
         };
-        def.table == self.table && !def.valid_time && !def.reads_written() && self.before.len() <= 1
+        def.table == self.table && !def.valid_time() && !def.reads_written() && self.before.len() <= 1
             && self.before.iter().all(clear) && match &self.action {
                 ChangeAction::Put(after) => clear(after),
                 ChangeAction::Delete => true,

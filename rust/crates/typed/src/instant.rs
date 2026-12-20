@@ -209,6 +209,7 @@ mod tests {
         {
             reduction.push(&op);
         }
+        assert_eq!(reduction.displaced().collect::<Vec<_>>(), [(1, 2), (i64::MAX, i64::MAX)]);
         let mut live = BTreeMap::from([(1, 0), (2, 0), (3, 0), (i64::MAX, 0)]);
         reduction.overlay(&mut live, |row| row.value[0]);
         assert_eq!(live, [(2, 3), (3, 0), (i64::MAX, 4)].into());

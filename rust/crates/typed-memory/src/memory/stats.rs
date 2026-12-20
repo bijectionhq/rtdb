@@ -153,7 +153,7 @@ pub(super) struct TableStats {
 
 impl TableStats {
     pub(super) fn is_eligible(def: &TableDef, visibility: &Option<Visibility>) -> bool {
-        !def.valid_time && !def.expires && visibility.is_none()
+        !def.valid_time() && !def.expires && visibility.is_none()
     }
 
     pub(super) fn mark_erased(&mut self) {
@@ -398,7 +398,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         {
             return RelationStats::withheld_by_disclosure();
         }
-        if table.def.def.valid_time || table.def.def.expires {
+        if table.def.def.valid_time() || table.def.def.expires {
             return RelationStats::withheld_for_temporal_versions();
         }
         let has_active_erasure = table.stats.sketches_dropped
@@ -475,7 +475,7 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         let table = self.state.tables.get(table_name)?;
         if table.visibility.is_some()
             || self.scope.for_table(table.visibility.is_some()) != RowAccess::All
-            || table.def.def.valid_time
+            || table.def.def.valid_time()
             || table.def.def.expires
             || table.stats.sketches_dropped
         {

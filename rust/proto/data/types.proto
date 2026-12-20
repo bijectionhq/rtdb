@@ -250,6 +250,13 @@ message CoordinateRange {
   uint64 end = 2;
 }
 
+// Field four retains the atemporal and period encodings zero and one.
+enum ValidMode {
+  VALID_MODE_NONE = 0;
+  VALID_MODE_PERIOD = 1;
+  VALID_MODE_INSTANT = 2;
+}
+
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   message Visibility { string column = 1; }
@@ -267,7 +274,7 @@ message TableDef {
   Table table = 1;
   repeated ColumnDef columns = 2;
   repeated IndexDef indexes = 3;
-  bool valid_time = 4;
+  ValidMode valid_mode = 4;
   bool expires = 5;
   // The Binary label column, including intrinsic _place.
   // A definition can establish a stable visibility column before the table has rows.
@@ -282,7 +289,8 @@ message TableDef {
   // The dependency domain the table's rows belong to, fixed with the definition like place_by: a define that adds,
   // changes or drops it is refused. Omission: the table's writes advance no domain.
   DomainDecl domain = 9;
-  bool instant_series = 10;
+  reserved 10;
+  reserved "instant_series";
 }
 
 // One ordered operation. A put replaces the point, even when the value is identical.

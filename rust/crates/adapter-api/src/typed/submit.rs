@@ -495,7 +495,7 @@ fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Byt
         Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
     }).collect::<Result<_, Status>>()?;
     let layout = TableDef {
-        table: table.clone(), columns, indexes: Vec::new(), instant_series: false, valid_time: true, expires: true, place_by: None,
+        table: table.clone(), columns, indexes: Vec::new(), valid_mode: true.into(), expires: true, place_by: None,
         domain: None,
     };
     rows::encode_submit(&layout, puts)

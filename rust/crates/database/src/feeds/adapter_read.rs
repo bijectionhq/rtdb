@@ -801,6 +801,19 @@ async fn read_typed_at_mode_inner(
     let records = result.record_pages(
         &source, &mut admission, &definitions, cut, incarnation, scope, queries, record_answers && redemption.is_none(), Ok,
     ).await?;
+    if prefer_columnar {
+        for (index, answer) in result.answers.iter().enumerate() {
+            if answer.def.instant_series()
+                && let rtdb_typed::query::Answer::Rows { rows, resume } = &answer.answer
+            {
+                // Only the authorized page crosses into the adapter schema.
+                // Physical blocks may include masked rows, other labels and unit metadata.
+                for (row, _) in rows { admission.charge(row.held_bytes() as u64)?; }
+                let batch = build_wire_batch_from_rows(&answer.def, rows, None)?;
+                columnar_answers.insert(index, read::ColumnarRows { batch, resume: resume.clone() });
+            }
+        }
+    }
     let answers = result.answers;
     let recorded_answers = records.answers;
     let fuse_records = records.components;
@@ -1207,7 +1220,7 @@ pub(crate) fn build_zone_map_query(
         _ => {}
     }
 
-    if defined.def.valid_time {
+    if defined.def.valid_time() {
         let valid_range = match predicate.valid {
             ValidSelect::All => None,
         ValidSelect::Present(from) => ValidTimeRange::half_open(from, i64::MAX),
@@ -1510,7 +1523,7 @@ impl SectionSource for DurableSections<'_> {
                 window.candidates += usize::from(counts(&events));
                 let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
-                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time, events, budget,
+                visit_row_versions(&self.range, self.cut, live_at, def.def.valid_time(), events, budget,
                     |version, row| window.push(version, row)).await?;
             }
         }
@@ -1559,7 +1572,7 @@ impl SectionSource for DurableSections<'_> {
 /// The least valid time a read of `def`'s rows selecting `valid` shows at `cut`. A row of a table without valid time holds
 /// over all of it, so the version shown at the cut is the one shown at every instant.
 fn shown_from(def: &Defined, valid: rtdb_typed::filter::ValidSelect, cut: Cut) -> Timestamp {
-    if def.def.valid_time { Timestamp(valid.section_window().from) } else { cut.system_time }
+    if def.def.valid_time() { Timestamp(valid.section_window().from) } else { cut.system_time }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1585,7 +1598,7 @@ async fn seek_rank_rows(
         let mut rows = Vec::new();
         for (id, events) in group {
             let EntityId::Binary(_) = id else { return Err(not_typed(&def.def.table)); };
-            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time, events, budget, |version, row| {
+            visit_row_versions(captured, cut, Some(live_at), def.def.valid_time(), events, budget, |version, row| {
                 rows.push((version, row));
                 Ok(())
             }).await?;
@@ -1784,7 +1797,7 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         let meta = snapshot.table_catalog().metadata(&table_ref);
         if let Some(defs) = self.definitions {
             if let Some(defined) = defs.get(probe.table)
-                && (defined.def.valid_time || defined.def.expires)
+                && (defined.def.valid_time() || defined.def.expires)
             {
                 return RelationStats::withheld_for_temporal_versions();
             }
@@ -1913,7 +1926,7 @@ impl rtdb_typed::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
         }
         if let Some(defs) = self.definitions {
             let defined = defs.get(table)?;
-            if defined.def.valid_time || defined.def.expires {
+            if defined.def.valid_time() || defined.def.expires {
                 return None;
             }
         }
@@ -3058,7 +3071,7 @@ async fn eval_primary_columnar(
                 &source.range,
                 source.cut,
                 source.cut.system_time,
-                defined.def.valid_time,
+                defined.def.valid_time(),
                 events,
                 |version, put, valid, origin| {
                     remaining_slices = remaining_slices.checked_sub(1).ok_or_else(|| {
@@ -3242,7 +3255,7 @@ pub fn project_event_batch_columnar(
             continue;
         }
         let header = event.header();
-        let valid = if defined.def.valid_time {
+        let valid = if defined.def.valid_time() {
             ValidTime {
                 from: header.valid_time.lower().0,
                 to: (header.valid_time.upper() != Timestamp::MAX).then_some(header.valid_time.upper().0),
@@ -3613,7 +3626,7 @@ fn decoded_entry_into_row(
     planned: &TypedCoveringPlan,
     decoded: rtdb_index::encoding::DecodedOrderedEntry,
 ) -> (VersionId, Row) {
-    let valid = if defined.def.valid_time {
+    let valid = if defined.def.valid_time() {
         match decoded.valid {
             Some(slice) => ValidTime {
                 from: slice.from,
@@ -3653,7 +3666,7 @@ fn decoded_entry_to_row(
     planned: &TypedCoveringPlan,
     decoded: &rtdb_index::encoding::DecodedOrderedEntry,
 ) -> Row {
-    let valid = if defined.def.valid_time {
+    let valid = if defined.def.valid_time() {
         match decoded.valid {
             Some(slice) => ValidTime {
                 from: slice.from,
@@ -3757,7 +3770,7 @@ fn plan_typed_covering_query(
         return None;
     }
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
-    let has_unresolved_bitemporal = defined.def.valid_time && matches!(query.predicate.valid, ValidSelect::At(i64::MAX));
+    let has_unresolved_bitemporal = defined.def.valid_time() && matches!(query.predicate.valid, ValidSelect::At(i64::MAX));
 
     // Resolve candidate ordered index, ranges/window, and shape.
     let (index_name, index_columns, window, predicate_in_ranges, ordered_page, use_primary_resume, shape) =
@@ -3819,7 +3832,7 @@ fn plan_typed_covering_query(
                     return None;
                 }
                 let mut requested = vec![COL_ID.to_owned(), COL_PLACE.to_owned()];
-                if defined.def.valid_time {
+                if defined.def.valid_time() {
                     requested.push(COL_VALID_FROM.to_owned());
                     requested.push(COL_VALID_TO.to_owned());
                 }
@@ -3877,7 +3890,7 @@ fn plan_typed_covering_query(
     // Classify every indexed column's encoding fidelity strictly.
     let descriptor = IndexCoverageDescriptor::from_projection(
         &projection,
-        defined.def.valid_time,
+        defined.def.valid_time(),
         defined.def.expires,
         |col_name| {
             if col_name == WRITTEN_COLUMN {
@@ -4488,7 +4501,7 @@ async fn eval_late_materialize_exists(
                 &source.range,
                 source.cut,
                 Some(source.cut.system_time),
-                defined.def.valid_time,
+                defined.def.valid_time(),
                 events,
                 budget,
                 |_version, (row, _origin)| {
@@ -4660,7 +4673,7 @@ async fn eval_late_materialize_count(
                     &source.range,
                     source.cut,
                     Some(source.cut.system_time),
-                    defined.def.valid_time,
+                    defined.def.valid_time(),
                     events,
                     budget,
                     |_version, (row, origin)| {
@@ -4695,7 +4708,7 @@ async fn eval_late_materialize_count(
                     && let Some(entries) = by_iid.get(&iid)
                 {
                     for entry in entries {
-                        let contributes = if defined.def.valid_time {
+                        let contributes = if defined.def.valid_time() {
                             match entry.temporal_bounds() {
                                 Some((slice, _)) => matched_valid.iter().any(|v| {
                                     let v_to = v.to.unwrap_or(i64::MAX);
@@ -5054,7 +5067,7 @@ async fn eval_index_only_rows(
                     entries_scanned += 1;
                     decoded_group.push(decode_one(entry)?);
                 }
-                if defined.def.valid_time && decoded_group.len() > 1 {
+                if defined.def.valid_time() && decoded_group.len() > 1 {
                     decoded_group.sort_by_key(|(_, row)| row.valid.from);
                 }
                 multi_rows = decoded_group.into_iter();
@@ -5088,9 +5101,9 @@ async fn eval_index_only_rows(
                 let origin = AdapterOrigin::Committed { database: None, position };
                 if rows.len() + 1 == limit {
                     last_keyset = Some(if planned.use_primary_resume {
-                        primary_keyset_for_row(&row, defined.def.valid_time)
+                        primary_keyset_for_row(&row, defined.def.valid_time())
                     } else {
-                        Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time)
+                        Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
                     });
                 }
                 let projected_row = if project_keeps_all_index_cols { row } else { project.apply(row) };
@@ -5331,7 +5344,7 @@ async fn eval_late_materialize_rows(
     let ranges_enforce_filter = page_plan.predicate_in_ranges();
     // Classify once per request. Skip index-entry re-decoding when the sought key ranges already
     // enforce the entire filter (and no valid-time narrowing requires decoding each entry).
-    let index_terms: Vec<_> = if ranges_enforce_filter && (!defined.def.valid_time || matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::All)) {
+    let index_terms: Vec<_> = if ranges_enforce_filter && (!defined.def.valid_time() || matches!(query.predicate.valid, rtdb_typed::filter::ValidSelect::All)) {
         Vec::new()
     } else {
         query.predicate.row_filter().filter(|_| !can_record).into_iter()
@@ -5575,7 +5588,7 @@ async fn eval_late_materialize_rows(
                 &source.range,
                 source.cut,
                 Some(source.cut.system_time),
-                defined.def.valid_time,
+                defined.def.valid_time(),
                 events,
                 budget,
                 |version, (row, origin)| {
@@ -5584,7 +5597,7 @@ async fn eval_late_materialize_rows(
                 },
             )
             .await?;
-            if defined.def.valid_time {
+            if defined.def.valid_time() {
                 decoded_rows[start..].sort_by_key(|(_, entry)| entry.as_ref().expect("present").0.valid.from);
             }
             iid_ranges.push(start..decoded_rows.len());
@@ -5656,9 +5669,9 @@ async fn eval_late_materialize_rows(
                         };
                         if rows.len() + 1 == limit {
                             last_keyset = Some(if planned.use_primary_resume {
-                                primary_keyset_for_row(&row, defined.def.valid_time)
+                                primary_keyset_for_row(&row, defined.def.valid_time())
                             } else {
-                                Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time)
+                                Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time())
                             });
                         }
                         let projected = if project_keeps_all_needed { row } else { project.apply(row) };
@@ -5794,8 +5807,7 @@ mod columnar_read_tests {
                 ColumnDef { name: "tag".into(), ty: ColumnType::Binary, nullable: true, backfill: None },
             ],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             expires: true,
             place_by: None,
             domain: None,
@@ -6040,8 +6052,7 @@ mod columnar_read_tests {
                 backfill: None,
             }],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -6429,8 +6440,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             expires: true,
             place_by: None,
             domain: None,
@@ -7192,8 +7202,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -7591,8 +7600,7 @@ mod covering_scan_tests {
                 name: "by_status_amount".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into(), "amount".into()] },
             }],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -8019,8 +8027,7 @@ mod covering_scan_tests {
                     name: "by_k".into(),
                     kind: IndexKind::Ordered { columns: vec!["k".into()] },
                 }],
-                instant_series: false,
-                valid_time,
+                valid_mode: valid_time.into(),
                 expires: false,
                 place_by: None,
                 domain: None,
@@ -8228,8 +8235,7 @@ mod covering_scan_tests {
                 ColumnDef { name: "payload".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
             ],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -8922,8 +8928,7 @@ mod covering_scan_tests {
                 ColumnDef { name: "score".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
             ],
             indexes: vec![],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,

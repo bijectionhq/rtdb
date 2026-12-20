@@ -1685,8 +1685,7 @@ impl BoundedSeats {
                     bound: Some(TotalBound::new("amount".into(), 5, Vec::new())),
                 },
             }],
-            instant_series: false,
-            valid_time: false, expires: false, place_by: None,
+            valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
         });
         let (append, staged) = prepare_typed(&author, &buffers, &Self::request(1, vec![define], DecisionVisibility::unrestricted()), 1, None).await?;
@@ -2242,7 +2241,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     let table = TableName::new("app", "samples").unwrap();
     let key = InstantSeriesKey::new(table.table_ref(), b"home".to_vec(), b"x".to_vec());
     let define = Mutation::Define(TableDef {
-        table: table.clone(), instant_series: true, valid_time: true, expires: true,
+        table: table.clone(), valid_mode: rtdb_typed::model::ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into(), indexes: vec![], domain: None, place_by: None,

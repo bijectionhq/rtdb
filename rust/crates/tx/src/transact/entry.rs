@@ -105,7 +105,7 @@ impl Metadata {
         let mut edits = Vec::new();
         for write in writes {
             match write {
-                Write::Define { def, .. } if def.instant_series => registrations.push(def.table.table_ref()),
+                Write::Define { def, .. } if def.instant_series() => registrations.push(def.table.table_ref()),
                 Write::InstantSeries(edit) => edits.push(edit.clone()),
                 _ => {}
             }

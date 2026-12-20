@@ -421,8 +421,7 @@ impl Fixture {
             table: TableName::new("app", name).expect("a conformance table name"),
             columns: vec![column("body", ColumnType::Utf8, false, None)],
             indexes: vec![],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -471,7 +470,7 @@ impl Fixture {
         let mut retyped = base.clone();
         retyped.columns[0].ty = ColumnType::Binary;
         let mut valid = base.clone();
-        valid.valid_time = true;
+        valid.valid_mode = (true).into();
         let mut expires = base.clone();
         expires.expires = true;
         let mut placed = base.clone();
@@ -553,8 +552,7 @@ impl Fixture {
 
         let base = TableDef {
             table: self.def("evolution_history").table,
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             ..base
         };
         let next = TableDef {
@@ -1802,7 +1800,7 @@ impl Fixture {
         let make = |name, table, on_expire, moving| {
             let mut def = self.def(table);
             def.indexes.push(total_index(on_expire));
-            def.valid_time = moving;
+            def.valid_mode = (moving).into();
             def.expires = !moving;
             let boundary = self.time(120);
             let mut row = row(HERE, 1, "event");

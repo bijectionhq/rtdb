@@ -1483,8 +1483,7 @@ fn notes_definition() -> rtdb_typed::submit::Mutation {
         table: notes(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: Vec::new(),
-        instant_series: false,
-        valid_time: false,
+        valid_mode: false.into(),
         expires: false,
         place_by: None,
         domain: None,
@@ -2286,7 +2285,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.indexes.push(IndexDef {
         name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
     });
@@ -2481,7 +2480,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     let mut writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     let put = |place: &[u8], text, from, to| {
@@ -2650,7 +2649,7 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     let mut writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     let put = |id: &[u8], text, from, to| {
@@ -2701,7 +2700,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
     let mut writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     definition.expires = true;
     definition.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
     definition.indexes.push(IndexDef {
@@ -3412,16 +3411,16 @@ async fn an_answer_guard_replays_the_indexed_place_set_at_the_writer() {
     let registry = TableName::new("app", "registry").unwrap();
     let define = |table| {
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-        def.valid_time = table == registry;
+        def.valid_mode = (table == registry).into();
         def.table = table;
         let mut fields = vec!["text".into()];
-        if def.valid_time {
+        if def.valid_time() {
             use rtdb_typed::model::{ColumnDef, ColumnType};
             def.columns.push(ColumnDef { name: "member".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
             fields.push("member".into());
         }
         def.indexes = vec![IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: fields } }];
-        if !def.valid_time {
+        if !def.valid_time() {
             def.indexes.push(IndexDef {
                 name: "words".into(),
                 kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() },
@@ -3540,7 +3539,7 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = uses_valid_time;
+    definition.valid_mode = (uses_valid_time).into();
     definition.indexes = vec![IndexDef {
         name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() },
     }];
@@ -3691,7 +3690,7 @@ async fn signed_ranked_answer_guards_replay_valid_slices_and_unindexed_family_me
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-    def.valid_time = true;
+    def.valid_mode = (true).into();
     def.columns.push(ColumnDef { name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
     def.indexes = vec![
         IndexDef { name: "words".into(), kind: IndexKind::Text { analyzer: Default::default(), column: "text".into(), filter_fields: Vec::new() } },
@@ -4742,7 +4741,7 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
         }
     };
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     submit(vec![Mutation::Define(definition)]).await.unwrap();
     let hourly = |hour: i64| Mutation::Put {
         table: notes(),
@@ -4946,8 +4945,7 @@ fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
         let writer = Arc::new(cell.writer(id, 1).await);
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-        def.instant_series = true;
-        def.valid_time = true;
+        def.valid_mode = rtdb_typed::model::ValidMode::Instant;
         def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).collect();
@@ -5067,8 +5065,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-    def.instant_series = true;
-    def.valid_time = true;
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
     def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
         name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
     }).collect();
@@ -5159,8 +5156,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         let authority = DecisionVisibility::unrestricted();
         let cancel = CancellationToken::new();
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
-        def.instant_series = true;
-        def.valid_time = true;
+        def.valid_mode = rtdb_typed::model::ValidMode::Instant;
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into();

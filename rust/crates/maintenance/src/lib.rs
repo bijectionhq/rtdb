@@ -34,7 +34,7 @@ pub use job::{
     cap_rewrite, capped_files_remain, inherited_files_remain, masked_files_remain, plan_compaction_jobs,
     plan_fork_cap_jobs, plan_mask_jobs, plan_purge_jobs, plan_receipt_reclamation_jobs,
 };
-pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
+pub use merge::{merge_instant_series, MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 
 /// Where a maintenance task reads its database: the newest partition each time it asks, or one fixed root.
 pub trait SnapshotSource: Send + Sync {

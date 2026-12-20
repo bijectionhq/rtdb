@@ -249,7 +249,7 @@ impl SectionSource for MemorySections<'_> {
                 window.set_frontier(key.clone());
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
-                window.admit_history(kept.len(), def.def.valid_time)?;
+                window.admit_history(kept.len(), def.def.valid_time())?;
                 let mut live = false;
                 for (row, event) in table.kept_images(&kept, |event| event.erased(self.erased)) {
                     if live_at.is_none_or(|at| row.live_at(at.0)) && access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {

@@ -123,8 +123,7 @@ fn define() -> adapter::Mutation {
         table: table(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(),
-        instant_series: false,
-        valid_time: false,
+        valid_mode: false.into(),
         expires: false,
         place_by: None,
         domain: None,
@@ -1164,7 +1163,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
         adapter::Mutation::Put { table, row }
     };
     let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
-    definition.valid_time = true;
+    definition.valid_mode = (true).into();
     let ops = vec![
         adapter::Mutation::Define(definition),
         temporal(b"ended", 1, 10),
@@ -1311,8 +1310,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         table: registry.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![IndexDef { name: "members".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
-        instant_series: false,
-        valid_time: false, expires: false, place_by: None,
+        valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
     })]).await;
     let opening = write(2, vec![grant(old)]).await;

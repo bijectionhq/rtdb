@@ -128,7 +128,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             cells::written_position(stored).is_none_or(|position| position >= generation)
                 && access.admits_cell(self.visibility.and_then(|column| stored.get(column)))
         };
-        let slices = if def.def.valid_time { usize::MAX } else { 1 };
+        let slices = if def.def.valid_time() { usize::MAX } else { 1 };
         let mut groups = Vec::new();
         for part in self.parts {
             let mut mine = Vec::with_capacity(ranges.len());

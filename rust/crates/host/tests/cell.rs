@@ -3238,7 +3238,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     submit(writer.handle(), 1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
-        indexes: vec![], instant_series: false, valid_time: false, expires: false,
+        indexes: vec![], valid_mode: false.into(), expires: false,
         place_by: None,
         domain: None,
     }), put(1)]).await;
@@ -3333,7 +3333,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let define = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-        indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
+        indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
     });
     let rows = [(1, "erased"), (2, "erased too"), (3, "kept")].into_iter().map(|(id, value)| Mutation::Put {

@@ -1,4 +1,8 @@
 -- allium: 3
+-- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.
+-- A predecessor probe includes earlier starts and a moving probe also seeks the next visible start.
+-- Physical Arrow pages slice contiguous live slots from decoded buffers and retain sample metadata until row authorization.
+-- Compaction leaves the origin used by recorded answers unchanged.
 -- A keyed open uses the published encoding or resolves an untagged file on the first open.
 -- A resident metadata hit for the same data object reuses that encoding without probing storage.
 -- An InvalidPredicate refusal carries the originating diagnostic code and detail through live and sealed reads.

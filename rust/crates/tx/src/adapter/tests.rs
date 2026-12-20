@@ -147,8 +147,7 @@ fn def() -> TableDef {
             ColumnDef { name: "balance".to_owned(), ty: ColumnType::Int64, nullable: true, backfill: None },
         ],
         indexes: Vec::new(),
-        instant_series: false,
-        valid_time: false,
+        valid_mode: false.into(),
         expires: false,
         place_by: None,
         domain: None,
@@ -794,8 +793,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         indexes: vec![rtdb_typed::model::IndexDef {
             name: "by_part".to_owned(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
         }],
-        instant_series: false,
-        valid_time: false,
+        valid_mode: false.into(),
         expires: false,
         place_by: None,
         domain: None,
@@ -1509,7 +1507,7 @@ fn a_written_key_guard_refuses_hidden_payloads_before_filtering() {
         view.changes.insert(table(), TableChanges { expiring: vec![expired], ..Default::default() });
         assert_eq!(judge_scoped(&view, &visibility, &written).unwrap_err(), Refusal::ProtectedRowUnreadable);
 
-        view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+        view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
         let present = Predicate { valid: ValidSelect::Present(100), ..predicate.clone() };
         written.guards = vec![Guard::Unchanged { predicate: present, since: 3 }];
         view.changes.insert(table(), TableChanges::default());
@@ -1948,7 +1946,7 @@ fn holding_deadlines(ids: &[&[u8]]) -> View {
 #[test]
 fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadline() {
     let mut view = holding_deadlines(&[b"a"]);
-    view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+    view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
     let retract = Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
         from: Some(Instant::CommitTime { plus_micros: -5 }), to: Some(Instant::At(150)), units: Default::default(),
@@ -1968,7 +1966,7 @@ fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadlin
 #[test]
 fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
     let mut view = holding_deadlines(&[b"a"]);
-    view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+    view.definitions.get_mut(&table()).unwrap().def.valid_mode = (true).into();
     let retract = Mutation::Retract {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
         from: Some(Instant::At(140)), to: Some(Instant::At(150)), units: Default::default(),
@@ -1983,7 +1981,7 @@ fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
 fn a_retract_tombstones_only_live_intersections_and_keeps_deadlines_outside_them() {
     let mut view = holding_deadlines(&[b"a"]);
     let def = &mut view.definitions.get_mut(&table()).unwrap().def;
-    def.valid_time = true;
+    def.valid_mode = (true).into();
     def.expires = true;
     let key = row_key(b"home", b"a");
     let rows = view.rows.get_mut(&(table(), key.clone())).unwrap();

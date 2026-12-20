@@ -828,7 +828,7 @@ impl ReadCall {
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
                             if (read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))
-                                && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
+                                && (!uses_text || !answer.def.valid_time() || matches!(selection.valid, ValidSelect::At(_))) =>
                         {
                             let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
                             tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
@@ -2023,8 +2023,7 @@ mod tests {
                 indexes: vec![IndexDef { name: "words".into(), kind: IndexKind::Text {
                     column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new(),
                 } }],
-                instant_series: false,
-                valid_time: false, expires: false, place_by: None,
+                valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
             });
             let submit = typed::Submit {
@@ -2113,15 +2112,13 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["category".into()], sums: Vec::new(), keeps_erased: false,
                         overflow: Default::default(), on_expire: Default::default(), bound: None },
                 }],
-                instant_series: false,
-                valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
             }), typed::Mutation::Define(TableDef {
                 table: registry.clone(),
                 columns: vec![column("member", ColumnType::Binary)],
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
-                instant_series: false,
-                valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+                valid_mode: false.into(), expires: false, place_by: Some(PlaceBy::place()),
                 domain: None,
             })], Vec::new()).await.unwrap();
             let membership = |member: &[u8]| IndexedMembership {
@@ -2341,8 +2338,7 @@ mod tests {
                     name: "by_group".into(),
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
-                instant_series: false,
-                valid_time: false, expires: false,
+                valid_mode: false.into(), expires: false,
                 place_by: None,
                 domain: None,
             })), None::<typed::Guard>).await;
@@ -2451,8 +2447,7 @@ mod tests {
                     name: "by_group".into(),
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, },
                 }],
-                instant_series: false,
-                valid_time: false, expires: false,
+                valid_mode: false.into(), expires: false,
                 place_by: None,
                 domain: None,
             })).await;
@@ -2759,7 +2754,7 @@ mod tests {
                 }
             };
             let define = |table| typed::Mutation::Define(TableDef {
-                table, columns: vec![], indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
+                table, columns: vec![], indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
             });
             let after = order(1, vec![define(watched.clone()), define(other.clone())]).await;

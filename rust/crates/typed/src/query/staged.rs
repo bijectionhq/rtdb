@@ -41,7 +41,7 @@ impl Staged {
     }
 
     pub(super) fn check(&self, predicate: &Predicate, def: &TableDef) -> Result<(), String> {
-        if def.instant_series && !self.rows.is_empty() || !def.instant_series && !self.instant_series.is_empty()
+        if def.instant_series() && !self.rows.is_empty() || !def.instant_series() && !self.instant_series.is_empty()
             || self.instant_series.len() > MAX_STAGED_EDITS
         {
             return Err("Staged edits must match the table storage and edit limit".into());
@@ -102,7 +102,7 @@ fn series_staging_checks_table_and_place_before_selection() {
     use crate::{filter::ValidSelect, instant::{Edit, Op}, model::{ColumnDef, ColumnType, TableName}};
     let table = TableName::new("app", "samples").unwrap();
     let def = TableDef {
-        table: table.clone(), instant_series: true, valid_time: true, expires: false,
+        table: table.clone(), valid_mode: crate::model::ValidMode::Instant, expires: false,
         indexes: vec![], domain: None, place_by: None,
         columns: ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,

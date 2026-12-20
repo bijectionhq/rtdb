@@ -20,7 +20,7 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
 }
 
 pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projection> {
-    project(def, &stage.index, &stage.added_columns, def.valid_time || stage.target_expires)
+    project(def, &stage.index, &stage.added_columns, def.valid_time() || stage.target_expires)
 }
 
 fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
@@ -97,7 +97,7 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
     Some(Projection { kind, filters, partitions, sums, typed_recipe })
 }
 
-pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
+pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time() || def.expires }
 
 /// Kept totals may read only fields outside the table generation's unit coverage.
 pub fn admit_kept_totals(def: &TableDef, uncovered: &BTreeSet<String>) -> Result<()> {
@@ -348,7 +348,7 @@ mod tests {
             let mut def = TableDef {
                 table: crate::model::TableName::new("app", "samples").unwrap(),
                 columns: vec![column("kind", ColumnType::Int64), column("at", ColumnType::Timestamp)],
-                indexes: vec![index.clone()], instant_series: false, valid_time, expires: false, place_by: None,
+                indexes: vec![index.clone()], valid_mode: valid_time.into(), expires: false, place_by: None,
                 domain: None,
             };
             let added = [column("temperature", ColumnType::Float64)];
@@ -391,12 +391,12 @@ mod tests {
         let table = crate::model::TableName::new("app", "scores").unwrap();
         let mut def = TableDef {
             table, columns: vec![ColumnDef { name: rank.clone(), ty: ColumnType::Float64, nullable: false, backfill: None }],
-            indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None,
+            indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
         };
         let index = IndexDef { name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec![rank] } };
         for slices in [false, true] {
-            def.valid_time = slices;
+            def.valid_mode = (slices).into();
             let current = projection(&def, &index, &[]).unwrap();
             let former = Projection { typed_recipe: None, ..current.clone() };
             assert_ne!(former.identity(), current.identity());

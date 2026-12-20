@@ -3113,7 +3113,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             domain: Some(rtdb_value::domain::DomainDecl {
                 name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: Some(vec!["holder".into()]),
             }),
@@ -3348,7 +3348,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             domain: Some(rtdb_value::domain::DomainDecl {
                 name: rtdb_value::domain::DomainName::new("grants").unwrap(), partition: None,
             }),
@@ -3607,7 +3607,7 @@ mod tests {
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
             columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
-            indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
         });
         let ops = vec![
             definition,
@@ -3967,8 +3967,7 @@ mod tests {
             table: table.clone(),
             columns: vec![],
             indexes: vec![],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,

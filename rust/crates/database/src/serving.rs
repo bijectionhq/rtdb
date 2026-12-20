@@ -2382,7 +2382,7 @@ pub fn columnar_submit_to_event_batch(
 
         let vf = valid_from.and_then(|a| (!a.is_null(row)).then(|| a.value(row)));
         let vt = valid_to.and_then(|a| (!a.is_null(row)).then(|| a.value(row)));
-        let valid_time = if def.valid_time {
+        let valid_time = if def.valid_time() {
             let from = vf.unwrap_or(commit_time.0);
             let valid = ValidTime::new(from, vt)
                 .ok_or_else(|| invalid("row valid time is empty"))?;
@@ -2605,8 +2605,7 @@ mod columnar_submit_tests {
                 },
             ],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             expires: true,
             place_by: None,
             domain: None,

@@ -2838,7 +2838,7 @@ fn ingest_describe_inner(
         return Err(RefillReason::InvalidSeed);
     }
     if described.def.table != partner.predicate.table
-        || described.def.valid_time
+        || described.def.valid_time()
         || described.def.expires
     {
         return Err(RefillReason::IndexVersionChanged);
@@ -5690,8 +5690,7 @@ mod tests {
                 name: "by_status".into(),
                 kind: IndexKind::Ordered { columns: vec!["status".into()] },
             }],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -6403,7 +6402,7 @@ mod tests {
                 columns: vec![ColumnDef {
                     name: "reference".into(), ty: ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None, domain: None,
+                indexes: vec![], valid_mode: false.into(), expires: false, place_by: None, domain: None,
             },
             uncovered_fields: BTreeSet::new(), added: BTreeMap::new(), staged: Vec::new(),
         }
@@ -6807,8 +6806,7 @@ mod tests {
                 name: "by_head_seq".into(),
                 kind: IndexKind::Ordered { columns: vec!["head_key".into(), "seq".into()] },
             }],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -7145,8 +7143,7 @@ mod tests {
                 ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
             ],
             indexes: vec![],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,

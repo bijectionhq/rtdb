@@ -361,8 +361,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
             };
             Ok(IndexDef { name: index.name.clone(), kind })
         }).collect::<Result<_, Status>>()?,
-        instant_series: def.instant_series,
-        valid_time: def.valid_time,
+        valid_mode: def.valid_mode.try_into().map_err(invalid)?,
         expires: def.expires,
         place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
         domain: def.domain.as_ref().map(domain_decl).transpose()?,
@@ -436,8 +435,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
                 _ => Vec::new(),
             },
         }).collect(),
-        instant_series: def.instant_series,
-        valid_time: def.valid_time,
+        valid_mode: def.valid_mode as i32,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
         place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),

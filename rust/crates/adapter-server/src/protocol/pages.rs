@@ -106,7 +106,7 @@ async fn project_change_window<A>(
         tables.insert(table.clone(), def);
     }
     let coalesced = read.interests.latest_rows().next().is_some();
-    if read.interests.latest_rows().any(|rows| read.event_pages.is_none() || tables[&rows.selection().table].def.valid_time) {
+    if read.interests.latest_rows().any(|rows| read.event_pages.is_none() || tables[&rows.selection().table].def.valid_time()) {
         return Err(Reason::InvalidRequest(proto::Empty {}));
     }
     let mut seen = u64::MAX;
@@ -135,7 +135,7 @@ async fn project_change_window<A>(
             }
         };
         let columns = if let Some((_, interest)) = keyed {
-            if tables[name].def.instant_series { return Err(Reason::InvalidRequest(proto::Empty {})); }
+            if tables[name].def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
             let selection = &interest.rows.selection;
             selection.check_projection(&tables[name].def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
@@ -739,7 +739,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
         async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None }))
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None }))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -895,7 +895,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
         async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None, domain: None }))
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None }))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1158,7 +1158,7 @@ mod tests {
             columns: vec![rtdb_typed::model::ColumnDef {
                 name: "data".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: false, backfill: None,
             }],
-            indexes: Vec::new(), instant_series: false, valid_time: true, expires: false, place_by: None,
+            indexes: Vec::new(), valid_mode: true.into(), expires: false, place_by: None,
             domain: None,
         }))]);
         let event = |interest, text: &str, from, to| {

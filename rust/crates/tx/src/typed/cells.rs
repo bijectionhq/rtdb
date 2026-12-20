@@ -132,7 +132,7 @@ pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
 
 /// The stored valid time of a row: its own in a table with valid time, every valid time otherwise.
 pub fn interval(def: &TableDef, valid: ValidTime) -> Result<Interval> {
-    if !def.valid_time {
+    if !def.valid_time() {
         return Ok(Interval::ALL);
     }
     Interval::new(Timestamp(valid.from), Timestamp(valid.to.unwrap_or(i64::MAX)))
@@ -210,7 +210,7 @@ fn read_row(
     }
     let units = units()?;
     let expires = expires()?;
-    let valid = if def.valid_time {
+    let valid = if def.valid_time() {
         ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }
     } else {
         ValidTime::ALWAYS
@@ -300,8 +300,7 @@ mod tests {
                 column("extra", ColumnType::Struct(vec![FieldType { name: "n".into(), ty: ColumnType::Int64, nullable: true }])),
             ],
             indexes: Vec::new(),
-            instant_series: false,
-            valid_time: true,
+            valid_mode: true.into(),
             expires: true,
             place_by: None,
             domain: None,
@@ -500,7 +499,7 @@ mod tests {
     #[test]
     fn a_table_without_valid_time_stores_every_valid_time() {
         let mut def = def();
-        def.valid_time = false;
+        def.valid_mode = (false).into();
         assert_eq!(interval(&def, ValidTime::ALWAYS).unwrap(), Interval::ALL);
     }
 }

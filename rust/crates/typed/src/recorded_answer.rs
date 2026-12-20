@@ -273,14 +273,14 @@ impl RecordedAnswer {
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
         if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
-            && (answer.def.valid_time && matches!(query.shape, Shape::Spatial { .. }) || footprint.is_place_selection())
+            && (answer.def.valid_time() && matches!(query.shape, Shape::Spatial { .. }) || footprint.is_place_selection())
         {
             return Ok(None);
         }
         let access = scope.for_table(answer.visibility_column.is_some());
         let indexed = query.predicate.has_membership();
         let signed_vector = matches!(query.shape, Shape::Vector { near, .. }
-            if answer.def.valid_time || (access == RowAccess::All && near != Some(Nearness::Exact)));
+            if answer.def.valid_time() || (access == RowAccess::All && near != Some(Nearness::Exact)));
         if !signed_vector && !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
@@ -546,7 +546,7 @@ impl RecordedAnswer {
                     if page.len() == limit {
                         return value_digest(&AnswerValue::Rows { rows: page, resume: &resume });
                     }
-                    resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time));
+                    resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time()));
                     page.push(projected(&project.apply(Row::clone(row))));
                 }
             }
@@ -559,7 +559,7 @@ impl RecordedAnswer {
         &'a self, def: &TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        if def.valid_time { return Ok(false); }
+        if def.valid_time() { return Ok(false); }
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         let mut state = Workspace::unlimited();
@@ -594,7 +594,7 @@ impl RecordedAnswer {
         &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        if def.valid_time || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
+        if def.valid_time() || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
         let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
         let mut state = Workspace::unlimited();
         let additions = admitted_staged_rows(&self.query, time, access, visibility);

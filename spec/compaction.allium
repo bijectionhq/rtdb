@@ -1,4 +1,7 @@
 -- allium: 3
+-- Instant transaction blocks through the raised floor merge in bounded runs with distinct signed starts.
+-- A repeated start begins another run so retained holds keep every incarnation.
+-- Remap both the settled bitmap and each later versioned mask to the output order, leaving newer blocks unchanged.
 -- The caller drives asynchronous merge I/O and publication, including every delay.
 -- Only synchronous input work leaves the task, with all cursor state returned before a spill retry.
 -- A reader waiting for a fetched window requires a parallel port, otherwise the merge retains or spills the input.

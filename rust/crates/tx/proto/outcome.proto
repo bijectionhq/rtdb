@@ -906,12 +906,19 @@ message TypedIndexDef {
   repeated string spatial_partition_fields = 12;
 }
 
+// Field four retains the atemporal and period encodings zero and one.
+enum ValidMode {
+  VALID_MODE_NONE = 0;
+  VALID_MODE_PERIOD = 1;
+  VALID_MODE_INSTANT = 2;
+}
+
 // A typed table's whole definition.
 message TypedTableDef {
   optional TypedTable table = 1;
   repeated TypedColumnDef columns = 2;
   repeated TypedIndexDef indexes = 3;
-  optional bool valid_time = 4;
+  optional ValidMode valid_mode = 4;
   optional bool expires = 5;
   optional string visibility_column = 6;
   // True when the table is placed across owners by its key's `_place` component (SHARD-v2), absent for a table at Home.
@@ -922,7 +929,8 @@ message TypedTableDef {
   repeated string uncovered_fields = 9;
   // The table's dependency domain (rtdb_value::domain::DomainDecl), absent for a table that declares none.
   optional TypedDomainDecl domain = 10;
-  bool instant_series = 11;
+  reserved 11;
+  reserved "instant_series";
 }
 
 message TypedDomainDecl {

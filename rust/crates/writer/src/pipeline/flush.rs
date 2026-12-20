@@ -461,7 +461,10 @@ impl RetentionPlan {
 impl Checkpoint {
     /// Writes immutable pages only. Retention and certification use the next observation.
     pub(super) async fn prepare(self) -> Result<PreparedRoot> {
-        let basis = self.basis;
+        let mut basis = self.basis;
+        if basis.meta.raised_floor().is_some() && !basis.meta.instant_series().series.is_empty() {
+            basis.meta = Arc::new(rtdb_maintenance::merge_instant_series(&basis.meta)?);
+        }
         let catalog = self.catalogs.checkpoint(&basis.catalog, &basis.meta)?;
         let since = self.since.unwrap_or_else(|| Arc::clone(
             rtdb_fold_persisted::catalog::roots::empty(self.database, &self.catalogs).catalog(),

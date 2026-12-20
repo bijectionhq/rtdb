@@ -621,7 +621,7 @@ impl PreparedAppend {
         for name in &referenced_tables {
             let Some(defined) = definitions.get(name) else { return Ok(None) };
             let def = &defined.def;
-            if def.valid_time || def.expires || def.place_by.is_some() || !defined.staged.is_empty() || def.reads_written() {
+            if def.valid_time() || def.expires || def.place_by.is_some() || !defined.staged.is_empty() || def.reads_written() {
                 return Ok(None);
             }
             for index in &def.indexes {
@@ -1815,7 +1815,7 @@ impl TransactState {
             };
             let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
-            if defined.def.valid_time || !self.head.snapshot().contains_table(table) { continue; }
+            if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { continue; }
             let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
                 .or_else(|| self.head.meta.table(table));
             let generation = definition.map_or(0, |definition| definition.generation);

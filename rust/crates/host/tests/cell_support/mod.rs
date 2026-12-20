@@ -1448,7 +1448,7 @@ impl Node {
         let declaration = define.then(|| Mutation::Define(TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], instant_series: false, valid_time: false, expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
             domain: None,
         }));
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {

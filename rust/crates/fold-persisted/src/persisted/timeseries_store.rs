@@ -109,6 +109,16 @@ impl PersistedTimeSeriesBlock {
         query.evaluate_page(map, &self.zone_map_salt)
     }
 
+    pub fn overlaps(&self, first: i64, last: i64, query: &ZoneMapQuery) -> bool {
+        first <= last && self.decision_for_span_query(first, last, query).may_match()
+    }
+
+    /// The caller checks the cut and scope before opening an inline block.
+    fn transaction_batch(&self) -> Result<RecordBatch> {
+        self.validate()?;
+        self.sample_block()?.into_transaction_batch()
+    }
+
     /// Loads and decodes the immutable `RTDBTS02` block without mutating its retractions in place.
     pub async fn load_raw(
         &self,
@@ -208,13 +218,13 @@ struct InlineEvidence {
 }
 
 impl InlineEvidence {
-    fn append(&mut self, entry: &PersistedTimeSeriesBlock, samples: &[Sample]) {
+    fn append<'a>(&mut self, entry: &PersistedTimeSeriesBlock, samples: impl Iterator<Item = (Version, &'a Sample)>) {
         self.since = self.since.max(entry.last_change());
-        for (slot, sample) in samples.iter().enumerate() {
+        for (slot, (origin, sample)) in samples.enumerate() {
             if entry.retractions.is_retracted_at(slot as u32, self.since) {
                 self.index.remove(sample.at_micros, sample.at_micros);
             } else {
-                self.index.put(entry.created_at, sample);
+                self.index.put(origin, sample);
             }
         }
     }
@@ -259,8 +269,8 @@ impl PersistedTimeSeriesStore {
         if !matches!(first.source, BlockSource::Inline(_)) { return; }
         let mut evidence = InlineEvidence { since: first.created_at, index: Index::default() };
         for block in &self.blocks {
-            let Ok(samples) = block.samples() else { return };
-            evidence.append(block, &samples);
+            let Ok(samples) = block.versioned_samples() else { return };
+            evidence.append(block, samples.iter().map(|(origin, row)| (*origin, row)));
         }
         self.evidence = Some(evidence);
     }
@@ -276,6 +286,39 @@ impl PersistedTimeSeriesStore {
                 evidence.index.remove(at, at);
             }
         }
+    }
+
+    /// One series in instant order. These physical pages still include
+    /// label and unit metadata for the caller's row-level authorization.
+    pub fn transaction_pages<'a>(&'a self, first: i64, last: i64, cut: Version, zones: &'a ZoneMapQuery)
+        -> impl Iterator<Item = Result<RecordBatch>> + 'a
+    {
+        let mut slots = self.slots.range(first..=last.max(first)).filter_map(move |(&ts, chain)| {
+            if ts > last { return None; }
+            let end = chain.partition_point(|(i, _)| self.blocks[*i].created_at <= cut);
+            chain[..end].last().copied()
+        }).peekable();
+        let mut held: Option<(usize, RecordBatch, RoaringBitmap)> = None;
+        std::iter::from_fn(move || loop {
+            let (index, slot) = slots.next()?;
+            let entry = &self.blocks[index];
+            if held.as_ref().is_none_or(|(i, ..)| *i != index) {
+                if !entry.overlaps(first, last, zones) { continue; }
+                held = None;
+                let batch = match entry.transaction_batch() {
+                    Ok(batch) => batch,
+                    Err(error) => return Some(Err(error)),
+                };
+                held = Some((index, batch, entry.retractions.effective_at(cut)));
+            }
+            let (_, batch, mask) = held.as_ref().expect("opened transaction page");
+            if mask.contains(slot) { continue; }
+            let mut end = slot + 1;
+            while slots.next_if(|&(i, next)| i == index && next == end && !mask.contains(next)).is_some() {
+                end += 1;
+            }
+            return Some(Ok(batch.slice(slot as usize, (end - slot) as usize)));
+        })
     }
 
     /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
@@ -305,7 +348,8 @@ impl PersistedTimeSeriesStore {
             let (block, payload_bytes) = TimeSeriesBlock::decode_with_payload_size(bytes)?;
             let samples = (0..block.len()).map(|slot| PersistedTimeSeriesBlock::sample_at(&block, slot))
                 .collect::<Result<Vec<_>>>()?;
-            let canonical = PersistedTimeSeriesBlock::sample_columns(&samples)?;
+            let origins = PersistedTimeSeriesBlock::origins(&block, entry.created_at)?;
+            let canonical = PersistedTimeSeriesBlock::sample_columns(&samples, origins.clone())?;
             let mut descriptor = PersistedTimeSeriesBlock::describe_samples(entry.created_at, &samples, &canonical, bytes.clone());
             descriptor.retractions = entry.retractions.clone();
             if canonical != block || descriptor != entry {
@@ -329,7 +373,7 @@ impl PersistedTimeSeriesStore {
             if self.blocks.is_empty() {
                 self.evidence = Some(InlineEvidence { since: entry.created_at, index: Index::default() });
             }
-            if let Some(evidence) = &mut self.evidence { evidence.append(&entry, &samples); }
+            if let Some(evidence) = &mut self.evidence { evidence.append(&entry, origins.into_iter().map(|v| Version(v as u64)).zip(&samples)); }
             self.decode_bytes.push(held);
             for (slot, sample) in samples.iter().enumerate() {
                 self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
@@ -946,12 +990,16 @@ impl InstantSeriesManifest {
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
         purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
+        let mut zones = ZoneMapQuery::unrestricted();
+        if visibility == Some("label") && let rtdb_value::labels::RowAccess::Labels(labels) = access {
+            zones = zones.with_labels(rtdb_format::zone_map::LabelDomain::Any, labels.iter().cloned());
+        }
         use rtdb_typed::read::series;
         let table = query.predicate.table.table_ref();
         series::select(query, |(place, id)| {
             let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
             let (key, store) = self.series.range(lower..).next()?;
-            (key.table == table).then(|| ((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at)))
+            (key.table == table).then(|| ((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at, &zones)))
         }, time, access, visibility, closed, budget, purpose)
     }
 
@@ -1000,12 +1048,21 @@ impl InstantSeriesManifest {
                 }
                 for (key, reduction) in reductions {
                     if let Some(store) = next.series.get_mut(&key) {
-                        for block in &mut store.blocks {
-                            if block.created_at >= *version { return Err(invalid("Series transaction is out of order")); }
-                            let mask = block.samples()?.iter().enumerate()
-                                .filter(|(_, sample)| reduction.masks(sample.at_micros))
-                                .map(|(i, _)| i as u32).collect::<RoaringBitmap>();
-                            block.retract_at(*version, mask)?;
+                        if store.blocks.last().is_some_and(|b| b.created_at >= *version)
+                            || store.blocks.first().is_some_and(|b| matches!(b.source, BlockSource::Object(_)))
+                        {
+                            return Err(invalid("Expected ordered transaction blocks"));
+                        }
+                        let mut masks = BTreeMap::<usize, RoaringBitmap>::new();
+                        for (first, last) in reduction.displaced() {
+                            for (_, chain) in store.slots.range(first..=last) {
+                                if let Some(&(index, slot)) = chain.last() {
+                                    masks.entry(index).or_default().insert(slot);
+                                }
+                            }
+                        }
+                        for (index, mask) in masks {
+                            store.blocks[index].retract_at(*version, mask)?;
                         }
                         if let Some(view) = &mut store.evidence {
                             for (lo, hi) in reduction.displaced() { view.index.remove(lo, hi); }
@@ -2231,11 +2288,22 @@ impl PersistedTimeSeriesBlock {
     /// Inline blocks are part of the same immutable log decision as their ordinary rows.
     /// No upload, mutable object pointer or second commit is needed to recover an acknowledged edit.
     pub fn from_samples(created_at: Version, samples: &[Sample]) -> Result<Self> {
-        let block = Self::sample_columns(samples)?;
+        Self::from_versioned_samples(created_at, samples, vec![created_at.0 as i64; samples.len()])
+    }
+
+    fn origins(block: &TimeSeriesBlock, created_at: Version) -> Result<Vec<i64>> {
+        match block.column("origin") {
+            Some(TimeSeriesColumn::Int64(values)) if values.iter().all(|&v| v as u64 <= created_at.0) => Ok(values.clone()),
+            _ => Err(invalid("Invalid transaction sample origins")),
+        }
+    }
+
+    fn from_versioned_samples(created_at: Version, samples: &[Sample], origins: Vec<i64>) -> Result<Self> {
+        let block = Self::sample_columns(samples, origins)?;
         Ok(Self::describe_samples(created_at, samples, &block, block.encode()?.into()))
     }
 
-    fn sample_columns(samples: &[Sample]) -> Result<TimeSeriesBlock> {
+    fn sample_columns(samples: &[Sample], origins: Vec<i64>) -> Result<TimeSeriesBlock> {
         if samples.is_empty() || !samples.windows(2).all(|pair| pair[0].at_micros < pair[1].at_micros) {
             return Err(invalid("A transaction block requires distinct ordered instants"));
         }
@@ -2252,6 +2320,7 @@ impl PersistedTimeSeriesBlock {
             ("value".into(), TimeSeriesColumn::from_bytes(&values)?),
             ("label".into(), TimeSeriesColumn::from_bytes(&labels)?),
             ("metadata".into(), TimeSeriesColumn::from_bytes(&metadata)?),
+            ("origin".into(), TimeSeriesColumn::Int64(origins)),
         ])
     }
 

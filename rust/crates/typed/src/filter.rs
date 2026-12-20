@@ -48,7 +48,7 @@ impl Column {
     fn check<'a>(&self, def: &'a TableDef) -> Result<Option<&'a ColumnType>, String> {
         match self {
             Self::Field(name) => def.readable_type(name).map(Some).ok_or_else(|| format!("Table {} has no column {name}", def.table)),
-            Self::ValidFrom | Self::ValidTo if !def.valid_time => Err(format!("Table {} has no valid time", def.table)),
+            Self::ValidFrom | Self::ValidTo if !def.valid_time() => Err(format!("Table {} has no valid time", def.table)),
             Self::Expires if !def.expires => Err(format!("Table {} has no lifetime", def.table)),
             _ => Ok(None),
         }
@@ -758,7 +758,7 @@ impl Predicate {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
-        if !def.valid_time && self.valid != ValidSelect::All {
+        if !def.valid_time() && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
         }
         filter.map_or(Ok(()), |filter| filter.check(def))

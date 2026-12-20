@@ -172,7 +172,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
                 columns: vec![rtdb_typed::model::ColumnDef {
                     name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None,
+                indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
                 domain: None,
             }),
             rtdb_typed::submit::Mutation::Put {
@@ -420,7 +420,7 @@ async fn private_restore_retry() {
         columns: vec![rtdb_typed::model::ColumnDef {
             name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
         }],
-        indexes: Vec::new(), instant_series: false, valid_time: false, expires: false, place_by: None,
+        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
         domain: None,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),

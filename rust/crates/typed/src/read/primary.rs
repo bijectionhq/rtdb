@@ -459,7 +459,7 @@ impl PrimaryColumnarPlan {
         if !query.staged.is_empty() || query.predicate.has_membership() || query.predicate.table.is_legal_hold() {
             return None;
         }
-        let temporal = defined.def.valid_time;
+        let temporal = defined.def.valid_time();
         let (project, limit, after, order) = match &query.shape {
             Shape::PrimaryRows { project, limit, after } => (project.clone(), *limit, after.as_ref(), None),
             Shape::Rows { project, order, limit, after } => {
@@ -728,7 +728,7 @@ pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, system_time: Timestamp, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<AnswerErasure>)> {
-    let temporal = defined.def.valid_time;
+    let temporal = defined.def.valid_time();
     let spans_places = query.predicate.spans_places();
     let (project, limit, after, order) = match &query.shape {
         Shape::PrimaryRows { project, limit, after } => (project, *limit, after.as_ref(), None),
@@ -920,8 +920,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
             col("d", ColumnType::Decimal { precision: 10, scale: 2 }),
             col("s", ColumnType::Utf8),
         ],
-        instant_series: false,
-        valid_time: true,
+        valid_mode: true.into(),
         expires: true,
         indexes: Vec::new(),
         place_by: None,

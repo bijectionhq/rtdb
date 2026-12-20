@@ -1,4 +1,7 @@
 -- allium: 3
+-- A table fixes its valid mode at definition, with wire values zero for None, one for Period and two for Instant.
+-- A merged instant block records the original version of every sample, including masked starts retained for holds.
+-- Its physical creation version is the newest input version and cannot exceed the raised floor.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 

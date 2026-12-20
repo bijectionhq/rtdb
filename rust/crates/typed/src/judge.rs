@@ -293,7 +293,7 @@ fn guard_conflict<V: Predecessor>(
     if let Some(work) = view.work { work.guard_checked(); }
     if let Some(predicate) = guard.predicate() {
         let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
-        if def.instant_series { return Err(Refusal::InvalidMutation { mutation: index }); }
+        if def.instant_series() { return Err(Refusal::InvalidMutation { mutation: index }); }
         if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
             .map_err(|_| Refusal::InvalidMutation { mutation: index })?;
         view.clear(predicate, written)?;
@@ -400,7 +400,7 @@ fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
 
 /// An add's checks against its table: an `Int64` column, ordered bounds, and an expiry only in a table with a lifetime.
 fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), Refusal> {
-    if def.instant_series { return Err(Refusal::InvalidMutation { mutation }); }
+    if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
     int64_column(def, &add.column, mutation)?;
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
@@ -627,7 +627,7 @@ impl BatchIdentity<'_> {
     /// The row a put writes, commit terms filled and validated against its table.
     fn row(&self, def: &TableDef, put: &PutRow, mutation: usize) -> Result<Row, Refusal> {
         let invalid = || Refusal::InvalidMutation { mutation };
-        let valid = if def.valid_time {
+        let valid = if def.valid_time() {
             let from = put.valid_from.map_or(self.time.0, |instant| self.instant(instant));
             ValidTime::new(from, put.valid_to.map(|instant| self.instant(instant))).ok_or_else(invalid)?
         } else if put.valid_from.is_none() && put.valid_to.is_none() {
@@ -1298,7 +1298,7 @@ fn materialize<'v, V: Predecessor>(
                 { return Err(invalid()); }
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
-                if def.instant_series && label.is_some_and(|name| !matches!(name, crate::model::PLACE | "label")) {
+                if def.instant_series() && label.is_some_and(|name| !matches!(name, crate::model::PLACE | "label")) {
                     return Err(invalid());
                 }
                 if let Some(column) = label && column != crate::model::PLACE
@@ -1338,7 +1338,7 @@ fn materialize<'v, V: Predecessor>(
                     (_, Some(committed)) => {
                         let current = &committed.def;
                         // Retained series changes are scoped by the visibility fixed at registration.
-                        if current.instant_series && label != overlay.label_column(&def.table) { return Err(incompatible()); }
+                        if current.instant_series() && label != overlay.label_column(&def.table) { return Err(incompatible()); }
                         let next = def.evolution(current).map_err(|_| incompatible())?;
                         for (index, projection) in crate::index_projection::unmaintained(&next, current) {
                             let coverage = view.coverage(&def.table, &projection)?;
@@ -1372,7 +1372,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::InstantSeries(edit) => {
                 let def = overlay.defined(&edit.table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
-                if !def.instant_series { return Err(invalid()); }
+                if !def.instant_series() { return Err(invalid()); }
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
                 if column == Some(crate::model::PLACE) && edit.label != edit.place { return Err(invalid()); }
@@ -1398,7 +1398,7 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::InstantSeries(edit));
             }
             Mutation::DropTable { table, .. } => {
-                if overlay.defined(table)?.instant_series { return Err(Refusal::InvalidMutation { mutation }); }
+                if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 if *table == legal_hold_definition().table || crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
@@ -1407,7 +1407,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
                 let def = overlay.defined(table)?;
-                if def.instant_series { return Err(Refusal::InvalidMutation { mutation }); }
+                if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let mut row = row;
@@ -1423,11 +1423,11 @@ fn materialize<'v, V: Predecessor>(
             Mutation::Delete { table, place, id, units } => {
                 if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
-                if def.instant_series { return Err(Refusal::InvalidMutation { mutation }); }
+                if def.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 admit_removal(view, &raised, judged.generations, &closing, units, mutation)?;
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
-                    let valid = if def.valid_time { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
+                    let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
                     emitted.push(Write::Delete { table: table.clone(), key, valid, units: units.clone() });
                 }
             }
@@ -1435,7 +1435,7 @@ fn materialize<'v, V: Predecessor>(
                 if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
-                if def.instant_series || !def.valid_time || place.is_empty() || id.is_empty()
+                if def.instant_series() || !def.valid_time() || place.is_empty() || id.is_empty()
                     || place.len() > crate::model::MAX_KEY_BYTES || id.len() > crate::model::MAX_KEY_BYTES
                 {
                     return Err(invalid());
@@ -1705,7 +1705,7 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
             return Err(invalid());
         }
         let projection = index_projection::projection(&def, active, &[]).ok_or_else(invalid)?.identity();
-        (active.clone(), projection, def.valid_time || def.expires)
+        (active.clone(), projection, def.valid_time() || def.expires)
     } else if !overlay.defs.contains_key(table)
         && let Some(committed) = overlay.view.definition(table)?
         && let Some(staged) = committed.live_staged(time).find(|stage| stage.index.name == *index)
@@ -1721,7 +1721,7 @@ fn check_unique<V: Predecessor>(overlay: &Overlay<'_, V>, condition: &UniqueCond
         if !Preparation::MatchingLiveStage.allows_activation(coverage) {
             return Err(Refusal::IndexBuilding { mutation, coverage });
         }
-        (staged.index.clone(), projection, def.valid_time || staged.target_expires)
+        (staged.index.clone(), projection, def.valid_time() || staged.target_expires)
     } else {
         return Err(invalid());
     };
@@ -1815,7 +1815,7 @@ fn scoped_unique_fits<V: Predecessor>(
             if !(column.ty.admits(value) || *value == Value::Null && column.nullable) { return Err(invalid()); }
         }
         let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
-        let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: def.valid_time || def.expires };
+        let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: def.valid_time() || def.expires };
         match predecessor.unique_holders(&read) {
             Ok(count) if count == tuple.holders.len() as u64 => {}
             Ok(_) => return Err(Refusal::ScopedEvidenceMoved),

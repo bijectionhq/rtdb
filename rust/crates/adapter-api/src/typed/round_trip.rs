@@ -35,8 +35,7 @@ fn schema() -> TableDef {
             },
         ],
         indexes: Vec::new(),
-        instant_series: false,
-        valid_time: true,
+        valid_mode: true.into(),
         expires: true,
         place_by: None,
         domain: None,
@@ -807,8 +806,7 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
             },
         ],
         indexes: Vec::new(),
-        instant_series: false,
-        valid_time: true,
+        valid_mode: true.into(),
         expires: true,
         place_by: None,
         domain: None,
@@ -1083,4 +1081,20 @@ fn a_second_stream_is_not_part_of_one_table() {
     assert!(rows::decode(&def, &joined).is_err());
     assert!(rows::decode_submit(&joined).is_err());
     assert!(rows::decode_submit_columnar(&joined).is_err());
+}
+
+#[test]
+fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
+    use rtdb_typed::model::ValidMode;
+    let mut def = schema();
+    def.columns[1] = ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None };
+    for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
+        def.valid_mode = mode;
+        let wire = protobuf(definition_to_wire(&def, None));
+        assert_eq!(wire.valid_mode, mode as i32);
+        assert_eq!(definition(&wire).unwrap().def, def);
+    }
+    let mut wire = definition_to_wire(&def, None);
+    wire.valid_mode = 3;
+    assert!(definition(&wire).is_err());
 }

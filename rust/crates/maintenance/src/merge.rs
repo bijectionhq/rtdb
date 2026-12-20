@@ -700,3 +700,15 @@ fn fresh_unit_salt(store: &UnitStore) -> Result<[u8; 32]> {
     store.keys().entropy().fill_bytes(&mut salt).map_err(rtdb_effects::entropy_failed)?;
     Ok(salt)
 }
+
+/// Repack only the sealed prefix. The checkpoint must never rely on a
+/// proposed floor that may lose its publication race.
+pub fn merge_instant_series(head: &rtdb_fold_persisted::history::DbHead) -> Result<rtdb_fold_persisted::history::DbHead> {
+    let Some(raised) = head.raised_floor() else { return Ok(head.clone()) };
+    let floor = rtdb_value::coord::Version(raised.position);
+    let mut manifest = head.instant_series().clone();
+    for store in manifest.series.values_mut() {
+        *store = store.merge_settled(floor)?;
+    }
+    Ok(head.with_instant_series(manifest))
+}

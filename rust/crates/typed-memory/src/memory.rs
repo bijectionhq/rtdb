@@ -896,7 +896,7 @@ impl MemoryDatabase {
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, rows: &PlaceFamilyRows, scope: &ReaderScope,
     ) -> Result<Changes> {
         let selection = rows.selection();
-        if self.state.tables.get(&selection.table).is_some_and(|table| table.def.def.valid_time) {
+        if self.state.tables.get(&selection.table).is_some_and(|table| table.def.def.valid_time()) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A latest-rows interest requires a table without valid time"));
         }
@@ -965,10 +965,10 @@ impl MemoryDatabase {
                 }))),
         };
         let def = self.state.tables.get(&rows.table).map(|table| &table.def.def);
-        if def.is_some_and(|def| def.instant_series) && (valid != ValidSelect::All || matches!(selection, FeedSelection::Keyed(..))) {
+        if def.is_some_and(|def| def.instant_series()) && (valid != ValidSelect::All || matches!(selection, FeedSelection::Keyed(..))) {
             return Err(invalid());
         }
-        if def.is_some_and(|def| def.instant_series) || matches!(rows.projection, ChangeProjection::Columns(_)) {
+        if def.is_some_and(|def| def.instant_series()) || matches!(rows.projection, ChangeProjection::Columns(_)) {
             rows.check_projection(def.ok_or_else(|| read::unknown_table(&rows.table))?)?;
         }
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
@@ -1571,7 +1571,7 @@ impl Table {
     /// The versions of one row a read over `valid` examines, newest first: the window's closure
     /// ([`rtdb_typed::changes::window_closure`]) for a table with valid time, the newest version otherwise.
     pub(crate) fn window_versions<'e>(&self, events: &'e [Event], valid: rtdb_typed::filter::ValidSelect) -> Vec<&'e Event> {
-        if !self.def.def.valid_time {
+        if !self.def.def.valid_time() {
             return self.visible_history(events, rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX).iter().rev().collect();
         }
         let window = valid.section_window();

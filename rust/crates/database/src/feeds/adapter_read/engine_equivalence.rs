@@ -254,7 +254,7 @@ fn define(valid_time: bool) -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
         columns: vec![ColumnDef { name: "seq".into(), ty: ColumnType::Int64, nullable: false, backfill: None }],
-        indexes: vec![], valid_time, instant_series: false, expires: false, place_by: None, domain: None,
+        indexes: vec![], valid_mode: valid_time.into(), expires: false, place_by: None, domain: None,
     })
 }
 
@@ -429,5 +429,80 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
         let after_conflict = pair.embedded.cut().basis.position();
         let Answer::Rows { rows, .. } = pair.page(point(3), Some(after_conflict), false).await.unwrap() else { panic!() };
         assert!(rows.is_empty());
+    });
+}
+
+#[test]
+fn instant_series_writer_cuts_and_compacted_arrow_pages_agree() {
+    use arrow_array::{Int64Array, TimestampMicrosecondArray};
+    use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
+    use rtdb_format::zone_map::ZoneMapQuery;
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode};
+
+    run((), async |pair| {
+        let key = InstantSeriesKey::new(table().table_ref(), PLACE.to_vec(), vec![7]);
+        let def = TableDef {
+            table: table(), valid_mode: ValidMode::Instant, indexes: vec![], domain: None, place_by: None, expires: false,
+            columns: ["value", "label"].map(|name| ColumnDef {
+                name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+            }).into(),
+        };
+        let edit = |op| Mutation::InstantSeries(Edit {
+            table: table(), place: PLACE.to_vec(), series_id: vec![7], key_payload: vec![7], label: PLACE.to_vec(), op,
+        });
+        let put = |at_micros| edit(Op::Put(Sample {
+            at_micros, value: vec![at_micros as u8], label: PLACE.to_vec(), units: Default::default(),
+            expires_micros: None, expires_after_micros: None, accepted_micros: None,
+        }));
+        let mut cuts = Vec::new();
+        for (i, ops) in [
+            vec![Mutation::Define(def), put(10), put(30), put(40)],
+            vec![put(20)],
+            vec![edit(Op::Point(30))],
+            vec![edit(Op::Span { from: 10, to: Some(20) })],
+        ].into_iter().enumerate() {
+            let time = (i as i64 + 1) * 1_000_000;
+            pair.keepers.set_time(time);
+            pair.wall.store(time, Ordering::SeqCst);
+            let seat = pair.hosted.handle().adapter_writer().await.unwrap();
+            let request = Submit {
+                database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([i as u8 + 1; 16]).unwrap(),
+                ops, guards: vec![], alternative: None, within: None, fence_lineage: None,
+            };
+            let (receipt, _) = pair.hosted.handle().adapter_submit(
+                seat.epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+            ).await.unwrap();
+            assert!(receipt.adapter.as_ref().unwrap().applied_primary(), "{:?}", receipt.adapter);
+            cuts.push(receipt.basis.version());
+        }
+        pair.writer.flush().await.unwrap();
+        let head = pair.hosted.current_head().await.unwrap();
+        let series = head.fold().meta.instant_series().series_store(&key).unwrap();
+        assert_eq!(series.blocks().len(), 2);
+        let zones = ZoneMapQuery::unrestricted();
+        for (&cut, expected) in cuts.iter().zip([vec![10, 30, 40], vec![10, 20, 30, 40], vec![10, 20, 40], vec![20, 40]]) {
+            let query = Query {
+                predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
+                    valid: ValidSelect::Overlaps(ValidTime { from: 10, to: Some(41) }), filter: None },
+                shape: Shape::InstantSeries { ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
+                staged: Default::default(), section_after: None,
+            };
+            let page = pair.hosted.adapter_read_columnar(vec![query], Some(cut.0), AdapterReadEvidence::None,
+                &ReaderScope::Unrestricted, &CancellationToken::new(), false).await.unwrap();
+            let rows = decode_wire_batch_to_rows(&page.rows.answers[0].def, &page.rows.columnar_answers[&0].batch).unwrap();
+            assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
+        }
+        let merged = series.merge_settled(cuts[2]).unwrap();
+        assert_eq!(merged.blocks().len(), 1);
+        assert!(merged.blocks()[0].retractions.base().contains(2));
+        assert_eq!(merged.blocks()[0].retractions.deltas().len(), 1);
+        let scan = |cut| merged.transaction_pages(10, 39, cut, &zones).flat_map(|batch| {
+            let page = batch.unwrap();
+            let times = page.column(0).as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap();
+            let origins = page.column(4).as_any().downcast_ref::<Int64Array>().unwrap();
+            (0..page.num_rows()).map(|i| (times.value(i), Version(origins.value(i) as u64))).collect::<Vec<_>>()
+        }).collect::<Vec<_>>();
+        assert_eq!(scan(cuts[2]), [(10, cuts[0]), (20, cuts[1])]);
+        assert_eq!(scan(cuts[3]), [(20, cuts[1])]);
     });
 }

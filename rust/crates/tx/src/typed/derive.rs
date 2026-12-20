@@ -293,7 +293,7 @@ pub(crate) fn derive_write(
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
         // Each owner publishes the epochs of the places it holds in its own head, placed or not (SHARD-v2 ix-stats, R36).
-        let epoch_eligible = !defined.def.valid_time;
+        let epoch_eligible = !defined.def.valid_time();
         let visibility = meta.visibility(table).cloned();
         let track_expiry = defined.def.expires && automatic_expiries.is_some();
 
@@ -553,7 +553,7 @@ pub(crate) fn republish_erased_corpora(
     for (table, place) in places {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
-        if defined.def.valid_time { continue; }
+        if defined.def.valid_time() { continue; }
         let visibility = meta.visibility(&table).cloned();
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
         let mut targets = index_targets(defined, generation, cut.system_time.0)
@@ -748,7 +748,7 @@ pub fn witness_commits(
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
         let sliced = carries_valid_slices(&target.projection);
-        let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time;
+        let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time();
         for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
             if sliced && window.is_some_and(|window| {
                 let valid_at_commit = |slice: ValidSlice| {
@@ -1062,8 +1062,7 @@ mod tests {
             table: TableName::new("app", "parts").unwrap(),
             columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
-            instant_series: false,
-            valid_time: false,
+            valid_mode: false.into(),
             expires: false,
             place_by: None,
             domain: None,
@@ -1145,7 +1144,7 @@ mod tests {
     #[test]
     fn retained_occupancy_keeps_the_same_start_at_apply_and_rebuild() {
         let mut defined = parts();
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         let mut stored = put(1, 1, &row(b"prior", b"p"));
         stored.valid_time = Interval::from_micros(17, 25).unwrap();
         let batch = test_page(std::slice::from_ref(&stored));
@@ -1218,7 +1217,7 @@ mod tests {
         use rtdb_value::time::TemporalBounds;
 
         let mut defined = parts();
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         let key = section_key(&defined.def, "by_part", 0).unwrap();
         let mut older = put(1, 1, &row(b"r", b"a"));
         older.valid_time = Interval::from_micros(0, 30).unwrap();
@@ -1265,7 +1264,7 @@ mod tests {
         use rtdb_index::total;
 
         let mut defined = parts();
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         defined.def.expires = true;
         defined.def.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
         defined.def.indexes[0].kind = IndexKind::Total { group_by: vec!["part".into()], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None, };
@@ -1506,7 +1505,7 @@ mod tests {
         let analyzer = TextAnalyzer::try_from("english_stop".to_owned()).unwrap();
         defined.def.columns[0].ty = ColumnType::Utf8;
         defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: Vec::new() };
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         defined.def.expires = true;
         let mut original = row(b"a", b"");
         original.columns.insert("part".to_owned(), Value::Utf8("The foxes run".to_owned()));
@@ -1542,7 +1541,7 @@ mod tests {
         let mut defined = parts();
         defined.def.columns[0].ty = ColumnType::Utf8;
         defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer: TextAnalyzer::default(), filter_fields: Vec::new() };
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         defined.def.expires = true;
         let key = section_key(&defined.def, "by_part", 0).unwrap();
         let mut original = row(b"a", b"");
@@ -1925,7 +1924,7 @@ mod tests {
         use rtdb_index_witness::footprint::{Effect, Use};
 
         let mut defined = parts();
-        defined.def.valid_time = true;
+        defined.def.valid_mode = (true).into();
         let row = row(b"a", b"one");
         let mut outside = put(1, 2, &row);
         outside.valid_time = Interval::from_micros(20, 30).unwrap();

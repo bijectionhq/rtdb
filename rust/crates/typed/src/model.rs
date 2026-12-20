@@ -661,6 +661,36 @@ impl PlaceBy {
     pub fn place() -> Self { Self {} }
 }
 
+/// The immutable valid-time representation of a table.
+/// Wire values zero and one retain the original boolean interpretation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(i32)]
+pub enum ValidMode {
+    #[default]
+    None = 0,
+    Period = 1,
+    Instant = 2,
+}
+
+impl From<bool> for ValidMode {
+    fn from(period: bool) -> Self {
+        if period { Self::Period } else { Self::None }
+    }
+}
+
+impl TryFrom<i32> for ValidMode {
+    type Error = &'static str;
+
+    fn try_from(value: i32) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::None),
+            1 => Ok(Self::Period),
+            2 => Ok(Self::Instant),
+            _ => Err("Unknown valid-time mode"),
+        }
+    }
+}
+
 /// A table's whole definition.
 /// An evolving definition keeps existing rows. A change that would discard or reinterpret them refuses
 /// `IncompatibleDefinition`.
@@ -669,9 +699,7 @@ pub struct TableDef {
     pub table: TableName,
     pub columns: Vec<ColumnDef>,
     pub indexes: Vec<IndexDef>,
-    pub instant_series: bool,
-    /// The table uses native valid time.
-    pub valid_time: bool,
+    pub valid_mode: ValidMode,
     /// The table uses `_expires`.
     pub expires: bool,
     /// The table is placed across owners by its key's place; absent, it stays at Home, unplaced. A definition keeps
@@ -687,6 +715,10 @@ pub struct TableDef {
 }
 
 impl TableDef {
+    pub fn valid_time(&self) -> bool { self.valid_mode != ValidMode::None }
+
+    pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
+
     /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
     /// current column kept with its type (relaxing it to nullable) and its backfill (omitted keeps it, and no later
     /// define sets or changes it), added columns nullable or backfilled, a lifetime added and indexes changed freely.
@@ -694,8 +726,7 @@ impl TableDef {
     pub fn evolution(&self, current: &TableDef) -> Result<TableDef, String> {
         let table = &self.table;
         if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
-        if self.instant_series != current.instant_series { return Err(format!("Table {table} cannot change storage kind")); }
-        if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
+        if self.valid_mode != current.valid_mode { return Err(format!("Table {table} cannot change valid-time mode")); }
         if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
         if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }
         if self.domain != current.domain { return Err(format!("Table {table} cannot change its dependency domain")); }
@@ -747,7 +778,7 @@ impl TableDef {
 
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
     pub fn validate(&self) -> Result<(), String> {
-        if self.instant_series && (!self.valid_time || !(self.columns.len() == 2 || self.columns.len() == 3
+        if self.instant_series() && (!(self.columns.len() == 2 || self.columns.len() == 3
                 && self.column("accepted_micros").is_some_and(|c| c.ty == ColumnType::Int64 && c.nullable && c.backfill.is_none()))
             || ["value", "label"].iter().any(|name| !self.column(name).is_some_and(|column|
                 column.ty == ColumnType::Binary && !column.nullable && column.backfill.is_none()))
@@ -790,7 +821,7 @@ impl TableDef {
                         && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
                 }
                 IndexKind::Total { group_by, sums, keeps_erased, on_expire, bound, .. } => {
-                    if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time) {
+                    if *on_expire == OnExpire::Fold && (!self.expires || self.valid_time()) {
                         return Err(format!("A folding total of {} requires event expiry without valid-time slices", self.table));
                     }
                     // SHARD-v2 R44: a placed table's grouped residues are each owner's partial, handed off with their places
@@ -970,7 +1001,7 @@ impl Row {
         {
             return Err(format!("A row of {} has an invalid id, place or unit", def.table));
         }
-        if !def.valid_time && self.valid != ValidTime::ALWAYS {
+        if !def.valid_time() && self.valid != ValidTime::ALWAYS {
             return Err(format!("Table {} has no valid time", def.table));
         }
         if !def.expires && self.expires.is_some() {
@@ -1026,8 +1057,7 @@ pub fn legal_hold_definition() -> TableDef {
             name: "by_hold".to_owned(),
             kind: IndexKind::Ordered { columns: vec!["hold".to_owned(), "source_table".to_owned(), "source_id".to_owned()] },
         }],
-        instant_series: false,
-        valid_time: false,
+        valid_mode: false.into(),
         expires: false,
         place_by: None,
         domain: None,
@@ -1037,6 +1067,26 @@ pub fn legal_hold_definition() -> TableDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn instant_valid_mode_is_immutable_and_preserves_boolean_wire_values() {
+        assert_eq!(ValidMode::from(false), ValidMode::None);
+        assert_eq!(ValidMode::from(true), ValidMode::Period);
+        assert!(ValidMode::try_from(3).is_err());
+        let mut def = placed(None);
+        def.columns = ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into();
+        def.indexes.clear();
+        def.valid_mode = ValidMode::Instant;
+        def.validate().unwrap();
+        for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
+            assert_eq!(ValidMode::try_from(mode as i32), Ok(mode));
+            let next = TableDef { valid_mode: mode, ..def.clone() };
+            assert_eq!(next.evolution(&def).is_ok(), mode == ValidMode::Instant);
+            assert_eq!(def.evolution(&next).is_ok(), mode == ValidMode::Instant);
+        }
+    }
 
     #[test]
     fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {

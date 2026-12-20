@@ -958,6 +958,35 @@ pub struct TimeSeriesBlock {
 }
 
 impl TimeSeriesBlock {
+    /// Transfer the decoded, non-null transaction buffers into Arrow.
+    /// Callers apply visibility with slices over the original slot numbers.
+    pub fn into_transaction_batch(self) -> Result<RecordBatch> {
+        use arrow_buffer::OffsetBuffer;
+        let len = self.timestamps.len();
+        let mut arrays: Vec<(&str, ArrayRef)> = vec![
+            ("_valid_from", Arc::new(TimestampMicrosecondArray::from(self.timestamps))),
+        ];
+        let names = ["value", "label", "metadata", "origin"];
+        if self.columns.len() != names.len() || self.retractions.retracted_count() != 0 {
+            return Err(invalid("Expected an unmasked transaction bundle"));
+        }
+        for (name, column) in names.into_iter().zip(self.columns) {
+            if column.name != name || column.validity.is_some() {
+                return Err(invalid("Invalid transaction column"));
+            }
+            let array: ArrayRef = match column.values {
+                TimeSeriesColumn::Bytes { offsets, data } if name != "origin" && data.len() <= i32::MAX as usize => {
+                    let offsets = ScalarBuffer::<i32>::new(Buffer::from_vec(offsets), 0, len + 1);
+                    Arc::new(BinaryArray::try_new(OffsetBuffer::new(offsets), Buffer::from_vec(data), None).map_err(invalid)?)
+                }
+                TimeSeriesColumn::Int64(values) if name == "origin" => Arc::new(Int64Array::from(values)),
+                _ => return Err(invalid("Invalid transaction buffer")),
+            };
+            arrays.push((name, array));
+        }
+        RecordBatch::try_from_iter(arrays).map_err(invalid)
+    }
+
     /// Constructs a single-column [`TimeSeriesBlock`] (column named `"value"`) from sorted
     /// non-decreasing timestamps, a typed column, and an optional validity bitmap.
     pub fn new(

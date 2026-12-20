@@ -2901,8 +2901,8 @@ class TransactionShellTests(ShellCase):
         placed = "!meta.placed()"
         for law, original, mutants in (
             (f"each owner publishes the label epochs of the places it holds in its own head on apply, placed or not ({r36})",
-             "let epoch_eligible = !defined.def.valid_time;",
-             (f"let epoch_eligible = !defined.def.valid_time && {placed};", "let epoch_eligible = false;")),
+             "let epoch_eligible = !defined.def.valid_time();",
+             (f"let epoch_eligible = !defined.def.valid_time() && {placed};", "let epoch_eligible = false;")),
             (f"a placed owner republishes an erased place's epochs only where it holds the place ({r36})",
              "if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }",
              ("", "if false { continue; }", "if meta.placed() && rows.is_empty() { continue; }")),
@@ -2926,8 +2926,8 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             (f"text epoch publication is never gated on the database being unplaced ({r36})",
-             "let epoch_eligible = !defined.def.valid_time;",
-             (f"let epoch_eligible = !defined.def.valid_time && {placed};",)),
+             "let epoch_eligible = !defined.def.valid_time();",
+             (f"let epoch_eligible = !defined.def.valid_time() && {placed};",)),
             (f"an erase republishes the replacement epochs on a placed owner too ({r36})",
              "if places.is_empty() { return Ok(()); }",
              ("if places.is_empty() || meta.placed() { return Ok(()); }",)),
@@ -4152,7 +4152,7 @@ class TransactionShellTests(ShellCase):
     def test_temporal_signed_rank_replays_effective_slices_and_logical_boundaries(self):
         for law, original, replacement in (
             ("temporal ranked replay loads all admitted predecessor slices",
-             "let slices = if def.def.valid_time { usize::MAX } else { 1 };", "let slices = 1;"),
+             "let slices = if def.def.valid_time() { usize::MAX } else { 1 };", "let slices = 1;"),
             ("signed ranked continuations compare the valid start ahead of physical origin",
              ".then_with(|| row.valid.from.cmp(&position.valid_from))", ""),
             ("signed ranked continuations compare the valid start ahead of physical origin",
@@ -4162,9 +4162,9 @@ class TransactionShellTests(ShellCase):
             ("text scores each effective slice of a posting once",
              "scores.entry((id, place, entry.version, slice))", "scores.entry((id, place, entry.version))"),
             ("the signed candidate hydrates only its own valid slice in vector and text scoring",
-             "defined.def.valid_time.then_some(candidate.slice)", "None"),
+             "defined.def.valid_time().then_some(candidate.slice)", "None"),
             ("the signed candidate hydrates only its own valid slice in vector and text scoring",
-             "passing.remove(&(partition, version, defined.def.valid_time.then_some(slice)))", "passing.remove(&(partition, version, None))"),
+             "passing.remove(&(partition, version, defined.def.valid_time().then_some(slice)))", "passing.remove(&(partition, version, None))"),
             ("signed ranked replay enumerates current unindexed family members only after the matcher flags the observation",
              "selection.with_members(members)", "selection.with_members([])"),
             ("signed replay enumerates current family members through the selected place index ranges",
