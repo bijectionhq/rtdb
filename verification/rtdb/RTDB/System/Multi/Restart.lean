@@ -653,18 +653,42 @@ theorem retry_and_debt (v w : View R A) (head : v.head = w.head)
       Directory.permits Directory.step Directory.probe answers legal
     exact ⟨runs, reached, by simp only [settle, extend, head, debts]⟩
 
+/-- Even an empty table set expects a boundary and a publication.
+The first accepted frame therefore identifies both predecessor coordinates.
+This does not assume any frame can be fetched or admitted. -/
+theorem admitted_predecessor {cut : Cut} {decode : R → Option (Retained.Tx A)}
+    {v : View R A} {tables : List Table} {frames : List Frame} {records : List R}
+    (ok : admitted cut decode (v, tables) frames records = true) :
+    (frames.zip records).head?.map (fun pair =>
+      (pair.1.globalThrough, pair.1.priorRow, Int.ofNat pair.1.priorTime)) =
+        some (v.head, v.lastTx) := by
+  unfold admitted at ok
+  have check := (Bool.and_eq_true_iff.mp ok).2
+  cases h : frames.zip records with
+  | nil => simp [h, ordered, controls] at check
+  | cons pair rest =>
+    obtain ⟨f, r⟩ := pair
+    rw [h, ordered] at check
+    have link := (Bool.and_eq_true_iff.mp check).1
+    simp only [follows, Bool.and_eq_true, beq_iff_eq, and_assoc] at link
+    exact congrArg some (Prod.ext link.2.2.2.1
+      (Prod.ext link.2.2.2.2.1 link.2.2.2.2.2.1))
+
 /-- After reopening and checking the chain, each takeover supplies its own
 cut, catalog tables, frames, bodies and observed settlement ledger.
 The final reader asks a directory continuation and reads the ordered queue
-at the replay cut. A rejected packet never reaches that reader. -/
-theorem replay_futures (v w : View R A) (head : v.head = w.head)
-    (prior : v.lastTx = w.lastTx) (decode : R → Option (Retained.Tx A)) :
+at the replay cut. Only singleton admission is compared. If both sides
+reject every packet, no observer here can demand predecessor equality. -/
+theorem replay_futures (v w : View R A) (decode : R → Option (Retained.Tx A)) :
     let run := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
       replayTail e.1 decode e.2.2.2.2 (s, e.2.1) e.2.2.1 e.2.2.2.1
     let ask := fun (s : View R A) q => some (s.rows.joint q, s.owed)
     Logkeeper.Catalog.Factors.future run ask (some v) =
       Logkeeper.Catalog.Factors.future run ask (some w) ↔
-      v.rows.joint = w.rows.joint ∧ v.owed = w.owed := by
+      v.rows.joint = w.rows.joint ∧ v.owed = w.owed ∧
+      ∀ cut tables frames records,
+        admitted cut decode (v, tables) frames records = true ↔
+        admitted cut decode (w, tables) frames records = true := by
   intro run ask
   let ok := fun (s : View R A) (e : Cut × List Table × List Frame × List R × Ledger) =>
     admitted e.1 decode (s, e.2.1) e.2.2.1 e.2.2.2.1 = true
@@ -676,18 +700,25 @@ theorem replay_futures (v w : View R A) (head : v.head = w.head)
   · rintro ⟨rel, start, closed⟩
     have read := (closed v w start).1
     exact ⟨funext fun q => congrArg Prod.fst (Option.some.inj (read q)),
-      congrArg Prod.snd (Option.some.inj (read ([], none)))⟩
-  · rintro ⟨answers, debts⟩
-    refine ⟨fun s t => s.head = t.head ∧ s.lastTx = t.lastTx ∧
-        s.rows.joint = t.rows.joint ∧ s.owed = t.owed,
-      ⟨head, prior, answers, debts⟩, ?_⟩
-    rintro s t ⟨h, prev, rows, jobs⟩
-    refine ⟨fun q => by simp only [ask, rows, jobs], ?_, ?_⟩
-    · intro e
-      simp only [ok, admitted, controls, h, prev]
-    · intro e _
-      refine ⟨?_, ?_, Directory.replay_joint rows (receipts decode (e.2.2.1.zip e.2.2.2.1)), ?_⟩ <;>
-        simp only [advance, settle, extend, h, prev, jobs]
+      congrArg Prod.snd (Option.some.inj (read ([], none))), fun cut tables frames records =>
+        (closed v w start).2.1 (cut, tables, frames, records, emptyLedger)⟩
+  · rintro ⟨answers, debts, accepts⟩
+    refine ⟨fun s t => s.rows.joint = t.rows.joint ∧ s.owed = t.owed ∧
+        ∀ e, ok s e ↔ ok t e,
+      ⟨answers, debts, fun e => accepts e.1 e.2.1 e.2.2.1 e.2.2.2.1⟩, ?_⟩
+    rintro s t ⟨rows, jobs, guards⟩
+    refine ⟨fun q => by simp only [ask, rows, jobs], guards, ?_⟩
+    intro e left
+    have right := (guards e).mp left
+    unfold ok at left right
+    have coordinates := Option.some.inj
+      ((admitted_predecessor left).symm.trans (admitted_predecessor right))
+    have h : s.head = t.head := congrArg Prod.fst coordinates
+    have prev : s.lastTx = t.lastTx := congrArg Prod.snd coordinates
+    refine ⟨Directory.replay_joint rows (receipts decode (e.2.2.1.zip e.2.2.2.1)), ?_, ?_⟩
+    · simp only [advance, settle, extend, h, jobs]
+    · intro next
+      simp only [ok, admitted, controls, advance, settle, extend, h, prev]
 
 /-- A later ledger mark can distinguish equal masks and identical
 receipt futures. Neither the version alone nor an entry for another
@@ -1377,10 +1408,12 @@ theorem split_packet :
     let frames := (NativeHistory.frames.drop 3).take 10
     let records := RetirementA.suffix atLsn
     admitted ⟨1,2,3,40⟩ keyed base frames records = true ∧
-    admitted ⟨1,2,3,40⟩ keyed base (frames.take 9) (records.take 9) = false := by
+    admitted ⟨1,2,3,40⟩ keyed base (frames.take 9) (records.take 9) = false ∧
+    admitted ⟨1,2,3,40⟩ keyed ({ base.1 with head := 44 }, files) frames records = false ∧
+    admitted ⟨1,2,3,40⟩ keyed ({ base.1 with lastTx := (43, 119) }, files) frames records = false := by
   dsimp only
   rw [RetirementA.suffix_eq]
-  exact ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- On the frame projection every replay header is obtained from the
     surviving records. The two retained payloads project the original
@@ -1641,6 +1674,9 @@ end Example
 
 end
 
+#print axioms admitted_predecessor
+#print axioms replay_futures
+#print axioms split_packet
 #print axioms recovered
 #print axioms bound_restart
 #print axioms reissued
