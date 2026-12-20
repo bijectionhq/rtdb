@@ -666,7 +666,7 @@ async fn a_listed_root_the_register_does_not_publish_discharges_no_log_tail() {
     assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(4));
     records.write_root_register(CHILD, 1, [(7, [1; 32])], None).await.unwrap();
     assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7));
-    records.delete_root_register(CHILD).await.unwrap();
+    records.delete_root_register(CHILD, &cell.keeper_time(CHILD)).await.unwrap();
     assert_eq!(pass.rooted_through(CHILD).await.unwrap(), Some(7), "a terminal decision leaves only the root object to read");
 }
 

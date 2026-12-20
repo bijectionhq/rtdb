@@ -1300,15 +1300,15 @@ impl<'a> CollectionRecords<'a> {
 
     /// Removes the root register after a terminal decision.
     /// A disposal tombstone authorizes puncture of the former writer's staged payloads before its birth record goes.
-    pub async fn delete_root_register(&self, database: Uuid) -> Result<()> {
+    pub async fn delete_root_register(&self, database: Uuid, time: &rtdb_log::KeeperTime) -> Result<()> {
         if self.is_disposed(database).await? {
-            self.retire_disposed_payloads(database).await?;
+            self.retire_disposed_payloads(database, time).await?;
         }
         let key = CollectionKey::RootRegister { database }.encode()?;
         delete_missing_ok(self.store, &key).await
     }
 
-    async fn retire_disposed_payloads(&self, database: Uuid) -> Result<()> {
+    async fn retire_disposed_payloads(&self, database: Uuid, time: &rtdb_log::KeeperTime) -> Result<()> {
         let mut after = None;
         let mut lineage = None;
         loop {
@@ -1325,7 +1325,7 @@ impl<'a> CollectionRecords<'a> {
                 if payload.seal.lineage.0 != founder.into_bytes() {
                     return Err(Anomaly::from_code(crate::errors::COLLECTION_KEY, "The disposed database holds staged custody of a foreign lineage"));
                 }
-                self.retire_staged_payload(database, payload).await?;
+                self.retire_staged_payload(database, payload, time).await?;
             }
             let Some(next) = next else { break; };
             after = Some(next);
@@ -2033,6 +2033,17 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    /// One fresh arm per durable boundary. No projection evidence means every erase is held.
+    pub async fn witness_retirement(
+        &self, database: Uuid, scopes: &[LeaseScope], time: &rtdb_log::KeeperTime,
+    ) -> Result<()> {
+        let scopes = LeaseScope::covering(scopes);
+        let now = time.witness_scope().await?;
+        let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;
+        let leases: Vec<_> = scopes.iter().copied().map(|scope| RetiredKeyLease { scope, lease_deadline }).collect();
+        self.record_retired_key_leases(database, &leases, Some(now)).await
+    }
+
     /// Merges keeper-witnessed `L_KEY` deadlines for newly punctured/retired upload, image, or payload keyrings
     /// before their claim or retirement record is deleted, pruning already-past entries when `now` is supplied.
     pub async fn record_retired_key_leases(
@@ -2518,6 +2529,13 @@ pub enum LeaseScope {
     Unbounded,
 }
 
+impl LeaseScope {
+    /// A destructive use without a projection must hold every erase.
+    pub fn covering(scopes: &[Self]) -> &[Self] {
+        if scopes.is_empty() { &[Self::Unbounded] } else { scopes }
+    }
+}
+
 /// One witnessed `L_KEY` lease deadline recorded when an upload, image, or staged-payload keyring is punctured or retired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2881,12 +2899,35 @@ mod tests {
             units: ProtectedUnits::new(BTreeSet::from([UnitDigest([4; 32])])).unwrap(),
         }).await.unwrap();
 
-        records.delete_root_register(db).await.unwrap();
+        use logkeeper_contract::{CellId, ClockBounds, DomainId, PoolId, PoolName, Scope};
+        let mut clock = AuthenticTestClock::new(ClockBounds::DEFAULT);
+        clock.refuse_round = Some(2);
+        let clock = Arc::new(clock);
+        clock.set_target_lower(10);
+        let scope = Scope {
+            cell: CellId::new("cell").unwrap(),
+            pool: PoolId::new(DomainId::new("dom").unwrap(), PoolName::new("pool").unwrap()),
+        };
+        let log = rtdb_log::DatabaseLog::over(
+            Arc::clone(&clock),
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
+            Arc::clone(&clock) as Arc<dyn logkeeper_contract::IdentityVerifier>,
+            rtdb_log::CellLimits::TEST_DEFAULT, &scope, db,
+        );
+        let time = rtdb_log::KeeperTime::new(&log);
+        records.delete_root_register(db, &time).await.unwrap();
         assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_ok());
 
         records.write_tombstone(db, Some(founder), DisposalEnd::DeclaredLoss).await.unwrap();
-        records.delete_root_register(db).await.unwrap();
+        assert!(records.delete_root_register(db, &time).await.is_err());
+        assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
+        assert_eq!(records.staged_payload_page(db, None).await.unwrap().0.len(), 1);
+        let before = records.retired_key_leases(db).await.unwrap().max_deadline().unwrap();
+        clock.set_target_lower(1_000_000_000);
+        let restarted = rtdb_log::KeeperTime::new(&log);
+        records.delete_root_register(db, &restarted).await.unwrap();
+        assert!(records.retired_key_leases(db).await.unwrap().max_deadline().unwrap() > before);
         assert!(records.staged_payload_page(db, None).await.unwrap().0.is_empty());
         assert!(store.keys().fresh(&object, seal).await.unwrap().page_key(leaf).is_err());
     }
@@ -3341,6 +3382,7 @@ mod tests {
         clock_bounds: logkeeper_contract::ClockBounds,
         raw_at_us: std::sync::atomic::AtomicI64,
         next_nonce: std::sync::atomic::AtomicU64,
+        refuse_round: Option<u64>,
     }
 
     struct TestKeeperSigner<'a> {
@@ -3378,6 +3420,7 @@ mod tests {
                 clock_bounds,
                 raw_at_us: std::sync::atomic::AtomicI64::new(0),
                 next_nonce: std::sync::atomic::AtomicU64::new(1),
+                refuse_round: None,
             }
         }
 
@@ -3439,6 +3482,9 @@ mod tests {
         ) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Witnessed>> {
             let at_us = self.raw_at_us.load(std::sync::atomic::Ordering::Relaxed);
             let seq = self.next_nonce.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if self.refuse_round == Some(seq) {
+                return Box::pin(async { Err(logkeeper_contract::Refusal::Unreachable) });
+            }
             let mut nonce = [0u8; 32];
             nonce[..8].copy_from_slice(&seq.to_be_bytes());
             let answers: Vec<logkeeper_contract::SignedWitness> = self

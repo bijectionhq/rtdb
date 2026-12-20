@@ -45,13 +45,13 @@ use rtdb_unit_store::keyrings::KeyringRegions;
 use rtdb_unit_store::passthrough::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectRef, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
-use rtdb_log::{DatabaseLog, KeeperTime, WitnessedDeadline, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LostLog, RegisteredRoot,
-    RetiredKeyLease, Retirement, RootRegister, Tombstone,
+    Retirement, RootRegister, Tombstone,
 };
 use rtdb_unit_store::publication::claims::Claimant;
 use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
@@ -96,7 +96,7 @@ impl RetirementLeases {
     }
 
     async fn prepare(&mut self, owner: &Reclamation<'_>, scopes: &[LeaseScope]) -> Result<()> {
-        let scopes = if scopes.is_empty() { &[LeaseScope::Unbounded][..] } else { scopes };
+        let scopes = LeaseScope::covering(scopes);
         let missing: BTreeSet<_> = scopes.iter().copied().filter(|s| !self.recorded.contains(s)).collect();
         Self::write(owner, self.db, &missing).await?;
         self.recorded.extend(missing);
@@ -111,10 +111,8 @@ impl RetirementLeases {
         if scopes.is_empty() {
             return Ok(());
         }
-        let now = owner.time.witness_scope().await?;
-        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
-        let leases: Vec<_> = scopes.iter().copied().map(|scope| RetiredKeyLease { scope, lease_deadline }).collect();
-        CollectionRecords::new(owner.storage.store().as_ref()).record_retired_key_leases(db, &leases, Some(now)).await
+        let scopes: Vec<_> = scopes.iter().copied().collect();
+        CollectionRecords::new(owner.storage.store().as_ref()).witness_retirement(db, &scopes, &owner.time).await
     }
 }
 
@@ -1250,19 +1248,9 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// Removes `db_id`'s root register, recording a witnessed `RetiredKeyLease(Unbounded)` both before and after
-    /// retiring any staged payload keys (`F13-Q13`) so neither a crash mid-retirement nor a slow multi-key retirement
-    /// can expose an unleased retired key to `review_images`.
+    /// The ledger refreshes each disposed payload's lease before removing its custody marker.
     async fn delete_root_register_with_leases(&self, db_id: Uuid) -> Result<()> {
-        let collection = CollectionRecords::new(self.storage.store().as_ref());
-        let retiring_staged = collection.is_disposed(db_id).await?
-            && !collection.staged_payload_page(db_id, None).await?.0.is_empty();
-        let mut leases = RetirementLeases::new(db_id);
-        if retiring_staged {
-            leases.prepare(self, &[LeaseScope::Unbounded]).await?;
-        }
-        collection.delete_root_register(db_id).await?;
-        leases.finish(self).await
+        CollectionRecords::new(self.storage.store().as_ref()).delete_root_register(db_id, &self.time).await
     }
 
     async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, replication: logkeeper_contract::Replication) -> Result<Collected> {
@@ -1313,7 +1301,6 @@ impl Reclamation<'_> {
         let mut after = None;
         let mut lineage = None;
         let mut retired = 0usize;
-        let mut leases = RetirementLeases::new(db);
         loop {
             let (page, next) = collection.staged_payload_page(db, after.as_ref()).await?;
             for payload in page {
@@ -1336,14 +1323,12 @@ impl Reclamation<'_> {
                         "The lost database holds staged custody of a foreign lineage",
                     ));
                 }
-                leases.prepare(self, &[LeaseScope::Unbounded]).await?;
-                collection.retire_staged_payload(db, payload).await?;
+                collection.retire_staged_payload(db, payload, &self.time).await?;
                 retired += 1;
             }
             let Some(cursor) = next else { break };
             after = Some(cursor);
         }
-        leases.finish(self).await?;
         Ok(retired)
     }
 
@@ -2012,6 +1997,9 @@ impl Reclamation<'_> {
             let ring = seal.ring();
             let regions = self.storage.units().keys().settle(ring).await?;
             require_regional_collection(ring, collection, regions)?;
+            // The header can be the only replay evidence (final retirement and disposal).
+            // Preserve a fresh deadline before losing it, even if the batch never finishes.
+            CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;
             batch.ring(ring, scopes).objects.insert(key.clone(), Puncture::Settled);
         }
         self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await

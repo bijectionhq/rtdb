@@ -29,26 +29,8 @@ pub(super) struct PublicationPages {
     payloads: Mutex<Vec<(UnitName, Bytes)>>,
 }
 
-async fn record_unbounded_key_lease(
-    store: &Arc<UnitStore>, database: Uuid, time: &rtdb_log::KeeperTime,
-) -> Result<()> {
-    let now = time.witness_scope().await?;
-    let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;
-    CollectionRecords::new(store)
-        .record_retired_key_leases(
-            database,
-            &[rtdb_reclaim_ledger::collection::RetiredKeyLease {
-                scope: rtdb_reclaim_ledger::collection::LeaseScope::Unbounded,
-                lease_deadline,
-            }],
-            Some(now),
-        )
-        .await
-}
-
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
-/// Records a witnessed `RetiredKeyLease(Unbounded)` before retiring the first staged payload key and refreshes it
-/// monotonically after the last (`F13-Q13`).
+/// The custody owner brackets each settled payload with witnessed lease writes before removing it.
 pub(super) async fn retire_unheld_payloads(
     store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, root: &StagingRoot,
     time: &rtdb_log::KeeperTime,
@@ -56,7 +38,6 @@ pub(super) async fn retire_unheld_payloads(
     let records = CollectionRecords::new(store);
     let mut after = None;
     let mut held: Option<BTreeSet<PhysicalObjectName>> = None;
-    let mut retired = 0usize;
     loop {
         let (page, next) = records.staged_payload_page(database, after.as_ref()).await?;
         if held.is_none() && !page.is_empty() {
@@ -71,18 +52,10 @@ pub(super) async fn retire_unheld_payloads(
                 return Err(rtdb_value::error::Anomaly::from_code(
                     rtdb_reclaim_ledger::errors::COLLECTION_KEY, "The staged payload key belongs to another lineage"));
             }
-            if retired == 0 {
-                // F13-Q13: record the L_KEY lease window before retiring the first staged payload key.
-                record_unbounded_key_lease(store, database, time).await?;
-            }
-            records.retire_staged_payload(database, payload).await?;
-            retired += 1;
+            records.retire_staged_payload(database, payload, time).await?;
         }
         let Some(cursor) = next else { break };
         after = Some(cursor);
-    }
-    if retired > 0 {
-        record_unbounded_key_lease(store, database, time).await?;
     }
     Ok(())
 }

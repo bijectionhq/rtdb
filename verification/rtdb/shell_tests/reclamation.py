@@ -721,6 +721,16 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements("reverse-birth", law, ordering, (reversed_reads,))
 
     def test_retirement_evidence_precedes_mutation_and_claim_release(self):
+        self.check_rejected_replacements(
+            "reverse-birth", "puncture_then_delete aborts on unreadable unshared or puncture evidence before deleting",
+            "CollectionRecords::new(self.storage.store().as_ref()).witness_retirement(db, scopes, &self.time).await?;",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            "keyring-lease", "each retirement boundary uses a fresh witnessed deadline",
+            "let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease(now)?;",
+            ("let lease_deadline = old;",),
+        )
         for law, original, mutant in (
             ("retirement remembers only successful witnessed scope writes",
              "Self::write(owner, self.db, &missing).await?;", "let _ = Self::write(owner, self.db, &missing).await;"),

@@ -11,7 +11,7 @@ use rtdb_unit_store::keyrings::{KeyringCommit, KeyringRegions, LeafPuncture, Non
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope, Witness, classify_deadline_incident, judge_deadline};
-use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope, RetiredKeyLease};
+use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
 use uuid::Uuid;
 
 use super::{
@@ -195,11 +195,8 @@ impl<'a> EraseSwap<'a> {
     }
 
     async fn record_unbounded_key_lease(&self, issuer: Uuid) -> Result<()> {
-        let now = self.time.witness_scope().await?;
-        let lease_deadline = WitnessedDeadline::after_key_lease(now)?;
         CollectionRecords::new(self.storage.store().as_ref())
-            .record_retired_key_leases(issuer, &[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], Some(now))
-            .await
+            .witness_retirement(issuer, &[LeaseScope::Unbounded], self.time).await
     }
 
     async fn require_ring_settled(&self, ring: KeyringId, allow_live: bool) -> Result<()> {

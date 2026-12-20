@@ -284,6 +284,36 @@ theorem expiry_after_quiescence (old a b wait floor : Nat)
 
 theorem silence_keeps_the_lease (deadline : Nat) : held deadline none = true := rfl
 
+-- A staged entry or a seal without a sidecar is itself recovery evidence.
+-- At the crash cut immediately after regional settlement only the first
+-- deadline is durable. Restart can retry exactly while custody remains.
+inductive Custody where
+  | retry (deadline : Nat)
+  | removed (deadline : Nat)
+  deriving DecidableEq
+
+def afterSettlement (prepared wait : Nat) (post : Option Nat) : Custody :=
+  match write prepared post wait with
+  | none => .retry prepared
+  | some d => .removed d
+
+def restart (wait first last : Nat) : Custody → Custody
+  | .removed d => .removed d
+  | .retry d => afterSettlement (max d (first + wait)) wait (some last)
+
+theorem failed_refresh_keeps_custody (d wait : Nat) :
+    afterSettlement d wait none = .retry d := rfl
+
+theorem restart_covers_last_settlement (d wait first last : Nat) :
+    restart wait first last (afterSettlement d wait none) =
+      .removed (max (max d (first + wait)) (last + wait)) := rfl
+
+-- Deleting the marker before the refresh turns a crash into permanent
+-- loss of the retry even though the reader can still open at tick 35.
+example : restart 10 31 32 (.removed 11) = .removed 11 ∧
+    restart 10 31 32 (afterSettlement 11 10 none) = .removed 42 ∧
+    Lease.holds ⟨29, 29⟩ 10 35 ∧ 11 ≤ 35 := by decide
+
 -- Lost receipt after the first write. The retry retains the old maximum.
 example : finish 110 (some 20) (some 30) 10 = some 110 := by decide
 example : release 0 none (some 30) 10 .deleted [] = none := by decide

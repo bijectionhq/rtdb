@@ -8,7 +8,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{CollectionKey, CollectionRecords, bad_key};
+use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
 use rtdb_unit_store::passthrough::delete_missing_ok;
 
 /// Custody of one allocated payload leaf, independent of the lifetime of the staged directory. It records the units its part
@@ -88,7 +88,11 @@ impl CollectionRecords<'_> {
 
     /// The caller has proved that the allocation cannot belong to a live staged part.
     /// Release custody only once both regions hold the puncture or the enclosing keyring's retirement.
-    pub async fn retire_staged_payload(&self, database: Uuid, payload: StagedPayloadKey) -> Result<()> {
+    /// Custody is the retry marker. A failed post-settlement arm must leave it discoverable.
+    pub async fn retire_staged_payload(
+        &self, database: Uuid, payload: StagedPayloadKey, time: &rtdb_log::KeeperTime,
+    ) -> Result<()> {
+        self.witness_retirement(database, &[LeaseScope::Unbounded], time).await?;
         let ring = payload.seal.ring();
         let object = ObjectKey::new(payload.address.to_string())?;
         let unavailable = || Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(),
@@ -104,6 +108,7 @@ impl CollectionRecords<'_> {
             KeyringRegions::Absent | KeyringRegions::Behind => return Err(unavailable()),
         }
         let key = CollectionKey::StagedPayload { database, address: payload.address }.encode()?;
+        self.witness_retirement(database, &[LeaseScope::Unbounded], time).await?;
         delete_missing_ok(self.store, &key).await
     }
 }

@@ -17,6 +17,10 @@ The durable CAS ledger merges overlapping deadlines by maximum and collapses exc
 A pre-write covers interruption during mutation.
 The collector samples again after regional settlement because a reader may open during a long pass.
 Only successful refresh permits destructive claim release.
+A staged custody record or a sealed header can itself be the last durable retry marker.
+Those paths refresh immediately after regional settlement while that marker is still present.
+The writer, disposal and loss collectors all use the ledger's staged custody operation.
+A failed refresh leaves the marker available for another attempt even after the initial deadline expires.
 A missing upload waits for every tagged ring, even if a different ring already retired.
 A rooted upload instead transfers custody to the sealing keyring's recorded names before releasing the claim.
 Reading claims before names observes at least one side of that transfer under the listing and freshness premises below.
