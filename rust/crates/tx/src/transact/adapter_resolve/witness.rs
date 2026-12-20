@@ -221,7 +221,8 @@ pub(super) fn answer_changed(
         }
         let masks = view.head.snapshot().lineage_erasures();
         let selected = view.meta().instant_series().select_samples(query, view.cut.basis.version(), time,
-            access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default())?;
+            access, label, |unit| masks.closes(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
+            rtdb_typed::read::series::Purpose::Replay)?;
         if !answer.agrees_series(&selected, time) {
             return Ok(WitnessCheck::Checked { first: Some(view.cut.basis.version()), expiry: None });
         }

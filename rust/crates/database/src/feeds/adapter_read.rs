@@ -475,6 +475,7 @@ async fn read_typed_at_mode_inner(
     let shared_index_stats = (observation.is_some() || index_stats_out.is_some()).then(|| {
         Arc::new(std::sync::Mutex::new(IndexCoverageStats::default()))
     });
+    if !record_answers { source.series_purpose = read::series::Purpose::Page; }
     source.zone_map_stats = shared_zm_stats.clone();
     source.index_stats = shared_index_stats.clone();
     let cut = source.cut;
@@ -940,6 +941,7 @@ async fn open_typed_sections<'a>(
         definitions
     };
     let source = DurableSections {
+        series_purpose: read::series::Purpose::Record,
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
         owner_window: None,
@@ -1074,6 +1076,7 @@ pub(super) async fn capture_indexed_registry(
 
 
 struct DurableSections<'a> {
+    series_purpose: read::series::Purpose,
     head: &'a CapturedHead,
     storage: &'a DatabaseFiles,
     cut: Cut,
@@ -1335,7 +1338,7 @@ impl SectionSource for DurableSections<'_> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         let masks = head.snapshot().lineage_erasures();
         head.meta.instant_series().select_samples(query, version, self.cut.system_time,
-            self.scope.for_table(label.is_some()), label, |unit| masks.closes(&unit.0), budget)
+            self.scope.for_table(label.is_some()), label, |unit| masks.closes(&unit.0), budget, self.series_purpose)
     }
 
     type RankedSections = LocalRankedSections<IndexSections>;

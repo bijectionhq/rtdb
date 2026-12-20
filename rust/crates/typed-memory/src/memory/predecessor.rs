@@ -515,7 +515,7 @@ impl Predecessor for PredecessorView<'_> {
                 return Ok(conflict());
             }
             let selected = super::source::select_samples(&self.db.state, query, time, access, label, self.erased,
-                &mut rtdb_typed::workspace::Workspace::default()).map_err(invalid)?;
+                &mut rtdb_typed::workspace::Workspace::default(), rtdb_typed::read::series::Purpose::Replay).map_err(invalid)?;
             self.note_fold(name);
             if !answer.agrees_series(&selected, time) { return Ok(conflict()); }
             for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(at.basis.position()), std::ops::Bound::Unbounded)) {

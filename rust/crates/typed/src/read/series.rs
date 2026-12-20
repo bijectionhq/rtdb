@@ -1,19 +1,42 @@
-//! One passive selection for delivery and validation. Every page witnesses the
+//! One passive selection for delivery and validation. Every recorded page witnesses the
 //! entire answer, including an unseen successor and currently vacant ids.
-use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}};
+use std::collections::BTreeMap;
 use rtdb_value::{coord::Version, error::Result, labels::RowAccess, timestamp::Timestamp, unit_digest::UnitDigest};
 use sha2::{Digest, Sha256};
 use crate::{
     filter::{Keyset, ValidSelect},
     instant::{Reduction, Sample},
-    model::{Row, Value, PLACE},
+    model::{Value, PLACE},
     query::{Answer, Query, Shape, effective_limit},
     recorded_answer::AnswerErasure,
 };
 use super::{AdapterOrigin, AdapterRow, Admission, SectionPageCut, invalid_predicate};
 
 pub type Timeline = BTreeMap<i64, (Version, Sample)>;
-pub type Series = BTreeMap<(Vec<u8>, Vec<u8>), Timeline>;
+pub type Address = (Vec<u8>, Vec<u8>);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Page,
+    Record,
+    Replay,
+}
+
+/// A passive cursor lends one candidate until the next seek.
+/// The account reserves the largest decoded block once across the walk.
+pub trait Seek {
+    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl Admission)
+        -> Result<Option<(Version, &Sample)>>;
+}
+
+impl Seek for &Timeline {
+    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, _: &mut u64, _: &mut impl Admission)
+        -> Result<Option<(Version, &Sample)>>
+    {
+        let mut range = self.range(lo..=hi);
+        Ok(if reverse { range.next_back() } else { range.next() }.map(|(_, (v, s))| (*v, s)))
+    }
+}
 
 pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
     let Shape::InstantSeries { ids, prefix, .. } = &query.shape else { return false };
@@ -22,27 +45,51 @@ pub fn selects(query: &Query, place: &[u8], id: &[u8]) -> bool {
 
 pub struct Selection {
     rows: Vec<AdapterRow>,
-    pub digest: [u8; 32],
+    pub digest: Option<[u8; 32]>,
     pub erasure: AnswerErasure,
+    boundaries: BTreeMap<Address, Vec<i64>>,
+    more: bool,
 }
 
-fn selected_times(live: &Timeline, valid: ValidSelect) -> Vec<i64> {
-    match valid {
-        ValidSelect::All => live.keys().copied().collect(),
-        ValidSelect::Overlaps(window) => live.range(window.from..)
-            .take_while(|(at, _)| window.to.is_none_or(|to| **at < to)).map(|(&at, _)| at).collect(),
-        ValidSelect::At(t) | ValidSelect::Present(t) => {
-            let previous = live.range(..=t).next_back().map(|(&at, _)| at);
-            let next = live.range((Excluded(t), Unbounded)).next().map(|(&at, _)| at);
-            previous.into_iter().chain(next.filter(|_| matches!(valid, ValidSelect::Present(_)))).collect()
-        }
+fn cursor_error() -> rtdb_value::error::Anomaly {
+    invalid_predicate("The series cursor must continue the same visible selection and cut")
+}
+
+/// Merge two ordered sources, selecting the staged row on equality.
+/// A staged mask also suppresses the committed row when the replacement is invisible.
+fn candidate<'a, S: Seek>(
+    source: Option<&'a mut S>, overlay: &'a Reduction, lo: i64, hi: i64, reverse: bool,
+    scratch: &mut u64, budget: &mut impl Admission,
+) -> Result<Option<(Version, &'a Sample)>> {
+    let mut staged = overlay.append.range(lo..=hi);
+    let staged = if reverse { staged.next_back() } else { staged.next() }.map(|(_, s)| (Version(0), s));
+    // Probe only the strict gap before the next staged candidate.
+    let gap = match staged {
+        Some((_, row)) if reverse => row.at_micros.checked_add(1).map(|start| (start, hi)),
+        Some((_, row)) => row.at_micros.checked_sub(1).map(|end| (lo, end)),
+        None => Some((lo, hi)),
+    };
+    if let (Some(source), Some((start, end))) = (source, gap) && start <= end {
+        return Ok(source.seek(start, end, reverse, scratch, budget)?.or(staged));
     }
+    Ok(staged)
 }
 
-pub fn select(
-    query: &Query, mut series: Series, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
-    closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission,
+pub fn select<S: Seek>(
+    query: &Query, mut lower_bound: impl FnMut(&Address) -> Option<(Address, S)>,
+    time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>,
+    closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission, purpose: Purpose,
 ) -> Result<Selection> {
+    let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { unreachable!() };
+    let limit = effective_limit(*limit);
+    let cursor = match after.as_ref().filter(|_| purpose != Purpose::Replay) {
+        None => None,
+        Some(Keyset(values)) => match values.as_slice() {
+            [Value::Binary(_), Value::Binary(place), Value::Binary(id), Value::Timestamp(at)]
+                if selects(query, place, id) => Some(((place.clone(), id.clone()), *at)),
+            _ => return Err(cursor_error()),
+        },
+    };
     let mut overlays = BTreeMap::<_, Reduction>::new();
     let mut erasure = AnswerErasure::default();
     for edit in &query.staged.instant_series {
@@ -58,36 +105,120 @@ pub fn select(
             overlays.entry((edit.place.clone(), edit.series_id.clone())).or_default().push(&edit.op);
         }
     }
-    for (key, overlay) in overlays {
-        overlay.overlay(series.entry(key).or_default(), |sample| (Version(0), sample.clone()));
-    }
     let mut rows = Vec::new();
-    let mut digest = Sha256::new_with_prefix(b"rtdb.instant.selection/v1\0");
-    for ((place, id), mut live) in series {
-        live.retain(|_, (_, sample)| {
-            let label = visibility.map(|column| if column == PLACE { place.as_slice() } else { sample.label.as_slice() });
-            access.admits(label) && !sample.is_erased(&closed) && sample.expires_micros.is_none_or(|end| time.0 < end)
-                && sample.expires_after_micros.is_none_or(|offset| offset > 0)
-        });
-        for at in selected_times(&live, query.predicate.valid) {
-            let (version, sample) = live.remove(&at).expect("selected sample");
-            budget.charge((256 + place.len() + id.len() + sample.label.len() + sample.value.len()) as u64)?;
-            let row = sample.into_row(place.clone(), id.clone());
-            erasure.add_units(&row, budget)?;
-            digest.update(bincode::serialize(&(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?);
-            let origin = if version.0 == 0 { AdapterOrigin::Staged }
-                else { AdapterOrigin::Committed { database: None, position: version.0 } };
-            rows.push((row, origin));
+    let mut boundaries = BTreeMap::<Address, Vec<i64>>::new();
+    let mut digest = (purpose != Purpose::Page).then(|| Sha256::new_with_prefix(b"rtdb.instant.selection/v1\0"));
+    let mut more = false;
+    let mut found = cursor.is_none();
+    let mut scratch = 0;
+    let first_id = prefix.as_ref().or_else(|| ids.first()).ok_or_else(cursor_error)?;
+    let places = query.predicate.closed_places();
+    let mut lower = (places.and_then(|p| p.first()).cloned().unwrap_or_default(), first_id.clone());
+    if purpose == Purpose::Page && let Some((key, _)) = &cursor { lower = key.clone(); }
+    'keys: loop {
+        let native = lower_bound(&lower);
+        let staged = overlays.range(lower.clone()..).next().map(|(key, _)| key);
+        let (key, mut source) = match native {
+            Some((key, source)) if staged.is_none_or(|s| s >= &key) => (key, Some(source)),
+            _ => match staged { Some(key) => (key.clone(), None), None => break },
+        };
+        let (place, id) = &key;
+        if !selects(query, place, id) {
+            if query.predicate.admits_place(place)
+                && let Some(next) = prefix.as_ref().filter(|p| id < *p).or_else(|| ids.range(id.clone()..).next())
+            {
+                lower = (place.clone(), next.clone());
+            } else {
+                let mut next = place.clone();
+                next.push(0);
+                if let Some(places) = places {
+                    let Some(place) = places.range(next..).next() else { break };
+                    next = place.clone();
+                }
+                lower = (next, first_id.clone());
+            }
+            continue;
+        }
+        lower = key.clone();
+        lower.1.push(0);
+        let empty = Reduction::default();
+        let overlay = overlays.get(&key).unwrap_or(&empty);
+        let valid = query.predicate.valid;
+        let probes = match valid {
+            ValidSelect::All => [Some((i64::MIN, i64::MAX, false)), None],
+            ValidSelect::Overlaps(w) => [Some((w.from, w.to.map_or(i64::MAX, |end| end - 1), false)), None],
+            ValidSelect::At(t) => [Some((i64::MIN, t, true)), None],
+            ValidSelect::Present(t) => [Some((i64::MIN, t, true)), t.checked_add(1).map(|start| (start, i64::MAX, false))],
+        };
+        let point = matches!(valid, ValidSelect::At(_) | ValidSelect::Present(_));
+        for (mut lo, mut hi, reverse) in probes.into_iter().flatten() {
+            if !point && purpose == Purpose::Page && let Some((address, at)) = &cursor && address == &key {
+                lo = lo.max(*at);
+            }
+            while lo <= hi {
+                let Some((version, sample)) = candidate(source.as_mut(), overlay, lo, hi, reverse, &mut scratch, budget)? else { break };
+                let at = sample.at_micros;
+                let label = visibility.map(|column| if column == PLACE { place.as_slice() } else { sample.label.as_slice() });
+                let visible = (version.0 == 0 || !overlay.masks(at)) && access.admits(label)
+                    && !sample.is_erased(&closed) && sample.expires_micros.is_none_or(|end| time.0 < end)
+                    && sample.expires_after_micros.is_none_or(|offset| offset > 0);
+                if visible {
+                    let deliver = found && purpose != Purpose::Replay && rows.len() < limit;
+                    if !found {
+                        found = cursor.as_ref().is_some_and(|(address, instant)| address == &key && *instant == at);
+                        if !found && cursor.as_ref().is_some_and(|(address, instant)| (&key, at) > (address, *instant)) {
+                            return Err(cursor_error());
+                        }
+                    } else if !deliver && purpose != Purpose::Replay {
+                        more = true;
+                        if purpose == Purpose::Page { break 'keys; }
+                    }
+                    if point && purpose != Purpose::Page {
+                        if !boundaries.contains_key(&key) { budget.charge((160 + place.len() + id.len()) as u64)?; }
+                        boundaries.entry(key.clone()).or_default().push(at);
+                    }
+                    if deliver || digest.is_some() {
+                        let bytes = (512 + place.len() + id.len() + sample.label.len() + sample.value.len()
+                            + sample.units.iter().map(|unit| unit.len() + 64).sum::<usize>()) as u64;
+                        budget.charge(bytes)?;
+                        let row = sample.clone().into_row(place.clone(), id.clone());
+                        erasure.add_units(&row, budget)?;
+                        if let Some(hash) = &mut digest {
+                            budget.charge(bytes)?;
+                            hash.update(bincode::serialize(&(version.0, &row)).map_err(|_| invalid_predicate("Invalid series row"))?);
+                            budget.release(bytes);
+                        }
+                        if deliver {
+                            let origin = if version.0 == 0 { AdapterOrigin::Staged }
+                                else { AdapterOrigin::Committed { database: None, position: version.0 } };
+                            rows.push((row, origin));
+                        } else {
+                            drop(row);
+                            budget.release(bytes);
+                        }
+                    }
+                    if point { break; }
+                }
+                if reverse {
+                    let Some(previous) = at.checked_sub(1) else { break };
+                    hi = previous;
+                } else {
+                    let Some(next) = at.checked_add(1) else { break };
+                    lo = next;
+                }
+            }
         }
     }
-    Ok(Selection { rows, digest: digest.finalize().into(), erasure })
+    budget.release(scratch);
+    if !found { return Err(cursor_error()); }
+    Ok(Selection { rows, digest: digest.map(|hash| hash.finalize().into()), erasure, boundaries, more })
 }
 
 impl Selection {
     pub fn holds_at(&self, valid: ValidSelect, commit: Timestamp) -> bool {
         let ValidSelect::Present(t) = valid else { return true; };
         !valid.before_present(commit.0)
-            && !self.rows.iter().any(|(row, _)| t < row.valid.from && row.valid.from <= commit.0)
+            && !self.boundaries.values().flatten().any(|&at| t < at && at <= commit.0)
     }
 
     /// Residual replay after origin-sensitive equality. A span cannot insert,
@@ -105,10 +236,8 @@ impl Selection {
             ValidSelect::All => true,
             ValidSelect::Overlaps(window) => window.from <= at && window.to.is_none_or(|end| at < end),
             ValidSelect::At(t) | ValidSelect::Present(t) => {
-                let key = (&edit.place, &edit.series_id);
-                let start = self.rows.partition_point(|(row, _)| (&row.place, &row.id) < key);
-                let mut times = self.rows[start..].iter().take_while(|(row, _)| (&row.place, &row.id) == key)
-                    .map(|(row, _)| row.valid.from);
+                let key = (edit.place.clone(), edit.series_id.clone());
+                let mut times = self.boundaries.get(&key).into_iter().flatten().copied();
                 if at <= t {
                     !times.any(|other| at < other && other <= t)
                 } else {
@@ -121,22 +250,17 @@ impl Selection {
     }
 
     pub(super) fn page(self, query: &Query, cut: &SectionPageCut) -> Result<(Answer<AdapterRow>, AnswerErasure)> {
-        let Shape::InstantSeries { ids, prefix, limit, after } = &query.shape else { unreachable!() };
-        let binding = (&query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
-            cut.cut.basis.position(), cut.scope, cut.erasures, cut.incarnation, self.digest);
-        let context = Sha256::digest(bincode::serialize(&binding).map_err(|_| invalid_predicate("Invalid series cursor"))?).to_vec();
-        let cursor = |row: &Row| Keyset(vec![Value::Binary(context.clone()), Value::Binary(row.place.clone()),
-            Value::Binary(row.id.clone()), Value::Timestamp(row.valid.from)]);
-        let start = match after {
-            None => 0,
-            Some(key) => self.rows.iter().position(|(row, _)| cursor(row) == *key)
-                .ok_or_else(|| invalid_predicate("The series cursor must continue the same visible selection and cut"))? + 1,
-        };
-        let limit = effective_limit(*limit);
-        let more = self.rows.len() > start + limit;
-        let rows: Vec<_> = self.rows.into_iter().skip(start).take(limit).collect();
-        let resume = rows.last().filter(|_| more).map(|(row, _)| cursor(row));
-        Ok((Answer::Rows { rows, resume }, self.erasure))
+        let Shape::InstantSeries { ids, prefix, after, .. } = &query.shape else { unreachable!() };
+        let binding = ("rtdb.instant.cursor/v2", &query.predicate, ids, prefix, &query.staged, cut.cut.basis.database_id(),
+            cut.cut.basis.position(), cut.cut.system_time.0, cut.scope, cut.erasures, cut.incarnation);
+        let context = Sha256::digest(bincode::serialize(&binding).map_err(|_| cursor_error())?).to_vec();
+        if after.as_ref().is_some_and(|key| key.0.first() != Some(&Value::Binary(context.clone()))) {
+            return Err(cursor_error());
+        }
+        let resume = self.rows.last().filter(|_| self.more).map(|(row, _)| Keyset(vec![
+            Value::Binary(context), Value::Binary(row.place.clone()), Value::Binary(row.id.clone()), Value::Timestamp(row.valid.from),
+        ]));
+        Ok((Answer::Rows { rows: self.rows, resume }, self.erasure))
     }
 }
 
@@ -160,9 +284,17 @@ mod tests {
         }
     }
 
+    type Series = BTreeMap<Address, Timeline>;
+
+    fn select_fixture(query: &Query, series: Series, time: Timestamp, access: RowAccess<'_>, label: Option<&str>,
+        closed: impl Fn(&UnitDigest) -> bool, budget: &mut impl Admission) -> Result<Selection> {
+        select(query, |lower| series.range(lower.clone()..).next().map(|(key, live)| (key.clone(), live)),
+            time, access, label, closed, budget, Purpose::Record)
+    }
+
     fn select_at(query: &Query, times: &[i64]) -> Selection {
         let live = times.iter().map(|&at| (at, (Version(1), sample(at)))).collect();
-        select(query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
+        select_fixture(query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap()
     }
 
@@ -238,7 +370,7 @@ mod tests {
         let query = query(ValidSelect::At(10));
         let first = select_at(&query, &[5, 20]);
         let live = Timeline::from([(5, (Version(2), sample(5)))]);
-        let second = select(&query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
+        let second = select_fixture(&query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
             RowAccess::All, None, |_| false, &mut Workspace::default()).unwrap();
         assert_eq!(first.rows[0].0, second.rows[0].0);
         assert_ne!(first.digest, second.digest);
@@ -263,7 +395,7 @@ mod tests {
         hidden.label = vec![2];
         let live = Timeline::from([(5, (Version(1), sample(5))), (10, (Version(2), hidden))]);
         let labels = [vec![1]].into();
-        let scoped = select(&query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
+        let scoped = select_fixture(&query, Series::from([((vec![1], vec![3]), live)]), Timestamp(0),
             RowAccess::Labels(&labels), Some("label"), |_| false, &mut Workspace::default()).unwrap();
         assert_eq!(scoped.rows[0].0.valid.from, 5);
         for op in [Op::Put(sample(9)), Op::Span { from: 6, to: Some(11) }, Op::Put(sample(8))] {
@@ -275,5 +407,59 @@ mod tests {
         assert_eq!(answer.rows[0].1, AdapterOrigin::Staged);
         query.predicate.valid = ValidSelect::Overlaps(ValidTime { from: 5, to: Some(8) });
         assert_eq!(select_at(&query, &[5, 10]).rows.len(), 1);
+    }
+
+    #[test]
+    fn one_row_page_seeks_to_anchor_and_recording_keeps_distant_custody() -> Result<()> {
+        let mut query = query(ValidSelect::All);
+        let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
+            scope: [0; 32], erasures: [0; 32], incarnation: 1 };
+        let mut live: Timeline = (-512..512).map(|t| (t, (Version(1), sample(t)))).collect();
+        live.get_mut(&511).unwrap().1.units.insert(vec![7]);
+        let key = (vec![1], vec![3]);
+        let read = |q: &Query, purpose| {
+            let mut workspace = Workspace::new(4096);
+            let selected = select(q, |lower| (lower <= &key).then(|| (key.clone(), &live)),
+                Timestamp(0), RowAccess::All, None, |_| false, &mut workspace, purpose)?;
+            Ok::<_, rtdb_value::error::Anomaly>(selected)
+        };
+        let recorded = read(&query, Purpose::Record)?;
+        assert!(recorded.erasure.intersects(|u| *u == UnitDigest::of(&[7]), |_, _| false));
+        assert_eq!(recorded.rows.len(), 1);
+        let page = read(&query, Purpose::Page)?;
+        assert!(page.digest.is_none());
+        assert_eq!(page.rows, recorded.rows);
+        let (Answer::Rows { resume: Some(anchor), .. }, _) = page.page(&query, &cut)? else { panic!() };
+        let Shape::InstantSeries { after, .. } = &mut query.shape else { panic!() };
+        *after = Some(anchor);
+        let continued = read(&query, Purpose::Page)?;
+        assert_eq!(continued.rows[0].0.valid.from, -511);
+        let later = SectionPageCut { cut: TimedCut { system_time: Timestamp(1), ..cut.cut }, ..cut };
+        assert!(continued.page(&query, &later).is_err());
+        assert_eq!(recorded.digest, read(&query, Purpose::Replay)?.digest);
+        Ok(())
+    }
+
+    #[test]
+    fn unrecorded_page_stops_after_visible_lookahead_and_skips_prior_keys() -> Result<()> {
+        let mut query = query(ValidSelect::All);
+        let live = Timeline::from([(i64::MAX, (Version(1), sample(i64::MAX)))]);
+        let cut = SectionPageCut { cut: TimedCut { basis: Cut::new([2; 16], 7), system_time: Timestamp(0) },
+            scope: [0; 32], erasures: [0; 32], incarnation: 1 };
+        let keys = [(vec![1], vec![3]), (vec![1], vec![3, 0]), (vec![2], vec![3]), (vec![2], vec![3, 1])];
+        for i in 0usize..3 {
+            let mut probes = Vec::new();
+            let page = select(&query, |lower| {
+                let key = keys.iter().find(|key| *key >= lower)?;
+                probes.push(key.clone());
+                Some((key.clone(), &live))
+            }, Timestamp(0), RowAccess::All, None, |_| false, &mut Workspace::default(), Purpose::Page)?;
+            assert_eq!(probes, keys[i.saturating_sub(1)..=i + 1]);
+            assert_eq!(page.rows[0].0.id, keys[i].1);
+            let (Answer::Rows { resume: Some(anchor), .. }, _) = page.page(&query, &cut)? else { panic!() };
+            let Shape::InstantSeries { after, .. } = &mut query.shape else { panic!() };
+            *after = Some(anchor);
+        }
+        Ok(())
     }
 }

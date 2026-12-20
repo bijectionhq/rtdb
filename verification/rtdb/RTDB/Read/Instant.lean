@@ -87,4 +87,50 @@ theorem same_first_page_can_hide_changed_horizon :
     have := h.2.2 15 (Or.inr (Or.inl rfl)) (by decide)
     omega
 
+/-- A chain is restricted to creations at or before the cut.
+Admission masks the previous slot at every replacement, and masks are monotone.
+Even if the newest slot is itself masked, filtering cannot reveal an older slot. -/
+theorem latest_slot {created masked : Nat → Prop} {last : Nat}
+    (member : created last) (latest : ∀ v, created v → v ≤ last)
+    (replaced : ∀ v, created v → v < last → masked v) (v : Nat) :
+    (created v ∧ ¬ masked v) ↔ (v = last ∧ ¬ masked last) := by
+  constructor
+  · rintro ⟨hv, live⟩
+    have le := latest v hv
+    have ge : ¬ v < last := fun lt => live (replaced v hv lt)
+    have eq : v = last := by omega
+    exact ⟨eq, eq ▸ live⟩
+  · rintro ⟨rfl, live⟩
+    exact ⟨member, live⟩
+
+/-- After rejecting a candidate, the next reverse probe loses no visible predecessor. -/
+theorem seek_before (p : Int → Prop) (t k x : Int) (le : k ≤ t)
+    (gap : ∀ y, k ≤ y → y ≤ t → ¬ p y) :
+    predecessor p t x ↔ predecessor p (k - 1) x := by
+  have below : ∀ y, p y → y ≤ t → y ≤ k - 1 := by
+    intro y hy ht
+    have : ¬ k ≤ y := fun h => gap y h ht hy
+    omega
+  constructor
+  · intro h
+    exact ⟨h.1, below x h.1 h.2.1, fun y hy hyt => h.2.2 y hy (by omega)⟩
+  · intro h
+    have hx := h.2.1
+    exact ⟨h.1, by omega, fun y hy hyt => h.2.2 y hy (below y hy hyt)⟩
+
+/-- The strict horizon advances past an invisible run, including its last key. -/
+theorem seek_after (p : Int → Prop) (t k x : Int) (le : t ≤ k)
+    (gap : ∀ y, t < y → y ≤ k → ¬ p y) :
+    horizon p t x ↔ horizon p k x := by
+  have above : ∀ y, p y → t < y → k < y := by
+    intro y hy ht
+    have : ¬ y ≤ k := fun h => gap y ht h hy
+    omega
+  constructor
+  · intro h
+    exact ⟨h.1, above x h.1 h.2.1, fun y hy hty => h.2.2 y hy (by omega)⟩
+  · intro h
+    have hx := h.2.1
+    exact ⟨h.1, by omega, fun y hy hty => h.2.2 y hy (above y hy hty)⟩
+
 end RTDB.Read.Instant

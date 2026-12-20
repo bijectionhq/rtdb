@@ -186,6 +186,7 @@ impl MemoryDatabase {
         };
         let definitions = state.definitions.as_ref();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
+        if options.omit_recorded_answers { source.series_purpose = read::series::Purpose::Page; }
         let erasures = erasure_fingerprint(&erased);
         let mut budget = source::Budget::new(budget);
         let redemption = if let Some((query, request)) = held {

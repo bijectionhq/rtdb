@@ -1284,7 +1284,7 @@ async fn answer_at<S: SectionSource>(
         if defined.def.instant_series {
             for &(number, query) in &selected {
                 let selection = captured.instant_selection(query, admission)?;
-                series_digests.insert(number, selection.digest);
+                if let Some(digest) = selection.digest { series_digests.insert(number, digest); }
                 let (mut answer, erasure) = selection.page(query, &page_cut)?;
                 if defined.def.column("accepted_micros").is_none()
                     && let Answer::Rows { rows, .. } = &mut answer

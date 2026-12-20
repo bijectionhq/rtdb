@@ -203,11 +203,13 @@ pub struct StoreRetractOutcome {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PersistedTimeSeriesStore {
     blocks: Vec<PersistedTimeSeriesBlock>,
+    /// Derived only from admitted inline blocks. Each chain is in creation order.
+    slots: BTreeMap<i64, Vec<(usize, u32)>>,
 }
 
 impl PersistedTimeSeriesStore {
     pub fn new() -> Self {
-        Self { blocks: Vec::new() }
+        Self::default()
     }
 
     pub fn blocks(&self) -> &[PersistedTimeSeriesBlock] {
@@ -233,6 +235,28 @@ impl PersistedTimeSeriesStore {
                 existing.retractions.record_delta(*ver, bm.clone());
             }
             return Ok(());
+        }
+        if self.blocks.first().is_some_and(|first| std::mem::discriminant(&first.source) != std::mem::discriminant(&entry.source)) {
+            return Err(invalid("Cannot mix transaction and object blocks in one series"));
+        }
+        if matches!(&entry.source, BlockSource::Inline(_)) {
+            if self.blocks.last().is_some_and(|prior| prior.created_at >= entry.created_at) {
+                return Err(invalid("Invalid transaction block order"));
+            }
+            let samples = entry.samples()?;
+            let mut canonical = PersistedTimeSeriesBlock::from_samples(entry.created_at, &samples)?;
+            canonical.retractions = entry.retractions.clone();
+            if canonical != entry { return Err(invalid("Inconsistent transaction block descriptor")); }
+            for sample in &samples {
+                if let Some(&(prior, slot)) = self.slots.get(&sample.at_micros).and_then(|chain| chain.last())
+                    && !self.blocks[prior].retractions.is_retracted_at(slot, entry.created_at)
+                {
+                    return Err(invalid("Overlapping instant series incarnations"));
+                }
+            }
+            for (slot, sample) in samples.iter().enumerate() {
+                self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
+            }
         }
         self.blocks.push(entry);
         Ok(())
@@ -637,18 +661,19 @@ impl PersistedTimeSeriesStore {
 
     /// Returns a cut-capped copy containing only blocks created at or before `cut` with retractions truncated at `cut`.
     pub fn through(&self, cut: Version) -> Self {
-        let blocks = self
-            .blocks
-            .iter()
-            .filter(|entry| entry.created_at <= cut)
-            .map(|entry| entry.truncated_at(cut))
-            .collect();
-        Self { blocks }
+        let mut capped = self.clone();
+        capped.rewind(cut);
+        capped
     }
 
     /// Rewinds in place to `cut`, dropping blocks created after `cut` and retraction deltas committed after `cut`.
     pub fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
+        // Inline blocks are strictly ordered, so rewind only removes a suffix.
+        self.slots.retain(|_, chain| {
+            chain.truncate(chain.partition_point(|(block, _)| *block < self.blocks.len()));
+            !chain.is_empty()
+        });
         for entry in &mut self.blocks {
             entry.rewind(cut);
         }
@@ -829,24 +854,15 @@ impl InstantSeriesManifest {
         &self, query: &rtdb_typed::query::Query, at: Version, time: rtdb_value::timestamp::Timestamp,
         access: rtdb_value::labels::RowAccess<'_>, visibility: Option<&str>,
         closed: impl Fn(&rtdb_value::unit_digest::UnitDigest) -> bool, budget: &mut impl rtdb_typed::read::Admission,
+        purpose: rtdb_typed::read::series::Purpose,
     ) -> Result<rtdb_typed::read::series::Selection> {
         use rtdb_typed::read::series;
-        let mut selected = series::Series::new();
         let table = query.predicate.table.table_ref();
-        let start = InstantSeriesKey::new(table.clone(), Vec::new(), Vec::new());
-        for (key, store) in self.series.range(start..).take_while(|(key, _)| key.table == table) {
-            let place = &key.place;
-            if !series::selects(query, place, &key.series_id) { continue; }
-            budget.charge((128 + place.len() + key.series_id.len()) as u64)?;
-            for block in store.blocks().iter().filter(|block| block.created_at <= at) {
-                let decoded = block.encoded_bytes.saturating_mul(3)
-                    .saturating_add((block.row_count as u64).saturating_mul(256));
-                budget.charge(decoded)?;
-            }
-            let live = self.live_samples(key, at, &closed)?;
-            selected.insert((place.clone(), key.series_id.clone()), live);
-        }
-        series::select(query, selected, time, access, visibility, closed, budget)
+        series::select(query, |(place, id)| {
+            let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
+            let (key, store) = self.series.range(lower..).next()?;
+            (key.table == table).then(|| ((key.place.clone(), key.series_id.clone()), sample_retention::Cursor::new(store, at)))
+        }, time, access, visibility, closed, budget, purpose)
     }
 
     pub fn new() -> Self {
@@ -1576,24 +1592,12 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
         let mut store = PersistedTimeSeriesStore::new();
         let registered_at = registered_tables.get(&key.table)
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
-        let mut latest = BTreeMap::<i64, (usize, u32)>::new();
         for entry in entry.blocks {
             let block = decode_block_entry(entry)?;
-            if matches!(&block.source, BlockSource::Inline(_)) {
-                if block.created_at < *registered_at || store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at) {
-                    return Err(invalid("Invalid transaction block order"));
-                }
-                let samples = block.samples()?;
-                let mut canonical = PersistedTimeSeriesBlock::from_samples(block.created_at, &samples)?;
-                canonical.retractions = block.retractions.clone();
-                if canonical != block { return Err(invalid("Inconsistent transaction block descriptor")); }
-                for (slot, sample) in samples.iter().enumerate() {
-                    if let Some((prior, index)) = latest.insert(sample.at_micros, (store.blocks.len(), slot as u32)) {
-                        if !store.blocks[prior].retractions.is_retracted_at(index, block.created_at) {
-                            return Err(invalid("Overlapping instant series incarnations"));
-                        }
-                    }
-                }
+            if matches!(&block.source, BlockSource::Inline(_))
+                && (block.created_at < *registered_at || store.blocks.last().is_some_and(|prior| prior.created_at >= block.created_at))
+            {
+                return Err(invalid("Invalid transaction block order"));
             }
             store.append_entry(block)?;
         }
@@ -2163,23 +2167,30 @@ impl PersistedTimeSeriesBlock {
         })
     }
 
-    pub fn samples(&self) -> Result<Vec<Sample>> {
+    fn sample_block(&self) -> Result<TimeSeriesBlock> {
         let BlockSource::Inline(bytes) = &self.source else { return Err(invalid("Expected a transaction block")); };
         let block = TimeSeriesBlock::decode(bytes)?;
         if block.len() != self.row_count || !block.timestamps().windows(2).all(|pair| pair[0] < pair[1]) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
-        block.timestamps().iter().enumerate().map(|(i, t)| {
-            let column = |name| match block.column(name).and_then(|values| values.get(i)) {
-                Some(TimeSeriesValueRef::Bytes(bytes)) => Ok(bytes),
-                _ => Err(invalid("Missing binary sample column")),
-            };
-            let mut row = decode_sample(proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?)?;
-            row.value = column("value")?.to_vec();
-            row.label = column("label")?.to_vec();
-            row.at_micros = *t;
-            Ok(row)
-        }).collect()
+        Ok(block)
+    }
+
+    fn sample_at(block: &TimeSeriesBlock, slot: usize) -> Result<Sample> {
+        let column = |name| match block.column(name).and_then(|values| values.get(slot)) {
+            Some(TimeSeriesValueRef::Bytes(bytes)) => Ok(bytes),
+            _ => Err(invalid("Missing binary sample column")),
+        };
+        let mut row = decode_sample(proto::instant_series_edit::Sample::decode(column("metadata")?).map_err(malformed)?)?;
+        row.value = column("value")?.to_vec();
+        row.label = column("label")?.to_vec();
+        row.at_micros = *block.timestamps().get(slot).ok_or_else(|| invalid("Invalid transaction slot"))?;
+        Ok(row)
+    }
+
+    pub fn samples(&self) -> Result<Vec<Sample>> {
+        let block = self.sample_block()?;
+        (0..block.len()).map(|slot| Self::sample_at(&block, slot)).collect()
     }
 }
 
@@ -2224,12 +2235,16 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
     let mut manifest = InstantSeriesManifest::default();
     manifest.registered_tables.insert(table, Version(1));
     let store = manifest.series.entry(key.clone()).or_default();
-    for version in [Version(1), Version(2)] {
-        store.append_entry(PersistedTimeSeriesBlock::from_samples(version, std::slice::from_ref(&sample))?)?;
-    }
+    store.append_entry(PersistedTimeSeriesBlock::from_samples(Version(1), std::slice::from_ref(&sample))?)?;
+    let replacement = PersistedTimeSeriesBlock::from_samples(Version(2), std::slice::from_ref(&sample))?;
+    assert!(store.append_entry(replacement.clone()).is_err());
+    store.blocks.push(replacement);
     let restore = |manifest: &InstantSeriesManifest| InstantSeriesManifest::decode_standalone(&manifest.encode_standalone()?);
     assert!(restore(&manifest).is_err());
-    manifest.series.get_mut(&key).unwrap().blocks[0].retract_at(Version(2), [0u32].into_iter().collect())?;
+    let store = manifest.series.get_mut(&key).unwrap();
+    let replacement = store.blocks.pop().unwrap();
+    store.blocks[0].retract_at(Version(2), [0u32].into_iter().collect())?;
+    store.append_entry(replacement)?;
     assert_eq!(restore(&manifest)?, manifest);
     manifest.series.get_mut(&key).unwrap().blocks[1].block_id[0] ^= 1;
     assert!(restore(&manifest).is_err());

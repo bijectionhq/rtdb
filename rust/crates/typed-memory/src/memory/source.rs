@@ -17,6 +17,7 @@ use rtdb_typed::{model::{Defined, TableName}, read::{AdapterRow, Admission, KeyI
 use super::{CarryBook, MemoryDatabase, State};
 
 pub(super) struct MemorySections<'a> {
+    pub(super) series_purpose: rtdb_typed::read::series::Purpose,
     database: &'a MemoryDatabase,
     cut: TimedCut,
     scope: &'a ReaderScope,
@@ -31,7 +32,7 @@ impl<'a> MemorySections<'a> {
         database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ReaderScope, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<UnitDigest>,
     ) -> Self {
-        Self { database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
+        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new() }
     }
 }
 
@@ -108,28 +109,20 @@ impl OwnerSectionSource for MemorySections<'_> {
 pub(super) fn select_samples(
     state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_value::labels::RowAccess<'_>,
     label: Option<&str>, erased: &BTreeSet<UnitDigest>, budget: &mut impl Admission,
+    purpose: rtdb_typed::read::series::Purpose,
 ) -> Result<rtdb_typed::read::series::Selection> {
     use rtdb_typed::read::series;
-    let mut selected = series::Series::new();
-    let start = (query.predicate.table.clone(), Vec::new(), Vec::new());
-    for ((table, key_place, id), live) in state.instant_series.range(start..) {
-        if table != &query.predicate.table { break; }
-        let place = key_place;
-        if !series::selects(query, place, id) { continue; }
-        budget.charge((128 + place.len() + id.len()) as u64)?;
-        for (_, sample) in live.values() {
-            let units = sample.units.iter().map(|unit| unit.len() + 32).sum::<usize>();
-            budget.charge((256 + units + sample.value.len() + sample.label.len()) as u64)?;
-        }
-        selected.insert((place.clone(), id.clone()), live.clone());
-    }
-    series::select(query, selected, time, access, label, |unit| erased.contains(unit), budget)
+    series::select(query, |(place, id)| {
+        let start = (query.predicate.table.clone(), place.clone(), id.clone());
+        let ((table, place, id), live) = state.instant_series.range(start..).next()?;
+        (table == &query.predicate.table).then(|| ((place.clone(), id.clone()), live))
+    }, time, access, label, |unit| erased.contains(unit), budget, purpose)
 }
 
 impl SectionSource for MemorySections<'_> {
     fn instant_selection(&self, query: &rtdb_typed::query::Query, budget: &mut Budget) -> Result<rtdb_typed::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
-        select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget)
+        select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
     }
 
     type RankedSections = LocalRankedSections<HeldSections>;

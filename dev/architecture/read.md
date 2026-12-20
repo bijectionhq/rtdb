@@ -211,6 +211,23 @@ Binary samples retain their payload bits, while bound scopes normalize NaNs recu
 Floating comparisons run against decoded prefix values to account for the difference between typed NaN order and the physical key order.
 A query containing a floating sum uses admitted row resolution and the configured read memory budget.
 A floating sum is the exact sum rounded once, so row order cannot change it, but a section fragment carries no exact floating state, so it keeps the row path.
+The passive instant-series reader merges staged reductions with a lower-bound seek on place and id.
+The embedded source lends entries from its timeline and the durable source indexes signed instants by creation-ordered block slots.
+Each inline append validates canonical columns and the prior incarnation’s mask before publishing any slot.
+Restore rebuilds the index, rewind truncates its chains and erasure rebuilds them after slot renumbering.
+The index occupies one entry per retained incarnation plus one chain per distinct start.
+It adds no checkpoint field.
+
+At and Present probe backward and strictly forward as requested, skipping masked, expired, erased and inaccessible candidates.
+An unrecorded range page seeks inclusively to revalidate its anchor and stops at one visible lookahead.
+The cursor relies on immutable cut contents and binds the system clock as well as position, query, overlay, incarnation, scope and erasures.
+Recording and replay stream the complete selection to retain origin and unit evidence even beyond the returned page.
+Only recorded observations can authorize replay.
+Scratch holds one decoded block and one candidate alongside the staged reduction, page, distinct recorded units and at most two recorded boundary instants per answering series.
+Individual seeks cost a tree descent plus a binary search in the creation chain and a check of the applicable mask deltas.
+A large block still needs a full column decode, interleaved starts can alternate blocks, and hidden runs, retracted starts, future-only chains and vacant prefixes can exhaust the addressed range.
+Full recorded range custody requires visiting every visible match even for limit one.
+
 A caller that has already resolved one series can read it at chosen instants with `rtdb_typed::series_resample`, which performs no read of its own.
 Each reading names its basis and the samples it used, the nearest sample always decides, and an instant with no sample within the declared gap is missing rather than zero or null.
 The operator declares the exact sample range that can decide its instants, holds two samples, and gives the same readings for any split of the instants read with their own ranges.

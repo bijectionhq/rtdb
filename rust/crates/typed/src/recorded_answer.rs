@@ -435,7 +435,7 @@ impl RecordedAnswer {
     }
 
     pub fn agrees_series(&self, selected: &crate::read::series::Selection, time: Timestamp) -> bool {
-        matches!(self.query.shape, Shape::InstantSeries { .. }) && selected.digest == self.digest
+        matches!(self.query.shape, Shape::InstantSeries { .. }) && selected.digest == Some(self.digest)
             && selected.holds_at(self.query.predicate.valid, time)
     }
 

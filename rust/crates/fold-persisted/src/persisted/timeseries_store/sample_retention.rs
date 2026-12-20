@@ -7,10 +7,61 @@ use rtdb_typed::instant::Sample;
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// One block of decode scratch per read, even for interleaved valid-time ranges.
+pub(super) struct Cursor<'a> {
+    store: &'a super::PersistedTimeSeriesStore,
+    cut: Version,
+    decoded: Option<(usize, super::TimeSeriesBlock)>,
+    sample: Option<Sample>,
+}
+
+impl<'a> Cursor<'a> {
+    pub(super) fn new(store: &'a super::PersistedTimeSeriesStore, cut: Version) -> Self {
+        Self { store, cut, decoded: None, sample: None }
+    }
+}
+
+impl rtdb_typed::read::series::Seek for Cursor<'_> {
+    fn seek(&mut self, lo: i64, hi: i64, reverse: bool, scratch: &mut u64, budget: &mut impl rtdb_typed::read::Admission)
+        -> Result<Option<(Version, &Sample)>>
+    {
+        self.sample = None;
+        let blocks = self.store.blocks();
+        if blocks.first().is_some_and(|b| matches!(&b.source, super::BlockSource::Object(_))) {
+            return Err(invalid("Expected a transaction block"));
+        }
+        let mut range = self.store.slots.range(lo..=hi);
+        while let Some((&instant, chain)) = if reverse { range.next_back() } else { range.next() } {
+            let end = chain.partition_point(|(index, _)| blocks[*index].created_at <= self.cut);
+            let Some(&(index, slot)) = chain[..end].last() else { continue };
+            let block = &blocks[index];
+            // Admission requires every older incarnation masked by the next creation.
+            if block.retractions.is_retracted_at(slot, self.cut) { continue; }
+            if self.decoded.as_ref().is_none_or(|(held, _)| *held != index) {
+                self.decoded = None;
+                let bytes = block.encoded_bytes.saturating_mul(3)
+                    .saturating_add((block.row_count as u64).saturating_mul(256));
+                if bytes > *scratch {
+                    budget.charge(bytes - *scratch)?;
+                    *scratch = bytes;
+                }
+                block.validate()?;
+                self.decoded = Some((index, block.sample_block()?));
+            }
+            let (_, decoded) = self.decoded.as_ref().expect("loaded transaction block");
+            let sample = self.sample.insert(PersistedTimeSeriesBlock::sample_at(decoded, slot as usize)?);
+            if sample.at_micros != instant { return Err(invalid("Invalid transaction slot")); }
+            return Ok(Some((block.created_at, sample)));
+        }
+        Ok(None)
+    }
+}
+
 impl InstantSeriesManifest {
     /// The caller admits the cut and applies row labels before predecessor or horizon selection.
     /// A page summary never establishes that an individual attachment is closed.
-    pub fn live_samples(
+    #[cfg(test)]
+    fn live_samples(
         &self, key: &InstantSeriesKey, at: Version, closed: impl Fn(&UnitDigest) -> bool,
     ) -> Result<BTreeMap<i64, (Version, Sample)>> {
         let mut live = BTreeMap::new();
@@ -132,7 +183,8 @@ impl InstantSeriesManifest {
                 replacement.validate()?;
                 retained.push(replacement);
             }
-            store.blocks = retained;
+            store.slots.clear();
+            for block in retained { store.append_entry(block)?; }
         }
         next.series.retain(|_, store| !store.is_empty());
         Ok(next)
@@ -278,6 +330,62 @@ mod tests {
         let original = source.clone();
         assert!(source.rewrite_excluding(&closed).is_err());
         assert_eq!(source, original);
+        Ok(())
+    }
+
+    #[test]
+    fn native_seek_matches_retained_scan_across_replacement_rewind_and_slot_remap() -> Result<()> {
+        use rtdb_typed::{read::series::Seek, workspace::Workspace};
+        let edit = put(5, 1);
+        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
+        let history = InstantSeriesManifest::replay(&[
+            InstantSeriesDelta::Transaction { version: Version(1), registrations: vec![key.table.clone()],
+                edits: vec![put(i64::MIN, 1), edit, put(20, 2)], closed_units: Default::default() },
+            InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
+                edits: vec![put(5, 3), put(15, 4), put(i64::MAX, 4)], closed_units: Default::default() },
+        ])?;
+        let clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
+        let fork = history.through(Version(1));
+        for manifest in [&history, &clean, &fork] {
+            for cut in [Version(1), Version(2)] {
+                let live = manifest.live_samples(&key, cut, |_| false)?;
+                let mut cursor = super::Cursor::new(&manifest.series[&key], cut);
+                let mut scratch = 0;
+                let mut budget = Workspace::default();
+                for probe in [i64::MIN, 4, 5, 10, 15, 19, 20, i64::MAX] {
+                    let before = cursor.seek(i64::MIN, probe, true, &mut scratch, &mut budget)?;
+                    assert_eq!(before, live.range(..=probe).next_back().map(|(_, (v, s))| (*v, s)));
+                    if let Some(lo) = probe.checked_add(1) {
+                        let after = cursor.seek(lo, i64::MAX, false, &mut scratch, &mut budget)?;
+                        assert_eq!(after, live.range(lo..).next().map(|(_, (v, s))| (*v, s)));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
+        use rtdb_value::labels::RowAccess;
+        let mut large = put(100, 1);
+        if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
+        let query = Query {
+            predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None },
+            shape: Shape::InstantSeries { ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let mut history = InstantSeriesManifest::default();
+        for (i, edit) in [large, put(10, 2), put(20, 3)].into_iter().enumerate() {
+            history.apply_delta(&InstantSeriesDelta::Transaction { version: Version(i as u64 + 1),
+                registrations: vec![edit.table.table_ref()], edits: vec![edit], closed_units: Default::default() })?;
+        }
+        let read = |purpose| history.select_samples(&query, Version(3), Timestamp(1), RowAccess::All, None,
+            |_| false, &mut Workspace::new(8192), purpose);
+        assert!(read(Purpose::Page)?.digest.is_none());
+        assert!(read(Purpose::Record).is_err());
         Ok(())
     }
 }
