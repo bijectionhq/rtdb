@@ -4,7 +4,7 @@
 //! production wire servers:
 //! - PostgreSQL wire server (`rtdb-pgwire::ServerDriver::without_listener`)
 //! - Production gRPC/HTTP2 adapter & Flight SQL server (`rtdb-adapter-server::DataService` +
-//!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` + `ServerDriver`)
+//!   `rtdb-flight-sql::ServerDriver` behind `rtdb-grpc::AdmissionLayer` + `GrpcPathRouter` over Hyper)
 //!
 //! Runs 100% single-threaded on `DeterministicEffects` (`start_paused(true)`) over in-memory
 //! `tokio::io::duplex` pairs wrapped in the one deterministic pipe (`logkeeper_net::SimWire`), each end's
@@ -28,10 +28,12 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     num::NonZeroUsize,
+    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicI64, AtomicU64, Ordering},
     },
+    task::{Context, Poll},
     time::Duration,
 };
 
@@ -56,7 +58,7 @@ use rtdb_session::{
 };
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf},
     task::JoinHandle,
 };
 use uuid::Uuid;
@@ -108,6 +110,7 @@ impl WireRng {
 
 #[derive(Default)]
 struct StreamStats {
+    streams: parking_lot::Mutex<Vec<Vec<u8>>>,
     read_chunks: AtomicU64,
     write_chunks: AtomicU64,
     one_byte_reads: AtomicU64,
@@ -118,6 +121,7 @@ struct StreamStats {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct StreamStatsSnapshot {
+    streams: Vec<Vec<u8>>,
     read_chunks: u64,
     write_chunks: u64,
     one_byte_reads: u64,
@@ -129,6 +133,7 @@ struct StreamStatsSnapshot {
 impl StreamStats {
     fn snapshot(&self) -> StreamStatsSnapshot {
         StreamStatsSnapshot {
+            streams: self.streams.lock().clone(),
             read_chunks: self.read_chunks.load(Ordering::Relaxed),
             write_chunks: self.write_chunks.load(Ordering::Relaxed),
             one_byte_reads: self.one_byte_reads.load(Ordering::Relaxed),
@@ -188,6 +193,35 @@ impl WireFaultProfile {
     }
 }
 
+/// Capture each direction independently, in connection creation order, below fragmentation and resets.
+struct RecordedEnd {
+    pipe: DuplexStream,
+    stats: Arc<StreamStats>,
+    direction: usize,
+}
+
+impl AsyncRead for RecordedEnd {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.pipe).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for RecordedEnd {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        let n = std::task::ready!(Pin::new(&mut self.pipe).poll_write(cx, buf))?;
+        self.stats.streams.lock()[self.direction].extend_from_slice(&buf[..n]);
+        Poll::Ready(Ok(n))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.pipe).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.pipe).poll_shutdown(cx)
+    }
+}
+
 /// The profile as a fault source of the one deterministic pipe (`logkeeper_net::SimWire`), for one end:
 /// a chunk drawn per operation, a cooperative yield, and a mid-frame reset at an exact byte offset.
 struct ProfiledWire {
@@ -199,9 +233,15 @@ struct ProfiledWire {
 }
 
 impl ProfiledWire {
-    fn end(inner: DuplexStream, rng: WireRng, profile: WireFaultProfile, stats: Arc<StreamStats>) -> SimWire<DuplexStream> {
+    fn end(inner: DuplexStream, rng: WireRng, profile: WireFaultProfile, stats: Arc<StreamStats>) -> SimWire<RecordedEnd> {
+        let direction = {
+            let mut streams = stats.streams.lock();
+            streams.push(Vec::new());
+            streams.len() - 1
+        };
+        let end = RecordedEnd { pipe: inner, stats: Arc::clone(&stats), direction };
         let source: SharedFaults = Arc::new(parking_lot::Mutex::new(Self { rng, profile, stats, bytes_read: 0, bytes_written: 0 }));
-        SimWire::new(inner, source)
+        SimWire::new(end, source)
     }
 }
 
@@ -339,7 +379,7 @@ impl SimPgServer {
         server_profile: WireFaultProfile,
         client_profile: WireFaultProfile,
         stats: Arc<StreamStats>,
-    ) -> SimWire<DuplexStream> {
+    ) -> SimWire<RecordedEnd> {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
         let (client_end, server_end) = tokio::io::duplex(duplex_capacity);
         let server_stream = ProfiledWire::end(server_end, WireRng::new(seed, id * 2), server_profile, Arc::clone(&stats));
@@ -824,39 +864,35 @@ fn run_wire_seed_masked(seed: u64, mask: shrink::Mask) -> WireSeedOutcome {
             let _ = recv_frame(&mut c_start).await;
             drop(c_start);
 
-            // Mid-COPY reset: send valid COPY header + 1 CopyData chunk, then sever before CopyDone!
+            // InsecureLocalRoot sends only the startup packet before the query.
+            // Deliver a valid row, then reset in the middle of CopyDone's length field.
+            let query = encode_frame(b'Q', &cstring("COPY wire_docs FROM STDIN WITH (FORMAT 'transit-json')"));
+            let row = format!(r#"["^ ","_id",9999,"tag","aborted-copy-s{seed}"]"#);
+            let data = encode_frame(b'd', row.as_bytes());
+            let cut = encode_startup("rtdb", "rtdb").len() + query.len() + data.len() + 3;
             let mut c_copy = server.connect_duplex(
                 64,
                 seed.wrapping_add(302),
                 WireFaultProfile::partial_chunks(4, 100),
-                WireFaultProfile::clean(),
+                WireFaultProfile { reset_after_write_bytes: Some(cut), ..WireFaultProfile::clean() },
                 Arc::clone(&stats),
             );
             startup_handshake(&mut c_copy).await.unwrap();
-            let copy_sql = "COPY wire_docs FROM STDIN WITH (FORMAT 'transit-json')";
-            c_copy.write_all(&encode_frame(b'Q', &cstring(copy_sql))).await.unwrap();
+            c_copy.write_all(&query).await.unwrap();
             c_copy.flush().await.unwrap();
-            // Wait for CopyInResponse ('G').
-            let mut saw_copy_in = false;
-            while let Ok(Some((tag, _))) = recv_frame(&mut c_copy).await {
+            while let Some((tag, _)) = recv_frame(&mut c_copy).await.unwrap() {
                 if tag == b'G' {
-                    saw_copy_in = true;
+                    c_copy.write_all(&data).await.unwrap();
+                    let reset = c_copy.write_all(&encode_frame(b'c', &[])).await.unwrap_err();
+                    assert_eq!(reset.kind(), io::ErrorKind::ConnectionReset);
+                    sometimes_hits.insert("wire_copy_mid_frame_reset".to_owned());
                     break;
                 }
                 if tag == b'Z' {
                     break;
                 }
             }
-            if saw_copy_in {
-                let line = format!("{{\"_id\": 9999, \"tag\": \"aborted-copy-s{seed}\"}}\n");
-                let _ = c_copy.write_all(&encode_frame(b'd', line.as_bytes())).await;
-                let _ = c_copy.flush().await;
-                // Abrupt drop without CopyDone ('c') — simulates mid-COPY TCP reset!
-                drop(c_copy);
-                sometimes_hits.insert("wire_copy_mid_frame_reset".to_owned());
-            } else {
-                drop(c_copy);
-            }
+            drop(c_copy);
             sometimes_hits.insert("wire_mid_frame_reset_clean".to_owned());
         }
 
@@ -1161,6 +1197,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
         "wire_invalid_length_rejected",
         "wire_corrupt_tag_rejected",
         "wire_mid_frame_reset_clean",
+        "wire_copy_mid_frame_reset",
         "wire_concurrent_pipelined_sessions",
     ] {
         assert!(
@@ -1179,14 +1216,14 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
 
 // =================================================================================================
 // Production gRPC/HTTP2 wire DST: `rtdb-adapter-server` (`DataService`) + `rtdb-flight-sql`
-// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter, ServerDriver}` and `logkeeper_net::SimWire`.
+// over `rtdb-grpc::{AdmissionLayer, GrpcPathRouter}` and `logkeeper_net::SimWire`.
 // =================================================================================================
 
 struct SimGrpcServer {
     node: Node,
     node_task: JoinHandle<Result<()>>,
-    grpc: rtdb_grpc::server::ServerHandle,
-    grpc_task: JoinHandle<Result<()>>,
+    router: rtdb_grpc::router::GrpcPathRouter,
+    connections: tokio::task::JoinSet<()>,
     flight_handle: rtdb_flight_sql::ServerHandle,
     flight_task: JoinHandle<Result<()>>,
     seat: Seat,
@@ -1252,7 +1289,6 @@ impl SimGrpcServer {
         );
         let sessions = SessionHost::new(node.clone(), Arc::new(keyring));
         let cancel = tokio_util::sync::CancellationToken::new();
-        let (grpc, grpc_driver) = rtdb_grpc::server::ServerDriver::new(cancel.child_token());
         let admission = rtdb_grpc::admission::AdmissionLayer::new(
             auth.clone(),
             None,
@@ -1280,13 +1316,12 @@ impl SimGrpcServer {
         .unwrap();
         flight_driver.register_flight(&mut router);
         let flight_task = tokio::spawn(flight_driver.run());
-        let grpc_task = tokio::spawn(grpc_driver.run(router));
 
         Self {
             node,
             node_task,
-            grpc,
-            grpc_task,
+            router,
+            connections: tokio::task::JoinSet::new(),
             flight_handle,
             flight_task,
             seat,
@@ -1297,30 +1332,47 @@ impl SimGrpcServer {
     }
 
     fn connect_raw_duplex(
-        &self,
+        &mut self,
         duplex_capacity: usize,
         seed: u64,
         server_profile: WireFaultProfile,
         client_profile: WireFaultProfile,
         stats: Arc<StreamStats>,
-    ) -> (SimWire<DuplexStream>, NetAddress) {
+    ) -> (SimWire<RecordedEnd>, NetAddress) {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
         let (client_end, server_end) = tokio::io::duplex(duplex_capacity);
         let server_stream = ProfiledWire::end(server_end, WireRng::new(seed, id * 2), server_profile, Arc::clone(&stats));
         let client_stream = ProfiledWire::end(client_end, WireRng::new(seed, id * 2 + 1), client_profile, stats);
         let peer = NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 20_000u16.wrapping_add(id as u16)).into());
-        self.grpc
-            .serve_connection(
-                NetStream::plain(server_stream, peer.clone(), Arc::clone(&self.monotonic)),
-                peer.as_tcp(),
-                rtdb_crypto::ConnectionProof::Anonymous,
-            )
-            .unwrap();
+        let stream = NetStream::plain(server_stream, peer.clone(), Arc::clone(&self.monotonic));
+        let remote = peer.as_tcp();
+        let router = self.router.clone();
+        self.connections.spawn(async move {
+            use hyper_util::rt::{TokioExecutor, TokioIo};
+            use tower::ServiceExt as _;
+
+            let service = hyper::service::service_fn(move |mut request: http::Request<hyper::body::Incoming>| {
+                request.extensions_mut().insert(rtdb_grpc::origin::RequestOrigin {
+                    remote,
+                    proof: rtdb_crypto::ConnectionProof::Anonymous,
+                    listener: rtdb_auth::ListenerAuth::Plain,
+                    ..Default::default()
+                });
+                router.clone().oneshot(request)
+            });
+            // Tonic's listener hides Hyper's Date switch. Keep the listener's header budget and
+            // dispatch through the same admission and egress router without consulting host time.
+            let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+                .max_header_list_size(8192)
+                .auto_date_header(false)
+                .serve_connection(TokioIo::new(stream), service)
+                .await;
+        });
         (client_stream, peer)
     }
 
     async fn connect_channel(
-        &self,
+        &mut self,
         duplex_capacity: usize,
         seed: u64,
         server_profile: WireFaultProfile,
@@ -1337,14 +1389,15 @@ impl SimGrpcServer {
         .unwrap()
     }
 
-    async fn stop(self) {
-        self.grpc.shutdown();
+    async fn stop(mut self) {
+        self.connections.abort_all();
+        while let Some(joined) = self.connections.join_next().await {
+            if let Err(error) = joined {
+                assert!(error.is_cancelled(), "gRPC connection panicked: {error}");
+            }
+        }
+        drop(self.router);
         self.flight_handle.shutdown();
-        tokio::time::timeout(Duration::from_secs(10), self.grpc_task)
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
         tokio::time::timeout(Duration::from_secs(10), self.flight_task)
             .await
             .unwrap()
@@ -1550,7 +1603,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
     deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed ^ 0xAD4F_0000, buggify_cfg);
         let mut rng = WireRng::new(seed, 0xAD4F_5749);
-        let server = SimGrpcServer::start(&effects).await;
+        let mut server = SimGrpcServer::start(&effects).await;
         let stats = Arc::new(StreamStats::default());
         let mut fail_closed_events = BTreeSet::new();
         let mut sometimes_hits = BTreeSet::new();
@@ -1963,16 +2016,7 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
 fn adapter_wire_framing_and_backpressure_replays_bit_for_bit_identically() {
     let first = run_adapter_wire_seed(1);
     let second = run_adapter_wire_seed(1);
-    // Assert exact bit-for-bit equality across every deterministic outcome, BUGGIFY site count,
-    // Sometimes gate, and injected reset count (HTTP/2 `date:` header HPACK framing can vary by
-    // 23 bytes when the host wall-clock second rolls between runs inside hyper).
-    assert_eq!(first.committed_rows, second.committed_rows, "adapter wire committed rows diverged");
-    assert_eq!(first.backpressure_rows_seen, second.backpressure_rows_seen, "adapter wire backpressure rows diverged");
-    assert_eq!(first.flight_answer, second.flight_answer, "flight SQL wire answer diverged");
-    assert_eq!(first.fail_closed_events, second.fail_closed_events, "adapter wire fail-closed events diverged");
-    assert_eq!(first.sometimes_hits, second.sometimes_hits, "adapter wire Sometimes hits diverged");
-    assert_eq!(first.buggify, second.buggify, "adapter wire BUGGIFY telemetry diverged");
-    assert_eq!(first.stats.resets_injected, second.stats.resets_injected, "adapter wire reset count diverged");
+    assert_eq!(first, second, "RAW adapter and Flight SQL wire replay diverged for seed 1");
 }
 
 #[test]
