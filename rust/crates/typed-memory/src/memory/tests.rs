@@ -8427,20 +8427,24 @@ fn a_present_guard_is_judged_at_the_commits_instant() {
 
 #[test]
 fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fences_the_key() {
-    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key};
+    use rtdb_history::history_pin::{PinAccount, PinAccountAsked, refused_account, FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name, settling_key};
     use rtdb_typed::submit::{Alternative, AssertionGroup, Condition};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let after = db.cut().basis.version();
+    let account = PinAccount::of(b"approvals", 1);
+    let charged = |db: &MemoryDatabase| db.pin_register(&[PinAccountAsked {
+        holder: b"approvals".to_vec(), account,
+    }]).accounts[0].live;
     let armed = |time: u8| PinTerms { settling: Some(PinSettling {
         request: settling_key(rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(time)).as_bytes()), on: SettlesOn::Refusal,
         fence: Timestamp(50),
-    }), account: None };
+    }), account: Some(account) };
     let id = db.id;
     let hold = |client_id| FeedPinRequest { database: DatabaseId(id), client_id, after, until: Timestamp(100), class: PinClass::Durable };
     db.pin_feed(hold(1), b"holder", armed(2), Timestamp(1)).unwrap();
-    db.pin_feed(hold(2), b"holder", armed(3), Timestamp(1)).unwrap();
+    db.pin_feed(hold(2), b"holder", PinTerms { account: None, ..armed(3) }, Timestamp(1)).unwrap();
 
     let unbounded = Submit {
         fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
@@ -8481,6 +8485,12 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
         "the fallback keeps the predecessor");
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 3)).is_none(), "the fallback frees the primary placement");
 
+    assert_eq!(charged(&db), 1);
+    assert!(matches!(db.submit(&conditional, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
+        Ok(Evidence::Applied { branch: Branch::Alternative, .. })));
+    let ordinary = PinTerms { account: Some(account), settling: None };
+    assert_eq!(refused_account(&db.pin_feed(hold(8), b"holder", ordinary, Timestamp(4)).unwrap_err()), Some(account.id));
+
     db.refuse_pin_request(&[4; 32], &perpetual_key(3));
     assert!(db.retention.live_pin(&feed_pin_name(b"holder", 2)).is_none(), "a definite refusal frees its placement");
     let retry = Submit {
@@ -8493,6 +8503,26 @@ fn embedded_pins_settle_from_their_submissions_answer_and_a_definite_refusal_fen
     assert!(db.pin_feed(hold(1), b"holder", armed(2), Timestamp(51)).is_err(),
         "a no-op placement retry must still respect its original fence");
     assert!(db.live_feed_pin(b"holder", 1).is_some_and(|pin| pin.settling.is_none()));
+
+    let mut next = armed(5);
+    next.settling.as_mut().unwrap().fence = Timestamp(80);
+    let mut prior = next;
+    prior.settling.as_mut().unwrap().on = SettlesOn::Commit;
+    db.pin_feed(hold(1), b"holder", prior, Timestamp(51)).unwrap();
+    db.pin_feed(hold(5), b"holder", next, Timestamp(52)).unwrap();
+    let primary = Submit {
+        retry_key: perpetual_key(5), within: Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(80))),
+        ops: vec![put(5, "new", b"unit/new")], ..unbounded
+    };
+    for time in [53, 54] {
+        assert!(matches!(db.submit(&primary, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(time)),
+            Ok(Evidence::Applied { branch: Branch::Primary, .. })));
+        assert!(db.live_feed_pin(b"holder", 1).is_none());
+        assert!(db.live_feed_pin(b"holder", 5).is_some_and(|pin| pin.settling.is_none()));
+        assert_eq!(charged(&db), 1);
+    }
+    assert!(db.pin_feed(hold(1), b"holder", prior, Timestamp(55)).is_err());
+    assert_eq!(refused_account(&db.pin_feed(hold(8), b"holder", ordinary, Timestamp(55)).unwrap_err()), Some(account.id));
 }
 
 #[test]
