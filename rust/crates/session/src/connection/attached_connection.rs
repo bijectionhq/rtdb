@@ -498,7 +498,7 @@ impl SessionPlacement {
             let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
             let version = u64::try_from(id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log"))?;
             let database_id = database.database_id();
-            floor.advance(database_id, Basis::new(database_id, version));
+            floor.advance(Basis::new(database_id, version));
         }
         Ok(floor)
     }

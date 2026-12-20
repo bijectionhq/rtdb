@@ -752,6 +752,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- An idle session's image is its settings, its read floor keyed by database identity, and its SQL PREPARE definitions with the search path and timezone that bound them.
 -- A session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
 -- The live session retains the greatest acknowledged cut per database identity, and a restored floor retains entries even when the database has no local attachment.
+-- A portable floor stores just a version under each database identity.
+-- Restoration joins versions by maximum only inside the same key and reconstructs each basis with that key.
 -- Legacy SQL and Flight await tokens project the floor through current attachment names.
 -- A transaction-local await floor overrides the session floor for the life of that read transaction.
 -- Restoring an image replaces the session's settings, held on the session's own database, replaces its SQL PREPARE definitions, and raises its read floor to at least the image's.

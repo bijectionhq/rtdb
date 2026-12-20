@@ -262,7 +262,7 @@ impl Guard {
 }
 
 fn validate_written_basis(head: Cut, basis: Basis) -> Result<()> {
-    if basis.database_id() != head.basis.database_id() || basis.position() > head.basis.position() {
+    if basis.order(head.basis).is_none_or(std::cmp::Ordering::is_gt) {
         return Err(Anomaly::from_code(crate::errors::WRITTEN_BASIS, "The written basis is not an applied cut of this history"));
     }
     Ok(())

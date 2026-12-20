@@ -146,7 +146,7 @@ impl Attachment {
                     };
                     if let Some(floor) = at.floor {
                         let cut = admitted.cut().basis;
-                        if cut.database_id() != floor.database_id() || cut.position() < floor.position() {
+                        if floor.order(cut).is_none_or(std::cmp::Ordering::is_gt) {
                             return Ok(None);
                         }
                     }

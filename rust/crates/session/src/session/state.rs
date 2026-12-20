@@ -85,8 +85,8 @@ impl HeldReadFloor {
     }
 
     fn reserve(value: ReadFloor, additional: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let entry_bytes = std::mem::size_of::<([u8; 16], Cut)>() + 64;
-        let bytes = value.bases.len().checked_add(additional)
+        let entry_bytes = std::mem::size_of::<([u8; 16], rtdb_value::coord::Version)>() + 64;
+        let bytes = value.len().checked_add(additional)
             .and_then(|entries| entries.checked_mul(entry_bytes))
             .and_then(|bytes| bytes.checked_add(128)).ok_or_else(allocation_overflow)?;
         Ok(Self { value, _reservation: memory.reserve(bytes)? })
@@ -897,7 +897,7 @@ impl SessionState {
     ) -> Result<CommitResult> {
         let database_id = submitted.database.0;
         let version = u64::try_from(submitted.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log"))?;
-        floor.value.advance(database_id, Cut::new(database_id, version));
+        floor.value.advance(Cut::new(database_id, version));
         let floor = Arc::new(floor);
         match mode {
             CommitMode::Async => {

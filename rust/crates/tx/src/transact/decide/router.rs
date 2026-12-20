@@ -146,8 +146,7 @@ pub(crate) fn decide_calibration(
     let key = request.retry()?;
     if let Some(receipt) = retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
     let active_at = request.calibration.activated_at();
-    if request.basis.database_id() != view.cut.basis.database_id()
-        || request.basis.version() > view.cut.basis.version()
+    if request.basis.order(view.cut.basis).is_none_or(std::cmp::Ordering::is_gt)
         || active_at > request.basis.version()
     {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The calibration does not name a retained activation of this writer"));

@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 use logkeeper_contract::effects::Entropy;
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed as SealedBytes};
 use rtdb_value::{
-    coord::Cut as Basis,
+    coord::{Cut as Basis, Version},
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
     instant_text::Instant,
     timestamp::Timestamp,
@@ -128,33 +128,31 @@ impl PortableBinding {
 /// Per-database await floor keyed by `DatabaseId`, with monotonic per-database max merge.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadFloor {
-    pub bases: BTreeMap<[u8; 16], Basis>,
+    versions: BTreeMap<[u8; 16], Version>,
 }
 
 impl ReadFloor {
     pub fn is_empty(&self) -> bool {
-        self.bases.is_empty()
+        self.versions.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.versions.len()
     }
 
     pub fn basis_for(&self, database_id: &[u8; 16]) -> Option<Basis> {
-        self.bases.get(database_id).copied()
+        self.versions.get(database_id).map(|version| Basis::new(*database_id, version.0))
     }
 
-    pub fn advance(&mut self, database_id: [u8; 16], basis: Basis) {
-        self.bases
-            .entry(database_id)
-            .and_modify(|current| {
-                if basis.position() > current.position() {
-                    *current = basis;
-                }
-            })
-            .or_insert(basis);
+    pub fn advance(&mut self, basis: Basis) {
+        let version = self.versions.entry(basis.database_id()).or_default();
+        *version = (*version).max(basis.version());
     }
 
-    /// Monotonic per-database max merge across two floors.
+    /// The map key is the only database identity, including in sealed images.
     pub fn merge(&mut self, other: &Self) {
-        for (&database_id, &basis) in &other.bases {
-            self.advance(database_id, basis);
+        for (&database, &version) in &other.versions {
+            self.advance(Basis::new(database, version.0));
         }
     }
 }
@@ -304,12 +302,12 @@ mod tests {
         let db1 = [1u8; 16];
         let db2 = [2u8; 16];
         let mut left = ReadFloor::default();
-        left.advance(db1, Basis::new(db1, 10));
-        left.advance(db2, Basis::new(db2, 5));
+        left.advance(Basis::new(db1, 10));
+        left.advance(Basis::new(db2, 5));
 
         let mut right = ReadFloor::default();
-        right.advance(db1, Basis::new(db1, 4));
-        right.advance(db2, Basis::new(db2, 9));
+        right.advance(Basis::new(db1, 4));
+        right.advance(Basis::new(db2, 9));
 
         left.merge(&right);
         assert_eq!(left.basis_for(&db1).unwrap().position(), 10);
@@ -326,7 +324,8 @@ mod tests {
         let rotated_ring = SessionStateKeyring::new(key2).with_previous(key1);
 
         let mut read_floor = ReadFloor::default();
-        read_floor.advance(db1, Basis::new(db1, 12));
+        read_floor.advance(Basis::new(db1, 12));
+        read_floor.advance(Basis::new(db2, 12));
         let image = SessionImage {
             settings: SessionSettings::new("app", "UTC", Some(Duration::from_secs(5))).unwrap()
                 .with_application_name(Some("client".into())),
@@ -342,6 +341,10 @@ mod tests {
         // Opens across key rotation with matching database & principal binding.
         let restored = sealed.open(&rotated_ring, &binding).unwrap();
         assert_eq!(restored, image);
+        let mut merged = restored.read_floor.clone();
+        merged.advance(Basis::new(db2, 35));
+        assert_eq!(merged.basis_for(&db1), Some(Basis::new(db1, 12)));
+        assert_eq!(merged.basis_for(&db2), Some(Basis::new(db2, 35)));
 
         // Refused when replayed against another database or another principal.
         let wrong_db = PortableBinding::new("session-image")
@@ -383,7 +386,7 @@ mod tests {
         let renamed = SessionImage { settings: settings.with_application_name(Some("psql".into())), ..image.clone() };
         assert_ne!(renamed.digest().unwrap(), image.digest().unwrap());
         let mut floor = ReadFloor::default();
-        floor.advance([4u8; 16], Basis::new([4u8; 16], 1));
+        floor.advance(Basis::new([4u8; 16], 1));
         let advanced = SessionImage { read_floor: floor, ..image.clone() };
         assert_ne!(advanced.digest().unwrap(), image.digest().unwrap());
         let mut prepared = image.clone();

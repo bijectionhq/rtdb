@@ -136,7 +136,19 @@ theorem regrowth_cannot_restore (cap position head : Nat)
   ⟨(select_admitted_iff _ _ _).mpr ⟨Nat.zero_le _, regrown⟩,
     fun h => (Nat.not_le_of_lt lost) ((inherited_iff _ _).mp h)⟩
 
+/-- A restored session joins versions only at the selected database key.
+A foreign acknowledgment cannot make a locally admissible read wait. -/
+theorem restored_floor (db source floor incoming head position : Nat) :
+    select (if db = source then max floor incoming else floor) head position = .admitted ↔
+      select floor head position = .admitted ∧ (db = source → incoming ≤ position) := by
+  simp only [select_admitted_iff]
+  split <;> omega
+
 namespace Controls
+
+theorem foreign_floor :
+    select (if (1 : Nat) = 2 then max 5 35 else 5) 5 5 = .admitted ∧
+      select (max 5 35) 5 5 = .retired := by decide
 
 theorem reused_position :
     onHistory true none 35 ∧ ¬ onHistory false (some 23) 35 ∧

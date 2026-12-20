@@ -150,7 +150,7 @@ impl AdapterWitnessHead {
 
     /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
     pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
-        if basis.database_id() != self.cut.basis.database_id() || basis.position() > self.cut.basis.position() {
+        if basis.order(self.cut.basis).is_none_or(std::cmp::Ordering::is_gt) {
             return None;
         }
         let incarnation = self.head.incarnation_at(basis.position());
