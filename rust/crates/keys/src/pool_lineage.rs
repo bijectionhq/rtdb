@@ -55,7 +55,7 @@ impl PoolLineageKms {
         let slot = self.keks.slot(pool.to_owned());
         let _guard = slot.lock().await;
         let held = slot.live();
-        let until = self.keks.now() + L_KEY;
+        let until = self.keks.now().saturating_add(L_KEY);
         match (held.as_ref().map(|(key, _)| key), &use_) {
             (Some(HeldKek::Settled(key)), _) | (Some(HeldKek::Read(key)), KekUse::Open) => return Ok(key.clone()),
             (None | Some(HeldKek::Read(_)), _) => {}

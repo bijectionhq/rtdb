@@ -34,15 +34,16 @@ fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
 ///
 /// A clone is another handle on the same keys, as each process of a memory cell opens its own service over the
 /// cell's one set of key media.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct LocalKeyService {
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     service_id: ServiceId,
     keys: Arc<Mutex<BTreeMap<ServiceGeneration, Slot>>>,
 }
 
 impl LocalKeyService {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(entropy: Arc<dyn logkeeper_contract::effects::Entropy>) -> Self {
+        Self { service_id: ServiceId::new(), entropy, keys: Arc::default() }
     }
 
     pub fn with_retirement(self) -> (Arc<Self>, KeyRetirement) {
@@ -83,6 +84,8 @@ impl LocalKeyService {
 
 #[async_trait]
 impl KeyService for LocalKeyService {
+    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
+
     fn service_id(&self) -> ServiceId {
         self.service_id
     }
@@ -100,7 +103,7 @@ impl KeyService for LocalKeyService {
         let mut keys = self.keys.lock();
         match key_state::create(slot_state(keys.get(&generation))) {
             key_state::CreateKey::Provision => {
-                keys.insert(generation, Slot::Live(random_key()?));
+                keys.insert(generation, Slot::Live(random_key(self.entropy())?));
                 Ok(())
             }
             key_state::CreateKey::AlreadyLive => Ok(()),
@@ -115,7 +118,7 @@ impl KeyService for LocalKeyService {
         context: &[u8],
     ) -> Result<Vec<u8>> {
         self.with_key(generation, |master| {
-            wrap_with_key(master, key, context).map_err(KeyFailure::Unavailable)
+            wrap_with_key(master, key, context, self.entropy()).map_err(KeyFailure::Unavailable)
         })
         .map_err(Into::into)
     }
@@ -239,7 +242,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
-        let original = LocalKeyService::new();
+        let original = LocalKeyService::new(rtdb_effects::system::entropy());
         let (opened, retirement) = original.clone().with_retirement();
         let generation = ServiceGeneration { space: rtdb_value::coord::SpaceId([1; 32]), generation: 7 };
         original.create(generation).await.unwrap();

@@ -582,7 +582,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = support::database_uuid("writer-db", 0);
-    let key_fixture = Arc::new(LocalKeyService::default());
+    let key_fixture = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));
     let keys: Arc<dyn KeyService> = key_fixture.clone();
     let token_db = support::database_uuid("token-series", 0);
     let successor_db = support::database_uuid("successor-series", 0);

@@ -249,7 +249,7 @@ mod tests {
             ));
             witness.enroll_cell(CELL, Uuid::from_u128(2), NonZeroU64::MIN).await.unwrap();
             let keys = tempfile::tempdir().unwrap();
-            let (service, retirement) = BucketKeyService::files(domain.clone(), keys.path()).await.unwrap().with_retirement();
+            let (service, retirement) = BucketKeyService::files(domain.clone(), keys.path(), &rtdb_effects::system::effects()).await.unwrap().with_retirement();
             let generations = Arc::new(BucketGenerations::new(domain, Arc::new(retirement)));
             Self {
                 ledger: BucketLedger { witness, cell: Cell::new(CELL.to_owned()), schedule, generations },

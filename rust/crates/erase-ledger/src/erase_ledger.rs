@@ -212,7 +212,7 @@ impl MaskingMarks {
     pub async fn fresh(&self, db: Uuid) -> Result<MaskingMark> {
         let started = self.clock.now();
         let mark = self.read(db).await?;
-        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(db, (mark, started + L_KEY));
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(db, (mark, started.saturating_add(L_KEY)));
         Ok(mark)
     }
 

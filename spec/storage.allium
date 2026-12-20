@@ -361,6 +361,10 @@ entity PublicationReceipt {
 -- A refused write identity or nonce cannot issue its put. After an unknown CAS, a refused retry draw
 -- preserves the unsettled outcome. Only the original suspend-aware lease deadline authorizes key use.
 -- Waking the eviction task late cannot renew a lease. Its sleep and CAS jitter serve progress alone.
+-- If suspend time disappears, the affected cache expires permanently. Even a recovered lower reading
+-- cannot revive prior authority. A saturated deadline still requires a strictly earlier observation.
+-- Serving and partner generation readers use the deployment clock. Generation and token keys and
+-- wrapping nonces use the provider's entropy. A refusal before generation creation leaves it absent.
 -- A fresh keyring lease starts before the key home read and admits the reply only before the lease ends.
 -- Wrapped generation data keys and local domain-key ciphertexts use Record envelopes bound to their exact contexts.
 -- An unwrapped generation master key may be cached for at most L_KEY from before the bucket read.

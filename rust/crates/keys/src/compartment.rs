@@ -398,7 +398,7 @@ mod tests {
     #[tokio::test]
     async fn generation_retirement_check_requires_both_regions_destroyed_and_replica_in_step() {
         let (primary_key, replica_key) =
-            MemoryDomainKey::pair("k-comp", "eu-north-1", "eu-west-1").unwrap();
+            MemoryDomainKey::pair("k-comp", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
         let replica_bucket = Arc::new(FailingReplicaKeyBucket {
             inner: MemoryBucket::new("eu-west-1"),
             failing: AtomicBool::new(false),
@@ -414,6 +414,7 @@ mod tests {
                     bucket: replica_bucket.clone(),
                     key: Arc::new(replica_key),
                 },
+                &rtdb_effects::system::effects(),
             )
             .await
             .unwrap(),
@@ -443,7 +444,7 @@ mod tests {
         assert!(is_database_series_retired_in_all_regions(&db_keys, 1).await.unwrap());
 
         // Single-region LocalKeyService (replica_in_step == false) always fails closed.
-        let (local, retirement) = LocalKeyService::default().with_retirement();
+        let (local, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
         let local_name = KeyName { space, generation: 1 };
         local.create(local_name).await.unwrap();
         retirement.destroy_generation(local_name).await.unwrap();

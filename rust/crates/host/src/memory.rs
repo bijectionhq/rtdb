@@ -128,6 +128,7 @@ impl MemoryMedia {
         );
         let (registers, _) = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers")).open_with_retirement(&StorageRoot::root())?;
         Ok(Self {
+            keys: LocalKeyService::new(effects.entropy().clone()),
             effects,
             registers: registers.registers,
             heads: Arc::new(keyhome::MemoryKeyBucket::new("logkeeper")),
@@ -136,7 +137,6 @@ impl MemoryMedia {
             ports,
             network,
             authority,
-            keys: LocalKeyService::new(),
             key_home,
         })
     }

@@ -297,7 +297,7 @@ impl UnitKeyrings {
             return Ok(held.open(&self.clock, until));
         }
         for _ in 0..2 {
-            let until = self.now() + L_KEY;
+            let until = self.now().saturating_add(L_KEY);
             let held = HeldRing {
                 keyring: Arc::new(self.fresh(object, seal).await?),
                 active: Arc::new(()),
@@ -401,7 +401,7 @@ impl UnitKeyrings {
 
     pub async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
         for _ in 0..2 {
-            let until = self.now() + L_KEY;
+            let until = self.now().saturating_add(L_KEY);
             let keyring = Arc::new(self.fresh(object, seal).await?);
             if self.now() < until {
                 return Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.clock()) });
@@ -889,7 +889,7 @@ impl PublicationKeys {
                 };
                 (ordinal, true)
             } else {
-                let until = self.keyrings.now() + L_KEY;
+                let until = self.keyrings.now().saturating_add(L_KEY);
                 let failed = |error| key_error(object, error);
                 self.keyrings.lineages.create(self.lineage).await.map_err(failed)?;
                 let keyring = Keyring::new(self.keyrings.entropy().as_ref()).map_err(failed)?;

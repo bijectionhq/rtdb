@@ -31,7 +31,7 @@ impl TokenKey {
     /// and keeps it only wrapped under that generation.
     pub async fn create(keys: &dyn KeyService, generation: ServiceGeneration) -> Result<Self> {
         keys.create(generation).await?;
-        let key = random_key()?;
+        let key = random_key(keys.entropy())?;
         let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))
             .await?;
@@ -453,7 +453,7 @@ mod tests {
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
-            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("tokens").unwrap())
+            rtdb_keys::BucketKeyService::memory(rtdb_keys::StorageDomain::new("tokens").unwrap(), &rtdb_effects::system::effects())
                 .await
                 .unwrap(),
         )

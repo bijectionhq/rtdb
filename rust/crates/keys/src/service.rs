@@ -12,18 +12,9 @@ use zeroize::Zeroizing;
 
 pub type DataKey = Zeroizing<[u8; 32]>;
 
-struct ActiveEntropy;
-
-impl Entropy for ActiveEntropy {
-    fn fill_bytes(&self, dest: &mut [u8]) -> std::result::Result<(), logkeeper_contract::effects::EntropyFailed> {
-        rtdb_effects::entropy::fill_random_bytes(dest);
-        Ok(())
-    }
-}
-
-pub fn random_key() -> Result<DataKey> {
+pub fn random_key(entropy: &dyn Entropy) -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
-    rtdb_effects::entropy::fill_random_bytes(&mut *key);
+    entropy.fill_bytes(&mut *key).map_err(rtdb_effects::entropy_failed)?;
     Ok(key)
 }
 
@@ -138,6 +129,9 @@ pub trait KeyService: Send + Sync {
     /// A decorator returns the identity of the provider it delegates to.
     fn service_id(&self) -> ServiceId;
 
+    /// Generation keys, data keys and wrapping nonces share the provider's source.
+    fn entropy(&self) -> &dyn Entropy;
+
     fn qualification(&self) -> Qualification;
 
     async fn create(&self, generation: ServiceGeneration) -> Result<()>;
@@ -240,10 +234,10 @@ impl KeySource for MasterKey {
     const DOMAIN: &'static str = "rtdb/keys/generation-master/v1";
 }
 
-pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8], entropy: &dyn Entropy) -> Result<Vec<u8>> {
     let master = KeyMaterial::<MasterKey>::from_secret(master.clone());
     let binding = Binding::new("rtdb/keys/wrapped-data-key/v1").with_part(context);
-    Ok(Record::seal(&master, &binding, NonceMode::Random(&ActiveEntropy), key.as_slice())?
+    Ok(Record::seal(&master, &binding, NonceMode::Random(entropy), key.as_slice())?
         .into_bytes().to_vec())
 }
 
@@ -282,7 +276,7 @@ mod tests {
 
     #[test]
     fn erasure_qualification_cannot_waive_database_key_durability() {
-        let service = LocalKeyService::default();
+        let service = LocalKeyService::new(rtdb_effects::system::entropy());
         assert_eq!(
             qualify_key_service(&service, false, ErasureRequirement::Irreversible).unwrap(),
             ErasureProfile::Qualified

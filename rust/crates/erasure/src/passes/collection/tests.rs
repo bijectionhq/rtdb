@@ -202,7 +202,7 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
 fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
     let blob = MemoryBlobStore::new("ns-collection");
     let (opened, retirement) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
-    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
     let store = Arc::new(units.clone());
@@ -1502,7 +1502,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
             }) as Arc<dyn BlobStore>
         }
     }).unwrap();
-    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
+    let keys = Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy()));
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
     let store = Arc::new(units.clone());

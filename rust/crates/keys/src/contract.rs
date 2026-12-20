@@ -27,7 +27,7 @@ pub async fn exercise(service: &dyn KeyService, domain: SpaceId) {
     service.create(gen1).await.unwrap();
     assert_eq!(service.state(gen1).await.unwrap(), GenerationState::Live);
 
-    let key = random_key().unwrap();
+    let key = random_key(service.entropy()).unwrap();
     let wrapped = service.wrap(gen1, &key, b"ctx-a").await.unwrap();
     let opened = service.unwrap(gen1, &wrapped, b"ctx-a").await.unwrap();
     assert_eq!(&*opened, &*key);
@@ -51,7 +51,7 @@ mod tests {
         let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
         let consultation = det.consultation();
         det.block_on(async move {
-            let service = Arc::new(LocalKeyService::new());
+            let service = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));
             exercise(service.as_ref(), SpaceId([1; 32])).await;
 
             let faulty = FaultyKeyService::new(
@@ -68,7 +68,7 @@ mod tests {
     async fn file_backed_bucket_key_service_passes_contract_suite() {
         let directory = tempfile::tempdir().unwrap();
         let domain = StorageDomain::new("key-service-contract").unwrap();
-        let service = BucketKeyService::files(domain, directory.path())
+        let service = BucketKeyService::files(domain, directory.path(), &rtdb_effects::system::effects())
             .await
             .unwrap();
         exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
@@ -81,7 +81,7 @@ mod tests {
         let det = DeterministicEffects::new(Seed(30), FaultPlan::empty()).unwrap();
         det.block_on(async {
             let domain = StorageDomain::new("key-service-contract").unwrap();
-            let service = BucketKeyService::files(domain, directory.path())
+            let service = BucketKeyService::files(domain, directory.path(), &rtdb_effects::system::effects())
                 .await
                 .unwrap();
             let faulty = FaultyKeyService::new(
@@ -98,7 +98,7 @@ mod tests {
     #[tokio::test]
     async fn memory_backed_bucket_key_service_passes_contract_suite() {
         let domain = StorageDomain::new("key-service-contract").unwrap();
-        let service = BucketKeyService::memory(domain).await.unwrap();
+        let service = BucketKeyService::memory(domain, &rtdb_effects::system::effects()).await.unwrap();
         exercise(&service, SpaceId::catalog(DatabaseId([1; 16]))).await;
     }
 }

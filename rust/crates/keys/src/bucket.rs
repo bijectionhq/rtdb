@@ -28,7 +28,7 @@
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
-use keyhome::{BootClock, L_KEY};
+use keyhome::L_KEY;
 use parking_lot::Mutex;
 use rtdb_seal::{Binding, KeySource};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
@@ -193,6 +193,7 @@ impl Stored {
 
 /// `KeyService` for one storage domain on a primary and a replica key bucket.
 pub struct BucketKeyService {
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     service_id: ServiceId,
     domain: StorageDomain,
     primary: Medium,
@@ -222,7 +223,7 @@ impl BucketKeyService {
 
     /// Reads both media and refuses to open on drift. In the recovery region
     /// the caller passes the recovery bucket as `primary`.
-    pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium) -> Result<Self> {
+    pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium, effects: &rtdb_effects::Effects) -> Result<Self> {
         Self::open_with_ceiling(
             domain,
             primary,
@@ -232,6 +233,7 @@ impl BucketKeyService {
                 irreversible_destroy: true,
                 replica_in_step: true,
             },
+            effects,
         )
         .await
     }
@@ -241,15 +243,17 @@ impl BucketKeyService {
         primary: Medium,
         replica: Medium,
         ceiling: Qualification,
+        effects: &rtdb_effects::Effects,
     ) -> Result<Self> {
         let service = Self {
             service_id: ServiceId::new(),
+            entropy: effects.entropy().clone(),
             domain,
             primary,
             replica,
             ceiling,
             drifted: Mutex::new(true),
-            masters: Leases::new(Arc::new(BootClock), rtdb_effects::system::monotonic()),
+            masters: Leases::new(crate::keyrings::key_runtime(effects).lease_clock(), effects.monotonic().clone()),
         };
         service.requalify().await?;
         Ok(service)
@@ -399,7 +403,7 @@ async fn unwrap_master(
     if let Some((master, _)) = slot.live() {
         return Ok(master);
     }
-    let until = masters.now() + L_KEY;
+    let until = masters.now().saturating_add(L_KEY);
     let ciphertext = match read_stored(medium.bucket.as_ref(), &object_name(domain, generation)).await? {
         Some(Stored::Live(ciphertext)) => ciphertext,
         Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed),
@@ -447,8 +451,8 @@ pub struct RegionalGenerations {
 }
 
 impl RegionalGenerations {
-    pub fn open(domain: StorageDomain, medium: Medium) -> Self {
-        Self { domain, medium, masters: Leases::new(Arc::new(BootClock), rtdb_effects::system::monotonic()) }
+    pub fn open(domain: StorageDomain, medium: Medium, effects: &rtdb_effects::Effects) -> Self {
+        Self { domain, medium, masters: Leases::new(crate::keyrings::key_runtime(effects).lease_clock(), effects.monotonic().clone()) }
     }
 
     pub fn domain(&self) -> &StorageDomain {
@@ -465,6 +469,8 @@ impl RegionalGenerations {
 
 #[async_trait]
 impl KeyService for BucketKeyService {
+    fn entropy(&self) -> &dyn logkeeper_contract::effects::Entropy { self.entropy.as_ref() }
+
     fn service_id(&self) -> ServiceId {
         self.service_id
     }
@@ -492,7 +498,7 @@ impl KeyService for BucketKeyService {
                     return self.mirror(&name, &Stored::live(&ciphertext)).await;
                 }
                 None => {
-                    let master = random_key()?;
+                    let master = random_key(self.entropy())?;
                     let ciphertext = self
                         .primary
                         .key
@@ -517,7 +523,7 @@ impl KeyService for BucketKeyService {
         context: &[u8],
     ) -> Result<Vec<u8>> {
         let master = self.master(generation).await.map_err(Anomaly::from)?;
-        wrap_with_key(&master, key, context)
+        wrap_with_key(&master, key, context, self.entropy())
     }
 
     async fn unwrap(
@@ -597,20 +603,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn generation_creation_refuses_before_writing_when_the_provider_cannot_draw() {
+        use logkeeper_contract::effects::{Entropy, EntropyFailed};
+        struct Refuse;
+        impl Entropy for Refuse {
+            fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }
+        }
+
+        let host = rtdb_effects::system::effects();
+        let effects = rtdb_effects::Effects::new(host.monotonic().clone(), host.wall().clone(), Arc::new(Refuse), None);
+        let (primary, replica) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", host.entropy().clone()).unwrap();
+        let service = BucketKeyService::open(
+            StorageDomain::new("d").unwrap(),
+            Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary) },
+            Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica) },
+            &effects,
+        ).await.unwrap();
+        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        assert!(service.create(generation).await.is_err());
+        assert_eq!(service.state(generation).await.unwrap(), GenerationState::Absent);
+    }
+
+    #[tokio::test]
     async fn a_regional_reader_derives_from_its_region_alone_and_nothing_once_destroyed() {
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
         let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
         let domain = StorageDomain::new("d").unwrap();
         let service = BucketKeyService::open(
             domain.clone(), Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
             replica.clone(),
+            &rtdb_effects::system::effects(),
         ).await.unwrap();
         let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
         service.create(generation).await.unwrap();
         let served = service.derived_key(generation, b"purpose", b"binding").await.unwrap();
 
         // The reader holds the recovery region's medium alone, yet derives the serving region's key.
-        let regional = RegionalGenerations::open(domain.clone(), replica.clone());
+        let regional = RegionalGenerations::open(domain.clone(), replica.clone(), &rtdb_effects::system::effects());
         assert_eq!(regional.domain(), &domain);
         assert_eq!(*regional.derived_key(generation, b"purpose", b"binding").await.unwrap(), *served);
         assert_ne!(*regional.derived_key(generation, b"purpose", b"other").await.unwrap(), *served);
@@ -618,19 +647,20 @@ mod tests {
         assert!(matches!(regional.derived_key(absent, b"purpose", b"binding").await, Err(KeyFailure::Unknown)));
 
         service.destroy_key(generation).await.unwrap();
-        let fresh = RegionalGenerations::open(domain, replica);
+        let fresh = RegionalGenerations::open(domain, replica, &rtdb_effects::system::effects());
         assert!(matches!(fresh.derived_key(generation, b"purpose", b"binding").await, Err(KeyFailure::Destroyed)),
             "a regional destruction erases this region's copy for every reader here");
     }
 
     #[tokio::test]
     async fn a_generation_destroyed_only_in_the_serving_region_is_destroying_until_the_replica_is_destroyed() {
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
         let replica = Arc::new(Unreachable { inner: MemoryBucket::new("eu-west-1"), failing: AtomicBool::new(false) });
         let service = BucketKeyService::open(
             StorageDomain::new("d").unwrap(),
             Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
             Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
+            &rtdb_effects::system::effects(),
         ).await.unwrap();
         let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
         service.create(generation).await.unwrap();
@@ -647,11 +677,11 @@ mod tests {
     #[tokio::test]
     async fn destruction_on_another_service_takes_effect_when_the_master_lease_ends() {
         let domain = StorageDomain::new("d").unwrap();
-        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1").unwrap();
+        let (primary_key, replica_key) = MemoryDomainKey::pair("k", "eu-north-1", "eu-west-1", rtdb_effects::system::entropy()).unwrap();
         let primary = Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) };
         let replica = Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica_key) };
-        let writer = BucketKeyService::open(domain.clone(), primary.clone(), replica.clone()).await.unwrap();
-        let mut reader = BucketKeyService::open(domain, replica, primary).await.unwrap();
+        let writer = BucketKeyService::open(domain.clone(), primary.clone(), replica.clone(), &rtdb_effects::system::effects()).await.unwrap();
+        let mut reader = BucketKeyService::open(domain, replica, primary, &rtdb_effects::system::effects()).await.unwrap();
         let clock = Arc::new(crate::memory::ManualLeaseClock::default());
         reader.masters = Leases::new(clock.clone(), rtdb_effects::system::monotonic());
         let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };

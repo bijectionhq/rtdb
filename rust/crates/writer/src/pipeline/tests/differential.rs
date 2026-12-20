@@ -288,7 +288,7 @@ impl DifferentialCell {
             interpreters: crate::OpenerInterpreters::aligned(),
             domain: domain.clone(),
             units: units.clone(),
-            keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
+            keys: Arc::new(rtdb_keys::memory::LocalKeyService::new(rtdb_effects::system::entropy())),
             settings: settings.clone(),
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: Arc::new(IncidentRecorder::default()),

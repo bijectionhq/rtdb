@@ -271,7 +271,7 @@ impl Cell {
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };
         let (marks, marks_space) = Marks::opened();
-        let keys = Arc::new(LocalKeyService::default());
+        let keys = Arc::new(LocalKeyService::new(rtdb_effects::system::entropy()));
         let domain = StorageDomain::new("test").unwrap();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let masking_marks = || rtdb_erase_ledger::erase_ledger::MaskingMarks::new(

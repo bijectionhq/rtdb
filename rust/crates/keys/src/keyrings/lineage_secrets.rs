@@ -170,7 +170,7 @@ impl LineageSecrets {
             return Err(Error::NotFound(path(lineage)));
         };
         let key = self.kms.unwrap(&context(lineage), stored.payload()).await?;
-        if !slot.store(key.clone(), started + L_KEY) {
+        if !slot.store(key.clone(), started.saturating_add(L_KEY)) {
             return Err(Error::Busy("lineage key lease elapsed during unwrap".into()));
         }
         Ok(key)

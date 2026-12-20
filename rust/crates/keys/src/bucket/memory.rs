@@ -75,6 +75,7 @@ const MEMORY_KMS: &str = "rtdb/memory-kms/v1";
 /// One region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
 pub struct MemoryDomainKey {
+    entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     posture: Mutex<KeyPosture>,
     material: Arc<KeyMaterial<DomainMaterial>>,
 }
@@ -84,8 +85,9 @@ impl MemoryDomainKey {
         key_id: impl Into<String>,
         primary_region: impl Into<String>,
         replica_region: impl Into<String>,
+        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     ) -> Result<(Self, Self)> {
-        let material = Arc::new(KeyMaterial::from_secret(random_key()?));
+        let material = Arc::new(KeyMaterial::from_secret(random_key(entropy.as_ref())?));
         let key_id = key_id.into();
         let replica = |region: String| Self {
             posture: Mutex::new(KeyPosture {
@@ -96,6 +98,7 @@ impl MemoryDomainKey {
                 symmetric: true,
             }),
             material: Arc::clone(&material),
+            entropy: entropy.clone(),
         };
         Ok((replica(primary_region.into()), replica(replica_region.into())))
     }
@@ -112,7 +115,7 @@ impl DomainKey for MemoryDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(rtdb_effects::system::entropy().as_ref()), plaintext)?
+        Ok(Record::seal(&self.material, &bind(MEMORY_KMS, context), NonceMode::Random(self.entropy.as_ref()), plaintext)?
             .into_bytes().to_vec())
     }
 
@@ -128,11 +131,11 @@ impl DomainKey for MemoryDomainKey {
 impl BucketKeyService {
     /// The in-memory `KeyService`: a `BucketKeyService` on two memory buckets
     /// and a memory multi-Region domain key. Nothing survives the process.
-    pub async fn memory(domain: StorageDomain) -> Result<Self> {
+    pub async fn memory(domain: StorageDomain, effects: &rtdb_effects::Effects) -> Result<Self> {
         const PRIMARY: &str = "memory-primary";
         const REPLICA: &str = "memory-replica";
         let (primary_key, replica_key) =
-            MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA)?;
+            MemoryDomainKey::pair(format!("memory/{domain}"), PRIMARY, REPLICA, effects.entropy().clone())?;
         // Keys vanish with the process: nothing is durable, irreversible or replicated.
         Self::open_with_ceiling(
             domain,
@@ -145,6 +148,7 @@ impl BucketKeyService {
                 key: Arc::new(replica_key),
             },
             Qualification { durable: false, irreversible_destroy: false, replica_in_step: false },
+            effects,
         )
         .await
     }

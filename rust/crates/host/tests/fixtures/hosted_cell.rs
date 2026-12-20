@@ -177,7 +177,7 @@ impl HostedCell {
             .open_with_retirement(&StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
-        let (keys, key_retirement) = LocalKeyService::default().with_retirement();
+        let (keys, key_retirement) = LocalKeyService::new(units.keys().entropy().clone()).with_retirement();
         let domain = StorageDomain::new("test").unwrap();
         let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();

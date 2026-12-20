@@ -31,6 +31,7 @@ use super::{
     StorageDomain,
 };
 use crate::{DataKey, random_key, service::Qualification};
+use logkeeper_contract::effects::{Entropy, Monotonic, run_offloaded};
 
 const FILE_KMS: &str = "rtdb/file-kms/v1";
 const PRIMARY_REGION: &str = "local-primary";
@@ -54,38 +55,41 @@ impl BucketKeyService {
     /// reports durable only, so `qualify_key_service` accepts it for a durable
     /// single-node database and refuses it for `ErasureRequirement::Irreversible`
     /// and anything that needs a replica in step.
-    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>) -> Result<Self> {
+    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>, effects: &rtdb_effects::Effects) -> Result<Self> {
         let root = root.into();
-        let (primary, replica) = tokio::task::spawn_blocking(move || -> Result<(Medium, Medium)> {
+        let runtime = effects.monotonic().clone();
+        let entropy = effects.entropy().clone();
+        let (primary, replica) = offload(effects.monotonic().as_ref(), move || -> Result<(Medium, Medium)> {
             fs::create_dir_all(&root).map_err(|error| io_failure("create the key directory", &error))?;
             let key = root.join(KEY_FILE);
             let medium = |directory: &str, region: &str| -> Result<Medium> {
                 Ok(Medium {
-                    bucket: Arc::new(FileBucket::open(root.join(directory), region)?),
-                    key: Arc::new(FileDomainKey::open(&key, region)?),
+                    bucket: Arc::new(FileBucket::open(root.join(directory), region, runtime.clone())?),
+                    key: Arc::new(FileDomainKey::open(&key, region, entropy.clone())?),
                 })
             };
             Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
         })
-        .await
-        .map_err(|_| task_failure())??;
-        Self::open_with_ceiling(domain, primary, replica, UNQUALIFIED).await
+        .await??;
+        Self::open_with_ceiling(domain, primary, replica, UNQUALIFIED, effects).await
     }
 }
 
 /// A key bucket on a local directory.
 pub struct FileBucket {
+    runtime: Arc<dyn Monotonic>,
     root: PathBuf,
     region: String,
 }
 
 impl FileBucket {
     /// Creates `root` if it does not exist.
-    pub fn open(root: impl Into<PathBuf>, region: impl Into<String>) -> Result<Self> {
+    pub fn open(root: impl Into<PathBuf>, region: impl Into<String>, runtime: Arc<dyn Monotonic>) -> Result<Self> {
         let root = root.into();
         ensure_directory(&root, &root).map_err(|error| io_failure("create the key directory", &error))?;
         Ok(Self {
             root,
+            runtime,
             region: region.into(),
         })
     }
@@ -119,7 +123,7 @@ impl KeyBucket for FileBucket {
 
     async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
         let path = self.path(name)?;
-        blocking("read a key object", move || match fs::read(&path) {
+        blocking(self.runtime.as_ref(), "read a key object", move || match fs::read(&path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
@@ -129,18 +133,19 @@ impl KeyBucket for FileBucket {
 
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
         let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
-        blocking("create a key object", move || create_file(&root, &path, &bytes)).await
+        blocking(self.runtime.as_ref(), "create a key object", move || create_file(&root, &path, &bytes)).await
     }
 
     async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
         let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
-        blocking("replace a key object", move || replace_file(&root, &path, &bytes)).await
+        blocking(self.runtime.as_ref(), "replace a key object", move || replace_file(&root, &path, &bytes)).await
     }
 }
 
 /// The domain key as a local 32-byte file. Every region label opened on the
 /// same file shares its material, as a multi-Region KMS key does.
 pub struct FileDomainKey {
+    entropy: Arc<dyn Entropy>,
     key_id: String,
     region: String,
     material: KeyMaterial<DomainMaterial>,
@@ -149,11 +154,11 @@ pub struct FileDomainKey {
 impl FileDomainKey {
     /// Reads the key file, or creates it with mode 0600 if absent. Refuses a
     /// file of the wrong size or, on Unix, one readable by group or others.
-    pub fn open(path: &Path, region: impl Into<String>) -> Result<Self> {
+    pub fn open(path: &Path, region: impl Into<String>, entropy: Arc<dyn Entropy>) -> Result<Self> {
         let material = match read_key(path) {
             Ok(material) => material,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                let created = random_key()?;
+                let created = random_key(entropy.as_ref())?;
                 let directory = parent(path).map_err(|error| io_failure("create the domain key", &error))?;
                 if !create_file(directory, path, &*created)
                     .map_err(|error| io_failure("create the domain key", &error))?
@@ -167,6 +172,7 @@ impl FileDomainKey {
             Err(error) => return Err(io_failure("read the domain key", &error)),
         };
         Ok(Self {
+            entropy,
             key_id: format!("file:{}", path.display()),
             region: region.into(),
             material: KeyMaterial::from_secret(material),
@@ -187,7 +193,7 @@ impl DomainKey for FileDomainKey {
     }
 
     async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
-        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(rtdb_effects::system::entropy().as_ref()), plaintext)?
+        Ok(Record::seal(&self.material, &bind(FILE_KMS, context), NonceMode::Random(self.entropy.as_ref()), plaintext)?
             .into_bytes().to_vec())
     }
 
@@ -311,13 +317,20 @@ fn parent(path: &Path) -> io::Result<&Path> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a key file needs a directory"))
 }
 
+async fn offload<T: Send + 'static>(
+    runtime: &dyn Monotonic,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T> {
+    run_offloaded(runtime, move || std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)))
+        .await.map_err(|_| task_failure())
+}
+
 async fn blocking<T: Send + 'static>(
+    runtime: &dyn Monotonic,
     action: &'static str,
     operation: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<T> {
-    tokio::task::spawn_blocking(operation)
-        .await
-        .map_err(|_| task_failure())?
+    offload(runtime, operation).await?
         .map_err(|error| io_failure(action, &error))
 }
 

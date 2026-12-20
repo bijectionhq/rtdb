@@ -525,7 +525,7 @@ mod tenures {
 
 /// The serving and recovery regions' media of one storage domain.
 fn regional_media() -> (crate::Medium, crate::Medium) {
-    let (serving_key, recovery_key) = crate::bucket::MemoryDomainKey::pair("memory/domain", SERVING, RECOVERY).unwrap();
+    let (serving_key, recovery_key) = crate::bucket::MemoryDomainKey::pair("memory/domain", SERVING, RECOVERY, rtdb_effects::system::entropy()).unwrap();
     (
         crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(SERVING)), key: Arc::new(serving_key) },
         crate::Medium { bucket: Arc::new(crate::bucket::MemoryBucket::new(RECOVERY)), key: Arc::new(recovery_key) },
@@ -537,7 +537,7 @@ fn regional_media() -> (crate::Medium, crate::Medium) {
 async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<crate::BucketKeyService>, Arc<crate::keyrings::LineageSecrets>) {
     let domain = StorageDomain::new("domain").unwrap();
     let (serving, recovery) = regional_media();
-    let generations = Arc::new(crate::BucketKeyService::open(domain.clone(), serving, recovery.clone()).await.unwrap());
+    let generations = Arc::new(crate::BucketKeyService::open(domain.clone(), serving, recovery.clone(), &rtdb_effects::system::effects()).await.unwrap());
     let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
     let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy()));
     let home = Arc::new(crate::keyrings::PublicationKeyHome::open(
@@ -547,7 +547,7 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<crate::BucketK
     let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));
     let keys = ReplicaRecoveryKeys::new(
         region.into(),
-        Arc::new(crate::RegionalGenerations::open(domain, recovery)),
+        Arc::new(crate::RegionalGenerations::open(domain, recovery, &rtdb_effects::system::effects())),
         Arc::new(crate::keyrings::ReplicaLineageKeys::new(keyhome::RecoveryReplica::open("domain", replica).unwrap(), kms)),
     ).unwrap();
     (keys, generations, lineages)
@@ -570,7 +570,7 @@ async fn recovery_keys_open_from_the_recovery_region_alone_and_refuse_another_do
     let (_, recovery) = regional_media();
     let mismatched = ReplicaRecoveryKeys::new(
         RECOVERY.into(),
-        Arc::new(crate::RegionalGenerations::open(StorageDomain::new("domain").unwrap(), recovery)),
+        Arc::new(crate::RegionalGenerations::open(StorageDomain::new("domain").unwrap(), recovery, &rtdb_effects::system::effects())),
         Arc::new(crate::keyrings::ReplicaLineageKeys::new(
             keyhome::RecoveryReplica::open("other", Arc::new(keyhome::MemoryKeyBucket::new("b"))).unwrap(),
             Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy())),

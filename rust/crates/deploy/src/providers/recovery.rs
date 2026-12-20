@@ -136,7 +136,7 @@ async fn partner_ports(
     )?;
     let keeper = Arc::new(KeeperTenures::new(witness.clone(), super::keepers::verifier(&trust, logkeeper_contract::Replication::Standard)));
     let domain = StorageDomain::new(partner.source_domain.as_str())?;
-    let generations = Arc::new(RegionalGenerations::open(domain.clone(), super::key_home::medium(aws, &partner.source_replica_key_bucket, key)?));
+    let generations = Arc::new(RegionalGenerations::open(domain.clone(), super::key_home::medium(aws, &partner.source_replica_key_bucket, key)?, bound.effects()));
     let replica = keyhome::RecoveryReplica::open(domain.as_str(), super::key_home::bucket(aws, &partner.source_replica_key_bucket, key).await?)
         .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The source key-home replica does not open: {error}")))?;
     let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::AwsKms::new(super::key_home::kms_client(aws, key)?, key.as_str().to_owned(), domain.as_str()));

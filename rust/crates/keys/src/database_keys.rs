@@ -150,7 +150,7 @@ mod tests {
 
     #[tokio::test]
     async fn dense_minting_enforces_no_gaps_and_three_way_states() {
-        let (service, _retirement) = LocalKeyService::default().with_retirement();
+        let (service, _retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
         let domain = SpaceId([11; 32]);
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([11; 16]), domain);
 
@@ -169,7 +169,7 @@ mod tests {
 
     #[tokio::test]
     async fn key_retirement_opens_only_with_a_gone_verdict_for_its_series_and_service() {
-        let (service, retirement) = LocalKeyService::default().with_retirement();
+        let (service, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
         let db21 = Uuid::from_bytes([21; 16]);
         let db22 = Uuid::from_bytes([22; 16]);
         let keys_a = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, db21, SpaceId::catalog(db21.into()));
@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(keys_a.state(1).await.unwrap(), GenerationState::Live);
 
         // Wrong service's retirement is refused.
-        let (_, other_retirement) = LocalKeyService::default().with_retirement();
+        let (_, other_retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
         assert_eq!(
             keys_a.destroy_series_in(&other_retirement, SpaceId::catalog(db21.into())).await.unwrap_err().code.name,
             "rtdb.store/key-grant"
@@ -226,14 +226,14 @@ mod tests {
         let consultation = det.consultation();
 
         det.block_on(async {
-            let (raw, retirement) = LocalKeyService::default().with_retirement();
+            let (raw, retirement) = LocalKeyService::new(rtdb_effects::system::entropy()).with_retirement();
             let decorated = Arc::new(crate::FaultyKeyService::new(raw.clone(), consultation, process));
             let db31 = Uuid::from_bytes([31; 16]);
             let keys = DatabaseKeys::new(decorated, db31, SpaceId::catalog(db31.into()));
 
             keys.create_next().await.unwrap();
             // Fault fires on the decorated service's wrap path.
-            let err = keys.service().wrap(keys.name(1), &crate::random_key().unwrap(), b"log/frame")
+            let err = keys.service().wrap(keys.name(1), &crate::random_key(keys.service().entropy()).unwrap(), b"log/frame")
                 .await.unwrap_err();
             assert_eq!(err.code.name, "rtdb.test/key-wrap-fault");
 
