@@ -1271,7 +1271,7 @@ async fn answer_at<S: SectionSource>(
         }
         let visibility = captured.visibility_column(&defined.def.table.table_ref());
         let access = scope.for_table(visibility.is_some());
-        Ok(admitted_staged_rows(query, cut.system_time, access, visibility).collect::<Vec<_>>())
+        Ok(admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect::<Vec<_>>())
     }).collect::<Result<Vec<_>>>()?;
     let units: BTreeMap<_, _> = queries.iter().enumerate()
         .filter_map(|(number, query)| query_unit(query).map(|unit| (number, unit))).collect();
@@ -3112,7 +3112,7 @@ pub async fn replay_ranked<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
 ) -> Result<Answer<AdapterRow>> {
     let visibility = source.visibility_column(&defined.def.table.table_ref());
-    let additions: Vec<_> = admitted_staged_rows(query, cut.system_time, access, visibility).collect();
+    let additions: Vec<_> = admitted_staged_rows(&query.staged, cut.system_time, access, visibility).collect();
     let boundary = RankBoundary::Recorded(cut);
     match &query.shape {
         Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
@@ -3120,7 +3120,7 @@ pub async fn replay_ranked<S: RankedPageSource>(
         Shape::Fuse { .. } if query.shares_fuse_selection() => {
             let mut answers = Vec::new();
             for component in query.fuse_queries().expect("fusion has components") {
-                let staged: Vec<_> = admitted_staged_rows(&component, cut.system_time, access, visibility).collect();
+                let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
                 answers.push(match component.shape {
                     Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
                     Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
@@ -3693,9 +3693,9 @@ fn ordered_seeks<'q, S: SectionSource>(
 }
 
 pub(crate) fn admitted_staged_rows<'row, 'scope>(
-    query: &'row Query, time: Timestamp, access: RowAccess<'scope>, visibility: Option<&'scope str>,
+    staged: &'row crate::query::Staged, time: Timestamp, access: RowAccess<'scope>, visibility: Option<&'scope str>,
 ) -> impl Iterator<Item = &'row Row> + use<'row, 'scope> {
-    query.staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column))))
+    staged.additions(time.0).filter(move |row| access.admits(visibility.and_then(|column| row.visibility_label(column))))
 }
 
 pub(crate) fn row_answer_with_staged<'r, R: Clone + 'r>(
@@ -4044,7 +4044,7 @@ mod ranked_access_tests {
         for label in [2, 1] {
             query.staged = crate::query::Staged::new(vec![row(label)], vec![]).unwrap();
             assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None).is_none());
-            let additions = admitted_staged_rows(&query, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
+            let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
             let answer = row_answer_with_staged(
                 &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,
                 &mut crate::workspace::Account::new(1 << 20),

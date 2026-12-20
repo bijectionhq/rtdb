@@ -195,12 +195,29 @@ impl crate::read::ReadResult {
         let mut records = PageRecords { answers: Vec::new(), components: BTreeMap::new() };
         if !record_answers { return Ok(records); }
         if queries.len() != self.answers.len() { return Err(AnswerReadToken::invalid()); }
+        // Validate the entire pairing before the first retention side effect. Even
+        // a shared observation must come from all the executed component windows.
+        let mut inputs = self.fuse_inputs.iter();
+        for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
+            match (&query.shape, &answer.answer) {
+                (Shape::Fuse { components, .. }, Answer::Fused { footprints, .. }) => {
+                    let Some((&slot, windows)) = inputs.next() else { return Err(AnswerReadToken::invalid()); };
+                    if slot != index || windows.len() != components.len() || footprints.len() != windows.len()
+                        || windows.iter().zip(footprints).any(|(window, footprint)| window.read_footprint() != Some(footprint))
+                    {
+                        return Err(AnswerReadToken::invalid());
+                    }
+                }
+                (Shape::Fuse { .. }, _) | (_, Answer::Fused { .. }) => return Err(AnswerReadToken::invalid()),
+                _ => {}
+            }
+        }
+        if inputs.next().is_some() { return Err(AnswerReadToken::invalid()); }
         records.answers.reserve(queries.len());
         for (index, (query, answer)) in queries.iter().zip(&self.answers).enumerate() {
             let recorded = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, query, answer).await?;
             if recorded.is_none() && let Some(queries) = query.fuse_queries() {
-                let inputs = self.fuse_inputs.get(&index).ok_or_else(AnswerReadToken::invalid)?;
-                if queries.len() != inputs.len() { return Err(AnswerReadToken::invalid()); }
+                let inputs = &self.fuse_inputs[&index];
                 let mut components = Vec::with_capacity(inputs.len());
                 for (component, input) in queries.zip(inputs) {
                     let record = RecordedAnswer::record(source, budget, definitions, cut, incarnation, scope, &component, input).await?;
@@ -354,9 +371,7 @@ impl RecordedAnswer {
                     erasure.add_unit_refs(&row.units, budget)?;
                 }
             }
-            let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
-            let overlay = component.as_ref().unwrap_or(&self.query);
-            for row in admitted_staged_rows(overlay, cut.system_time, access, visibility).filter(|row| self.staged_dependency(row)) {
+            for row in self.staged_dependencies(access, visibility) {
                 erasure.add_units(row, budget)?;
             }
         }
@@ -485,20 +500,25 @@ impl RecordedAnswer {
         }
     }
 
-    // A staged document can change corpus statistics before the residual filter runs.
-    fn staged_dependency(&self, row: &Row) -> bool {
+    // Shared fusion has one overlay by construction. A staged document can
+    // change the corpus before residual filtering, including on an empty page.
+    fn staged_dependencies<'a, 'scope>(
+        &'a self, access: RowAccess<'scope>, visibility: Option<&'scope str>,
+    ) -> impl Iterator<Item = &'a Row> + use<'a, 'scope> {
         let predicate = &self.query.predicate;
-        match self.query.shape {
-            Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
-            _ => predicate.matches(row),
-        }
+        let staged = match &self.query.shape {
+            Shape::Fuse { components, .. } => &components[0].staged,
+            _ => &self.query.staged,
+        };
+        admitted_staged_rows(staged, self.witness.cut().system_time, access, visibility)
+            .filter(move |row| match self.query.shape {
+                Shape::Text { .. } | Shape::Fuse { .. } => predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid),
+                _ => predicate.matches(row),
+            })
     }
 
     pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
-        let component = self.query.fuse_queries().and_then(|mut queries| queries.next());
-        let overlay = component.as_ref().unwrap_or(&self.query);
-        admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)
-            .any(|row| self.staged_dependency(row) && !row.live_at(time.0))
+        self.staged_dependencies(access, visibility).any(|row| !row.live_at(time.0))
     }
 
     pub fn agrees<'a>(
@@ -517,7 +537,7 @@ impl RecordedAnswer {
             return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
         }
         if self.query.section_after.is_some() { return Ok(false); }
-        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }
@@ -575,7 +595,7 @@ impl RecordedAnswer {
     ) -> Result<bool> {
         if def.valid_time() { return Ok(false); }
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
-        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let mut state = Workspace::unlimited();
         let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
         if !probe.is_region() {
@@ -611,7 +631,7 @@ impl RecordedAnswer {
         if def.valid_time() || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
         let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
         let mut state = Workspace::unlimited();
-        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
             rank.add(row, &(), None, &mut state)?;
         }

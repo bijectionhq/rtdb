@@ -302,4 +302,34 @@ theorem whole_once (first : Key) (rest : List Key) (whole : Prop) (exact : Key �
     · exact ⟨first, by simp, Or.inl wide⟩
     · exact ⟨k, member, Or.inr hit⟩
 
+/-- A component scope includes its rank kind. Empty windows still have a
+scope. Combining the dependencies may happen only after exhausting both lists. -/
+def bindWindows {Scope : Type} [DecidableEq Scope] :
+    List Scope → List (Scope × List Row) → Option (List (List Row))
+  | [], [] => some []
+  | q :: qs, (s, rows) :: rest =>
+      if q = s then (bindWindows qs rest).map (rows :: ·) else none
+  | _, _ => none
+
+theorem bindWindows_exact {Scope : Type} [DecidableEq Scope]
+    (queries : List Scope) (windows : List (Scope × List Row)) :
+    bindWindows queries windows =
+      if queries = windows.map Prod.fst then some (windows.map Prod.snd) else none := by
+  induction queries generalizing windows with
+  | nil => cases windows <;> simp [bindWindows]
+  | cons q qs ih =>
+    cases windows with
+    | nil => simp [bindWindows]
+    | cons w rest =>
+      obtain ⟨s, rows⟩ := w
+      by_cases same : q = s
+      · subst s
+        by_cases tail : qs = rest.map Prod.fst <;> simp [bindWindows, ih, tail]
+      · simp [bindWindows, same]
+
+theorem omitted_shared_window :
+    bindWindows [1, 1] [(1, ([] : List Nat))] = none ∧
+    bindWindows [1, 1] [(1, ([] : List Nat)), (1, [7])] = some [[], [7]] := by
+  decide
+
 end RTDB.Read.Contributors

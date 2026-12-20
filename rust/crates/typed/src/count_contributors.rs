@@ -213,7 +213,7 @@ pub async fn page<S: SectionSource>(
                 selected.push((row, Some(Occurrence { version, database, position })))?;
             }
         }
-        for row in admitted_staged_rows(query, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
+        for row in admitted_staged_rows(&query.staged, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
             if !in_fragment(row, order, lower, upper)? { continue; }
             budget.charge(row.held_bytes() as u64)?;
             selected.push((row.clone(), None))?;

@@ -220,6 +220,8 @@
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
 -- rtdb-typed-memory supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- Embedded and hosted typed reads can omit recorded answers, including fused component observations, without changing row selection or continuation keys.
+-- Each fusion consumes exactly one ranked window of the requested kind, table, places and families per component in order.
+-- Before retaining any recorded page, match every fused input slot and its footprint, even for empty or zero-weight windows.
 -- A recorded shared fusion binds its ranked inputs and common membership once. Component records cannot accompany it.
 -- Without a shared record each indexed component must supply its own observation before hosted delivery.
 -- Both require an exact cut and a single query to redeem a held count.

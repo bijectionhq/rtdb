@@ -233,6 +233,13 @@ pub struct ReadFootprint<D = rtdb_index_witness::witness::DerivedFootprint<Summa
     pub aggregate_contributor_digest: Option<[u8; 32]>,
 }
 
+impl<D> ReadFootprint<D> {
+    /// Physical selection coordinates only. The issued recipe binds residuals and overlays.
+    pub fn scope_agreement(&self, predicate: &Predicate) -> (bool, bool, bool) {
+        (self.table == predicate.table, self.places == predicate.places, self.families == predicate.families)
+    }
+}
+
 impl From<&Predicate> for ReadFootprint {
     fn from(predicate: &Predicate) -> Self {
         Self {

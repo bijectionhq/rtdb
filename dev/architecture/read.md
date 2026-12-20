@@ -1392,3 +1392,11 @@ A missing unit cannot disappear through iteration.
 A null list masks its child storage, while an empty live list contributes no items.
 A staged, fused or count-contributor field uses Arrow validity for presence and a present encoded null for explicit null.
 An extra stream following the first IPC terminator refuses the payload before its rows can be used.
+
+### Ranked observations
+
+`Query::fuse_rank_bounded` consumes ordered text and vector windows before combining their projection evidence.
+Equal selections and overlays allow one record, while each leg still supplies its own window, including misses.
+`ReadResult::record_pages` checks the executed input slots before invoking retention.
+A later budget refusal can leave retained bodies without delivering any page.
+`RecordedAnswer::staged_dependencies` takes the common overlay directly for custody and expiry, including pre-residual corpus inputs.

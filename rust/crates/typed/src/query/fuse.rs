@@ -164,7 +164,8 @@ impl Query {
 
     pub(crate) fn shares_fuse_selection(&self) -> bool {
         let Shape::Fuse { components, .. } = &self.shape else { return false };
-        components.iter().all(|component| component.predicate == self.predicate && component.staged == components[0].staged)
+        components.first().is_some_and(|first| components.iter().all(|component|
+            component.predicate == self.predicate && component.staged == first.staged))
     }
 
     /// The ceilings that bound the hits of each table: the stored vector column of each ceilinged vector
@@ -210,12 +211,18 @@ impl Query {
         let mut footprints = Vec::with_capacity(components.len());
         let mut served = Vec::with_capacity(components.len());
         let mut truncated = Vec::with_capacity(components.len());
-        for (index, (component, answer)) in components.iter().zip(answers).enumerate() {
-            let (page, vector) = match answer {
-                Answer::Ranked(page) => (page, None),
-                Answer::Nearest { page, served } => (page, Some(*served)),
-                _ => unreachable!("a fusion component answers a ranked window"),
+        let invalid = || Anomaly::from_code(crate::errors::INVALID_PREDICATE,
+            "Fusion needs exactly one ranked window of the requested kind and scope per component");
+        let mut answers = answers.into_iter();
+        for (index, component) in components.iter().enumerate() {
+            let (page, vector) = match (&component.rank, answers.next()) {
+                (FuseRank::Text { .. }, Some(Answer::Ranked(page))) => (page, None),
+                (FuseRank::Vector { .. }, Some(Answer::Nearest { page, served })) => (page, Some(*served)),
+                _ => return Err(invalid()),
             };
+            if page.footprint.scope_agreement(&component.predicate) != (true, true, true) {
+                return Err(invalid());
+            }
             served.push(vector);
             truncated.push(page.resume.is_some());
             let footprint_bytes = super::checked_footprint_bytes(&page.footprint).unwrap_or(u64::MAX);
@@ -248,6 +255,7 @@ impl Query {
                 }
             }
         }
+        if answers.next().is_some() { return Err(invalid()); }
         let candidates: Vec<_> = candidates.into_iter().filter_map(|(key, (image, ranks))| {
             if !within_ceilings(key.0, &image.0) { return None; }
             let score = fusion_score(components.iter().zip(&ranks).map(|(component, rank)| (component.weight, *rank)))?;
@@ -683,6 +691,19 @@ mod tests {
         let Answer::Fused { truncated, .. } = query.fuse_rank(cut, None, unranked, [window(&docs, &["x"]), continued]).unwrap()
             else { unreachable!() };
         assert_eq!(truncated, [false, true]);
+    }
+
+    #[test]
+    fn a_shared_empty_fusion_still_consumes_each_window_once() {
+        let docs = predicate("docs");
+        let query = fused(vec![component(&docs, 1.0), component(&docs, 0.0)], 1);
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let empty = || window(&docs, &[]);
+        let merge = |inputs: Vec<_>| query.fuse_rank(cut, None, unranked, inputs);
+        assert!(merge(vec![empty()]).is_err());
+        assert!(merge(vec![empty(), empty(), empty()]).is_err());
+        assert!(merge(vec![empty(), window(&predicate("other"), &[])]).is_err());
+        assert!(page(merge(vec![empty(), empty()]).unwrap()).rows.is_empty());
     }
 
     #[test]

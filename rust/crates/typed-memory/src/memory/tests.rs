@@ -4453,6 +4453,35 @@ fn aggregate_answer_guards_replay_signed_prefix_pages_and_their_continuations() 
 }
 
 #[test]
+fn an_excluded_document_moves_a_ranked_guard_without_entering_the_page() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "fox", b"one")]);
+    let mut query = text();
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]),
+    });
+    let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None,
+        &ReaderScope::Unrestricted, 1 << 20, db.cut().system_time, None)).unwrap();
+    let before = read(&db);
+    let held = before.recorded_answers[0].clone().unwrap();
+    apply(&mut db, 3, vec![put(2, "owl", b"two")]);
+    let after = read(&db);
+    let (Answer::Ranked(left), Answer::Ranked(right)) =
+        (&before.result.answers[0].answer, &after.result.answers[0].answer) else { unreachable!() };
+    assert_eq!(left.rows[0].0, right.rows[0].0);
+    assert_ne!(left.rows[0].1, right.rows[0].1);
+    let request = Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(4),
+        guards: vec![held.guard()], ops: Vec::new(), alternative: None, within: None,
+    };
+    assert!(matches!(db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(4)),
+        Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
+}
+
+#[test]
 fn a_staged_corpus_input_outside_the_result_filter_still_carries_custody() {
     use rtdb_typed::filter::{Column, Compare, Filter};
 
