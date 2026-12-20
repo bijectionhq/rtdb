@@ -927,6 +927,15 @@ impl ValidTime {
         self.to.is_none_or(|to| other.from < to) && other.to.is_none_or(|to| self.from < to)
     }
 
+    /// The changed endpoints of an overwritten slice. A disjoint edit has no effect.
+    pub fn overwrite_edges(self, edit: Self) -> Option<[Option<Self>; 2]> {
+        let overlap = self.intersection(edit)?;
+        Some([
+            Self::new(self.from, Some(overlap.from)),
+            overlap.to.and_then(|end| Self::new(end, self.to)),
+        ])
+    }
+
     pub fn intersection(self, other: Self) -> Option<Self> {
         let to = match (self.to, other.to) {
             (Some(left), Some(right)) => Some(left.min(right)),

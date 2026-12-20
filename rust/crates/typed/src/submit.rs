@@ -1639,16 +1639,9 @@ impl TableChanges {
     /// An overwrite removes the original slice and can create two new slices.
     /// Filters may inspect either endpoint, even when the payload stays the same.
     pub fn overwrite(&mut self, at: Version, before: Row, edit: crate::model::ValidTime) {
-        let Some(overlap) = before.valid.intersection(edit) else { return; };
-        if before.valid.from < overlap.from {
-            let mut left = before.clone();
-            left.valid.to = Some(overlap.from);
-            self.images.push((at, left));
-        }
-        if let Some(end) = overlap.to && Some(end) != before.valid.to {
-            let mut right = before.clone();
-            right.valid.from = end;
-            self.images.push((at, right));
+        let Some(edges) = before.valid.overwrite_edges(edit) else { return; };
+        for valid in edges.into_iter().flatten() {
+            self.images.push((at, Row { valid, ..before.clone() }));
         }
         self.images.push((at, before));
     }
