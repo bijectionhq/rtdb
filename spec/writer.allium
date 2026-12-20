@@ -4,6 +4,12 @@
 -- Checkpoint publication packs only transaction blocks covered by the captured raised floor.
 -- Each opener takes its replication profile, frame and record interpreters, staging stock and reservation policy at construction.
 -- Cold readers, family reads and recovery replay retain those interpreters.
+-- Before walking a failover tail, the log database and pool must match the writer and the supplied seal result must equal its exact installed head, including the annex.
+-- Later annex changes do not replace this seal result.
+-- At promotion a matching opening root covers its own cut only.
+-- Above that cut an empty retained record set supplies no branch evidence.
+-- Recovery folds each subsequent physical position through the independently sampled end before answering retries from the installed directory.
+-- A pending or unreadable frame is not a negative receipt observation.
 -- Changing flush age or inflight erase policy shares the same immutable cache inputs and budgets.
 -- Commit diagnostics use monotonic elapsed time and never enter a log record or decision.
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.

@@ -41,22 +41,16 @@ impl Won {
     /// final seal and quorum fence, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
-    /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
+    /// the root its genesis names by digest. Before reading storage, require the exact seal result for this
+    /// capability and database. A later observation belongs to seat admission, even on the same segment.
     pub async fn failover(log: DatabaseLog, writer: Box<dyn Writer>, store: &UnitStore, won: Versioned<Head>) -> Result<Self> {
-        let Some(current) = won.value.segment() else { return Err(rtdb_log::no_writer()) };
-        let expected = writer.segment();
-        let installed = writer.installed_head();
-        if current.id != expected.id
-            || current.genesis.db != expected.genesis.db
-            || current.genesis.writer != expected.genesis.writer
-            || current.genesis.writer_node != expected.genesis.writer_node
-            || current.genesis.segment_key != expected.genesis.segment_key
-            || won.version != installed.version
-            || won.pool != installed.pool
+        let current = writer.segment();
+        if &won != writer.installed_head() || current.db() != &log.db || won.pool != log.db.pool
+            || !current.consistent() || won.value != Head::hot(current.genesis.clone())
         {
             return Err(rtdb_log::no_writer());
         }
-        let (root, tail) = walk(&log, store, &current).await?;
+        let (root, tail) = walk(&log, store, current).await?;
         Ok(Self { log, writer, version: won.version, root, tail })
     }
 }

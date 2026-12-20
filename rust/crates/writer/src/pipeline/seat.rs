@@ -1343,9 +1343,6 @@ fn take_reusable_prewarmed(
     if prefix.head < opened || prefix.head > through || prefix.epoch > writer_epoch {
         return None;
     }
-    if prefix.head > opened && prefix.records.is_empty() {
-        return None;
-    }
     // A later writer publication cannot attest a writerless root's inherited obligations.
     // Reopen across a change of debt, even when both catalogs have the same digest.
     let same_branch_root = match (prewarmed_root, cold) {

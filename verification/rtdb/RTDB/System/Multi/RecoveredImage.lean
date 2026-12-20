@@ -1127,16 +1127,23 @@ def resumeA (basis : StreamBasis)
     (codec : Multi.Record.Codec V A Command)
     (advanceChunk : Option Material → Chunk V A → Option Material) (base : Material × Directory A)
     (bytes : List (Packet V)) : Option (Material × Directory A) :=
-  match pageFrames basis openFrame 3 bytes with
-  | none => none
-  | some frames =>
-    if linkedA 3 frames then
-      match frames.mapM (codec.read basis) with
-      | none => none
-      | some items =>
-        (advanceChunk (some base.1) items).map fun m =>
-          (m, (events [items]).foldl Directory.step base.2)
-    else none
+  if 3 + bytes.length = 6 then
+    match pageFrames basis openFrame 3 bytes with
+    | none => none
+    | some frames =>
+      if linkedA 3 frames then
+        match frames.mapM (codec.read basis) with
+        | none => none
+        | some items =>
+          (advanceChunk (some base.1) items).map fun m =>
+            (m, (events [items]).foldl Directory.step base.2)
+      else none
+  else none
+
+theorem interrupted_suffix (source : Source (Packet V) V A) (base : Material × Directory A)
+    (bytes : List (Packet V)) (short : 3 + bytes.length < 6) :
+    resumeA source.basis source.openFrame source.codec (advance source) base bytes = none := by
+  simp only [resumeA, if_neg (Nat.ne_of_lt short)]
 
 def initialA (xs : Chunk V A) : Image A :=
   ⟨emptyMaterial, Retained.project (events [xs])⟩
@@ -1301,14 +1308,10 @@ structure Surviving (src : Source (Packet V) V A) (xs ys : Chunk V A) where
   read : Opened store ref
   prior : Run (HistoryA.line row) src 0 3 [xs]
   folded : materialize src [xs] = some emptyMaterial
-  page : Page (HistoryA.line row) src [xs] 0 3 15 6 ys
+  legal : Multi.Record.Valid src.producer (Retained.project (events [xs])) ys
   interpreted : ∃ back, pageFrames src.basis src.openFrame 3 (HistoryA.suffix row).records =
     some back ∧ linkedA 3 back = true ∧ back.mapM (src.codec.read src.basis) = some ys
-  unavailable : ∀ p ≤ 3, ¬ SegmentOpenable (HistoryA.states row 15) 1 p
-  available : ∀ p, 3 < p → p ≤ 6 → SegmentOpenable (HistoryA.states row 15) 1 p
-  rows : Directory A
-  live : resumeA src.basis src.openFrame src.codec (advance src) read.view
-    (HistoryA.suffix row).records = some (emptyMaterial, rows)
+  applied : advance src (some read.view.1) ys = some emptyMaterial
 
 structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop where
   surviving : Nonempty (Surviving row src xs ys)
@@ -1324,13 +1327,36 @@ structure RecoveredA (src : Source (Packet V) V A) (xs ys : Chunk V A) : Prop wh
 variable {row} {codec : Multi.Record.Codec V A Command} {producer : Multi.Record.Producer V A}
     {xs ys : Chunk V A}
 
+def Surviving.rows {source : Source (Packet V) V A} (w : Surviving row source xs ys) :=
+  (events [ys]).foldl Directory.step w.read.view.2
+
+theorem Surviving.covered {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    ∃ back, (historySlots (HistoryA.states row 15) 3 6).mapM (openSlot source.basis source.openFrame) =
+      some back ∧ linkedA 3 back = true ∧ back.mapM (source.codec.read source.basis) = some ys := by
+  obtain ⟨back, opened, links, decoded⟩ := w.interpreted
+  exact ⟨back, (covered_frames (HistoryA.line row) HistoryA.inj (j := 15)
+    (HistoryA.suffix row) 6 rfl source.basis source.openFrame).symm.trans opened, links, decoded⟩
+
+theorem Surviving.page {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    Page (HistoryA.line row) source [xs] 0 3 15 6 ys := by
+  obtain ⟨back, opened, _, decoded⟩ := w.interpreted
+  exact .checked (j := 15) (HistoryA.suffix row) (Nat.zero_le _) opened decoded w.legal
+
 theorem Surviving.resumed {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :
-    replay source w.read.view [ys] = some (emptyMaterial, w.rows) := by
-  obtain ⟨back, opened, linked, decoded⟩ := w.interpreted
-  have result := w.live
-  simp only [resumeA, opened, linked, ite_true, decoded] at result
-  exact result
+    replay source w.read.view [ys] = some (emptyMaterial, w.rows) :=
+  congrArg (Option.map fun m => (m, w.rows)) w.applied
+
+theorem Surviving.live {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    resumeA source.basis source.openFrame source.codec (advance source) w.read.view
+      (HistoryA.suffix row).records = some (emptyMaterial, w.rows) := by
+  obtain ⟨back, opened, links, decoded⟩ := w.interpreted
+  have terminal : 3 + (HistoryA.suffix row).records.length = 6 := rfl
+  simp only [resumeA, if_pos terminal, opened, links, ite_true, decoded]
+  exact w.resumed
 
 /-- The selected publication and the actual suffix read determine both the winning
     catalog and the entire installed directory, including occupied redacted slots. -/
@@ -1366,16 +1392,45 @@ theorem Surviving.future {source : Source (Packet V) V A}
   rw [w.installed.2, directory_restart]
   exact directory_future _ (coherent _) duration available caughtUp
 
+/-- The order, not a received reply, excludes a fresh admission at the same slot.
+    This also covers a decision inside the root and a later redaction in the suffix. -/
+theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) (past rest : List (Retained.Event A))
+    (first later : Retained.Tx A) (atSlot : later.request.slot = first.request.slot)
+    (ordered : events [xs,ys] = past ++ (.tx first :: rest)) (duration : Nat) :
+    w.rows.observe (.retry later.request) duration true true ≠ .miss := by
+  have run : Run (HistoryA.line row) source 15 6 [xs,ys] := .next (xs := [xs]) w.prior w.page
+  have legal := run.journal.ordered
+  rw [ordered] at legal
+  have tail := ((ordered_append _ _ _).mp legal).2
+  rw [orderedEvents] at tail
+  have fresh : Retained.admissible (Retained.project past) first.request.slot := tail.1
+  intro miss
+  have allowed := (permits_iff_miss w.rows later duration).mpr miss
+  rw [w.installed.2, directory_permits, ordered, Retained.checkpoint, List.foldl_cons] at allowed
+  change Retained.admissible (rest.foldl Retained.step (Retained.step (Retained.project past) (.tx first)))
+    later.request.slot at allowed
+  rw [atSlot] at allowed
+  exact Retained.not_fresh_again _ first rest fresh allowed
+
 theorem RecoveredA.recovered {source : Source (Packet V) V A}
     (h : RecoveredA row source xs ys) :
     ∃ (base : Material × Directory A) (rows : Directory A),
+      (∀ p ≤ 3, ¬ SegmentOpenable (HistoryA.states row 15) 1 p) ∧
+      (∀ p, 3 < p → p ≤ 6 → SegmentOpenable (HistoryA.states row 15) 1 p) ∧
+      (∃ back, (historySlots (HistoryA.states row 15) 3 6).mapM (openSlot source.basis source.openFrame) =
+        some back ∧ linkedA 3 back = true ∧ back.mapM (source.codec.read source.basis) = some ys) ∧
+      resumeA source.basis source.openFrame source.codec (advance source) base
+        (HistoryA.suffix row).records = some (emptyMaterial, rows) ∧
       replay source base [ys] = some (emptyMaterial, rows) ∧
       ∀ q duration available caughtUp, rows.observe q duration available caughtUp =
         Retained.observe (Retained.project (events [xs,ys])) q duration available caughtUp := by
   obtain ⟨w⟩ := h.surviving
-  refine ⟨w.read.view, w.rows, w.resumed, ?_⟩
-  rw [w.installed.2]
-  exact observe_directory _ (coherent _)
+  refine ⟨w.read.view, w.rows, fun _ hi => HistoryA.trimmed row hi,
+    fun _ lo hi => HistoryA.survives row lo hi, w.covered, w.live, w.resumed, ?_⟩
+  intro q duration available caughtUp
+  have observed := congrFun (w.future [] [] duration available caughtUp) ([], some q)
+  simpa [Logkeeper.Catalog.Factors.future] using observed
 
 theorem recoverA {front back : List (Core.Framed V)}
     (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
@@ -1414,17 +1469,8 @@ theorem recoverA {front back : List (Core.Framed V)}
   have placed : Placement (HistoryA.line row) src store 15 6 [xs,ys] after :=
     .next (xs := [xs]) root second applied
   have run := Run.next prior second
-  let rows := (events [ys]).foldl Directory.step read.view.2
-  have resumed : replay src read.view [ys] = some (emptyMaterial, rows) :=
-    congrArg (Option.map fun m => (m, rows)) applied
-  have live : resumeA HistoryA.basis HistoryA.openFrame codec (advance src) read.view
-      (HistoryA.suffix row).records = some (emptyMaterial, rows) := by
-    change resumeA HistoryA.basis HistoryA.openFrame codec (advance src) read.view [row 4,row 5,row 6] = _
-    simp only [resumeA, late, links₂, ite_true, decode₂]
-    exact resumed
-  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, second,
-    ⟨back, late, links₂, decode₂⟩, fun _ hi => HistoryA.trimmed row hi, fun _ lo hi => HistoryA.survives row lo hi,
-    rows, live⟩⟩, ?_, ?_, run.journal⟩
+  refine ⟨⟨⟨store, binding, referenceA row, pub, rfl, ⟨front, early, links₁⟩, read, prior, folded, valid₂,
+    ⟨back, late, links₂, decode₂⟩, applied⟩⟩, ?_, ?_, run.journal⟩
   · exact ⟨store, before, binding, root, congrArg Prod.fst opened, (root.sound binding).2.2⟩
   · exact ⟨store, after, binding, placed, rfl, (placed.sound binding).2.2⟩
 
@@ -1704,8 +1750,13 @@ end Witnesses
 #print axioms Placement.sound
 #print axioms three_positions
 #print axioms recoverA
+#print axioms interrupted_suffix
+#print axioms Surviving.covered
+#print axioms Surviving.live
+#print axioms RecoveredA.recovered
 #print axioms Surviving.installed
 #print axioms Surviving.future
+#print axioms Surviving.retry_not_fresh
 #print axioms recovered_example
 #print axioms inherited_restart
 #print axioms observe_restart

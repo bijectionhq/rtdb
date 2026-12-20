@@ -751,8 +751,9 @@ impl Committed {
     /// Whether this pre-warmed prefix's committed tip frame matches `db_log` at `self.head` (non-trimmed and exact
     /// frame/digest continuity), proving `db_log` continues the same branch rather than a restored or replaced one.
     pub async fn verify_branch_prefix(&self, db_log: &SegmentLog) -> Result<bool> {
+        // The caller can reuse an exact opening root separately. An extension requires a retained tip.
         if self.records.is_empty() {
-            return Ok(true);
+            return Ok(false);
         }
         let mut records = db_log.records_for_replay(self.head..=self.head);
         match records.next().await {

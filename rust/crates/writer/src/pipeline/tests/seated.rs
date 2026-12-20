@@ -1714,6 +1714,69 @@ async fn fail_over(cell: &Cell, log: &Mem, next: KeyDigest) -> (WriterCore, Open
 }
 
 #[tokio::test]
+async fn takeover_checks_the_capability_before_opening_another_database_or_annex() {
+    for different_database in [false, true] {
+        let cell = Cell::new();
+        let log = Mem::new();
+        let (handle, cold) = born(&cell, &log).await;
+        let first = wake(&cell, &handle, cold).await;
+        let next = log.log(&cell, [2; 32], DATABASE);
+        log.silence(KEY);
+        let (mut head, writer) = seal_hot(&next, next.head().await.unwrap().version).await;
+        let target = if different_database {
+            log.log(&cell, [2; 32], CHILD)
+        } else {
+            head.annex = bytes::Bytes::from_static(b"other standing");
+            next
+        };
+        let refusal = Won::failover(target, writer, cell.store.as_ref(), head).await.err().unwrap();
+        assert_eq!(refusal.code, rtdb_log::no_writer().code);
+        drop(first);
+    }
+}
+
+#[tokio::test]
+async fn takeover_replays_both_sides_of_the_root_after_a_lost_reply_and_re_election() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let birth = ColdImage::of_cold_head(&cold.value).unwrap().decode().unwrap();
+    let mut first = wake(&cell, &handle, cold).await;
+    let base = Committed::from_cold(DATABASE, &first.catalogs, first.options.adapter_receipt_retention, &birth).await.unwrap();
+    assert!(!base.verify_branch_prefix(&first.db_log).await.unwrap());
+    let before = put(1, 1, "in root");
+    let after = put(2, 2, "in suffix");
+    let rooted = first.apply_transaction(&before).await.unwrap();
+    first.flush_writer().flush().await.unwrap().unwrap();
+    drop(first.apply_transaction(&after).await.unwrap());
+    drop(first);
+
+    let (mut second, opened) = fail_over(&cell, &log, [2; 32]).await;
+    let ordered = second.writes().tx_status(&after.key).await.unwrap();
+    let frame = second.write_view().adapter_cut_evidence(ordered.basis.position()).await.unwrap().unwrap();
+    assert!(rooted.basis.position() <= opened.root.through.0);
+    assert!(opened.root.through < frame.position().unwrap());
+    assert!(opened.tail.iter().any(|segment| segment.id == frame.witness.genesis.id()));
+    for (request, original) in [(&before, &rooted), (&after, &ordered)] {
+        let retry = second.apply_transaction(request).await.unwrap();
+        assert!(retry.replayed);
+        assert_eq!(retry.key, original.key);
+        assert_eq!(retry.basis, original.basis);
+        assert_eq!(retry.system_time, original.system_time);
+        assert_eq!(retry.outcome, original.outcome);
+    }
+    drop(second);
+    let (mut third, _) = fail_over(&cell, &log, KEY).await;
+    let retry = third.apply_transaction(&after).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, ordered.basis);
+    let reopened = third.write_view().adapter_cut_evidence(retry.basis.position()).await.unwrap().unwrap();
+    assert_same_batch_seal(&reopened.witness, &frame.witness);
+    assert_eq!(reopened.frame, frame.frame);
+    assert_eq!(super::visible_docs(&third).await, 2);
+}
+
+#[tokio::test]
 async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_newest_root() {
     let cell = Cell::new();
     let log = Mem::new();
