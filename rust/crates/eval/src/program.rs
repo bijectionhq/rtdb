@@ -47,6 +47,10 @@ impl<const N: usize> BoundOperator<N> {
                 }) => Some(*handle),
             _ => None,
         };
+        if types.iter().all(|ty| ty.is_plain_leg()) {
+            let kernel = selected.and_then(|selected| Self::bind_selected(selected, catalog));
+            return Self { scalar, column, rows: vec![(declared, kernel)] };
+        }
         let mut signatures = vec![declared.clone()];
         for (index, ty) in types.into_iter().enumerate() {
             let legs = ty.legs();

@@ -124,7 +124,7 @@ impl ScanCursor {
             .as_ref()
             .map(|_| plan_bound_parameters(&execution.parameters))
             .transpose()?;
-        let mut parts = VecDeque::new();
+        let mut parts = VecDeque::with_capacity(database_partitions.len().max(1));
         let mut ordered_heads: Vec<Box<dyn OrderedHeadSource>> = Vec::new();
         let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
         for (partition, gatherer) in database_partitions.iter().zip(&gatherers) {

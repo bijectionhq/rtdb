@@ -1,5 +1,5 @@
 use rtdb_format::event::{EncodedEvent, PageEvent, StoredEvent, StoredOperation};
-use rtdb_fold_core::{erasure::{LineageErasures, Slot}, temporal::time_map::receipts_table};
+use rtdb_fold_core::{erasure::{LineageErasures, Slot}, temporal::time_map::is_receipts_table};
 use rtdb_index::projection::VersionId;
 use rtdb_typed::erase::unit_columns;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, labels::RowAccess, timestamp::Timestamp, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
@@ -24,7 +24,7 @@ pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
 /// The additional put columns required to apply the captured family mask. A receipt's are always read: a withheld answer is
 /// closed from its own decision on, whatever the mask holds.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
-    if *table == receipts_table() || masks.has_closed_units() {
+    if is_receipts_table(table) || masks.has_closed_units() {
         unit_columns(table)
     } else {
         &[]
@@ -69,7 +69,7 @@ fn event_mask<E>(
 /// Whether `masks` close an attachment of the event at `header`: one of its units, or, for a receipt, anything its
 /// decision depended on.
 fn closes_any(masks: &LineageErasures, table: &TableRef, header: EventHeader, units: &[UnitDigest]) -> bool {
-    if *table != receipts_table() { return units.iter().any(|unit| masks.closes(&unit.0)); }
+    if !is_receipts_table(table) { return units.iter().any(|unit| masks.closes(&unit.0)); }
     let recorded = header.version().transaction_version().0;
     units.iter().any(|unit| masks.closes_dependency(&unit.0, recorded))
 }

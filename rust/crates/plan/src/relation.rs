@@ -169,7 +169,7 @@ impl ApplyKind {
                     Self::Mark | Self::Scalar => {
                         let [field] = dependent.fields() else { return Err(invalid("Mark and scalar apply require one dependent column")); };
                         if self == Self::Mark {
-                            if field.data_type.legs().iter().any(|ty| !matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) {
+                            if !field.data_type.all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) {
                                 return Err(invalid("Mark apply requires a Boolean or null dependent column"));
                             }
                             LogicalType::Scalar(ScalarType::Bool).maybe()
@@ -444,6 +444,65 @@ impl Relation {
         }
     }
 
+    pub fn for_each_child<'a>(&'a self, mut f: impl FnMut(&'a Arc<Self>)) {
+        match &self.node {
+            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => {}
+            RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. }
+            | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
+            | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
+            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => f(input),
+            RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => { f(left); f(right); }
+            RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => { f(input); f(dependent); }
+            RelationNode::Let { binding, body } => { f(&binding.relation); f(body); }
+        }
+    }
+
+    pub fn for_each_expression<'a>(&'a self, mut f: impl FnMut(&'a Expr)) {
+        match &self.node {
+            RelationNode::Values { rows } => { for row in rows { for expr in row { f(expr); } } }
+            RelationNode::LiteralPages { pages } => { for page in pages { for row in page { for expr in row { f(expr); } } } }
+            RelationNode::ArrowLiteralPages { .. } => {}
+            RelationNode::Scan(scan) => {
+                for expr in scan.valid_time.expressions() { f(expr); }
+                for expr in scan.system_time.expressions() { f(expr); }
+                for expr in &scan.predicates { f(expr); }
+            }
+            RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } | RelationNode::Rename { expressions, .. } => {
+                for expr in expressions { f(&expr.expr); }
+            }
+            RelationNode::Filter { predicate, .. } => f(predicate),
+            RelationNode::Join { condition, .. } => { if let Some(expr) = condition { f(expr); } }
+            RelationNode::Apply { arguments, .. } => { for (_, expr) in arguments { f(expr); } }
+            RelationNode::Mark { arguments, condition, comparison, .. } => {
+                for (_, expr) in arguments { f(expr); }
+                if let Some(expr) = condition { f(expr); }
+                f(comparison);
+            }
+            RelationNode::Aggregate { groups, aggregates, .. } => {
+                for expr in groups { f(&expr.expr); }
+                for agg in aggregates {
+                    if let Some(expr) = &agg.argument { f(expr); }
+                    if let Some(expr) = &agg.filter { f(expr); }
+                    for order in &agg.order_by { f(&order.expr); }
+                }
+            }
+            RelationNode::Sort { order_by, .. } => { for order in order_by { f(&order.expr); } }
+            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+                for order in order_by { f(&order.expr); }
+                if let Some(expr) = offset { f(expr); }
+                if let Some(expr) = fetch { f(expr); }
+            }
+            RelationNode::Window { order_by, .. } => { for order in order_by { f(&order.expr); } }
+            RelationNode::Limit { offset, fetch, .. } => {
+                if let Some(expr) = offset { f(expr); }
+                if let Some(expr) = fetch { f(expr); }
+            }
+            RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => f(expr),
+            RelationNode::Effect { args, .. } => { for expr in args { f(expr); } }
+            RelationNode::PatchGaps { .. } | RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Ordinality { .. } => {}
+        }
+    }
+
     pub fn children(&self) -> Vec<&Arc<Self>> {
         match &self.node {
             RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => vec![],
@@ -530,8 +589,30 @@ impl Relation {
                 if !valid { return Err(Anomaly::from_code(crate::errors::INVALID_ROW_COUNT, "LIMIT and OFFSET require a non-negative integer literal or parameter")); }
             }
         }
-        let inputs: BTreeSet<ColumnId> = if matches!(self.node, RelationNode::Scan(_)) { self.schema.ids() } else { self.children().iter().flat_map(|child| child.schema.ids()).collect() };
-        for expr in self.expressions() { expr.validate_columns(&inputs)?; }
+        let has_input = |id: ColumnId| {
+            if matches!(self.node, RelationNode::Scan(_)) {
+                self.schema.get(id).is_some()
+            } else {
+                let mut found = false;
+                self.for_each_child(|child| {
+                    if !found && child.schema.get(id).is_some() {
+                        found = true;
+                    }
+                });
+                found
+            }
+        };
+        let mut expr_err = None;
+        self.for_each_expression(|expr| {
+            if expr_err.is_none()
+                && let Err(error) = expr.validate_columns_with(&has_input)
+            {
+                expr_err = Some(error);
+            }
+        });
+        if let Some(error) = expr_err {
+            return Err(error);
+        }
         let invalid = |message| Err(Anomaly::from_code(crate::errors::INVALID_RELATION, message));
         match &self.node {
             RelationNode::Values { rows } => {
@@ -547,7 +628,7 @@ impl Relation {
             }
             RelationNode::Scan(scan) => {
                 if self.schema.fields() != scan.columns { return invalid("Scan columns differ from output schema"); }
-                for expression in scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()) { expression.validate_columns(&BTreeSet::new())?; }
+                for expression in scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()) { expression.validate_columns_with(|_| false)?; }
             }
             RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
                 if !self.schema.fields().iter().eq(expressions.iter().map(|expr| &expr.field)) { return invalid("Projection fields differ from output schema"); }
@@ -576,10 +657,10 @@ impl Relation {
                 let mut parameters = BTreeSet::new();
                 for (index, expr) in arguments {
                     if !parameters.insert(index) { return invalid("Mark parameter is bound more than once"); }
-                    expr.validate_columns(&input.schema.ids())?;
+                    expr.validate_columns_with(|id| input.schema.get(id).is_some())?;
                 }
                 for predicate in condition.iter().chain([comparison]) {
-                    if predicate.data_type().legs().iter().any(|ty| !matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) { return invalid("Mark predicates must be Boolean or null"); }
+                    if !predicate.data_type().all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) { return invalid("Mark predicates must be Boolean or null"); }
                 }
                 if output.data_type != LogicalType::Scalar(ScalarType::Bool).maybe() { return invalid("Mark output must be nullable Boolean"); }
                 if self.schema != input.schema.concat(&Schema::new(vec![output.clone()])?)? { return invalid("Mark schema does not describe its output"); }
@@ -588,7 +669,7 @@ impl Relation {
                 let mut parameters = BTreeSet::new();
                 for (index, expr) in arguments {
                     if !parameters.insert(index) { return invalid("Apply parameter is bound more than once"); }
-                    expr.validate_columns(&input.schema.ids())?;
+                    expr.validate_columns_with(|id| input.schema.get(id).is_some())?;
                 }
                 let expected = kind.result_schema(input.schema(), dependent.schema(), output.as_ref())?;
                 if output.as_ref().is_some_and(|field| expected.get(field.id) != Some(field)) { return invalid("Scalar apply output type differs from its result"); }

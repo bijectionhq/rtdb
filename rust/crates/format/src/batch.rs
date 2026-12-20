@@ -102,35 +102,39 @@ pub(crate) fn event_arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     invalid(error)
 }
 
+fn find_field(schema: &Schema, name: &str) -> Option<usize> {
+    schema.fields().iter().position(|field| field.name() == name)
+}
+
 impl EventBatch {
     pub fn new(batch: RecordBatch) -> Result<Self> {
         let schema = batch.schema();
-        let field_index = |name: &str| schema.index_of(name).map_err(invalid);
+        let field_index = |name: &str| find_field(&schema, name).ok_or_else(|| invalid(format!("Missing event field {name}")));
         let iid = field_index("_iid")?;
         IidView::new(batch.column(iid).as_ref())?;
         let system_from = field_index("_system_from")?;
         let valid_from = field_index("_valid_from")?;
         let valid_to = field_index("_valid_to")?;
         let op = field_index("op")?;
-        let recency = schema.index_of("_recency").ok();
-        let entity_keys = schema.index_of(ENTITY_KEY_FIELD).ok();
+        let recency = find_field(&schema, "_recency");
+        let entity_keys = find_field(&schema, ENTITY_KEY_FIELD);
         reject_retired_event_fields(&schema)?;
-        let commit_positions = schema.index_of(COMMIT_POSITION_FIELD).ok();
-        let origins = schema.index_of(EVENT_ORIGIN_FIELD).ok();
-        let event_positions = schema.index_of(EVENT_POSITION_FIELD).ok();
-        let admissions = schema.index_of(WRITE_ADMISSION_FIELD).ok();
+        let commit_positions = find_field(&schema, COMMIT_POSITION_FIELD);
+        let origins = find_field(&schema, EVENT_ORIGIN_FIELD);
+        let event_positions = find_field(&schema, EVENT_POSITION_FIELD);
+        let admissions = find_field(&schema, WRITE_ADMISSION_FIELD);
         if let Some(index) = admissions
             && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
         {
             return Err(invalid("Write admission requires a nullable binary column"));
         }
-        let units = schema.index_of(DELETE_UNITS_FIELD).ok();
+        let units = find_field(&schema, DELETE_UNITS_FIELD);
         if let Some(index) = units
             && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<BinaryArray>())
         {
             return Err(invalid("Delete units require a nullable binary column"));
         }
-        let retry_horizons = schema.index_of(RETRY_HORIZON_FIELD).ok();
+        let retry_horizons = find_field(&schema, RETRY_HORIZON_FIELD);
         if let Some(index) = retry_horizons
             && (!schema.field(index).is_nullable() || !batch.column(index).as_any().is::<Int64Array>())
         {
@@ -153,7 +157,7 @@ impl EventBatch {
                 return Err(invalid("A missing event position in a mixed page requires an event origin"));
             }
         }
-        if schema.index_of("_event_ordinal").is_ok() {
+        if find_field(&schema, "_event_ordinal").is_some() {
             return Err(invalid("Event pages require the current position encoding"));
         }
         if entity_keys.is_some() && commit_positions.is_none() {
@@ -837,7 +841,7 @@ fn finish_event_batch(
     _memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     let schema = batch.schema();
-    let op_index = schema.index_of("op").ok();
+    let op_index = find_field(&schema, "op");
     let mut non_put_bytes = metadata;
     for (index, column) in batch.columns().iter().enumerate() {
         if Some(index) == op_index {
@@ -1193,8 +1197,8 @@ fn with_retry_horizons<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory
 
 /// A fixed segment schema preserves the column even when a page has no surviving write admission.
 pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let index = batch.schema().index_of(DELETE_UNITS_FIELD)
-        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+    let index = find_field(batch.schema(), DELETE_UNITS_FIELD)
+        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
         .unwrap_or(batch.num_columns());
     let (field, column) = (write_admission_field(), empty_evidence(batch, memory)?);
     batch.with_inserted_column(index, field, column)
@@ -1202,7 +1206,7 @@ pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBud
 
 /// A fixed segment schema preserves the column even when a page has no delete that carries units.
 pub fn append_empty_delete_units(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let index = batch.schema().index_of(RETRY_HORIZON_FIELD).unwrap_or(batch.num_columns());
+    let index = find_field(batch.schema(), RETRY_HORIZON_FIELD).unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, delete_units_field(), empty_evidence(batch, memory)?)
 }
 
@@ -1218,9 +1222,9 @@ pub fn append_retry_horizons(
     let charge = memory.reserve(bytes)?;
     let array: Int64Array = horizons.map(|horizon| horizon.map(|time| time.0)).collect();
     let column = FundedColumn::admit_transport(Arc::new(array), charge, None)?;
-    match batch.schema().index_of(RETRY_HORIZON_FIELD) {
-        Ok(index) => batch.with_replaced_column(index, column),
-        Err(_) => batch.with_appended_column(retry_horizon_field(), column),
+    match find_field(batch.schema(), RETRY_HORIZON_FIELD) {
+        Some(index) => batch.with_replaced_column(index, column),
+        None => batch.with_appended_column(retry_horizon_field(), column),
     }
 }
 
@@ -1235,7 +1239,7 @@ pub fn append_empty_retry_horizons(batch: &FundedBatch, memory: &Arc<MemoryBudge
 
 /// Gives `batch` the empty evidence columns its file's `schema` declares and no event of the page carries.
 pub fn with_evidence_columns(batch: FundedBatch, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-    let missing = |batch: &FundedBatch, name: &str| schema.index_of(name).is_ok() && batch.schema().index_of(name).is_err();
+    let missing = |batch: &FundedBatch, name: &str| find_field(schema, name).is_some() && find_field(batch.schema(), name).is_none();
     let batch = if missing(&batch, WRITE_ADMISSION_FIELD) { append_empty_write_admissions(&batch, memory)? } else { batch };
     let batch = if missing(&batch, DELETE_UNITS_FIELD) { append_empty_delete_units(&batch, memory)? } else { batch };
     if missing(&batch, RETRY_HORIZON_FIELD) { append_empty_retry_horizons(&batch, memory) } else { Ok(batch) }
@@ -1252,14 +1256,14 @@ fn empty_evidence(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Fun
 /// Attaches the admission of a single newly authored Arrow put.
 pub fn append_put_admission(batch: &FundedBatch, admission: &EventAdmission, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let rows = batch.as_record_batch().num_rows();
-    if rows != 1 || batch.schema().index_of(WRITE_ADMISSION_FIELD).is_ok() {
+    if rows != 1 || find_field(batch.schema(), WRITE_ADMISSION_FIELD).is_some() {
         return Err(invalid("Write admission requires one unadmitted put"));
     }
     let credit = Credit::with_chunk(memory, 0);
     let mut builder = FundedBinaryBuilder::with_capacity(&credit, rows, admission.encoded().len())?;
     builder.append_option(Some(admission.encoded()))?;
-    let index = batch.schema().index_of(DELETE_UNITS_FIELD)
-        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+    let index = find_field(batch.schema(), DELETE_UNITS_FIELD)
+        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
         .unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, write_admission_field(), builder.finish()?)
 }
@@ -1296,9 +1300,10 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
         }
     }
     let column = writer.finish()?;
-    let index = batch.schema().index_of(EVENT_POSITION_FIELD).or_else(|_| batch.schema().index_of(WRITE_ADMISSION_FIELD))
-        .or_else(|_| batch.schema().index_of(DELETE_UNITS_FIELD))
-        .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+    let index = find_field(batch.schema(), EVENT_POSITION_FIELD)
+        .or_else(|| find_field(batch.schema(), WRITE_ADMISSION_FIELD))
+        .or_else(|| find_field(batch.schema(), DELETE_UNITS_FIELD))
+        .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
         .unwrap_or(batch.num_columns());
     batch.with_inserted_column(index, event_origin_field(), column)
 }
@@ -1344,12 +1349,12 @@ pub fn append_event_positions(
     }
     let column = writer.finish()?;
     let field = event_position_field();
-    match batch.schema().index_of(EVENT_POSITION_FIELD) {
-        Ok(index) => batch.with_replaced_column(index, column),
-        Err(_) => {
-            let index = batch.schema().index_of(WRITE_ADMISSION_FIELD)
-                .or_else(|_| batch.schema().index_of(DELETE_UNITS_FIELD))
-                .or_else(|_| batch.schema().index_of(RETRY_HORIZON_FIELD))
+    match find_field(batch.schema(), EVENT_POSITION_FIELD) {
+        Some(index) => batch.with_replaced_column(index, column),
+        None => {
+            let index = find_field(batch.schema(), WRITE_ADMISSION_FIELD)
+                .or_else(|| find_field(batch.schema(), DELETE_UNITS_FIELD))
+                .or_else(|| find_field(batch.schema(), RETRY_HORIZON_FIELD))
                 .unwrap_or(batch.num_columns());
             batch.with_inserted_column(index, field, column)
         }
@@ -1457,26 +1462,48 @@ fn put_columns<E: EncodedEvent>(
             columns.push(column);
             continue;
         }
-        let _scratch = memory.map(|memory| {
-            let bytes = read_bytes.map_or_else(read_size, Ok)?;
-            memory.reserve(bytes)
-        }).transpose()?;
-        let absent = if ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
-        let cells = documents.iter().map(|doc| match doc.put_column(&name) {
-            Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
-            _ => doc.put_cell(&name, &ty),
-        }).collect::<Result<Vec<_>>>()?;
-        let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
-        let column = match memory {
+        let _scratch = match memory {
             Some(memory) => {
-                let funded = if copy {
-                    copy_funded_column_refs(&ty, &values, memory)?
-                } else {
-                    build_funded_column_refs(&ty, &values, memory)?
-                };
-                Arc::clone(funded.array())
+                let bytes = read_bytes.map_or_else(read_size, Ok)?;
+                if bytes == 0 { None } else { Some(memory.reserve(bytes)?) }
             }
-            None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
+            None => None,
+        };
+        let absent = if ty == LogicalType::Nothing { Value::Undefined } else { Value::Null };
+        let column = if let [doc] = documents {
+            let cell = match doc.put_column(&name) {
+                Some(PutColumn::Absent) => std::borrow::Cow::Borrowed(&absent),
+                _ => doc.put_cell(&name, &ty)?,
+            };
+            let values = [cell.as_ref()];
+            match memory {
+                Some(memory) => {
+                    let funded = if copy {
+                        copy_funded_column_refs(&ty, &values, memory)?
+                    } else {
+                        build_funded_column_refs(&ty, &values, memory)?
+                    };
+                    Arc::clone(funded.array())
+                }
+                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
+            }
+        } else {
+            let cells = documents.iter().map(|doc| match doc.put_column(&name) {
+                Some(PutColumn::Absent) => Ok(std::borrow::Cow::Borrowed(&absent)),
+                _ => doc.put_cell(&name, &ty),
+            }).collect::<Result<Vec<_>>>()?;
+            let values = cells.iter().map(|cell| cell.as_ref()).collect::<Vec<_>>();
+            match memory {
+                Some(memory) => {
+                    let funded = if copy {
+                        copy_funded_column_refs(&ty, &values, memory)?
+                    } else {
+                        build_funded_column_refs(&ty, &values, memory)?
+                    };
+                    Arc::clone(funded.array())
+                }
+                None => if copy { copy_array_refs(&ty, &values)? } else { build_array_refs(&ty, &values)? },
+            }
         };
         schema.push(field);
         columns.push(column);
@@ -1530,7 +1557,7 @@ pub fn copy_spill_event_ranges(
     if let Some((_, put)) = legs.iter().find(|(_, field)| field.name() == "put") {
         let document = rtdb_columnar::from_field(put)?;
         // The event writer merges adjacent equal values in run fields at any depth.
-        if document.unencoded() != document { return Ok(None); }
+        if !document.is_unencoded() { return Ok(None); }
     }
     for (page, rows) in sources {
         if page.arrow().schema_ref() != schema { return Ok(None); }
@@ -1984,7 +2011,7 @@ fn doc_iid(id: i64) -> rtdb_value::id::Iid {
 }
 
 pub(crate) fn reject_retired_event_fields(schema: &Schema) -> Result<()> {
-    if schema.index_of("key_check").is_ok() {
+    if find_field(schema, "key_check").is_some() {
         return Err(invalid("The event page carries the retired key_check column"));
     }
     Ok(())

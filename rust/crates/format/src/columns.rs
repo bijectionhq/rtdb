@@ -94,8 +94,8 @@ fn list_type(kind: ListKind, child: Option<&pb::ColumnMeta>) -> Result<LogicalTy
 
 pub fn type_to_proto(ty: &LogicalType) -> Result<pb::VecType> {
     ty.validate()?;
-    let unencoded = ty.unencoded();
-    let encoded = match &unencoded {
+    let unencoded = ty.as_unencoded();
+    let encoded = match unencoded.as_ref() {
         LogicalType::Nothing => Type::Simple(0),
         LogicalType::Null => Type::Simple(1),
         LogicalType::Scalar(value) => scalar_to_proto(value)?,

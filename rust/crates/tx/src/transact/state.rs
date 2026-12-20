@@ -381,7 +381,7 @@ impl PreparedAppend {
         if batch.is_empty() || batch.len() != tx.effects.len() { return Ok(None); }
         if !batch.put_types().is_empty() {
             let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
-            if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old.join(ty) != *old)) {
+            if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old)) {
                 return Ok(None);
             }
         }
@@ -704,7 +704,7 @@ impl PreparedAppend {
             if batch.is_empty() || batch.view().has_origin_column() { return Ok(None); }
             if !batch.put_types().is_empty() {
                 let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
-                if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old.join(ty) != *old)) {
+                if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old)) {
                     return Ok(None);
                 }
             }

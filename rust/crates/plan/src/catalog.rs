@@ -7,7 +7,7 @@ use rtdb_value::{
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identifier { pub text: String, pub quoted: bool }
@@ -459,9 +459,9 @@ pub fn table_not_found(message: impl Into<String>) -> Anomaly {
 /// Identifier components are normalized before construction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ColumnQualifier {
-    BaseTable { database: String, schema: String, alias: String },
-    Alias(String),
-    ScopedAlias { alias: String, symbol: String },
+    BaseTable { database: Arc<str>, schema: Arc<str>, alias: Arc<str> },
+    Alias(Arc<str>),
+    ScopedAlias { alias: Arc<str>, symbol: Arc<str> },
 }
 
 impl ColumnQualifier {
@@ -474,21 +474,21 @@ impl ColumnQualifier {
     /// Includes this descriptor and its owned string capacities.
     pub fn retained_bytes(&self) -> Result<usize> {
         let mut bytes = std::mem::size_of::<Self>();
-        let parts: &[&String] = match self {
+        let parts: &[&str] = match self {
             Self::BaseTable { database, schema, alias } => &[database, schema, alias],
             Self::Alias(alias) => &[alias],
             Self::ScopedAlias { alias, symbol } => &[alias, symbol],
         };
-        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::from_code(crate::errors::QUALIFIER_SIZE, "Column qualifier exceeds addressable memory"))?; }
+        for part in parts { bytes = bytes.checked_add(part.len()).ok_or_else(|| Anomaly::from_code(crate::errors::QUALIFIER_SIZE, "Column qualifier exceeds addressable memory"))?; }
         Ok(bytes)
     }
 
     fn matches(&self, parts: &[String]) -> bool {
         let Some(alias) = parts.last() else { return true; };
-        if alias != self.alias() { return false; }
+        if alias.as_str() != self.alias() { return false; }
         match self {
-            Self::BaseTable { database, schema, .. } => parts.iter().rev().nth(1).is_none_or(|part| part == schema)
-                && parts.iter().rev().nth(2).is_none_or(|part| part == database),
+            Self::BaseTable { database, schema, .. } => parts.iter().rev().nth(1).is_none_or(|part| part.as_str() == schema.as_ref())
+                && parts.iter().rev().nth(2).is_none_or(|part| part.as_str() == database.as_ref()),
             Self::Alias(_) | Self::ScopedAlias { .. } => true,
         }
     }
@@ -513,18 +513,39 @@ impl Field {
     pub fn unqualified(mut self) -> Self { self.qualifier = None; self.qualified_only = false; self }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Field>", into = "Vec<Field>")]
-pub struct Schema(Vec<Field>);
+pub struct Schema(Arc<[Field]>);
+
+fn empty_fields() -> Arc<[Field]> {
+    static EMPTY: OnceLock<Arc<[Field]>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::from(Vec::<Field>::new())))
+}
+
+impl Default for Schema {
+    fn default() -> Self { Self(empty_fields()) }
+}
 
 impl Schema {
     pub fn new(fields: Vec<Field>) -> Result<Self> {
-        let mut ids = BTreeSet::new();
-        for field in &fields {
-            if !ids.insert(field.id) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
-            field.data_type.validate()?;
+        if fields.is_empty() {
+            return Ok(Self(empty_fields()));
         }
-        Ok(Self(fields))
+        if fields.len() <= 16 {
+            for (index, field) in fields.iter().enumerate() {
+                if fields[..index].iter().any(|prior| prior.id == field.id) {
+                    return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0)));
+                }
+                field.data_type.validate()?;
+            }
+        } else {
+            let mut ids = BTreeSet::new();
+            for field in &fields {
+                if !ids.insert(field.id) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Repeated column {}", field.id.0))); }
+                field.data_type.validate()?;
+            }
+        }
+        Ok(Self(Arc::from(fields)))
     }
     pub fn fields(&self) -> &[Field] { &self.0 }
     pub fn len(&self) -> usize { self.0.len() }
@@ -551,7 +572,7 @@ impl Schema {
             (Some(_), Some(_)) => Err(Unresolved::Ambiguous),
         }
     }
-    pub fn concat(&self, other: &Self) -> Result<Self> { Self::new(self.0.iter().chain(&other.0).cloned().collect()) }
+    pub fn concat(&self, other: &Self) -> Result<Self> { Self::new(self.0.iter().chain(other.0.iter()).cloned().collect()) }
     pub fn nullable(&self) -> Result<Self> {
         Self::new(self.0.iter().cloned().map(|mut field| { field.data_type = field.data_type.maybe(); field }).collect())
     }
@@ -572,7 +593,7 @@ impl Unresolved {
 }
 
 impl TryFrom<Vec<Field>> for Schema { type Error = Anomaly; fn try_from(fields: Vec<Field>) -> Result<Self> { Self::new(fields) } }
-impl From<Schema> for Vec<Field> { fn from(schema: Schema) -> Self { schema.0 } }
+impl From<Schema> for Vec<Field> { fn from(schema: Schema) -> Self { schema.0.to_vec() } }
 
 #[derive(Default)]
 pub struct Binder { next_column: u32, parameter_types: BTreeMap<usize, LogicalType> }
@@ -585,7 +606,7 @@ impl Binder {
     pub fn field(&mut self, name: impl Into<String>, qualifier: Option<String>, data_type: LogicalType) -> Result<Field> {
         let id = ColumnId(self.next_column);
         self.next_column = self.next_column.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_TOO_LARGE, "Column identifier space is exhausted"))?;
-        Ok(Field { id, name: name.into(), qualifier: qualifier.map(ColumnQualifier::Alias), qualified_only: false, unnamed: false, data_type })
+        Ok(Field { id, name: name.into(), qualifier: qualifier.map(|q| ColumnQualifier::Alias(Arc::from(q))), qualified_only: false, unnamed: false, data_type })
     }
     pub fn parameter(&mut self, index: usize, data_type: LogicalType) -> Expr {
         let data_type = self.parameter_types.entry(index).and_modify(|old| *old = old.join(&data_type)).or_insert(data_type).clone();

@@ -55,7 +55,7 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
                 return to_field(name, &normalized);
             }
             let fields = legs.iter().map(|leg| {
-                if &leg.unencoded() != *leg {
+                if !leg.is_unencoded() {
                     return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
                 }
                 if matches!(leg, LogicalType::Union(_) | LogicalType::Maybe(_)) {
@@ -322,7 +322,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
             let mut legs = OrderedSet::new();
             for (_, child) in children.iter() {
                 let leg = from_field(child)?;
-                if leg.unencoded() != leg {
+                if !leg.is_unencoded() {
                     return Err(Anomaly::from_code(crate::errors::ENCODED_UNION_LEG, "Union legs must be plain at every depth"));
                 }
                 legs.extend(leg.legs());

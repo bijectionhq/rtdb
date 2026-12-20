@@ -489,8 +489,8 @@ impl SelectedColumn {
         for end in ends {
             let ((array, field, _), charge) = self.fragment_vector(start..end, memory)?;
             let logical = crate::from_field(&field)?;
-            let unencoded = logical.unencoded();
-            let leg = if logical != unencoded {
+            let leg = if !logical.is_unencoded() {
+                let unencoded = logical.unencoded();
                 let target = crate::to_field(field.name(), &unencoded)?;
                 let bound = crate::arrow_relayout_bound(array.as_ref(), &field, &target)?;
                 let _relayout = memory.reserve(bound)?;
@@ -1786,9 +1786,9 @@ fn has_run_end_child(field: &ArrowField) -> bool {
 }
 
 pub fn stable_encoded_result_layout(logical: &LogicalType, field: &ArrowField) -> bool {
-    if !has_run_end_child(field) { return false; }
+    if !has_run_end_child(field) || logical.is_unencoded() { return false; }
     let plain = logical.unencoded();
-    plain != *logical && plain_result_children(&plain)
+    plain_result_children(&plain)
         && crate::to_field(field.name(), logical).is_ok_and(|canonical| canonical == *field)
 }
 

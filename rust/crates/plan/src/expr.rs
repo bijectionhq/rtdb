@@ -357,12 +357,85 @@ impl Expr {
         columns
     }
 
+    fn for_each_child_rev<'a>(&'a self, f: &mut impl FnMut(&'a Self)) {
+        match self {
+            Self::Unary { expr, .. } | Self::Cast { expr, .. } | Self::Field { expr, .. } => f(expr),
+            Self::Binary { left, right, .. } => {
+                f(right);
+                f(left);
+            }
+            Self::Call { args, .. } | Self::Coalesce(args) | Self::List(args) => {
+                for arg in args.iter().rev() {
+                    f(arg);
+                }
+            }
+            Self::Case { branches, otherwise } => {
+                f(otherwise);
+                for (condition, value) in branches.iter().rev() {
+                    f(value);
+                    f(condition);
+                }
+            }
+            Self::Between { operand, low, high, .. } => {
+                f(high);
+                f(low);
+                f(operand);
+            }
+            Self::SimpleCase { operand, branches, otherwise } => {
+                f(otherwise);
+                for (candidate, value) in branches.iter().rev() {
+                    f(value);
+                    f(candidate);
+                }
+                f(operand);
+            }
+            Self::Subscript { expr, index, .. } => {
+                f(index);
+                f(expr);
+            }
+            Self::Struct(fields) => {
+                for (_, value) in fields.iter().rev() {
+                    f(value);
+                }
+            }
+            Self::In { expr, values, .. } => {
+                for value in values.iter().rev() {
+                    f(value);
+                }
+                f(expr);
+            }
+            Self::Like { expr, pattern, .. } => {
+                f(pattern);
+                f(expr);
+            }
+            Self::Literal(_) | Self::DurationLiteral(_) | Self::Column { .. } | Self::Parameter { .. } | Self::Correlated { .. } | Self::RowCopy(_) => {}
+        }
+    }
+
     /// Visits this expression and its subexpressions in pre-order, without recursing on the stack.
     pub fn visit(&self, f: &mut impl FnMut(&Self)) {
-        let mut pending = vec![self];
-        while let Some(expression) = pending.pop() {
+        const INLINE: usize = 16;
+        let mut stack: [Option<&Self>; INLINE] = [None; INLINE];
+        let mut len = 1usize;
+        stack[0] = Some(self);
+        let mut spill: Vec<&Self> = Vec::new();
+        while let Some(expression) = if !spill.is_empty() {
+            spill.pop()
+        } else if len > 0 {
+            len -= 1;
+            stack[len].take()
+        } else {
+            None
+        } {
             f(expression);
-            pending.extend(expression.children().into_iter().rev());
+            expression.for_each_child_rev(&mut |child| {
+                if spill.is_empty() && len < INLINE {
+                    stack[len] = Some(child);
+                    len += 1;
+                } else {
+                    spill.push(child);
+                }
+            });
         }
     }
 
@@ -425,9 +498,30 @@ impl Expr {
     }
 
     pub fn validate_columns(&self, columns: &BTreeSet<ColumnId>) -> Result<()> {
+        self.validate_columns_with(|id| columns.contains(&id))
+    }
+
+    pub fn validate_columns_with(&self, contains: impl Fn(ColumnId) -> bool) -> Result<()> {
         let builtins = &BuiltinTypes::default();
         validate_equality_expression_with(self, builtins)?;
-        if let Some(missing) = self.referenced_columns().difference(columns).next() {
+        let mut missing: Option<ColumnId> = None;
+        self.visit(&mut |expr| {
+            if missing.is_some() {
+                return;
+            }
+            match expr {
+                Self::Column { id, .. } if !contains(*id) => {
+                    missing = Some(*id);
+                }
+                Self::RowCopy(fields) => {
+                    if let Some(field) = fields.iter().find(|field| !contains(field.id)) {
+                        missing = Some(field.id);
+                    }
+                }
+                _ => {}
+            }
+        });
+        if let Some(missing) = missing {
             return Err(Anomaly::from_code(crate::errors::UNBOUND_COLUMN, format!("Column {} is outside the input schema", missing.0)));
         }
         let mut failure = None;
@@ -439,23 +533,30 @@ impl Expr {
                 }
             }
             if let Self::Binary { op, left, right } = expr {
-                let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
-                if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left, &right) {
-                        failure = Some(error);
+                let is_order = matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
+                let bitwise = bitwise_scalar_id(*op);
+                let is_decimal_scale = matches!(op, BinaryOp::Multiply | BinaryOp::Divide);
+                if is_order || bitwise.is_some() || is_decimal_scale {
+                    let (left, right) = (left.data_type_with(builtins), right.data_type_with(builtins));
+                    if is_order {
+                        if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left, &right) {
+                            failure = Some(error);
+                        }
                     }
-                }
-                if let Some(id) = bitwise_scalar_id(*op) {
-                    if let Err(error) = builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]) {
-                        failure = Some(error);
+                    if let Some(id) = bitwise {
+                        if let Err(error) = builtins.catalog().select_scalar(id, &[left.clone(), right.clone()]) {
+                            failure = Some(error);
+                        }
                     }
-                }
-                let right_legs = right.legs();
-                for left in left.legs() {
-                    for right in &right_legs {
-                        if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, right) {
-                            if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) {
-                                failure = Some(error);
+                    if is_decimal_scale {
+                        let right_legs = right.legs();
+                        for left in left.legs() {
+                            for right in &right_legs {
+                                if let (LogicalType::Scalar(ScalarType::Decimal { scale: left, .. }), LogicalType::Scalar(ScalarType::Decimal { scale: right, .. })) = (&left, right) {
+                                    if let Err(error) = decimal_arithmetic_scale(*op, *left, *right) {
+                                        failure = Some(error);
+                                    }
+                                }
                             }
                         }
                     }
@@ -594,7 +695,7 @@ pub fn field_type(source: &LogicalType, name: &str) -> LogicalType {
 }
 
 pub(crate) fn is_null_only(ty: &LogicalType) -> bool {
-    *ty == LogicalType::Null || ty.legs() == OrderedSet::from([LogicalType::Null])
+    ty.is_only_null()
 }
 
 pub(crate) fn decimal_scale_error() -> Anomaly { Anomaly::from_code(OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits") }
@@ -617,6 +718,9 @@ pub fn decimal_arithmetic_scale(op: BinaryOp, left: i32, right: i32) -> Result<i
 
 fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
     if left.nullable() || right.nullable() { return true; }
+    if matches!(left, LogicalType::Scalar(_)) || matches!(right, LogicalType::Scalar(_)) {
+        return false;
+    }
     left.legs().iter().any(|left| right.legs().iter().any(|right| match (left, right) {
         (LogicalType::Struct(left), LogicalType::Struct(right)) => left.keys().eq(right.keys()),
         (LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), .. },

@@ -26,6 +26,39 @@ use rtdb_value::{
 
 use crate::{execution::Execution, scan_admission::ScanAdmission, text_scores::{TextBindings, TextStatisticsFootprint, requires_index}};
 
+pub(crate) fn has_search_score(relation: &Relation) -> bool {
+    fn visit(relation: &Relation) -> bool {
+        let mut found = false;
+        relation.for_each_expression(|expr| {
+            if !found {
+                expr.visit(&mut |node| {
+                    if matches!(node, Expr::Call { dispatch, .. } if dispatch.scalar_id() == ScalarId::SearchScore) {
+                        found = true;
+                    }
+                });
+            }
+        });
+        if found {
+            return true;
+        }
+        relation.for_each_child(|child| {
+            if !found && visit(child) {
+                found = true;
+            }
+        });
+        found
+    }
+    visit(relation)
+}
+
+#[cold]
+pub(crate) fn open_boxed<'a>(
+    relation: &'a Relation,
+    execution: &'a Execution,
+) -> futures::future::BoxFuture<'a, Result<Option<TextBindings>>> {
+    Box::pin(open(relation, execution))
+}
+
 pub(crate) async fn open(relation: &Relation, execution: &Execution) -> Result<Option<TextBindings>> {
     let mut pending = vec![relation];
     let mut scores = Vec::new();

@@ -24,6 +24,10 @@ pub fn batches_table() -> TableRef { TableRef::new(SCHEMA, "batches") }
 
 pub fn receipts_table() -> TableRef { TableRef::new(SCHEMA, "receipts") }
 
+pub fn is_receipts_table(table: &TableRef) -> bool {
+    table.schema == SCHEMA && table.table == "receipts"
+}
+
 /// `{pos, t, labels}`: the log position, the batch's system time, and the write labels of its rows.
 pub fn batches_columns() -> StructFields<LogicalType> {
     StructFields::from([

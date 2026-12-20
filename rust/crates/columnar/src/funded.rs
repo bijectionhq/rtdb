@@ -887,42 +887,46 @@ impl FundedBatch {
     ) -> Result<Self> {
         let schema = batch.schema();
         let row_count = batch.num_rows();
+        let num_columns = batch.num_columns();
         let mut retained = Vec::new();
+        let mut column_datas = Vec::with_capacity(num_columns);
         for array in batch.columns() {
-            visit_data_buffers(&array.to_data(), &mut |buffer| {
+            let data = array.to_data();
+            let before = retained.len();
+            visit_data_buffers(&data, &mut |buffer| {
                 if buffer.capacity() != 0 {
                     retained.push(buffer.clone());
                 }
             });
+            column_datas.push((data, retained.len() > before));
         }
         if retained.is_empty() {
+            let empty = empty_owners();
             let columns = batch
                 .columns()
                 .iter()
                 .map(|array| FundedColumn {
                     array: Arc::clone(array),
-                    owners: Arc::from([]),
+                    owners: Arc::clone(&empty),
                 })
                 .collect();
             return Self::from_columns(schema, columns, row_count);
         }
         let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let mut columns = Vec::with_capacity(batch.num_columns());
-        for array in batch.columns() {
-            let data = array.to_data();
-            let mut col_has_backing = false;
-            visit_data_buffers(&data, &mut |buffer| {
-                if buffer.capacity() != 0 {
-                    col_has_backing = true;
-                }
-            });
+        let shared_owners: Arc<[Arc<FundedAllocation>]> = Arc::from([Arc::clone(&owner)]);
+        let empty = empty_owners();
+        let mut columns = Vec::with_capacity(num_columns);
+        for (array, (data, col_has_backing)) in batch.columns().iter().zip(column_datas) {
             if col_has_backing {
                 let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
-                columns.push(FundedColumn::from_parts(make_array(wrapped), [Arc::clone(&owner)]));
+                columns.push(FundedColumn {
+                    array: make_array(wrapped),
+                    owners: Arc::clone(&shared_owners),
+                });
             } else {
                 columns.push(FundedColumn {
                     array: Arc::clone(array),
-                    owners: Arc::from([]),
+                    owners: Arc::clone(&empty),
                 });
             }
         }
@@ -1091,26 +1095,52 @@ pub(crate) fn visit_data_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffe
     }
 }
 
+fn empty_owners() -> Arc<[Arc<FundedAllocation>]> {
+    static EMPTY: std::sync::OnceLock<Arc<[Arc<FundedAllocation>]>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::from([])))
+}
+
+fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
+    data.buffers().iter().any(|buffer| buffer.capacity() != 0)
+        || data.nulls().is_some_and(|nulls| nulls.buffer().capacity() != 0)
+        || data.child_data().iter().any(data_has_nonempty_buffer)
+}
+
 pub(crate) fn rewrap_array_data(
     data: ArrayData,
     wrap: &mut impl FnMut(&Buffer) -> Buffer,
 ) -> Result<ArrayData> {
+    if !data_has_nonempty_buffer(&data) {
+        return Ok(data);
+    }
     let buffers = data.buffers().iter().map(&mut *wrap).collect::<Vec<_>>();
     let nulls = data.nulls().map(|nulls| {
         let buffer = wrap(nulls.buffer());
         NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
     });
-    let children = data
-        .child_data()
-        .iter()
-        .map(|child| rewrap_array_data(child.clone(), wrap))
-        .collect::<Result<Vec<_>>>()?;
-    data.into_builder()
-        .buffers(buffers)
-        .child_data(children)
-        .nulls(nulls)
-        .build()
-        .map_err(super::arrow_error)
+    let children = if data.child_data().is_empty() {
+        Vec::new()
+    } else {
+        data.child_data()
+            .iter()
+            .map(|child| {
+                if data_has_nonempty_buffer(child) {
+                    rewrap_array_data(child.clone(), wrap)
+                } else {
+                    Ok(child.clone())
+                }
+            })
+            .collect::<Result<Vec<_>>>()?
+    };
+    // SAFETY: `data` is already a validated `ArrayData` and `wrap` preserves every buffer's exact
+    // pointer, byte length, alignment, and contents while replacing only its allocation owner.
+    Ok(unsafe {
+        data.into_builder()
+            .buffers(buffers)
+            .child_data(children)
+            .nulls(nulls)
+            .build_unchecked()
+    })
 }
 
 pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<()> {

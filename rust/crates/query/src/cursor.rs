@@ -335,8 +335,9 @@ impl PreparedQuery {
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, text: Option<&str>, fill_row_batches: bool) -> Result<QueryCursor> {
         if parameters.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
-        let context = context.open_statement(&dependencies(self.relation())).await?;
-        self.check_dependencies(&context)?;
+        let deps = dependencies(self.relation());
+        let context = context.open_statement(&deps).await?;
+        self.check_dependencies(&context, &deps)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
             bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))?).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
@@ -361,9 +362,10 @@ impl PreparedQuery {
         let temporary = context.memory.reserve(bound)?;
         let execution_types = declared_field_types(&self.declared(types.len(), EmissionMode::Execution)?, types, EmissionMode::Execution);
         let mut parameters = BoundParameters::from_arrow(batch, row, execution_types, &context.memory)?;
-        let context = context.open_statement(&dependencies(self.relation())).await?;
+        let deps = dependencies(self.relation());
+        let context = context.open_statement(&deps).await?;
         if let Some(claim) = claim { *claim = self.claim_footprint(&context, parameters.as_parameters()); }
-        self.check_dependencies(&context)?;
+        self.check_dependencies(&context, &deps)?;
         let schema = self.emit_result_schema(context.binding(), &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
         parameters.use_execution_budget(&context.memory);
@@ -374,8 +376,8 @@ impl PreparedQuery {
 
     fn allocation_bound(&self) -> Result<usize> { self.compiled.allocation_bound(self.relation()) }
 
-    fn check_dependencies(&self, context: &QueryContext) -> Result<()> {
-        for dependency in dependencies(self.relation()) {
+    fn check_dependencies(&self, context: &QueryContext, deps: &[&rtdb_plan::TableBinding]) -> Result<()> {
+        for dependency in deps {
             let Some(current) = context.catalog.table(&dependency.name)? else {
                 if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
                 return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
@@ -420,7 +422,9 @@ impl PreparedQuery {
         } else { None };
         let mut execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
         let mut context = context;
-        if let Some(bindings) = crate::text_score_admission::open(runtime_schema.relation(), &execution).await? {
+        if crate::text_score_admission::has_search_score(runtime_schema.relation())
+            && let Some(bindings) = crate::text_score_admission::open_boxed(runtime_schema.relation(), &execution).await?
+        {
             Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));
             execution.context = Arc::clone(&context);
         }
@@ -447,25 +451,53 @@ impl PreparedQuery {
         })).await.flatten().ok_or_else(cancelled)??;
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
-            match input {
-                QueryInput::Columns(ColumnOutput { mut input, .. }) => {
-                    while owner.run_until_cancelled(cancellation.run_until_cancelled(input.next_batch())).await.flatten().ok_or_else(cancelled)??.is_some() {
-                        context.check_cancelled()?;
-                    }
-                }
-                QueryInput::Rows { .. } | QueryInput::TypedRows(_) | QueryInput::Projection { .. } => return Err(invalid(crate::errors::ANALYSIS_INPUT, "Query analysis requires an execution cursor")),
-            }
-            let peak = context.memory.peak_bytes();
-            let reservation = context.memory.reserve(analysis.output_bound()?)?;
-            let rows = analysis.rows(peak)?;
-            let mut cursor = QueryCursor::from_rows_with_sample(schema.clone(), rows, context, reservation, sample)?;
-            cursor.query_span = query_span;
-            cursor.plan_reservation = self._plan_reservation.clone();
-            return Ok(cursor);
+            return finish_analyze_boxed(
+                schema.clone(),
+                analysis,
+                input,
+                context,
+                owner,
+                cancellation,
+                sample,
+                query_span,
+                self._plan_reservation.clone(),
+            ).await;
         }
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), positioned: Some(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
     }
+}
+
+#[cold]
+#[allow(clippy::too_many_arguments)]
+fn finish_analyze_boxed(
+    schema: Schema,
+    analysis: Arc<crate::analysis::AnalysisNode>,
+    input: QueryInput,
+    context: Arc<QueryContext>,
+    owner: tokio_util::sync::CancellationToken,
+    cancellation: tokio_util::sync::CancellationToken,
+    sample: Option<ExecutionSample>,
+    query_span: Option<crate::trace::QueryTrace>,
+    plan_reservation: Option<Arc<MemoryReservation>>,
+) -> futures::future::BoxFuture<'static, Result<QueryCursor>> {
+    Box::pin(async move {
+        match input {
+            QueryInput::Columns(ColumnOutput { mut input, .. }) => {
+                while owner.run_until_cancelled(cancellation.run_until_cancelled(input.next_batch())).await.flatten().ok_or_else(cancelled)??.is_some() {
+                    context.check_cancelled()?;
+                }
+            }
+            QueryInput::Rows { .. } | QueryInput::TypedRows(_) | QueryInput::Projection { .. } => return Err(invalid(crate::errors::ANALYSIS_INPUT, "Query analysis requires an execution cursor")),
+        }
+        let peak = context.memory.peak_bytes();
+        let reservation = context.memory.reserve(analysis.output_bound()?)?;
+        let rows = analysis.rows(peak)?;
+        let mut cursor = QueryCursor::from_rows_with_sample(schema, rows, context, reservation, sample)?;
+        cursor.query_span = query_span;
+        cursor.plan_reservation = plan_reservation;
+        Ok(cursor)
+    })
 }
 
 async fn measured_open<T>(context: Arc<QueryContext>, mut open: std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send + '_>>) -> Result<T> {
@@ -579,7 +611,7 @@ fn parameter_projection_expression(expression: &Expr) -> bool {
 fn dependencies(relation: &Relation) -> Vec<&rtdb_plan::TableBinding> {
     fn visit<'a>(relation: &'a Relation, found: &mut Vec<&'a rtdb_plan::TableBinding>) {
         if let RelationNode::Scan(scan) = relation.node() && !found.contains(&&scan.table) { found.push(&scan.table); }
-        for child in relation.children() { visit(child, found); }
+        relation.for_each_child(|child| visit(child, found));
     }
     let mut found = Vec::new();
     visit(relation, &mut found);

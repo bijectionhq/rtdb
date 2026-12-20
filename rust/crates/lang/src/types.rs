@@ -904,6 +904,29 @@ pub fn least_upper_bound(types: &[LogicalType]) -> Option<LogicalType> {
     let mut nullable = false;
     let mut current: Option<LogicalType> = None;
     for ty in types {
+        match ty {
+            LogicalType::Nothing => continue,
+            LogicalType::Null => {
+                nullable = true;
+                continue;
+            }
+            LogicalType::Scalar(_) => {
+                current = match current {
+                    None => Some(ty.clone()),
+                    Some(acc) => Some(lub_nonnull(&acc, ty)?),
+                };
+                continue;
+            }
+            LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_)) => {
+                nullable = true;
+                current = match current {
+                    None => Some(inner.as_ref().clone()),
+                    Some(acc) => Some(lub_nonnull(&acc, inner)?),
+                };
+                continue;
+            }
+            _ => {}
+        }
         for leg in ty.legs() {
             if leg == LogicalType::Null {
                 nullable = true;
@@ -946,10 +969,7 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
 }
 
 fn validate_vector_order_family(ty: &LogicalType) -> Result<()> {
-    let legs = ty.legs();
-    if legs.contains(&LogicalType::Scalar(ScalarType::Utf8))
-        && legs.iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if is_numeric_scalar(scalar)))
-    {
+    if ty.contains_scalar(&ScalarType::Utf8) && ty.any_scalar_leg(is_numeric_scalar) {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "An ordered vector cannot mix text and numbers"));
     }
     Ok(())
@@ -1004,6 +1024,14 @@ fn validate_comparison_pairs(
     right: &LogicalType,
     validate: impl Fn(&LogicalType, &LogicalType) -> Result<()>,
 ) -> Result<()> {
+    if matches!(left, LogicalType::Null | LogicalType::Nothing)
+        || matches!(right, LogicalType::Null | LogicalType::Nothing)
+    {
+        return Ok(());
+    }
+    if matches!(left, LogicalType::Scalar(_)) && matches!(right, LogicalType::Scalar(_)) {
+        return validate(left, right);
+    }
     for l in left.legs() {
         for r in right.legs() {
             if l == LogicalType::Null || r == LogicalType::Null {
@@ -1052,6 +1080,11 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
 
 /// Validates SQL equality legality across two logical types (refusing Set/Set equality).
 pub fn validate_equality_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
+    if matches!(left, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
+        && matches!(right, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
+    {
+        return Ok(());
+    }
     for l in left.legs() {
         for r in right.legs() {
             if l == LogicalType::Null || r == LogicalType::Null {

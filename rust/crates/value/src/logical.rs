@@ -86,9 +86,72 @@ impl LogicalType {
 
     /// Whether this type admits text and no non-text values besides null.
     pub fn is_clear_search_text(&self) -> bool {
-        let legs = self.legs();
-        legs.contains(&Self::Scalar(ScalarType::Utf8))
-            && legs.iter().all(|leg| matches!(leg, Self::Scalar(ScalarType::Utf8) | Self::Null))
+        self.contains_scalar(&ScalarType::Utf8)
+            && self.all_legs_match(|leg| matches!(leg, Self::Scalar(ScalarType::Utf8) | Self::Null))
+    }
+
+    /// True when this type is already a single unencoded leaf leg (`Null` or `Scalar`).
+    pub fn is_plain_leg(&self) -> bool {
+        matches!(self, Self::Null | Self::Scalar(_))
+    }
+
+    /// True when this type's unencoded legs are exactly `{Null}` without allocating a set.
+    pub fn is_only_null(&self) -> bool {
+        match self {
+            Self::Null => true,
+            Self::Nothing => false,
+            Self::Maybe(value) => matches!(value.as_ref(), Self::Nothing) || value.is_only_null(),
+            Self::RunEndEncoded { value, .. } => value.is_only_null(),
+            Self::Union(legs) => {
+                let mut saw_null = false;
+                for leg in legs {
+                    if matches!(leg, Self::Nothing) {
+                        continue;
+                    }
+                    if !leg.is_only_null() {
+                        return false;
+                    }
+                    saw_null = true;
+                }
+                saw_null
+            }
+            _ => false,
+        }
+    }
+
+    /// True when any unencoded leg equals `Self::Scalar(scalar)` without allocating.
+    pub fn contains_scalar(&self, scalar: &ScalarType) -> bool {
+        self.any_scalar_leg(|leg| leg == scalar)
+    }
+
+    /// True when any unencoded scalar leg satisfies `predicate` without allocating.
+    pub fn any_scalar_leg(&self, mut predicate: impl FnMut(&ScalarType) -> bool) -> bool {
+        self.any_scalar_leg_ref(&mut predicate)
+    }
+
+    fn any_scalar_leg_ref(&self, predicate: &mut impl FnMut(&ScalarType) -> bool) -> bool {
+        match self {
+            Self::Scalar(scalar) => predicate(scalar),
+            Self::Maybe(value) | Self::RunEndEncoded { value, .. } => value.any_scalar_leg_ref(predicate),
+            Self::Union(legs) => legs.iter().any(|leg| leg.any_scalar_leg_ref(predicate)),
+            _ => false,
+        }
+    }
+
+    /// True when every unencoded leg satisfies `predicate` without allocating a set.
+    pub fn all_legs_match(&self, mut predicate: impl FnMut(&Self) -> bool) -> bool {
+        self.all_legs_match_ref(&mut predicate)
+    }
+
+    fn all_legs_match_ref(&self, predicate: &mut impl FnMut(&Self) -> bool) -> bool {
+        match self {
+            Self::Nothing => true,
+            Self::Null | Self::Scalar(_) => predicate(self),
+            Self::Maybe(value) => value.all_legs_match_ref(predicate) && predicate(&Self::Null),
+            Self::RunEndEncoded { value, .. } => value.all_legs_match_ref(predicate),
+            Self::Union(legs) => legs.iter().all(|leg| leg.all_legs_match_ref(predicate)),
+            other => predicate(&other.unencoded()),
+        }
     }
 
     /// Includes inline storage and owned capacities, with conservative tree-node overhead.
@@ -110,6 +173,24 @@ impl LogicalType {
 
     pub fn list(element: Self) -> Self { Self::List { kind: ListKind::List, element: Box::new(element) } }
 
+    /// Visits every unencoded non-bottom value leg in first-seen order without allocating a set.
+    fn visit_unencoded_legs(&self, f: &mut impl FnMut(Self)) {
+        match self {
+            Self::Nothing => {}
+            Self::Maybe(value) => {
+                value.visit_unencoded_legs(f);
+                f(Self::Null);
+            }
+            Self::Union(values) => {
+                for value in values {
+                    value.visit_unencoded_legs(f);
+                }
+            }
+            Self::RunEndEncoded { value, .. } => value.visit_unencoded_legs(f),
+            value => f(value.unencoded()),
+        }
+    }
+
     /// Returns value kinds with physical encodings removed at every depth, in the order they were first seen.
     pub fn legs(&self) -> OrderedSet<Self> {
         match self {
@@ -124,22 +205,93 @@ impl LogicalType {
     /// An empty leg set denotes an unknown prepared parameter and yields `Null`.
     /// The lattice join retains `Nothing` when no input contributes a leg.
     pub fn from_legs(legs: impl IntoIterator<Item = Self>) -> Self {
-        Self::from_legs_set(legs.into_iter().flat_map(|leg| leg.legs()).collect())
+        let mut iter = legs.into_iter();
+        let Some(first) = iter.next() else { return Self::Null; };
+        let Some(second) = iter.next() else {
+            return match first {
+                Self::Nothing | Self::Null => Self::Null,
+                Self::Scalar(_) => first,
+                other => Self::from_unencoded_legs([other.unencoded()]),
+            };
+        };
+        Self::from_unencoded_legs(
+            [first, second]
+                .into_iter()
+                .chain(iter)
+                .map(|leg| leg.unencoded()),
+        )
     }
 
     /// `from_legs` for inputs whose leaves are already unencoded, so nested types are not rebuilt again.
     fn from_unencoded_legs(legs: impl IntoIterator<Item = Self>) -> Self {
-        fn flatten(leg: LogicalType, out: &mut OrderedSet<LogicalType>) {
+        let mut nullable = false;
+        let mut single: Option<Self> = None;
+        let mut flat: Option<OrderedSet<Self>> = None;
+        fn push(leg: LogicalType, nullable: &mut bool, single: &mut Option<LogicalType>, flat: &mut Option<OrderedSet<LogicalType>>) {
             match leg {
                 LogicalType::Nothing => {}
-                LogicalType::Maybe(value) => { flatten(*value, out); out.insert(LogicalType::Null); }
-                LogicalType::Union(values) => for value in values { flatten(value, out); },
-                value => { out.insert(value); }
+                LogicalType::Null => {
+                    *nullable = true;
+                    if let Some(set) = flat.as_mut() {
+                        set.insert(LogicalType::Null);
+                    }
+                }
+                LogicalType::Maybe(value) => {
+                    push(*value, nullable, single, flat);
+                    push(LogicalType::Null, nullable, single, flat);
+                }
+                LogicalType::Union(values) => {
+                    for value in values {
+                        push(value, nullable, single, flat);
+                    }
+                }
+                value => {
+                    if let Some(set) = flat.as_mut() {
+                        set.insert(value);
+                    } else if let Some(existing) = single.as_ref() {
+                        if existing != &value {
+                            let mut set = OrderedSet::new();
+                            if *nullable {
+                                // Preserve null-before-second-leg ordering only when null arrived first.
+                                // When single was present before null, single goes first.
+                                set.insert(single.take().unwrap());
+                                set.insert(LogicalType::Null);
+                            } else {
+                                set.insert(single.take().unwrap());
+                            }
+                            set.insert(value);
+                            *flat = Some(set);
+                        }
+                    } else if *nullable {
+                        // Null was seen before this first non-null value; remember order in case a second non-null arrives.
+                        *single = Some(value);
+                    } else {
+                        *single = Some(value);
+                    }
+                }
             }
         }
-        let mut flat = OrderedSet::new();
-        for leg in legs { flatten(leg, &mut flat); }
-        Self::from_legs_set(flat)
+        let mut null_before_single = false;
+        for leg in legs {
+            if single.is_none() && flat.is_none() && !nullable && matches!(leg, LogicalType::Null) {
+                null_before_single = true;
+            }
+            if flat.is_none() && null_before_single && single.is_some() && !matches!(leg, LogicalType::Nothing | LogicalType::Null) {
+                let mut set = OrderedSet::new();
+                set.insert(LogicalType::Null);
+                set.insert(single.take().unwrap());
+                flat = Some(set);
+            }
+            push(leg, &mut nullable, &mut single, &mut flat);
+        }
+        if let Some(set) = flat {
+            return Self::from_legs_set(set);
+        }
+        match (single, nullable) {
+            (None, _) => Self::Null,
+            (Some(value), false) => value,
+            (Some(value), true) => Self::Maybe(Box::new(value)),
+        }
     }
 
     /// A union keeps its null leg where it was first seen.
@@ -164,7 +316,32 @@ impl LogicalType {
         }
     }
 
-    pub fn nullable(&self) -> bool { self.legs().contains(&Self::Null) }
+    pub fn nullable(&self) -> bool {
+        match self {
+            Self::Null | Self::Maybe(_) => true,
+            Self::RunEndEncoded { value, .. } => value.nullable(),
+            Self::Union(legs) => legs.iter().any(Self::nullable),
+            _ => false,
+        }
+    }
+
+    pub fn is_unencoded(&self) -> bool {
+        match self {
+            Self::Nothing | Self::Null | Self::Scalar(_) => true,
+            Self::RunEndEncoded { .. } => false,
+            Self::List { element, .. } | Self::Maybe(element) => element.is_unencoded(),
+            Self::Struct(children) => children.values().all(Self::is_unencoded),
+            Self::Union(legs) => legs.iter().all(Self::is_unencoded),
+        }
+    }
+
+    pub fn as_unencoded(&self) -> std::borrow::Cow<'_, Self> {
+        if self.is_unencoded() {
+            std::borrow::Cow::Borrowed(self)
+        } else {
+            std::borrow::Cow::Owned(self.unencoded())
+        }
+    }
 
     pub fn unencoded(&self) -> Self {
         match self {
@@ -194,7 +371,23 @@ impl LogicalType {
         if has_put_rows { Self::Null } else { Self::Nothing }
     }
 
-    pub fn join(&self, other: &Self) -> Self { Self::join_all([self, other]) }
+    pub fn join(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Scalar(a), Self::Scalar(b)) if a == b => self.clone(),
+            (Self::Nothing, other) => other.unencoded(),
+            (this, Self::Nothing) => this.unencoded(),
+            (Self::Null, Self::Null) => Self::Null,
+            (Self::Scalar(_), Self::Null) => Self::Maybe(Box::new(self.clone())),
+            (Self::Null, Self::Scalar(_)) => Self::Maybe(Box::new(other.clone())),
+            (Self::Maybe(a), Self::Scalar(b)) if matches!(a.as_ref(), Self::Scalar(x) if x == b) => self.clone(),
+            (Self::Scalar(a), Self::Maybe(b)) if matches!(b.as_ref(), Self::Scalar(x) if x == a) => other.clone(),
+            (Self::Maybe(a), Self::Maybe(b)) if matches!((a.as_ref(), b.as_ref()), (Self::Scalar(x), Self::Scalar(y)) if x == y) => self.clone(),
+            (Self::Maybe(a), Self::Null) if matches!(a.as_ref(), Self::Scalar(_)) => self.clone(),
+            (Self::Null, Self::Maybe(b)) if matches!(b.as_ref(), Self::Scalar(_)) => other.clone(),
+            (a, b) if a == b && a.is_unencoded() => a.clone(),
+            _ => Self::join_all([self, other]),
+        }
+    }
 
     pub fn join_all<'a>(types: impl IntoIterator<Item = &'a Self>) -> Self {
         Self::join_iter(&mut types.into_iter())
@@ -206,7 +399,7 @@ impl LogicalType {
         let mut slots: Vec<Slot> = Vec::new();
         let mut structs: Vec<StructFields<Self>> = Vec::new();
         for ty in types {
-            for leg in ty.legs() {
+            ty.visit_unencoded_legs(&mut |leg| {
                 match leg {
                     Self::List { kind, element } => match slots.iter_mut().find_map(|slot| match slot { Slot::List(existing, old) if *existing == kind => Some(old), _ => None }) {
                         Some(old) => *old = old.join(&element),
@@ -218,33 +411,51 @@ impl LogicalType {
                     }
                     other => if !slots.iter().any(|slot| matches!(slot, Slot::Leg(existing) if *existing == other)) { slots.push(Slot::Leg(other)); },
                 }
-            }
+            });
         }
         if slots.is_empty() { return Self::Nothing; }
         let mut merged_struct = (!structs.is_empty()).then(|| {
             let names: OrderedSet<&String> = structs.iter().flat_map(|fields| fields.keys()).collect();
             names.into_iter().map(|name| (name.clone(), Self::join_iter(&mut structs.iter().map(|fields| fields.get(name).unwrap_or(&Self::Null))))).collect::<StructFields<_>>()
         });
-        Self::from_legs(slots.into_iter().map(|slot| match slot {
+        Self::from_unencoded_legs(slots.into_iter().map(|slot| match slot {
             Slot::Leg(leg) => leg,
             Slot::List(kind, element) => Self::List { kind, element: Box::new(element) },
             Slot::Struct => Self::Struct(merged_struct.take().unwrap_or_default()),
-        }).collect::<Vec<_>>())
+        }))
     }
 
     /// Returns the computation type in the numeric/temporal promotion order.
     /// This is separate from the lattice join: joining `I32` and `I64` retains two legs.
     pub fn least_upper_bound(types: &[Self]) -> Option<Self> {
-        let legs: Vec<_> = types.iter().flat_map(Self::legs).filter(|ty| *ty != Self::Null).collect();
-        let mut iter = legs.into_iter();
-        let Some(mut result) = iter.next() else {
-            return Some(if types.iter().all(|ty| ty.legs().is_empty()) { Self::Nothing } else { Self::Null });
-        };
-        for next in iter {
-            let (Self::Scalar(left), Self::Scalar(right)) = (result, next) else { return None; };
-            result = Self::Scalar(left.promote(&right)?);
+        let mut result: Option<Self> = None;
+        let mut any_leg = false;
+        let mut failed = false;
+        for ty in types {
+            ty.visit_unencoded_legs(&mut |leg| {
+                any_leg = true;
+                if failed || leg == Self::Null {
+                    return;
+                }
+                match result.take() {
+                    None => result = Some(leg),
+                    Some(prev) => match (prev, leg) {
+                        (Self::Scalar(left), Self::Scalar(right)) => match left.promote(&right) {
+                            Some(promoted) => result = Some(Self::Scalar(promoted)),
+                            None => failed = true,
+                        },
+                        _ => failed = true,
+                    },
+                }
+            });
+            if failed {
+                return None;
+            }
         }
-        Some(result)
+        match result {
+            Some(ty) => Some(ty),
+            None => Some(if !any_leg { Self::Nothing } else { Self::Null }),
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -258,7 +469,7 @@ impl LogicalType {
                     return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "A union requires at least two non-null legs"));
                 }
                 for leg in legs {
-                    if !matches!(leg, Self::Null | Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) || leg.unencoded() != *leg {
+                    if !matches!(leg, Self::Null | Self::Scalar(_) | Self::List { .. } | Self::Struct(_)) || !leg.is_unencoded() {
                         return Err(Anomaly::from_code(crate::errors::INVALID_TYPE, "Union legs must be plain monomorphic types"));
                     }
                     leg.validate()?;

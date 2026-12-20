@@ -117,22 +117,10 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<rtdb_columnar::BoxBatchCursor>> {
-    use {rtdb_columnar::BoxBatchCursor, rtdb_query_operators::single_batch, rtdb_query_operators::sort::BatchSort};
+    use rtdb_columnar::BoxBatchCursor;
 
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
-        Op::Values { rows } => {
-            let batch = if rtdb_query_operators::literals::supports_literal_rows(rows) {
-                rtdb_query_operators::literals::materialize_literal_rows(rows, execution.context.as_ref())?
-            } else {
-                materialize_columns(rows, runtime.schema().len(), &execution.expressions()).await?
-            };
-            Ok(Some(single_batch(batch, execution.context)))
-        }
-        Op::List { expr, page_rows, .. } => {
-            let cursor = execution.open_list(expr.clone(), page_rows).await?;
-            Ok(Some(Box::new(cursor)))
-        }
         Op::ArrowLiteralPages { .. } => {
             Ok(Some(Box::new(ArrowLiteralCursor::new(Arc::clone(&physical), execution.context))))
         }
@@ -142,28 +130,12 @@ async fn build_batches_at(
         Op::Scan { scan, source: TableSource::Stored, .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
-            let cursor = crate::scan::ScanCursor::open(scan.clone(), execution.clone(), pushdowns).await?;
+            let cursor = open_stored_scan_boxed(scan.clone(), execution.clone(), pushdowns).await?;
             let batches: BoxBatchCursor = match filter {
                 Some(predicates) => cursor.filtered(predicates, execution)?,
                 None => Box::new(cursor),
             };
             Ok(Some(batches))
-        }
-        Op::Scan { scan, source: TableSource::System(id), .. } => {
-            let batches = open_system_relation(scan, id, &runtime, execution).await?;
-            Ok(Some(batches))
-        }
-        Op::ColumnTable { expr, .. } => {
-            let expressions = execution.expressions();
-            let cursor = if let Expr::Parameter { index, .. } = expr
-                && let Some(input) = rtdb_query_operators::column_table::open_arrow(&expressions, *index)?
-            {
-                input
-            } else {
-                let input = Box::new(execution.open_list(expr.clone(), None).await?);
-                rtdb_query_operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await?
-            };
-            Ok(Some(cursor))
         }
         Op::Filter { predicate, row_number_limit } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
@@ -240,6 +212,62 @@ async fn build_batches_at(
                 .preserving_remaining(true);
             Ok(Some(Box::new(expressions)))
         }
+        Op::Limit { offset, fetch, .. } => {
+            let Some(input) = open_batch_cursor(runtime.child(0)?, execution.child(0), None).await? else { return Ok(None); };
+            let offset = row_limit_boxed(offset.as_ref(), &execution).await?.unwrap_or(0);
+            let remaining = row_limit_boxed(fetch.as_ref(), &execution).await?;
+            let limit = BatchLimit::new(input, offset, remaining, execution.context);
+            Ok(Some(Box::new(limit)))
+        }
+        _ => build_complex_batches(runtime, execution, pushdowns, count_join_rows, row_number_limit).await,
+    }
+}
+
+#[cold]
+fn build_complex_batches(
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+) -> futures::future::BoxFuture<'static, Result<Option<rtdb_columnar::BoxBatchCursor>>> {
+    Box::pin(build_complex_batches_inner(runtime, execution, pushdowns, count_join_rows, row_number_limit))
+}
+
+#[cold]
+async fn build_complex_batches_inner(
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
+    count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
+) -> Result<Option<rtdb_columnar::BoxBatchCursor>> {
+    use {rtdb_columnar::BoxBatchCursor, rtdb_query_operators::single_batch, rtdb_query_operators::sort::BatchSort};
+
+    let physical = Arc::clone(runtime.physical());
+    match physical.operator() {
+        Op::Values { rows } => {
+            let batch = if rtdb_query_operators::literals::supports_literal_rows(rows) {
+                rtdb_query_operators::literals::materialize_literal_rows(rows, execution.context.as_ref())?
+            } else {
+                materialize_columns(rows, runtime.schema().len(), &execution.expressions()).await?
+            };
+            Ok(Some(single_batch(batch, execution.context)))
+        }
+        Op::List { expr, page_rows, .. } => {
+            let cursor = execution.open_list(expr.clone(), page_rows).await?;
+            Ok(Some(Box::new(cursor)))
+        }
+        Op::Scan { scan, source: TableSource::System(id), .. } => {
+            let batches = open_system_relation(scan, id, &runtime, execution).await?;
+            Ok(Some(batches))
+        }
+        Op::ColumnTable { expr, .. } => {
+            let expressions = execution.expressions();
+            let cursor = if let Expr::Parameter { index, .. } = expr
+                && let Some(input) = rtdb_query_operators::column_table::open_arrow(&expressions, *index)?
+            {
+                input
+            } else {
+                let input = Box::new(execution.open_list(expr.clone(), None).await?);
+                rtdb_query_operators::column_table::collect_list_pages(input, Arc::clone(&execution.context)).await?
+            };
+            Ok(Some(cursor))
+        }
         Op::Set { operator, all, .. } => {
             let left = runtime.child(0)?;
             let right = runtime.child(1)?;
@@ -262,13 +290,6 @@ async fn build_batches_at(
             let input = BatchSet::new(left, right, operator,
                 all, runtime, execution.context, spill);
             Ok(Some(Box::new(input)))
-        }
-        Op::Limit { offset, fetch, .. } => {
-            let Some(input) = open_batch_cursor(runtime.child(0)?, execution.child(0), None).await? else { return Ok(None); };
-            let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
-            let remaining = row_limit(fetch.as_ref(), &execution).await?;
-            let limit = BatchLimit::new(input, offset, remaining, execution.context);
-            Ok(Some(Box::new(limit)))
         }
         Op::Unnest { expr, ordinality, outer, .. } => {
             let child = runtime.child(0)?;
@@ -543,6 +564,14 @@ async fn build_batches_at(
             let join = if count_join_rows { join.counting_rows() } else { join };
             Ok(Some(Box::new(join) as rtdb_columnar::BoxBatchCursor))
         }
+        Op::ArrowLiteralPages { .. }
+        | Op::LiteralPages { .. }
+        | Op::Scan { source: TableSource::Stored, .. }
+        | Op::Filter { .. }
+        | Op::Project { .. }
+        | Op::Rename { .. }
+        | Op::Extend { .. }
+        | Op::Limit { .. } => unreachable!("handled in build_batches_at"),
     }
 }
 
@@ -743,6 +772,22 @@ async fn open_system_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::SystemRelat
     };
     let batches = rtdb_query_operators::expressions::retain_batch_state(batches, reservation);
     Ok(crate::trace::wrap_batches(crate::analysis::wrap_batches(batches, analysis.clone(), &context), analysis, runtime.physical(), &context))
+}
+
+fn open_stored_scan_boxed(
+    scan: rtdb_plan::Scan,
+    execution: Execution,
+    pushdowns: Option<Arc<Pushdowns>>,
+) -> futures::future::BoxFuture<'static, Result<crate::scan::ScanCursor>> {
+    Box::pin(crate::scan::ScanCursor::open(scan, execution, pushdowns))
+}
+
+#[cold]
+fn row_limit_boxed<'a>(
+    expr: Option<&'a Expr>,
+    execution: &'a Execution,
+) -> futures::future::BoxFuture<'a, Result<Option<u64>>> {
+    Box::pin(row_limit(expr, execution))
 }
 
 async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<u64>> {

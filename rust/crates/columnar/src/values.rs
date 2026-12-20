@@ -52,17 +52,17 @@ fn unbounded_value_budget() -> Arc<MemoryBudget> {
 
 /// Whether values belong to a column type: joining a value's type into the column's leaves it unchanged.
 /// Built once per column so that each value is checked against the type without re-deriving it.
-pub(crate) struct Admission { plain: LogicalType, join_normal: bool }
+pub(crate) struct Admission<'a> { plain: std::borrow::Cow<'a, LogicalType>, join_normal: bool }
 
-impl Admission {
-    pub(crate) fn new(logical: &LogicalType) -> Self {
-        let plain = logical.unencoded();
+impl<'a> Admission<'a> {
+    pub(crate) fn new(logical: &'a LogicalType) -> Self {
+        let plain = logical.as_unencoded();
         let join_normal = join_normal(&plain);
         Self { plain, join_normal }
     }
 
     pub(crate) fn accepts(&self, value: &Value) -> bool {
-        let plain = &self.plain;
+        let plain = self.plain.as_ref();
         if matches!(value, Value::Undefined) { return matches!(plain, LogicalType::Nothing); }
         if self.join_normal { return covers(plain, value); }
         let actual = value.logical_type();
@@ -95,16 +95,19 @@ fn join_normal(ty: &LogicalType) -> bool {
 
 /// `plain.join(value.logical_type()) == plain` for a join-normal `plain`, without building the value's type.
 fn covers(plain: &LogicalType, value: &Value) -> bool {
-    let legs: Vec<&LogicalType> = match (plain, value) {
+    match (plain, value) {
         (_, Value::Undefined) => return true,
         (LogicalType::Null | LogicalType::Maybe(_), Value::Null) => return true,
         (LogicalType::Union(legs), Value::Null) => return legs.contains(&LogicalType::Null),
         (_, Value::Null) => return false,
         (LogicalType::Nothing, _) => return false,
-        (LogicalType::Maybe(inner), _) => vec![inner.as_ref()],
-        (LogicalType::Union(legs), _) => legs.iter().collect(),
-        (leg, _) => vec![leg],
-    };
+        (LogicalType::Maybe(inner), _) => return covers_leg(inner, value),
+        (LogicalType::Union(legs), _) => return legs.iter().any(|leg| covers_leg(leg, value)),
+        (leg, _) => covers_leg(leg, value),
+    }
+}
+
+fn covers_leg(leg: &LogicalType, value: &Value) -> bool {
     let nullable = |ty: &LogicalType| match ty {
         LogicalType::Null | LogicalType::Maybe(_) => true,
         LogicalType::Union(legs) => legs.contains(&LogicalType::Null),
@@ -115,7 +118,7 @@ fn covers(plain: &LogicalType, value: &Value) -> bool {
             let kind = if matches!(value, Value::FixedSizeList(_)) {
                 ListKind::FixedSizeList(i32::try_from(values.len()).unwrap_or(i32::MAX))
             } else { ListKind::List };
-            legs.iter().any(|leg| match leg {
+            match leg {
                 LogicalType::List { kind: expected, element } if *expected == kind => {
                     match values.view() {
                         rtdb_value::list_value::ListView::Values(values) => values.iter().all(|value| covers(element, value)),
@@ -126,12 +129,12 @@ fn covers(plain: &LogicalType, value: &Value) -> bool {
                     }
                 }
                 _ => false,
-            })
+            }
         }
         Value::Set(values) => {
-            legs.iter().any(|leg| matches!(leg, LogicalType::List { kind, element } if *kind == ListKind::Set && values.iter().all(|value| covers(element, value))))
+            matches!(leg, LogicalType::List { kind, element } if *kind == ListKind::Set && values.iter().all(|value| covers(element, value)))
         }
-        Value::Map { entries, sorted } => legs.iter().any(|leg| match leg {
+        Value::Map { entries, sorted } => match leg {
             LogicalType::List { kind: ListKind::Map { sorted: expected }, element } => match element.as_ref() {
                 LogicalType::Struct(fields) => expected == sorted
                     && fields.iter().all(|(name, ty)| name == "key" || name == "value" || nullable(ty))
@@ -142,15 +145,15 @@ fn covers(plain: &LogicalType, value: &Value) -> bool {
                 _ => false,
             },
             _ => false,
-        }),
-        Value::Struct(values) => legs.iter().any(|leg| match leg {
+        },
+        Value::Struct(values) => match leg {
             LogicalType::Struct(fields) => values.iter().all(|(name, value)| fields.get(name).is_some_and(|ty| covers(ty, value)))
                 && fields.iter().all(|(name, ty)| values.contains_key(name) || nullable(ty)),
             _ => false,
-        }),
+        },
         value => match value.logical_type() {
-            LogicalType::Scalar(actual) => legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(scalar) if *scalar == actual)),
-            actual => plain.join(&actual) == *plain,
+            LogicalType::Scalar(actual) => matches!(leg, LogicalType::Scalar(scalar) if *scalar == actual),
+            actual => leg.join(&actual) == *leg,
         },
     }
 }

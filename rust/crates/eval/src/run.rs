@@ -1116,7 +1116,7 @@ fn statically_present(node: &ProgramNode) -> bool {
 fn requires_numeric_payload(node: &ProgramNode) -> bool {
     let ty = node.data_type();
     *ty == LogicalType::Nothing || selects_payload(node)
-        || ty.legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(scalar) if rtdb_lang::types::is_numeric_scalar(scalar)))
+        || ty.any_scalar_leg(rtdb_lang::types::is_numeric_scalar)
 }
 
 fn unary_static_predicate(op: UnaryOp, input: &ProgramNode) -> Option<bool> {
@@ -1124,7 +1124,7 @@ fn unary_static_predicate(op: UnaryOp, input: &ProgramNode) -> Option<bool> {
     match op {
         UnaryOp::IsNull | UnaryOp::IsUnknown if statically_present(input) => Some(false),
         UnaryOp::IsNotNull if statically_present(input) => Some(true),
-        UnaryOp::IsTrue | UnaryOp::IsFalse if !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
+        UnaryOp::IsTrue | UnaryOp::IsFalse if !ty.contains_scalar(&ScalarType::Bool)
             && *ty != LogicalType::Nothing && !selects_payload(input) => Some(false),
         _ => None,
     }

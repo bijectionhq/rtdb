@@ -1301,9 +1301,18 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 }
             }
         }
-        let mut columns = Vec::new();
+        let mut columns = Vec::with_capacity(requested.len());
         let mut periods = Vec::new();
-        let mut output = Vec::new();
+        let mut output = Vec::with_capacity(requested.len());
+        let field_qualifier = if purpose == TablePurpose::Query {
+            ColumnQualifier::BaseTable {
+                database: Arc::from(binding.name.database.as_str()),
+                schema: Arc::from(binding.name.table.schema.as_str()),
+                alias: Arc::from(qualifier.as_str()),
+            }
+        } else {
+            ColumnQualifier::Alias(Arc::from(qualifier.as_str()))
+        };
         for name in requested {
             let period = rtdb_format::Period::from_name(name.as_str()).is_some();
             let ty = match name.as_str() {
@@ -1315,14 +1324,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 }
                 _ => binding.scan_column_type(&name),
             };
-            let mut field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), ty)?;
-            if purpose == TablePurpose::Query {
-                field.qualifier = Some(ColumnQualifier::BaseTable {
-                    database: binding.name.database.clone(),
-                    schema: binding.name.table.schema.clone(),
-                    alias: qualifier.clone(),
-                });
-            }
+            let mut field = self.expressions.ids.field(name.clone(), None, ty)?;
+            field.qualifier = Some(field_qualifier.clone());
             if !visible.contains(&name) {
                 self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly);
             }
@@ -1762,7 +1765,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .collect::<Result<Vec<_>>>()?;
         let alias_name = identifier(&alias.name).normalized();
         let symbol = self.expressions.ids.symbol(&alias_name)?;
-        let qualifier = ColumnQualifier::ScopedAlias { alias: alias_name, symbol };
+        let qualifier = ColumnQualifier::ScopedAlias { alias: Arc::from(alias_name), symbol: Arc::from(symbol) };
         let element_name = match alias.columns.first() {
             Some(column) => identifier(column).normalized(),
             None => self

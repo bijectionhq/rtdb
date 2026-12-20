@@ -284,33 +284,84 @@ fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) 
 fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
     match relation.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let expressions = expressions.iter().filter(|named| required.contains(&named.field.id)).cloned().collect::<Vec<_>>();
-            let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            let input = prune(Arc::clone(input), &columns, ids)?;
-            let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
+            let all_kept = expressions.iter().all(|named| required.contains(&named.field.id));
+            let mut columns = BTreeSet::new();
+            for named in expressions {
+                if all_kept || required.contains(&named.field.id) {
+                    named.expr.visit(&mut |expr| match expr {
+                        Expr::Column { id, .. } => { columns.insert(*id); }
+                        Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
+                        _ => {}
+                    });
+                }
+            }
+            let new_input = prune(Arc::clone(input), &columns, ids)?;
+            if all_kept && Arc::ptr_eq(&new_input, input) {
+                match relation.node() {
+                    RelationNode::Rename { .. } => return Ok(relation),
+                    RelationNode::Project { .. } if superseded(expressions, &new_input).is_none() => return Ok(relation),
+                    _ => {}
+                }
+            }
+            let expressions = if all_kept {
+                expressions.clone()
+            } else {
+                expressions.iter().filter(|named| required.contains(&named.field.id)).cloned().collect::<Vec<_>>()
+            };
+            let schema = if all_kept {
+                relation.schema().clone()
+            } else {
+                Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?
+            };
             let node = match relation.node() {
-                RelationNode::Rename { prefix, .. } => RelationNode::Rename { input, prefix: prefix.clone(), expressions },
-                _ => match superseded(&expressions, &input) {
+                RelationNode::Rename { prefix, .. } => RelationNode::Rename { input: new_input, prefix: prefix.clone(), expressions },
+                _ => match superseded(&expressions, &new_input) {
                     Some((input, expressions)) => RelationNode::Project { input, expressions },
-                    None => RelationNode::Project { input, expressions },
+                    None => RelationNode::Project { input: new_input, expressions },
                 },
             };
             Ok(Arc::new(Relation::new(schema, node)?))
         }
         RelationNode::Extend { input, expressions } => {
             let mut columns = required.clone();
-            columns.extend(expressions.iter().flat_map(|named| named.expr.referenced_columns()));
-            let input = prune(Arc::clone(input), &columns, ids)?;
-            Ok(Arc::new(input.extend(expressions.clone())?))
+            for named in expressions {
+                named.expr.visit(&mut |expr| match expr {
+                    Expr::Column { id, .. } => { columns.insert(*id); }
+                    Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
+                    _ => {}
+                });
+            }
+            let new_input = prune(Arc::clone(input), &columns, ids)?;
+            if Arc::ptr_eq(&new_input, input) {
+                return Ok(relation);
+            }
+            Ok(Arc::new(new_input.extend(expressions.clone())?))
         }
         RelationNode::Filter { input, predicate } => {
-            let mut columns = required.clone(); columns.extend(predicate.referenced_columns());
+            let mut columns = required.clone();
+            predicate.visit(&mut |expr| match expr {
+                Expr::Column { id, .. } => { columns.insert(*id); }
+                Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
+                _ => {}
+            });
             let input = prune(Arc::clone(input), &columns, ids)?;
             select(input, predicate.clone())
         }
         RelationNode::Scan(scan) => {
+            let mut columns = required.clone();
+            for predicate in &scan.predicates {
+                predicate.visit(&mut |expr| match expr {
+                    Expr::Column { id, .. } => { columns.insert(*id); }
+                    Expr::RowCopy(fields) => columns.extend(fields.iter().map(|field| field.id)),
+                    _ => {}
+                });
+            }
+            if scan.columns.iter().all(|field| columns.contains(&field.id))
+                && scan.nullness.iter().all(|id| columns.contains(id))
+            {
+                return Ok(relation);
+            }
             let mut scan = scan.clone();
-            let mut columns = required.clone(); for predicate in &scan.predicates { columns.extend(predicate.referenced_columns()); }
             scan.columns.retain(|field| columns.contains(&field.id));
             scan.nullness.retain(|id| columns.contains(id));
             Ok(Arc::new(Relation::scan(scan)?))

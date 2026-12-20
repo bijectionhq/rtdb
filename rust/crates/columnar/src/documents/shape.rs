@@ -524,7 +524,7 @@ fn gather_document_column(
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
     use crate::{copy_nullable_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes};
 
-    if ty.unencoded() != *ty
+    if !ty.is_unencoded()
         || !cells.iter().flatten().any(|cell| matches!(cell, DocumentCell::Arrow { .. })) {
         return Ok(None);
     }

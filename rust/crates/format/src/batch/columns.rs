@@ -23,9 +23,9 @@ pub(super) fn gather_column<E: EncodedEvent>(
     if documents.first().is_none_or(|doc| doc.put_column(target.name()).is_none()) {
         return Ok(None);
     }
-    let target_type = logical.unencoded();
     // Persisted runs coalesce equal values across page boundaries; gathering run positions does not do that.
-    if target_type != *logical { return Ok(None); }
+    if !logical.is_unencoded() { return Ok(None); }
+    let target_type = logical;
     let schema_bytes = schema_bound(target)?;
     let base = documents.len().checked_mul(256).and_then(|bytes| bytes.checked_add(schema_bytes)).ok_or_else(event_size)?;
     let _plan = match memory {
@@ -56,7 +56,7 @@ pub(super) fn gather_column<E: EncodedEvent>(
                     let stored = from_field(field)?;
                     if field.data_type() != array.data_type()
                         || (*logical != LogicalType::Nothing && stored == LogicalType::Nothing)
-                        || stored.unencoded().join(&target_type) != target_type
+                        || stored.unencoded().join(target_type) != *target_type
                     {
                         return Ok(None);
                     }
