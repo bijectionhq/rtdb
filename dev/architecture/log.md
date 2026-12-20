@@ -258,6 +258,11 @@ Client overlap does not establish coalescing on any replica.
 
 Each row-deadline reservation binds the replacement roots to the end and all authenticated commitments of one atomic Logkeeper append.
 A singleton uses its frame commitment and a multi-frame append uses the signed root of its ordered commitments.
+`decided_row_deadline_roots` resolves the historical segment and checks the requested position in the immutable `PlainBatch`.
+Logkeeper's `PlainBatch::new` checks the ordered root for every provider, including a late read from trimmed history.
+The consumer verifies the header, replication, bounds, span and signature separately.
+Logkeeper's `Plain.Path.batch_seal_verifies_every_interior_position` supplies the point witness from these inputs.
+No separately supplied point path is consumed here.
 The frame encoder caps overhead above ciphertext for every frame, including a genesis with a signed birth.
 The continuing-frame bound remains tighter, and both bounds include the opened frame's stored-length field.
 Settling through a fence or terminal cut selects those roots only for the exact append at or below the recovered end.

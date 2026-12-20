@@ -524,6 +524,10 @@ rule RowDeadlineRootsFollowExactAppend {
     -- A reservation binds both resulting roots to the end and authenticated ordered commitments of one keeper append.
     -- Settlement takes those roots only when that complete atomic append is in the recovered prefix.
     -- A different append at the same end leaves the preceding roots in place.
+    -- Resolve the historical segment at the reserved position even after a writer change.
+    -- The root-checked PlainBatch supplies membership. Check the header, replication, limits, span and signature independently.
+    -- A singleton selects by its leaf and a longer packet by its signed ordered root.
+    -- Unavailable history does not settle the reservation.
     when: RowDeadlineAppendSettled(log, through, reserved_last, exact_append, roots_published)
     ensures:
         roots_published == (through >= reserved_last and exact_append)

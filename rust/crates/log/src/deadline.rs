@@ -206,13 +206,21 @@ pub(crate) async fn decided_row_deadline_roots(
             crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),
         },
     };
-    let path = batch.path(append.at).ok_or(Refusal::Corrupted)?;
+    // PlainBatch::new checked the complete ordered vector against this
+    // seal. A path built from that same vector adds no evidence. Authenticate
+    // the seal independently, including for alternate SegmentReads providers.
+    let header = segment.genesis.header();
+    let seal = batch.seal();
     let commit = batch.commit(append.at).ok_or(Refusal::Corrupted)?;
-    if !batch.seal().verifies_plain_commitment_with_replication(&segment.genesis.header(), append.at, &commit, &path, replication) {
+    if !header.well_formed_with_replication(replication)
+        || seal.last > header.last_allowed
+        || !seal.span_valid(header.base)
+        || !seal.verifies_batch(&header)
+    {
         return Err(Refusal::Corrupted);
     }
-    let commitment = if batch.commits().len() == 1 { commit } else { batch.seal().plain_root };
-    Ok(if batch.seal().last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
+    let commitment = if batch.commits().len() == 1 { commit } else { seal.plain_root };
+    Ok(if seal.last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
 }
 
 #[cfg(test)]
@@ -265,7 +273,7 @@ mod tests {
         let s1 = first.value.segment().unwrap();
         w1.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"r1"), [7; 32])])
             .unwrap().await.unwrap();
-        let Sealed::Hot { head: second, writer: _w2 } = db_log.heads.seal(
+        let Sealed::Hot { head: second, writer: w2 } = db_log.heads.seal(
             SealEnvelope::new(&db_log.db, first.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
 
@@ -322,5 +330,33 @@ mod tests {
             ).await,
             Err(Refusal::NotFound)
         );
+
+        // The same lookup after replacement must still open the old generation.
+        let next = RowDeadlineRoots { slots: Some([3; 32]), fired: Some([4; 32]) };
+        let group = [
+            (Lsn(2), Record::plain(Bytes::from_static(b"r2"), [8; 32])),
+            (Lsn(3), Record::plain(Bytes::from_static(b"r3"), [9; 32])),
+        ];
+        w2.send(Lsn(2), group.iter().map(|(_, record)| record.clone()).collect())
+            .unwrap().await.unwrap();
+        let Sealed::Hot { head: third, .. } = db_log.heads.seal(
+            SealEnvelope::new(&db_log.db, second.version, Next::Hot { checkpoint: None, last_allowed: None }),
+        ).await.unwrap() else { unreachable!() };
+        let original = faults.plain_batch(&s1, Lsn(1)).await.unwrap();
+        assert!(original.seal().verifies_batch(&s1.genesis.header()));
+        assert!(!original.seal().verifies_batch(&third.value.segment().unwrap().genesis.header()));
+        let exact = RowDeadlineAppend::for_group(&group, next).unwrap();
+        for (reservation, cut, expected) in [
+            (exact, 3, next),
+            (exact, 2, annex.row_deadlines),
+            (RowDeadlineAppend::new(Lsn(3), [9; 32], next).unwrap(), 3, annex.row_deadlines),
+            (RowDeadlineAppend::new(Lsn(2), [8; 32], next).unwrap(), 3, annex.row_deadlines),
+            (RowDeadlineAppend::new(Lsn(1), [7; 32], next).unwrap(), 3, next),
+        ] {
+            annex.row_deadline_append = Some(reservation);
+            assert_eq!(decided_row_deadline_roots(
+                faults.as_ref(), &db_log.db, &third.value, Some(Lsn(cut)), &annex, Replication::Standard,
+            ).await, Ok(expected));
+        }
     }
 }
