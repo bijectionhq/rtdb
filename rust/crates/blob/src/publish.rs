@@ -42,24 +42,23 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
     let mut sends = MutationSends::default();
     let mut unknown_error: Option<Error> = None;
     loop {
+        let pending = sends.begin();
         match store.create(key, bytes.clone()).await {
             Ok(CreateOutcome::Created(tag)) => {
-                sends.record(Sent::Committed);
+                pending.finish(Sent::Committed);
                 return Ok(Published { digest, size, tag, version: None });
             }
-            Ok(CreateOutcome::Occupied) => match verify_occupied(store, key, digest, size).await {
-                Ok(published) => return Ok(published),
-                Err(conflict @ Error::ConflictingObject(_)) => return Err(conflict),
-                Err(error) => {
-                    return Err(if sends.preserves_doubt() {
-                        unknown_error.unwrap_or(error)
-                    } else {
-                        error
-                    });
-                }
-            },
+            Ok(CreateOutcome::Occupied) => {
+                let attempt = pending.finish(Sent::Refused);
+                return match verify_occupied(store, key, digest, size).await {
+                    Ok(published) => Ok(published),
+                    Err(conflict @ Error::ConflictingObject(_)) => Err(conflict),
+                    Err(error) if attempt == Attempt::Settle => Err(unknown_error.unwrap_or(error)),
+                    Err(error) => Err(error),
+                };
+            }
             Err(error) if error.is_unknown_write() => {
-                sends.record(Sent::Unknown);
+                pending.finish(Sent::Unknown);
                 if attempts < sends_limit {
                     unknown_error = Some(error);
                     tokio::time::sleep(pause).await;
@@ -70,7 +69,7 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
                 }
             }
             Err(error) => {
-                if matches!(sends.record(Sent::Refused), Attempt::Settle) {
+                if matches!(pending.finish(Sent::Refused), Attempt::Settle) {
                     return Err(unknown_error.unwrap_or(error));
                 }
                 return Err(error);

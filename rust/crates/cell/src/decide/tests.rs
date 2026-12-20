@@ -385,20 +385,23 @@ fn an_unknown_seal_is_settled_by_its_exact_successor_version() {
 /// 13 N-M as RTDB's End sender (`seal_end`) consumes it through Logkeeper `SealSends`: the first send is unknown, the
 /// head still reads the predecessor (`Resend`), the delayed original lands, and the resend is refused `HeadMoved`. The
 /// refusal is not the answer: the head is read again, and the End at exactly the next version settles it `Landed`.
-#[test]
-fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
+#[tokio::test]
+async fn a_refused_resend_after_an_unknown_end_is_settled_by_the_head() {
     use logkeeper_contract::{Refusal, SealSends, SealSettlement, UnknownCause, WriteError};
     let drop = end(Lsn(3));
     let mut sends = SealSends::default();
-    assert!(sends.decide(Err::<(), _>(WriteError::unknown(UnknownCause::Register))).is_err());
+    let first = Err::<(), _>(WriteError::unknown(UnknownCause::Register));
+    assert!(sends.send(std::future::ready(first)).await.is_err());
+    let mut successor = sends;
+    assert!(successor.in_doubt());
     assert_eq!(drop.settle_unknown(HeadVersion(8), &cold(8), HeadVersion(8)), SealSettlement::Resend);
     let landed = ended(None, false);
     let resend = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed.clone()) }));
-    assert!(sends.decide(resend).is_err(), "a refusal of the resend speaks for the resend only");
+    assert!(successor.send(std::future::ready(resend)).await.is_err(), "a refusal of the resend speaks for the resend only");
     assert_eq!(drop.settle_unknown(HeadVersion(8), &landed, HeadVersion(8)), SealSettlement::Landed);
     // Control: with no send in doubt, the same refusal is this sender's answer.
     let fresh = Err::<(), _>(WriteError::Definite(Refusal::HeadMoved { current: Box::new(landed) }));
-    assert!(matches!(SealSends::default().decide(fresh), Ok(Err(Refusal::HeadMoved { .. }))));
+    assert!(matches!(SealSends::default().send(std::future::ready(fresh)).await, Ok(Err(Refusal::HeadMoved { .. }))));
 }
 
 #[test]

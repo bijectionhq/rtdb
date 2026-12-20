@@ -254,6 +254,7 @@ impl Keyrings {
                 )
             };
             let expected = sealed.as_deref().unwrap_or(stored.payload());
+            let pending = sends.begin();
             let commit = if let Some(sealed) = &sealed {
                 let replacement = match mutation {
                     Mutation::Maintenance => Change::Replace { base: &stored, payload: sealed },
@@ -265,40 +266,42 @@ impl Keyrings {
             } else {
                 home.commit(&path, Change::Keep).await
             };
-            let (latest, regions) = match commit {
+            let latest = match commit {
                 Ok(settled) => match settled.held {
-                    Held::Live(latest) => {
-                        if latest.payload() == expected {
-                            sends.record(Sent::Committed);
-                            return Ok(UpdateOutcome::Committed(KeyringCommit::InStep));
-                        }
-                        sends.record(Sent::Refused);
-                        (latest, KeyringCommit::InStep)
+                    Held::Live(latest) if latest.payload() == expected => {
+                        pending.finish(Sent::Committed);
+                        return Ok(UpdateOutcome::Committed(KeyringCommit::InStep));
                     }
-                    Held::Retired => return Err(preserve_doubt(&sends, &unsettled_msg, Error::Punctured)),
-                    Held::Absent => return Err(preserve_doubt(&sends, &unsettled_msg, missing())),
+                    Held::Live(latest) => {
+                        pending.finish(Sent::Refused);
+                        latest
+                    }
+                    Held::Retired | Held::Absent => {
+                        pending.finish(Sent::Refused);
+                        let error = if matches!(settled.held, Held::Retired) { Error::Punctured } else { missing() };
+                        return Err(preserve_doubt(&sends, &unsettled_msg, error));
+                    }
                 },
-                // KeyHome follows the primary even after a lost CAS.
-                // Read back the exact payload before accepting a write whose follow failed.
                 Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
-                    sends.record(Sent::Unknown);
+                    pending.finish(Sent::Unknown);
                     unsettled_msg = Some(message);
+                    // Exact read-back settles the primary without inventing a second send
+                    // or attesting that the recovery region caught up.
                     let latest = home
                         .read(&path)
                         .await
                         .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?
                         .ok_or_else(|| preserve_doubt(&sends, &unsettled_msg, missing()))?;
-                    (latest, KeyringCommit::Behind)
+                    if latest.payload() == expected {
+                        return Ok(UpdateOutcome::Committed(KeyringCommit::Behind));
+                    }
+                    latest
                 }
                 Err(error) => {
-                    sends.record(Sent::Refused);
+                    pending.finish(Sent::Refused);
                     return Err(preserve_doubt(&sends, &unsettled_msg, error));
                 }
             };
-            if latest.payload() == expected {
-                sends.record(Sent::Committed);
-                return Ok(UpdateOutcome::Committed(regions));
-            }
             stored = latest;
             let runtime = home.runtime();
             let delay = jitter(attempt, runtime.entropy.as_ref())

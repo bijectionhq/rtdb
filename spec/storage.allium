@@ -114,7 +114,10 @@
 -- A known total size must cover the interval and the response body must have the requested length.
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use native preconditions and preserve typed provider failures.
 -- A create, a tag replacement, a tagged delete, an S3 multipart completion and an S3 multipart abort are each sent once, so an answer that the condition failed proves that the call changed nothing.
--- Each prepared register write or tagged delete owns one exclusive send history.
+-- Each prepared register write, tagged delete, immutable publication or keyring update owns one exclusive send history.
+-- Dispatch reserves the reply before polling and transferring custody never grants a second execution permit.
+-- Occupied ends only the current create before content verification.
+-- Exact keyring read-back after an unknown commit settles the primary without a second send and leaves regional follow outstanding.
 -- Cancellation while polling the provider leaves the same doubt as a lost reply.
 -- Only this attempt's reply can replace its provisional unknown. A later refusal
 -- never clears prior doubt. Settlement reads the original write identity and tag.
