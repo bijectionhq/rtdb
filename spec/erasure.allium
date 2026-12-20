@@ -1140,7 +1140,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Active retirement advances the committed prefix in issuer order on witnessed keeper time without consulting member history floors.
 -- It stops at a missing or mismatched archive, or a resolution whose source erase has yet to retire.
 -- Before discarding the selector, retirement derives the distinct router models from the same whole subjects and exact versions as settlement.
--- A nonempty set requires an IndexRouters deletion line with its exact count, and an empty set requires no such line.
+-- A nonempty set requires the exact IndexRouters deletion line recomputed from the sorted model identities, cut, audit and settlement time.
+-- An empty set requires no such line.
+-- A member present at ledger creation remains owed through disappearance before the first rewrite claim.
+-- Settlement and retirement cover that original scope and every subsequently claimed member or settled disposal.
+-- The durable Log line commits to the unique issuer-first database list, audit, key posture, cut and destruction time and is reconstructed on archive reopen.
 -- An entry requires a settled archive matching the issuer, position, admission time, legal deadline and exact family mask.
 -- The keeper-witnessed lower bound must strictly exceed the witness window and recorded in-flight deadline and reach the decision lease plus skew.
 -- Retirement records chain the preceding digest with the issuer, exact erase cut, family mask and sorted distinct closed-unit digests.

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger::{self, Entry, MaskingMarks}, purge_archive::{ArchivedPurge, PurgeArchive}, retirement};
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
-use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, MemberDischarge, PurgeFacts, Retirement};
+use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeFacts, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut, Version},
@@ -79,7 +79,12 @@ impl<'a> ErasureRecords<'a> {
             return Ok(true);
         }
         let Some(committed) = self.committed(position).await? else { return Ok(false) };
-        Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Purged(_)))
+        let erased = Basis::new(self.issuer.into_bytes(), position);
+        match self.state(erased, &committed, None, |_| 0).await {
+            Ok(state) => Ok(matches!(state, ErasureState::Purged { .. })),
+            Err(error) if error.code == crate::errors::ERASE_STAGING_HELD => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
@@ -110,18 +115,16 @@ impl<'a> ErasureRecords<'a> {
         let databases: BTreeSet<_> = purge.logs.keys().copied().map(DatabaseId::from_uuid)
             .chain(settlement.members.keys().copied()).collect();
         let databases = std::iter::once(issuer).chain(databases.into_iter().filter(|&db| db != issuer)).collect();
-        let count = |holds: fn(&MemberLog) -> bool| purge.logs.values().filter(|log| holds(log)).count() as u64;
-        let (logged, frames_destroyed) = (count(|log| log.logged), count(|log| log.frames_destroyed.is_some()));
         let log_holds = purge.logs.iter().filter_map(|(&database, log)| log.hold(DatabaseId::from_uuid(database))).collect();
-        let images_retired = count(|log| log.images_retired.is_some());
-        let at = |time: Option<i64>| time.map(Timestamp);
-        let frames_destroyed_at = record_at(purge.logs.values().map(|log| at(log.frames_destroyed)));
-        let images_retired_at = record_at(purge.logs.values().map(|log| at(log.images_retired)));
+        let logs = purge.logs.iter().map(|(&database, log)| (DatabaseId::from_uuid(database), LogReview {
+            logged: log.logged, frames_destroyed_at: log.frames_destroyed.map(Timestamp),
+            images_retired_at: log.images_retired.map(Timestamp),
+        })).collect();
         let mut evidence = purge.progress;
         evidence.audited.extend(evidence.physical_reviews.iter().map(|(at, digest)| {
             format!("review:{at:016x}:{}", rtdb_value::ordered_hex::hex_bytes(digest))
         }));
-        let routers_at = record_at(routers.iter().map(|retirement| at(evidence.router_retired_at.get(retirement).copied())));
+        let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         let evidence = PurgeFacts {
             erased, databases,
             held: held.unwrap_or(0), backups: backups(erased.system_time), pages: evidence.patched,
@@ -129,8 +132,7 @@ impl<'a> ErasureRecords<'a> {
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
-                logged, frames_destroyed, frames_destroyed_at, images_retired, images_retired_at,
-                log_databases: purge.logs.len() as u64, log_holds,
+                logs, log_holds,
                 punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
                 keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
                 recovery_history: self.store.has_recovery_history(), settlement,
@@ -194,6 +196,11 @@ impl<'a> ErasureRecords<'a> {
                 purge.include(MemberPurge::read(self, at, evidence).await?)?;
             }
             purge.attribute(receipt.work);
+        }
+        if entry.scope.iter().any(|db| !purge.logs.contains_key(&Uuid::from_bytes(*db)))
+            || settlement.members.keys().any(|db| !purge.logs.contains_key(&db.uuid()))
+        {
+            return Ok(Settlement::Pending);
         }
         Ok(Settlement::Purged(Settled { routers, kept_totals, purge, settlement, family_mask_digest }))
     }

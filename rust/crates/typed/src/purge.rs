@@ -217,7 +217,10 @@ impl PurgeEvidence {
     /// settlement, and neither does a settled one whose evidence recorded no time.
     pub fn record_at(&self) -> Option<Timestamp> {
         let named: BTreeSet<_> = self.surfaces.iter().map(|line| line.surface).collect();
-        if !self.log_holds.is_empty() || named.len() != self.surfaces.len()
+        let databases: BTreeSet<_> = self.databases.iter().copied().collect();
+        if databases.is_empty() || databases.len() != self.databases.len()
+            || self.durable_settlement.as_ref().is_some_and(|settlement| settlement.members.keys().any(|db| !databases.contains(db)))
+            || !self.log_holds.is_empty() || named.len() != self.surfaces.len()
             || !StoreSurface::BASE.iter().all(|surface| named.contains(surface))
         {
             return None;
@@ -241,22 +244,58 @@ use sha2::{Digest, Sha256};
 
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 
+/// Independent evidence for one database. Logging the mask does not destroy a frame or retire an image.
+pub struct LogReview {
+    pub logged: bool,
+    pub frames_destroyed_at: Option<Timestamp>,
+    pub images_retired_at: Option<Timestamp>,
+}
+
+/// A terminal durable Log line commits to the actual database identities in issuer-first order.
+pub fn destroyed_log_line(
+    erased: Cut, audit: [u8; 32], key_posture: [u8; 32], databases: &[DatabaseId], settled: Timestamp,
+) -> SurfaceLine {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.purge.destroyed-logs.v1");
+    hash.update(erased.basis.database_id());
+    hash.update(erased.basis.position().to_be_bytes());
+    hash.update(erased.system_time.0.to_be_bytes());
+    hash.update(audit);
+    hash.update(key_posture);
+    hash.update(settled.0.to_be_bytes());
+    for database in databases { hash.update(database.0); }
+    SurfaceLine {
+        surface: StoreSurface::Log, state: SurfaceState::Punctured, deleted: 0, punctured: databases.len() as u64,
+        digest: hash.finalize().into(), settled: Some(settled),
+    }
+}
+
+/// Reconstructible while the selector still exists. Detailed retirement versions remain in the audit commitment.
+pub fn router_line(
+    erased: Cut, audit: [u8; 32], settled: Option<Timestamp>, models: impl Iterator<Item = rtdb_value::id::Iid>,
+) -> SurfaceLine {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.purge.index-routers.v2");
+    hash.update(erased.basis.database_id());
+    hash.update(erased.basis.position().to_be_bytes());
+    hash.update(erased.system_time.0.to_be_bytes());
+    hash.update(audit);
+    hash.update(settled.map(|at| at.0.to_be_bytes()).unwrap_or_default());
+    let mut deleted = 0;
+    for model in models {
+        hash.update(model.as_bytes());
+        deleted += 1;
+    }
+    SurfaceLine {
+        surface: StoreSurface::IndexRouters, state: SurfaceState::Deleted, deleted, punctured: 0,
+        digest: hash.finalize().into(), settled,
+    }
+}
+
 /// Facts of a purge that used a durable log and object store.
 pub struct DurablePurge<'a> {
-    /// Databases whose log carries every masking `Punctured` the erase owes it: logical evidence only.
-    pub logged: u64,
-    /// Databases whose frames at or before the erase no holder can read: each segment key is tombstoned in both regions
-    /// and its leases are past. Keepers may still hold ciphertext.
-    pub frames_destroyed: u64,
-    /// When the last of the log databases' frames was proved destroyed ([`join_line`] over them), `None` while any is
-    /// owed or recorded no time.
-    pub frames_destroyed_at: Option<Timestamp>,
-    /// Databases that store no catalog image, census page or unrooted upload from before the erase.
-    pub images_retired: u64,
-    /// When the last log database's images were proved retired, `None` while any is owed.
-    pub images_retired_at: Option<Timestamp>,
-    pub log_databases: u64,
-    /// One for every database not counted in both, in database order.
+    /// One review per database, including loss predecessors. Absence cannot be offset by another member.
+    pub logs: BTreeMap<DatabaseId, LogReview>,
     pub log_holds: Vec<LogHold>,
     pub punctured: u64,
     pub landed: &'a BTreeSet<String>,
@@ -312,24 +351,42 @@ impl PurgeFacts<'_> {
         };
         let (log, objects, backups, key_posture) = match &self.durable {
             Some(durable) => {
-                // A logged puncture masks a frame and does not destroy it.
-                let log_state = if durable.logged == durable.log_databases && durable.frames_destroyed == durable.log_databases {
-                    SurfaceState::Punctured
-                } else { SurfaceState::Pending };
+                let complete = durable.logs.len() == self.databases.len()
+                    && self.databases.iter().all(|database| durable.logs.contains_key(database))
+                    && durable.settlement.members.keys().all(|database| durable.logs.contains_key(database));
+                let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
+                let frames_destroyed = durable.logs.values().filter(|log| log.frames_destroyed_at.is_some()).count() as u64;
+                let images_retired = durable.logs.values().filter(|log| log.images_retired_at.is_some()).count() as u64;
+                let frames_at = record_at(durable.logs.values().map(|log| log.frames_destroyed_at));
+                let retired_at = record_at(durable.logs.values().map(|log| log.images_retired_at));
+                let logged_all = complete && durable.logs.values().all(|log| log.logged);
                 // A punctured file leaves the row ids, sizes and counters of an older census page readable.
-                let objects_state = if durable.landings_judged && durable.images_retired == durable.log_databases { SurfaceState::Punctured } else { SurfaceState::Pending };
+                let objects_state = if complete && durable.landings_judged && retired_at.is_some() { SurfaceState::Punctured } else { SurfaceState::Pending };
                 let key_posture = digest("keys", &mut names(durable.landed).into_iter()
                     .chain(std::iter::once(b"judged".to_vec()))
                     .chain(names(durable.judged))
-                    .chain(std::iter::once(durable.logged.to_be_bytes().to_vec()))
-                    .chain(std::iter::once(durable.frames_destroyed.to_be_bytes().to_vec()))
-                    .chain(std::iter::once(durable.images_retired.to_be_bytes().to_vec()))
+                    .chain(std::iter::once(logged.to_be_bytes().to_vec()))
+                    .chain(std::iter::once(frames_destroyed.to_be_bytes().to_vec()))
+                    .chain(std::iter::once(images_retired.to_be_bytes().to_vec()))
+                    .chain(durable.logs.iter().map(|(database, review)| {
+                        let mut row = database.0.to_vec();
+                        row.push(u8::from(review.logged));
+                        for time in [review.frames_destroyed_at, review.images_retired_at] {
+                            row.push(u8::from(time.is_some()));
+                            if let Some(at) = time { row.extend(at.0.to_be_bytes()); }
+                        }
+                        row
+                    }))
                     .chain(std::iter::once(b"recovery".to_vec()))
                     .chain(std::iter::once(durable.keyrings.to_vec())));
                 // Superseded objects, backups and the Replica line are punctured only once every database's images
                 // retired, after the passing audit.
-                let images_at = join_line(self.settled, durable.images_retired_at);
-                (line(StoreSurface::Log, log_state, 0, durable.frames_destroyed, durable.frames_destroyed_at),
+                let images_at = join_line(self.settled, retired_at);
+                let log = match frames_at.filter(|_| logged_all) {
+                    Some(at) => destroyed_log_line(self.erased, audit, key_posture, &self.databases, at),
+                    None => line(StoreSurface::Log, SurfaceState::Pending, 0, frames_destroyed, None),
+                };
+                (log,
                     line(StoreSurface::Objects, objects_state, 0, durable.punctured, images_at),
                     line(StoreSurface::Backups, objects_state, self.backups, 0, images_at),
                     key_posture)
@@ -343,32 +400,27 @@ impl PurgeFacts<'_> {
         };
         let mut surfaces = vec![
             line(StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, self.settled),
-            log, objects, backups,
+            log, objects.clone(), backups,
             line(StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
             line(StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
             // The erase mask hides the erased versions in the head index from the erase's commit on.
             line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.erased.system_time)),
         ];
         if let Some(durable) = self.durable.as_ref().filter(|durable| durable.recovery_history) {
-            let state = if durable.logged == durable.log_databases && durable.landings_judged
-                && durable.images_retired == durable.log_databases
-            {
+            let logged = durable.logs.values().filter(|log| log.logged).count() as u64;
+            let state = if objects.state == SurfaceState::Punctured && durable.logs.values().all(|log| log.logged) {
                 SurfaceState::Punctured
             } else {
                 SurfaceState::Pending
             };
-            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, join_line(self.settled, durable.images_retired_at));
+            let mut replica = line(StoreSurface::Replica, state, 0, durable.punctured, objects.settled);
             replica.digest = digest("replica", &mut [
-                replica.digest.to_vec(), key_posture.to_vec(), durable.logged.to_be_bytes().to_vec(),
+                replica.digest.to_vec(), key_posture.to_vec(), logged.to_be_bytes().to_vec(),
             ].into_iter());
             surfaces.push(replica);
         }
         if !self.routers.is_empty() {
-            let mut routers = line(StoreSurface::IndexRouters, SurfaceState::Deleted, self.routers.len() as u64, 0, self.routers_at);
-            routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(self.routers.iter().map(|retirement| {
-                [retirement.database.as_slice(), retirement.model.as_bytes(), &retirement.retired_at.0.to_be_bytes()].concat()
-            })));
-            surfaces.push(routers);
+            surfaces.push(router_line(self.erased, audit, self.routers_at, self.routers.iter().map(|retirement| retirement.model)));
         }
         let (durable_settlement, log_holds) = self.durable
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
@@ -408,16 +460,31 @@ mod tests {
     ) -> PurgeFacts<'a> {
         PurgeFacts {
             erased: Cut { basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
-            databases: vec![DatabaseId([1; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
+            databases: vec![DatabaseId([1; 16]), DatabaseId([2; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
             settled: Some(Timestamp(80)), audited: none, routers, routers_at: None, kept_totals: BTreeSet::new(),
             durable: Some(DurablePurge {
-                logged, frames_destroyed, frames_destroyed_at, images_retired, images_retired_at, log_databases: 2,
+                logs: (1..=2u64).map(|id| (DatabaseId([id as u8; 16]), LogReview {
+                    logged: id <= logged,
+                    frames_destroyed_at: frames_destroyed_at.filter(|_| id <= frames_destroyed),
+                    images_retired_at: images_retired_at.filter(|_| id <= images_retired),
+                })).collect(),
                 log_holds: Vec::new(), punctured: 1, landed: none, judged: none, keyrings: [0; 32],
                 landings_judged: true, recovery_history: true,
                 settlement: DurableSettlement { members: Default::default(), key_shredded_positions: [7].into() },
             }),
             family_mask_digest: Some([2; 32]),
         }
+    }
+
+    #[test]
+    fn equal_log_counts_cannot_replace_a_missing_database() {
+        let none = BTreeSet::new();
+        let routers = BTreeSet::new();
+        let mut purge = facts(&none, &routers, 2, 2, 2, Some(Timestamp(85)), Some(Timestamp(95)));
+        let logs = &mut purge.durable.as_mut().unwrap().logs;
+        let other = logs.remove(&DatabaseId([2; 16])).unwrap();
+        logs.insert(DatabaseId([3; 16]), other);
+        assert_eq!(purge.evidence().record_at(), None);
     }
 
     /// The purge is dated by the latest proof of its lines and waits for every one: frames destroyed and images retired

@@ -2,7 +2,7 @@
 
 use rtdb_log::terminal_register::{cas, component, read};
 use rtdb_store::register::RegisterStore;
-use rtdb_typed::purge::{PurgeEvidence, StoreSurface};
+use rtdb_typed::purge::{PurgeEvidence, StoreSurface, destroyed_log_line};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -28,6 +28,10 @@ impl ArchivedPurge {
         let database = DatabaseId::from_uuid(issuer);
         if self.erased.basis.database_id() != database.0 || self.erased.basis.position() != position
             || self.evidence.databases.first() != Some(&database)
+            || !self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Log
+                && line.settled.is_some_and(|at| *line == destroyed_log_line(
+                    self.erased, self.evidence.audit, self.evidence.key_posture, &self.evidence.databases, at,
+                )))
             || self.evidence.family_mask_digest.is_none()
             || self.evidence.retired.is_some()
             || self.evidence.durable_settlement.as_ref().is_none_or(|settlement| {
@@ -126,14 +130,17 @@ mod tests {
 
     fn receipt(issuer: Uuid, position: u64) -> ArchivedPurge {
         let database = DatabaseId::from_uuid(issuer);
+        let erased = TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) };
         ArchivedPurge {
-            erased: TimedCut { basis: Cut::new(database.0, position), system_time: Timestamp(10) },
+            erased,
             observed: Timestamp(90), target: Timestamp(100), erase_by: Timestamp(200),
             evidence: PurgeEvidence {
-                surfaces: StoreSurface::BASE.into_iter().map(|surface| SurfaceLine {
+                surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
+                    destroyed_log_line(erased, [5; 32], [4; 32], &[database], Timestamp(80))
+                } else { SurfaceLine {
                     surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(80)),
-                }).collect(),
+                } }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), retired: None,
                 durable_settlement: Some(DurableSettlement {
@@ -152,6 +159,16 @@ mod tests {
         let mut original = receipt(issuer, 8);
         original.evidence.databases.push(child);
         original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::DisposedEnd(12));
+        assert!(!original.is_settled());
+        let line = original.evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
+        *line = destroyed_log_line(original.erased, [5; 32], [4; 32], &original.evidence.databases, Timestamp(80));
+        let mut substituted = original.clone();
+        substituted.evidence.databases[1] = DatabaseId([9; 16]);
+        substituted.evidence.durable_settlement.as_mut().unwrap().members.remove(&child);
+        assert!(!substituted.is_settled());
+        let mut repeated = original.clone();
+        repeated.evidence.databases[1] = repeated.evidence.databases[0];
+        assert!(!repeated.is_settled());
         let archive = PurgeArchive::new(registers.objects(), "domain", false);
         assert_eq!(archive.read(issuer, 8).await.unwrap(), None);
         assert!(archive.prepare(issuer, 9, original.clone()).await.is_err());

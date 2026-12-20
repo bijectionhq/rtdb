@@ -7,7 +7,7 @@ use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_log::Witnessed;
-use rtdb_typed::purge::{StoreSurface, SurfaceState};
+use rtdb_typed::purge::{StoreSurface, router_line};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, unit_digest::PurgedGenerations};
@@ -245,13 +245,19 @@ fn settled_mask(
     {
         return None;
     }
+    let family: BTreeSet<_> = archive.evidence.databases.iter().map(|db| db.0).collect();
+    if entry.scope.iter().any(|db| !family.contains(db)) { return None; }
     // The mask still names the training units here. Once retired, the
     // archive alone cannot distinguish an omitted line from zero work.
     let models = subjects.reach(&rtdb_index::generation::router_models_table());
     let routers = archive.evidence.surfaces.iter().find(|line| line.surface == StoreSurface::IndexRouters);
     match (models, routers) {
         (None, None) => {}
-        (Some(models), Some(line)) if line.state == SurfaceState::Deleted && line.deleted == models.len() as u64 => {}
+        (Some(models), Some(line)) => {
+            if *line != router_line(archive.erased, archive.evidence.audit, line.settled, models.into_keys()) {
+                return None;
+            }
+        }
         _ => return None,
     }
     let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
@@ -333,7 +339,7 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine};
+    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
     const WINDOWS: RetirementWindows = RetirementWindows {
@@ -348,14 +354,17 @@ mod tests {
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
             custody_edep: None,
         };
+        let erased = TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e };
         let receipt = ArchivedPurge {
-            erased: TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e },
+            erased,
             observed: Timestamp(20), target: Timestamp(40), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
-                surfaces: StoreSurface::BASE.into_iter().map(|surface| SurfaceLine {
+                surfaces: StoreSurface::BASE.into_iter().map(|surface| if surface == StoreSurface::Log {
+                    destroyed_log_line(erased, [5; 32], [4; 32], &[database], Timestamp(20))
+                } else { SurfaceLine {
                     surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(20)),
-                }).collect(),
+                } }).collect(),
                 key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), retired: None,
                 durable_settlement: Some(DurableSettlement {
@@ -402,7 +411,10 @@ mod tests {
             digest: [3; 32], settled: Some(Timestamp(20)),
         });
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
-        archive.evidence.surfaces.last_mut().unwrap().deleted = 1;
+        let line = |id| router_line(archive.erased, archive.evidence.audit, Some(Timestamp(20)), [rtdb_value::id::Iid([id; 16])].into_iter());
+        *archive.evidence.surfaces.last_mut().unwrap() = line(3);
+        assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), None);
+        *archive.evidence.surfaces.last_mut().unwrap() = line(2);
         assert_eq!(settled_mask(issuer, 8, &entry, &subjects, &archive), Some(digest));
     }
 

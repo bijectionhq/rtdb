@@ -1780,15 +1780,19 @@ mod erase_retirement {
         if child_settled {
             members.insert(child, MemberDischarge::ClearAt(position));
         }
+        let erased = TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e };
+        let databases: Vec<_> = members.keys().copied().collect();
         ArchivedPurge {
-            erased: TimedCut { basis: Cut::new(issuer.0, position), system_time: entry.t_e },
+            erased,
             observed: Timestamp(30), target: Timestamp(90), erase_by: entry.erase_by,
             evidence: PurgeEvidence {
-                surfaces: StoreSurface::BASE.into_iter().chain([StoreSurface::Replica]).map(|surface| SurfaceLine {
+                surfaces: StoreSurface::BASE.into_iter().chain([StoreSurface::Replica]).map(|surface| if surface == StoreSurface::Log {
+                    rtdb_typed::purge::destroyed_log_line(erased, [5; 32], [4; 32], &databases, Timestamp(25))
+                } else { SurfaceLine {
                     surface, state: SurfaceState::Punctured, deleted: 0, punctured: 1,
                     digest: [3; 32], settled: Some(Timestamp(25)),
-                }).collect(),
-                key_posture: [4; 32], databases: members.keys().copied().collect(), held, audit: [5; 32],
+                } }).collect(),
+                key_posture: [4; 32], databases, held, audit: [5; 32],
                 kept_totals: Default::default(), log_holds: Vec::new(), retired: None,
                 family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
                 durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),

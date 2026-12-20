@@ -759,7 +759,8 @@ impl Collector {
             let intent = swap::PunctureIntent { pass, marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
             let mut window_retired = BTreeSet::new();
             // A prior family claim keeps its members in scope through exact disposal, even if their roots have disappeared.
-            let earlier = prior.claimed_members();
+            let mut earlier = prior.claimed_members();
+            earlier.extend(entry.scope.iter().copied().filter(|db| db != issuer.as_bytes()));
             let has_claim = !alone || !earlier.is_empty();
             if has_claim {
                 let window = self.claim_window(issuer, &members, &earlier, closed_units).await?;
