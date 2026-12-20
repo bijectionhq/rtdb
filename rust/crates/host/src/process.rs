@@ -146,10 +146,10 @@ pub fn node_domain(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage),
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal,
     ).with_head_codec(runtime.head_codec())
         .with_merge_config(merge_config)
-        .with_removal(removal, Arc::clone(collection.erasure_behind_registry()), erasure_time));
+        .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     let qos = rtdb_budget::qos::SharedQosGovernor::new(
         rtdb_budget::qos::ResourceCapacities::for_memory(memory.limit_bytes() as u64),
     );
@@ -206,11 +206,12 @@ pub(crate) fn worker_jobs(
     let opened = open_domain(configuration, &domain, opened, keyrings, memory, cache, effects)?;
     let page_cache = rtdb_writer::page_cache(opened.settings.cache_bytes, &opened.settings.memory);
     let merge_config = crate::maintenance::merge_config(configuration)?;
+    let erasure = erasure_policy(&configuration.domain_storage)?;
     Ok(Arc::new(DomainJobs::new(
         domain, opened.units, page_cache, Arc::clone(&opened.settings.lineage_secrets),
         Arc::new(ByReachability::without_retirement()), crate::node_assembly::default_derived_kinds(),
         Arc::clone(&opened.settings.memory), opened.settings.erase_ledger_bytes,
-        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage),
+        Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), erasure,
     ).with_head_codec(crate::database_runtime::install().head_codec())
         .with_merge_config(merge_config)))
 }

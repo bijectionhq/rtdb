@@ -27,14 +27,17 @@ impl DomainJobs {
     /// are read), installing roots through `page_cache` under each database's lineage secret from `lineage_secrets`,
     /// reading each database's files through the successors `successors` serves, and building the derived artefacts of
     /// `derived_kinds` within `memory`. `erase_ledger_bytes` bounds what one job reads of a chain's ledgers.
+    /// `erasure` is the deployment's erasure policy, which every node and worker plans and builds the physical removal
+    /// under: it has no default, so a role that builds jobs cannot silently plan them under another policy (lane 14,
+    /// wave-4 census D1).
     #[expect(clippy::too_many_arguments, reason = "each is a separate port the host assembles; no bundle type carries them")]
     pub fn new(
         domain: StorageDomain, units: UnitStore, page_cache: Arc<PageCache>, lineage_secrets: Arc<dyn LineageSecrets>,
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
-        monotonic: Arc<dyn Monotonic>, coverage: Arc<dyn ErasureCoverage>,
+        monotonic: Arc<dyn Monotonic>, coverage: Arc<dyn ErasureCoverage>, erasure: ErasurePolicy,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
+        let removal = Removal { purge: UnitPurge::new(erasure), standing: None };
         Self {
             domain, head_codec: &rtdb_fold_persisted::BaseHead, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory,
             merge_config: MergeConfig::default(), erase_ledger_bytes, monotonic, removal, coverage,

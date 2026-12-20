@@ -87,12 +87,6 @@ impl ErasurePolicy {
     }
 }
 
-impl Default for ErasurePolicy {
-    fn default() -> Self {
-        Self::new(EraseInflight::DEFAULT)
-    }
-}
-
 /// `T_INFLIGHT`: a cell's bound on how long after an erase's admission work opened before it may still read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EraseInflight(Duration);
@@ -353,7 +347,7 @@ mod tests {
 
     #[test]
     fn the_legal_bound_is_a_stated_setting_whose_default_is_thirty_days() {
-        let policy = ErasurePolicy::default();
+        let policy = ErasurePolicy::new(EraseInflight::DEFAULT);
         assert_eq!(policy.legal_bound, LEGAL_ERASURE_BOUND);
         assert!(policy.with_bounds(policy.legal_bound, policy.rewrite_bound, policy.window, policy.rewrite_throughput).is_ok(), "the default is itself admissible");
         let regime = policy.with_bounds(90 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1).unwrap();
@@ -379,7 +373,7 @@ mod tests {
 
     #[test]
     fn a_regime_whose_bounds_do_not_fit_its_legal_bound_is_refused() {
-        let policy = ErasurePolicy::default();
+        let policy = ErasurePolicy::new(EraseInflight::DEFAULT);
         for (legal, rewrite, window, rate) in [
             (10 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1),
             (30 * 24 * HOUR, ERASE_REWRITE_BOUND, Duration::ZERO, 1),
@@ -392,7 +386,7 @@ mod tests {
 
     #[test]
     fn an_erase_is_collected_in_the_window_before_its_rewrite_deadline_and_every_window_once_late() {
-        let policy = ErasurePolicy::default().with_bounds(10 * 24 * HOUR, 5 * 24 * HOUR, 24 * HOUR, 1).unwrap();
+        let policy = ErasurePolicy::new(EraseInflight::DEFAULT).with_bounds(10 * 24 * HOUR, 5 * 24 * HOUR, 24 * HOUR, 1).unwrap();
         let day = i64::try_from((24 * HOUR).as_micros()).unwrap();
         let erase_by = Timestamp(10 * day);
         assert_eq!(policy.rewrite_deadline(erase_by), Timestamp(5 * day));

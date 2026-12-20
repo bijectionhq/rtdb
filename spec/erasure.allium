@@ -799,6 +799,7 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Log segments, seal archives, staged storage, Xact payloads, backups and uncatalogued copies are handled by puncture or trimming.
     -- domainStorage.legalErasureBound defaults to 30 days and is validated against the rewrite bound, deadline window and T_INFLIGHT.
     -- The ledger records the deadline using the bound in force at commit and later configuration changes cannot move it.
+    -- Every role that plans or builds the physical removal, writer node and compaction worker alike, holds the deployment's erasure policy, which has no default.
     -- Keeper-witnessed time governs window selection and the completion projection.
     -- Flush and compaction publish each data file's exact ascending set of 64-bit unit fingerprints in a sealed sidecar and a Bloom filter over unit digests in its descriptor.
     -- A held row contributes its stored attachments and a held unit posting carries that same set by digest.

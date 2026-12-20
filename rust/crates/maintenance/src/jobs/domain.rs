@@ -321,14 +321,13 @@ impl DomainJobs {
         catalog.head_image_with(self.head_codec, &self.head_codec.inventory()?)
     }
 
-    /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
-    /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
-    /// window of `policy` it resolves the due units through its segment index, rewrites the files that truly hold one ahead of every
-    /// other job, earliest deadline first, and keeps each database's standing against its deadlines in `behind`, judged on
-    /// `time`, the keeper-witnessed time its windows and projection are judged on and never a wall clock, which that
-    /// database's writer throttles its writes by.
-    pub fn with_removal(mut self, policy: ErasurePolicy, behind: Arc<ErasureBehindRegistry>, time: Arc<dyn ErasureTime>) -> Self {
-        self.removal = Removal { purge: UnitPurge::new(policy), standing: Some((behind, time)) };
+    /// These jobs planning the physical removal of closed units for the writers of its databases, under the erasure policy
+    /// they were made with: once per window of that policy it resolves the due units through its segment index, rewrites the
+    /// files that truly hold one ahead of every other job, earliest deadline first, and keeps each database's standing
+    /// against its deadlines in `behind`, judged on `time`, the keeper-witnessed time its windows and projection are judged
+    /// on and never a wall clock, which that database's writer throttles its writes by.
+    pub fn with_removal_standing(mut self, behind: Arc<ErasureBehindRegistry>, time: Arc<dyn ErasureTime>) -> Self {
+        self.removal.standing = Some((behind, time));
         self
     }
 
@@ -1451,7 +1450,7 @@ mod tests {
             DerivedKinds::default(),
             Arc::clone(&memory),
             64 << 20,
-            rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered),
+            rtdb_effects::system::monotonic(), Arc::new(ErasureNotCovered), policy(),
         );
         assert_eq!(jobs.cold_tier_policy(), Some(ColdTierPolicy::default()));
         let archive_cfg = jobs.merge_config_for(&head_meta, &archive_table);
