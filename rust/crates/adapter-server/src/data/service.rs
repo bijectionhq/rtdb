@@ -1411,7 +1411,7 @@ impl DataService {
             yield first;
             while let Some(reply) = next_until(&admitted, service.0.monotonic.as_ref(), deadline, &mut replies, RefusalEffect::NotApplied).await? {
                 service.check_replica_delivery(&admitted, &database).await?;
-                let view = delivery.lock().unwrap().take().map(|(view, _)| view);
+                let view = delivery.lock().unwrap().take();
                 if let Some(view) = view {
                     let grant = read_grant(&admitted, view.as_ref()).await?;
                     let authority = read_release(&admitted, &release).await?;

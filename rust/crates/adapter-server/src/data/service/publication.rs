@@ -14,7 +14,6 @@ impl DataService {
         L: Future<Output = Result<T, Status>> + Send,
         P: Future<Output = Result<Response<T>, Status>> + Send,
     {
-        reject_write_epochs(&request.metadata)?;
         let wire_bytes = request.body.encoded_len();
         let target = publication_target(target(&request.body))?;
         let route = WriterRoute {
@@ -56,7 +55,6 @@ impl DataService {
     pub(super) async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
         let UnaryRequest { admitted, metadata, body, controls, .. } =
             self.unary_request(request, UnaryBudget::Uncharged)?;
-        reject_write_epochs(&metadata)?;
         let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let lease = decode_generation_lease(&body.generation_lease)?;
