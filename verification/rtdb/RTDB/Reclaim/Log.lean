@@ -753,6 +753,67 @@ example {polled : Nat → Address → Nat → Prop} {db other t : Nat} {key : Ad
     (_elsewhere : polled other key t) (silent : ∀ u, ¬ polled db key u) :
     ¬ ∃ u, polled db key u := fun ⟨u, h⟩ => silent u h
 
+/-- The serial protect_idle worker reacquires I/O before every head GET.
+Credit a local saved suffix, a changed shared register or an observed
+terminal dispatch. A reset on replacement is none of these. Every page
+belongs to this database and home, with its own FIFO ticket history.
+The resulting child poll cannot substitute for regional follow. -/
+theorem live_orphan_attempt (db : Nat) (target : Address) (n : Nat) (c : Nat → Nat)
+    (page : ∀ i, Discovery (c i)) (cursor listing fuel : Nat → Nat)
+    (lag : Nat → Address → Nat) (answer : Nat → Address → Option Nat)
+    (eligible : Nat → Address → Bool) (dropPolled : Nat → Address → Nat → Prop)
+    (present : ∀ i < n, c i ≤ target.path →
+      ∃ size, (target, size) ∈ (page i).raw ++ (page i).rest)
+    (prior events released charged : Nat → List Nat)
+    (tickets : ∀ i < n,
+      (released i).Nodup ∧ (∀ k ∈ released i, k ∈ prior i ∧ k ∈ events i) ∧
+      (prior i).length - 7 ≤ (released i).length ∧ (charged i).Nodup ∧
+      (∀ k ∈ charged i, k ∈ prior i ∧ k ∉ events i) ∧
+      (Idle.headOpportunity (some db) (charged i) = some db →
+        c i ≤ target.path → (page i).next = 0 ∨ target.path < (page i).next →
+        eligible i target = true ∧ ∃ t, answer i target = some t ∧ t ≤ Sweep.wave (cursor i) (listing i)))
+    (cuts : ∀ i < n,
+      let xs := Sweep.liveChildren (page i).raw (Sweep.wave (cursor i) (listing i))
+        (lag i) (answer i) (eligible i)
+      let sent := (Sweep.dispatch (page i).next xs (fuel i)).2
+      Sweep.liveNext (c i) (page i).next xs (fuel i) = some (c (i+1)) ∨
+      (c i ≠ c (i+1) ∧ ∃ applied, Sweep.position (c i) sent applied = c (i+1)) ∨
+      (i+1 = n ∧ sent = some 0 ∧ c (i+1) = 0))
+    (enough : Sweep.distance target.path (c 0) < Sweep.distance target.path (c n) + n)
+    (port : ∀ i < n, target.path ∈ (Sweep.dispatch (page i).next
+      (Sweep.liveChildren (page i).raw (Sweep.wave (cursor i) (listing i))
+        (lag i) (answer i) (eligible i)) (fuel i)).1 → dropPolled db target i) :
+    ∃ i < n, dropPolled db target i := by
+  have funded (next : Nat) (xs : List Nat) (k written : Nat)
+      (sent : (Sweep.dispatch next xs k).2 = some written) : xs.length ≤ k := by
+    induction xs generalizing k with
+    | nil => exact Nat.zero_le _
+    | cons x xs ih =>
+      cases k with
+      | zero => simp [Sweep.dispatch] at sent
+      | succ k => exact Nat.succ_le_succ (ih k sent)
+  have credit (i : Nat) (hi : i < n) :
+      let xs := Sweep.liveChildren (page i).raw (Sweep.wave (cursor i) (listing i))
+        (lag i) (answer i) (eligible i)
+      (Sweep.dispatch (page i).next xs (fuel i)).2 = some (c (i+1)) := by
+    rcases cuts i hi with saved | ⟨changed, applied, installed⟩ | ⟨_, sent, wrap⟩
+    · unfold Sweep.liveNext at saved
+      split at saved
+      · exact saved
+      · contradiction
+    · exact Sweep.changed installed changed
+    · rw [wrap]
+      exact sent
+  obtain ⟨i, hi, hit⟩ := Sweep.live_service target n c page cursor listing fuel lag answer eligible
+    present (by
+      intro j hj
+      obtain ⟨unique, receipts, paid, distinct, fifo, ready⟩ := tickets j hj
+      exact ready (Idle.fifo_service db (prior j) (events j) (released j) (charged j)
+        unique receipts paid distinct fifo))
+    (fun j hj => funded _ _ _ _ (credit j hj))
+    (fun j hj => (Sweep.submitted _ _ (credit j hj)).1) enough
+  exact ⟨i, hi, port i hi hit⟩
+
 /-- Charge interrupted scans and missing evaluations. A tight observed
 budget may charge each interval with a competing nonterminal advance.
 Otherwise provenance alone pays for every such race. No reply is needed. -/

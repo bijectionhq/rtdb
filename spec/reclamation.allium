@@ -260,6 +260,11 @@ rule EraseFrameDestruction {
     -- Returned Live at a Hot or Cold head with peers requests Maintenance, not a follow of an absent decision.
     -- The writer reconstructs the sealed walk, validates the protected set and version ceiling, registers and arms, then compares the full installed Hot observation again before sending to the original pool.
     -- A winning Logkeeper seal has its own orphan protection and strong reread and cannot supply the writer's authority.
+    -- The serial live pass reacquires I/O for each head read.
+    -- With a surviving FIFO registration behind A earlier tickets, at least max(0, A minus 7) distinct prior returns or cancellations make room at repoll.
+    -- Charge only retained local boundaries, changed shared positions or an observed terminal dispatch to this pass.
+    -- A timely qualifying envelope on a covered page can then receive a first poll despite a blocked sibling.
+    -- A replacement reset, missing head or unreturned envelope gives no such credit for the target.
     -- Only a fresh authorized sweep may send a live pre-barrier deletion.
     -- Missing, inaccessible or half-retired keys keep their hold.
     -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
