@@ -753,6 +753,12 @@ struct RacingDelete {
 }
 
 impl logkeeper_contract::SegmentKeys for RacingDelete {
+    fn retirement_candidates<'a>(
+        &'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId,
+    ) -> BoxFuture<'a, std::result::Result<Vec<SegmentId>, logkeeper_contract::SegmentKeyObservationError>> {
+        panic!("probe attempted to list retirement candidates")
+    }
+
     fn follow_retirement<'a>(
         &'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId, _: SegmentId,
     ) -> BoxFuture<'a, std::result::Result<bool, logkeeper_contract::SegmentKeyObservationError>> {

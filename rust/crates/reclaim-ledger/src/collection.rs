@@ -3860,6 +3860,11 @@ mod tests {
     }
 
     impl logkeeper_contract::SegmentKeys for AuthenticTestClock {
+        fn retirement_candidates<'a>(&'a self, _: &'a logkeeper_contract::DomainId, _: logkeeper_contract::DbId)
+            -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<logkeeper_contract::SegmentId>, logkeeper_contract::SegmentKeyObservationError>> {
+            panic!("clock-only witness attempted to list retirement candidates")
+        }
+
         fn create<'a>(&'a self, _: &'a logkeeper_contract::DbRef, _: logkeeper_contract::SegmentId, _: logkeeper_contract::HeadVersion, _: &'a logkeeper_contract::Key32)
             -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_contract::SegmentKeyError>> {
             unimplemented!("clock-only witness test harness")
