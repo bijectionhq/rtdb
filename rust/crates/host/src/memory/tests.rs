@@ -901,6 +901,7 @@ async fn surviving_recovery_read_reaches_control_without_a_writer_and_reports_di
         source_cell: "lost".into(),
         source_database_id: vec![1; 16].into(),
         manifest_digest: vec![2; 31].into(),
+        installation: None,
     };
     assert_eq!(client.read_surviving_recovery_certificate(request.clone()).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     request.manifest_digest = vec![2; 32].into();

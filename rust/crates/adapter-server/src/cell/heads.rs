@@ -42,6 +42,7 @@ pub fn confirmed(
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
         incarnation_generation: None,
+        regional_seal: Bytes::new(),
         restorable_floor: Some(floor),
         birth,
         last_restore,

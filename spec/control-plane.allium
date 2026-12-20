@@ -280,6 +280,12 @@
 -- An image whose cut disagrees with the certified database cut is refused before any claim.
 -- Settlement alone cannot make a replacement reachable.
 -- On first admission and retry, Control reopens the independent Cell view after settlement, requires the same head, latest manifest and retired writer, checks live coverage again and verifies the exact signed binding before creating the named record.
+-- The installed record retains only the signed binding and the replacement claim selects it during restore.
+-- Control reserves the designated birth pool and compares the independent database birth before waking its writer.
+-- Only after observing the committed singleton for the reopened root may it publish the unnamed route.
+-- An installation read returns the commissioned Control key on the authenticated operator route and the independently opened root digest.
+-- The capability head response binds the complete observation under the enrolled pool key, distinct from Control.
+-- A changed pool without authenticated birth enrollment, missing singleton or changed commitment refuses regional correspondence.
 -- Missing evidence after settlement leaves prior use unknown and preserves the receipt for retry.
 -- The replacement is born as the declared-loss successor of the source database at the certified logical cut, and serves only after its receipt is recorded.
 

@@ -7,7 +7,7 @@ use rtdb_domain::tenant::{ExplicitCeiling, ExplicitCeilings, ExtendedRights, Ten
 use rtdb_history::lineage::ForkPoint;
 use rtdb_domain::names::CellName;
 use rtdb_keys::family_head::recovery::{
-    Bucket, CertificateReadRefusal, CertificateReadReport, Generation, Object, RecoveryImage,
+    Bucket, CertificateReadRefusal, Generation, Object, RecoveryImage,
     RecoveryImageBuilder, RegionalKey,
     cell::{BirthBinding, RegionLoss, WriterFence},
     image::{
@@ -22,7 +22,7 @@ use rtdb_value::coord::{Cut, TimedCut};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
-use crate::lifecycle::region_recovery::partner::{PartnerCertificateRequest, ReplacementPlane};
+use crate::lifecycle::region_recovery::partner::{PartnerCertificate, PartnerCertificateRequest, ReplacementPlane};
 
 const SOURCE: Uuid = Uuid::from_u128(1);
 const REPLACEMENT: Uuid = Uuid::from_u128(20);
@@ -113,6 +113,11 @@ impl CountingRoot {
 
 #[async_trait]
 impl ReplacementRoot for CountingRoot {
+    async fn reopen(&self, replacement: Uuid, _: &ImageBinding, _: &CertifiedImage) -> Result<[u8; 32]> {
+        assert!(self.born.lock().contains(&replacement));
+        Ok(Sha256::digest(replacement.as_bytes()).into())
+    }
+
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
         assert_eq!(rtdb_lineage::lineage_secrets::lineage_of(&self.units, birth.replacement).await?, birth.binding.lineage);
         self.born.lock().insert(birth.replacement);
@@ -136,9 +141,14 @@ struct StagedNode {
 
 #[async_trait]
 impl PartnerNode for StagedNode {
+    async fn open_writer(&self, replacement: Uuid, root: [u8; 32]) -> Result<()> {
+        assert_eq!(root, <[u8; 32]>::from(Sha256::digest(replacement.as_bytes())));
+        Ok(())
+    }
+
     async fn read_certificate(
         &self, _: &PartnerCertificateRequest,
-    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal> {
+    ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal> {
         unreachable!("the birth records never read a certificate")
     }
 
@@ -276,6 +286,7 @@ async fn a_replacement_serves_nothing_before_it_is_admitted() {
     let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
     let cell = Cell::new("partner");
     assert!(fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().is_none(), "a born replacement has no binding");
+    assert!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().is_none());
 
     assert!(fixture.history.admit(REPLACEMENT, &proof([0; 32])).await.is_err(), "another birth digest is refused");
     assert!(fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().is_none());
@@ -283,6 +294,7 @@ async fn a_replacement_serves_nothing_before_it_is_admitted() {
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
     fixture.history.admit(REPLACEMENT, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&cell, Db(REPLACEMENT)).await.unwrap().expect("an admitted replacement is bound");
+    assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));
     assert!(binding.birth.inherits_founder(), "the replacement succeeds its source within the inherited family");
     assert_eq!(binding.birth.succeeds, Some(Db(SOURCE)));
 }
@@ -409,5 +421,6 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     assert_eq!(binding.birth.class, DatabaseClass::Data);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
     assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
+    assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));
     assert!(binding.birth.inherits_founder(), "the replacement inherits the source's family founder");
 }

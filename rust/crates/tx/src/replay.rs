@@ -132,6 +132,7 @@ pub struct Committed {
     stream_fixed: bool,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
+    imported_digest: Option<[u8; 32]>,
     /// Physical observations, including those folded into the opened catalog.
     pub root_history: rtdb_reclaim_ledger::root_history::RootHistory,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -562,14 +563,16 @@ impl ReplayOpening {
         let Some(root) = state.root.as_ref().filter(|root| root.at == Lsn(0) && root.root_publish.frontier.0 > 0) else {
             return if self.imported.is_none() { Ok(()) } else { Err(invalid("The imported genesis has no birth image")) };
         };
+        let digest = state.imported_digest.ok_or_else(|| invalid("Missing imported root commitment"))?;
         let meta = &state.transactions.head().meta;
         let lost = meta.succeeds_loss().ok_or_else(|| invalid("The imported image has no predecessor"))?;
-        self.require_origin(meta.head().basis.database_id(), lost, root.root_publish.frontier, root.root_publish.t_through)
+        self.require_origin(digest, meta.head().basis.database_id(), lost, root.root_publish.frontier, root.root_publish.t_through)
     }
 
-    fn require_origin(&self, child: [u8; 16], lost: [u8; 16], version: Version, time: Timestamp) -> Result<()> {
+    fn require_origin(&self, digest: [u8; 32], child: [u8; 16], lost: [u8; 16], version: Version, time: Timestamp) -> Result<()> {
         use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
         if let Some(birth) = self.imported.as_deref()
+            && birth.imported_root() == Some(digest)
             && let ForkOrigin::SucceedsLoss { lost: predecessor, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
             && birth.child().0 == child && predecessor.0 == lost && cut.basis.database_id() == lost
             && cut.basis.version() == version && cut.system_time == time
@@ -807,6 +810,7 @@ impl Committed {
             log_floor: floor,
             head: predecessor,
             recorded_cut: None,
+            imported_digest: None,
             epoch: WriterEpoch(0),
             forked: None,
             pending_fork: None,
@@ -860,6 +864,7 @@ impl Committed {
             ColdRoot::Imported(imported) => {
                 let head = rtdb_fold_persisted::catalog::roots::open_imported_birth(database, imported, catalogs).await?;
                 let mut state = Self::over_published(head, catalogs, receipt_retention, imported_root(imported)).await?;
+                state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode()?));
                 state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(imported.root_publish.root);
                 state.require_depth(cold)?;
                 Ok(state)
@@ -1156,7 +1161,8 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root.or(opened_root)).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.opened_before_publish = before_publish;
-        if let Some(birth) = imported.as_ref().and_then(|cold| cold.imported()) {
+        if let Some(cold) = &imported && let Some(birth) = cold.imported() {
+            state.imported_digest = Some(logkeeper_contract::root_digest(&cold.encode().map_err(|error| ReplayError::failed(error, None))?));
             state.root_history = rtdb_reclaim_ledger::root_history::RootHistory::imported_birth(birth.root_publish.root);
         }
         // The only remaining birth at the beginning of the log is an ordinary zero-offset genesis.
@@ -2513,24 +2519,23 @@ mod stream_index_tests {
 
     #[test]
     fn a_replayed_import_requires_the_opened_predecessor_and_recorded_time() -> Result<()> {
-        use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
+        use rtdb_history::lineage::ForkPoint;
         let child = Uuid::from_u128(1);
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
-        let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
-            lost: source.into(), start: LossStart::At(ForkPoint { cut, filter: None }),
-        })?;
+        let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32])?;
         let opening = ReplayOpening { digest: [7; 32], imported: Some(Box::new(birth)) };
         let child = child.into_bytes();
         let source = source.into_bytes();
-        opening.require_origin(child, source, Version(40), Timestamp(100))?;
+        opening.require_origin([8; 32], child, source, Version(40), Timestamp(100))?;
+        assert!(opening.require_origin([9; 32], child, source, Version(40), Timestamp(100)).is_err());
         for time in [Timestamp::MIN, Timestamp(99), Timestamp(101)] {
-            assert_eq!(opening.require_origin(child, source, Version(40), time).unwrap_err().code, crate::errors::MULTI_REPLAY);
+            assert_eq!(opening.require_origin([8; 32], child, source, Version(40), time).unwrap_err().code, crate::errors::MULTI_REPLAY);
         }
-        assert!(opening.require_origin(child, [3; 16], Version(40), Timestamp(100)).is_err());
-        assert!(opening.require_origin(child, source, Version(41), Timestamp(100)).is_err());
+        assert!(opening.require_origin([8; 32], child, [3; 16], Version(40), Timestamp(100)).is_err());
+        assert!(opening.require_origin([8; 32], child, source, Version(41), Timestamp(100)).is_err());
         let missing = ReplayOpening { imported: None, ..opening };
-        assert!(missing.require_origin(child, source, Version(40), Timestamp(100)).is_err());
+        assert!(missing.require_origin([8; 32], child, source, Version(40), Timestamp(100)).is_err());
         Ok(())
     }
 

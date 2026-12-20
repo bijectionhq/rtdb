@@ -164,7 +164,7 @@ impl Handler for NodeHandler {
             }
             Request::FenceRecovery(_) => Answer::refused(&peer::unauthenticated()),
             Request::PartnerRecovery(request) if peer.scope.is_control() => match &self.partner {
-                Some(partner) => match partner.answer(request).await {
+                Some(partner) => match partner.answer(request, self.node.residency()).await {
                     Ok(answer) => Answer::PartnerRecovery(answer),
                     Err(error) => Answer::refused(&error),
                 },

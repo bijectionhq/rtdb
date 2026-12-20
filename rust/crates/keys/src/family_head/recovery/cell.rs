@@ -702,7 +702,7 @@ impl BirthBinding {
     pub fn check(&self, cut: &VerifiedCellCut<'_>) -> Result<()> {
         self.fence.loss.check(cut)?;
         let database = cut.database(self.source_database)?;
-        if self.covered_position != database.covered_position
+        if self.covered_version == 0 || self.covered_position != database.covered_position
             || self.covered_version != database.covered_version
             || self.database_certificate_digest != database.certificate_digest
             || self.replacement_database.is_nil()

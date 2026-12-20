@@ -30,6 +30,8 @@ message ForkPoint {
 }
 
 message SucceedsLoss {
+  // Only for the catalog-free genesis over an imported cold image.
+  optional bytes imported_root = 4;
   optional bytes lost = 1;
   oneof start {
     Empty empty = 2;

@@ -5,7 +5,7 @@
 //! opening (the scoped partner-region reader, the surviving family read and the recovery authority) and this Cell's
 //! storage plane (its unit store, its fork families' key home and the [`ReplacementRoot`]).
 //! Control dials it over the authenticated peer channel (`peer::Request::PartnerRecovery`, admitted only from this
-//! Cell's Control) with two requests: check a fenced database certificate, and bear a replacement from a checked image.
+//! Cell's Control) to check a fenced certificate, bear a replacement and open its first writer.
 //! Control keeps every decision it owns: the loss fence, the import and birth records, the inherited founder entry,
 //! the signed birth receipt and the replacement's admission.
 
@@ -46,11 +46,13 @@ pub trait PartnerNode: Send + Sync {
     /// Open the fenced source database's certificate in the partner region and check it against the surviving family.
     async fn read_certificate(
         &self, request: &PartnerCertificateRequest,
-    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal>;
+    ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal>;
 
     /// Restore the fenced source database's checked image and bear `replacement` from it in this Cell's storage plane.
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth>;
+
+    async fn open_writer(&self, replacement: Uuid, root: [u8; 32]) -> Result<()>;
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -59,6 +61,7 @@ pub struct PartnerCertificateRequest {
     pub source_cell: String,
     pub source_database: Uuid,
     pub manifest_digest: [u8; 32],
+    pub replacement: Option<Uuid>,
 }
 
 impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
@@ -67,8 +70,17 @@ impl From<&SurvivingCertificateRequest> for PartnerCertificateRequest {
             source_cell: request.source_cell.as_str().to_owned(),
             source_database: request.source_database,
             manifest_digest: request.manifest_digest,
+            replacement: request.installation.as_ref().map(|proof| proof.binding.replacement_database),
         }
     }
+}
+
+/// Only the designated node opens the installed object. Control compares this observation to its register.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartnerCertificate {
+    pub database: CertificateReadReport,
+    pub checked_root: Option<[u8; 32]>,
 }
 
 /// One replacement's birth from one fenced source database. The source Cell's certificate is the one the fence names.
@@ -122,14 +134,16 @@ impl From<FounderBound> for PartnerFounder {
 pub enum PartnerRequest {
     ReadCertificate(PartnerCertificateRequest),
     Bear(PartnerBirthRequest),
+    OpenWriter { replacement: Uuid, root: [u8; 32] },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum PartnerAnswer {
-    Certificate(CertificateReadReport),
+    Certificate(PartnerCertificate),
     /// The certificate read was refused: unavailable, or with `integrity`, the evidence failed to check.
     CertificateRefused { integrity: bool, refusal: Anomaly },
     Born(PartnerBirth),
+    Opened,
 }
 
 /// The storage plane of this Cell: wraps the inherited family key under this Cell's key home, roots the family at the
@@ -249,7 +263,7 @@ impl PartnerRecovery {
     }
 
     /// Answer one request from this Cell's Control.
-    pub async fn answer(&self, request: PartnerRequest) -> Result<PartnerAnswer> {
+    pub async fn answer(&self, request: PartnerRequest, node: &crate::agent::residency::NodeServing) -> Result<PartnerAnswer> {
         match request {
             PartnerRequest::ReadCertificate(request) => Ok(match self.read_certificate(&request).await {
                 Ok(report) => PartnerAnswer::Certificate(report),
@@ -257,6 +271,27 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => self.bear(&request).await.map(PartnerAnswer::Born),
+            PartnerRequest::OpenWriter { replacement, root } => {
+                let log = node.seats().pool_log().database(replacement);
+                let current = log.observe_head().await.map_err(rtdb_log::log_error)?;
+                if let Some(birth) = current.birth(&log.db).map_err(rtdb_log::log_error)? {
+                    require_genesis(&birth, root)?;
+                } else if let logkeeper_contract::Head::Cold(cold) = &current.head.value
+                    && (logkeeper_contract::root_digest(&cold.root) != root
+                        || !matches!(cold.basis, logkeeper_contract::RootBasis::Empty))
+                {
+                    return Err(fault("The parked replacement no longer names the installed root"));
+                }
+                let (verdict, _hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
+                if !matches!(verdict, crate::peer::Verdict::Accept { .. }) {
+                    return Err(recovery_unavailable("The replacement writer did not open"));
+                }
+                let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+                let birth = observed.birth(&log.db).map_err(rtdb_log::log_error)?
+                    .ok_or_else(|| recovery_unavailable("The replacement has no committed genesis"))?;
+                require_genesis(&birth, root)?;
+                Ok(PartnerAnswer::Opened)
+            }
         }
     }
 
@@ -292,11 +327,10 @@ impl PartnerRecovery {
     }
 }
 
-#[async_trait]
-impl PartnerNode for PartnerRecovery {
+impl PartnerRecovery {
     async fn read_certificate(
         &self, request: &PartnerCertificateRequest,
-    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal> {
+    ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal> {
         let source = request.source_cell.as_str();
         let (certificate, first) = self.view.latest(source).await?
             .ok_or_else(|| recovery_unavailable("The source Cell has no current recovery certificate"))?;
@@ -304,14 +338,24 @@ impl PartnerNode for PartnerRecovery {
         self.destination(selected.fence())?;
         let (opening, prefix, expires_at) = self.open_source(selected.cell_cut(), selected.database(), selected.fence()).await?;
         let reader = ScopedReader { prefix, expires_at, clock: self.clock.as_ref(), read: opening.read.as_ref() };
-        let checked = opening.family.read_fenced_certificate(
+        let (checked, image) = opening.family.read_fenced_certificate(
             &self.active, &selected, &reader, opening.authority.as_ref(), &CertifiedImageBuilder,
         ).await?;
+        let checked_root = if let Some(replacement) = request.replacement {
+            let binding = image.check_certified(selected.database())?;
+            self.plane.require_inherited_lineage(replacement, binding.lineage).await?;
+            let actual = self.plane.root.reopen(replacement, &binding, &image).await?;
+            opening.family.confirm_checked_head(&checked).await?;
+            Some(actual)
+        } else {
+            None
+        };
+        drop(image);
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
         verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
         reader.check_time().await?;
-        Ok(checked.report())
+        Ok(PartnerCertificate { database: checked.report(), checked_root })
     }
 
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
@@ -351,6 +395,18 @@ impl PartnerNode for PartnerRecovery {
         }
         Ok(born)
     }
+}
+
+fn require_genesis(birth: &rtdb_log::sealed_frame::SealedBirth, root: [u8; 32]) -> Result<()> {
+    let genesis = &birth.witness.genesis;
+    let coordinates = birth.frame.opening.header.coordinates()?;
+    let fork = birth.forked(&rtdb_history::frame_facts::AlignedFacts)?;
+    if !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
+        || !fork.is_some_and(|fork| fork.imported_root() == Some(root) && fork.opens_import(genesis.base.0, coordinates))
+    {
+        return Err(fault("The observed replacement genesis disagrees with the installed root"));
+    }
+    Ok(())
 }
 
 fn fault(message: &'static str) -> Anomaly {

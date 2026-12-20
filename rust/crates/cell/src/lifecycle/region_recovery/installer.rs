@@ -15,7 +15,7 @@ use rtdb_cell_records::records::ControlFamily;
 use rtdb_crypto::Signer;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
-    cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut, WriterFence},
+    cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
 };
 use rtdb_keys::keyrings::LineageKey;
@@ -55,14 +55,9 @@ pub struct ReplacementBirth<'a> {
 /// The durable record of one import, keyed by the source Cell and database.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ImportRecord {
-    pub fence: WriterFence,
-    pub source: Uuid,
-    pub replacement: Uuid,
-    pub covered_position: u64,
-    pub covered_version: u64,
-    pub database_certificate_digest: [u8; 32],
-    pub installed: Option<DeclaredLossBirth>,
+pub enum ImportRecord {
+    Claimed(ImportIntent),
+    Installed(DeclaredLossBirth),
 }
 
 /// The replacement database's one source, created once and never replaced.
@@ -74,25 +69,18 @@ pub struct ReplacementClaim {
 }
 
 impl ImportRecord {
-    fn claimed(intent: &ImportIntent) -> Self {
-        Self {
-            fence: intent.fence.clone(),
-            source: intent.source,
-            replacement: intent.replacement,
-            covered_position: intent.covered_position,
-            covered_version: intent.covered_version,
-            database_certificate_digest: intent.database_certificate_digest,
-            installed: None,
+    fn matches(&self, intent: &ImportIntent) -> bool {
+        match self {
+            Self::Claimed(held) => held == intent,
+            Self::Installed(proof) => proof.binding == intent.bind_birth(proof.binding.replacement_birth_digest),
         }
     }
 
-    fn matches(&self, intent: &ImportIntent) -> bool {
-        self.fence == intent.fence
-            && self.source == intent.source
-            && self.replacement == intent.replacement
-            && self.covered_position == intent.covered_position
-            && self.covered_version == intent.covered_version
-            && self.database_certificate_digest == intent.database_certificate_digest
+    fn installed(self) -> Option<DeclaredLossBirth> {
+        match self {
+            Self::Claimed(_) => None,
+            Self::Installed(proof) => Some(proof),
+        }
     }
 }
 
@@ -110,9 +98,9 @@ impl RegionImports {
         Self { cell, imports: Register::new(store.clone(), family), claims: Register::new(store, family) }
     }
 
-    fn import_key(&self, fence: &WriterFence, source: Uuid) -> Result<RegisterKey> {
+    fn import_key(&self, source_cell: &str, source: Uuid) -> Result<RegisterKey> {
         let source = source.simple().to_string();
-        self.imports.key(&self.cell, &["source", fence.loss.source_cell.as_str(), source.as_str()])
+        self.imports.key(&self.cell, &["source", source_cell, source.as_str()])
     }
 
     fn claim_key(&self, replacement: Uuid) -> Result<RegisterKey> {
@@ -120,9 +108,28 @@ impl RegionImports {
         self.claims.key(&self.cell, &["replacement", replacement.as_str()])
     }
 
+    /// Restore follows the immutable replacement claim back to the signed Control record.
+    pub async fn restore_birth(&self, birth: rtdb_history::lineage::ForkedBirth) -> Result<Option<DeclaredLossBirth>> {
+        let replacement = birth.child().uuid();
+        let Some(claim) = self.claims.read(&self.claim_key(replacement)?).await? else { return Ok(None); };
+        let claim = claim.value;
+        let key = self.import_key(&claim.source_cell, claim.source)?;
+        let proof = self.imports.read(&key).await?.and_then(|record| record.value.installed()).ok_or_else(unsettled)?;
+        let binding = &proof.binding;
+        let point = birth.point().ok_or_else(another_import)?;
+        if binding.replacement_database != replacement || binding.source_database != claim.source
+            || binding.fence.loss.source_cell != claim.source_cell || binding.fence.loss.replacement_cell != self.cell
+            || point.cut.basis.database_id() != claim.source.into_bytes() || point.cut.basis.version().0 != binding.covered_version
+            || birth.imported_root() != Some(binding.replacement_birth_digest)
+        {
+            return Err(another_import());
+        }
+        Ok(Some(proof))
+    }
+
     /// The import record of this intent's source database, refusing one bound to any other import.
     async fn read(&self, intent: &ImportIntent) -> Result<Option<Tagged<ImportRecord>>> {
-        let current = self.imports.read(&self.import_key(&intent.fence, intent.source)?).await?;
+        let current = self.imports.read(&self.import_key(&intent.fence.loss.source_cell, intent.source)?).await?;
         match current {
             Some(record) if !record.value.matches(intent) => Err(another_import()),
             current => Ok(current),
@@ -139,21 +146,21 @@ impl RegionImports {
                 return Err(another_import());
             }
         }
-        let key = self.import_key(&intent.fence, intent.source)?;
-        if let CasOutcome::Applied(tag) = self.imports.create(&key, &ImportRecord::claimed(intent)).await? {
-            return Ok(Tagged { value: ImportRecord::claimed(intent), tag });
+        let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
+        if let CasOutcome::Applied(tag) = self.imports.create(&key, &ImportRecord::Claimed(intent.clone())).await? {
+            return Ok(Tagged { value: ImportRecord::Claimed(intent.clone()), tag });
         }
         self.read(intent).await?.ok_or_else(unsettled)
     }
 
     /// Settle the claimed record with its signed receipt, or return the receipt an earlier attempt settled.
     async fn settle(&self, intent: &ImportIntent, observed: &Tag, receipt: DeclaredLossBirth) -> Result<DeclaredLossBirth> {
-        let key = self.import_key(&intent.fence, intent.source)?;
-        let record = ImportRecord { installed: Some(receipt.clone()), ..ImportRecord::claimed(intent) };
+        let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
+        let record = ImportRecord::Installed(receipt.clone());
         if let CasOutcome::Applied(_) = self.imports.cas(&key, Some(observed), &record).await? {
             return Ok(receipt);
         }
-        self.read(intent).await?.and_then(|current| current.value.installed).ok_or_else(unsettled)
+        self.read(intent).await?.and_then(|current| current.value.installed()).ok_or_else(unsettled)
     }
 }
 
@@ -169,10 +176,14 @@ impl RegionalReplacementInstaller {
         Self { imports, history, signer }
     }
 
+    pub(super) fn control_key(&self) -> &rtdb_crypto::PublicKey {
+        self.signer.public_key()
+    }
+
     pub(super) async fn admit(
-        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, view: &CellRecoveryView, proof: DeclaredLossBirth,
+        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, view: &CellRecoveryView,
+        digest: [u8; 32], proof: DeclaredLossBirth,
     ) -> Result<DeclaredLossBirth> {
-        let digest = proof.binding.replacement_birth_digest;
         if proof.binding != intent.bind_birth(digest) {
             return Err(another_import());
         }
@@ -182,13 +193,13 @@ impl RegionalReplacementInstaller {
         Ok(proof)
     }
 
-    async fn installed(&self, intent: &ImportIntent) -> Result<Option<DeclaredLossBirth>> {
-        Ok(self.imports.read(intent).await?.and_then(|record| record.value.installed))
+    pub(super) async fn installed(&self, intent: &ImportIntent) -> Result<Option<DeclaredLossBirth>> {
+        Ok(self.imports.read(intent).await?.and_then(|record| record.value.installed()))
     }
 
     pub(super) async fn install(&self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>) -> Result<DeclaredLossBirth> {
         let certified = cut.database(intent.source)?;
-        if certified.covered_position != intent.covered_position
+        if certified.covered_version == 0 || certified.covered_position != intent.covered_position
             || certified.covered_version != intent.covered_version
             || certified.certificate_digest != intent.database_certificate_digest
         {
@@ -198,7 +209,7 @@ impl RegionalReplacementInstaller {
             return Ok(proof);
         }
         let claimed = self.imports.claim(intent).await?;
-        if let Some(receipt) = claimed.value.installed {
+        if let Some(receipt) = claimed.value.installed() {
             return Ok(receipt);
         }
         let committed_birth_digest = self.history.bear(intent).await?;

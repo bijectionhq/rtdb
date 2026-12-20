@@ -4,14 +4,14 @@
 
 use async_trait::async_trait;
 use rtdb_identity::NodeIdentity;
-use rtdb_keys::family_head::recovery::{CertificateReadRefusal, CertificateReadReport};
+use rtdb_keys::family_head::recovery::CertificateReadRefusal;
 use rtdb_store::register::RegisterStore;
 
 use crate::lifecycle::region_recovery::{
     CommissionedPorts, ControlRecoveryPorts, OperatorRecovery,
     history::{FounderCommission, ImportedHistory},
     installer::RegionImports,
-    partner::{PartnerAnswer, PartnerBirth, PartnerBirthRequest, PartnerCertificateRequest, PartnerNode, PartnerRequest},
+    partner::{PartnerAnswer, PartnerBirth, PartnerBirthRequest, PartnerCertificate, PartnerCertificateRequest, PartnerNode, PartnerRequest},
 };
 
 use super::*;
@@ -50,19 +50,26 @@ impl PeerPartnerNode {
 impl PartnerNode for PeerPartnerNode {
     async fn read_certificate(
         &self, request: &PartnerCertificateRequest,
-    ) -> std::result::Result<CertificateReadReport, CertificateReadRefusal> {
+    ) -> std::result::Result<PartnerCertificate, CertificateReadRefusal> {
         match self.ask(PartnerRequest::ReadCertificate(request.clone())).await? {
             PartnerAnswer::Certificate(report) => Ok(report),
             PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
             PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
-            PartnerAnswer::Born(_) => Err(CertificateReadRefusal::Unavailable(another_answer())),
+            PartnerAnswer::Born(_) | PartnerAnswer::Opened => Err(CertificateReadRefusal::Unavailable(another_answer())),
+        }
+    }
+
+    async fn open_writer(&self, replacement: uuid::Uuid, root: [u8; 32]) -> Result<()> {
+        match self.ask(PartnerRequest::OpenWriter { replacement, root }).await? {
+            PartnerAnswer::Opened => Ok(()),
+            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } => Err(another_answer()),
         }
     }
 
     async fn bear(&self, request: &PartnerBirthRequest) -> Result<PartnerBirth> {
         match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Born(born) => Ok(born),
-            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } => Err(another_answer().with_prior_use_unknown()),
+            PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened => Err(another_answer().with_prior_use_unknown()),
         }
     }
 }

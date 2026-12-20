@@ -327,7 +327,7 @@ pub(crate) fn head_evidence(
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
                 || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
-                || evidence.incarnation_generation.is_some()
+                || evidence.incarnation_generation.is_some() || !evidence.regional_seal.is_empty()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }
@@ -484,7 +484,10 @@ pub(crate) fn restorable_floor(
         }
         Some(Evidence::ForkBirth(proof)) => {
             if floor.exact_frame.is_some() { return Err(invalid()); }
-            if !fork_birth_proves(start, proof) || start.position > cut.position {
+            let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(proof).map_err(|_| invalid())?;
+            // The inherited version is logical. An imported stream begins at physical zero.
+            let boundary = if birth.imported_root().is_some() { genesis.predecessor_end().0 } else { start.position };
+            if !fork_birth_proves(start, proof) || boundary > cut.position {
                 return Err(invalid());
             }
         }

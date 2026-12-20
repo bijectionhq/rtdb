@@ -250,6 +250,8 @@ message HeadEvidence {
   // latest restore marker version in this head observation (zero at birth).
   // Compare only generations of the same cell-wide name.
   optional bytes incarnation_generation = 13;
+  // Enrolled serving pool's seal over this entire imported head with this field cleared.
+  bytes regional_seal = 16;
   reserved 14, 15;
   reserved "placed_from", "placement_mark";
 }

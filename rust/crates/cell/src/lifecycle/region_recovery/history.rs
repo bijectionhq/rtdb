@@ -20,7 +20,7 @@ use async_trait::async_trait;
 use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, NamedRecord, Pool};
 use rtdb_identity::NodeIdentity;
 use rtdb_database::attached::TenantAccess;
-use rtdb_keys::family_head::recovery::cell::DeclaredLossBirth;
+use rtdb_keys::family_head::recovery::{cell::DeclaredLossBirth, image::{CertifiedImage, ImageBinding}};
 use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
 use rtdb_tx::founder_authority::StaleWorkBound;
 use rtdb_value::{
@@ -39,6 +39,9 @@ use super::{
 /// The replacement's storage plane: projects checked history into a catalog the replacement owns.
 #[async_trait]
 pub trait ReplacementRoot: Send + Sync {
+    /// Reopen the immutable birth object without creating a head or repeating exposure.
+    async fn reopen(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<[u8; 32]>;
+
     /// Seal the base closure, the committed suffix and the applied closure effects as a catalog owned by
     /// `birth.replacement` under the inherited source lineage, held under this Cell's key home, and write its parked
     /// `SucceedsLoss { lost: birth.source, start: At(birth.point) }` birth root and head.
@@ -107,6 +110,8 @@ impl ImportedHistory {
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
+        let pool = self.records.reserve_birth_pool(&self.cell, &self.founders.pool, Db(intent.replacement)).await?;
+        if pool != self.founders.pool { return Err(another_birth()); }
         let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
         let born: PartnerBirth = self.partner.bear(&request).await?;
         if born.source != intent.source || born.replacement != intent.replacement
@@ -140,6 +145,10 @@ impl ReplacementHistory for ImportedHistory {
         {
             return Err(another_birth());
         }
+        let db = Db(replacement);
+        if self.records.birth_pool(&self.cell, db).await?.as_ref() != Some(&self.founders.pool) {
+            return Err(another_birth());
+        }
         // The replacement succeeds its source and inherits the source's family founder, as an in-Cell loss successor does.
         let named = NamedRecord {
             class: DatabaseClass::Data, birth_access: born.access, succeeds: Some(Db(born.source)), ..NamedRecord::at_birth(None)
@@ -150,7 +159,8 @@ impl ReplacementHistory for ImportedHistory {
                 return Err(another_birth());
             }
         }
-        Ok(())
+        self.partner.open_writer(replacement, born.committed_birth_digest).await?;
+        self.records.publish_unnamed_route(&self.cell, &self.founders.pool, db).await
     }
 }
 

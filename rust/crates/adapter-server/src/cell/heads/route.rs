@@ -135,6 +135,29 @@ impl NodeHeads {
     async fn answer_one(&self, principal: &Principal, query: HeadQuery, database_id: Bytes, writer_epoch: Option<u64>) -> Reply<(proto::HeadEvidence, AnswerRelease)> {
         let db = uuid::Uuid::from_bytes(query.database.0);
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
+        if let Some(capability) = principal.capability() {
+            if name.is_some() { return Err(Reason::Unauthorized(Default::default())); }
+            let watch = self.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.confirm_interval(self, principal, db).await.map_err(|error| refusal(&error))?;
+            let pool = watch.serving_pool();
+            let binding = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await
+                .map_err(|error| refusal(&error))?.map_err(|_| Reason::Unauthorized(Default::default()))?;
+            if binding.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+            let confirmed = self.access.read(pool, db, writer_epoch, self.seal_history.as_ref())
+                .await.map_err(|error| refusal(&error))?;
+            let mut reply = super::confirmed(database_id, pool, self.access.cell(), confirmed)?;
+            let Some(proto::birth_evidence::Birth::Forked(frame)) = reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) else {
+                return Err(Reason::Unauthorized(Default::default()));
+            };
+            let birth = crate::protocol::seal_evidence::verify_fork_birth(frame)
+                .map_err(|_| Reason::Unavailable(Empty {}))?;
+            if birth.imported_root().is_none() { return Err(Reason::Unauthorized(Default::default())); }
+            let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
+            rtdb_adapter_api::evidence::recovery_certificate::seal_regional_head(&mut reply, &signer)
+                .map_err(|error| refusal(&error))?;
+            let release = watch.release_sealed_page(self, principal, db).await.map_err(|error| refusal(&error))?;
+            return Ok((reply, release));
+        }
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
             self.access.binding(db, principal.tenant_member(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))

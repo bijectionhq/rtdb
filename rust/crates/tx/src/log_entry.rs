@@ -148,7 +148,7 @@ impl RecordLog for SegmentLog {
             }
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
-                if !imported_at(birth, lsn, coordinates) {
+                if !birth.opens_import(lsn.0, coordinates) {
                     return Err(invalid_genesis());
                 }
                 (Birth::Forked(birth), None, sections, None)
@@ -404,15 +404,6 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<Opened
     }
 }
 
-/// A replacement starts at physical zero with the version of the signed predecessor.
-fn imported_at(birth: rtdb_history::lineage::ForkedBirth, at: Lsn, coordinates: FrameCoordinates) -> bool {
-    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
-    let ForkOrigin::SucceedsLoss { lost, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
-        else { return false; };
-    at == Lsn(1) && lost.0 == cut.basis.database_id() && cut.basis.version().0 > 0
-        && FrameCoordinates::aligned_at(Lsn(0), cut.basis.version()).is_ok_and(|expected| coordinates == expected)
-}
-
 fn decode_fork_body(
     bytes: &[u8], birth: rtdb_history::lineage::ForkedBirth, at: Lsn, coordinates: FrameCoordinates,
 ) -> Result<OpenedBody> {
@@ -420,7 +411,7 @@ fn decode_fork_body(
     let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
         .partition(|section| genesis_qualifier(section.family()));
     if lineage.is_empty() {
-        if !imported_at(birth, at, coordinates) {
+        if !birth.opens_import(at.0, coordinates) {
             return Err(invalid_genesis());
         }
         return Ok(OpenedBody::Imported(birth, genesis_qualifiers(&entry, false)?));
@@ -482,7 +473,7 @@ pub fn agrees_with_header(
         (OpenedBody::Imported(body_birth, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
             body_birth == header_birth
                 && header_birth.child().0 == database.into_bytes()
-                && imported_at(*header_birth, Lsn(at), header.coordinates()?),
+                && header_birth.opens_import(at, header.coordinates()?),
         ),
         (OpenedBody::Forked { genesis, opening, .. }, FrameHeader::Genesis { birth: Birth::Forked(birth), .. }) => Ok(
             *birth == genesis.origin() && birth.child().0 == database.into_bytes()
@@ -1007,7 +998,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let source = uuid::Uuid::from_bytes([2; 16]);
         let point = ForkPoint { cut: TimedCut { basis: Cut::new(*source.as_bytes(), 40), system_time: Timestamp(10) }, filter: None };
-        let birth = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss { lost: source.into(), start: LossStart::At(point) })?;
+        let birth = ForkedBirth::imported(database.into(), source.into(), point, [8; 32])?;
         let aligned = FrameCoordinates::aligned_at(Lsn(0), Version(40))?;
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: aligned, digest: [0; 32] };
         let body = decode_body(&HistoryEntry::default().encode()?, &header, Lsn(1))?;
@@ -1019,8 +1010,12 @@ mod tests {
         assert!(!agrees_with_header(database, 1, WriterEpoch(2), &body, &unaligned, read, || [0; 32], |_| unreachable!())?);
 
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
-        let (_, fork) = ForkGenesis::encode(birth, catalog, None)?;
-        assert!(matches!(decode_body(&fork.encode()?, &header, Lsn(5))?, OpenedBody::Forked { .. }));
+        assert!(ForkGenesis::encode(birth, catalog, None).is_err());
+        let ordinary = ForkedBirth::new(database.into(), birth.origin())?;
+        let (_, fork) = ForkGenesis::encode(ordinary, catalog, None)?;
+        let ordinary_header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(ordinary), coordinates: aligned, digest: [0; 32] };
+        assert!(matches!(decode_body(&fork.encode()?, &ordinary_header, Lsn(5))?, OpenedBody::Forked { .. }));
+        assert!(decode_body(&HistoryEntry::default().encode()?, &ordinary_header, Lsn(1)).is_err());
 
         let mut log = SegmentLog::aligned(database, logkeeper_contract::Replication::Standard);
         log.set_fork_birth(birth, None);
@@ -1045,7 +1040,7 @@ mod tests {
         let unrelated = ForkedBirth::new(database.into(), ForkOrigin::SucceedsLoss {
             lost: uuid::Uuid::from_u128(3).into(), start: LossStart::At(point),
         })?;
-        assert!(!imported_at(unrelated, Lsn(1), aligned));
+        assert!(!unrelated.opens_import(1, aligned));
         // At position one above the cut the birth is valid, and sealing requires an active writer.
         let error = log.encode_genesis(Lsn(1), aligned, &mut entry(), &GenesisAppend::Imported).await.unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::NO_WRITER);

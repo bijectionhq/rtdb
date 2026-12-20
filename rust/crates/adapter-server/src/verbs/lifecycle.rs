@@ -238,6 +238,14 @@ fn cold_restore_marker(
         (Some(Proof::Exact(exact)), None) if version == Version(0) && exact.sealed.is_none() => {
             read_provenance(cut, Some(exact), true)?;
         }
+        (Some(Proof::DeclaredLossBirth(proof)), None) => {
+            let birth = rtdb_adapter_api::evidence::recovery_certificate::decode_birth(proof).map_err(|_| invalid())?;
+            if birth.binding.replacement_database.as_bytes() != database || birth.binding.covered_version != version.0
+                || version.0 == 0 || source_through.0 == 0 || birth.binding.fence.loss.replacement_cell != successor.cell
+            {
+                return Err(invalid());
+            }
+        }
         (Some(Proof::ForkBirth(birth)), None) if fork_birth_proves(cut, birth) => {
             let (_, genesis) = seal_evidence::verify_fork_birth_with_genesis(birth).map_err(|_| invalid())?;
             if genesis.predecessor_end() > source_through {

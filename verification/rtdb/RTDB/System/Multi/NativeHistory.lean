@@ -114,21 +114,21 @@ end Alternate
 
 end Writes
 
-def produce (image : HistoryA.ImageBinding) (birth : Option HistoryA.Birth)
+def produce (image : HistoryA.ImportedRoot) (birth : Option HistoryA.Birth)
     (base : Nat) (dropSketches : Bool) : Option (List Frame) := do
   let stream ← birth.bind (HistoryA.importBasis HistoryA.source image 1 0 40 0)
   guard (base = Writes.Primary.old.rs.lsn + 1)
   return (Writes.Primary.run dropSketches).frames.map (Frame.shift stream.offset)
 
 def frames : List Frame :=
-  (produce HistoryA.source (HistoryA.birthAt (HistoryA.digest 1)) 4 false).get (by exact rfl)
+  (produce HistoryA.installed (HistoryA.birthAt (HistoryA.digest 1)) 4 false).get (by exact rfl)
 
 def atLsn (p : Nat) : Option Frame :=
   if p = 0 then none else frames[p - 1]?
 
 def alternate : List Frame :=
   let birth := HistoryA.birthAt (HistoryA.digest 1)
-  let stream := birth.bind (HistoryA.importBasis HistoryA.source HistoryA.source 1 0 40 0)
+  let stream := birth.bind (HistoryA.importBasis HistoryA.source HistoryA.installed 1 0 40 0)
   (stream.bind fun s => Writes.Alternate.remaining.map fun _ =>
     Writes.Alternate.live.frames.map (Frame.shift s.offset)).get (by exact rfl)
 
@@ -182,13 +182,13 @@ theorem frozen_image :
 
 theorem altered_start :
     let birth := HistoryA.birthAt (HistoryA.digest 1)
-    produce HistoryA.source birth 4 false = some frames ∧
-    produce HistoryA.source birth 5 false = none ∧
-    produce HistoryA.source (some (.created 1)) 4 false = none ∧
-    produce { HistoryA.source with version := 41 } birth 4 false = none ∧
-    produce { HistoryA.source with recorded := 1 } birth 4 false = none ∧
-    produce { HistoryA.source with base := HistoryA.digest 22 } birth 4 false = none ∧
-    (produce HistoryA.source birth 4 true).map (fun xs => (xs.map Frame.kind)[11]?) =
+    produce HistoryA.installed birth 4 false = some frames ∧
+    produce HistoryA.installed birth 5 false = none ∧
+    produce HistoryA.installed (some (.created 1)) 4 false = none ∧
+    produce { HistoryA.installed with image := { HistoryA.source with version := 41 } } birth 4 false = none ∧
+    produce { HistoryA.installed with image := { HistoryA.source with recorded := 1 } } birth 4 false = none ∧
+    produce { HistoryA.installed with image := { HistoryA.source with base := HistoryA.digest 22 } } birth 4 false = none ∧
+    (produce HistoryA.installed birth 4 true).map (fun xs => (xs.map Frame.kind)[11]?) =
       some (some (.rootPublish 3 43)) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

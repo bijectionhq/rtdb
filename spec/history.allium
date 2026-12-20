@@ -1269,7 +1269,9 @@ invariant AlignedBirth {
 -- Its catalog-free singleton at physical one names the same lost predecessor as the unfiltered point.
 -- Both preparation and opening refuse any other offset, including a different positive offset.
 -- Before applying the singleton over its imported image, retained and incremental replay compare the signed child,
--- immediate predecessor, version and recorded time with the opened image.
+-- immediate predecessor, version, recorded time and commitment to the exact encoded imported root with the opened image.
+-- The imported arm requires a positive source version and forbids a filter or a fork catalog.
+-- A regional opening requires an Empty predecessor at physical one, distinct from an empty loss successor.
 -- An already covering publication requires no retained birth frame.
 -- A fork starts at its first physical slot or the successor of its greatest applicable inherited version or cap, whichever is later.
 -- An absent successor refuses the birth.

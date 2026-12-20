@@ -172,28 +172,36 @@ structure ImageBinding where
   position : Nat
   version : Nat
   recorded : Core.Time
+  closures : List (Nat × Nat × Core.Digest)
+  deriving DecidableEq
+
+/-- X-1 opens the cold byte commitment, including the particular catalog.
+    Only the image projection is reconstructed from the source family. -/
+structure ImportedRoot where
+  image : ImageBinding
+  catalog : Core.Digest
   deriving DecidableEq
 
 inductive Birth where
   | created (child : Nat)
-  | succeedsLoss (lost : Nat) (point : Log.FrameCommitment.ForkBirth)
+  | succeedsLoss (lost : Nat) (point : Log.FrameCommitment.ForkBirth) (opening : ImportedRoot)
   deriving DecidableEq
 
-def importBasis (certified stored : ImageBinding) (owner through frontier : Nat)
+def importBasis (certified : ImageBinding) (stored : ImportedRoot) (owner through frontier : Nat)
     (time : Core.Time) (signed : Birth) : Option StreamBasis :=
-  if stored = certified ∧ owner ≠ 0 ∧ owner ≠ stored.source ∧ through = 0 ∧
-      frontier = stored.version ∧ time = stored.recorded ∧ 0 < frontier ∧
-      signed = .succeedsLoss stored.source ⟨⟨owner, stored.source, frontier, some time⟩, none⟩
+  if stored.image = certified ∧ owner ≠ 0 ∧ owner ≠ stored.image.source ∧ through = 0 ∧
+      frontier = stored.image.version ∧ time = stored.image.recorded ∧ 0 < frontier ∧
+      signed = .succeedsLoss stored.image.source ⟨⟨owner, stored.image.source, frontier, some time⟩, none⟩ stored
   then StreamBasis.alignedAt through frontier else none
 
 /-- A replay starting on the imported image still needs the signed
     singleton, even though its owner projection is a no-op. -/
-theorem imported_identity {certified stored : ImageBinding} {owner through frontier : Nat}
+theorem imported_identity {certified : ImageBinding} {stored : ImportedRoot} {owner through frontier : Nat}
     {time : Core.Time} {signed : Option Birth} {stream : StreamBasis}
     (hit : signed.bind (importBasis certified stored owner through frontier time) = some stream) :
-    stored = certified ∧ through = 0 ∧ frontier = certified.version ∧ time = certified.recorded ∧
+    stored.image = certified ∧ through = 0 ∧ frontier = certified.version ∧ time = certified.recorded ∧
     signed = some (.succeedsLoss certified.source
-      ⟨⟨owner, certified.source, certified.version, some certified.recorded⟩, none⟩) := by
+      ⟨⟨owner, certified.source, certified.version, some certified.recorded⟩, none⟩ stored) := by
   cases signed with
   | none => simp at hit
   | some birth =>
@@ -201,31 +209,37 @@ theorem imported_identity {certified stored : ImageBinding} {owner through front
     unfold importBasis at hit
     split at hit
     · rename_i valid
-      obtain ⟨rfl, _, _, rfl, rfl, rfl, _, rfl⟩ := valid
+      obtain ⟨same, _, _, rfl, rfl, rfl, _, rfl⟩ := valid
+      subst certified
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     · contradiction
 
-def source : ImageBinding := ⟨2, 2, digest 20, digest 21, 40, 40, 0⟩
+def source : ImageBinding := ⟨2, 2, digest 20, digest 21, 40, 40, 0, [(3, 5, digest 9)]⟩
+
+def installed : ImportedRoot := ⟨source, digest 30⟩
 
 /-- The authenticated genesis token also identifies its origin.
     The logical claim is the projection of that singleton. -/
 def birthAt (d : Core.Digest) : Option Birth :=
-  if d = digest 1 then some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩) else none
+  if d = digest 1 then some (.succeedsLoss 2 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed) else none
 
 open Record.ExampleA
 
 theorem imported_start :
     let first := («prefix» Record.ExampleA.row).records.head?.bind id
     let selected := first.bind fun f => birthAt f.stored.digest
-    let reopen := importBasis source source 1 0 producer.birth.1 producer.birth.2
+    let reopen := importBasis source installed 1 0 producer.birth.1 producer.birth.2
     selected.bind reopen = some basis ∧
     reopen (.created 1) = none ∧
-    reopen (.succeedsLoss 3 ⟨⟨1, 2, 40, some 0⟩, none⟩) = none ∧
-    reopen (.succeedsLoss 2 ⟨⟨1, 2, 40, some 1⟩, none⟩) = none ∧
-    selected.bind (importBasis source { source with base := digest 22 } 1 0 40 0) = none ∧
+    reopen (.succeedsLoss 3 ⟨⟨1, 2, 40, some 0⟩, none⟩ installed) = none ∧
+    reopen (.succeedsLoss 2 ⟨⟨1, 2, 40, some 1⟩, none⟩ installed) = none ∧
+    selected.bind (importBasis source { installed with image := { source with base := digest 22 } } 1 0 40 0) = none ∧
+    selected.bind (importBasis source { installed with catalog := digest 31 } 1 0 40 0) = none ∧
+    selected.bind (importBasis source { installed with image := { source with closures := [] } } 1 0 40 0) = none ∧
+    selected.bind (importBasis { source with closures := [] } installed 1 0 40 0) = none ∧
     basis.version 1 = some 41 ∧ basis.version 2 = some 42 ∧
     basis.version 3 = some 43 ∧ basis.version 5 = some 45 ∧ basis.version 6 = some 46 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem wrong_offset :
     let other : StreamBasis := ⟨41, by decide⟩

@@ -44,6 +44,7 @@ pub struct SurvivingCertificateRequest {
     pub source_cell: CellName,
     pub source_database: Uuid,
     pub manifest_digest: [u8; 32],
+    pub installation: Option<DeclaredLossBirth>,
 }
 
 pub struct SurvivingCertificate {
@@ -51,6 +52,8 @@ pub struct SurvivingCertificate {
     pub view: CellRecoveryView,
     /// The checked database certificate, as this Cell's designated recovery node opened it.
     pub database: CertificateReadReport,
+    pub checked_root: Option<[u8; 32]>,
+    pub control_spki: Vec<u8>,
 }
 
 /// The view, fence and image installation come from mounted, surviving authorities.
@@ -155,6 +158,8 @@ pub struct NodeRecoveryPorts {
     pub shipping: Option<assembly::ShippingRecoveryPorts>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ImportIntent {
     pub fence: WriterFence,
     pub source: Uuid,
@@ -266,16 +271,36 @@ impl RegionalRecovery for RecoveryLifecycle {
         let selected = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &first)?;
         self.destination(&selected.fence().loss)?;
         let bucket = selected.database().bucket.clone();
+        if let Some(proof) = &request.installation {
+            let intent = ImportIntent {
+                fence: selected.fence().clone(), source: request.source_database,
+                replacement: proof.binding.replacement_database,
+                covered_position: selected.database().covered_position,
+                covered_version: selected.database().covered_version,
+                database_certificate_digest: selected.database().certificate_digest,
+            };
+            if self.installer.installed(&intent).await?.as_ref() != Some(proof) {
+                return Err(out_of_scope("The requested installation is not the settled regional birth").into());
+            }
+        }
         let checked = self.partner.read_certificate(&partner::PartnerCertificateRequest::from(&request)).await?;
-        if checked.bucket != bucket {
+        if checked.database.bucket != bucket
+            || checked.checked_root != request.installation.as_ref().map(|proof| proof.binding.replacement_birth_digest)
+        {
             return Err(CertificateReadRefusal::Integrity(Anomaly::from_code(
-                rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket than the certified cut names",
+                rtdb_keys::errors::KEY_HOME_FAULT, "The recovery node checked another bucket or replacement root",
             )));
         }
         let view = self.view.read_index(&certificate.manifest).await?;
         require_same_loss_view(&first, &view)?;
-        verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
-        Ok(SurvivingCertificate { certificate, view, database: checked })
+        let current = verify_fenced_database_cut(&certificate, source, request.manifest_digest, request.source_database, &view)?;
+        if let (Some(proof), Some(root)) = (&request.installation, checked.checked_root) {
+            proof.verify(current.cell_cut(), &view, &self.cell, proof.binding.replacement_database, root, self.installer.control_key())?;
+        }
+        Ok(SurvivingCertificate {
+            certificate, view, database: checked.database, checked_root: checked.checked_root,
+            control_spki: self.installer.control_key().spki().to_vec(),
+        })
     }
 
     async fn fence(&self, admitted: AdmittedLoss, certificate: CellCertificate) -> Result<WriterFence> {
@@ -326,10 +351,18 @@ impl RegionalRecovery for RecoveryLifecycle {
         // Settlement may have raced a floor raise or lost its reply. Even an exact retry
         // must re-open the witness before making this birth reachable through Control.
         let admission = async {
-            let current = self.view.read_index(&certificate.manifest).await?;
+            let reopened = self.read_surviving_certificate(SurvivingCertificateRequest {
+                source_cell: CellName::try_from(intent.fence.loss.source_cell.clone())?,
+                source_database: source, manifest_digest: intent.fence.loss.manifest_digest,
+                installation: Some(proof.clone()),
+            }).await.map_err(|error| match error {
+                CertificateReadRefusal::Unavailable(error) | CertificateReadRefusal::Integrity(error) => error,
+            })?;
+            let current = reopened.view;
+            let root = reopened.checked_root.ok_or_else(|| recovery_unavailable("The replacement root was not reopened"))?;
             require_same_loss_view(&view, &current)?;
             let fresh = verify_cell_cut(&certificate, &intent.fence.loss.source_cell, &current)?;
-            self.installer.admit(&intent, &fresh, &current, proof).await
+            self.installer.admit(&intent, &fresh, &current, root, proof).await
         };
         admission.await.map_err(Anomaly::with_prior_use_unknown)
     }

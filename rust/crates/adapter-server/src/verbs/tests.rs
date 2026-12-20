@@ -2892,6 +2892,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         birth: None,
         last_restore: None,
         incarnation_generation: None,
+        regional_seal: Bytes::new(),
     }
 }
 

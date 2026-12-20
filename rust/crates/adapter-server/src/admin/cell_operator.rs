@@ -105,7 +105,8 @@ impl CellOperatorService {
             .ok_or_else(|| invalid_request_status("A nonzero source database UUID is required"))?;
         let manifest_digest = body.manifest_digest.as_slice().try_into()
             .map_err(|_| invalid_request_status("A 32-byte manifest digest is required"))?;
-        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest };
+        let installation = body.installation.as_ref().map(recovery_certificate::decode_birth).transpose().map_err(invalid_evidence)?;
+        let request = SurvivingCertificateRequest { source_cell, source_database, manifest_digest, installation };
 
         let checked = match self.recovery.service() {
             Ok(port) => port.read_surviving_certificate(request).await,
@@ -117,6 +118,8 @@ impl CellOperatorService {
                     certificate: Some(recovery_certificate::encode(&opened.certificate)),
                     view: Some(recovery_certificate::encode_view(&opened.view)),
                 }),
+                checked_root: opened.checked_root.map(|root| root.to_vec()),
+                control_spki: opened.control_spki,
                 sealed_certificate: opened.database.certificate.to_vec(),
                 certified_head: Some(recovery_certificate_read::encode_certified_head(&opened.database)),
                 checked_family_head: Some(recovery_certificate_read::encode_family_head(opened.database.checked_head)),

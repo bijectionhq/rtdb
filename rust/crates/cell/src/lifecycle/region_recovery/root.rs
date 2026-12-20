@@ -12,8 +12,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use logkeeper_contract::{Head, Refusal, RootBasis, WriteError};
+use logkeeper_contract::{Refusal, RootBasis, WriteError};
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, birth_object, put_birth_root};
+use rtdb_keys::family_head::recovery::image::{CertifiedImage, ImageBinding};
+use uuid::Uuid;
 use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};
 
@@ -34,12 +36,12 @@ impl ImportedRoots {
     }
 
     /// The replacement's published birth root, if any: the same import's on a retry, refused otherwise.
-    async fn published(&self, birth: &ReplacementBirth<'_>) -> Result<Option<ColdImage>> {
+    async fn published(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<Option<ColdImage>> {
         let storage = self.databases.opener();
-        let Some(published) = birth_object(storage.store().as_ref(), birth.replacement).await? else { return Ok(None) };
+        let Some(published) = birth_object(storage.store().as_ref(), replacement).await? else { return Ok(None) };
         match published.decode()? {
             ColdRoot::Imported(imported)
-                if imported.matches_birth(birth.replacement, &birth.binding, birth.image)
+                if imported.matches_birth(replacement, binding, image)
                     && matches!(published.basis, RootBasis::Empty) => Ok(Some(published)),
             _ => Err(another_birth()),
         }
@@ -48,6 +50,11 @@ impl ImportedRoots {
 
 #[async_trait]
 impl ReplacementRoot for ImportedRoots {
+    async fn reopen(&self, replacement: Uuid, binding: &ImageBinding, image: &CertifiedImage) -> Result<[u8; 32]> {
+        let cold = self.published(replacement, binding, image).await?.ok_or_else(another_birth)?;
+        Ok(logkeeper_contract::root_digest(&cold.root))
+    }
+
     async fn bear(&self, birth: &ReplacementBirth<'_>) -> Result<[u8; 32]> {
         let ReplacementBirth { source, replacement, point, binding, image, .. } = birth;
         if image.database() != *source || *binding != image.binding(binding.certificate_digest)
@@ -58,7 +65,7 @@ impl ReplacementRoot for ImportedRoots {
             ));
         }
         let storage = self.databases.opener();
-        let cold = match self.published(birth).await? {
+        let cold = match self.published(*replacement, binding, image).await? {
             Some(published) => published,
             None => {
                 if storage.disposed(*replacement).await? {
@@ -68,7 +75,7 @@ impl ReplacementRoot for ImportedRoots {
                 match put_birth_root(storage.store().as_ref(), *replacement, &cold, None).await {
                     Ok(()) => cold,
                     // A concurrent attempt published first: its root is the birth.
-                    Err(error) => self.published(birth).await?.ok_or(error)?,
+                    Err(error) => self.published(*replacement, binding, image).await?.ok_or(error)?,
                 }
             }
         };
@@ -77,7 +84,7 @@ impl ReplacementRoot for ImportedRoots {
             Ok(_) => {}
             Err(WriteError::Definite(Refusal::Exists)) => {
                 let observed = log.observe_head().await.map_err(log_error)?;
-                if !matches!(&observed.head.value, Head::Cold(head) if head.root == cold.root) {
+                if ColdImage::of_cold_head(&observed.head.value).as_ref() != Some(&cold) {
                     return Err(another_birth());
                 }
             }
@@ -93,6 +100,7 @@ fn another_birth() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use logkeeper_contract::Head;
     use std::num::NonZeroU64;
 
     use rtdb_domain::names::CellName;
@@ -199,7 +207,7 @@ mod tests {
         }.into()).await.unwrap();
         assert!(matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
         writer.retained_root(None).await.unwrap();
-        let image = certified(&cell).await;
+        let mut image = certified(&cell).await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         let lineage = LineageKey::new(SOURCE, rtdb_keys::keyrings::Key32::new([6; 32]));
         cell.storage().units().keys().lineages().adopt_recovered(&lineage).await.unwrap();
@@ -213,7 +221,13 @@ mod tests {
             image: &image, lineage: &lineage,
         };
 
+        assert!(roots.reopen(REPLACEMENT, &binding, &image).await.is_err());
+        let cold = cell.storage().import_image(REPLACEMENT, &image, &binding).await.unwrap();
+        put_birth_root(cell.store().as_ref(), REPLACEMENT, &cold, None).await.unwrap();
         let first = roots.bear(&birth(REPLACEMENT)).await.unwrap();
+        assert_eq!(first, logkeeper_contract::root_digest(&cold.root));
+        assert_eq!(roots.reopen(REPLACEMENT, &binding, &image).await.unwrap(), first);
+        assert!(roots.reopen(REPLACEMENT, &image.binding([8; 32]), &image).await.is_err());
         assert_eq!(roots.bear(&birth(REPLACEMENT)).await.unwrap(), first, "an exact retry names the published birth root");
         let head = cell.logs().observer(REPLACEMENT).head().await.unwrap();
         assert!(matches!(head.value, Head::Cold(_)), "the replacement is born parked on its imported root");
@@ -227,5 +241,12 @@ mod tests {
         let mut later = birth(REPLACEMENT);
         later.point.cut.system_time = Timestamp(later.point.cut.system_time.0 + 1);
         assert!(roots.bear(&later).await.is_err());
+
+        let erase = rtdb_keys::family_head::recovery::family_state::FamilyEraseEffect {
+            t_e: Timestamp(20), erase_by: Timestamp(30), inflight_micros: 5, units: [[6; 32]].into(),
+        };
+        image.apply_closure(SOURCE, 1, &erase.encode().unwrap()).unwrap();
+        assert_eq!(binding, image.binding([9; 32]));
+        assert!(roots.reopen(REPLACEMENT, &binding, &image).await.is_err());
     }
 }

@@ -674,7 +674,7 @@ impl WriterCore {
             ColdRoot::Imported(imported) => {
                 // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
                 // version space; an in-Cell successor of a replacement that never flushed succeeds that replacement.
-                use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+                use rtdb_history::lineage::{ForkPoint, ForkedBirth};
                 use rtdb_value::coord::{Cut, TimedCut};
                 let predecessor = imported.predecessor();
                 let point = ForkPoint {
@@ -684,9 +684,9 @@ impl WriterCore {
                     },
                     filter: None,
                 };
-                let birth = ForkedBirth::new(self.options.database.into(), ForkOrigin::SucceedsLoss {
-                    lost: predecessor.into(), start: LossStart::At(point),
-                })?;
+                let birth = ForkedBirth::imported(
+                    self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
+                )?;
                 self.db_log.set_fork_birth(birth, None);
                 Some(rtdb_tx::log_entry::GenesisAppend::Imported)
             }

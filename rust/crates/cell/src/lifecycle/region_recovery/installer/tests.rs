@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
     Bucket, ClosureLink, Generation, IssuerMark, RegionalKey, Window,
     cell::{
-        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterGeneration,
+        CellCertificate, CellManifest, CellRecoveryView, DatabaseCut, LiveBucket, RegionLoss, WriterFence, WriterGeneration,
         verify_cell_cut,
     },
 };
@@ -125,6 +125,14 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
 
     assert!(installer.installed(&intent).await.unwrap().is_none());
     let first = installer.install(&intent, &cut).await.unwrap();
+    let point = ForkPoint {
+        cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(SOURCE.into_bytes(), 11), system_time: Timestamp(14) },
+        filter: None,
+    };
+    let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root).unwrap();
+    let opened = installer.imports.restore_birth(genesis(first.binding.replacement_birth_digest)).await.unwrap();
+    assert_eq!(opened.as_ref(), Some(&first));
+    assert!(installer.imports.restore_birth(genesis([8; 32])).await.is_err());
     assert_eq!(first.binding.fence.generation.get(), 5, "bound to the lost writer generation plus one");
     assert!(history.admitted.lock().is_empty());
 
@@ -133,7 +141,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     assert_eq!(history.births.load(Ordering::SeqCst), 1);
     for receipt in [replayed, observed] {
         assert_eq!(receipt, first);
-        installer.admit(&intent, &cut, &view, receipt).await.unwrap();
+        installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), receipt).await.unwrap();
     }
     assert_eq!(history.admitted.lock().as_slice(), &[(REPLACEMENT, first.clone()), (REPLACEMENT, first)]);
 }
@@ -192,14 +200,15 @@ async fn settled_birth_requires_the_same_history_and_fence_before_admission() {
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
     let proof = installer.install(&intent, &cut).await.unwrap();
 
+    assert!(installer.admit(&intent, &cut, &view, [8; 32], proof.clone()).await.is_err());
     let mut corrupted = proof.clone();
     corrupted.signature.clear();
-    assert!(installer.admit(&intent, &cut, &view, corrupted).await.is_err());
+    assert!(installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), corrupted).await.is_err());
     let other = import_intent(fence(&certificate, 13), REPLACEMENT);
     let signed = other.bind_birth(proof.binding.replacement_birth_digest).sign(&cut, installer.signer.as_ref()).unwrap();
-    assert!(installer.admit(&intent, &cut, &view, signed).await.is_err());
+    assert!(installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), signed).await.is_err());
     view.writer = WriterGeneration::Retired(other.fence);
-    assert!(installer.admit(&intent, &cut, &view, proof.clone()).await.is_err());
+    assert!(installer.admit(&intent, &cut, &view, Sha256::digest(REPLACEMENT.as_bytes()).into(), proof.clone()).await.is_err());
     view.live_buckets.clear();
     assert!(verify_cell_cut(&certificate, "source", &view).is_err());
     assert!(history.admitted.lock().is_empty());

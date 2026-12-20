@@ -905,10 +905,18 @@ impl RegionalFamilyRead {
         self.material.region()
     }
 
+    pub async fn confirm_checked_head(&self, checked: &VerifiedCertificateRead) -> Result<()> {
+        require_bucket_family(&self.family, checked.bucket())?;
+        if self.witness.read_index(&self.family).await? != Some(checked.checked_head()) {
+            return Err(Anomaly::from_code(KEY_HOME, "The family advanced during imported root opening"));
+        }
+        Ok(())
+    }
+
     pub async fn read_fenced_certificate<B: RecoveryImageBuilder>(
         &self, active: &RecoveryActivation, selected: &cell::FencedDatabaseCut<'_>,
         reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
-    ) -> Result<VerifiedCertificateRead> {
+    ) -> Result<(VerifiedCertificateRead, B::Image)> {
         if self.region() != selected.fence().loss.partner_region {
             return Err(fault("Family material is outside the admitted recovery region"));
         }
@@ -931,7 +939,7 @@ impl RegionalFamilyRead {
                 return Ok(None);
             };
             if current == selected {
-                return checked.map(Some).map_err(CertificateReadRefusal::from);
+                return checked.map(|(read, _)| Some(read)).map_err(CertificateReadRefusal::from);
             }
             if current.revision == selected.revision {
                 return Err(CertificateReadRefusal::Integrity(fault("Recovery publication changed at its committed revision")));
@@ -955,21 +963,20 @@ impl From<Anomaly> for CertificateReadRefusal {
 async fn verify_certificate_read<B: RecoveryImageBuilder>(
     active: &RecoveryActivation, family: &RegionalFamilyRead, cut: &cell::DatabaseCut,
     reader: &dyn RecoveryRead, authority: &dyn RecoveryAuthority, builder: &B,
-) -> Result<VerifiedCertificateRead> {
+) -> Result<(VerifiedCertificateRead, B::Image)> {
     let bucket = &cut.bucket;
     require_bucket_family(&family.family, bucket)?;
     let regional = bucket.regional_keys.iter().find(|key| key.region == family.material.region()).ok_or_else(invalid_bucket)?;
     for _ in 0..16 {
         let (image, opening) = open_regional_image(active, family, cut, regional, reader, authority, builder).await?;
         let (_, logical) = image.cut();
-        drop(image);
         let current = authority.open_regional_bucket(bucket, regional).await?;
         current.check_cut(bucket, cut.covered_position)?;
         let bucket_end = bucket.end(current.window)?;
         let witnessed_now = current.witnessed_now;
         drop(current);
         if family.witness.read_index(&family.family).await? == Some(opening.observed) {
-            return Ok(VerifiedCertificateRead { opening, cut: logical, bucket_end, witnessed_now });
+            return Ok((VerifiedCertificateRead { opening, cut: logical, bucket_end, witnessed_now }, image));
         }
     }
     Err(Anomaly::from_code(KEY_HOME, "Recovery certification could not settle at an exact family revision"))

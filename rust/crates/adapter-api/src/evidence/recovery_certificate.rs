@@ -9,6 +9,8 @@
 use std::num::NonZeroU64;
 
 use bytes::Bytes;
+use rtdb_crypto::signed::{Signable, Signed};
+use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_crypto::PublicKey;
 use rtdb_keys::{
     Generation,
@@ -27,6 +29,58 @@ pub use rtdb_keys::family_head::recovery::cell::{
     DeclaredLossBirth, LiveBucket, RegionLoss, VerifiedCellCut, VerifiedCoverage, WriterFence, WriterGeneration, verify_cell_cut,
     verify_latest_cell_cut,
 };
+
+/// The head includes the exact route, register version, current cut and original singleton.
+#[derive(PartialEq, Eq)]
+struct RegionalHead {
+    activation: u64,
+    digest: [u8; 32],
+}
+
+impl Signable for RegionalHead {
+    const DOMAIN: &'static str = "rtdb.cell.v1/regional-head/v1";
+    const MAX_PAYLOAD_BYTES: usize = 64;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let mut out = minicbor::Encoder::new(Vec::new());
+        out.array(2).and_then(|out| out.u64(self.activation)?.bytes(&self.digest)).expect("Vec write");
+        out.into_writer()
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut input = minicbor::Decoder::new(bytes);
+        if input.array().ok()? != Some(2) { return None; }
+        let activation = input.u64().ok()?;
+        let digest = input.bytes().ok()?.try_into().ok()?;
+        (input.position() == bytes.len()).then_some(Self { activation, digest })
+    }
+}
+
+impl RegionalHead {
+    fn observed(head: &wire::HeadEvidence, activation: u64) -> Self {
+        let mut unsigned = head.clone();
+        unsigned.regional_seal = Bytes::new();
+        Self { activation, digest: super::member_read::message_digest(&unsigned) }
+    }
+}
+
+pub fn seal_regional_head(head: &mut wire::HeadEvidence, signer: &PoolSigner) -> Result<()> {
+    let observed = RegionalHead::observed(head, signer.version());
+    head.regional_seal = Signed::sign(&observed, signer)?.into_detached()?.into();
+    Ok(())
+}
+
+pub fn verify_regional_head(
+    head: &wire::HeadEvidence, cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey,
+) -> Result<()> {
+    let scope = head.scope.as_ref().ok_or_else(invalid)?;
+    if scope.cell != cell || scope.pool != pool || slot.key() == control {
+        return Err(invalid());
+    }
+    let observed = RegionalHead::observed(head, slot.version());
+    Signed::<RegionalHead>::attach(&observed, &head.regional_seal)?.verify(slot.key())?;
+    Ok(())
+}
 
 pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
     let manifest = required(&wire.manifest)?;
@@ -391,7 +445,6 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_crypto::Signer;
-    use rtdb_trust::capability::PoolSigner;
 
     fn cut(database: u128) -> DatabaseCut {
         let id = Uuid::from_u128(database);
@@ -551,6 +604,26 @@ mod tests {
         assert!(verify_cell_cut(&decoded, "source", &view).is_ok());
         view.live_buckets.pop();
         assert!(verify_cell_cut(&decoded, "source", &view).is_err());
+    }
+
+    #[test]
+    fn regional_head_requires_the_enrolled_pool_distinct_from_control_and_the_unmodified_observation() {
+        let pool = PoolSigner::new(1, &[19; 32]);
+        let control = PoolSigner::new(1, &[20; 32]);
+        let mut head = wire::HeadEvidence {
+            version: 3,
+            scope: Some(crate::data::v1::ServingScope { cell: "partner".into(), pool: "p".into(), ..Default::default() }),
+            ..Default::default()
+        };
+        seal_regional_head(&mut head, &pool).unwrap();
+        let verify = |head: &wire::HeadEvidence, signer: &PoolSigner, other: &PoolSigner| {
+            verify_regional_head(head, "partner", "p", &signer.slot(), other.public_key())
+        };
+        verify(&head, &pool, &control).unwrap();
+        assert!(verify(&head, &pool, &pool).is_err());
+        assert!(verify(&head, &control, &pool).is_err());
+        head.version += 1;
+        assert!(verify(&head, &pool, &control).is_err());
     }
 
     #[test]
