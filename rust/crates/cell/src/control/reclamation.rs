@@ -204,7 +204,7 @@ impl ControlPlane {
                 let mut covered_step: Option<usize> = None;
                 for (step, pool) in live_pools.iter().take(probe_count).enumerate() {
                     let probe_budget =
-                        DispatchBudget::until(tokio::time::Instant::now() + FORK_TIME_PROBE_TIMEOUT);
+                        &DispatchBudget::within(self.dialer.monotonic(), FORK_TIME_PROBE_TIMEOUT);
                     let request = LifecycleRead::ForkTime { minimum: required_probe_policy };
                     if let Some(Ok(answer)) = probe_budget.run(self.dispatcher.read(pool, request, probe_budget)).await
                         && let Ok(witness) = answer.fork_time_witness()
@@ -481,11 +481,11 @@ mod tests {
 
     #[async_trait]
     impl ActDispatcher for ScriptedForkTimeDispatcher {
-        async fn dispatch(&self, _pool: &Pool, _act: LifecycleAct, _budget: DispatchBudget) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, _pool: &Pool, _act: LifecycleAct, _budget: &DispatchBudget) -> Result<LifecycleOutcome> {
             Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "unexpected act dispatch in reclamation test"))
         }
 
-        async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, pool: &Pool, read: LifecycleRead, _budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
             let LifecycleRead::ForkTime { minimum } = read else { panic!("expected ForkTime") };
             self.probed.lock().push(pool.clone());
             let source = self

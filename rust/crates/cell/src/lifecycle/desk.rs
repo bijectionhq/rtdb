@@ -795,14 +795,15 @@ pub struct LifecycleReadRequest {
 /// Passive dispatch port to the pool node hosting `LifecycleActs`.
 #[async_trait]
 pub trait ActDispatcher: Send + Sync {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome>;
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome>;
     /// Answers `read` on the node holding `pool`.
-    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer>;
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer>;
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
 /// Never reads or seals a head.
 pub struct LifecycleDesk {
+    monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     cell: Cell,
     records: ControlRecords,
     policy: HistoryPolicy,
@@ -816,14 +817,14 @@ pub struct LifecycleDesk {
 
 impl LifecycleDesk {
     pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(&self.monotonic);
         match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }
 
-    pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db, budget: DispatchBudget) -> Result<bool> {
+    pub(crate) async fn move_source_ended_without_moving(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<bool> {
         match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
                 head.standing.is_quarantined() || head.standing.is_ended()
@@ -833,6 +834,7 @@ impl LifecycleDesk {
     }
 
     pub fn new(
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         cell: Cell,
         records: ControlRecords,
         policy: HistoryPolicy,
@@ -841,7 +843,7 @@ impl LifecycleDesk {
         dispatcher: Arc<dyn ActDispatcher>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound }
+        Self { monotonic, cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound }
     }
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure

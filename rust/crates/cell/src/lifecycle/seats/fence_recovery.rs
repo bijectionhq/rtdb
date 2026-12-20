@@ -38,7 +38,7 @@ impl Seats {
                 let observed = self.observe(db).await?.ok_or_else(registers_unavailable)?;
                 if observed.writer_epoch != epoch { return Err(registers_unavailable()); }
                 let subject = HotWriter::bound(&self.log(db), &observed.head).ok_or_else(registers_unavailable)?;
-                let deadline = DispatchBudget::standard().deadline();
+                let deadline = &DispatchBudget::standard(self.own.monotonic());
                 let NamedWriter::Absent(absence) =
                     Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, deadline).await
                 else {

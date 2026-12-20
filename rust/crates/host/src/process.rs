@@ -791,6 +791,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     );
     let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
     let desk = Arc::new(LifecycleDesk::new(
+        effects.monotonic().clone(),
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
         settings.registers.control_records(),
         settings.history_policy,

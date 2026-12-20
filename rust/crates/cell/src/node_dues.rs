@@ -436,7 +436,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn hold_fence_close(&self, due: HoldFenceClose) -> Result<HoldCloseOutcome> {
         let issuer = Db(due.0);
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
-            self.acts.release_stale(issuer, DispatchBudget::standard()).await?;
+            self.acts.release_stale(issuer, &DispatchBudget::standard(self.log.monotonic())).await?;
         }
         let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
         match (local, &self.family_peers) {
@@ -628,7 +628,7 @@ impl NodeDueExecutor {
         let head = log.head().await.map_err(log_error)?;
         let Some(subject) = HotWriter::bound(&log, &head) else { return Ok(None) };
         let records = self.registers.control_records();
-        let deadline = DispatchBudget::standard().deadline();
+        let deadline = &DispatchBudget::standard(self.log.monotonic());
         let standing =
             Membership::exact_writer_standing(&records, &self.cell, &self.pool, subject.clone(), self.wall.as_ref(), deadline).await;
         Ok(match awake_standing(standing) {
@@ -659,7 +659,7 @@ impl NodeDueExecutor {
                     || error.is(&Kind::NotFound(NotFoundKind::NoHead)) =>
             {
                 self.acts.release_unserved(db).await;
-                let _ = self.acts.release_stale(db, DispatchBudget::standard()).await;
+                let _ = self.acts.release_stale(db, &DispatchBudget::standard(self.log.monotonic())).await;
                 Ok(false)
             }
             Err(error) => {
@@ -701,7 +701,7 @@ impl NodeDueExecutor {
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
-            self.acts.release_stale(issuer, DispatchBudget::standard()).await?;
+            self.acts.release_stale(issuer, &DispatchBudget::standard(self.log.monotonic())).await?;
         }
         if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
             let _ = self.acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;
@@ -736,7 +736,7 @@ impl NodeDueExecutor {
         }
         let acts = &self.acts;
         if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
-            acts.release_stale(issuer, DispatchBudget::standard()).await?;
+            acts.release_stale(issuer, &DispatchBudget::standard(self.log.monotonic())).await?;
         }
         if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
             acts.wake(issuer, WakeBasis::Ordinary, SeatKind::Erasure).await?;

@@ -28,7 +28,7 @@ struct PeerPartnerNode {
 
 impl PeerPartnerNode {
     async fn ask(&self, request: PartnerRequest) -> Result<PartnerAnswer> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.plane.dialer.monotonic());
         let DispatchResolution::Live(targets) = self.plane.edge.resolve_dispatch(&self.pool, "region-recovery", budget).await else {
             return Err(node_unavailable());
         };

@@ -77,7 +77,7 @@ impl Mover {
         }));
         if let Some(target) = local()? { return Ok(target); }
         let AdapterOrigin::Client { proof, remote } = origin else { return Err(unavailable()); };
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let db = Db(db_id.uuid());
         if let Some(candidate) = self.remote_peer(db, budget).await? {
             let stream = self.dialer.open_writer_adapter(&candidate, proof, remote, budget).await?;
@@ -102,10 +102,10 @@ impl Mover {
         }
     }
 
-    async fn remote_peer(&self, db: Db, budget: DispatchBudget) -> Result<Option<WriterPeer>> {
+    async fn remote_peer(&self, db: Db, budget: &DispatchBudget) -> Result<Option<WriterPeer>> {
         let Some(writer) = budget.run(self.residency.remote_writer(db)).await.ok_or_else(dispatch_unavailable)??
         else { return Ok(None) };
-        let member = self.presence.writer_peer(self.residency.seats().cell(), writer, budget.deadline()).await;
+        let member = self.presence.writer_peer(self.residency.seats().cell(), writer, budget).await;
         if budget.expired() { return Err(dispatch_unavailable()); }
         Ok(member)
     }
@@ -158,8 +158,8 @@ impl Mover {
     }
 
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
-        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
+        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, &candidate, budget).await
@@ -176,8 +176,8 @@ impl Mover {
         config: PreWarmConfig,
         cancel: CancellationToken,
     ) -> Result<PreWarmReady> {
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
-        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
+        let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget).await.ok_or_else(|| {
             Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over_prewarmed(db_id, &candidate, pre_warm, config, cancel).await
@@ -202,7 +202,7 @@ impl Mover {
         if cancel.is_cancelled() {
             return Err(PreWarmAbort::Cancelled.into_anomaly(db_id));
         }
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         self.hand_over_for(
             db_id,
             candidate,
@@ -222,7 +222,7 @@ impl Mover {
     pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         use rtdb_cell_due::due_runner::FireOutcome;
 
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
         let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
         let progress = match (verdict, hold) {
@@ -249,7 +249,7 @@ impl Mover {
         &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue,
     ) -> Result<crate::peer::HoldCloseOutcome> {
         use crate::peer::HoldCloseOutcome;
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
         let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
         match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
             Answer::ScopeJob(left) => Ok(left),
@@ -272,7 +272,7 @@ impl Mover {
         if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
             drop(hold);
             if error.is_not_here() {
-                let _ = self.residency.acts().release_stale(db, DispatchBudget::standard()).await;
+                let _ = self.residency.acts().release_stale(db, &DispatchBudget::standard(self.dialer.monotonic())).await;
             }
             return Err(error);
         }
@@ -296,7 +296,7 @@ impl Mover {
         if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
             drop(hold);
             if error.is_not_here() {
-                let _ = self.residency.acts().release_stale(db, DispatchBudget::standard()).await;
+                let _ = self.residency.acts().release_stale(db, &DispatchBudget::standard(self.dialer.monotonic())).await;
             }
             return Err(error);
         }
@@ -305,7 +305,7 @@ impl Mover {
 
     /// A planned move to the selected member: this node stops, drains and fences its segment, then asks the peer to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
+    async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: &DispatchBudget) -> Result<()> {
         self.hand_over_for(db_id, candidate, budget, crate::lifecycle::acts::MoveFenceTarget::AnyHeld).await
     }
 
@@ -313,7 +313,7 @@ impl Mover {
         &self,
         db_id: DatabaseId,
         candidate: &WriterPeer,
-        budget: DispatchBudget,
+        budget: &DispatchBudget,
         target: crate::lifecycle::acts::MoveFenceTarget,
     ) -> Result<()> {
         if budget.expired() { return Err(dispatch_unavailable()); }
@@ -355,7 +355,7 @@ impl Mover {
             let Some(last) = prioritize_move_page(&mut page) else { return };
             cursor = Some(last);
             for (db_id, _) in page {
-                let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
+                let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
                 let moved = match self.successor(db_id) {
                     Some(candidate) => self.hand_over(db_id, &candidate, budget).await,
                     None => self.residency.park(db_id).await,

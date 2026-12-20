@@ -40,14 +40,14 @@ impl PeerImageHolders {
         Self { cell, pool, logs, records, wall, dialer, within }
     }
 
-    async fn holder(&self, db: Db, budget: DispatchBudget) -> Result<HomeWriter> {
+    async fn holder(&self, db: Db, budget: &DispatchBudget) -> Result<HomeWriter> {
         let read = async {
             let Some((pool, log)) = self.logs.routed_pool(db).await? else { return Ok(HomeWriter::Unknown) };
             let head = log.head().await.map_err(rtdb_log::log_error)?;
             rtdb_log::checked_head(&log, &head.value)?;
             let Head::Hot { writer, .. } = head.value else { return Ok(HomeWriter::Unknown) };
             Membership::resolve_home_writer(
-                &self.records, &self.cell, &self.pool, &pool, writer, self.wall.as_ref(), budget.deadline(),
+                &self.records, &self.cell, &self.pool, &pool, writer, self.wall.as_ref(), budget,
             ).await
         };
         budget.run(read).await.unwrap_or(Ok(HomeWriter::Unknown))
@@ -57,7 +57,7 @@ impl PeerImageHolders {
 #[async_trait]
 impl ImageHolders for PeerImageHolders {
     async fn ship(&self, shipment: &HeldShipment) -> Result<DatabaseCut> {
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + self.within);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), self.within);
         let HomeWriter::Live(holder) = self.holder(Db(shipment.database), budget).await? else {
             return Err(Anomaly::from_code(
                 Kind::Conflict(ConflictKind::Fenced).code(),
@@ -75,7 +75,7 @@ impl ImageHolders for PeerImageHolders {
     }
 
     async fn refresh_park(&self, db: Db, expected_version: u64) -> Result<()> {
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + self.within);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), self.within);
         let lookup = async {
             let Some(route) = self.records.read_route(&self.cell, db).await? else { return Ok(Vec::new()) };
             let pool = route.value.pool;

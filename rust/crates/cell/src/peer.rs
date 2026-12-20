@@ -329,7 +329,7 @@ impl Dialer {
     }
 
     pub(crate) async fn request_writer_peer(
-        &self, member: &rtdb_cell_membership::membership::WriterPeer, request: &Request, budget: rtdb_cell_membership::dispatch::DispatchBudget,
+        &self, member: &rtdb_cell_membership::membership::WriterPeer, request: &Request, budget: &rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<Answer> {
         use crate::lifecycle::dispatch_unavailable;
 
@@ -374,7 +374,7 @@ impl Dialer {
         member: &rtdb_cell_membership::membership::WriterPeer,
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<SocketAddr>,
-        budget: rtdb_cell_membership::dispatch::DispatchBudget,
+        budget: &rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<CellChannel> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, ADAPTER_ALPN)).await.ok_or_else(|| unreachable(addr))??;
@@ -1088,7 +1088,7 @@ mod tests {
         let request = Request::FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest::SealAbsent {
             database: DatabaseId::from_log_number(7), epoch: 1,
         });
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + REQUEST_WITHIN);
+        let budget = &DispatchBudget::within(&rtdb_effects::system::monotonic(), REQUEST_WITHIN);
         let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
         let candidate = |pool: &Pool, node: &rtdb_store::register::NodeId, writer_key| {
             let membership = Membership::default();

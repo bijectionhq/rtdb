@@ -123,7 +123,7 @@
         "local writer selection uses the published positive before the direct lookup": "async fn resolve_local_writer\\([\\s\\S]*?if let Some\\(peer\\) = self\\.published_writer_peer\\(cell, pool, writer, rtdb_cell_records::timing::wall_millis\\(wall\\)\\) \\{\\s*return Ok\\(HomeWriter::Live\\(peer\\)\\);\\s*\\}\\s*Self::resolve_home_writer\\(records, cell, pool, pool, writer, wall, deadline\\)\\.await",
         "an address change reopens only the exact advertisement and retains identity and eligibility": "async fn reopen_writer_address\\([\\s\\S]*?budget\\.run\\(records\\.read_member\\(&target\\.pool, &target\\.node\\)\\)[\\s\\S]*?member\\.writer_key\\(\\) != Some\\(target\\.writer\\) \\|\\| member\\.addr\\(\\) == target\\.addr\\(\\)\\s*\\|\\| !member\\.is_candidate\\(rtdb_cell_records::timing::wall_millis\\(wall\\), schemas\\)[\\s\\S]*?WriterPeer::observed\\(&target\\.cell, &target\\.pool, &member, member\\.expires_at_millis\\)",
         "Home writer evidence authenticates the exact live cell pool role node and writer key": "fn authenticates\\(&self, peer: &rtdb_identity::Certified, now: Millis\\) -> bool \\{\\s*now < self\\.valid_before\\s*&& peer\\.scope\\.cell\\.as_str\\(\\) == self\\.cell\\.as_str\\(\\)\\s*&& peer\\.scope\\.pool\\(\\) == self\\.pool\\.as_str\\(\\)\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node\\.to_string\\(\\) == self\\.node\\.as_str\\(\\)\\s*&& peer\\.key == self\\.writer\\s*\\}",
-        "Home resolves local advertisements or a fresh joined remote publication before the caller cutoff": "async fn resolve_home_writer\\([\\s\\S]*?if tokio::time::Instant::now\\(\\) >= deadline \\{\\s*return Ok\\(HomeWriter::Unknown\\);\\s*\\}[\\s\\S]*?if pool == local_pool \\{\\s*let record = records\\.member_by_writer\\(pool, writer, clock, deadline\\)\\.await\\?;[\\s\\S]*?let Some\\(view\\) = Self::published\\(records, pool\\)\\.await\\?[\\s\\S]*?view\\.by_writer_key\\(writer, clock\\(\\)\\)[\\s\\S]*?let valid_before = view\\.refresh_by\\(\\)\\.min\\(record\\.expires_at_millis\\);[\\s\\S]*?if tokio::time::Instant::now\\(\\) >= deadline \\|\\| clock\\(\\) >= valid_before \\{\\s*return Ok\\(HomeWriter::Unknown\\);"
+        "Home resolves local advertisements or a fresh joined remote publication before the caller cutoff": "async fn resolve_home_writer\\([\\s\\S]*?if deadline\\.expired\\(\\) \\{\\s*return Ok\\(HomeWriter::Unknown\\);\\s*\\}[\\s\\S]*?if pool == local_pool \\{\\s*let record = records\\.member_by_writer\\(pool, writer, clock, deadline\\.register_deadline\\(\\)\\)\\.await\\?;[\\s\\S]*?let Some\\(view\\) = Self::published\\(records, pool\\)\\.await\\?[\\s\\S]*?view\\.by_writer_key\\(writer, clock\\(\\)\\)[\\s\\S]*?let valid_before = view\\.refresh_by\\(\\)\\.min\\(record\\.expires_at_millis\\);[\\s\\S]*?if deadline\\.expired\\(\\) \\|\\| clock\\(\\) >= valid_before \\{\\s*return Ok\\(HomeWriter::Unknown\\);"
       }
     },
     {
@@ -208,7 +208,7 @@
       ],
       "require": {
         "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer\\(Db\\(db_id\\.uuid\\(\\)\\), budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
-        "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
+        "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
         "the Mover cannot release either framed operation to an address alone": "\\.request\\([^\\n]*Request::(?:Maintain|SealHandoff)"
@@ -244,7 +244,7 @@
       ],
       "require": {
         "live demand evidence can settle before the shared authority read": "let candidates = observed\\.borrow_and_update\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Candidate::of\\)\\.collect\\(\\);[\\s\\S]*?placement_order\\(query\\.key, candidates, now, query\\.schemas\\)[\\s\\S]*?if !peers\\.is_empty\\(\\) && !budget\\.expired\\(\\) \\{ return DispatchResolution::Live\\(peers\\); \\}",
-        "late dispatch callers may replace an expired probe under their own deadline": "for _ in 0\\.\\.2 \\{\\s*if budget\\.expired\\(\\) \\{ break; \\}[\\s\\S]*?self\\.dispatch_probe\\(registers, query\\.pool, budget\\)[\\s\\S]*?sleep_until\\(budget\\.deadline\\(\\)\\) => return DispatchResolution::Unknown,\\s*_ = tokio::time::sleep_until\\(probe\\.budget\\.deadline\\(\\)\\) => break,",
+        "late dispatch callers may replace an expired probe under their own deadline": "for _ in 0\\.\\.2 \\{\\s*if budget\\.expired\\(\\) \\{ break; \\}[\\s\\S]*?self\\.dispatch_probe\\(registers, query\\.pool, budget\\)[\\s\\S]*?budget\\.elapsed\\(\\) => return DispatchResolution::Unknown,\\s*\\(\\) = probe\\.budget\\.elapsed\\(\\) => break,",
         "the ranked writer projection binds the earlier publication and lease deadline": "fn writer_peers\\([\\s\\S]*?self\\.rank\\(key, now, schemas\\)[\\s\\S]*?let valid_before = self\\.refresh_by\\(\\)\\.min\\(candidate\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &candidate\\.record, valid_before\\)"
       },
       "forbid": {
@@ -256,8 +256,8 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "the Control act shares the resolution budget with the dial and retry delay": "async fn dispatch\\(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget\\)[\\s\\S]*?self\\.targets\\(pool, &key, budget\\)\\.await[\\s\\S]*?self\\.request_target\\(&target, &request, budget\\)\\.await[\\s\\S]*?!budget\\.retry_after\\(delay\\)\\.await",
-        "a changed dispatch address retains the caller budget and follows only a failed dial before exchange": "async fn request_target\\(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget\\)[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(target, request, budget\\)\\.await[\\s\\S]*?error\\.code == rtdb_net::errors::DIAL_FAILED && !error\\.prior_use_unknown\\(\\)[\\s\\S]*?changed_dispatch_address\\(target, budget\\)\\.await[\\s\\S]*?request_writer_peer\\(&current, request, budget\\)\\.await"
+        "the Control act shares the resolution budget with the dial and retry delay": "async fn dispatch\\(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget\\)[\\s\\S]*?self\\.targets\\(pool, &key, budget\\)\\.await[\\s\\S]*?self\\.request_target\\(&target, &request, budget\\)\\.await[\\s\\S]*?!budget\\.retry_after\\(delay\\)\\.await",
+        "a changed dispatch address retains the caller budget and follows only a failed dial before exchange": "async fn request_target\\(&self, target: &WriterPeer, request: &peer::Request, budget: &DispatchBudget\\)[\\s\\S]*?self\\.dialer\\.request_writer_peer\\(target, request, budget\\)\\.await[\\s\\S]*?error\\.code == rtdb_net::errors::DIAL_FAILED && !error\\.prior_use_unknown\\(\\)[\\s\\S]*?changed_dispatch_address\\(target, budget\\)\\.await[\\s\\S]*?request_writer_peer\\(&current, request, budget\\)\\.await"
       }
     },
     {
@@ -265,7 +265,9 @@
         "rust/crates/cell-membership/src/dispatch.rs"
       ],
       "require": {
-        "a retry sleeps only within its remaining caller budget": "let now = Instant::now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*tokio::time::sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
+        "settlement caps the caller cutoff on the same timeline": "Self::until\\(&self\\.clock, self\\.deadline\\.min\\(self\\.clock\\.now\\(\\) \\+ duration\\)\\)",
+        "no late result is consumed even when a read and cutoff wake together": "if self\\.expired\\(\\) \\{ return None; \\}\\s*let result = tokio::select! \\{\\s*biased;\\s*\\(\\) = self\\.elapsed\\(\\) => return None,\\s*result = work => result,\\s*\\};\\s*\\(!self\\.expired\\(\\)\\)\\.then_some\\(result\\)",
+        "a retry sleeps only within its remaining caller budget": "let now = self\\.clock\\.now\\(\\);\\s*if now >= self\\.deadline \\{ return false; \\}\\s*self\\.clock\\.sleep_until\\(now \\+ delay\\.min\\(self\\.deadline - now\\)\\)\\.await;\\s*!self\\.expired\\(\\)"
       }
     },
     {
@@ -319,7 +321,7 @@
         "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "require": {
-        "a source waiting for its database turn spends the caller deadline before fencing": "fn move_writer\\(&self, db: Db, budget: DispatchBudget\\)[^\\n]*\\n\\s*let tenancy = self\\.residency\\.tenancy\\(db\\);\\s*let _turn = budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*self\\.heads\\.fence_for_move\\(db\\)\\.await"
+        "a source waiting for its database turn spends the caller deadline before fencing": "fn move_writer\\(&self, db: Db, budget: &DispatchBudget\\)[^\\n]*\\n\\s*let tenancy = self\\.residency\\.tenancy\\(db\\);\\s*let _turn = budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*self\\.heads\\.fence_for_move\\(db\\)\\.await"
       }
     },
     {

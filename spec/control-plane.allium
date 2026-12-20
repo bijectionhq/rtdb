@@ -1,4 +1,8 @@
 -- allium: 3
+-- A dispatch budget carries the issuing monotonic clock and an absolute cutoff across lookup, retry, fencing and peer exchange.
+-- An exact member read shortens that budget to its settlement interval and samples lease time separately at issue.
+-- Completion at the cutoff is unknown, even when a result becomes ready on the same turn.
+-- Pre-warming and cutover measure elapsed time on the target log timeline.
 -- Cache lifetime creation and fork attempts use the process and storage entropy ports respectively.
 -- Reopening a valid cache lifetime consumes no entropy.
 -- Cancellation wins a simultaneous wake in membership, handoff, due, route and region recovery loops.

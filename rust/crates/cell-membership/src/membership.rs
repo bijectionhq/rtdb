@@ -752,19 +752,19 @@ impl Membership {
     /// Resolve a named destination in the caller's own pool.
     pub async fn resolve_named_writer(
         &self, records: &ControlRecords, cell: &Cell, pool: &Pool, node: &NodeId,
-        wall: &dyn WallClock, deadline: tokio::time::Instant,
+        wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Option<WriterPeer> {
-        if tokio::time::Instant::now() >= deadline { return None; }
+        if deadline.expired() { return None; }
         if let Some(view) = self.pool(pool)
             && let MemberStatus::Live(record) = view.by_node(node, rtdb_cell_records::timing::wall_millis(wall))
         {
             let valid_before = view.refresh_by().min(record.expires_at_millis);
             return WriterPeer::observed(cell, pool, &record, valid_before);
         }
-        let advertisement = tokio::time::timeout_at(deadline, records.read_member(pool, node)).await.ok()?.ok()??;
+        let advertisement = deadline.run(records.read_member(pool, node)).await?.ok()??;
         let record = advertisement.value;
         let valid_before = record.expires_at_millis;
-        if tokio::time::Instant::now() >= deadline || rtdb_cell_records::timing::wall_millis(wall) >= valid_before {
+        if deadline.expired() || rtdb_cell_records::timing::wall_millis(wall) >= valid_before {
             return None;
         }
         WriterPeer::observed(cell, pool, &record, valid_before)
@@ -774,8 +774,9 @@ impl Membership {
     /// and any candidate negative goes to the writer's own advertisement key ([`Self::exact_writer_standing`]).
     pub async fn writer_standing(
         &self, records: &ControlRecords, cell: &Cell, pool: &Pool, subject: HotWriter, wall: &dyn WallClock,
-        deadline: tokio::time::Instant,
+        deadline: &DispatchBudget,
     ) -> NamedWriter {
+        if deadline.expired() { return NamedWriter::Unknown; }
         if let Some(view) = self.pool(pool)
             && matches!(view.by_writer_key(subject.writer, rtdb_cell_records::timing::wall_millis(wall)), MemberStatus::Live(_))
         {
@@ -791,25 +792,23 @@ impl Membership {
     /// A failed, uncertified, malformed or late read, or one at or past either deadline, is unknown.
     pub async fn exact_writer_standing(
         records: &ControlRecords, cell: &Cell, pool: &Pool, subject: HotWriter, wall: &dyn WallClock,
-        deadline: tokio::time::Instant,
+        deadline: &DispatchBudget,
     ) -> NamedWriter {
         if subject.db.pool.name.as_str() != pool.as_str() || subject.db.cell.as_str() != cell.as_str() {
             return NamedWriter::Unknown;
         }
-        let issued = tokio::time::Instant::now();
-        let settle_by = deadline.min(issued + rtdb_cell_records::records::MEMBER_READ_WITHIN);
-        if issued >= settle_by { return NamedWriter::Unknown; }
+        let settle_by = deadline.capped(rtdb_cell_records::records::MEMBER_READ_WITHIN);
+        if settle_by.expired() { return NamedWriter::Unknown; }
         let read_start = rtdb_cell_records::timing::wall_millis(wall);
-        let read = tokio::time::timeout_at(settle_by, records.read_member_settled(pool, &subject.node)).await;
-        if tokio::time::Instant::now() >= settle_by { return NamedWriter::Unknown; }
+        let read = settle_by.run(records.read_member_settled(pool, &subject.node)).await;
         let settled = match read {
-            Ok(Ok(rtdb_cell_records::records::SettledMember::CertifiedMiss)) => ExactNegative::CertifiedMiss,
-            Ok(Ok(rtdb_cell_records::records::SettledMember::Advertised(record))) => match record.writer_key() {
+            Some(Ok(rtdb_cell_records::records::SettledMember::CertifiedMiss)) => ExactNegative::CertifiedMiss,
+            Some(Ok(rtdb_cell_records::records::SettledMember::Advertised(record))) => match record.writer_key() {
                 Some(key) if key == subject.writer && record.expires_at_millis > read_start => return NamedWriter::Live,
                 Some(key) if key == subject.writer => ExactNegative::Expired,
                 _ => ExactNegative::OtherWriter,
             },
-            Ok(Err(_)) | Err(_) => return NamedWriter::Unknown,
+            Some(Err(_)) | None => return NamedWriter::Unknown,
         };
         NamedWriter::Absent(WriterAbsence { subject, read_start, settled })
     }
@@ -825,9 +824,9 @@ impl Membership {
 
     pub async fn resolve_local_writer(
         &self, records: &ControlRecords, cell: &Cell, pool: &Pool, writer: logkeeper_contract::KeyDigest,
-        wall: &dyn WallClock, deadline: tokio::time::Instant,
+        wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
-        if tokio::time::Instant::now() >= deadline { return Ok(HomeWriter::Unknown); }
+        if deadline.expired() { return Ok(HomeWriter::Unknown); }
         if let Some(peer) = self.published_writer_peer(cell, pool, writer, rtdb_cell_records::timing::wall_millis(wall)) {
             return Ok(HomeWriter::Live(peer));
         }
@@ -837,7 +836,7 @@ impl Membership {
     /// Reopen the selected writer's exact advertisement after a failed dial.
     pub(crate) async fn reopen_writer_address(
         records: &ControlRecords, target: &WriterPeer, schemas: Option<&AdmittedSchemas>,
-        wall: &dyn WallClock, budget: DispatchBudget,
+        wall: &dyn WallClock, budget: &DispatchBudget,
     ) -> Result<Option<WriterPeer>> {
         let Some(member) = budget.run(records.read_member(&target.pool, &target.node)).await.transpose()?.flatten() else {
             return Ok(None);
@@ -854,15 +853,15 @@ impl Membership {
     /// Resolve the Home writer within the caller's existing register scope.
     pub async fn resolve_home_writer(
         records: &ControlRecords, cell: &Cell, local_pool: &Pool, pool: &Pool,
-        writer: logkeeper_contract::KeyDigest, wall: &dyn WallClock, deadline: tokio::time::Instant,
+        writer: logkeeper_contract::KeyDigest, wall: &dyn WallClock, deadline: &DispatchBudget,
     ) -> Result<HomeWriter> {
-        if tokio::time::Instant::now() >= deadline {
+        if deadline.expired() {
             return Ok(HomeWriter::Unknown);
         }
         let clock = || rtdb_cell_records::timing::wall_millis(wall);
         let resolve = async {
             if pool == local_pool {
-                let record = records.member_by_writer(pool, writer, clock, deadline).await?;
+                let record = records.member_by_writer(pool, writer, clock, deadline.register_deadline()).await?;
                 Ok(record.map(|record| {
                     let expires_at = record.expires_at_millis;
                     (record, expires_at)
@@ -876,11 +875,11 @@ impl Membership {
         };
         let observed: Result<_> = tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(deadline) => return Ok(HomeWriter::Unknown),
+            () = deadline.elapsed() => return Ok(HomeWriter::Unknown),
             observed = resolve => observed,
         };
         let Some((record, valid_before)) = observed? else { return Ok(HomeWriter::Unknown) };
-        if tokio::time::Instant::now() >= deadline || clock() >= valid_before {
+        if deadline.expired() || clock() >= valid_before {
             return Ok(HomeWriter::Unknown);
         }
         Ok(WriterPeer::observed(cell, pool, &record, valid_before).map_or(HomeWriter::Unknown, HomeWriter::Live))
@@ -984,7 +983,7 @@ impl Membership {
     /// Resolve a routing demand through the latest joined publication and one shared bounded probe.
     pub(crate) async fn resolve_dispatch(
         self: &Arc<Self>, registers: &Registers, wall: &Arc<dyn WallClock>,
-        query: DispatchQuery<'_>, budget: DispatchBudget,
+        query: DispatchQuery<'_>, budget: &DispatchBudget,
     ) -> DispatchResolution {
         let mut published = self.changes();
         for _ in 0..2 {
@@ -1025,8 +1024,8 @@ impl Membership {
 
                 tokio::select! {
                     biased;
-                    _ = tokio::time::sleep_until(budget.deadline()) => return DispatchResolution::Unknown,
-                    _ = tokio::time::sleep_until(probe.budget.deadline()) => break,
+                    () = budget.elapsed() => return DispatchResolution::Unknown,
+                    () = probe.budget.elapsed() => break,
                     result = &mut work, if settlement.is_none() => settlement = Some(result),
                     Ok(()) = observed.changed() => {},
                     Ok(()) = published.changed() => {},
@@ -1037,7 +1036,7 @@ impl Membership {
     }
 
     fn dispatch_probe(
-        self: &Arc<Self>, registers: &Registers, pool: &Pool, budget: DispatchBudget,
+        self: &Arc<Self>, registers: &Registers, pool: &Pool, budget: &DispatchBudget,
     ) -> Arc<DispatchProbe> {
         let mut probes = self.dispatch_probes.lock();
         let prior = probes.get(pool).and_then(Weak::upgrade);
@@ -1049,6 +1048,7 @@ impl Membership {
         let registers = registers.clone();
         let scoped_pool = pool.clone();
         let (progress, observed) = tokio::sync::watch::channel(Vec::new());
+        let caller = budget.clone();
         let settled = async move {
             let authority = async {
                 if let Err(error) = membership.refresh_authority(&registers, &scoped_pool).await {
@@ -1056,7 +1056,7 @@ impl Membership {
                 }
             };
             let records = registers.control_records();
-            let direct = records.observe_member_page(&scoped_pool, budget.deadline(), |member| {
+            let direct = records.observe_member_page(&scoped_pool, caller.register_deadline(), |member| {
                 progress.send_modify(|observed| observed.push(member));
             });
             let work = async {
@@ -1069,9 +1069,9 @@ impl Membership {
                     }
                 }
             };
-            budget.run(work).await.unwrap_or(ProbeCoverage::Incomplete)
+            caller.run(work).await.unwrap_or(ProbeCoverage::Incomplete)
         }.boxed().shared();
-        let probe = Arc::new(DispatchProbe { membership: Arc::downgrade(self), pool: pool.clone(), budget, observed, settled });
+        let probe = Arc::new(DispatchProbe { membership: Arc::downgrade(self), pool: pool.clone(), budget: budget.clone(), observed, settled });
         probes.insert(pool.clone(), Arc::downgrade(&probe));
         drop(probes);
         drop(prior);
@@ -1432,8 +1432,8 @@ mod tests {
         let membership = Arc::new(Membership::default());
         let registers = Registers::in_memory();
         let pool = Pool::new("first");
-        let first = membership.dispatch_probe(&registers, &pool, DispatchBudget::standard());
-        let second = membership.dispatch_probe(&registers, &pool, DispatchBudget::standard());
+        let first = membership.dispatch_probe(&registers, &pool, &DispatchBudget::standard(&rtdb_effects::system::monotonic()));
+        let second = membership.dispatch_probe(&registers, &pool, &DispatchBudget::standard(&rtdb_effects::system::monotonic()));
         assert!(Arc::ptr_eq(&first, &second));
         drop(first);
         assert!(membership.dispatch_probes.lock().contains_key(&pool));
@@ -1653,7 +1653,7 @@ mod tests {
         let mut advert = node_record("node", 100);
         let initial = WriterPeer::observed(&cell, &pool, &advert, 50).unwrap();
         let wall = rtdb_effects::manual::FixedWall::at_micros(10_000);
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + HEARTBEAT);
+        let budget = &DispatchBudget::within(&rtdb_effects::system::monotonic(), HEARTBEAT);
         let reopen = || Membership::reopen_writer_address(&records, &initial, None, wall.as_ref(), budget);
 
         advertise(&records, &pool, &advert).await;
@@ -1685,7 +1685,7 @@ mod tests {
         advertise(&records, &remote, &advert).await;
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(10_000);
-        let deadline = tokio::time::Instant::now() + HEARTBEAT;
+        let deadline = &DispatchBudget::within(&rtdb_effects::system::monotonic(), HEARTBEAT);
         let writer = advert.writer_key().unwrap();
         assert!(matches!(
             Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), deadline).await.unwrap(),
@@ -1726,7 +1726,7 @@ mod tests {
             assert!(!held.authenticates(&different, 49));
         }
         assert!(matches!(
-            Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), tokio::time::Instant::now())
+            Membership::resolve_home_writer(&records, &cell, &local, &remote, writer, wall.as_ref(), &DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::ZERO))
                 .await.unwrap(),
             HomeWriter::Unknown,
         ));
@@ -1750,8 +1750,8 @@ mod tests {
         let node = NodeId::new(names::NodeId::new(uuid::Uuid::from_u128(5)).unwrap().to_string());
         let writer = [0xaa; 32];
         let wall = rtdb_effects::manual::FixedWall::at_micros(150_000);
-        let deadline = || tokio::time::Instant::now() + HEARTBEAT;
-        let standing = |subject| Membership::exact_writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline());
+        let deadline = &DispatchBudget::within(&rtdb_effects::system::monotonic(), HEARTBEAT);
+        let standing = |subject| Membership::exact_writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline);
         let subject = hot_writer("cell-a", "pool-a", 4, writer, &node);
 
         let NamedWriter::Absent(miss) = standing(subject.clone()).await else { panic!("a certified miss is absence") };
@@ -1772,9 +1772,26 @@ mod tests {
             assert_eq!(standing(foreign).await, NamedWriter::Unknown);
         }
         let expired = Membership::exact_writer_standing(
-            &records, &cell, &pool, subject, wall.as_ref(), tokio::time::Instant::now(),
+            &records, &cell, &pool, subject, wall.as_ref(), &DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::ZERO),
         ).await;
         assert_eq!(expired, NamedWriter::Unknown, "a read at its caller cutoff settles nothing");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cached_live_writer_cannot_outlast_the_caller_budget() {
+        let records = Registers::in_memory().control_records();
+        let (cell, pool) = (Cell::new("cell-a"), Pool::new("pool-a"));
+        let node = NodeId::new(names::NodeId::new(uuid::Uuid::from_u128(5)).unwrap().to_string());
+        let advert = node_record(node.as_str(), 2_000);
+        let subject = hot_writer("cell-a", "pool-a", 4, advert.writer_key().unwrap(), &node);
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view(2_000, vec![advert])));
+        let wall = rtdb_effects::manual::FixedWall::at_micros(150_000);
+        let budget = DispatchBudget::within(&rtdb_effects::system::monotonic(), HEARTBEAT);
+        let standing = || membership.writer_standing(&records, &cell, &pool, subject.clone(), wall.as_ref(), &budget);
+        assert_eq!(standing().await, NamedWriter::Live);
+        budget.elapsed().await;
+        assert_eq!(standing().await, NamedWriter::Unknown);
     }
 
     #[tokio::test]
@@ -1788,7 +1805,7 @@ mod tests {
         membership.replace(&pool, None, Some(view(2000, vec![listed])));
         advertise(&records, &pool, &node_record(node.as_str(), 3050)).await;
         let wall = rtdb_effects::manual::FixedWall::at_micros(150_000);
-        let deadline = tokio::time::Instant::now() + HEARTBEAT;
+        let deadline = &DispatchBudget::within(&rtdb_effects::system::monotonic(), HEARTBEAT);
 
         assert_eq!(membership.pool(&pool).unwrap().by_writer_key(writer, 150), MemberStatus::Absent);
         let subject = hot_writer("cell-a", "pool-a", 4, writer, &node);
@@ -1907,13 +1924,13 @@ mod tests {
         let cell = Cell::new("cell");
         let membership = Arc::new(Membership::default());
         let query = || DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
-        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query(), DispatchBudget::standard()).await,
+        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query(), &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await,
             DispatchResolution::NoEligibleMember));
         let now = wall.now().as_millis().max(0);
         advertise(&registers.control_records(), &pool, &node_record("node", now + 60_000)).await;
 
         let DispatchResolution::Live(peers) = membership.resolve_dispatch(
-            &registers, &wall, query(), DispatchBudget::standard(),
+            &registers, &wall, query(), &DispatchBudget::standard(&rtdb_effects::system::monotonic()),
         ).await else { panic!("The independently verified advertisement was lost") };
         assert_eq!(peers[0].node().as_str(), "node");
         assert!(membership.pool(&pool).is_none());
@@ -1934,7 +1951,7 @@ mod tests {
 
         let cell = Cell::new("cell");
         let query = DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
-        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query, DispatchBudget::standard()).await,
+        assert!(matches!(membership.resolve_dispatch(&registers, &wall, query, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await,
             DispatchResolution::NoEligibleMember));
         assert!(membership.pool(&pool).is_none());
     }
@@ -1969,7 +1986,8 @@ mod tests {
             let wall = rtdb_effects::manual::FixedWall::at_micros(0);
             let cell = Cell::new("cell");
             let query = DispatchQuery { cell: &cell, pool: &pool, key: "db", schemas: None };
-            let mut wait = std::pin::pin!(membership.resolve_dispatch(&registers, &wall, query, DispatchBudget::standard()));
+            let budget = DispatchBudget::standard(effects.effects().monotonic());
+            let mut wait = std::pin::pin!(membership.resolve_dispatch(&registers, &wall, query, &budget));
             assert!(tokio::time::timeout(Duration::from_secs(1), &mut wait).await.is_err());
             assert!(membership.pool(&pool).is_none());
             assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_children"));
@@ -2001,9 +2019,9 @@ mod tests {
             let membership = Arc::new(Membership::default());
             let wall = rtdb_effects::manual::FixedWall::at_micros(0);
             let cell = Cell::new("cell");
-            let now = tokio::time::Instant::now();
-            let short = DispatchBudget::until(now + Duration::from_secs(2));
-            let long = DispatchBudget::until(now + Duration::from_secs(4));
+            let ports = effects.effects();
+            let short = &DispatchBudget::within(ports.monotonic(), Duration::from_secs(2));
+            let long = &DispatchBudget::within(ports.monotonic(), Duration::from_secs(4));
             let mut first = std::pin::pin!(membership.resolve_dispatch(&registers, &wall,
                 DispatchQuery { cell: &cell, pool: &pool, key: "orders", schemas: None }, short));
             assert!(futures::poll!(&mut first).is_pending());
@@ -2018,7 +2036,7 @@ mod tests {
             assert!(matches!(first, DispatchResolution::Unknown));
             let DispatchResolution::Live(peers) = late else { panic!("The late caller lost its remaining budget") };
             assert_eq!(peers[0].node().as_str(), "arrived");
-            assert!(tokio::time::Instant::now() < long.deadline());
+            assert!(!long.expired());
             assert!(membership.pool(&pool).is_none());
             assert!(membership.dispatch_probes.lock().is_empty());
         });

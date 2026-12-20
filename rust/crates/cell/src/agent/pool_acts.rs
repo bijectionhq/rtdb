@@ -65,7 +65,7 @@ impl PoolActs {
 
 #[async_trait]
 impl ActDispatcher for PoolActs {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         if matches!(&act, LifecycleAct::Create { .. }) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Create is admitted by Control"));
         }
@@ -81,7 +81,7 @@ impl ActDispatcher for PoolActs {
                     let Some((_, Place::Writer(writer))) = budget.run(acts.locate(db)).await.ok_or_else(dispatch_unavailable)?? else {
                         return Err(last_error);
                     };
-                    let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
+                    let Some(member) = presence.writer_peer(&cell, writer, budget).await else {
                         if budget.expired() { return Err(dispatch_unavailable()); }
                         return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
@@ -101,7 +101,7 @@ impl ActDispatcher for PoolActs {
         }
     }
 
-    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         let (acts, presence) = self.local(pool)?;
         match budget.run(acts.read(read.clone())).await.ok_or_else(dispatch_unavailable)? {
             Ok(answer) => Ok(answer),
@@ -113,7 +113,7 @@ impl ActDispatcher for PoolActs {
                     return Err(error);
                 };
                 let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
-                let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
+                let Some(member) = presence.writer_peer(&cell, writer, budget).await else {
                     if budget.expired() { return Err(dispatch_unavailable()); }
                     return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };

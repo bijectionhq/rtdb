@@ -32,7 +32,7 @@ pub(super) struct OwnerOpen {
 
 impl Dialer {
     pub(crate) async fn open_idle_owner(
-        &self, member: &WriterPeer, db_id: DatabaseId, budget: rtdb_cell_membership::dispatch::DispatchBudget,
+        &self, member: &WriterPeer, db_id: DatabaseId, budget: &rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<NetStream> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;

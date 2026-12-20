@@ -83,7 +83,7 @@ impl ControlPlane {
     ) -> Result<(FenceRebuildOutcome, CensusPage)> {
         let request = OperatorFenceRequest::Rebuild { identity: &identity, limit };
         let permit = self.admit_fence_operator(operator, fence_operation(&identity, &request)).await?;
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + FENCE_RECOVERY_BUDGET);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), FENCE_RECOVERY_BUDGET);
         let answer = async {
             let outcome = self.rebuild_fence_registers(&identity, budget).await?;
             let page = self.fence_census().page(identity.rebuild, None, limit).await?;
@@ -118,7 +118,7 @@ impl ControlPlane {
         self.release_fence_operator(&permit, answer.map(|member| (identity, member))).await
     }
 
-    async fn rebuild_fence_registers(&self, identity: &FenceRebuildIdentity, budget: DispatchBudget) -> Result<FenceRebuildOutcome> {
+    async fn rebuild_fence_registers(&self, identity: &FenceRebuildIdentity, budget: &DispatchBudget) -> Result<FenceRebuildOutcome> {
         if budget.expired() { return Err(registers_unavailable()); }
         let store = self.registers().directory().shared().objects();
         let cell = self.desk.cell();
@@ -202,7 +202,7 @@ impl ControlPlane {
 
 struct PoolRecovery<'a> {
     plane: &'a ControlPlane,
-    budget: DispatchBudget,
+    budget: &'a DispatchBudget,
 }
 
 struct ObservedHome {
@@ -292,7 +292,7 @@ impl PoolRecovery<'_> {
         if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let deadline = self.budget.deadline();
+        let deadline = self.budget;
         let HomeWriter::Live(member) = Membership::resolve_home_writer(
             self.plane.desk.records(), self.plane.desk.cell(), &control_pool, &home.pool,
             genesis.writer, self.plane.wall.as_ref(), deadline,
@@ -340,7 +340,7 @@ impl PoolRecovery<'_> {
 
 #[cfg(test)]
 async fn writer_member(
-    records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: DispatchBudget,
+    records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: &DispatchBudget,
 ) -> Result<MemberStatus> {
     let view = budget.run(Membership::published(records, pool)).await.ok_or_else(registers_unavailable)??;
     Ok(view.map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, rtdb_cell_records::timing::wall_millis(wall))))
@@ -517,7 +517,6 @@ mod tests {
     use super::*;
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use tokio::time::Instant;
 
     #[test]
     fn recovery_membership_reads_spend_the_same_caller_budget() {
@@ -532,16 +531,18 @@ mod tests {
         let wall = rtdb_effects::manual::FixedWall::at_micros(0);
 
         effects.block_on(async {
-            let start = Instant::now();
+            let ports = effects.effects();
+            let clock = ports.monotonic();
+            let start = clock.now();
             let deadline = start + Duration::from_secs(3);
-            let budget = DispatchBudget::until(deadline);
+            let budget = &DispatchBudget::until(clock, deadline);
             let pool = Pool::new("membership");
             let first = writer_member(&records, &pool, [1; 32], wall.as_ref(), budget).await.unwrap();
             assert!(matches!(first, MemberStatus::Unknown));
-            assert_eq!(Instant::now(), start + delay);
+            assert_eq!(clock.now(), start + delay);
             let error = writer_member(&records, &pool, [2; 32], wall.as_ref(), budget).await.unwrap_err();
             assert_eq!(error.code, registers_unavailable().code);
-            assert_eq!(Instant::now(), deadline);
+            assert_eq!(clock.now(), deadline);
         });
     }
 }

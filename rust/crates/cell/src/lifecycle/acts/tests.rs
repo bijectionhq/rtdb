@@ -1601,7 +1601,7 @@ async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
     let tenancy = residency.tenancy(db);
     let held = tenancy.lock_turn().await;
     let delay = Duration::from_secs(1);
-    let budget = DispatchBudget::until(tokio::time::Instant::now() + delay);
+    let budget = &DispatchBudget::within(&rtdb_effects::system::monotonic(), delay);
     let moving = acts.move_writer(db, budget);
     tokio::pin!(moving);
     assert!(futures::poll!(&mut moving).is_pending());
@@ -1611,7 +1611,7 @@ async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
     assert_eq!(moving.await.unwrap_err().code, dispatch_unavailable().code);
     assert!(trace.events.lock().is_empty());
 
-    acts.move_writer(db, DispatchBudget::standard()).await.unwrap();
+    acts.move_writer(db, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["fence-for-move"]);
 }
 
@@ -1668,7 +1668,7 @@ async fn stale_park_seat_and_roll_seat_leave_replacement_seat_untouched_across_s
     acts.move_writer_for(
         db,
         MoveFenceTarget::ExpectedTenure { writer_epoch: 9, segment: logkeeper_contract::SegmentId(99) },
-        DispatchBudget::standard(),
+        &DispatchBudget::standard(&rtdb_effects::system::monotonic()),
     ).await.unwrap();
     assert_eq!(*trace.events.lock(), vec!["roll", "fence-for-move:e9"]);
 }

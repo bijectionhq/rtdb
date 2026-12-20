@@ -144,20 +144,20 @@ impl CellRouter {
             .flat_map(|snapshot| snapshot.rank(key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
     }
 
-    pub async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> DispatchResolution {
+    pub async fn resolve_dispatch(&self, pool: &Pool, key: &str, budget: &DispatchBudget) -> DispatchResolution {
         let query = DispatchQuery { cell: &self.cell, pool, key, schemas: self.schemas.as_ref() };
         self.membership.resolve_dispatch(&self.registers, &self.wall, query, budget).await
     }
 
     /// Reopen a ranked writer's exact advertisement after its advertised address could not be reached.
-    pub async fn changed_dispatch_address(&self, target: &WriterPeer, budget: DispatchBudget) -> Result<Option<WriterPeer>> {
+    pub async fn changed_dispatch_address(&self, target: &WriterPeer, budget: &DispatchBudget) -> Result<Option<WriterPeer>> {
         Membership::reopen_writer_address(
             &self.registers.control_records(), target, self.schemas.as_ref(), self.wall.as_ref(), budget,
         ).await
     }
 
     /// Follows a node's answer for `name`, whose database is `db` in `pool`.
-    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome, deadline: tokio::time::Instant) -> Result<Next> {
+    pub async fn follow(&self, name: &str, pool: &Pool, db: Db, outcome: &Outcome, deadline: &DispatchBudget) -> Result<Next> {
         match outcome {
             Outcome::Redirect { writer } => match self.membership.resolve_local_writer(
                 &self.registers.control_records(), &self.cell, pool, *writer, self.wall.as_ref(), deadline,

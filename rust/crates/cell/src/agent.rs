@@ -168,21 +168,21 @@ impl NodePresence {
     }
 
     /// The standing of the writer a checked `Hot` predecessor of this pool names, within the caller's budget.
-    pub(super) async fn writer_standing(&self, cell: &Cell, subject: HotWriter, budget: DispatchBudget) -> NamedWriter {
+    pub(super) async fn writer_standing(&self, cell: &Cell, subject: HotWriter, budget: &DispatchBudget) -> NamedWriter {
         if budget.expired() { return NamedWriter::Unknown; }
         self.membership.writer_standing(
-            &self.registers.control_records(), cell, &self.pool, subject, self.wall.as_ref(), budget.deadline(),
+            &self.registers.control_records(), cell, &self.pool, subject, self.wall.as_ref(), budget,
         ).await
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
-    pub(super) async fn node_of(&self, cell: &Cell, writer: KeyDigest, budget: DispatchBudget) -> Option<NodeRef> {
-        let member = self.writer_peer(cell, writer, budget.deadline()).await?;
+    pub(super) async fn node_of(&self, cell: &Cell, writer: KeyDigest, budget: &DispatchBudget) -> Option<NodeRef> {
+        let member = self.writer_peer(cell, writer, budget).await?;
         Some(NodeRef { node: member.node().to_string(), addr: Some(member.addr().to_owned()) })
     }
 
     pub(super) async fn writer_peer(
-        &self, cell: &Cell, writer: KeyDigest, deadline: tokio::time::Instant,
+        &self, cell: &Cell, writer: KeyDigest, deadline: &DispatchBudget,
     ) -> Option<WriterPeer> {
         match self.membership.resolve_local_writer(
             &self.registers.control_records(), cell, &self.pool, writer, self.wall.as_ref(), deadline,
@@ -193,7 +193,7 @@ impl NodePresence {
     }
 
     pub(super) async fn member_named(
-        &self, cell: &Cell, node: &MemberNode, deadline: tokio::time::Instant,
+        &self, cell: &Cell, node: &MemberNode, deadline: &DispatchBudget,
     ) -> Option<WriterPeer> {
         self.membership.resolve_named_writer(
             &self.registers.control_records(), cell, &self.pool, node, self.wall.as_ref(), deadline,

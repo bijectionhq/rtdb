@@ -20,7 +20,7 @@ impl LifecycleDesk {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
         }
         let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id, log_cut: None };
-        match self.dispatcher.read(&scope.pool, read, DispatchBudget::standard()).await? {
+        match self.dispatcher.read(&scope.pool, read, &DispatchBudget::standard(&self.monotonic)).await? {
             LifecycleReadAnswer::ForkBirth(Some(bytes)) => Ok(bytes),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "The local loss birth has no signed opening")),
         }
@@ -29,11 +29,11 @@ impl LifecycleDesk {
     /// Answers `request` under `caller`: the same pool scope and access question as an act, with
     /// no receipt, since a read changes nothing.
     pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {
-        self.read_until(caller, request, DispatchBudget::standard()).await
+        self.read_until(caller, request, &DispatchBudget::standard(&self.monotonic)).await
     }
 
     pub(crate) async fn read_until(
-        &self, caller: &CallerScope, request: LifecycleReadRequest, budget: DispatchBudget,
+        &self, caller: &CallerScope, request: LifecycleReadRequest, budget: &DispatchBudget,
     ) -> Result<LifecycleReadAnswer> {
         let LifecycleReadRequest { name, pool, read } = request;
         if !caller.admits_pool(&pool) {
@@ -45,7 +45,7 @@ impl LifecycleDesk {
         self.dispatcher.read(&pool, read, budget).await
     }
 
-    pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
+    pub(super) async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         if budget.expired() { return Err(crate::lifecycle::dispatch_unavailable()); }
         match act {
             LifecycleAct::RetirePool { pool, mode: PoolRetirement::RetireIfEmpty } => {
@@ -65,7 +65,7 @@ impl LifecycleDesk {
     }
 
     pub(crate) async fn move_named(
-        &self, caller: &CallerScope, name: DatabaseName, destination: Pool, now_millis: i64, budget: DispatchBudget,
+        &self, caller: &CallerScope, name: DatabaseName, destination: Pool, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<(Pool, RouteGeneration)> {
         if !caller.admits_pool(&destination) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
@@ -102,7 +102,7 @@ impl LifecycleDesk {
 
     pub(super) async fn settle_pool_move(
         &self, name: Option<DatabaseName>, source: Pool, destination: Pool, database: Db,
-        generation: RouteGeneration, receipt: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32], budget: DispatchBudget,
+        generation: RouteGeneration, receipt: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let relocation = Relocation::Lifecycle(receipt.clone());
         let order = &relocation;
@@ -163,7 +163,7 @@ impl LifecycleDesk {
     async fn resume_expired_pool_move(
         &self, source: &Pool, name: &Option<DatabaseName>, destination: &Pool, database: Db,
         generation: RouteGeneration, receipt: &ReceiptKey, relocation: &Relocation,
-        now_millis: i64, fingerprint: [u8; 32], budget: DispatchBudget,
+        now_millis: i64, fingerprint: [u8; 32], budget: &DispatchBudget,
     ) -> Result<Option<LifecycleOutcome>> {
         let key = self.records.receipt_key(source, receipt)?;
         let Some(record) = self.records.receipts().read(&key).await? else { return Ok(None) };
@@ -185,7 +185,7 @@ impl LifecycleDesk {
     }
 
     async fn execute_selected_route_move(
-        &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority, budget: DispatchBudget,
+        &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         match self.execute_admitted_pool_move(source, name, database, destination, authority, budget).await {
             Err(error) if (error.code == STANDING_STATE || error.code == rtdb_writer::errors::WRITER_QUARANTINED
@@ -202,7 +202,7 @@ impl LifecycleDesk {
     }
 
     pub(crate) async fn execute_admitted_pool_move(
-        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority, budget: DispatchBudget,
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let route_generation = match &authority {
             MoveAuthority::Route(admission) => admission.destination_generation(),
@@ -228,7 +228,7 @@ impl LifecycleDesk {
     }
 
     pub(crate) async fn finish_pool_move(
-        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, relocation: &Relocation, budget: DispatchBudget,
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, relocation: &Relocation, budget: &DispatchBudget,
     ) -> Result<()> {
         if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {
             let authority = MoveAuthority::Route(source);
@@ -356,7 +356,7 @@ impl LifecycleDesk {
 
     /// Dispatches `LifecycleAct::Attach` when `ForkDisposition::Attaching` stands, then advances it to
     /// `ForkDisposition::Attached`; an exact retry replays the original publication.
-    pub(super) async fn complete_attach(&self, pool: &Pool, placement: &Pool, name: Option<DatabaseName>, child: Db, budget: DispatchBudget) -> Result<LifecycleOutcome> {
+    pub(super) async fn complete_attach(&self, pool: &Pool, placement: &Pool, name: Option<DatabaseName>, child: Db, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let prior = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished before attach dispatch; retry")
         })?;

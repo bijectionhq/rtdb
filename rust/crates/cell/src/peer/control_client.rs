@@ -125,7 +125,7 @@ impl ControlLifecycleClient {
     }
 
     async fn ask_ranked(&self, rank: ControlRank<'_>, request: peer::Request) -> Result<Answer> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let ordered = budget.run(Membership::resolve_control(
             &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
         )).await.ok_or_else(dispatch_unavailable)??;

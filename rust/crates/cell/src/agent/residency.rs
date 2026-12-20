@@ -157,10 +157,10 @@ impl NodeServing {
     /// what it admits: a quarantined or ended database seats no writer, a suspended one only a transient erase-only
     /// seat.
     pub async fn wake(&self, db_id: DatabaseId, kind: WakeKind) -> Result<(Verdict, Option<InUse>)> {
-        self.wake_until(db_id, kind, DispatchBudget::standard()).await
+        self.wake_until(db_id, kind, &DispatchBudget::standard(&self.monotonic)).await
     }
 
-    pub(super) async fn wake_until(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    pub(super) async fn wake_until(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
         if budget.run(self.reads.attachment_access(db)).await.ok_or_else(dispatch_unavailable)??.is_hidden() {
             return Ok((self.departed_wake(db).await?, None));
@@ -193,17 +193,18 @@ impl NodeServing {
     }
 
     /// The wake of a database whose use the caller already admitted.
-    async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    async fn wake_admitted(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let db = Db(db_id.uuid());
         if budget.expired() { return Err(dispatch_unavailable()); }
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         if let Some(verdict) = self.held_verdict(db_id, kind, budget).await { return verdict; }
         let node = self.me.upgrade().ok_or_else(not_held)?;
-        to_its_end(async move { node.seat_and_serve(db, kind, budget).await }).await
+        let budget = budget.clone();
+        to_its_end(async move { node.seat_and_serve(db, kind, &budget).await }).await
     }
 
     /// The seat of an admitted wake and the serving region over it.
-    async fn seat_and_serve(&self, db: Db, kind: WakeKind, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    async fn seat_and_serve(&self, db: Db, kind: WakeKind, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let basis = self.wake_basis(db, budget).await;
         let activation = if matches!(basis, WakeBasis::Absent(_)) { Activation::Failover } else { Activation::Wake };
         let admitted = match budget.run(self.admit(activation, db)).await.ok_or_else(dispatch_unavailable)? {
@@ -224,7 +225,7 @@ impl NodeServing {
     /// Seats the successor at the predecessor pinned by the source writer.
     /// A database held here for a transient erase answers `rtdb/suspended`.
     pub async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<(Verdict, Option<InUse>)> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(&self.monotonic);
         if self.presence.is_draining() || !self.standing.borrow().may_hold() { return Ok((Verdict::Redirect { to: None }, None)); }
         let db = Db(db_id.uuid());
         if let Some(verdict) = self.held_verdict(db_id, WakeKind::Demand, budget).await {
@@ -232,10 +233,11 @@ impl NodeServing {
         }
         let node = self.me.upgrade().ok_or_else(not_held)?;
         let handed = Handed { version: handed.0, last_writer };
-        to_its_end(async move { node.take_handoff(db, handed, budget).await }).await
+        let budget = budget.clone();
+        to_its_end(async move { node.take_handoff(db, handed, &budget).await }).await
     }
 
-    async fn take_handoff(&self, db: Db, handed: Handed, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    async fn take_handoff(&self, db: Db, handed: Handed, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         let admitted = match budget.run(self.admit(Activation::Failover, db)).await.ok_or_else(dispatch_unavailable)? {
             Ok(admitted) => admitted,
             Err(cause) => return Ok((Verdict::Overloaded { dim: cause.dimension().into() }, None)),
@@ -247,7 +249,7 @@ impl NodeServing {
     }
 
     /// Starts the serving region of a wake or handoff that answered `Writing`, unless it already serves.
-    async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    async fn serving(&self, db: Db, kind: WakeKind, outcome: Result<Outcome>, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         if matches!(&outcome, Ok(Outcome::Writing { .. })) {
             let (hold, writer_epoch) = self.serve_seated(db, kind).await?;
             return Ok((self.accept(db, writer_epoch), Some(hold)));
@@ -259,7 +261,7 @@ impl NodeServing {
     /// node won again since the hold began, or that left it, is not the one the held writer may answer for. Such a
     /// writer is released, and `None` lets the caller wake from the head as it is.
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
-    async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
+    async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: &DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
         let db = Db(db_id.uuid());
         loop {
             let finished = self.residency.parking_finished.notified();
@@ -324,7 +326,7 @@ impl NodeServing {
     }
 
     /// The verdict of a wake, takeover or handoff seal of `db` that seated no writer here ([`Self::serving`]).
-    async fn verdict(&self, db: Db, outcome: Result<Outcome>, budget: DispatchBudget) -> Result<Verdict> {
+    async fn verdict(&self, db: Db, outcome: Result<Outcome>, budget: &DispatchBudget) -> Result<Verdict> {
         match outcome {
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }),
             // The source's head names only the next pool of a chain of moves; the route names where it lives now.
@@ -355,7 +357,7 @@ impl NodeServing {
     /// The wake's basis. When `db`'s checked head is `Hot` for another node's writer, Membership resolves that exact
     /// writer, bound to its node by the genesis's verified writer binding, and only its settled absence lets the wake
     /// fence it. The keepers then compare the same head version. A live or unresolved writer gets a redirect.
-    async fn wake_basis(&self, db: Db, budget: DispatchBudget) -> WakeBasis {
+    async fn wake_basis(&self, db: Db, budget: &DispatchBudget) -> WakeBasis {
         let log = self.log().database(db.0);
         let head = match budget.run(log.head()).await {
             Some(Ok(head)) if matches!(&head.value, Head::Hot { writer, .. } if *writer != self.seats.me()) => head,
@@ -582,7 +584,7 @@ impl NodeServing {
         Ok(hold)
     }
 
-    pub(super) async fn maintenance_seat(&self, database: DatabaseId, budget: DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
+    pub(super) async fn maintenance_seat(&self, database: DatabaseId, budget: &DispatchBudget) -> Result<(Verdict, Option<InUse>)> {
         self.wake_admitted(database, WakeKind::Demand, budget).await
     }
 
@@ -696,7 +698,7 @@ impl NodeServing {
     pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
         let database = DatabaseId::from(db.0);
         let kind = WakeKind::Erasure;
-        let (_, hold) = self.wake_admitted(database, kind, DispatchBudget::standard()).await?;
+        let (_, hold) = self.wake_admitted(database, kind, &DispatchBudget::standard(&self.monotonic)).await?;
         let hold = hold.ok_or_else(not_held)?;
         let handle = hold.attachment.upgrade().ok_or_else(not_held)?;
         let cancellation = tokio_util::sync::CancellationToken::new();

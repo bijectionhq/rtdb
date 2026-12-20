@@ -129,14 +129,14 @@ impl LifecycleActs {
     }
 
     /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
-    pub async fn move_writer(&self, db: Db, budget: DispatchBudget) -> Result<Option<Handed>> {
+    pub async fn move_writer(&self, db: Db, budget: &DispatchBudget) -> Result<Option<Handed>> {
         self.move_writer_for(db, MoveFenceTarget::AnyHeld, budget).await
     }
 
     /// Fences the local writer under the database turn subject to `target` (for pre-warmed cutovers,
     /// verifying that the held seat and observed head still belong to the pre-warmed epoch and segment).
     pub async fn move_writer_for(
-        &self, db: Db, target: MoveFenceTarget, budget: DispatchBudget,
+        &self, db: Db, target: MoveFenceTarget, budget: &DispatchBudget,
     ) -> Result<Option<Handed>> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
@@ -156,7 +156,7 @@ impl LifecycleActs {
 
     /// Releases the writer this node holds of `db` if the head left its tenure, under the turn: a request found the
     /// held writer and the head disagreeing. A writer the turn finds in its tenure stays.
-    pub async fn release_stale(&self, db: Db, budget: DispatchBudget) -> Result<()> {
+    pub async fn release_stale(&self, db: Db, budget: &DispatchBudget) -> Result<()> {
         let tenancy = self.residency.tenancy(db);
         let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
         self.heads.run_hygiene(db).await

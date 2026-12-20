@@ -1,52 +1,88 @@
 //! A monotonic cutoff shared by membership lookups and lifecycle dispatch.
 
-use std::time::Duration;
-use tokio::time::Instant;
+use std::{sync::Arc, time::Duration};
 
-/// A lifecycle caller's monotonic cutoff for membership, dispatch and retries.
-#[derive(Clone, Copy)]
+use logkeeper_contract::effects::{Monotonic, Tick};
+
+/// Carry the timeline with the cutoff so probes, retries and their caller spend the same budget.
+#[derive(Clone)]
 pub struct DispatchBudget {
-    deadline: Instant,
+    clock: Arc<dyn Monotonic>,
+    deadline: Tick,
 }
 
 impl DispatchBudget {
-    pub fn standard() -> Self {
-        Self { deadline: Instant::now() + rtdb_cell_records::timing::ACT_TIMEOUT }
+    pub fn standard(clock: &Arc<dyn Monotonic>) -> Self {
+        Self::within(clock, rtdb_cell_records::timing::ACT_TIMEOUT)
     }
 
-    pub fn until(deadline: Instant) -> Self { Self { deadline } }
+    pub fn within(clock: &Arc<dyn Monotonic>, duration: Duration) -> Self {
+        Self::until(clock, clock.now() + duration)
+    }
 
-    pub fn deadline(self) -> Instant { self.deadline }
+    pub fn until(clock: &Arc<dyn Monotonic>, deadline: Tick) -> Self {
+        Self { clock: Arc::clone(clock), deadline }
+    }
 
-    pub fn expired(self) -> bool { Instant::now() >= self.deadline }
+    pub(crate) fn capped(&self, duration: Duration) -> Self {
+        Self::until(&self.clock, self.deadline.min(self.clock.now() + duration))
+    }
 
-    pub async fn run<T>(self, work: impl std::future::Future<Output = T>) -> Option<T> {
+    pub(crate) fn register_deadline(&self) -> tokio::time::Instant {
+        tokio::time::Instant::from_std(self.deadline.into_std())
+    }
+
+    pub fn expired(&self) -> bool { self.clock.now() >= self.deadline }
+
+    pub(crate) async fn elapsed(&self) { self.clock.sleep_until(self.deadline).await }
+
+    pub async fn run<T>(&self, work: impl std::future::Future<Output = T>) -> Option<T> {
         if self.expired() { return None; }
         let result = tokio::select! {
             biased;
-            _ = tokio::time::sleep_until(self.deadline) => return None,
+            () = self.elapsed() => return None,
             result = work => result,
         };
         (!self.expired()).then_some(result)
     }
 
-    pub async fn retry_after(self, delay: Duration) -> bool {
-        let now = Instant::now();
+    pub async fn retry_after(&self, delay: Duration) -> bool {
+        let now = self.clock.now();
         if now >= self.deadline { return false; }
-        tokio::time::sleep_until(now + delay.min(self.deadline - now)).await;
+        self.clock.sleep_until(now + delay.min(self.deadline - now)).await;
         !self.expired()
     }
 }
 
 #[cfg(test)]
-#[tokio::test(start_paused = true)]
-async fn membership_and_successive_retry_delays_spend_the_same_dispatch_budget() {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let budget = DispatchBudget::until(deadline);
-    assert!(budget.run(tokio::time::sleep(Duration::from_secs(3))).await.is_some());
-    assert!(budget.retry_after(Duration::from_secs(4)).await);
-    assert!(!budget.retry_after(Duration::from_secs(4)).await);
-    assert_eq!(Instant::now(), deadline);
-    let refused: Option<()> = budget.run(async { panic!("a new attempt started at the cutoff") }).await;
-    assert!(refused.is_none());
+mod tests {
+    use super::*;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    #[test]
+    fn membership_and_successive_retry_delays_spend_the_same_dispatch_budget() {
+        let runtime = DeterministicEffects::new(Seed(31), FaultPlan::empty()).unwrap();
+        let effects = runtime.effects();
+        let clock = effects.monotonic();
+        runtime.block_on(async {
+            let deadline = clock.now() + Duration::from_secs(10);
+            let budget = DispatchBudget::until(clock, deadline);
+            assert!(budget.run(clock.sleep(Duration::from_secs(3))).await.is_some());
+            assert!(budget.retry_after(Duration::from_secs(4)).await);
+            assert!(!budget.retry_after(Duration::from_secs(4)).await);
+            assert_eq!(clock.now(), deadline);
+            let refused: Option<()> = budget.run(async { panic!("a new attempt started at the cutoff") }).await;
+            assert!(refused.is_none());
+        });
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn completion_at_the_capped_deadline_cannot_extend_the_caller_budget() {
+        let clock = rtdb_effects::system::monotonic();
+        let budget = DispatchBudget::within(&clock, Duration::from_secs(2));
+        let short = budget.capped(Duration::from_secs(1));
+        assert!(short.run(clock.sleep_until(short.deadline)).await.is_none());
+        assert!(!budget.expired());
+        assert_eq!(budget.capped(Duration::from_secs(5)).deadline, budget.deadline);
+    }
 }

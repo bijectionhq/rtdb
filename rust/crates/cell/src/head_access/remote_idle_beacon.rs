@@ -28,17 +28,19 @@ pub struct RemoteIdleBeacon {
 impl RemoteIdleBeacon {
     pub fn new(route: Arc<HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
 
-    fn channel(&self, database: DatabaseId, budget: DispatchBudget) -> Channel {
+    fn channel(&self, database: DatabaseId, budget: &DispatchBudget) -> Channel {
         let route = Arc::clone(&self.route);
         let dialer = self.dialer.clone();
+        let budget = budget.clone();
         let connector = tower::service_fn(move |_: http::Uri| {
+            let budget = budget.clone();
             let route = Arc::clone(&route);
             let dialer = dialer.clone();
             async move {
-                let HomeWriter::Live(member) = route.peer_of(database, budget).await.map_err(|error| io::Error::other(error.to_string()))? else {
+                let HomeWriter::Live(member) = route.peer_of(database, &budget).await.map_err(|error| io::Error::other(error.to_string()))? else {
                     return Err(io::Error::other("No node advertises the home of the database"));
                 };
-                dialer.open_idle_owner(&member, database, budget).await
+                dialer.open_idle_owner(&member, database, &budget).await
                     .map(hyper_util::rt::TokioIo::new).map_err(io::Error::other)
             }
         });
@@ -49,7 +51,7 @@ impl RemoteIdleBeacon {
 #[async_trait::async_trait]
 impl IdleBeacon for RemoteIdleBeacon {
     async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let channel = self.channel(database, budget);
         let expired = || Anomaly::from_code(HOME_UNREACHABLE, "The idle-owner request reached its deadline");
         let mut tried = 1;

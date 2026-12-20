@@ -362,12 +362,12 @@ struct DirectDispatcher {
 
 #[async_trait]
 impl ActDispatcher for DirectDispatcher {
-    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, _pool: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         self.dispatches.lock().push(format!("{act:?}"));
         self.acts.act(act).await
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.acts.read(read).await
     }
 }
@@ -388,6 +388,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
     let dispatcher = Arc::new(DirectDispatcher { acts: acts.clone(), dispatches: Mutex::new(Vec::new()) });
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let desk = LifecycleDesk::new(
+        rtdb_effects::system::monotonic(),
         Cell::new("c1"),
         records.clone(),
         policy,

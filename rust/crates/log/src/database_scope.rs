@@ -655,6 +655,8 @@ fn join_clock_bounds(a: ClockBounds, b: ClockBounds) -> ClockBounds {
 }
 
 impl PoolLog {
+    pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
+
     /// `scope`'s pool, through `log`, the pool's handle.
     pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
         let keys = Arc::clone(log.segment_keys());
@@ -860,6 +862,8 @@ pub struct DatabaseLog {
 }
 
 impl DatabaseLog {
+    pub fn monotonic(&self) -> &Arc<dyn logkeeper_contract::effects::Monotonic> { &self.monotonic }
+
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
     /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
     /// `segment` under this log's verifier and the segment's own writer binding; Logkeeper's `Unknown` stays

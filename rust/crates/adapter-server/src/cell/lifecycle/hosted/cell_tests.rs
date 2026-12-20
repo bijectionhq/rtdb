@@ -28,7 +28,7 @@ struct RecordingDispatcher {
 
 #[async_trait]
 impl ActDispatcher for RecordingDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         self.acts.lock().push(act.clone());
         match act {
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
@@ -72,7 +72,7 @@ impl ActDispatcher for RecordingDispatcher {
         }
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.reads.lock().push(read.clone());
         match read {
             LifecycleRead::ForkTime { .. } => Ok(LifecycleReadAnswer::ForkTime {
@@ -98,6 +98,7 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
     let records = ControlRecords::on(RegisterStore::in_memory());
     let dispatcher = Arc::new(RecordingDispatcher::default());
     let desk = Arc::new(LifecycleDesk::new(
+        rtdb_effects::system::monotonic(),
         Cell::new("cell-1"),
         records.clone(),
         HistoryPolicy::default(),

@@ -150,7 +150,7 @@ impl ControlPlane {
                 if self.execute_balance_move(&plan).await? { Some(BalanceWork::Publish(plan)) } else { None }
             }
             BalanceWork::Publish(plan) => {
-                let budget = DispatchBudget::standard();
+                let budget = &DispatchBudget::standard(self.dialer.monotonic());
                 self.desk.finish_pool_move(&plan.from, plan.name, plan.db, plan.to, &Relocation::Balance(plan.order), budget).await?;
                 None
             }
@@ -262,7 +262,7 @@ impl ControlPlane {
     }
 
     async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);

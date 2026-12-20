@@ -66,9 +66,10 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let dial = Dialer::new(network, reader.identity().clone(), Duration::from_secs(10), Arc::clone(effects.wall())).unwrap();
     let pool = reader.pool();
     let route = Arc::new(HomeRoute::new(pool.clone(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall())));
-    let cutoff = tokio::time::Instant::now();
-    assert!(matches!(route.peer_of(database, DispatchBudget::until(cutoff)).await.unwrap(), HomeWriter::Unknown));
-    let budget = DispatchBudget::until(cutoff + Duration::from_secs(10));
+    let cutoff = effects.monotonic().now();
+    let expired = DispatchBudget::until(effects.monotonic(), cutoff);
+    assert!(matches!(route.peer_of(database, &expired).await.unwrap(), HomeWriter::Unknown));
+    let budget = &DispatchBudget::until(effects.monotonic(), cutoff + Duration::from_secs(10));
     let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     assert_eq!(member.pool(), &pool);
 
@@ -118,7 +119,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     let effects = rtdb_effects::system::effects();
     let net = TcpNetwork::new(Arc::clone(effects.monotonic()));
     let route = HomeRoute::new(reader.pool(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall()));
-    let budget = DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(10));
+    let budget = &DispatchBudget::within(effects.monotonic(), Duration::from_secs(10));
     let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     let address = member.addr();
     let open = async |identity: &NodeIdentity, db_id: DatabaseId, shard: Option<u32>| -> Result<NetStream> {
@@ -1432,7 +1433,7 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before handoff")]).await.unwrap();
-    let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let budget = &rtdb_cell_membership::dispatch::DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let log = second.log().database(db.0);
     let before = log.observe_head().await.unwrap();

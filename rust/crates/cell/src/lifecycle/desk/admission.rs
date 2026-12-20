@@ -42,7 +42,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         pool: Pool, database: Db, writer_epoch: u64, caller_label: Vec<u8>,
     ) -> Result<LifecycleOutcome> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(&self.monotonic);
         if receipt_key.principal != caller.principal() || !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
         }
@@ -81,12 +81,12 @@ impl LifecycleDesk {
         now_millis: i64,
         request: LifecycleRequest,
     ) -> Result<LifecycleOutcome> {
-        self.admit_until(caller, receipt_key, now_millis, request, DispatchBudget::standard()).await
+        self.admit_until(caller, receipt_key, now_millis, request, &DispatchBudget::standard(&self.monotonic)).await
     }
 
     pub(crate) async fn admit_until(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
-        request: LifecycleRequest, budget: DispatchBudget,
+        request: LifecycleRequest, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         self.admit_publication(caller, receipt_key, now_millis, request, None, budget).await
     }
@@ -98,7 +98,7 @@ impl LifecycleDesk {
         now_millis: i64,
         request: LifecycleRequest,
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
-        budget: DispatchBudget,
+        budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if receipt_key.principal != caller.principal() {
@@ -366,7 +366,7 @@ impl LifecycleDesk {
 
     /// The caller presented a pool-lifecycle grant at the control process.
     pub(crate) async fn retire_pool(
-        &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64, budget: DispatchBudget,
+        &self, pool: Pool, mode: PoolRetirement, receipt_key: &ReceiptKey, now_millis: i64, budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         let mut hash = Sha256::new();
         hash.update(match mode {
@@ -482,7 +482,7 @@ impl LifecycleDesk {
         self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await
     }
 
-    async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32], budget: DispatchBudget) -> Result<i64> {
+    async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32], budget: &DispatchBudget) -> Result<i64> {
         let key = self.records.receipt_key(pool, receipt)?;
         let records = self.records.receipts();
         let unsettled = || Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The prepared fork receipt is unsettled");

@@ -69,7 +69,7 @@ struct MoveDispatch {
 
 #[async_trait::async_trait]
 impl ActDispatcher for MoveDispatch {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
         let prepared = match &act {
             LifecycleAct::MovePool { db, .. } => Some(*db),
@@ -84,7 +84,7 @@ impl ActDispatcher for MoveDispatch {
         Ok(result)
     }
 
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
 }
@@ -101,7 +101,7 @@ async fn run_move<L>(
         source: source.acts.clone(), destination: destination.acts.clone(), source_log: source.log.clone(),
         parked: Mutex::new(None), after_prepare: Box::new(after_prepare),
     });
-    let desk = LifecycleDesk::new(source.acts.cell().clone(), records, HistoryPolicy::default(), 30_000,
+    let desk = LifecycleDesk::new(rtdb_effects::system::monotonic(), source.acts.cell().clone(), records, HistoryPolicy::default(), 30_000,
         Arc::new(AllowAuthorized), dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
     let key = ReceiptKey { issued_at_millis: 1, principal: caller.principal().into(), key: "move".into() };
@@ -295,7 +295,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     assert_eq!(y.wake(db).await.expect("y wakes"), Outcome::Writing { db });
     let answer = x.wake(db).await.expect("x answers");
     assert_eq!(answer, Outcome::Redirect { writer: key(2) });
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = &rtdb_cell_membership::dispatch::DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_secs(10));
     let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer, deadline).await.expect("follow") else {
         panic!("no redirect");
     };

@@ -2,7 +2,7 @@
 //! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
 //! (`Request::SealHandoff`, `LifecycleActs::handoff`), so the adapter client never chooses where it lands.
 
-use std::{collections::HashMap, future::Future, sync::Arc, time::{Duration, Instant}};
+use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, SegmentId};
 use parking_lot::Mutex;
@@ -61,7 +61,7 @@ impl HandToSuccessor {
     }
 
     async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest) -> Result<()> {
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), SEAL_WITHIN);
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
@@ -218,7 +218,8 @@ impl PreWarmedSeat {
         grant: SeatGrant,
         parked_cut: Lsn,
     ) -> Result<(Arc<WriterHandle>, CutoverReport)> {
-        let cutover_started = Instant::now();
+        let clock = Arc::clone(won.log.monotonic());
+        let cutover_started = clock.now();
         if won.log.database() != self.ready.db_id.uuid() || won.segment().genesis.db != won.log.db {
             let _ = self.handle.shutdown().await;
             return Err(Anomaly::from_code(
@@ -293,7 +294,7 @@ impl PreWarmedSeat {
             predecessor_version: self.ready.head_version,
             successor_epoch,
             phase1_duration: self.ready.elapsed,
-            phase2_cutover_duration: cutover_started.elapsed(),
+            phase2_cutover_duration: clock.now() - cutover_started,
         };
         Ok((self.handle, report))
     }
@@ -319,7 +320,8 @@ impl LocalPreWarmTarget {
         config: PreWarmConfig,
         cancel: CancellationToken,
     ) -> std::result::Result<PreWarmedSeat, PreWarmAbort> {
-        let started = Instant::now();
+        let clock = self.log.monotonic();
+        let started = clock.now();
         if cancel.is_cancelled() {
             return Err(PreWarmAbort::Cancelled);
         }
@@ -394,16 +396,16 @@ impl LocalPreWarmTarget {
                         through,
                         head_at_ready: live_head,
                         lag_batches,
-                        elapsed: started.elapsed(),
+                        elapsed: clock.now() - started,
                     });
                 }
-                if started.elapsed() >= config.timeout {
+                if clock.now() - started >= config.timeout {
                     return Err(PreWarmAbort::TimedOut { through, head: live_head });
                 }
                 tokio::select! {
                     biased;
                     _ = cancel.cancelled() => return Err(PreWarmAbort::Cancelled),
-                    _ = tokio::time::sleep(config.poll_interval) => {}
+                    () = clock.sleep(config.poll_interval) => {}
                 }
             }
         }
@@ -664,12 +666,12 @@ mod tests {
             Request::Maintain { db: Db(db_id.uuid()), work: MaintenanceWork::Pass },
         ];
         membership.install_fixture(&pool, None, rtdb_cell_membership::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong]));
-        let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), tokio::time::Instant::now() + SEAL_WITHIN).await.unwrap();
+        let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), &DispatchBudget::within(network.monotonic(), SEAL_WITHIN)).await.unwrap();
         let correct = membership.published_writer_peer(&cell, &pool, good.writer_key().unwrap(), now).unwrap();
         let dialer = Dialer::new(network.clone(), source.clone(), SEAL_WITHIN, wall).unwrap();
         let at_cutoff = rtdb_effects::manual::FixedWall::at_micros(cutoff * 1_000);
         let stale_dialer = Dialer::new(network, source, SEAL_WITHIN, at_cutoff).unwrap();
-        let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
+        let budget = &DispatchBudget::within(dialer.monotonic(), SEAL_WITHIN);
 
         for request in &requests {
             assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, rtdb_cell_records::errors::WRITER_MOVING);

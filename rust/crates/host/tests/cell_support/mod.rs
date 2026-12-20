@@ -280,12 +280,12 @@ struct LocalActs {
 
 #[async_trait::async_trait]
 impl ActDispatcher for LocalActs {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _: DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _: &DispatchBudget) -> Result<LifecycleOutcome> {
         assert_eq!(pool, &self.pool);
         self.acts.act(act).await
     }
 
-    async fn read(&self, pool: &Pool, read: LifecycleRead, _: DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, _: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         assert_eq!(pool, &self.pool);
         self.acts.read(read).await
     }
@@ -533,6 +533,7 @@ impl Cell {
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
         let audience = rtdb_domain::tenant::TenantSelectors::for_local(rtdb_domain::names::CellName::try_from(CELL.to_owned())?, &principal, rtdb_domain::tenant::AccountIncarnation::ROOT, None)?;
         let desk = LifecycleDesk::new(
+            rtdb_effects::system::monotonic(),
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
             60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),
         );
@@ -1168,7 +1169,7 @@ impl Node {
 
     /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+        let budget = &rtdb_cell_membership::dispatch::DispatchBudget::within(&rtdb_effects::system::monotonic(), Duration::from_secs(30));
         let handed = self.acts().move_writer(db, budget).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
         let (verdict, _) = to.agent.residency().seal_handoff(
             DatabaseId::from(db.0), logkeeper_contract::HeadVersion(handed.version), handed.last_writer,

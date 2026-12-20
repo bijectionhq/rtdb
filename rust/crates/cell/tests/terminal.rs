@@ -150,8 +150,8 @@ impl HeadAuthority for StubHeads {
 struct Direct(Arc<LifecycleActs>);
 #[async_trait]
 impl ActDispatcher for Direct {
-    async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
+    async fn dispatch(&self, _: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> { self.0.act(act).await }
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> { self.0.read(read).await }
 }
 
 async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
@@ -174,6 +174,7 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let desk = LifecycleDesk::new(
+        rtdb_effects::system::monotonic(),
         cell,
         records.clone(),
         HistoryPolicy::default(),

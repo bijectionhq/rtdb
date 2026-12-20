@@ -100,7 +100,7 @@ struct ControlDispatcher {
 
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
         let targets = self.targets(pool, &key, budget).await;
@@ -194,7 +194,7 @@ impl ActDispatcher for ControlDispatcher {
         Err(failure.filter(|_| !budget.expired()).unwrap_or_else(dispatch_unavailable))
     }
 
-    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, pool: &Pool, read: LifecycleRead, budget: &DispatchBudget) -> Result<LifecycleReadAnswer> {
         let key = read.db().map(ToString::to_string).unwrap_or_default();
         let request = peer::Request::Read(read);
         let mut failure = None;
@@ -217,7 +217,7 @@ impl ActDispatcher for ControlDispatcher {
 }
 
 impl ControlDispatcher {
-    async fn request_target(&self, target: &WriterPeer, request: &peer::Request, budget: DispatchBudget) -> Result<Answer> {
+    async fn request_target(&self, target: &WriterPeer, request: &peer::Request, budget: &DispatchBudget) -> Result<Answer> {
         match self.dialer.request_writer_peer(target, request, budget).await {
             Err(error) if error.code == rtdb_net::errors::DIAL_FAILED && !error.prior_use_unknown() => {
                 // The exchange has not started. A running member can have republished its address
@@ -231,7 +231,7 @@ impl ControlDispatcher {
         }
     }
 
-    async fn targets(&self, pool: &Pool, key: &str, budget: DispatchBudget) -> Vec<WriterPeer> {
+    async fn targets(&self, pool: &Pool, key: &str, budget: &DispatchBudget) -> Vec<WriterPeer> {
         match self.edge.resolve_dispatch(pool, key, budget).await {
             DispatchResolution::Live(targets) => targets,
             DispatchResolution::NoEligibleMember | DispatchResolution::Unknown => Vec::new(),
@@ -348,7 +348,7 @@ impl ControlPlane {
     }
 
     async fn attach_placed(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let records = self.desk.records();
         let cell = self.desk.cell();
         let (audience, copy_permit) = match request.audience {
@@ -423,6 +423,7 @@ impl ControlPlane {
             heads: Arc::clone(&heads),
         });
         let desk = LifecycleDesk::new(
+            dialer.monotonic().clone(),
             cell.clone(),
             registers.control_records(),
             HistoryPolicy::default(),
@@ -477,6 +478,7 @@ impl ControlPlane {
         let edge = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
         let heads = Arc::new(heads);
         let desk = LifecycleDesk::new(
+            dialer.monotonic().clone(),
             cell.clone(),
             registers.control_records(),
             HistoryPolicy::default(),
@@ -670,7 +672,7 @@ impl ControlPlane {
         use rtdb_trust::capability::Chain;
         use rtdb_domain::names::PoolName;
 
-        let budget = DispatchBudget::standard();
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
         let pool = rtdb_cell_records::pool_name::data_pool(pool.as_str())?;
         let target_pool = PoolName::try_from(pool.as_str().to_owned())?;
         if permit.operation().target != (rtdb_trust::operator::OperatorTarget::RetirePool { pool: pool.to_string() }) || !permit.writes() {
@@ -730,7 +732,7 @@ impl ControlPlane {
         let permit = self.authorize_operator(actor, administration::operation(&request)).await?;
         let operator = AdminCall::admit(permit);
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), "Admin request");
-        let answer = self.execute_admin(&operator, request, DispatchBudget::standard()).await;
+        let answer = self.execute_admin(&operator, request, &DispatchBudget::standard(self.dialer.monotonic())).await;
         self.advance_operator(&operator.permit).await.map_err(|error| {
             if operator.permit.writes() { error.with_prior_use_unknown() } else { error }
         })?;
@@ -746,7 +748,7 @@ impl ControlPlane {
         operator.receipt_key(self.wall.now())
     }
 
-    async fn execute_admin(&self, operator: &AdminCall, request: Request, budget: DispatchBudget) -> Result<Reply> {
+    async fn execute_admin(&self, operator: &AdminCall, request: Request, budget: &DispatchBudget) -> Result<Reply> {
         let caller = &operator.caller;
         match request {
             Request::RotateFounderTrust { expected_revision, roots_der } => {
