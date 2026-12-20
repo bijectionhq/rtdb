@@ -1044,27 +1044,58 @@ impl Consultation {
 
 /// Generic sequence reduction for shrinking failing deterministic scenarios (Pass O §2, N10(a)).
 pub mod replay {
-    /// Shrinks `plan` by repeatedly removing any step whose removal still reproduces `first_failure`.
+    /// Zeller's ddmin, preserving order and returning a 1-minimal reproducer of `first_failure`.
+    /// A single isolated cause takes logarithmically many trials, though arbitrary predicates can be quadratic.
     pub fn reduce<Step, Failure: PartialEq, Error>(
         mut plan: Vec<Step>,
         first_failure: &Failure,
         mut replay: impl FnMut(&[Step]) -> std::result::Result<Option<Failure>, Error>,
     ) -> std::result::Result<Vec<Step>, Error> {
-        loop {
-            let previous_len = plan.len();
-            let mut index = 0;
-            while index < plan.len() {
-                let step = plan.remove(index);
-                let outcome = replay(&plan)?;
-                if outcome.as_ref() != Some(first_failure) {
-                    plan.insert(index, step);
-                    index += 1;
+        let mut reproduces = |steps: &[Step]| -> std::result::Result<bool, Error> {
+            Ok(replay(steps)?.as_ref() == Some(first_failure))
+        };
+        if plan.is_empty() || reproduces(&[])? {
+            return Ok(Vec::new());
+        }
+
+        let mut parts = 2;
+        'reduce: while plan.len() > 1 {
+            let len = plan.len();
+            let width = len / parts;
+            let extra = len % parts;
+            let boundary = |i: usize| i * width + i.min(extra);
+
+            for i in 0..parts {
+                let (start, end) = (boundary(i), boundary(i + 1));
+                if reproduces(&plan[start..end])? {
+                    plan.truncate(end);
+                    plan.drain(..start);
+                    parts = 2;
+                    continue 'reduce;
                 }
             }
-            if plan.len() == previous_len {
-                return Ok(plan);
+
+            // At granularity two, each complement was already tested as the other half.
+            if parts > 2 {
+                for i in 0..parts {
+                    let (start, end) = (boundary(i), boundary(i + 1));
+                    let kept = len - (end - start);
+                    // Park the excluded chunk at the tail without requiring Step: Clone.
+                    plan[start..].rotate_left(end - start);
+                    if reproduces(&plan[..kept])? {
+                        plan.truncate(kept);
+                        parts -= 1;
+                        continue 'reduce;
+                    }
+                    plan[start..].rotate_right(end - start);
+                }
             }
+            if parts == len {
+                break;
+            }
+            parts = parts.saturating_mul(2).min(len);
         }
+        Ok(plan)
     }
 }
 
@@ -1510,6 +1541,44 @@ mod tests {
         })
         .unwrap();
         assert_eq!(reduced, vec!["b", "d"]);
+    }
+
+    #[test]
+    fn replay_reduce_bisects_non_clone_steps_and_rejects_other_failures() {
+        struct Step(usize);
+        let mut trials = 0;
+        let reduced = replay::reduce((0..1024).map(Step).collect(), &true, |steps| {
+            trials += 1;
+            Ok::<_, ()>(Some(steps.iter().any(|step| step.0 == 1023)))
+        })
+        .unwrap();
+        assert_eq!(reduced.len(), 1);
+        assert_eq!(reduced[0].0, 1023);
+        assert!(trials <= 21);
+    }
+
+    #[test]
+    fn replay_reduce_restores_order_between_complements_and_propagates_errors() {
+        let plan: Vec<_> = (0..11).collect();
+        let reduced = replay::reduce(plan.clone(), &(), |steps| {
+            assert!(steps.windows(2).all(|pair| pair[0] < pair[1]));
+            Ok::<_, ()>((steps.contains(&0) && steps.contains(&10)).then_some(()))
+        })
+        .unwrap();
+        assert_eq!(reduced, [0, 10]);
+        let error = replay::reduce(plan, &(), |steps| {
+            if steps.len() == 8 { Err("replay") } else { Ok(None) }
+        });
+        assert_eq!(error, Err("replay"));
+    }
+
+    #[test]
+    fn replay_reduce_handles_empty_and_singleton_reproducers() {
+        for plan in [vec![], vec![1], vec![1, 2]] {
+            let reduced = replay::reduce(plan, &(), |_| Ok::<_, ()>(Some(()))).unwrap();
+            assert!(reduced.is_empty());
+        }
+        assert_eq!(replay::reduce(vec![1], &(), |_| Ok::<_, ()>(None)), Ok(vec![1]));
     }
 
     #[test]
