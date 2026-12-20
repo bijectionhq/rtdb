@@ -171,14 +171,14 @@ impl LoggedGroup {
 /// waiting callers in exact submission order.
 pub(super) struct AppliedGroup {
     receipts: Vec<Receipt>,
-    positions: Vec<Lsn>,
+    positions: std::ops::RangeInclusive<u64>,
     full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
 }
 
 impl AppliedGroup {
     pub(super) fn new(
         receipts: Vec<Receipt>,
-        positions: Vec<Lsn>,
+        positions: std::ops::RangeInclusive<u64>,
         full_evidence: Option<super::super::cut_evidence::FullEvidenceWork>,
     ) -> Self {
         Self { receipts, positions, full_evidence }
@@ -186,7 +186,7 @@ impl AppliedGroup {
 
     pub(super) fn into_parts(
         self,
-    ) -> (Vec<Receipt>, Vec<Lsn>, Option<super::super::cut_evidence::FullEvidenceWork>) {
+    ) -> (Vec<Receipt>, std::ops::RangeInclusive<u64>, Option<super::super::cut_evidence::FullEvidenceWork>) {
         (self.receipts, self.positions, self.full_evidence)
     }
 }
@@ -339,10 +339,10 @@ mod tests {
 
     #[test]
     fn applied_group_preserves_receipts_and_positions() {
-        let applied = AppliedGroup::new(Vec::new(), vec![Lsn(10), Lsn(11)], None);
+        let applied = AppliedGroup::new(Vec::new(), 10..=11, None);
         let (receipts, positions, evidence) = applied.into_parts();
         assert!(receipts.is_empty());
-        assert_eq!(positions, vec![Lsn(10), Lsn(11)]);
+        assert_eq!(positions.map(Lsn).collect::<Vec<_>>(), vec![Lsn(10), Lsn(11)]);
         assert!(evidence.is_none());
     }
 }

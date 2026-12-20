@@ -729,7 +729,7 @@ async fn drive(
         }
         let replying = clock.now();
         intake.published += waiters.len();
-        for (work, position) in waiters.into_iter().zip(positions) {
+        for (work, position) in waiters.into_iter().zip(positions.map(Lsn)) {
             let key = work.key();
             let result = match receipts.next() {
                 Some(receipt)

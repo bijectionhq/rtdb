@@ -721,8 +721,9 @@ impl Writes<'_> {
         &mut self,
         logged: LoggedGroup,
     ) -> std::result::Result<(Vec<Work>, AppliedGroup), (Vec<Work>, Anomaly)> {
-        let (writer_epoch, accepted, frame_digests, waiters, _, _) = logged.into_parts();
-        let positions: Vec<Lsn> = accepted.writes().iter().map(|write| write.at).collect();
+        let (writer_epoch, accepted, frame_digests, waiters, through, _) = logged.into_parts();
+        // LoggedGroup::confirm proved nonempty contiguous writes in waiter order.
+        let positions = accepted.writes()[0].at.0..=through.0;
         match self.publish_staged_with_evidence(writer_epoch, accepted, frame_digests, true).await {
             Ok((receipts, full_evidence)) => Ok((waiters, AppliedGroup::new(receipts, positions, full_evidence))),
             Err(error) => Err((waiters, error)),
