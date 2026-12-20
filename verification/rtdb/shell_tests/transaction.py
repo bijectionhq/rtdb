@@ -3058,7 +3058,7 @@ class TransactionShellTests(ShellCase):
             (f"an index entry of a placed table carries the place cell its locality is read from ({v})",
              "if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }")),
             (f"an erase of an index entry of a placed table names its row's place ({v})",
-             "index::Entry::Erase { index, key, place } if placed => {", ("index::Entry::Erase { index, key, place } if false => {",)),
+             "let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {", ("let erase = |index, key: Vec<u8>, place: Vec<u8>| if false {",)),
             (f"a record declares only the placements its frame's defines declare ({v})",
              "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
             (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",

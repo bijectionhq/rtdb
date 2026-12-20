@@ -11,7 +11,8 @@
     "proof::posting::changes_key": "rust/crates/typed/src/seek/posting.rs",
     "proof::posting::row_entries": "rust/crates/typed/src/seek/posting.rs",
     "proof::posting::RowEntries::try_lower": "rust/crates/typed/src/seek/posting.rs",
-    "proof::published_change_reaches_batch": "verification/verus/change_posting/proof.rs"
+    "proof::published_change_reaches_batch": "verification/verus/change_posting/proof.rs",
+    "proof::posting::Entry::lower": "rust/crates/typed/src/seek/posting.rs"
   },
   "controls": {
     "miss_removal": {
@@ -95,6 +96,28 @@
         {
           "file": "rust/crates/typed/src/seek/posting.rs",
           "function": "try_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "swap_key_row": {
+      "defect": "The put constructor receives the storage key as the posting key and the posting key as the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "find": "=> put(index, key, row, place),",
+          "replace": "=> put(index, row, key, place),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "lower",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "lower",
           "category": "postcondition not satisfied"
         }
       ]

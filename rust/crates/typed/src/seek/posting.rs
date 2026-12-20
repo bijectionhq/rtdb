@@ -22,6 +22,34 @@ pub enum Entry<Table> {
     End { index: Table, key: Vec<u8>, place: Vec<u8> },
 }
 
+impl<Table> Entry<Table> {
+    /// Dispatch the exact table and owned bytes to their operation constructor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires match self {
+            Entry::Put { index, key, row, place } => put.requires((index, key, row, place)),
+            Entry::Erase { index, key, place } => erase.requires((index, key, place)),
+            Entry::End { index, key, place } => end.requires((index, key, place)),
+        },
+        ensures match self {
+            Entry::Put { index, key, row, place } => put.ensures((index, key, row, place), out),
+            Entry::Erase { index, key, place } => out matches Ok(op) && erase.ensures((index, key, place), op),
+            Entry::End { index, key, place } => out matches Ok(op) && end.ensures((index, key, place), op),
+        },
+    ))]
+    pub fn lower<Op, Error>(
+        self,
+        put: impl FnOnce(Table, Vec<u8>, Vec<u8>, Vec<u8>) -> Result<Op, Error>,
+        erase: impl FnOnce(Table, Vec<u8>, Vec<u8>) -> Op,
+        end: impl FnOnce(Table, Vec<u8>, Vec<u8>) -> Op,
+    ) -> Result<Op, Error> {
+        match self {
+            Entry::Put { index, key, row, place } => put(index, key, row, place),
+            Entry::Erase { index, key, place } => Ok(erase(index, key, place)),
+            Entry::End { index, key, place } => Ok(end(index, key, place)),
+        }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn position_spec(position: nat) -> Seq<u8> {

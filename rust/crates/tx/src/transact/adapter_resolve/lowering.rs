@@ -76,33 +76,35 @@ pub(in crate::transact) fn lower(
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let lower_entry = |entry: index::Entry, permit: Option<[u8; 32]>, placed: bool, held: Option<&typed::Row>| {
-        Ok::<_, Anomaly>(match entry {
-            index::Entry::Put { index, key, row, place } => {
-                let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
-                if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-                if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
-                    for column in ["source_table", "source_place", "source_id"] {
-                        if let Some(value) = held.columns.get(column) {
-                            cells.insert(column.to_owned(), cells::stored(value)?);
-                        }
+        let put_entry = |index, key: Vec<u8>, row, place| {
+            let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
+            if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+            if let Some(held) = held.filter(|_| index::is_held_units(&index)) {
+                for column in ["source_table", "source_place", "source_id"] {
+                    if let Some(value) = held.columns.get(column) {
+                        cells.insert(column.to_owned(), cells::stored(value)?);
                     }
-                    cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
-                        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
                 }
-                put(index, &key, cells, None, None)
+                cells.insert(rtdb_typed::erase::HELD_POSTING_UNITS.to_owned(),
+                    Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::unit_digest::UnitDigest::of(unit).0.to_vec())).collect()));
             }
-            index::Entry::Erase { index, key, place } if placed => {
-                LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
-            }
-            index::Entry::Erase { index, key, .. } =>
-                LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit }),
-            index::Entry::End { index, key, place } if placed => LoweredOp::Row(RowEffect::DeletePlaced {
+            Ok::<_, Anomaly>(put(index, &key, cells, None, None))
+        };
+        let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
+            LoweredOp::Row(RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit })
+        } else {
+            LoweredOp::Row(RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit })
+        };
+        let end = |index, key: Vec<u8>, place: Vec<u8>| if placed {
+            LoweredOp::Row(RowEffect::DeletePlaced {
                 table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-            }),
-            index::Entry::End { index, key, .. } => LoweredOp::Row(RowEffect::Delete {
+            })
+        } else {
+            LoweredOp::Row(RowEffect::Delete {
                 table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
-            }),
-        })
+            })
+        };
+        entry.lower(put_entry, erase, end)
     };
     for (source, write) in writes.iter().enumerate() {
         match write {
