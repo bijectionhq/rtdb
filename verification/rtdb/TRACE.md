@@ -769,6 +769,8 @@ It uses the transaction reducer, a birth version, floor bits and cut-stamped ret
 `Packed.reopened_history` derives the pre-restore slots from the original commit fold and compares against logical reduction at the cap followed by the new suffix.
 `Packed.projected_bit` uses each emitted block and slot address for bitmap membership, with `crossing_mask` distinguishing equal indices in different blocks.
 `Packed.repacked_history` carries that history through a second packing at an admitted cut and `hidden_refuses` excludes every open restore interval.
+`Packed.repacked_future` applies `Logkeeper.Catalog.Factors.future_guarded` to ordered corrections and exact-cut probes at a fixed floor and restore history.
+The projected answer preserves explicit cut refusal, successful vacancy and unavailable out-of-order paths separately.
 `Packed.same_grant` separates joint admission from joint resource refusal at fixed complete workspace peaks.
 An authentic complete root and suffix, distinct starts within a run, faithful native byte codec and bitmap projections, common policy, clock and page binding remain premises.
 The slot model does not certify the Rust decoder, the particular sort implementation or the workspace estimator.

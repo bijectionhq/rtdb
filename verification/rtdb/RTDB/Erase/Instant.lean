@@ -484,6 +484,59 @@ theorem repacked_history (floor cap marker nextFloor head cut : Nat)
   rw [reload_slots, repack_scan nextFloor cut second bound.1]
   simpa only [reload_slots] using reopened_history floor cap cut retained fromCap upper before after keep t
 
+/-- At one signed start, compare every ordered transaction continuation
+and every final exact cut. A failed cut is an observable refusal, distinct
+from a successful empty scan and from an out-of-order transaction path.
+The history floor and restore links are fixed during this suffix. -/
+def continuations (t : Int) (floor : Nat) (holes : List (Nat × Nat))
+    (head : Nat) (ss : List (Slot (Nat × α))) :=
+  Logkeeper.Catalog.Factors.future
+    (Logkeeper.Fold.guardStep
+      (fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version)
+      (fun s e => (e.version, correction t s.2 e)))
+    (fun s cut => some (if admitted s.1 floor cut holes then some (scan cut s.2) else none))
+    (some (head, ss))
+
+theorem repacked_future (t : Int) (head floor : Nat) (holes : List (Nat × Nat))
+    (upper : Nat → Nat) (ss : List (Slot (Nat × α))) :
+    continuations t floor holes head (reload (ss.map (repack floor upper))) =
+      continuations t floor holes head ss := by
+  let save := fun (s : Nat × List (Slot (Nat × α))) =>
+    (s.1, fun cut : Nat => if floor ≤ cut then scan cut s.2 else [])
+  let logical := fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) =>
+    (e.version, fun cut : Nat =>
+      if floor ≤ cut then logicalCorrection t cut (s.2 cut) e else [])
+  let observe := fun (s : Nat × (Nat → List (Nat × α))) (cut : Nat) =>
+    some (if admitted s.1 floor cut holes then some (s.2 cut) else none)
+  have project (rows : List (Slot (Nat × α))) :
+      Logkeeper.Catalog.Factors.future
+        (Logkeeper.Fold.guardStep (fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) => s.1 < e.version) logical)
+        observe (some (save (head, rows))) = continuations t floor holes head rows := by
+    refine Logkeeper.Catalog.Factors.future_guarded
+      (fun (s : Nat × List (Slot (Nat × α))) (e : Commit α) => s.1 < e.version)
+      (fun s e => (e.version, correction t s.2 e))
+      (fun (s : Nat × (Nat → List (Nat × α))) (e : Commit α) => s.1 < e.version) logical save (fun _ => True)
+      (fun s cut => some (if admitted s.1 floor cut holes then some (scan cut s.2) else none))
+      observe (fun _ _ _ => Iff.rfl) ?_ ?_ (head, rows) trivial
+    · intro s _ e _
+      refine ⟨trivial, Prod.ext rfl ?_⟩
+      funext cut
+      by_cases h : floor ≤ cut
+      · simpa [logical, save, h] using (correction_scan t cut [e] s.2).symm
+      · simp [logical, save, h]
+    · intro s _ cut
+      by_cases h : floor ≤ cut
+      · simp [observe, save, h]
+      · simp [observe, save, admitted, h]
+  rw [reload_slots, ← project (ss.map (repack floor upper)), ← project ss]
+  have same : save (head, ss.map (repack floor upper)) = save (head, ss) := by
+    refine Prod.ext rfl ?_
+    funext cut
+    by_cases h : floor ≤ cut
+    · simp [save, h, repack_scan floor cut upper h]
+    · simp [save, h]
+  rw [same]
+
 theorem purged_correction_keeps_mask :
     let old : Slot Nat := ⟨11, 1, false, []⟩
     let restored := rewind 2 (image 2 (fun _ => 2) (fun _ => true) [old])
