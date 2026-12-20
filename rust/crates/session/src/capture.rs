@@ -49,13 +49,13 @@ pub fn admitted_snapshot(read: HeldRead, storage: &DatabaseFiles) -> Result<Data
 /// A read inside a read-write transaction: the snapshot its first statement read, with its own writes so far, as the
 /// overlaid capture of its one database (Pass J §3.1).
 pub struct TransactionCapture<A> {
-    pub attachment: Weak<A>,
-    pub capture: OverlaidCapture,
+    pub(crate) attachment: Weak<A>,
+    pub(crate) capture: OverlaidCapture,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub inflight: rtdb_database::read_progress::InflightBasis,
-    pub claim_reads: Arc<rtdb_domain::claim::ClaimReads>,
+    pub(crate) inflight: rtdb_database::read_progress::InflightBasis,
+    pub(crate) claim_reads: Arc<rtdb_domain::claim::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
-    pub current_time: Timestamp,
+    pub(crate) current_time: Timestamp,
 }
 
 impl<A> std::fmt::Debug for TransactionCapture<A> {

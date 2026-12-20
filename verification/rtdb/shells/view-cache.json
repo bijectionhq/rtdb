@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/connection/placed_write.rs"
+      ],
+      "require": {
+        "one staged batch supplies the overlay, base observation, clock and claim recorder": "(?s)let database = self\\.attachment\\.upgrade\\(\\).*?let batch = self\\.staged\\.batch\\.as_ref\\(\\);\\s*let capture = TransactionCapture \\{\\s*attachment: self\\.attachment\\.clone\\(\\),\\s*capture: OverlaidCapture::single\\(database\\.name\\(\\), batch\\.read\\(\\)\\?, Arc::clone\\(database\\.storage\\(\\)\\.engine_files\\(\\)\\)\\)\\?,\\s*inflight: InflightBasis::of\\(batch\\.base\\(\\)\\),\\s*current_time: batch\\.system_time\\(\\)\\?,\\s*claim_reads: Arc::clone\\(batch\\.claim_reads\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/serving/held_query_delivery.rs"
       ],
       "require": {

@@ -273,7 +273,7 @@ use "./history.allium" as history
 -- Head and Exact that History admits introduce no future-basis refusal of their own.
 -- A supplied system-time cap is still checked by the snapshot against the history floor and the captured transaction head.
 -- Narrowing a SQL capture preserves the selected admitted partition's owner share even when another share uses the same snapshot.
--- The transaction records the query's claim footprint before execution.
+-- The transaction records the query's claim footprint before execution in the same batch recorder that supplies the writer's claim.
 -- Scan admission isolates interactive headroom from bulk and background traffic lanes so saturated non-interactive scans never exhaust interactive scan concurrency, and refuses already-expired request deadlines before acquiring a scan permit.
 
 enum Readiness {

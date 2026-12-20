@@ -1966,7 +1966,7 @@ verification/rtdb/shells/version-ceiling.json	-	shell	keep	r-shard-xact	an annex
 verification/rtdb/shells/version-lease.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/version-ordinal-index.json	-	shell	keep	r-shard-xact	an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60) [rtdb-typed, rtdb-tx, rtdb-typed-memory]	design	active
 verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lookup takes a logical version and committed opens project recorded time from the basis and the prefix from the fold [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-maintenance, rtdb-fold-core, rtdb-query-scan, rtdb-session]	design	active
-verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	the refresh round leaves the monitor before publication and held replay derives its guard from the producer [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
+verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	the refresh round leaves the monitor before publication, replay derives its guard from the producer and one batch supplies transaction read evidence [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
 verification/rtdb/shells/void-never-from-trimmed-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

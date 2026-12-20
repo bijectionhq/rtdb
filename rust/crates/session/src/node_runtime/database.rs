@@ -117,17 +117,6 @@ impl Database {
     }
 
 
-    /// The transaction capture includes the batch's own writes.
-    pub(crate) fn batch_read(&self, batch: &dyn ResolutionBatch) -> Result<crate::connection::PlacedBatchRead> {
-        let read = DatabaseRead::from(batch.read()?);
-        Ok(crate::connection::PlacedBatchRead {
-            capture: rtdb_query::OverlaidCapture::new(self.name.clone(), read.into_capture(&self.storage)?),
-            inflight: rtdb_database::read_progress::InflightBasis::of(batch.base()),
-            current_time: batch.system_time()?,
-            claim_reads: Arc::clone(batch.claim_reads()),
-        })
-    }
-
     pub(crate) async fn finish_batch(&self, batch: Box<dyn ResolutionBatch>) -> Result<ResolvedWrite> {
         batch.finish().await
     }

@@ -254,6 +254,10 @@ class ReadShellTests(ShellCase):
 
     def test_an_admitted_read_cannot_leave_its_head_cut_or_tables(self):
         for law, original, replacement in (
+            ("one staged batch supplies the overlay, base observation, clock and claim recorder",
+             "inflight: InflightBasis::of(batch.base())", "inflight: InflightBasis::of(&batch.read()?)"),
+            ("one staged batch supplies the overlay, base observation, clock and claim recorder",
+             "claim_reads: Arc::clone(batch.claim_reads())", "claim_reads: Arc::default()"),
             ("one producer supplies the delivery name, attachment and tenure",
              "token: Arc::clone(producer.attachment_generation())", "token: current_generation"),
             ("replay binds the actual log producer and the transaction guard keeps its base",

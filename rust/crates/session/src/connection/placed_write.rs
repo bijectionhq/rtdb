@@ -5,7 +5,6 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_domain::claim::ClaimReads;
 use rtdb_query::OverlaidCapture;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
@@ -20,14 +19,6 @@ use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
 use crate::{QueryCapture, TransactionCapture};
-
-pub struct PlacedBatchRead {
-    /// The write's one database with the batch's writes over its read (Pass J §3.1).
-    pub capture: OverlaidCapture,
-    pub inflight: InflightBasis,
-    pub current_time: Timestamp,
-    pub claim_reads: Arc<ClaimReads>,
-}
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,9 +73,13 @@ impl PlacedWrite {
 
     pub(crate) fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
-        let PlacedBatchRead { capture, inflight, current_time, claim_reads } = database.batch_read(self.staged.batch.as_ref())?;
+        let batch = self.staged.batch.as_ref();
         let capture = TransactionCapture {
-            attachment: self.attachment.clone(), capture, inflight, current_time, claim_reads,
+            attachment: self.attachment.clone(),
+            capture: OverlaidCapture::single(database.name(), batch.read()?, Arc::clone(database.storage().engine_files()))?,
+            inflight: InflightBasis::of(batch.base()),
+            current_time: batch.system_time()?,
+            claim_reads: Arc::clone(batch.claim_reads()),
         };
         Ok(QueryBasis {
             snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),
