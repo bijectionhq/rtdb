@@ -750,6 +750,13 @@ mod accelerator_tests {
         let whole = Partition::whole(read.clone());
         let excluded = Partition::new(read, PartitionShare::Shard { placed: None, home: false });
         admit(vec![whole.clone()])?;
+        assert_eq!(admit(vec![]).unwrap_err().code, crate::errors::NO_PARTITION);
+        let invalid = state.value().snapshot().with_transaction_segments(
+            rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp::MAX },
+            &BTreeMap::new(),
+        )?;
+        assert_eq!(admit(vec![Partition::whole(over_bare_snapshot(invalid))]).unwrap_err().code,
+            rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS);
         for parts in [vec![whole.clone(), excluded.clone()], vec![excluded, whole]] {
             assert_eq!(admit(parts).unwrap_err().code, rtdb_fold_persisted::errors::PIN_MISSING);
         }

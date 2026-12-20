@@ -35,7 +35,7 @@
         "rust/crates/query/src/scan_admission.rs"
       ],
       "require": {
-        "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "(?s)for partition in catalog\\.database\\(&scan\\.table\\.name\\.database\\)\\?\\.partitions\\(\\) \\{\\s*partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\).*?Self::require_table\\(catalog, &scan\\)\\?;"
+        "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "(?s)let database = catalog\\.database\\(&scan\\.table\\.name\\.database\\)\\?;\\s*if database\\.partitions\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::NO_PARTITION,.*?if database\\.basis\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS,.*?for partition in database\\.partitions\\(\\) \\{\\s*partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\).*?Self::require_table\\(catalog, &scan\\)\\?;"
       }
     },
     {

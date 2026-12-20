@@ -96,7 +96,15 @@ impl ScanAdmission {
             return Err(Anomaly::from_code(crate::errors::SCAN_SCOPE, "The relation is outside the admitted scan scope"));
         }
         // Check the captured inventory before a share, label or empty predicate can omit an owner.
-        for partition in catalog.database(&scan.table.name.database)?.partitions() {
+        let database = catalog.database(&scan.table.name.database)?;
+        if database.partitions().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::NO_PARTITION, "A stored scan requires a captured partition"));
+        }
+        if database.basis().is_none() {
+            return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_TEMPORAL_BASIS,
+                "The captured partition has no addressable temporal basis"));
+        }
+        for partition in database.partitions() {
             partition.require_pinned(&scan.table.name.table)?;
         }
         Ok(())

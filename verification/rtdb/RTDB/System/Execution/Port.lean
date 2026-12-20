@@ -111,6 +111,29 @@ theorem resident_limit (base : Prefix) (database : Nat) (whole : Bool) (pin : Pi
   subst pin
   rfl
 
+/-- The scan checks the original capture before filtering.
+The outer option distinguishes a failed conversion from an admitted untimed cut.
+At the session boundary the capture is the singleton supplied by the opener. -/
+theorem scan_inventory_iff (base : Prefix) (database : Nat) (basis : Option (Option Int))
+    (parts : List (Bool × Pin)) :
+    (!parts.isEmpty && basis.isSome &&
+      parts.all (fun part => (partition base database part.1 part.2).isSome)) = true ↔
+    parts ≠ [] ∧ basis ≠ none ∧
+      ∀ part ∈ parts, base.placed = false ∧ base.database = database ∧
+        part.1 = true ∧ part.2 = .whole := by
+  have one (part : Bool × Pin) :
+      (partition base database part.1 part.2).isSome = true ↔
+      base.placed = false ∧ base.database = database ∧ part.1 = true ∧ part.2 = .whole := by
+    rw [Option.isSome_iff_exists]
+    simp only [partition_iff]
+    constructor
+    · rintro ⟨_, clear, same, full, pin, _⟩
+      exact ⟨clear, same, full, pin⟩
+    · rintro ⟨clear, same, full, pin⟩
+      exact ⟨base, clear, same, full, pin, rfl⟩
+  simp only [Bool.and_eq_true, List.all_eq_true, one]
+  cases parts <;> cases basis <;> simp
+
 /-- A successful sequence of explicit caps on a timed partition.
 An absent request leaves the installed cap unchanged. -/
 theorem cap_exact (initial t : Int) (caps : List Int) :

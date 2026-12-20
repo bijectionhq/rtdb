@@ -206,6 +206,8 @@ At a fixed temporal cut and fixed admission head, two successful cap histories w
 A private time of 20 over durable time 10 admits a private row at 20 until a cap of 10 excludes it.
 Erases through the observed head still apply and an untimed control prefix stays untimed.
 `ScanAdmission::require_table` checks the entire immutable partition slice before any label, share or predicate filter can remove a member.
+A stored scan with no partition or a failed temporal conversion refuses before evaluation.
+An admitted genesis partition can answer with zero rows because it has a temporal basis even without a recorded time.
 A passing pin is necessarily Whole, so no lease can supply a second system limit or lapse during corpus collection.
 One check per partition costs linear time and constant extra space.
 `RTDB.System.Execution.SessionBasis` connects this reduction to event admission, historical partition selection, committed slots and the compacted erase endpoint.

@@ -1769,6 +1769,7 @@ entity FollowedRead {
 -- A retired placement admission in the root or speculative fold refuses before constructing the read.
 -- A staged extension advances the same database without changing the last restore marker and ends at the fold's version and time.
 -- Each staged predecessor follows the previous visible transaction, beginning at the captured snapshot.
+-- A stored scan requires a nonempty captured inventory and an addressable temporal basis, including the untimed genesis basis.
 -- Every captured partition must have a whole share and a whole pin before scan normalization or text scoring can filter the inventory.
 -- This requirement applies to a plain scan and to an excluded share even when no rows would be returned.
 -- The unopened catalog retains the tightest requested cap for replay after residency.
