@@ -53,6 +53,10 @@ impl rtdb_writer::reclaim::SuccessorSource for NoCollection {
 
 #[async_trait::async_trait]
 impl rtdb_writer::reclaim::DomainReclaim for NoCollection {
+    async fn admit_pending(&self, _: &rtdb_writer::ParkedFloor, _: Uuid, _: u64, _: [u8; 32]) -> Result<()> {
+        unreachable!("the comparison engine does not collect")
+    }
+
     async fn collect(
         &self, _: &rtdb_writer::ParkedFloor, _: &DatabaseLog,
         _: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
