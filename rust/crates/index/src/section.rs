@@ -679,6 +679,7 @@ impl CutSummary {
 #[derive(Clone, Copy)]
 enum Selection {
     All,
+    Writes { after: u64 },
     Valid { window: ValidSlice, now: i64 },
     Bitemporal { window: ValidSlice, now: i64, system: ValidSlice },
 }
@@ -687,6 +688,7 @@ impl Selection {
     fn weight(self, entry: &SignedEntry) -> i128 {
         match self {
             Self::All => 1,
+            Self::Writes { after } => i128::from(entry.at > after),
             Self::Valid { window, now } => valid_weight(entry, window, now),
             Self::Bitemporal { window, now, system } => {
                 let first = entry.version.system_from.max(system.from);
@@ -701,6 +703,7 @@ impl Selection {
 #[derive(Debug)]
 struct EntryBlock {
     first_at: u64,
+    last_at: u64,
     first_system: i64,
     valid: ValidSlice,
     last_expiry: i64,
@@ -711,6 +714,7 @@ impl EntryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
         let mut block = Self {
             first_at: u64::MAX,
+            last_at: 0,
             first_system: i64::MAX,
             valid: ValidSlice { from: i64::MAX, to: i64::MIN },
             last_expiry: i64::MIN,
@@ -718,6 +722,7 @@ impl EntryBlock {
         };
         for entry in entries {
             block.first_at = block.first_at.min(entry.at);
+            block.last_at = block.last_at.max(entry.at);
             if let Some((slice, expiry)) = temporal_bounds(entry) {
                 // A signed piece requires both its version and this edit by the sampled instant.
                 block.first_system = block.first_system.min(entry.version.system_from.max(entry.time));
@@ -732,6 +737,7 @@ impl EntryBlock {
     fn may_contribute(&self, cut: u64, selection: Selection) -> bool {
         self.first_at <= cut && match selection {
             Selection::All => true,
+            Selection::Writes { after } => after < self.last_at,
             Selection::Valid { window, now } => now < self.last_expiry && self.valid.within(window) > 0,
             Selection::Bitemporal { window, now, system } =>
                 self.first_system < system.to && now < self.last_expiry && self.valid.within(window) > 0,
@@ -1204,8 +1210,9 @@ impl<'a> IndexRead<'a> {
     pub fn signed_writes<'read>(
         &'read self, range: &'read KeyRange, after: u64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.active_sections().flat_map(move |section| section.in_range(range))
-            .filter(move |entry| entry.at > after && self.counted(entry))
+        let selection = Selection::Writes { after };
+        self.active_sections().flat_map(move |section| section.candidates(range, self.cut, selection))
+            .filter(move |entry| selection.weight(entry) > 0 && self.counted(entry))
     }
 
     /// Pulls visible entries from the range in the requested direction, netting each key and version as it arrives.
@@ -1740,6 +1747,36 @@ mod tests {
         assert_eq!(scan(left, (3, 5), 4, ScanDirection::Forward), [b'a', b'b']);
         assert!(scan(right, (3, 4), 4, ScanDirection::Forward).is_empty());
         assert!(scan(right, (3, 5), 3, ScanDirection::Forward).is_empty());
+    }
+
+    #[test]
+    fn signed_interval_skips_closed_blocks_but_keeps_replacement_and_later_delete() {
+        let mut writes = Vec::new();
+        for group in 0..4 {
+            for id in 0..SUMMARY_BLOCK_ENTRIES {
+                let key = [group, id as u8];
+                writes.push(entry(&key, id as u8, [1, 2, 4, 8][group as usize], Sign::Plus, 0));
+            }
+        }
+        let old = writes[SUMMARY_BLOCK_ENTRIES].clone();
+        let new = entry(&old.key, 39, 4, Sign::Plus, 0);
+        writes.extend([
+            SignedEntry { at: 4, time: 40, sign: Sign::Minus, ..old },
+            new.clone(),
+            SignedEntry { at: 5, time: 50, sign: Sign::Minus, ..new.clone() },
+        ]);
+        let sections = [Section::decode(&Section::new(writes).encode()).unwrap()];
+        let range = (vec![], vec![]);
+        let section = &sections[0];
+        let candidates = section.candidates(&range, 5, Selection::Writes { after: 2 });
+        assert!(candidates.count() < section.entries().len());
+        for mask in [EraseMask::default(), EraseMask::new([new.version])] {
+            for (after, cut) in [(1, 2), (2, 4), (4, 5), (5, 8), (8, 8)] {
+                let index = read(&sections, cut, &mask);
+                let full = section.entries().iter().filter(|e| after < e.at && e.at <= cut && !mask.hides(&e.version));
+                assert!(index.signed_writes(&range, after).eq(full));
+            }
+        }
     }
 
     #[test]

@@ -253,6 +253,62 @@ theorem skip_block (q : Query) (bounds : α → Bounds) (seed : Bounds)
   intro x member kept
   exact miss (covers q bounds seed xs x member (necessary x member kept))
 
+/-- The immutable block is built before clipping, version admission and erase.
+The seed is the largest representable commit on the native path. -/
+def commitBounds (atPos : α → Nat) (seed : Nat) (xs : List α) : Nat × Nat :=
+  xs.foldr (fun x b => (min (atPos x) b.1, max (atPos x) b.2)) (seed, 0)
+
+theorem commit_enclosed (atPos : α → Nat) (seed : Nat) (xs : List α)
+    (x : α) (mem : x ∈ xs) :
+    (commitBounds atPos seed xs).1 ≤ atPos x ∧ atPos x ≤ (commitBounds atPos seed xs).2 := by
+  induction xs with
+  | nil => simp at mem
+  | cons y ys ih =>
+    change min (atPos y) (commitBounds atPos seed ys).1 ≤ atPos x ∧
+      atPos x ≤ max (atPos y) (commitBounds atPos seed ys).2
+    rcases List.mem_cons.mp mem with rfl | rest
+    · exact ⟨Nat.min_le_left _ _, Nat.le_max_left _ _⟩
+    · exact ⟨Nat.le_trans (Nat.min_le_right _ _) (ih rest).1, Nat.le_trans (ih rest).2 (Nat.le_max_right _ _)⟩
+
+def writesIn (atPos : α → Nat) (lo hi : Nat) (admit : α → Bool) (x : α) : Bool :=
+  decide (lo < atPos x ∧ atPos x ≤ hi) && admit x
+
+def writeBlocks (atPos : α → Nat) (seed lo hi : Nat) (blocks : List (List α)) :=
+  blocks.flatMap fun xs =>
+    let b := commitBounds atPos seed xs
+    if b.1 ≤ hi ∧ lo < b.2 then xs else []
+
+/-- Independent of sign, version, clipping and deletion. Reapplying at another
+cut reselects from the original blocks. The equality preserves duplicates,
+order and all future work determined by the admitted writes. -/
+theorem pruned_writes (atPos : α → Nat) (seed lo hi : Nat) (admit : α → Bool)
+    (blocks : List (List α)) :
+    (writeBlocks atPos seed lo hi blocks).filter (writesIn atPos lo hi admit) =
+      blocks.flatten.filter (writesIn atPos lo hi admit) := by
+  induction blocks with
+  | nil => rfl
+  | cons xs rest ih =>
+    simp only [writeBlocks, List.flatMap_cons, List.flatten_cons, List.filter_append] at ih ⊢
+    rw [ih]
+    split
+    · rfl
+    · rename_i miss
+      have empty : xs.filter (writesIn atPos lo hi admit) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro x mem kept
+        have h := commit_enclosed atPos seed xs x mem
+        simp only [writesIn, Bool.and_eq_true, decide_eq_true_eq] at kept
+        exact miss ⟨Nat.le_trans h.1 kept.1.2, Nat.lt_of_lt_of_le kept.1.1 h.2⟩
+      rw [empty]
+      rfl
+
+theorem deletion_needs_new_interval :
+    let blocks : List (List (Nat × Nat)) := [[(2, 7)], [(4, 7)], [(4, 8)], [(5, 8)]]
+    writeBlocks Prod.fst 9 2 4 blocks = [(4, 7), (4, 8)] ∧
+    writeBlocks Prod.fst 9 4 5 blocks = [(5, 8)] ∧
+    writeBlocks Prod.fst 9 4 5 [writeBlocks Prod.fst 9 2 4 blocks] = [] := by
+  decide
+
 /-- The expiry and intersecting slice can come from different postings. -/
 theorem mixed_extrema :
     let q : Query := ⟨2, some (4, 5, 7), none⟩
