@@ -407,12 +407,9 @@ async fn provider_fork_staging_drain_fences_abandoned_upload_and_refuses_post_cl
     staging.close_expired(attempt, 51).await.unwrap();
     let late_tag = UploadTag::writer(late_tag_store, child, WriterEpoch::GENESIS).fresh_tracked();
     let (_keys, late_pub) = late_units.publication(late_tag.clone());
-    assert!(
-        late_pub
-            .put_unit(&UnitName::new(late_key.clone()).unwrap(), &FIXED, Bytes::from_static(b"too-late"))
-            .await
-            .is_err()
-    );
+    let refused = late_pub.put_unit(&UnitName::new(late_key.clone()).unwrap(), &FIXED, Bytes::from_static(b"too-late"))
+        .await.unwrap_err();
+    assert!(matches!(refused, Error::Anomaly(error) if error.code == rtdb_store::fork_upload::staging::staging_pending().code));
     assert!(late_tag.claimed().unwrap().is_empty());
     let ctx = ReadContext::foreground();
     assert!(matches!(
@@ -1097,7 +1094,8 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
             self.inner.allocate_fork(key, id, size).await
         }
         async fn transfer_fork(&self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject) -> Result<ForkReply<CreateOutcome>> {
-            if let Some(mode) = self.inject_before_transfer.lock().unwrap().take() {
+            let injection = self.inject_before_transfer.lock().unwrap().take();
+            if let Some(mode) = injection {
                 let older_bytes = match mode {
                     OlderBytes::Identical => match &payload {
                         StagePayload::Bytes(bytes) => bytes.clone(),

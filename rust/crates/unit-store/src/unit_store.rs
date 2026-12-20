@@ -174,15 +174,6 @@ impl<'a> Sealer<'a> {
         }
         Err(lease_ended(name.key()))
     }
-
-    /// Withdraws the claimed name from this publication's names once its upload adopted `stored`, a unit an earlier upload
-    /// sealed under that unit's own keyring, which covers it.
-    async fn adopted(&self, stored: &StoredUnit) -> Result<()> {
-        if let Some(sealed) = &stored.sealed {
-            self.keys.adopted(self.name.key(), sealed.seal).await?;
-        }
-        Ok(())
-    }
 }
 
 /// How many times a unit is sealed before a keyring lease that keeps ending first refuses it.
@@ -190,7 +181,7 @@ const SEAL_ATTEMPTS: usize = 2;
 
 /// The refusal of a seal whose publication keyring's lease ended before encryption, after it was leased again.
 fn lease_ended(key: &ObjectKey) -> Error {
-    Error::Remote { key: key.to_string(), message: "The publication keyring's lease ended before the object was sealed".into() }
+    Error::KeyLeaseExpired { key: key.to_string() }
 }
 
 
@@ -347,7 +338,7 @@ impl UnitStore {
 
     pub(crate) async fn retire_recovery_copy(&self, key: &ObjectKey, bucket: &str) -> Result<()> {
         let history = self.recovery_history.as_ref().filter(|history| history.bucket_name() == bucket)
-            .ok_or_else(|| Error::Remote { key: key.to_string(), message: "Original recovery bucket is not mounted".into() })?;
+            .ok_or_else(|| Error::RecoveryNotMounted { key: key.to_string(), bucket: bucket.to_owned() })?;
         history.retire(key).await
     }
 
@@ -503,6 +494,11 @@ impl UnitStore {
     async fn sealer<'a>(&'a self, name: &'a UnitName) -> Result<Sealer<'a>> {
         let key = name.key();
         if PageView::parse(key)?.is_some() { return Err(Error::InvalidKey(key.to_string())) }
+        if let Some(sealing) = &self.sealing
+            && (!sealing.keys.belongs_to(&self.keys) || self.lineage.is_some_and(|id| id != sealing.keys.lineage()))
+        {
+            return Err(Error::ForeignKeyring { key: key.to_string() });
+        }
         let keys = match (KeyFamily::of(key)?, &self.sealing) {
             (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, Some(sealing)) => {
                 if let Some(tag) = &sealing.tag {
@@ -510,10 +506,7 @@ impl UnitStore {
                         return Err(Error::UntaggedUpload { key: key.to_string() });
                     }
                     if let Some(staging) = &self.fork_staging {
-                        staging.ensure_open_for(tag.database()).await.map_err(|error| Error::Remote {
-                            key: key.to_string(),
-                            message: error.to_string(),
-                        })?;
+                        staging.ensure_open_for(tag.database()).await?;
                     }
                     tag.tag(key, sealing.keys.ring()?).await?;
                 }
@@ -1084,9 +1077,7 @@ impl UnitStore {
                 let length = bytes.len() as u64;
                 let digest = sha256(&bytes);
                 drop(bytes);
-                let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(&adopted).await?;
-                Ok(adopted)
+                self.existing_stream(sealer, length, digest).await
             }
         }
     }
@@ -1106,16 +1097,13 @@ impl UnitStore {
         let length = unit.stored.length;
         match self.store(unit).await? {
             Some(stored) => Ok(stored),
-            None => {
-                let adopted = self.existing_stream(name.key(), length, digest).await?;
-                sealer.adopted(&adopted).await?;
-                Ok(adopted)
-            }
+            None => self.existing_stream(sealer, length, digest).await,
         }
     }
 
     /// A retry from a file compares opened chunks and computes the stored receipt with bounded working buffers.
-    async fn existing_stream(&self, key: &ObjectKey, length: u64, expected: [u8; 32]) -> Result<StoredUnit> {
+    async fn existing_stream(&self, sealer: Sealer<'_>, length: u64, expected: [u8; 32]) -> Result<StoredUnit> {
+        let key = sealer.name.key();
         const TRANSFER_TARGET: u64 = 1 << 20;
         let ctx = self.read_ctx.current();
         let source = ByteSource::Direct(&self.inner, &self.read_ctx);
@@ -1149,14 +1137,11 @@ impl UnitStore {
         if observed != expected {
             return Err(Error::ConflictingObject(key.to_string()));
         }
-        // Adoption only reads the keyring's liveness, past every lease: a keyring retired since an earlier lease refuses
-        // here, so no root adopts a unit whose keys are gone. It writes nothing: the unit's coverage stays with the upload
-        // claim that sealed it until collection, releasing that claim once a root reaches the unit, names it on this
-        // keyring (`UnitKeyrings::cover`, lane 14 census K1).
-        self.keys.fresh(key, header.seal).await?;
+        let seal = sealer.keys.adopt(key, header.seal).await?;
+        self.require_open_name(key).await?;
         Ok(StoredUnit {
             sha256: sealed_digest.finalize().into(), length,
-            sealed: Some(SealedPages { seal: header.seal, pages: header.page_count() }),
+            sealed: Some(SealedPages { seal, pages: header.page_count() }),
         })
     }
 
@@ -1571,7 +1556,7 @@ impl ProviderBackend {
             None => return Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }),
         };
         if page.entries.len() > limit || page.next.as_ref().is_some_and(|next| Some(next) == after) {
-            return Err(Error::Remote { key: directory.to_string(), message: "Invalid provider inventory page".into() });
+            return Err(Error::InvalidInventory { key: directory.to_string() });
         }
         Ok(page)
     }
@@ -1582,7 +1567,7 @@ impl ProviderBackend {
                 let ctx = ReadContext::foreground();
                 if let Some((_, tag)) = self.registers.get_tagged(key, &ctx).await? {
                     if !self.registers.delete_tagged(key, &tag).await?.is_absent() {
-                        return Err(Error::Remote { key: key.to_string(), message: "The register changed during deletion".into() });
+                        return Err(Error::RegisterChanged { key: key.to_string() });
                     }
                 }
                 Ok(())
@@ -2012,8 +1997,11 @@ mod tests {
         original.ship_recovery_object(&key).await.unwrap();
         assert!(RetirementProbe::begin(&original, &key).await.unwrap().close(&original).await.unwrap());
         let retirement = ObjectRetirement::new(Arc::new(handle));
-        assert!(retirement.retire(&reopened, &key).await.is_err());
-        assert!(retirement.retire(&wrong, &key).await.is_err());
+        for store in [&reopened, &wrong] {
+            let refused = retirement.retire(store, &key).await.unwrap_err();
+            assert_eq!(refused.context["bucket"], history.bucket_name());
+            assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+        }
         assert!(replacement.copies.lock().is_empty());
         assert_eq!(history.get(&key), copy);
         assert!(original.ship_recovery_object(&key).await.is_err());
@@ -2153,6 +2141,8 @@ mod tests {
         let again = retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await.unwrap();
         assert_eq!(again.sha256, first.sha256);
         assert_eq!(again.sealed.unwrap().seal, first.sealed.unwrap().seal);
+        let ring = first.sealed.unwrap().seal.ring();
+        assert_eq!(store.keys().recorded_objects(ring).await.unwrap(), Some(vec![key.to_string()]));
 
         source.reopen().unwrap().set_len(0).unwrap();
         std::fs::write(source.path(), vec![5; (1 << 20) + 32]).unwrap();
@@ -2413,7 +2403,7 @@ mod tests {
         });
         assert!(matches!(stalled.await, Err(Error::KeyPunctured { .. })));
         let stale = unit::Opening::Cached(&ring, &lease);
-        assert!(matches!(unit::open_range(stale, &key, &reader.header, 0..4, &sealed), Err(Error::Remote { .. })));
+        assert!(matches!(unit::open_range(stale, &key, &reader.header, 0..4, &sealed), Err(Error::KeyLeaseExpired { .. })));
         assert!(matches!(store.read_range(&key, 0..4).await, Err(Error::KeyPunctured { .. })));
     }
 
@@ -2615,7 +2605,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adopting_an_existing_unit_writes_no_keyring_name_and_refuses_a_retired_keyring() {
+    async fn adoption_refuses_a_publication_bound_to_another_key_home() {
+        let (_, store, _) = cached_store().await;
+        let (_, foreign, _) = cached_store().await;
+        let unit = ObjectKey::new("catalog/01/0000000000000008").unwrap();
+        let body = Bytes::from_static(b"page");
+        let winner = store.untagged_publication(LINEAGE).put_unit(&name(&unit), &rtdb_layout::FIXED, body.clone()).await.unwrap();
+        let keys = Arc::new(PublicationKeys::new(Arc::clone(foreign.keys()), LINEAGE));
+        let other = store.untagged_sealing(keys);
+        assert!(matches!(other.put_unit(&name(&unit), &rtdb_layout::FIXED, body).await, Err(Error::ForeignKeyring { .. })));
+        assert_eq!(store.keys().recorded_objects(winner.sealed.unwrap().seal.ring()).await.unwrap(), Some(vec![]));
+    }
+
+    #[tokio::test]
+    async fn adopting_an_existing_unit_covers_the_winner_and_refuses_a_retired_keyring() {
         let (_, store, clock) = cached_store().await;
         let unit = ObjectKey::new("catalog/01/0000000000000008").unwrap();
         let plaintext = Bytes::from_static(b"deterministic-catalog-page-bytes");
@@ -2636,19 +2639,15 @@ mod tests {
         assert_eq!(adopted.sealed.expect("unit sealed").seal.ring(), r1);
         assert_eq!(
             store.keys().recorded_objects(r1).await.unwrap(),
-            Some(Vec::new()),
-            "adoption reads the keyring and names nothing: collection covers the unit when it releases its claim"
+            Some(vec![unit.to_string()])
         );
 
         store.keys().retire(r1).await.unwrap();
         let third_store = store.untagged_publication(LINEAGE);
-        assert!(
-            third_store
-                .put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone())
-                .await
-                .is_err(),
-            "adopting a unit whose keyring is retired is refused within L_KEY of a cached lease"
-        );
+        assert!(matches!(
+            third_store.put_unit(&name(&unit), &rtdb_layout::FIXED, plaintext.clone()).await,
+            Err(Error::KeyPunctured { .. })
+        ));
         clock.advance(keyhome::L_KEY);
         assert!(
             third_store

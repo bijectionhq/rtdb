@@ -89,7 +89,7 @@ pub enum Error {
     InvalidRange { key: String, start: u64, end: u64, length: u64 },
     #[error("different bytes already occupy immutable object {0}")]
     ConflictingObject(String),
-    #[error("storage task failed: Immutable object {key} has a different length from {length}")]
+    #[error("immutable object {key} has a different length from {length}")]
     ImmutableLength { key: String, length: usize },
     #[error("I/O at {path}: {source}")]
     Io { path: PathBuf, #[source] source: Arc<std::io::Error> },
@@ -115,6 +115,18 @@ pub enum Error {
     Remote { key: String, message: String },
     #[error("remote storage permission denied at {key}: {message}")]
     PermissionDenied { key: String, message: String },
+    #[error("the registered recovery bucket {bucket} for {key} is not mounted")]
+    RecoveryNotMounted { key: String, bucket: String },
+    #[error("invalid provider inventory page under {key}")]
+    InvalidInventory { key: String },
+    #[error("the register changed during deletion of {key}")]
+    RegisterChanged { key: String },
+    #[error("the keyring lease expired for {key}")]
+    KeyLeaseExpired { key: String },
+    #[error("invalid key-home operation for {key}: {reason}")]
+    KeyHomeInvalid { key: String, reason: String },
+    #[error("key-home judge refused {key} ({code}): {detail}")]
+    KeyHomeRefused { key: String, code: String, detail: String },
     #[error("the held view requires an erased storage key")]
     ErasedUnderView,
     #[error("the read lease expired at its {cutoff} cutoff")]
@@ -172,6 +184,7 @@ impl Error {
         match self {
             Self::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => false,
             Self::Remote { .. } | Self::Io { .. } | Self::KeyHomeUnsettled { .. } => true,
+            Self::MultipartAbort { upload, abort } => upload.is_unknown_write() || abort.is_unknown_write(),
             Self::Anomaly(anomaly) => anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied,
             _ => false,
         }
@@ -199,7 +212,14 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::IoLaneFull => (IO_LANE_FULL, serde_json::json!({})),
             Error::ReadQueueFull => (READ_QUEUE_FULL, serde_json::json!({})),
             Error::ReadTransferLimit { bytes, limit } => (READ_TRANSFER_LIMIT, serde_json::json!({"bytes": bytes, "limit": limit})),
-            Error::Task(_) | Error::ImmutableLength { .. } => (TASK, serde_json::json!({})),
+            Error::Task(_) => (TASK, serde_json::json!({})),
+            Error::ImmutableLength { key, length } => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key, "length": length})),
+            Error::RecoveryNotMounted { key, bucket } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "bucket": bucket})),
+            Error::InvalidInventory { key } => (Kind::Fault(FaultKind::CorruptObject).code(), serde_json::json!({"key": key})),
+            Error::RegisterChanged { key } => (Kind::Conflict(ConflictKind::Conflict).code(), serde_json::json!({"key": key})),
+            Error::KeyLeaseExpired { key } => (READ_LEASE_EXPIRED, serde_json::json!({"key": key})),
+            Error::KeyHomeInvalid { key, .. } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key})),
+            Error::KeyHomeRefused { key, code, .. } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "judge": code})),
             Error::Remote { key, .. } => (REMOTE, serde_json::json!({"key": key})),
             Error::PermissionDenied { key, .. } => (PERMISSION_DENIED, serde_json::json!({"key": key})),
             Error::CorruptUnit { key, .. } => (CORRUPT_UNIT, serde_json::json!({"key": key})),
@@ -218,7 +238,11 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),
             Error::MultipartAbort { upload, abort } => {
+                let unknown = upload.is_unknown_write() || abort.is_unknown_write();
                 let mut anomaly = Anomaly::from(*upload);
+                if unknown {
+                    anomaly = anomaly.with_prior_use_unknown();
+                }
                 anomaly.message = Some(message);
                 anomaly.context.insert("multipart-abort".into(), serde_json::json!(Anomaly::from(*abort)));
                 return anomaly;
@@ -294,6 +318,37 @@ mod tests {
             length: 4,
         });
         assert!(short.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)));
+    }
+
+    #[test]
+    fn provider_refusals_do_not_report_an_unknown_send() {
+        for (error, kind) in [
+            (Error::RecoveryNotMounted { key: "k".into(), bucket: "original".into() }, Kind::Incorrect(IncorrectKind::Invalid)),
+            (Error::RegisterChanged { key: "k".into() }, Kind::Conflict(ConflictKind::Conflict)),
+            (Error::InvalidInventory { key: "k".into() }, Kind::Fault(FaultKind::CorruptObject)),
+            (Error::KeyLeaseExpired { key: "k".into() }, Kind::Conflict(ConflictKind::ReadExpired)),
+        ] {
+            assert!(!error.is_unknown_write());
+            let anomaly = rtdb_value::error::Anomaly::from(error);
+            assert_eq!(anomaly.kind, kind);
+            assert_eq!(anomaly.context["key"], "k");
+        }
+    }
+
+    #[test]
+    fn immutable_length_is_a_decided_conflict_and_abort_doubt_survives_conversion() {
+        let length = Error::ImmutableLength { key: "k".into(), length: 5 };
+        assert!(!length.is_unknown_write());
+        let conflict = rtdb_value::error::Anomaly::from(length.clone());
+        assert_eq!(conflict.code, IMMUTABLE_OBJECT_CONFLICT);
+        assert_eq!(conflict.context["length"], 5);
+        for abort_first in [false, true] {
+            let lost = Error::KeyHomeUnsettled { key: "k".into(), message: "lost reply".into() };
+            let (upload, abort) = if abort_first { (length.clone(), lost) } else { (lost, length.clone()) };
+            let error = Error::MultipartAbort { upload: Box::new(upload), abort: Box::new(abort) };
+            assert!(error.is_unknown_write());
+            assert!(Error::Anomaly(error.into()).is_unknown_write());
+        }
     }
 
     #[test]

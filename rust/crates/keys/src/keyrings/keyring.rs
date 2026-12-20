@@ -28,7 +28,80 @@ mod rotation;
 
 pub use format::{Keyring, Successor};
 
-const RETRIES: u32 = 8;
+pub(super) const RETRIES: u32 = 8;
+
+/// A terminal key-home payload disjoint from every sealed keyring format.
+/// The home only supports unconditional tombstones. Replace the exact inspected
+/// revision with this seed-free fence first, then finish the tombstone on retry.
+const RETIRING: &[u8] = b"RTDB/keyring/retiring/v1";
+
+enum Inventory<'a> {
+    Absent,
+    Live { base: keyhome::StoredKey<'a>, names: Vec<String> },
+}
+
+/// A single-use retirement decision bound to the primary revision that supplied the names.
+pub struct RingInventory<'a> {
+    owner: &'a super::UnitKeyrings,
+    ring: super::KeyringId,
+    inventory: Inventory<'a>,
+}
+
+impl RingInventory<'_> {
+    pub fn names(&self) -> Option<&[String]> {
+        match &self.inventory {
+            Inventory::Absent => None,
+            Inventory::Live { names, .. } => Some(names),
+        }
+    }
+
+    /// The caller has ruled out outstanding claims and checked every name for absence.
+    /// A concurrent registration invalidates that evidence, even on another node.
+    pub async fn retire(self) -> rtdb_blob::error::Result<()> {
+        let ring = self.ring;
+        let slot = self.owner.leases.slot(ring);
+        let _guard = slot.lock().await;
+        slot.clear();
+        let name = super::keyring_name(ring.keyring);
+        let home = self.owner.lineages.home();
+        let change = match &self.inventory {
+            Inventory::Absent => Change::Create(RETIRING),
+            Inventory::Live { base, .. } => Change::Replace { base, payload: RETIRING },
+        };
+        let failed = |error| super::keyring_error(ring, error);
+        match home.commit(&path(ring.lineage, &name), change).await.map_err(failed)?.held {
+            Held::Retired => Ok(()),
+            Held::Live(held) if held.payload() == RETIRING => {
+                self.owner.keyrings.retire(ring.lineage, &name).await.map_err(failed)
+            }
+            Held::Live(_) | Held::Absent => Err(failed(Error::Conflict)),
+        }
+    }
+}
+
+impl super::UnitKeyrings {
+    /// None means the tombstone has settled in both regions. Never decide
+    /// retirement from a lease or a fallback read of the recovery region.
+    pub async fn inventory(&self, ring: super::KeyringId) -> rtdb_blob::error::Result<Option<RingInventory<'_>>> {
+        let name = super::keyring_name(ring.keyring);
+        let failed = |error| super::keyring_error(ring, error);
+        let current = self.lineages.home().commit(&path(ring.lineage, &name), Change::Keep).await.map_err(failed)?;
+        let inventory = match current.held {
+            Held::Retired => return Ok(None),
+            Held::Absent => Inventory::Absent,
+            Held::Live(base) if base.payload() == RETIRING => {
+                self.retire(ring).await?;
+                return Ok(None);
+            }
+            Held::Live(base) => {
+                let keyring = self.keyrings.open(ring.lineage, &name, base.payload()).await.map_err(failed)?;
+                let names = keyring.names.into_values().collect();
+                Inventory::Live { base, names }
+            }
+        };
+        Ok(Some(RingInventory { owner: self, ring, inventory }))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Mutation {
@@ -121,6 +194,15 @@ impl Keyring {
         }
     }
 
+    /// A cached read can still decrypt chunks that a concurrent erase punctured.
+    pub(super) fn require_intact(&self, ordinal: u16) -> Result<()> {
+        let object = Subtree::object(u32::from(ordinal))?;
+        if self.punctures.iter().any(|&gone| object.contains(gone) || gone.contains(object)) {
+            return Err(Error::Punctured);
+        }
+        Ok(())
+    }
+
     pub fn object_name(&self, object: u32) -> Option<&str> {
         self.names.get(&object).map(String::as_str)
     }
@@ -173,6 +255,9 @@ impl Keyrings {
         name: &KeyringName,
         payload: &[u8],
     ) -> Result<Keyring> {
+        if payload == RETIRING {
+            return Err(Error::Punctured);
+        }
         let sealed = format::sealed_payload(payload)?;
         let key = self.lineages.key(lineage).await?;
         format::open(&key, &path(lineage, name), sealed)
@@ -227,7 +312,10 @@ impl Keyrings {
                 error
             }
         };
-        for attempt in 0..RETRIES {
+        for attempt in 0..=RETRIES {
+            if stored.payload() == RETIRING {
+                return Err(preserve_doubt(&sends, &unsettled_msg, Error::Punctured));
+            }
             // The slot lock serializes local edits only. Never renew a swap when a
             // competing primary write supplied a newer base, even after unknown delivery.
             if let Mutation::Swap(generation) = mutation && generation.get() <= stored.closed_through() {
@@ -235,6 +323,10 @@ impl Keyrings {
                     return Err(Error::Unsettled(unsettled_msg.clone().unwrap_or_default()));
                 }
                 return Ok(UpdateOutcome::SwapClosed { closed_through: stored.closed_through() });
+            }
+            // The final lost CAS can itself supply the closure witness.
+            if attempt == RETRIES {
+                break;
             }
             let current = self
                 .open(lineage, name, stored.payload())
@@ -284,6 +376,11 @@ impl Keyrings {
                 },
                 Err(Error::Unsettled(message) | Error::Unavailable(message)) => {
                     pending.finish(Sent::Unknown);
+                    if sealed.is_none() && matches!(mutation, Mutation::Maintenance) {
+                        // A lagging secondary can repeat the pre-puncture base.
+                        // A no-op registration needs a confirmed primary comparison.
+                        return Err(Error::Unsettled(message));
+                    }
                     unsettled_msg = Some(message);
                     // Exact read-back settles the primary without inventing a second send
                     // or attesting that the recovery region caught up.
@@ -303,24 +400,25 @@ impl Keyrings {
                 }
             };
             stored = latest;
+            if attempt + 1 == RETRIES {
+                continue;
+            }
             let runtime = home.runtime();
             let delay = jitter(attempt, runtime.entropy.as_ref())
                 .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?;
             runtime.monotonic.sleep(delay).await;
         }
-        Err(preserve_doubt(
-            &sends,
-            &unsettled_msg,
-            Error::Busy(format!("keyring {} kept changing", name.as_str())),
-        ))
+        Err(preserve_doubt(&sends, &unsettled_msg, Error::Conflict))
     }
 
     pub async fn update_in_step(
         &self, lineage: LineageId, name: &KeyringName, change: impl FnMut(&mut Keyring) -> Result<()>,
     ) -> Result<()> {
         if self.update(lineage, name, Mutation::Maintenance, change).await? == UpdateOutcome::Committed(KeyringCommit::Behind) {
-            if self.settle(lineage, name).await? == Settled::Retired {
-                return Err(Error::Punctured);
+            match self.settle(lineage, name).await {
+                Ok(Settled::Live) => {}
+                Ok(Settled::Retired) => return Err(Error::Punctured),
+                Err(error) => return Err(Error::Unsettled(error.to_string())),
             }
         }
         Ok(())
@@ -358,6 +456,10 @@ impl Keyrings {
     /// secondary. A keyring the key home does not hold refuses [`Error::NotFound`].
     pub async fn settle(&self, lineage: LineageId, name: &KeyringName) -> Result<Settled> {
         match self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held {
+            Held::Live(held) if held.payload() == RETIRING => {
+                self.retire(lineage, name).await?;
+                Ok(Settled::Retired)
+            }
             Held::Live(_) => Ok(Settled::Live),
             Held::Retired => Ok(Settled::Retired),
             Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),

@@ -62,7 +62,7 @@ impl Subtree {
     }
 
     /// Whether `other` lies within this subtree.
-    fn contains(self, other: Subtree) -> bool {
+    pub(super) fn contains(self, other: Subtree) -> bool {
         other.depth >= self.depth && other.prefix >> (other.depth - self.depth) == self.prefix
     }
 }

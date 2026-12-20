@@ -826,6 +826,8 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 
 -- A failed or partially applied swap closes each discardable physical name before retiring or puncturing any upload keyring.
 -- A competing claim, another sealing ring, live successor reach or unresolved provider send keeps its claim pending.
+-- The exact primary keyring revision retired by a discard may name only the closed objects of that discard.
+-- A newly registered name invalidates the conditional retirement and preserves the outstanding claims.
 -- The ledger retirement journal authorizes closure of its exact entry and selector pages before physical removal.
 
 ---- Deadline-driven removal
@@ -882,6 +884,10 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 -- Retiring a lineage, segment, keyring or custody key installs a terminal tombstone that a late create cannot replace.
 -- A primary-only retirement stays pending until the secondary settles.
 -- Unsettled leaves retirement pending, and Diverged refuses it as corrupt.
+-- A key-home mutation or closure with unresolved delivery preserves OutcomeUnknown through publication, retirement, retry exhaustion and later refusals.
+-- A regional status without both copies supplies no evidence that an earlier send failed.
+-- A missing keyring, punctured key, rejected judge request, expired lease and lost compare each retain their own refusal.
+-- A multipart failure retains doubt from either the upload or its cancellation.
 
 -- The write admission evidence and opaque client tag occupy the same protected event custody as the write.
 -- A physically redacted event keeps its original coordinate and carries no admitting actor, authority or client tag.
@@ -1296,6 +1302,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An independent registered pass can use a generation above the floor.
 -- When a swap is refused because a target keyring's closed floor already covers its generation without write doubt, the rebuild settles any landed rings, discards unsent uploads, and retries with a fresh leased attempt strictly above the observed closed floor.
 -- The refusal is a decided conflict carrying its floor (`rtdb.storage/swap-generation-closed`), never contention (`Busy`) or a provider failure (`Remote`).
+-- Even the final lost compare supplies its closed floor before contention exhaustion.
+-- Neither a closed generation nor a moved successor can authorize rebuilding an attempt with prior delivery doubt.
 -- At retry or timestamp exhaustion the refusal names the object witnessing the highest observed closure.
 -- An unanswered peer probe supplies no floor and can never authorize a swap past that peer's own admission.
 -- The floor holds for the whole erase job: every later erase of the job leases strictly above it, and a closed floor and a lost successor race each have their own retry bound.

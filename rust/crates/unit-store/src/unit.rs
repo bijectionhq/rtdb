@@ -215,9 +215,7 @@ impl<'a> Opening<'a> {
         match self {
             Self::Cached(ring, lease) => lease.live().then_some(ring),
             Self::Fresh(assignment) => assignment.current(),
-        }.ok_or_else(|| Error::Remote {
-            key: object.to_string(), message: "The keyring lease ended during the unit read".into(),
-        })
+        }.ok_or_else(|| Error::KeyLeaseExpired { key: object.to_string() })
     }
 }
 

@@ -296,15 +296,11 @@ async fn publish_fork_staged(
     fork: &WritingForkStaging,
     entropy: &dyn logkeeper_contract::effects::Entropy,
 ) -> Result<Published> {
-    let staging_error = |error: rtdb_value::error::Anomaly| Error::Remote {
-        key: key.to_string(),
-        message: error.to_string(),
-    };
-    fork.ensure_open().await.map_err(staging_error)?;
+    fork.ensure_open().await?;
     if let Some(existing) =
         existing_immutable_unit(units, key, digest, size, &ReadContext::foreground()).await?
     {
-        fork.ensure_open().await.map_err(staging_error)?;
+        fork.ensure_open().await?;
         return Ok(existing);
     }
     let upload = ForkUpload {
@@ -314,7 +310,7 @@ async fn publish_fork_staged(
         digest,
         fence: ForkUploadFence::Unarmed,
     };
-    fork.admit(&upload).await.map_err(staging_error)?;
+    fork.admit(&upload).await?;
     let token = units.allocate_fork(key, upload.id, size).await?;
     let allocated = match fork.record_allocation(&upload, token.clone()).await {
         Ok(allocated) => allocated,
@@ -328,10 +324,10 @@ async fn publish_fork_staged(
                     outcome => tracing::warn!(%key, operation = %upload.id.0, ?outcome, "Empty fork session needs provider cleanup"),
                 }
             }
-            return Err(staging_error(error));
+            return Err(error.into());
         }
     };
-    let attached = fork.authorize(&allocated).await.map_err(staging_error)?;
+    let attached = fork.authorize(&allocated).await?;
     let receipt = units.transfer_fork(key, upload.id, &token, payload, digest, size).await?;
-    fork.resolved(&attached, receipt).await.map_err(staging_error)
+    fork.resolved(&attached, receipt).await.map_err(Error::from)
 }

@@ -100,11 +100,11 @@ fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctur
 
     let ring = KeyringId { lineage: LineageId([1; 16]), keyring: [2; 16] };
     for collection in [KeyringCollection::RecordedRetirement, KeyringCollection::PuncturedObjects] {
-        assert!(require_regional_collection(ring, collection, KeyringRegions::Behind).is_err());
+        assert_eq!(require_regional_collection(ring, collection, KeyringRegions::Behind).unwrap_err().code, rtdb_blob::error::KEY_HOME_BUSY);
         assert!(require_regional_collection(ring, collection, KeyringRegions::Absent).is_err());
         assert!(require_regional_collection(ring, collection, KeyringRegions::Retired).is_ok());
     }
-    assert!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).is_err());
+    assert_eq!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).unwrap_err().code, rtdb_blob::error::KEY_HOME_CONFLICT);
     assert!(require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live).is_ok());
     assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Absent).is_err(),
         "an absent upload-claim keyring must be tombstoned before its claim leaves (X08-3)");
@@ -476,7 +476,7 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     assert_eq!(adopted.sealed.expect("unit sealed").seal, seal);
     adopter_keys.publish().await.unwrap();
     let keyrings = store.keys();
-    assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(Vec::new()));
+    assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
 
     let collection = CollectionRecords::new(store.as_ref());
     let claims = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("both uploads claimed the unit");
@@ -523,7 +523,7 @@ async fn a_collection_pass_keeps_the_retirement_record_until_recovery_has_the_ke
     let log = cell.observer(DATABASE);
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
     let error = reclamation.collect_db(&log).await.unwrap_err();
-    assert_eq!(error.code, rtdb_blob::error::REMOTE);
+    assert_eq!(error.code, rtdb_blob::error::KEY_HOME_UNSETTLED);
     assert_eq!(collection.retirements(DATABASE).await.unwrap().len(), 1);
     let observed = collection.retirements(DATABASE).await.unwrap();
     let retained = collection.prepare_settlement(record_key, &observed[0].1, vec![]).await.unwrap().unwrap();
@@ -1619,7 +1619,7 @@ async fn collect_orphans_samples_witness_before_listing_claims_so_concurrent_pub
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
     let store = Arc::new(units.clone());
-    store_slot.set(Arc::clone(&store)).unwrap();
+    assert!(store_slot.set(Arc::clone(&store)).is_ok());
     let families = rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
     let options = crate::ErasureOptions {
         cache_bytes: 1 << 20,

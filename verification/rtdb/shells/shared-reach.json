@@ -41,7 +41,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?keys\\(\\)\\.retire\\(ring\\).*?async fn try_settle_partial_swap.*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?keys\\(\\)\\.retire\\(ring\\)"
+        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &claimed\\).*?async fn try_settle_partial_swap.*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &discardable\\)"
       }
     },
     {

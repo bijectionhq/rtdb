@@ -169,14 +169,11 @@ fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, r
         (_, KeyringRegions::Retired)
         | (KeyringCollection::PuncturedObjects, KeyringRegions::Live) => Ok(()),
         (_, KeyringRegions::Absent) => Err(StorageError::UnitKeyMissing { key: key() }.into()),
-        (_, KeyringRegions::Behind) => Err(StorageError::Remote {
+        (_, KeyringRegions::Behind) => Err(StorageError::KeyHomeBusy {
             key: key(),
             message: "The recovery region has not settled the keyring's collection".into(),
         }.into()),
-        (_, KeyringRegions::Live) => Err(StorageError::Remote {
-            key: key(),
-            message: "The keyring became live during collection and must be read again".into(),
-        }.into()),
+        (_, KeyringRegions::Live) => Err(StorageError::KeyHomeConflict { key: key() }.into()),
     }
 }
 
@@ -1698,13 +1695,8 @@ impl Reclamation<'_> {
         }
     }
 
-    /// Releases each object's upload claims in `rooted`, objects a root (or an erase's view) reaches, with the seal each is
-    /// stored under: the one decision point of keyring coverage (lane 14, census K1). A sealed unit's keyring is kept live
-    /// by a live upload claim on that keyring or by the name it records; this moves each unit from the first to the second,
-    /// naming it on the keyring its seal names ([`rtdb_keys::keyrings::UnitKeyrings::cover`], one update per keyring)
-    /// before any claim is released, whoever's upload sealed it. So an adoption by a later writer, whose claim names its
-    /// own keyring, never leaves the sealing keyring covered by nothing (RTDB #6). A crash between the two repeats the
-    /// cover harmlessly. A keyring already retired refuses and keeps every claim of the batch.
+    /// Reassert the stored seal's ownership before releasing any rooted claim.
+    /// This also covers original uploads whose publisher died before naming them.
     async fn release_rooted(
         &self, collection: &CollectionRecords<'_>, rooted: &[(ObjectKey, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
@@ -1783,22 +1775,10 @@ impl Reclamation<'_> {
         for (ring, RingWork { scopes, objects }) in rings {
             let has_other_claims = other_rings.contains(&ring);
             let scopes: Vec<_> = scopes.into_iter().collect();
-            let Some(named) = keys.recorded_objects(ring).await? else {
-                if objects.is_empty() && has_other_claims {
-                    continue;
-                }
-                leases.prepare(self, &scopes).await?;
-                if objects.is_empty() {
-                    // X08-3: a fenced writer writes its claim before creating its keyring. Tombstone the absent
-                    // keyring in both buckets so a late create cannot seal and upload rows after review_images settles.
-                    keys.retire(ring).await?;
-                    require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
-                } else {
-                    require_regional_collection(ring, KeyringCollection::RecordedRetirement, keys.settle(ring).await?)?;
-                }
-                retired.insert(ring);
+            let recorded = !objects.is_empty();
+            if !recorded && has_other_claims {
                 continue;
-            };
+            }
             for (key, puncture) in objects {
                 let Puncture::Recorded(seal) = puncture else { continue };
                 leases.prepare(self, &scopes).await?;
@@ -1807,29 +1787,34 @@ impl Reclamation<'_> {
                     Err(error) => return Err(error.into()),
                 }
             }
-            let emptied = if has_other_claims {
-                false
-            } else if named.is_empty() {
-                true
-            } else {
-                let mut emptied = true;
-                for name in named {
-                    match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
-                        Err(StorageError::MissingObject(_)) => {}
-                        Ok(_) => { emptied = false; break; }
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-                emptied
-            };
-            if emptied {
+            // Sample after our own punctures. A concurrent adoption must either
+            // appear here or invalidate this exact revision before retirement.
+            let Some(inventory) = keys.inventory(ring).await? else {
                 leases.prepare(self, &scopes).await?;
-                keys.retire(ring).await?;
+                retired.insert(ring);
+                continue;
+            };
+            if inventory.names().is_none() && recorded {
+                return Err(StorageError::UnitKeyMissing {
+                    key: format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring)),
+                }.into());
+            }
+            if has_other_claims {
+                continue;
+            }
+            let mut stored = false;
+            for name in inventory.names().into_iter().flatten() {
+                match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
+                    Err(StorageError::MissingObject(_)) => {}
+                    Ok(_) => { stored = true; break; }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            if !stored {
+                leases.prepare(self, &scopes).await?;
+                inventory.retire().await?;
                 require_regional_collection(ring, KeyringCollection::UploadClaim, keys.settle(ring).await?)?;
                 retired.insert(ring);
-            } else {
-                // A retried puncture can be a no-op on the primary after its earlier secondary follow failed.
-                require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;
             }
         }
         leases.finish(self).await?;

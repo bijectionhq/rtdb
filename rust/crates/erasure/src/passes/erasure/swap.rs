@@ -178,6 +178,27 @@ impl SwapFloor {
     }
 }
 
+fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
+    moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && !moved.prior_use_unknown() && rebuilds < MOVED_REBUILDS
+}
+
+/// All discardable names have been closed against new uploads. Retirement
+/// also requires that every name on this exact revision belongs to the discard.
+async fn retire_discarded(
+    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName],
+) -> Result<()> {
+    let Some(inventory) = units.keys().inventory(ring).await? else { return Ok(()) };
+    let closed: BTreeSet<_> = claims.iter().filter(|claim| claim.ring == Some(ring))
+        .map(|claim| claim.object.as_str()).collect();
+    for name in inventory.names().into_iter().flatten() {
+        if !closed.contains(name.as_str()) {
+            return Err(rtdb_blob::error::Error::ConflictingObject(name.clone()).into());
+        }
+    }
+    inventory.retire().await?;
+    Ok(())
+}
+
 pub(super) struct EraseSwap<'a> {
     storage: &'a ErasureStorage,
     time: &'a KeeperTime,
@@ -227,7 +248,7 @@ impl<'a> EraseSwap<'a> {
                     self.above_closed.advance(closed, closed_retries)?;
                     closed_retries += 1;
                 }
-                Err(moved) if moved.is(&Kind::Conflict(ConflictKind::SuccessorMoved)) && rebuilds < MOVED_REBUILDS => rebuilds += 1,
+                Err(moved) if can_rebuild(&moved, rebuilds) => rebuilds += 1,
                 Err(error) => return Err(error),
             }
         })
@@ -270,7 +291,7 @@ impl<'a> EraseSwap<'a> {
             // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
             self.record_unbounded_key_lease(issuer).await?;
             for &ring in &rings {
-                self.storage.units().keys().retire(ring).await?;
+                retire_discarded(self.storage.units(), ring, &claimed).await?;
                 self.require_ring_settled(ring, false).await?;
             }
             self.record_unbounded_key_lease(issuer).await?;
@@ -349,7 +370,7 @@ impl<'a> EraseSwap<'a> {
             self.record_unbounded_key_lease(issuer).await?;
         }
         for &ring in &retire_rings {
-            self.storage.units().keys().retire(ring).await?;
+            retire_discarded(self.storage.units(), ring, &discardable).await?;
             self.require_ring_settled(ring, false).await?;
         }
         let mut key_retired = !retire_rings.is_empty();
@@ -604,7 +625,7 @@ impl<'a> EraseSwap<'a> {
                     return Ok(SwapAttempt::Closed(closed));
                 }
                 Err(error) => {
-                    if !matches!(error, rtdb_blob::error::Error::SuccessorMoved { .. }) {
+                    if error.is_unknown_write() || matches!(error, rtdb_blob::error::Error::CorruptUnit { .. }) {
                         // Separate successor reads and a live ring cannot witness this CAS.
                         // Keep its entire dependency set until generation closure and follow.
                         ambiguous.insert(*ring);
@@ -829,6 +850,25 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
 fn admit_swap(expires: u64, minimum: i64) -> Result<()> {
     if i64::try_from(expires).is_ok_and(|deadline| minimum < deadline) { return Ok(()); }
     Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Erase upload lease cannot cover the swap"))
+}
+
+#[test]
+fn successor_races_can_only_rebuild_without_prior_doubt() {
+    let moved = Anomaly::from_code(SUCCESSOR_MOVED, "changed");
+    assert!(can_rebuild(&moved, 0));
+    assert!(!can_rebuild(&moved.with_prior_use_unknown(), 0));
+}
+
+#[tokio::test]
+async fn discard_refuses_a_ring_that_also_covers_another_unit() {
+    let store = rtdb_unit_store::memory::writer();
+    let keys = PublicationKeys::new(Arc::clone(store.keys()), rtdb_keys::names::LineageId([1; 16]));
+    let object = ObjectKey::new("~objects/a/kept").unwrap();
+    let seal = keys.assign(&object).await.unwrap().seal;
+    keys.publish().await.unwrap();
+    let refusal = retire_discarded(&store, seal.ring(), &[]).await.unwrap_err();
+    assert_eq!(refusal.code, rtdb_blob::error::IMMUTABLE_OBJECT_CONFLICT);
+    assert_eq!(store.keys().settle(seal.ring()).await.unwrap(), KeyringRegions::Live);
 }
 
 #[test]

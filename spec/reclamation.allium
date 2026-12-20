@@ -356,6 +356,7 @@ rule CollectUnreachableObjects {
     -- Claim checkout and retirement compare the same provider namespace and mounted register prefix.
     -- A sibling mount cannot protect an upload even when the object name, claimant and publication keyring match.
     -- The checked name selects the seal, provider send and adoption of an existing immutable winner.
+    -- The publication and the store that opens the winner must share the same key home before tagging or sealing.
     -- A claim is admitted after its durable write and before it can authorize an upload.
     -- In one storage root, the physical unit name selects a single permanent admission register across databases and catalog identities.
     -- Every admitted change of an existing open register advances its revision, including a retry of the same name.
@@ -374,6 +375,8 @@ rule CollectUnreachableObjects {
     -- A registered bucket is owed even if execution stopped before the first send.
     -- Retirement requires the original bucket's permanent tombstone before local deletion.
     -- Missing or substituted mounts refuse even after a prior close, and late create-only shipments cannot replace the tombstone.
+    -- An unmounted registered destination refuses before either deletion and identifies the required bucket.
+    -- A changed deletion tag is a conflict, and a malformed inventory page is a provider fault.
     -- Physical retirement of any sealed unit requires the closed register in the same provider namespace and mounted root.
     -- Final disposal also refreshes claims after the probe and defers newly observed claims and leased swaps.
     -- Orphan collection reads the seal after sampling the physical register and checks it again after closure.
@@ -480,7 +483,16 @@ rule DestroyDisposedGenerationSeries {
     -- An absent ring with another claim is still reserved for that uploader.
     -- Keyring liveness has one decision point, `puncture_retired`, over one record per keyring: the live upload claims that name it and the units it names.
     -- Every release of an upload claim because a root, a current root object or an erase's view reaches the object goes through `release_rooted`, which first names the unit on the keyring its stored seal names (`UnitKeyrings::cover`), whoever's upload sealed it, and refuses to release while that keyring is retired.
-    -- So a keyring whose first writer died before `publish()` is never mistaken for empty while a successor references a unit it adopted (RTDB #6), in the same pass or a later one, and adoption itself writes nothing.
+    -- A byte, file or scratch upload that finds a deterministic winner authenticates its contents and registers its name at its original seal ordinal before returning a receipt.
+    -- PublicationKeys.adopt checks the original lineage and the intact object subtree on every conditional update, including retries after another writer changed the keyring.
+    -- A retired ring or punctured page refuses adoption even during a live cached lease.
+    -- The losing ordinal stays withdrawn through cancellation and repeated assignment.
+    -- Only a primary inventory taken after local punctures can authorize collection, with all remaining claims excluded and every recorded name freshly observed missing.
+    -- An empty inventory alone never authorizes an unconditional tombstone.
+    -- Collection conditionally replaces that exact revision with a seed-free retirement marker, or creates the marker only at an absent ring with no recorded seal.
+    -- A concurrent registration or creation invalidates the decision and retains the claims for a new pass.
+    -- A marker blocks all opening and publication and survives a crash until the key home settles its permanent tombstone in both regions.
+    -- A fork-staging refusal keeps its original anomaly and outcome, and immutable length and ordinal mismatches are decided immutable conflicts.
     -- An erase ledger's closure publication covers its entry and page units through the same transition before the ledger advances its masking mark (`UnitStore::publish_erase_closure`): one rule names a unit on the keyring its seal names, refusing a retired keyring or an ordinal that already names another object.
     -- A publication keyring names only units it sealed: an adopting publication leaves the adopted unit to its original keyring, so the adopter's keyring is retired once its own units are gone, while the original keyring stays live as long as the adopted unit is stored.
     when: GenerationSeriesDestroyed(state, check)
