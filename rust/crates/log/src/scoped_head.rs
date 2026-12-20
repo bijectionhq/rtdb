@@ -1517,6 +1517,21 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         })
     }
 
+    fn get_directory<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move { self.store.get(&self.directory_key(domain)?).await })
+    }
+
+    fn put_directory<'a>(
+        &'a self, domain: &'a logkeeper_contract::DomainId, bytes: Bytes, condition: Condition,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        Box::pin(async move {
+            if bytes.len() != 16 { return Err(malformed()); }
+            self.store.put_if(&self.directory_key(domain)?, bytes, condition).await
+        })
+    }
+
     fn get_cursor<'a>(
         &'a self, db: &'a DbRef, kind: MaintenanceCursor,
     ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
@@ -1581,6 +1596,13 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
 }
 
 impl ScopedHeadRegisters {
+    fn directory_key(&self, domain: &logkeeper_contract::DomainId) -> Result<String, RegisterError> {
+        if self.source.get().is_some_and(|bound| &bound.scope.pool.domain != domain) {
+            return Err(malformed());
+        }
+        Ok(logkeeper::locator::retirement_directory_key(domain))
+    }
+
     fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
         if self.source.get().is_some_and(|bound| bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain) {
             return Err(malformed());
@@ -1938,6 +1960,28 @@ mod tests {
             let registers = ScopedHeadRegisters::new(rtdb_effects::system::entropy(), Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.commit_head("head", next.clone(), Condition::Absent).await, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn directory_survives_reopen_without_a_head_and_rejects_stale_siblings() {
+        use logkeeper::HeadRegister;
+        use logkeeper_contract::DomainId;
+
+        let store = Arc::new(MemoryRegisters::new());
+        let open = || ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store.clone());
+        let domain = DomainId::new("one").unwrap();
+        let other = DomainId::new("two").unwrap();
+        let a = open();
+        let b = open();
+        assert_eq!(a.get_directory(&domain).await.unwrap(), None);
+        let next = Bytes::copy_from_slice(&7u128.to_be_bytes());
+        let tag = a.put_directory(&domain, next.clone(), Condition::Absent).await.unwrap();
+        assert_eq!(b.get_directory(&other).await.unwrap(), None);
+        assert!(b.put_directory(&domain, Bytes::new(), Condition::Matches(tag.clone())).await.is_err());
+        let zero = Bytes::from_static(&[0; 16]);
+        b.put_directory(&domain, zero.clone(), Condition::Matches(tag.clone())).await.unwrap();
+        assert_eq!(a.put_directory(&domain, next, Condition::Matches(tag)).await, Err(RegisterError::Lost));
+        assert_eq!(open().get_directory(&domain).await.unwrap().unwrap().0, zero);
     }
 
     #[tokio::test]

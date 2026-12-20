@@ -81,6 +81,10 @@ The domain is also the key home's scope and is immutable for a database.
 The ordinary branch of `start_node` calls `LogkeeperLogs::start_retirements` on the cached tier client at every startup.
 Followers and stateless analytical readers share construction without starting this service.
 The worker reconstructs database identities from bounded primary key names, including when a provisioned cursor is unreadable.
+The passive `ScopedHeadRegisters` adapter checks the bound domain and routes the 16-byte discovery position directly to the conditional object store under the existing domain annex grant.
+This position can exist before any head, independently of per-database sweep cursors.
+A matching advance follows a bounded turn for the discovered database or an empty suffix, so successive owners can rotate even when earlier wakes would otherwise consume every tenure.
+Repeated loss before installation can still starve later databases, and a timed-out turn can leave all key work outstanding.
 A segment retirement follows the original primary tombstone even after a split.
 The host cannot start a live deletion through this operation.
 The database log reobserves both buckets before handing the acknowledgement to reclamation.

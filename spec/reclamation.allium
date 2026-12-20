@@ -269,7 +269,13 @@ rule EraseFrameDestruction {
     -- Neither a reachable offer nor a fresh registration authorizes a live drop.
     -- Ordinary node activation or a hot wake can supply idle work without another install.
     -- Replacement loses the local directory position and FIFO rank.
-    -- After a late primary lands, count successful ordered directory reads through wrap and admitted FIFO turns in one incarnation.
+    -- The shared domain position survives replacement independently of the queue.
+    -- Count matching directory changes in register order from faithful primary reads after landing, including ambiguous installations.
+    -- Every changed nonempty seek follows a bounded turn for its answer, even behind another wake.
+    -- An empty suffix can wrap without a turn and MAX wraps after its own turn.
+    -- When final directory distance plus changes exceeds initial distance, the retained database has had a turn.
+    -- Repeated crashes before installation can replay the same prefix. A deadline alone buys no segment poll.
+    -- Count local directory reads through wrap and admitted FIFO turns only within one incarnation.
     -- Observe the post-enqueue queue at the directory hit, before the first admitted turn.
     -- Each observed next queue preserves the previous tail and adds only arrivals.
     -- The chronological dispatch prefix must match that same worker through the selected scan.
