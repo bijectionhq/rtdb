@@ -2191,41 +2191,51 @@ mod tests {
         }
     }
 
-    fn scoped_test_logs() -> (logkeeper_testkit::MemoryKeepers, impl Fn(u8) -> (DatabaseLog, Arc<CountedJudge>)) {
+    fn run_scoped_test(test: impl AsyncFnOnce(&rtdb_effects::Effects)) {
+        use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+        let runtime = DeterministicEffects::new(Seed(12), FaultPlan::empty()).unwrap();
+        runtime.block_on(test(&runtime.effects()));
+    }
+
+    fn scoped_test_logs(effects: &rtdb_effects::Effects) -> impl Fn(u8) -> (DatabaseLog, Arc<CountedJudge>) {
         use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
         use logkeeper_contract::Scope;
-        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+        use logkeeper_testkit::MemorySegmentKeys;
 
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let keepers = MemoryKeepers::new(3, 3, TAKEOVER_QUIET.as_millis() as u64).in_cell(scope.cell.clone()).unwrap();
+        let (keepers, ports) = crate::memory::in_process_simulated(
+            scope.cell.clone(), 3, 3, TAKEOVER_QUIET.as_millis() as u64, logkeeper_contract::ClockBounds::DEFAULT, effects,
+        ).unwrap();
         let store = Arc::new(MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
-        let network = keepers.clone();
-        let open = move |node: u8| {
-            let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(rtdb_effects::system::entropy(), store.clone()));
+        move |node: u8| {
+            let crate::keeper::KeeperBoundary::Standard { port, .. } =
+                ports.boundary([node; 32], NodeId(node.into()), scope.pool.clone()) else {
+                    unreachable!("in-process keepers use the standard boundary")
+                };
+            let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(effects.entropy().clone(), store.clone()));
             let attempts = Arc::new(CountedJudge { judge: judge.clone(), puts: Default::default() });
             let log = Arc::new(Log::new(
-                keepers.port([node; 32], NodeId(node.into()), scope.cell.clone(), scope.pool.clone()),
+                port,
                 attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
-                scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.identities(), Arc::new(NoRoots),
-                crate::keeper::node_ports(&rtdb_effects::system::effects()),
+                scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.verifier(), Arc::new(NoRoots),
+                crate::keeper::node_ports(effects),
             ).unwrap());
             judge.bind_log(&log, scope.clone(), Some(|_| Ok(None)));
-            let db = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope.clone())
+            let db = crate::PoolLog::new(log, keepers.verifier(), crate::CellLimits::TEST_DEFAULT, scope.clone())
                 .with_scoped_heads(judge).database(uuid::Uuid::from_u128(51));
             (db, attempts)
-        };
-        (network, open)
+        }
     }
 
     async fn placed_head_for_uninstalled_reader(
-        receiver: u8,
-    ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<CountedJudge>) {
+        effects: &rtdb_effects::Effects, receiver: u8,
+    ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<CountedJudge>, Seat) {
         use bytes::Bytes;
         use logkeeper_contract::Record;
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
 
-        let (keepers, open) = scoped_test_logs();
+        let open = scoped_test_logs(effects);
         let (source, _) = open(1);
         let created = source.create(Bytes::new()).await.unwrap();
         let Sealed::Hot { head, writer } = source.seal(
@@ -2242,11 +2252,13 @@ mod tests {
         let commitment = opening.commitment().unwrap();
         let stored = crate::segment_log::commitment::StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
         writer.send(Lsn(1), vec![Record::plain(stored, commitment)]).unwrap().await.unwrap();
-        drop(writer);
-        keepers.drop_beacons(3);
+        let clock = effects.monotonic().clone();
+        let seat = Seat::new(writer, Vec::new(), move || clock.now().into_std());
+        drop(seat.held.write().await.take().unwrap());
+        effects.monotonic().sleep(TAKEOVER_QUIET * 2).await;
 
         let (db, attempts) = open(receiver);
-        (db, head, attempts)
+        (db, head, attempts, seat)
     }
 
     fn assert_frame_extension_refused(error: WriteError) {
@@ -2261,29 +2273,31 @@ mod tests {
         assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
     }
 
-    #[tokio::test(start_paused = true)]
-    async fn takeover_of_an_uninstalled_placed_frame_refuses_after_one_put() {
-        let (db, head, attempts) = placed_head_for_uninstalled_reader(2).await;
-        tokio::time::advance(TAKEOVER_QUIET).await;
-        let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
-        assert_frame_extension_refused(error);
-        assert_eq!(attempts.puts(), 1);
-        assert_eq!(db.head().await.unwrap(), head);
+    #[test]
+    fn takeover_of_an_uninstalled_placed_frame_refuses_after_one_put() {
+        run_scoped_test(async |effects| {
+            let (db, head, attempts, _) = placed_head_for_uninstalled_reader(effects, 2).await;
+            let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
+            assert_frame_extension_refused(error);
+            assert_eq!(attempts.puts(), 1);
+            assert_eq!(db.head().await.unwrap(), head);
+        });
     }
 
-    #[tokio::test]
-    async fn roll_recovery_stops_at_the_first_judge_refusal() {
-        let (db, head, attempts) = placed_head_for_uninstalled_reader(1).await;
-        let segment = head.value.segment().unwrap();
-        let from = segment.id;
-        let seat = Seat::reading(segment, Vec::new(), std::time::Instant::now);
-        let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
-        let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
-            .await.expect("the roll must stop on the judge refusal").unwrap_err();
-        assert_frame_extension_refused(error);
-        assert!(seat.stand().fence_seen());
-        assert_eq!(attempts.puts(), 1);
-        assert_eq!(db.head().await.unwrap(), head);
+    #[test]
+    fn roll_recovery_stops_at_the_first_judge_refusal() {
+        run_scoped_test(async |effects| {
+            let (db, head, attempts, seat) = placed_head_for_uninstalled_reader(effects, 1).await;
+            let segment = head.value.segment().unwrap();
+            let from = segment.id;
+            let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
+            let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
+                .await.expect("the roll must stop on the judge refusal").unwrap_err();
+            assert_frame_extension_refused(error);
+            assert!(seat.stand().fence_seen());
+            assert_eq!(attempts.puts(), 1);
+            assert_eq!(db.head().await.unwrap(), head);
+        });
     }
 
     fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"), [0; 32])] }
@@ -4079,63 +4093,68 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn two_cancelled_registrations_keep_the_first_installed_cut() {
-        use crate::segment_log::commitment::StoredFrame;
-        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
-        use rtdb_value::timestamp::Timestamp;
+    #[test]
+    fn two_cancelled_registrations_keep_the_first_installed_cut() {
+        run_scoped_test(async |effects| {
+            use crate::segment_log::commitment::StoredFrame;
+            use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+            use rtdb_value::timestamp::Timestamp;
 
-        let (_network, open) = scoped_test_logs();
-        let (log, _) = open(1);
-        let created = log.create(bytes::Bytes::new()).await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(
-            created.version, Next::Hot { checkpoint: None, last_allowed: None },
-        ).await.unwrap() else { panic!("expected the original writer") };
-        let seat = Seat::new(writer, Vec::new(), std::time::Instant::now).with_segment_registration();
-        let origin = seat.segment();
-        let epoch = head.version.0;
-        seat.bind_origin(&log, epoch).unwrap();
-        let gate = Arc::new(PauseRoll {
-            origin: origin.id, entered: Arc::default(), allow: AtomicBool::new(false),
+            let open = scoped_test_logs(effects);
+            let (log, _) = open(1);
+            let created = log.create(bytes::Bytes::new()).await.unwrap();
+            let Sealed::Hot { head, writer } = log.seal(
+                created.version, Next::Hot { checkpoint: None, last_allowed: None },
+            ).await.unwrap() else { panic!("expected the original writer") };
+            let clock = effects.monotonic().clone();
+            let seat = Seat::new(writer, Vec::new(), move || clock.now().into_std()).with_segment_registration();
+            let origin = seat.segment();
+            let epoch = head.version.0;
+            seat.bind_origin(&log, epoch).unwrap();
+            let gate = Arc::new(PauseRoll {
+                origin: origin.id, entered: Arc::default(), allow: AtomicBool::new(false),
+            });
+            seat.register_segment(gate.clone()).await.unwrap();
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                segment: origin.id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(29)),
+                coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
+            });
+            let opening = FrameOpening { header, record_leaf: [7; 32] };
+            let commitment = opening.commitment().unwrap();
+            let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
+            let mut pending = seat.send(origin.genesis.base, vec![Record::plain(stored, commitment)],
+                AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
+            let reply = std::future::poll_fn(|cx| pending.poll_unobserved(cx)).await.unwrap();
+            let claim = reply.packet().expectation();
+            drop(reply);
+            drop(pending);
+            tokio::select! {
+                biased;
+                result = seat.roll(origin.id, None) => panic!("roll passed registration: {result:?}"),
+                () = gate.entered.notified() => {}
+            }
+            let first = lock(&seat.unpublished_successors)[0].clone();
+            let end = first.genesis.predecessor_end();
+            assert_eq!(end, claim.last());
+            assert_eq!(seat.segment(), origin);
+            assert!(seat.stand().unknown_seen());
+            effects.monotonic().sleep(TAKEOVER_QUIET * 2).await;
+            tokio::select! {
+                biased;
+                result = seat.recover_append(&log, origin.id, epoch) => panic!("recovery passed registration: {result:?}"),
+                () = gate.entered.notified() => {}
+            }
+            let path = lock(&seat.unpublished_successors).clone();
+            assert_eq!(path.len(), 2);
+            assert_eq!(path[0], first);
+            assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(claim)]);
+            assert_eq!(seat.segment(), origin);
+            effects.monotonic().sleep(TAKEOVER_QUIET * 2).await;
+            gate.allow.store(true, Ordering::Release);
+            assert_eq!(seat.recover_append(&log, origin.id, epoch).await, Ok(Some(Recovered::Rolled { end })));
+            assert_eq!(seat.stand().tail, vec![origin, first, path[1].clone()]);
+            assert!(lock(&seat.unpublished_successors).is_empty());
         });
-        seat.register_segment(gate.clone()).await.unwrap();
-        let header = FrameHeader::Continuing(ContinuingHeader {
-            segment: origin.id, idle_rounds: Vec::new(), time: ContinuingTime::Committed(Timestamp(29)),
-            coordinates: FrameCoordinates::aligned(0), digest: [3; 32], commitment: None,
-        });
-        let opening = FrameOpening { header, record_leaf: [7; 32] };
-        let commitment = opening.commitment().unwrap();
-        let stored = StoredFrame { opening, ciphertext: b"record" }.encode().unwrap();
-        let mut pending = seat.send(origin.genesis.base, vec![Record::plain(stored, commitment)],
-            AppendKind::Other, Arc::clone(&log.verifier)).await.unwrap();
-        let reply = std::future::poll_fn(|cx| pending.poll_unobserved(cx)).await.unwrap();
-        let claim = reply.packet().expectation();
-        drop(reply);
-        drop(pending);
-        tokio::select! {
-            biased;
-            result = seat.roll(origin.id, None) => panic!("roll passed registration: {result:?}"),
-            () = gate.entered.notified() => {}
-        }
-        let first = lock(&seat.unpublished_successors)[0].clone();
-        let end = first.genesis.predecessor_end();
-        assert_eq!(end, claim.last());
-        assert_eq!(seat.segment(), origin);
-        assert!(seat.stand().unknown_seen());
-        tokio::select! {
-            biased;
-            result = seat.recover_append(&log, origin.id, epoch) => panic!("recovery passed registration: {result:?}"),
-            () = gate.entered.notified() => {}
-        }
-        let path = lock(&seat.unpublished_successors).clone();
-        assert_eq!(path.len(), 2);
-        assert_eq!(path[0], first);
-        assert_eq!(seat.stand().retained_claims(), vec![RetainedClaim::Verified(claim)]);
-        assert_eq!(seat.segment(), origin);
-        gate.allow.store(true, Ordering::Release);
-        assert_eq!(seat.recover_append(&log, origin.id, epoch).await, Ok(Some(Recovered::Rolled { end })));
-        assert_eq!(seat.stand().tail, vec![origin, first, path[1].clone()]);
-        assert!(lock(&seat.unpublished_successors).is_empty());
     }
 
     #[tokio::test]
