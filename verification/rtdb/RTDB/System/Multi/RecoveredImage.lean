@@ -105,6 +105,61 @@ variable {W B D X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
 def historySlots (s : Sys Nat W B X) (after target : Nat) : List (B × Nat) :=
   (List.range' (after + 1) (target - after)).map (fun p => (history s p, p))
 
+/-- Physical deliveries before decoding. Each page has its own chain walk.
+The final checkpoint may extend beyond the requested end. An empty
+response can finish a read but cannot advance a continuation. -/
+inductive ReadPages (H : D → B → D) (d0 : D) (s : Sys Nat W B X) :
+    Nat → List B → Nat → Prop where
+  | last (page : Log.Logkeeper.VerifiedPage H d0 s) :
+      ReadPages H d0 s page.after page.records page.checkpoint.through
+  | more (page : Log.Logkeeper.VerifiedPage H d0 s) {rest : List B} {limit : Nat}
+      (progress : 0 < page.records.length)
+      (next : ReadPages H d0 s (page.after + page.records.length) rest limit) :
+      ReadPages H d0 s page.after (page.records ++ rest) limit
+
+theorem ReadPages.available {s : Sys Nat W B X} {after limit : Nat} {bytes : List B}
+    (pages : ReadPages H d0 s after bytes limit) : after + bytes.length ≤ limit := by
+  induction pages with
+  | last page => exact page.available
+  | more page _ _ ih => simpa only [List.length_append, Nat.add_assoc] using ih
+
+theorem ReadPages.occurrences {j after limit : Nat} {bytes : List B}
+    (pages : ReadPages H d0 (states j) after bytes limit)
+    (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
+    {target : Nat} (terminal : after + bytes.length = target) :
+    bytes.zipIdx (after + 1) = historySlots (states j) after target := by
+  apply Logkeeper.Catalog.Factors.coverage_zip (history (states j)) after target bytes terminal
+  clear terminal
+  have reached := (line.prefixAt j).rooted.syncTrace.reachable
+  induction pages with
+  | last page => exact fun i hi => (Log.Logkeeper.page_record_committed inj reached page i hi).1
+  | more page _ _ ih =>
+    exact Logkeeper.Catalog.Factors.coverage_join _ _ _ _
+      (fun i hi => (Log.Logkeeper.page_record_committed inj reached page i hi).1) ih
+
+/-- Two physical deliveries under the imported checkpoint. Neither delivery
+alone opens the selected interval. -/
+theorem resumedA (row : Nat → B) :
+    ReadPages HistoryA.hash [] (HistoryA.states row 15) 3 [row 4, row 5, row 6] 6 := by
+  let page := HistoryA.suffix row
+  let first : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row 15) :=
+    { page with records := [row 4], available := by change 3 + 1 ≤ 6; decide
+                proofAt := by
+                  intro i hi
+                  change i < 1 at hi
+                  obtain rfl : i = 0 := by omega
+                  exact page.proofAt 0 (by change 0 < 3; decide) }
+  let rest : Log.Logkeeper.VerifiedPage HistoryA.hash [] (HistoryA.states row 15) :=
+    { page with after := 4, records := [row 5, row 6], available := Nat.le_refl _
+                proofAt := by
+                  intro i hi
+                  change i < 2 at hi
+                  have choices : i = 0 ∨ i = 1 := by omega
+                  rcases choices with rfl | rfl
+                  · exact page.proofAt 1 (by change 1 < 3; decide)
+                  · exact page.proofAt 2 (by change 2 < 3; decide) }
+  exact .more first (Nat.zero_lt_succ _) (.last rest)
+
 /-- Each slot is backed by its own proof walk. Opening the ordered interval
 can still fail, including when a single middle record has no opening. -/
 theorem covered_frames (line : Log.Logkeeper.Timeline H d0 key states)
@@ -113,19 +168,8 @@ theorem covered_frames (line : Log.Logkeeper.Timeline H d0 key states)
     (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V)) :
     pageFrames basis openFrame page.after page.records =
       (historySlots (states j) page.after target).mapM (openSlot basis openFrame) := by
-  unfold pageFrames historySlots
-  apply congrArg (fun slots : List (B × Nat) => slots.mapM (openSlot basis openFrame))
-  apply Logkeeper.Catalog.Factors.coverage (history (states j)) page.after target _
-    (by simpa using terminal)
-  intro i hi
-  have inside : i < page.records.length := by simpa using hi
-  have actual := (Log.Logkeeper.page_record_committed inj
-    (line.prefixAt j).rooted.syncTrace.reachable page i inside).1
-  rw [List.getElem_zipIdx]
-  constructor
-  · dsimp; omega
-  · dsimp
-    exact actual.symm.trans (congrArg (history (states j)) (by omega))
+  unfold pageFrames
+  rw [ReadPages.occurrences (j := j) (.last page) line inj terminal]
 
 structure Source (B V A : Type) where
   db : Nat
@@ -1400,8 +1444,10 @@ theorem Surviving.covered {source : Source (Packet V) V A}
     ∃ back, (historySlots (HistoryA.states row 15) 3 6).mapM (openSlot source.basis source.openFrame) =
       some back ∧ linkedA 3 back = true ∧ back.mapM (source.codec.read source.basis) = some ys := by
   obtain ⟨back, opened, links, decoded⟩ := w.interpreted
-  exact ⟨back, (covered_frames (HistoryA.line row) HistoryA.inj (j := 15)
-    (HistoryA.suffix row) 6 rfl source.basis source.openFrame).symm.trans opened, links, decoded⟩
+  have slots := (resumedA row).occurrences (j := 15) (HistoryA.line row) HistoryA.inj (target := 6) rfl
+  refine ⟨back, ?_, links, decoded⟩
+  rw [← slots]
+  exact opened
 
 theorem Surviving.page {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :

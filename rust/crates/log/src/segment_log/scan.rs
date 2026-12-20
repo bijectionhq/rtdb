@@ -125,6 +125,9 @@ where
             let next = match read(expected, limit).await {
                 Ok(next) => next,
                 Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
+                // An unsupported opening can stop replay only at the first unread slot.
+                Err(SegmentLogError::Extension { at, .. }) if at < expected => return Err(ScanError::Regressed),
+                Err(SegmentLogError::Extension { at, .. }) if at > expected => return Err(ScanError::Gap),
                 Err(error) => return Err(ScanError::Read(error)),
             };
             if next.floor == Lsn(0) || next.head.0 < next.floor.0 - 1 {
@@ -194,6 +197,23 @@ mod tests {
         assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(4));
         assert_eq!(records.floor(), Some(Lsn(4)));
         assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn resumed_extension_must_name_the_first_unread_occurrence() {
+        let extension = |at| SegmentLogError::Extension { at: Lsn(at), kind: super::super::ExtensionKind::Frame };
+        for (at, refusal) in [
+            (5, ScanError::Regressed),
+            (6, ScanError::Read(extension(6))),
+            (7, ScanError::Gap),
+        ] {
+            let mut records = scan(4, 7, [(4, page(4, 7, &[4])), (5, page(4, 7, &[5])), (6, Err(extension(at)))]);
+            for slot in [4, 5] {
+                assert_eq!(records.next().await, Some(Ok((Lsn(slot), Bytes::from_static(b"frame")))));
+            }
+            assert_eq!(records.next().await, Some(Err(refusal)));
+            assert!(records.next().await.is_none());
+        }
     }
 
     #[tokio::test]

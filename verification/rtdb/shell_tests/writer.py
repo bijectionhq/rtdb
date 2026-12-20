@@ -2078,10 +2078,12 @@ class WriterShellTests(ShellCase):
 
     def test_retained_replay_requires_every_evidenced_position(self):
         for original, mutant in (
-            ("_ => self.records_for_replay(range.clone()),", "_ => self.probe_for_replay(*range.start()),"),
-            ("*range.start() >= base", "*range.start() <= base"),
+            ("_ => self.records_for_replay(from..=through),", "_ => self.probe_for_replay(from),"),
+            ("from >= base", "from <= base"),
             ("required = required.max(head);", "required = target;"),
-            ("(next..=head, Pass::Head)", "(next..=next, Pass::Head)"),
+            ("required = head;", "required = end;"),
+            ("last.at.0.checked_add(1)", "last.at.0.checked_add(2)"),
+            ("if end != through {", "if false {"),
             ("Err(ScanError::Gap) => return Err(segment_log_error(SegmentLogError::Unavailable)),",
              "Err(ScanError::Gap) => return Ok((floor, decoded, RetainedEnd::Complete)),"),
         ):
@@ -2095,6 +2097,11 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(
                 "multi-replay", "only a probe can finish below the requested position", original, (mutant,),
+            )
+        for comparison in ("at < expected", "at > expected"):
+            self.check_rejected_replacements(
+                "multi-replay", "extension errors stop only at the requested occurrence",
+                comparison, ("false",),
             )
         ordered = "if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {"
         self.check_rejected_replacements(
