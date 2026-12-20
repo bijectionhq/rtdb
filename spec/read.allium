@@ -603,12 +603,17 @@ entity TypedRead {
     -- For restricted row access, replay uses the same exact admitted corpus as serving.
     -- It resumes after the observed score, spatial cell, id and place and compares projected rows, scores and the logical continuation.
     -- A resumed page starts strictly after the last returned hit under the same comparator that selected the page.
+    -- Text hydration can skip an earlier logical slice on a prefix tie without removing it from the candidate or stability evidence.
+    -- At equal start a captured cursor needs the originating version and ordinal, while replay consumes the logical slice or the whole point-selected row.
+    -- A physical commit slice alone cannot resolve logical start.
     -- Text orders by descending BM25 score, then ascending ID, place, valid start, originating version and ordinal.
     -- Vector orders by ascending cosine distance, then ascending ID, place, valid start, originating version and ordinal.
     -- Spatial distance reads order by ascending geodesic distance in metres on the WGS84 ellipsoid, then ascending ID, place, originating version, ordinal and valid start.
     -- A spatial region, a box or a geometry with an optional distance, scores every hit zero and orders by ascending leaf cell, then ID, place, originating version, ordinal and valid start.
     -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
     -- A typed distance read widens its leaf cover in rings until its page is settled.
+    -- Each wider ring subtracts all previously searched leaves, including a previous range spanning several new ranges.
+    -- Settlement intersects the searched union with the closed lookahead cover, retaining tied boundary leaves and their ancestor seeks.
     -- A spatial page with a lookahead depends on the sought leaves that can hold a row ranked no later than the lookahead, and a region page that spends its bound on the leaves through its cut.
     -- Every other spatial page depends on every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.

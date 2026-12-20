@@ -1170,6 +1170,46 @@ mod tests {
     }
 
     #[test]
+    fn vector_second_pass_skips_empty_places_only_after_ordered_admission() {
+        use rtdb_index::{
+            projection::{VersionId, vector_cell_prefix},
+            ranked_sections::RankedSectionsAtPlace,
+            section::{EraseMask, IndexRead, Section, Sign, SignedEntry, Summary, ValidSlice},
+        };
+        use rtdb_value::index_key::ordered_bytes;
+
+        let posting = |place: u8| {
+            let version = VersionId { iid: [place; 16], system_from: 1, version: 1, ordinal: 0 };
+            let mut key = vector_cell_prefix(&[place], 0, &[]);
+            ordered_bytes(b"id", &mut key);
+            version.encode(&mut key);
+            ValidSlice { from: 1, to: 20 }.append(&mut key);
+            let mut payload = vec![0];
+            payload.extend(20_i64.to_be_bytes());
+            SignedEntry { key, version, at: 1, time: 1, sign: Sign::Plus, payload, summary: Summary::default() }
+        };
+        let mut corrupt = posting(b'z');
+        corrupt.payload.remove(0);
+        let held = [Section::new(vec![posting(b'p'), posting(b'q'), posting(b'r'), corrupt])];
+        let mask = EraseMask::new([posting(b'q').version]);
+        let sections = IndexRead::new(&held, 7, &mask);
+        let read = vector_query(Some(Nearness::Exact));
+        let definition = vector_def();
+        let (plan, _) = read.vector_rank::<()>(&definition, cut(7), [3; 32]).unwrap();
+        let mut sources: Vec<_> = [b"a", b"p", b"q", b"r"].into_iter().map(|place| RankedSectionsAtPlace {
+            place, sections,
+        }).collect();
+        let keys = |sources: &[RankedSectionsAtPlace<'_>]| sources.iter()
+            .flat_map(|source| plan.score(source)).map(|hit| hit.unwrap().key).collect::<Vec<_>>();
+        let expected = keys(&sources);
+        plan.retain_scoring_sources(&mut sources).unwrap();
+        assert_eq!(sources.iter().map(|source| source.place[0]).collect::<Vec<_>>(), b"pr");
+        assert_eq!(keys(&sources), expected);
+        sources.push(RankedSectionsAtPlace { place: b"z", sections });
+        assert!(plan.retain_scoring_sources(&mut sources).is_err());
+    }
+
+    #[test]
     fn section_positions_cannot_cross_operators() {
         let cursor = SectionCursor {
             cut: cut(7).basis, context: [1; 32],

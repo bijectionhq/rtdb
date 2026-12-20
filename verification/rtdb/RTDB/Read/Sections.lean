@@ -181,7 +181,12 @@ def possible (q : Query) (b : Bounds) : Prop :=
 
 theorem widen (q : Query) (a b : Bounds)
     (h : possible q a ∨ possible q b) : possible q (join a b) := by
-  rcases q with ⟨cut, _ | ⟨l, u, clock⟩⟩ <;> simp only [possible, join] at * <;> omega
+  rcases q with ⟨cut, window⟩
+  cases window with
+  | none => simp only [possible, join] at * <;> omega
+  | some triple =>
+    rcases triple with ⟨l, u, clock⟩
+    simp only [possible, join] at * <;> omega
 
 variable {α : Type}
 
@@ -199,7 +204,7 @@ theorem covers (q : Query) (bounds : α → Bounds) (seed : Bounds)
 
 /-- Every downstream operation sees the same admitted sequence in its original order.
 The seed is arbitrary, so an overestimate from outside a clipped view is safe. -/
-theorem skip (q : Query) (bounds : α → Bounds) (seed : Bounds)
+theorem skip_block (q : Query) (bounds : α → Bounds) (seed : Bounds)
     (xs : List α) (keep : α → Bool)
     (necessary : ∀ x ∈ xs, keep x = true → possible q (bounds x))
     (miss : ¬ possible q (xs.foldr (fun y acc => join (bounds y) acc) seed)) :
@@ -215,5 +220,44 @@ theorem mixed_extrema :
     let b : Bounds := ⟨2, 4, 5, 7⟩
     possible q (join a b) ∧ ¬ possible q a ∧ ¬ possible q b := by
   simp only [possible, join] <;> omega
+
+/-- After successful ordered inspection, each list is one place's surviving
+candidate stream. Deleting zero-length streams preserves even batch boundaries. -/
+theorem flat_places (places : List (List α)) :
+    (places.filter (fun xs => xs.length != 0)).flatMap id = places.flatMap id := by
+  induction places with
+  | nil => rfl
+  | cons xs rest ih =>
+    cases xs with
+    | nil => simpa using ih
+    | cons x tail => simpa using congrArg (fun ys => (x :: tail) ++ ys) ih
+
+/-- On equal score, id and place, an earlier logical start precludes any
+origin tie-break. At equality the version still matters for captured pages. -/
+theorem text_start (start cursor : Int) (originLater : Prop) :
+    (cursor < start ∨ (cursor = start ∧ originLater)) → cursor ≤ start := by
+  omega
+
+theorem unresolved_origin :
+    (5 < (5 : Int) ∨ (5 = (5 : Int) ∧ 7 < (8 : Nat))) ∧ ¬ (5 < (5 : Int)) := by
+  decide
+
+/-- Each inclusive intersection emitted by the sweep keeps exactly shared leaves.
+When the first interval ends first, no later disjoint second interval can meet it. -/
+theorem ring_intersection (a b c d x : Nat) :
+    (max a c ≤ x ∧ x ≤ min b d) ↔ (a ≤ x ∧ x ≤ b) ∧ (c ≤ x ∧ x ≤ d) := by
+  omega
+
+theorem retire_ring (last otherLast nextFirst x : Nat)
+    (ends : last ≤ otherLast) (disjoint : otherLast < nextFirst) (inside : x ≤ last) :
+    x < nextFirst := by
+  omega
+
+/-- A previous range reaching this range's end covers the entire remaining suffix.
+It may still cover a later range, so only the new range advances. -/
+theorem covered_suffix (first last priorFirst priorLast x : Nat)
+    (covers : last ≤ priorLast) (lower : max first priorFirst ≤ x) (upper : x ≤ last) :
+    priorFirst ≤ x ∧ x ≤ priorLast := by
+  omega
 
 end RTDB.Read.Sections.Posting

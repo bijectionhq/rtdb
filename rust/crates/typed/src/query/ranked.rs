@@ -472,6 +472,23 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             && !self.beyond_page(score, id, place)
     }
 
+    /// A text posting knows the logical slice on temporal tables, but its
+    /// version need not be the hydrated origin. Preserve unresolved ties.
+    pub(crate) fn may_include_text(&self, score: F64, id: &[u8], place: &[u8], start: Option<i64>) -> bool {
+        if self.beyond_page(score, id, place) { return false; }
+        let Some(after) = &self.after else { return true };
+        let cursor = after.position();
+        match self.order.compare_prefix(score.into(), None, id, place, cursor) {
+            Ordering::Less => false,
+            Ordering::Greater => true,
+            Ordering::Equal => match after {
+                After::Row(_) => false,
+                After::Slice(_) => start.is_none_or(|from| from > cursor.valid_from),
+                After::Version(_) => start.is_none_or(|from| from >= cursor.valid_from),
+            },
+        }
+    }
+
     /// Whether this and every later posting in rank order are past the lookahead or byte cutoff.
     pub fn beyond_page(&self, score: impl Into<Rank>, id: &[u8], place: &[u8]) -> bool {
         let score = score.into();
@@ -894,6 +911,37 @@ mod tests {
         let next = page(Some(cursor));
         assert_eq!(next.rows[0].0.1, 9);
         assert!(next.resume.is_none());
+    }
+
+    #[test]
+    fn text_refill_keeps_unresolved_origin_ties_and_replay_consumes_the_logical_slice() {
+        let project = Projection::All;
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(),
+            derived: None, text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let cursor = RankedCursor {
+            cut: Cut::new([1; 16], 9), generation: GENERATION, ranking: RANKING,
+            position: RankedPosition {
+                table: None, score: F64(2.0), cell: 0, id: b"id".to_vec(), place: b"p".to_vec(),
+                version: Version(7), ordinal: 1, valid_from: 5,
+            },
+        };
+        let captured = RankedWindow::<()>::new(
+            RankOrder::Descending, cursor.cut, GENERATION, RANKING, Some(&cursor), &project, 1, footprint.clone(),
+        ).unwrap();
+        let replay = |valid| RankedWindow::<()>::replay(
+            RankOrder::Descending, cursor.cut, Some(&cursor), &project, 1, footprint.clone(), valid,
+        );
+        let slices = replay(crate::filter::ValidSelect::All);
+        let point = replay(crate::filter::ValidSelect::At(6));
+        let admits = |w: &RankedWindow<'_, ()>, start| w.may_include_text(F64(2.0), b"id", b"p", start);
+        assert!(admits(&captured, None) && admits(&slices, None));
+        assert!(!admits(&captured, Some(4)) && admits(&captured, Some(5)));
+        assert!(!admits(&slices, Some(5)) && admits(&slices, Some(6)));
+        assert!(!admits(&point, Some(6)));
+        assert!(point.may_include_text(F64(2.0), b"id", b"q", Some(4)));
+        assert!(!point.may_include_text(F64(3.0), b"id", b"q", Some(4)));
     }
 
     #[test]

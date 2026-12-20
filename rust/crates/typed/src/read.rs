@@ -2867,8 +2867,8 @@ async fn vector_page<S: RankedPageSource>(
                 sections: source.sections.with_admitted_versions(Some(admitted)),
             }).collect();
         }
-        let population = sources.iter().try_fold(VectorStatistics::default(), |total, source| total.combine(plan.statistics(source)?))?;
-        let candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
+        plan.retain_scoring_sources(&mut sources)?;
+        let candidates = sources.iter().flat_map(|source| plan.score(source));
         score_vector_candidates(captured, defined, candidates, &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, None).await?;
     }
     let ranges_bytes = ranges.iter().fold(0u64, |acc, range| {
@@ -2974,7 +2974,9 @@ async fn vector_ann_answer<S: RankedPageSource>(
         let places = BTreeSet::from([place.to_vec()]);
         let sections = captured.sections(key, &range, &places, &[], budget).await?;
         for source in sections.sources(&places) {
-            inspected = inspected.combine(plan.statistics(&source)?)?;
+            let local = plan.statistics(&source)?;
+            inspected = inspected.combine(local)?;
+            if local.covered_candidates == 0 { continue; }
             let limit = ranking.flat_place_limit();
             score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, work.as_deref_mut(), budget, query.predicate.valid, Some(limit)).await?;
         }
@@ -3251,7 +3253,14 @@ async fn text_page<S: RankedPageSource>(
         if window.beyond_page(first.score, &first.id, &first.place) { break; }
         certified_prefix += candidates.len();
         let candidates: Vec<_> = candidates.iter()
-            .filter(|hit| window.may_include(hit.score, &hit.id, &hit.place)).collect();
+            .filter(|hit| {
+                // Untimed postings carry physical commit slices, not logical row starts.
+                let start = match hit.document {
+                    Document::Stored { slice, .. } => defined.def.valid_time.then_some(slice.from),
+                    Document::Staged(row) => Some(row.valid.from),
+                };
+                window.may_include_text(hit.score, &hit.id, &hit.place, start)
+            }).collect();
         let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
         for hit in &candidates {
             if let Document::Stored { partition, .. } = hit.document {

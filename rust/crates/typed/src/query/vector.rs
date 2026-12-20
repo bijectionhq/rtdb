@@ -94,6 +94,23 @@ impl<'q> VectorCandidates<'q> {
         Ok(statistics)
     }
 
+    /// Complete admission in source order before any point read. Compact in place
+    /// so the second pass visits only places with a surviving covered candidate.
+    pub(crate) fn retain_scoring_sources(&self, sources: &mut Vec<impl RankedSectionSource>) -> Result<()> {
+        let mut total = VectorStatistics::default();
+        let mut kept = 0;
+        for index in 0..sources.len() {
+            let local = self.statistics(&sources[index])?;
+            total = total.combine(local)?;
+            if local.covered_candidates != 0 {
+                sources.swap(kept, index);
+                kept += 1;
+            }
+        }
+        sources.truncate(kept);
+        Ok(())
+    }
+
     /// Read the candidates selected for exact rescoring from the same place view used by the statistics phase.
     pub fn score<'read>(
         &'read self, source: &'read impl RankedSectionSource,

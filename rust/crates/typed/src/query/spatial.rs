@@ -256,7 +256,7 @@ impl<'a> SpatialProbe<'a> {
         } else {
             // The rings hold every row as near as the lookahead, so a cover of its distance is cut back to them.
             let near = self.area.leaves(Some(bound.score.0));
-            self.sought.iter().flat_map(|ring| clip(near.clone(), Some(*ring))).collect()
+            intersect(&self.sought, &near)
         };
         true
     }
@@ -546,6 +546,20 @@ fn ground_point(position: [f64; 2]) -> Geometry {
     Geometry::new(GeometryKind::Point, Coords::Point(position), GeometrySpace::wgs84_xy())
 }
 
+/// Both covers are sorted and disjoint. Keep inclusive endpoints, including
+/// the leaf shared by a tied lookahead and the edge of a searched ring.
+fn intersect(mut sought: &[LeafRange], mut near: &[LeafRange]) -> Vec<LeafRange> {
+    let mut kept = Vec::new();
+    while let (Some(a), Some(b)) = (sought.first(), near.first()) {
+        let first = a.first.max(b.first);
+        let last = a.last.min(b.last);
+        if first <= last { kept.push(LeafRange { first, last }); }
+        if a.last <= b.last { sought = &sought[1..]; }
+        if b.last <= a.last { near = &near[1..]; }
+    }
+    kept
+}
+
 /// The parts of `leaves` within `envelope`, which holds nothing where it is none.
 fn clip(leaves: Vec<LeafRange>, envelope: Option<LeafRange>) -> Vec<LeafRange> {
     let Some(envelope) = envelope else { return Vec::new() };
@@ -558,6 +572,18 @@ fn clip(leaves: Vec<LeafRange>, envelope: Option<LeafRange>) -> Vec<LeafRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settled_distance_cover_matches_clipping_every_ring_including_tied_edges() {
+        let range = |first, last| LeafRange { first, last };
+        let sought = [range(1, 7), range(11, 15), range(19, 31)];
+        let near = [range(7, 19), range(23, 25), range(31, 41)];
+        let oracle: Vec<_> = sought.iter().flat_map(|ring| clip(near.to_vec(), Some(*ring))).collect();
+        assert_eq!(intersect(&sought, &near), oracle);
+        assert_eq!(intersect(&near, &sought), oracle);
+        assert_eq!(intersect(&sought, &sought), sought);
+        assert!(intersect(&[], &near).is_empty());
+    }
 
     fn score(area: &Area, lon: f64, lat: f64) -> Option<f64> {
         area.score([lon, lat], None, &mut GeometryWork::default()).unwrap().map(|score| score.0)

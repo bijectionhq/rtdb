@@ -385,7 +385,7 @@ rule RankTextAtCut {
     -- The corpus comes from the signed sections and the admitted staged view.
     -- Requests carry the probe and selection without document, token or term counts.
     -- A page includes at most 128 hits.
-    -- A continuation uses the same cut, generation and candidate ranking, ordered by score descending and id, place, version and valid-time start ascending.
+    -- A continuation uses the same cut, generation and candidate ranking, ordered by score descending and id, place, valid-time start, originating version and ordinal ascending.
     -- Exact BM25 scores every candidate, but the read orders only the hits before the continuation and the rank positions its page reaches.
     -- The ordered prefix grows at least geometrically past the continuation, and the remaining candidates enter the stability witness as unordered outsiders.
     -- The candidate ranking digest binds the multiset of candidates with their scores and coordinates, which the total rank order fixes, independent of enumeration order.
@@ -431,6 +431,8 @@ rule RankFlatVectorsAtCut {
     -- A scope on the structural place label opens only the selected places it admits, and routes them as an unrestricted read of those places would.
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.
     -- The statistics phase counts inspected and covered candidates per place before the scoring phase reads candidates from those same pinned sections.
+    -- Only a successful count of zero covered candidates permits omitting that flat place from the second pass.
+    -- The first pass preserves source order for payload diagnostics and charges inspected misses against the combined bound.
     -- The combined inspection bound applies across all selected places.
     -- A recall target of one, explicit or declared, uses the exact flat path and retains its requested mode in the serving report.
     -- Exact requests and small filtered populations rank exactly within the logical work bound.

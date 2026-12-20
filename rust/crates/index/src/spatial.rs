@@ -217,13 +217,18 @@ impl LeafRange {
     /// The parts of sorted disjoint `ranges` outside sorted disjoint `scanned`.
     pub fn uncovered(ranges: &[Self], scanned: &[Self]) -> Vec<Self> {
         let mut left = Vec::with_capacity(ranges.len());
-        for range in ranges {
+        let mut prior = scanned.iter().peekable();
+        'next: for range in ranges {
             let mut first = range.first;
-            for done in scanned.iter().filter(|done| done.last >= range.first && done.first <= range.last) {
+            while let Some(done) = prior.peek() {
+                if done.first > range.last { break; }
                 if done.first > first { left.push(Self { first, last: done.first - 1 }); }
-                first = first.max(done.last.saturating_add(1));
+                // A single previous ring can span several disjoint new ranges.
+                if done.last >= range.last { continue 'next; }
+                first = first.max(done.last + 1);
+                prior.next();
             }
-            if first <= range.last { left.push(Self { first, last: range.last }); }
+            left.push(Self { first, last: range.last });
         }
         left
     }
@@ -409,6 +414,15 @@ mod tests {
         let face = leaf.parent(0).range().0;
         assert!(firsts.contains(&face) || face == leaf.raw());
         assert_eq!(LeafRange { first: leaf.raw(), last: leaf.raw() }.from_face().first, face);
+    }
+
+    #[test]
+    fn one_searched_ring_can_cover_many_new_ranges_and_the_last_endpoint() {
+        let range = |first, last| LeafRange { first, last };
+        let next = [range(1, 5), range(9, 11), range(19, 25), range(31, u64::MAX)];
+        let prior = [range(3, 21), range(25, 27), range(35, u64::MAX)];
+        assert_eq!(LeafRange::uncovered(&next, &prior), [range(1, 2), range(22, 24), range(31, 34)]);
+        assert!(LeafRange::uncovered(&next, &next).is_empty());
     }
 
     #[test]
