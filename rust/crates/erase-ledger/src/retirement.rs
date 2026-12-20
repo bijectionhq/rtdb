@@ -548,8 +548,19 @@ pub async fn remove(
     store: &UnitStore, objects: &ObjectRetirement, domain: &str, issuer: Uuid, position: u64,
 ) -> Result<()> {
     let Some(record) = at(store, domain, issuer, position).await? else { return Err(invalid()) };
+    let entry = erase_ledger::entry_key(domain, issuer, record.through)?;
+    close_retired_unit(store, &entry).await?;
     for object in store.list(Some(&erase_ledger::page_prefix(domain, issuer, record.through)?)).await? {
+        close_retired_unit(store, &object.key).await?;
         objects.retire(store, &object.key).await?;
     }
-    objects.retire(store, &erase_ledger::entry_key(domain, issuer, record.through)?).await
+    objects.retire(store, &entry).await
+}
+
+async fn close_retired_unit(store: &UnitStore, key: &ObjectKey) -> Result<()> {
+    use rtdb_unit_store::retirement::{OBJECT_HELD, RetirementProbe};
+    if !RetirementProbe::begin(store, key).await?.close(store).await? {
+        return Err(Anomaly::from_code(OBJECT_HELD, format!("Erase ledger unit {key} still has a pending write")));
+    }
+    Ok(())
 }

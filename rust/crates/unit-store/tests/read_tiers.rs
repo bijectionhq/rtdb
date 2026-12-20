@@ -185,6 +185,7 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     assert_eq!(domain.provider.reads(), first, "the cache serves the second read");
     assert!(node.local(&key).await.is_some_and(|sealed| sealed != body), "the copy is kept sealed");
 
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&node.units, &key).await.unwrap().close(&node.units).await.unwrap());
     domain.provider.retirement().retire(&node.units, &key).await.unwrap();
     assert!(node.local(&key).await.is_none(), "retiring the object drops its copy");
 }

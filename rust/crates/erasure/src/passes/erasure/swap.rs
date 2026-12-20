@@ -224,6 +224,8 @@ impl<'a> EraseSwap<'a> {
         if claimed.is_empty() {
             return Ok(());
         }
+        crate::Reclamation::over(self.storage, self.time.clone())
+            .reserve_swap_discard(issuer, &claimed).await?;
         let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
         if !rings.is_empty() {
             // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
@@ -319,6 +321,8 @@ impl<'a> EraseSwap<'a> {
         if discardable.is_empty() {
             return Ok(());
         }
+        crate::Reclamation::over(self.storage, self.time.clone())
+            .reserve_swap_discard(issuer, &discardable).await?;
         let retire_rings: BTreeSet<_> = discardable.iter()
             .filter_map(|claim| claim.ring)
             .filter(|ring| !live_upload_rings.contains(ring))

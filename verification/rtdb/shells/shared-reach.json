@@ -31,8 +31,17 @@
         "rust/crates/unit-store/src/retirement.rs"
       ],
       "require": {
+        "sealed deletion requires the closed register before recovery and primary erase": "(?s)pub async fn retire\\(&self, store: &UnitStore, key: &ObjectKey\\).*?covers_registers\\(store\\.admission_mount\\(\\)\\).*?if family\\.sealed\\(\\) && !matches!\\(\\s*Admission::read\\(store, &admission_key\\(key\\)\\?\\)\\.await\\?, Some\\(\\(Admission::Closed, _\\)\\).*?return Err\\(Anomaly::from_code\\(OBJECT_HELD.*?store\\.retire_recovery_copy\\(key, family\\)\\.await\\?;\\s*self\\.erase\\(key, family\\)\\.await\\?;",
         "only a quiescent observed revision can close": "(?s)match self\\.observed.*?Admission::Closed, _\\) => Ok\\(true\\).*?Admission::Open \\{ sends: 0, \\.\\. \\}, tag.*?store\\.replace\\(&self\\.register, &tag, bytes\\)\\.await\\?.*?Admission::Open \\{ \\.\\. \\}, _\\) => Ok\\(false\\)",
         "admissions and exact provider sends invalidate the sampled revision": "(?s)let Admission::Open \\{ revision, sends \\} = state else \\{ return Err\\(conflict\\(\\)\\); \\};.*?Change::Admit => sends,.*?Change::Send => sends\\.checked_add\\(1\\).*?Change::Answer => sends\\.checked_sub\\(1\\).*?revision: revision\\.checked_add\\(1\\).*?self\\.replace\\(&key, &tag, next\\.encode"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
+      "require": {
+        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?keys\\(\\)\\.retire\\(ring\\).*?async fn try_settle_partial_swap.*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?keys\\(\\)\\.retire\\(ring\\)"
       }
     },
     {

@@ -363,6 +363,7 @@ async fn an_absent_ring_stays_creatable_while_another_claim_holds_it() {
     records.claim(DATABASE, Claimant::Rewrite(CHILD), Some(ring), missing.clone()).await.unwrap();
     let active = records.claim(DATABASE, Claimant::Rewrite(DATABASE), Some(ring), writing).await.unwrap();
     let claims = records.claims(DATABASE).await.unwrap().remove(&missing).unwrap();
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
     let mut batch = RetirementBatch::new(DATABASE);
     batch.orphan(Release::Missing(&claims), &claim_lease_scopes(&claims));
     assert!(owner.puncture_retired(batch).await.unwrap().is_empty());
@@ -404,6 +405,7 @@ async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
     }
     let claims = records.claims(DATABASE).await.unwrap().remove(&missing).unwrap();
     let scopes = claim_lease_scopes(&claims);
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &missing).await.unwrap().close(&store).await.unwrap());
     let mut partial = RetirementBatch::new(DATABASE);
     partial.orphan(Release::Missing(&claims), &scopes);
     let retired = owner.puncture_retired(partial).await.unwrap();
@@ -413,6 +415,7 @@ async fn missing_upload_waits_for_both_rings_and_replays_each_scope_once() {
     let before = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(before.entries.len(), 2);
 
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &live).await.unwrap().close(&store).await.unwrap());
     cell.erasure.object_retirement().retire(store.as_ref(), &live).await.unwrap();
     cell.world.lock().unwrap().set_time(1_000_000);
     let mut retry = RetirementBatch::new(DATABASE);
@@ -718,6 +721,31 @@ async fn stale_collection_cannot_acknowledge_republished_retirement_or_lose_its_
     assert!(restart.retirements(CHILD).await.unwrap().is_empty());
     // The old record is gone. A new register still cannot publish a missing addition.
     assert!(rival.prepare(CHILD).unwrap().unwrap().record_for_publication(&store).await.is_err());
+}
+
+#[tokio::test]
+async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() {
+    use rtdb_keys::names::{KeyringId, LineageId};
+    use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let key = ObjectKey::new(format!("~objects/{}/swap", CHILD.simple())).unwrap();
+    cell.publish_unit(CHILD, CHILD, &key, Bytes::from_static(b"owned")).await;
+    let tag = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 9, 100);
+    let foreign = KeyringId { lineage: LineageId(CHILD.into_bytes()), keyring: [8; 16] };
+    tag.tag(&key, foreign).await.unwrap();
+    let pass = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
+    tag.release_all().await.unwrap();
+    tag.tag(&key, store.seal_of(&key).await.unwrap().ring()).await.unwrap();
+    let records = CollectionRecords::new(&store);
+    let other = records.claim(CHILD, Claimant::Rewrite(DATABASE), None, key.clone()).await.unwrap();
+    assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
+    assert!(cell.raw.holds(&key).await);
+    store.admit_object(&key).await.unwrap();
+    records.release_claim_key(other.claim_key()).await.unwrap();
+    pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.unwrap();
+    assert!(store.admit_object(&key).await.is_err());
 }
 
 struct LostEraseReply(Arc<MemoryBlobStore>);

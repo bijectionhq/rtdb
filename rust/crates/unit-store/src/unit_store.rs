@@ -1921,6 +1921,7 @@ mod tests {
         assert_eq!(&store.open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
 
         let retirement = crate::retirement::ObjectRetirement::new(Arc::new(retirement));
+        assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &key).await.unwrap().close(&store).await.unwrap());
         replica.unavailable.store(true, Ordering::Relaxed);
         assert!(retirement.retire(&store, &key).await.is_err());
         assert_eq!(replica.get(&key), sealed);

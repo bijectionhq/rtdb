@@ -30,6 +30,9 @@ async fn provider_retirement_erases_units_immutable_objects_and_registers_in_the
     spaces.immutable.create(&imm_key, Bytes::from_static(b"root")).await.unwrap();
     spaces.registers.create(&reg_key, Bytes::from_static(b"reg")).await.unwrap();
 
+    assert_eq!(retirement.retire(&store, &unit_key).await.unwrap_err().code, OBJECT_HELD);
+    assert!(blob.head(&full_unit, &ctx).await.is_ok());
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &unit_key).await.unwrap().close(&store).await.unwrap());
     retirement.retire(&store, &unit_key).await.unwrap();
     retirement.retire(&store, &imm_key).await.unwrap();
     retirement.retire(&store, &reg_key).await.unwrap();
@@ -55,6 +58,7 @@ async fn provider_retirement_refuses_held_objects_as_unavailable() {
     let meta = blob.head(&full_unit, &ctx).await.unwrap();
     blob.place_hold(&full_unit, meta.version.as_ref().unwrap(), Timestamp(999_999)).await.unwrap();
 
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &unit_key).await.unwrap().close(&store).await.unwrap());
     let err = retirement.retire(&store, &unit_key).await.unwrap_err();
     assert_eq!(err.code, OBJECT_HELD);
     assert_eq!(err.category(), AnomalyCategory::Unavailable);
@@ -75,6 +79,7 @@ async fn a_unit_store_cannot_delete_a_unit_that_only_the_retirement_erases() {
 
     assert!(matches!(store.delete(&unit_key).await, Err(Error::Unsupported(_))));
     assert!(blob.head(&full_unit, &ctx).await.is_ok(), "the store's refusal leaves the unit");
+    assert!(rtdb_unit_store::retirement::RetirementProbe::begin(&store, &unit_key).await.unwrap().close(&store).await.unwrap());
     ObjectRetirement::new(Arc::new(handle)).retire(&store, &unit_key).await.unwrap();
     assert!(matches!(blob.head(&full_unit, &ctx).await, Err(Error::MissingObject(_))));
 }

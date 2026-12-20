@@ -798,6 +798,10 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
 -- A held key, missing traversal evidence, unknown erase outcome or surviving replacement prevents settlement.
 -- Tombstoning first raises the floor to its terminal value, which survives disposal to prevent generation reuse.
 
+-- A failed or partially applied swap closes each discardable physical name before retiring or puncturing any upload keyring.
+-- A competing claim, another sealing ring, live successor reach or unresolved provider send keeps its claim pending.
+-- The ledger retirement journal authorizes closure of its exact entry and selector pages before physical removal.
+
 ---- Deadline-driven removal
 
 rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {

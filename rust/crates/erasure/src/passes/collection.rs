@@ -1600,6 +1600,32 @@ impl Reclamation<'_> {
     }
 
 
+    /// A failed swap owns only the exact attempt's unshared uploads.
+    /// Sample before reading claim ownership and successor reach, then close
+    /// before touching any ring. Unknown sends retain their claims.
+    pub(super) async fn reserve_swap_discard(
+        &self, issuer: Uuid, claims: &[rtdb_unit_store::publication::claims::ClaimName],
+    ) -> Result<()> {
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        for claim in claims {
+            let key = &claim.object;
+            let probe = RetirementProbe::begin(store, key).await?;
+            let owners = records.claims(issuer).await?;
+            let exclusive = owners.get(key).is_some_and(|owners| matches!(owners.as_slice(), [owner]
+                if owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring));
+            if !exclusive || self.seal_of(key).await?.is_some_and(|seal| Some(seal.ring()) != claim.ring) {
+                return Err(StorageError::ConflictingObject(key.to_string()).into());
+            }
+            let mut family = Reachability::of(self, issuer).await?;
+            if family.erase_reader(issuer, key).await?.is_some() || !probe.close(store).await? {
+                return Err(Anomaly::from_code(rtdb_unit_store::retirement::OBJECT_HELD,
+                    format!("Swap upload {key} is still protected")));
+            }
+        }
+        Ok(())
+    }
+
     /// The seals of those of `keys` stored and sealed under a keyring.
     async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
         let mut seals = Vec::new();

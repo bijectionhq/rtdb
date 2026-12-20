@@ -39,6 +39,11 @@ impl ObjectRetirement {
         if !self.0.covers_registers(store.admission_mount()) {
             return Err(Error::InvalidKey(key.to_string()).into());
         }
+        if family.sealed() && !matches!(
+            Admission::read(store, &admission_key(key)?).await?, Some((Admission::Closed, _))
+        ) {
+            return Err(Anomaly::from_code(OBJECT_HELD, format!("Unit {key} has no settled retirement reservation")));
+        }
         store.forget(key).await?;
         store.retire_recovery_copy(key, family).await?;
         self.erase(key, family).await?;
