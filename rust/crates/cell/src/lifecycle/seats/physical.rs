@@ -246,20 +246,33 @@ impl Seats {
         Ok([first, second])
     }
 
-    pub async fn simulated_correction(&self, scope: &ServingScope, id: &[u8]) -> Result<(u64, i64)> {
+    /// Keep the original answer behind the real delivery gate until the new
+    /// start and replacement have both applied on this same writer.
+    pub async fn simulated_correction(&self, scope: &ServingScope, id: &[u8]) -> Result<((u64, i64), Vec<(i64, u64)>)> {
         let seat = self.physical_seat(scope).await?;
+        let held = self.capture_instants(&seat, id).await?;
         let stamp = submit(&seat, 4, vec![put(id, 20), put(id, 50)]).await?;
         self.observed_seat(scope, &seat).await?;
-        Ok(stamp)
+        let rows = held.await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok((stamp, rows))
     }
 
     pub async fn simulated_instant_rows(&self, scope: &ServingScope, id: &[u8]) -> Result<Vec<(i64, u64)>> {
+        let seat = self.physical_seat(scope).await?;
+        let held = self.capture_instants(&seat, id).await?;
+        self.observed_seat(scope, &seat).await?;
+        held.await
+    }
+
+    async fn capture_instants<'a>(
+        &self, seat: &Seat, id: &'a [u8],
+    ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
         use rtdb_database::{feeds::AdapterReadEvidence, serving::HostedDatabase};
         use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
         use rtdb_value::labels::ReaderScope;
         use tokio_util::sync::CancellationToken;
 
-        let seat = self.physical_seat(scope).await?;
         let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.databases.opener().settings().memory));
         let query = Query {
             predicate: Predicate {
@@ -272,16 +285,17 @@ impl Seats {
         let cancel = CancellationToken::new();
         let (page, delivery) = driver.adapter_read(vec![query], None, AdapterReadEvidence::None,
             &ReaderScope::Unrestricted, &cancel, false).await?;
-        self.observed_seat(scope, &seat).await?;
-        let _grant = delivery.grant(&cancel).await?;
-        let incomplete = || Anomaly::from_code(rtdb_database::errors::ANSWER_EGRESS,
-            "Expected one complete committed instant page for the simulation series");
-        let [TypedAnswer { answer: Answer::Rows { rows, resume: None }, .. }] = page.answers.as_slice() else {
-            return Err(incomplete());
-        };
-        rows.iter().map(|(row, origin)| match origin {
-            AdapterOrigin::Committed { database: None, position } if row.id == id => Ok((row.valid.from, *position)),
-            _ => Err(incomplete()),
-        }).collect()
+        Ok(async move {
+            let _grant = delivery.grant(&cancel).await?;
+            let incomplete = || Anomaly::from_code(rtdb_database::errors::ANSWER_EGRESS,
+                "Expected one complete committed instant page for the simulation series");
+            let [TypedAnswer { answer: Answer::Rows { rows, resume: None }, .. }] = page.answers.as_slice() else {
+                return Err(incomplete());
+            };
+            rows.iter().map(|(row, origin)| match origin {
+                AdapterOrigin::Committed { database: None, position } if row.id == id => Ok((row.valid.from, *position)),
+                _ => Err(incomplete()),
+            }).collect()
+        })
     }
 }

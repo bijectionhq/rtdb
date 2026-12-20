@@ -1777,6 +1777,8 @@ entity FollowedRead {
 -- An absent data time stays absent under every cap.
 -- The durable position selects the catalog and session floor even when a private overlay changes the temporal cut.
 -- Delivery compares the held head and family masks independently, refusing a missed compacted span through its last position exclusive.
+-- An ordinary correction between adapter capture and delivery does not replace a captured origin, even for an equal-valued edit.
+-- The registered simulation withholds the instant page across that edit and a new start, then compares it with a fresh head page.
 -- Neither a live lease nor a current owner identifies the owner before movement.
 -- Missing, lapsed and partial observations cannot substitute a different cut, declaration or label set.
 

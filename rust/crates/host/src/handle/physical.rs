@@ -130,8 +130,8 @@ impl HostHandle {
         Ok(result)
     }
 
-    /// Replace the start at 20 with an equal value and add 50 above the restore cap.
-    pub async fn simulated_correction(&self, db: &Attachment, id: &[u8]) -> Result<(u64, i64)> {
+    /// Return the correction stamp and the pre-correction page granted after it applied.
+    pub async fn simulated_correction(&self, db: &Attachment, id: &[u8]) -> Result<((u64, i64), Vec<(i64, u64)>)> {
         let result = self.simulated_seats(db)?.simulated_correction(db.serving_scope(), id).await?;
         self.simulated_seats(db)?;
         Ok(result)
