@@ -2,7 +2,7 @@ import Logkeeper.Catalog
 
 set_option autoImplicit false
 
-namespace RTDB.Transaction.Instant
+namespace RTDB.Transaction.SeriesInstant
 
 variable {α : Type}
 
@@ -129,4 +129,4 @@ theorem exclusive_end :
     overlay (some (7 : Nat)) (reduce 4 [.span 1 (some 4)]) = some 7 := by decide
 
 end Controls
-end RTDB.Transaction.Instant
+end RTDB.Transaction.SeriesInstant

@@ -1,5 +1,5 @@
-import RTDB.Transaction.Instant
-import RTDB.Read.Instant
+import RTDB.Transaction.SeriesInstant
+import RTDB.Read.SeriesInstant
 import RTDB.Read.WitnessCustody
 
 /-!
@@ -8,9 +8,9 @@ with the column of its base and delta bitmaps at that row's index.
 The row type includes its label, attachments and value.
 Projecting the slot list retains these columns together, even across a floor.
 -/
-namespace RTDB.Erase.Instant
+namespace RTDB.Erase.SeriesInstant
 
-open RTDB.Transaction.Instant
+open RTDB.Transaction.SeriesInstant
 
 variable {α : Type}
 
@@ -187,8 +187,8 @@ theorem staged_boundaries (v : Logkeeper.Catalog.CutView.View)
     let stored := fun i => (scan v.cut (tailLog.foldl (write i) (decoded i))).filter allowed ≠ []
     let logical := fun i => ∃ a, live i v (prefixLog ++ tailLog) = some a ∧
       a.toList.filter allowed ≠ []
-    (RTDB.Read.Instant.predecessor stored t x ↔ RTDB.Read.Instant.predecessor logical t x) ∧
-    (RTDB.Read.Instant.horizon stored t x ↔ RTDB.Read.Instant.horizon logical t x) := by
+    (RTDB.Read.SeriesInstant.predecessor stored t x ↔ RTDB.Read.SeriesInstant.predecessor logical t x) ∧
+    (RTDB.Read.SeriesInstant.horizon stored t x ↔ RTDB.Read.SeriesInstant.horizon logical t x) := by
   intro tailLog allowed stored logical
   have eq : stored = logical := by
     funext i
@@ -852,7 +852,7 @@ theorem Replacement.indexed {t : Int} {floor : Nat} {p r : List (Slot (Nat × α
     let physical := reload (suffix.foldl (correction t) p)
     let reference := suffix.foldl (correction t) r
     let leaf := if max otherChanges (lastSlotChange physical) ≤ cut then rebuilt physical else (scan cut physical).head?
-    (RTDB.Read.Instant.Range.splice t leaf staged).toList.filter allowed =
+    (RTDB.Read.SeriesInstant.Range.splice t leaf staged).toList.filter allowed =
       (staged.foldl (applyOp t) (scan cut reference).head?).toList.filter allowed ∧
     retainedRows hold physical = retainedRows hold reference := by
   have extend (edits : List (Commit α)) {a b : List (Slot (Nat × α))}
@@ -863,7 +863,7 @@ theorem Replacement.indexed {t : Int} {floor : Nat} {p r : List (Slot (Nat × α
     | cons e es ih => exact ih (prior.edit e)
   have next := extend suffix history
   dsimp only
-  rw [reload_slots, RTDB.Read.Instant.Range.splice_exact]
+  rw [reload_slots, RTDB.Read.SeriesInstant.Range.splice_exact]
   refine ⟨?_, (next.exact hold held).2⟩
   split
   · rename_i bound
@@ -1059,4 +1059,4 @@ theorem same_payload_distinct_origin :
 
 end Packed
 
-end RTDB.Erase.Instant
+end RTDB.Erase.SeriesInstant

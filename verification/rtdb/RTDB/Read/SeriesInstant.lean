@@ -1,10 +1,10 @@
-import RTDB.Transaction.Instant
+import RTDB.Transaction.SeriesInstant
 
 set_option autoImplicit false
 
-namespace RTDB.Read.Instant
+namespace RTDB.Read.SeriesInstant
 
-open RTDB.Transaction.Instant
+open RTDB.Transaction.SeriesInstant
 
 namespace Range
 
@@ -482,4 +482,4 @@ theorem seek_after (p : Int → Prop) (t k x : Int) (le : t ≤ k)
     have hx := h.2.1
     exact ⟨h.1, by omega, fun y hy hty => h.2.2 y hy (above y hy hty)⟩
 
-end RTDB.Read.Instant
+end RTDB.Read.SeriesInstant

@@ -71,7 +71,7 @@ import RTDB.Read.VisibleWindow
 import RTDB.Read.Sections
 import RTDB.Read.CutView
 import RTDB.Read.EpochView
-import RTDB.Read.Instant
+import RTDB.Read.SeriesInstant
 import RTDB.Read.Maintenance
 import RTDB.Read.Contributors
 import RTDB.Read.SectionStatus
@@ -117,4 +117,4 @@ import RTDB.Trace.Temporal
 import RTDB.Query.All
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
-import RTDB.Transaction.Instant
+import RTDB.Transaction.SeriesInstant
