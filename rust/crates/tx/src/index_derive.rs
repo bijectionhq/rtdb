@@ -81,7 +81,7 @@ pub(crate) fn derive_write<'a>(
         let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
-        let before = iids.iter().map(|&iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
+        let before = iids.iter().map(|&iid| histories.history(table, iid).map(<[_]>::to_vec)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
@@ -253,7 +253,7 @@ fn rows_after_write(
     let mut rows = BTreeMap::new();
     if snapshot.contains_table(table) {
         for history in histories.catalog_rows(table)? {
-            if let Some(first) = history.first() { rows.insert(first.iid, history); }
+            if let Some(first) = history.first() { rows.insert(first.iid, history.to_vec()); }
         }
     }
     for event in events {

@@ -263,8 +263,8 @@ fn place_changes_after(
             (slot, later)
         };
         let mut erased_since = None;
-        let owned: Vec<StoredEvent> = events.iter().filter_map(|event| match &event.operation {
-            StoredOperation::Erase => Some(event.clone()),
+        let unmasked: Vec<Cow<'_, StoredEvent>> = events.iter().filter_map(|event| match &event.operation {
+            StoredOperation::Erase => Some(Cow::Borrowed(event)),
             StoredOperation::Put(stored) if generation > 0
                 && cells::written_position(stored).is_none_or(|position| position < generation) => None,
             _ => {
@@ -281,12 +281,12 @@ fn place_changes_after(
                 }
                 match slot {
                     Some(Slot::Erased) => None,
-                    Some(Slot::Tombstone) => Some(tombstone(event)),
-                    None => Some(event.clone()),
+                    Some(Slot::Tombstone) => Some(Cow::Owned(tombstone(event))),
+                    None => Some(Cow::Borrowed(event)),
                 }
             }
         }).collect();
-        let events: Vec<&StoredEvent> = owned.iter().collect();
+        let events: Vec<&StoredEvent> = unmasked.iter().map(Cow::as_ref).collect();
         let later: Vec<&StoredEvent> = events.iter().copied().filter(|event| event_after(event, basis)).collect();
         if later.is_empty() && erased_since.is_none() { continue; }
         let at = |event: &StoredEvent| {

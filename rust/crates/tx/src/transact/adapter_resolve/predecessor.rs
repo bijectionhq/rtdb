@@ -574,7 +574,9 @@ pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<b
     if view.head.snapshot().lineage_erasures().closes(&digest) {
         return Ok(true);
     }
-    Ok(view.reads.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
+    Ok(view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
+        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .any(|event| matches!(event.operation, StoredOperation::Put(_))))
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {

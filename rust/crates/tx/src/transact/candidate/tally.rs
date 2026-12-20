@@ -37,15 +37,15 @@ impl Candidate<'_> {
     pub(super) fn fold_tallies(&mut self) -> Result<()> {
         let now = self.cut.system_time;
         let mut groups = BTreeMap::<CountedGroup, Steps>::new();
-        let keys = self.view.head.snapshot().lineage_keys().clone();
+        let keys = self.view.head.snapshot().lineage_keys();
         for ((table, id), before) in std::mem::take(&mut self.before) {
             let after = self.history(&table, &id)?;
-            let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
-            for (constraint, rule) in rules {
-                let Some(epoch) = self.meta.group_count_epoch(&table, &constraint) else { continue; };
+            let Some(definition) = self.meta.table(&table) else { continue; };
+            for (constraint, rule) in &definition.grouped_constraints {
+                let Some(epoch) = self.meta.group_count_epoch(&table, constraint) else { continue; };
                 for (sign, history) in [(-1, &before), (1, &after)] {
-                    for (group, steps) in contribution(&rule, history, now)? {
-                        let into = groups.entry(CountedGroup::keyed(&keys, &table, &constraint, epoch, &group)).or_default();
+                    for (group, steps) in contribution(rule, history, now)? {
+                        let into = groups.entry(CountedGroup::keyed(keys, &table, constraint, epoch, &group)).or_default();
                         for (time, step) in steps { *into.entry(time).or_default() += sign * step; }
                     }
                 }
@@ -114,14 +114,11 @@ impl Candidate<'_> {
         for (iid, history) in self.view.reads.table_iids(table)? {
             let history = current_generation(self.view.meta(), table, history);
             if history.is_empty() { continue; }
-            let points = super::endpoints(&history, span);
             let mut segments = Vec::new();
-            for pair in points.windows(2) {
-                let interval = Interval::new(pair[0], pair[1])?;
-                if let Some(cells) = visible(&history, pair[0]).and_then(|version| version.cells.as_ref()) {
-                    let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
-                    segments.push((interval, size.index_bytes));
-                }
+            for (from, to, version) in visible_segments(&history, span) {
+                let cells = version.cells.as_ref().expect("a visible segment is a put");
+                let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
+                segments.push((Interval::new(from, to)?, size.index_bytes));
             }
             if !segments.is_empty() {
                 rows.push((iid, segments));
@@ -167,8 +164,8 @@ impl Candidate<'_> {
 /// before `now` cancels out once the fold merges the steps below the head, so it is not evaluated.
 fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Result<BTreeMap<Vec<u8>, Steps>> {
     let mut groups = BTreeMap::<Vec<u8>, Steps>::new();
-    let mut add = |at: Timestamp, from: Timestamp, until: Option<Timestamp>| -> Result<()> {
-        let Some(cells) = visible(history, at).and_then(|version| version.cells.as_ref()) else { return Ok(()); };
+    let mut add = |version: &Version, from: Timestamp, until: Option<Timestamp>| -> Result<()> {
+        let Some(cells) = version.cells.as_ref() else { return Ok(()); };
         let Some(group) = rule.group(cells)? else { return Ok(()); };
         let steps = groups.entry(group.to_vec()).or_default();
         *steps.entry(from).or_default() += 1;
@@ -176,18 +173,11 @@ fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Res
         Ok(())
     };
     if let Some(at) = rule.valid_at {
-        add(at, Timestamp::MIN, None)?;
-        return Ok(groups);
-    }
-    let mut bounds = history.iter().flat_map(|version| [version.valid.lower(), version.valid.upper()])
-        .filter(|bound| *bound > now)
-        .collect::<BTreeSet<_>>();
-    bounds.insert(now);
-    let bounds = bounds.into_iter().collect::<Vec<_>>();
-    for (index, &start) in bounds.iter().enumerate() {
-        if start == Timestamp::MAX { break; }
-        let end = bounds.get(index + 1).copied().filter(|end| *end != Timestamp::MAX);
-        add(start, if start == now { Timestamp::MIN } else { start }, end)?;
+        if let Some(version) = visible(history, at) { add(version, Timestamp::MIN, None)?; }
+    } else if now < Timestamp::MAX {
+        for (start, end, version) in visible_segments(history, Interval::new(now, Timestamp::MAX)?) {
+            add(version, if start == now { Timestamp::MIN } else { start }, (end != Timestamp::MAX).then_some(end))?;
+        }
     }
     Ok(groups)
 }
@@ -221,6 +211,21 @@ mod tests {
             system_from: Timestamp(from), position: None, valid: Interval::new(Timestamp(from), until).unwrap(),
             cells: Some(StructFields::from([("room".into(), Value::Binary(room.to_vec()))])),
         }
+    }
+
+    #[test]
+    fn interval_sweep_matches_newest_first_probes_across_deletes_and_ties() {
+        let deleted = Version { cells: None, ..put(b"", 3, Timestamp(6)) };
+        let history = [deleted, put(b"a", 1, Timestamp(8)), put(b"b", 3, Timestamp(5)),
+            put(b"c", 6, Timestamp(9)), put(b"d", -2, Timestamp(10))];
+        let span = Interval::new(Timestamp(0), Timestamp(11)).unwrap();
+        let segments: Vec<_> = visible_segments(&history, span).collect();
+        for t in (0..11).map(Timestamp) {
+            let actual = segments.iter().find(|(from, to, _)| *from <= t && t < *to).map(|(_, _, version)| *version);
+            assert_eq!(actual, visible(&history, t));
+        }
+        assert_eq!(segments.iter().map(|(from, to, _)| (from.0, to.0)).collect::<Vec<_>>(),
+            [(0, 1), (1, 3), (6, 8), (8, 9), (9, 10)]);
     }
 
     #[test]

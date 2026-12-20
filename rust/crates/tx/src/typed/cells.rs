@@ -278,6 +278,7 @@ pub(crate) fn visible_versions<'e>(
             }
         }
         covered.cover(lo, hi);
+        if covered.covers(i64::MIN, i64::MAX) { break; }
     }
     Ok(rows)
 }

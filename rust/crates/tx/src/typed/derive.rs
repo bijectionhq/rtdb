@@ -48,28 +48,28 @@ use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
-    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>>;
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
 
     /// The newest-first histories under one logical place's storage prefix.
-    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>>;
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>>;
 
     /// Each row of a catalog table at the write's basis, its events newest first.
-    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>>;
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[StoredEvent]>>;
 
 }
 
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
 /// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
-    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
-    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = epoch_place_range(place);
-        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.clone()).collect())
+        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.as_slice()).collect())
     }
 
-    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
-        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[StoredEvent]>> {
+        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.as_slice()).collect())
     }
 
 }
@@ -123,6 +123,7 @@ fn asserted(
             }
         }
         covered.cover(lo, hi);
+        if covered.covers(i64::MIN, i64::MAX) { break; }
     }
     Ok(asserted)
 }
@@ -162,7 +163,7 @@ pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange
 
 fn place_corpus(
     defined: &Defined, target: &IndexTarget<'_, ColumnDef>, place: &[u8], at: TimedCut,
-    histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
+    histories: impl IntoIterator<Item = impl AsRef<[StoredEvent]>>, erasures: &LineageErasures, snapshot: &Snapshot,
     visibility: Option<&Visibility>,
 ) -> Result<PlaceEpochs> {
     let sources = place_sources(defined, target, place, at, histories, erasures, snapshot, visibility)?;
@@ -171,15 +172,16 @@ fn place_corpus(
 
 fn place_sources(
     defined: &Defined, target: &IndexTarget<'_, ColumnDef>, place: &[u8], at: TimedCut,
-    histories: impl IntoIterator<Item = Vec<StoredEvent>>, erasures: &LineageErasures, snapshot: &Snapshot,
+    histories: impl IntoIterator<Item = impl AsRef<[StoredEvent]>>, erasures: &LineageErasures, snapshot: &Snapshot,
     visibility: Option<&Visibility>,
 ) -> Result<SourceDeltas> {
     let position = at.basis.position();
     let mut sources = SourceDeltas::new();
     let mut entries = Vec::new();
     for history in histories {
+        let history = history.as_ref();
         let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect::<BTreeMap<_, _>>();
-        for held in asserted(defined, &target.key.table, target.key.generation, &history, erasures)? {
+        for held in asserted(defined, &target.key.table, target.key.generation, history, erasures)? {
             signed(target, (position, at.system_time.0), &held.image, Sign::Plus, &held.remaining, true, &mut entries);
         }
         let mut places = text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)?;
@@ -323,7 +325,7 @@ pub(crate) fn derive_write(
                 if epoch_eligible {
                     labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
                 }
-                let held = asserted(defined, table, generation, &history, erasures)?;
+                let held = asserted(defined, table, generation, history, erasures)?;
                 if track_expiry {
                     scheduled.extend(expiry_deadlines(table, &held));
                 }
@@ -439,8 +441,8 @@ pub fn candidate_changes(
             let definition = if header.op == EventOp::Put {
                 Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
             } else {
-                histories.history(&registry, header.iid)?.into_iter().find_map(|prior| match prior.operation {
-                    StoredOperation::Put(stored) => Some(cells::decode_definition(&stored)),
+                histories.history(&registry, header.iid)?.iter().find_map(|prior| match &prior.operation {
+                    StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
                     _ => None,
                 }).transpose()?
             };
@@ -465,7 +467,7 @@ pub fn candidate_changes(
             let header = event.header();
             if seen.insert(header.iid) {
                 let history = histories.history(table, header.iid)?;
-                for prior in asserted(defined, table, generation, &history, erasures)? {
+                for prior in asserted(defined, table, generation, history, erasures)? {
                     change.images.push((at_version, prior.image.row));
                 }
             }
@@ -571,16 +573,16 @@ pub(crate) fn republish_erased_corpora(
     Ok(())
 }
 
-fn place_after_erase(
-    table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &dyn RowHistories,
-) -> Result<BTreeMap<Iid, Vec<StoredEvent>>> {
+fn place_after_erase<'a>(
+    table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &'a dyn RowHistories,
+) -> Result<BTreeMap<Iid, std::borrow::Cow<'a, [StoredEvent]>>> {
     use rtdb_value::place::split_key;
 
     let mut rows = BTreeMap::new();
     if snapshot.contains_table(table) {
         for history in histories.place_rows(table, place)? {
             if let Some(first) = history.first() {
-                rows.insert(first.iid, history);
+                rows.insert(first.iid, std::borrow::Cow::Borrowed(history));
             }
         }
     }
@@ -591,12 +593,13 @@ fn place_after_erase(
                 if matches!(cells.get(ID), Some(Stored::Binary(key))
                     if split_key(key).is_some_and(|(here, _)| here == place)));
             if inserted_here || rows.contains_key(&event.iid) {
-                rows.entry(event.iid).or_default().push(event);
+                rows.entry(event.iid).or_default().to_mut().push(event);
             }
         }
     }
     for history in rows.values_mut() {
-        history.sort_unstable_by_key(|event| std::cmp::Reverse(event.header().precedence()));
+        let order = |event: &StoredEvent| std::cmp::Reverse(event.header().precedence());
+        if !history.is_sorted_by_key(order) { history.to_mut().sort_unstable_by_key(order); }
     }
     Ok(rows)
 }
@@ -1309,16 +1312,16 @@ mod tests {
         struct Histories { definition: StoredEvent, previous: Option<StoredEvent> }
 
         impl RowHistories for Histories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> {
-                Ok(self.previous.iter().cloned().collect())
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
+                Ok(self.previous.as_slice())
             }
 
-            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an already seeded place has no bootstrap read")
             }
 
-            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
-                Ok(vec![vec![self.definition.clone()]])
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<&[StoredEvent]>> {
+                Ok(vec![std::slice::from_ref(&self.definition)])
             }
 
         }
@@ -1403,14 +1406,14 @@ mod tests {
         struct Histories { definition: StoredEvent }
 
         impl RowHistories for Histories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> { Ok(Vec::new()) }
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> { Ok(&[]) }
 
-            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 panic!("an owner of a shared place never recounts its rows")
             }
 
-            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
-                Ok(vec![vec![self.definition.clone()]])
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<&[StoredEvent]>> {
+                Ok(vec![std::slice::from_ref(&self.definition)])
             }
 
         }

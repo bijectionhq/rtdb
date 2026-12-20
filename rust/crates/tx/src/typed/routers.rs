@@ -321,25 +321,25 @@ pub async fn committed_vector_routers(
         table: table.clone(), lo: Vec::new(), hi: Vec::new(),
     }).collect();
     let reads = prefetch(head, storage, &keys, cut, admission).await?;
-    let histories = |table| reads.range(table, &[], &[]).map(|rows| rows.iter().map(|(_, events)| events.clone()).collect::<Vec<_>>());
-    committed_routers(&histories(&lifecycle)?, &histories(&models)?, head.snapshot())
+    use super::derive::RowHistories;
+    committed_routers(&reads.catalog_rows(&lifecycle)?, &reads.catalog_rows(&models)?, head.snapshot())
 }
 
 pub fn committed_routers(
-    lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,
+    lifecycle: &[impl AsRef<[StoredEvent]>], models: &[impl AsRef<[StoredEvent]>], snapshot: &Snapshot,
 ) -> Result<Vec<CommittedRouter>> {
     let models_table = router_models_table();
     let erasures = snapshot.lineage_erasures();
     let masked = masked_router_sections(erasures);
     let mut admitted = BTreeMap::new();
     for history in models {
-        let Some(event) = history.first() else { continue };
+        let Some(event) = history.as_ref().first() else { continue };
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_record()); };
         admitted.insert(id.as_str(), (event.iid, cells));
     }
     lifecycle.iter().filter_map(|history| {
-        let event = history.first()?;
+        let event = history.as_ref().first()?;
         match &event.operation {
             StoredOperation::Put(cells) => Some((cells, event.system_from)),
             _ => None,

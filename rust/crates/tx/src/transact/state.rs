@@ -13,7 +13,7 @@ use crate::record_effect::Effect;
 
 use super::db_writer::{
     DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordRowAddresses, RecordTextWrites, Staged,
-    Version, head_cut, point, stage, visible, whole_table,
+    Version, head_cut, point, stage, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
 use super::*;
@@ -1593,9 +1593,7 @@ pub(crate) trait Rows {
     /// Entities in `range` visible at `at`, counted beyond `range.n` only as far as needed.
     fn count(&self, range: &CountRange, index: &IndexDefinition, at: Timestamp) -> Result<u64>;
 
-    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
-        Ok(visible(&self.history(table, id)?, at).cloned())
-    }
+    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>>;
 
     fn count_at_most(&self, range: &CountRange, default_at: Timestamp) -> Result<bool> {
         let index = checked_count_index(self.meta(), range)?;
@@ -1609,7 +1607,7 @@ pub(crate) fn current_generation(meta: &DbHead, table: &TableRef, history: Vec<V
     let generation = meta.table(table).map_or(0, |definition| definition.generation);
     if generation == 0 { return history; }
     history.into_iter()
-        .filter(|version| version.cells.is_none() || version.written().is_some_and(|basis| basis.position() >= generation))
+        .filter(|version| version.in_generation(generation))
         .collect()
 }
 
@@ -1617,6 +1615,11 @@ impl Rows for View<'_> {
     fn meta(&self) -> &DbHead { &self.head.meta }
     fn reads(&self) -> &Reads<'_> { self.reads }
     fn head(&self) -> Cut { self.cut }
+
+    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
+        let generation = self.meta().table(table).map_or(0, |definition| definition.generation);
+        Ok(Version::visible_event(self.reads.events(table, id)?, generation, at))
+    }
 
     fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
         Ok(current_generation(self.meta(), table, self.reads.history(table, id)?))

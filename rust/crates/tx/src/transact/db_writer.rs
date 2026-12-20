@@ -100,6 +100,24 @@ pub(crate) struct Version {
 }
 
 impl Version {
+    pub(super) fn in_generation(&self, generation: u64) -> bool {
+        generation == 0 || self.cells.is_none() || self.written().is_some_and(|basis| basis.position() >= generation)
+    }
+
+    pub(super) fn visible_event(events: &[StoredEvent], generation: u64, at: Timestamp) -> Option<Self> {
+        for event in events {
+            match &event.operation {
+                StoredOperation::Erase => break,
+                _ if !event.valid_time.contains(at) => continue,
+                StoredOperation::Put(cells) if generation > 0
+                    && crate::typed::cells::written_position(cells).is_none_or(|position| position < generation) => continue,
+                StoredOperation::Put(_) => return Self::from_event(event),
+                StoredOperation::Delete(_) | StoredOperation::Redacted => break,
+            }
+        }
+        None
+    }
+
     fn from_event(event: &StoredEvent) -> Option<Self> {
         let cells = match &event.operation {
             StoredOperation::Put(cells) => Some(cells.clone()),
@@ -131,6 +149,30 @@ impl Version {
 /// Newest first, stopping at the newest erase: nothing before it survives.
 fn versions(events: &[StoredEvent]) -> Vec<Version> {
     events.iter().map_while(Version::from_event).collect()
+}
+
+#[test]
+fn point_probe_matches_generation_filtered_history_at_delete_and_erase_edges() {
+    let event = |from, to, operation| StoredEvent {
+        admission: None, position: None, origin: None, entity_key: None, iid: Iid([1; 16]),
+        system_from: Timestamp(10), commit_position: 8, valid_time: Interval::from_micros(from, to).unwrap(),
+        operation, recency: None,
+    };
+    let put = |at| StoredOperation::Put(StructFields::from([(
+        SystemColumn::WrittenBasis.name().into(), Value::Binary(Basis::new([2; 16], at).to_bytes().to_vec()),
+    )]));
+    let events = [
+        event(3, 5, StoredOperation::DELETE), event(6, 8, StoredOperation::Redacted),
+        event(2, 9, put(2)), event(0, 10, put(1)), event(11, 12, StoredOperation::Erase),
+        event(-1, 15, put(1)),
+    ];
+    for generation in 0..=3 {
+        let mut history = versions(&events);
+        history.retain(|version| version.in_generation(generation));
+        for at in (-1..=15).map(Timestamp) {
+            assert_eq!(Version::visible_event(&events, generation, at).as_ref(), visible(&history, at));
+        }
+    }
 }
 
 fn is_erase_after(event: &StoredEvent, at: Cut) -> bool {
@@ -178,15 +220,15 @@ pub(crate) struct Reads<'a> {
 /// A leader's decision derives its write's index entries from the histories it read: a history it did not read is a
 /// miss, and the decision prefetches it and decides again.
 impl RowHistories for Reads<'_> {
-    fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
+    fn history(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.point(table, iid) }
 
-    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<&[StoredEvent]>> {
         let (lo, hi) = crate::typed::derive::epoch_place_range(place);
-        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.clone()).collect())
+        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.as_slice()).collect())
     }
 
-    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
-        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[StoredEvent]>> {
+        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.as_slice()).collect())
     }
 
 }
@@ -286,9 +328,13 @@ impl<'a> Reads<'a> {
         self.set.seek(table, lo, hi)
     }
 
+    pub(super) fn events(&self, table: &TableRef, id: &EntityId) -> Result<&[StoredEvent]> {
+        self.point(table, self.entity_iid(table, id)?)
+    }
+
     /// Every version of one entity, newest first.
     pub(crate) fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        self.history_iid(table, self.entity_iid(table, id)?)
+        Ok(versions(self.events(table, id)?))
     }
 
     pub(crate) fn history_iid(&self, table: &TableRef, iid: Iid) -> Result<Vec<Version>> {

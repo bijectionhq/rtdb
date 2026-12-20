@@ -9,11 +9,31 @@ use crate::erased_units;
 
 mod tally;
 
-/// The entity's versions this arm wrote, newest first; an erase hides everything before it.
+/// The entity's versions this arm wrote, in write order; an erase hides everything before it.
 #[derive(Default)]
 struct Own {
     erased: bool,
-    versions: Vec<Version>,
+    versions: Vec<LocalVersion>,
+}
+
+/// The append-only effect log owns put cells. A decision needs only their
+/// ordinal to read its own writes, and no payload for a delete.
+struct LocalVersion {
+    valid: Interval,
+    put: Option<usize>,
+}
+
+impl LocalVersion {
+    fn materialize(&self, candidate: &Candidate<'_>) -> Version {
+        let cells = self.put.map(|ordinal| {
+            let Effect::Put { cells, .. } = &candidate.effects[ordinal] else { unreachable!("a local put names its effect"); };
+            cells.clone()
+        });
+        Version {
+            system_from: candidate.cut.system_time, position: Some(candidate.cut.basis.position()),
+            valid: self.valid, cells,
+        }
+    }
 }
 
 /// What a write leaves over its valid time: a put's cells with their expiry, or a removal and the units it depends on.
@@ -29,7 +49,7 @@ pub(super) struct Candidate<'a> {
     /// The metadata this arm takes, which its record carries beside its effects.
     metadata: Metadata,
     effects: Vec<Effect>,
-    own: BTreeMap<(TableRef, EntityId), Own>,
+    own: BTreeMap<TableRef, BTreeMap<EntityId, Own>>,
     touched: BTreeSet<TableRef>,
     declared: BTreeSet<TableRef>,
     scope: Option<&'a LabelScope>,
@@ -62,20 +82,33 @@ impl Rows for Candidate<'_> {
     fn head(&self) -> Cut { self.cut }
 
     fn history(&self, table: &TableRef, id: &EntityId) -> Result<Vec<Version>> {
-        let own = self.own.get(&(table.clone(), id.clone()));
-        let mut history = own.map(|own| own.versions.clone()).unwrap_or_default();
-        if !own.is_some_and(|own| own.erased) {
-            history.extend(self.view.reads.history(table, id)?);
-        }
+        let own = self.own.get(table).and_then(|rows| rows.get(id));
+        let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { self.view.reads.history(table, id)? };
+        let history = match own {
+            Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior).collect(),
+            None => prior,
+        };
         Ok(current_generation(&self.meta, table, history))
+    }
+
+    fn row(&self, table: &TableRef, id: &EntityId, at: Timestamp) -> Result<Option<Version>> {
+        let own = self.own.get(table).and_then(|rows| rows.get(id));
+        // Even a covering local write needs the same predecessor read-set check as history().
+        let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.events(table, id)? };
+        let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
+        if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
+            .find(|version| version.valid.contains(at) && (version.put.is_none() || self.cut.basis.position() >= generation))
+        {
+            return Ok(version.put.map(|_| version.materialize(self)));
+        }
+        Ok(Version::visible_event(prior, generation, at))
     }
 
     fn entities(&self, table: &TableRef) -> Result<Vec<(EntityId, Vec<Version>)>> {
         let mut entities: BTreeMap<EntityId, Vec<Version>> = self.view.reads.table(table)?.into_iter().collect();
-        for ((written, id), own) in &self.own {
-            if written != table { continue; }
+        for (id, own) in self.own.get(table).into_iter().flatten() {
             let prior = entities.remove(id).filter(|_| !own.erased).unwrap_or_default();
-            entities.insert(id.clone(), own.versions.iter().cloned().chain(prior).collect());
+            entities.insert(id.clone(), own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior).collect());
         }
         Ok(entities.into_iter()
             .map(|(id, history)| (id, current_generation(&self.meta, table, history)))
@@ -91,8 +124,8 @@ impl Rows for Candidate<'_> {
             return Ok(self.entities(&range.table)?.iter().filter(|(_, history)| in_range(history)).count() as u64);
         }
         let mut count = self.view.count(range, index, at)?;
-        for (table, id) in self.own.keys() {
-            if *table != range.table { continue; }
+        let table = &range.table;
+        for (id, _) in self.own.get(table).into_iter().flatten() {
             // A row this decision moved to another place was counted at the place it left.
             let vacated = match self.view.reads.vacated_iid(table, id) {
                 Some(iid) => in_range(&current_generation(&self.meta, table, self.view.reads.history_iid(table, iid)?)),
@@ -263,7 +296,7 @@ impl<'a> Candidate<'a> {
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {
-        self.own.entry((table.clone(), id.clone())).or_default()
+        self.own.entry(table.clone()).or_default().entry(id.clone()).or_default()
     }
 
     /// Applies a branch's catalog effects, then its row effects (Pass E §3.2): a definition takes effect at the
@@ -585,29 +618,28 @@ impl<'a> Candidate<'a> {
     /// A put that expires inside its valid interval is a put up to the expiry and a delete after it.
     fn write(&mut self, table: &TableRef, id: EntityId, valid: Interval, written: Written<'_>) -> Result<()> {
         self.remember(table, &id)?;
-        let system_from = self.cut.system_time;
-        let position = Some(self.cut.basis.position());
-        let mut writes = Vec::new();
-        let mut units = BTreeSet::new();
-        match written {
+        let mut writes = [None, None];
+        let empty = BTreeSet::new();
+        let units = match written {
             Written::Put(mut cells, expires_at) => {
                 cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(self.cut.basis.to_bytes().to_vec()));
                 let (live, expired) = put_intervals(valid, expires_at)?;
-                if let Some(span) = live { writes.push((span, Some(cells))); }
-                if let Some(span) = expired { writes.push((span, None)); }
+                writes[0] = live.map(|span| (span, Some(cells)));
+                writes[1] = expired.map(|span| (span, None));
+                &empty
             }
             Written::Delete(carried) => {
-                units.clone_from(carried);
-                writes.push((valid, None));
+                writes[0] = Some((valid, None));
+                carried
             }
-        }
+        };
         let by_column = self.placement(table).column().is_some_and(|column| column != "_id");
-        for (valid, cells) in writes {
-            self.own(table, &id).versions.insert(0, Version { system_from, position, valid, cells: cells.clone() });
+        for (valid, cells) in writes.into_iter().flatten() {
+            let put = cells.as_ref().map(|_| self.effects.len());
+            self.own(table, &id).versions.push(LocalVersion { valid, put });
             self.effects.push(match cells {
                 Some(cells) => Effect::Put { table: table.clone(), valid, cells },
-                // A row of a table placed by another column is deleted at the iid the decision keyed it at (the TTL's
-                // trailing delete follows its put), as `delete_at` deletes it: staging cannot take its place from `_id`.
+                // A TTL delete follows the put at the iid the decision keyed it at.
                 None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid, units: units.clone() },
                 None => Effect::Delete { table: table.clone(), id: id.clone(), valid, units: units.clone() },
             });
@@ -622,9 +654,7 @@ impl<'a> Candidate<'a> {
         &mut self, table: &TableRef, id: EntityId, iid: rtdb_value::id::Iid, valid: Interval, units: &BTreeSet<Vec<u8>>,
     ) -> Result<()> {
         self.remember(table, &id)?;
-        let system_from = self.cut.system_time;
-        let position = Some(self.cut.basis.position());
-        self.own(table, &id).versions.insert(0, Version { system_from, position, valid, cells: None });
+        self.own(table, &id).versions.push(LocalVersion { valid, put: None });
         self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid, units: units.clone() });
         self.touched.insert(table.clone());
         Ok(())
@@ -660,11 +690,9 @@ impl<'a> Candidate<'a> {
     fn present(&self, table: &TableRef, id: &EntityId, valid: Interval, visibility: &DecisionVisibility) -> Result<bool> {
         let history = self.history(table, id)?;
         let mut present = false;
-        for at in endpoints(&history, valid).into_iter().filter(|at| *at < valid.upper()) {
-            if let Some(version) = visible(&history, at) {
-                super::decide::require_version(visibility, &self.meta, table, version)?;
-                present = true;
-            }
+        for (_, _, version) in visible_segments(&history, valid) {
+            super::decide::require_version(visibility, &self.meta, table, version)?;
+            present = true;
         }
         Ok(present)
     }
@@ -678,9 +706,8 @@ impl<'a> Candidate<'a> {
                        definition: &BranchTable, cells: Option<&StructFields<Value>>) -> Result<()> {
         let Some(visibility) = &definition.visibility else { return Ok(()); };
         let history = self.history(table, id)?;
-        let mut labels = endpoints(&history, valid).into_iter().filter(|at| *at < valid.upper())
-            .filter_map(|at| visible(&history, at))
-            .filter_map(|version| visibility.label(version.cells.as_ref()?))
+        let mut labels = visible_segments(&history, valid)
+            .filter_map(|(_, _, version)| visibility.label(version.cells.as_ref()?))
             .map(<[u8]>::to_vec).collect::<BTreeSet<_>>();
         if let Some(cells) = cells {
             labels.insert(visibility.label(cells).ok_or_else(invalid_label)?.to_vec());
@@ -983,7 +1010,6 @@ impl<'a> Candidate<'a> {
             .filter(|(table, definition)| {
                 !definition.constraints.is_empty() && (self.declared.contains(*table) || self.touched.contains(*table))
             })
-            .map(|(table, definition)| (table.clone(), definition.clone()))
             .collect::<Vec<_>>();
         for (table, _) in &constrained {
             require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;
@@ -1011,15 +1037,29 @@ fn constraint_above_writer() -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter).code(), "The constraint is above the writer")
 }
 
-/// In-database branches are retired (OD-ST2): a fork is a sharing fork of the whole database.
-fn endpoints(history: &[Version], within: Interval) -> Vec<Timestamp> {
-    let mut boundaries = BTreeSet::from([within.lower(), within.upper()]);
-    for version in history {
+/// Sweep half-open intervals in time order. The smallest active ordinal is the newest
+/// version, including a delete. Keep every boundary even if the winning version stays put.
+fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item = (Timestamp, Timestamp, &Version)> {
+    let mut edges = Vec::with_capacity(history.len() * 2);
+    for (index, version) in history.iter().enumerate() {
         if let Some(valid) = version.valid.intersection(within) {
-            boundaries.extend([valid.lower(), valid.upper()]);
+            edges.push((valid.lower(), true, index));
+            edges.push((valid.upper(), false, index));
         }
     }
-    boundaries.into_iter().collect()
+    edges.sort_unstable();
+    let mut edges = edges.into_iter().peekable();
+    let mut active = BTreeSet::new();
+    std::iter::from_fn(move || {
+        while let Some((from, starts, index)) = edges.next() {
+            if starts { active.insert(index); } else { active.remove(&index); }
+            let &(to, _, _) = edges.peek()?;
+            if from < to && let Some(&first) = active.first() && history[first].cells.is_some() {
+                return Some((from, to, &history[first]));
+            }
+        }
+        None
+    })
 }
 
 fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {

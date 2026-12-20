@@ -165,17 +165,17 @@ mod tests {
         }
 
         impl RowHistories for PredecessorHistories {
-            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> {
+            fn history(&self, _: &TableRef, _: Iid) -> Result<&[StoredEvent]> {
+                Ok(&[])
+            }
+
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<&[StoredEvent]>> {
                 Ok(Vec::new())
             }
 
-            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
-                Ok(Vec::new())
-            }
-
-            fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+            fn catalog_rows(&self, table: &TableRef) -> Result<Vec<&[StoredEvent]>> {
                 if *table == self.registry {
-                    Ok(vec![vec![self.definition.clone()]])
+                    Ok(vec![std::slice::from_ref(&self.definition)])
                 } else {
                     Ok(Vec::new())
                 }
