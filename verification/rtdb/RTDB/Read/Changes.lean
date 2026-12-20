@@ -174,4 +174,12 @@ theorem shared_posting_survives (slot : Nat) :
     postingCount [slot, slot] slot - 1 = 1 := by
   simp [postingCount]
 
+/-- Candidate projection precedes label admission. A metadata-only edit
+may be the sole reason to consult the scoped delivery judge. -/
+theorem applied_candidates (rows series : List Nat) (place : Nat) :
+    place ∈ rows ++ series ↔ place ∈ rows ∨ place ∈ series := List.mem_append
+
+theorem series_only_retraction (place : Nat) :
+    place ∉ ([] : List Nat) ∧ place ∈ ([] : List Nat) ++ [place] := by simp
+
 end RTDB.Read.Changes

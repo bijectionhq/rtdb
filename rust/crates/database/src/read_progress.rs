@@ -250,7 +250,27 @@ impl AppliedFeedWatch<'_> {
             self.watch.tables.contains_key(table) || self.watch.witness_tables.contains_key(table)
         }) || index.row_addresses(Version(after + 1)..=Version(through))
             .any(|commit| commit.touches().any(|(table, place)| self.observes(table, place)))
+            || series_touches(index.instant_series(), self.keys, after, through)
+                .any(|(table, place)| self.observes(&table, Some(place)))
     }
+}
+
+/// Series edits are transaction metadata, so a series-only commit can
+/// carry no row slots. Probe the same retained events that delivery reads.
+/// This is only a candidate, never authority to disclose a label or image.
+fn series_touches<'a>(
+    manifest: &'a rtdb_fold_persisted::history::InstantSeriesManifest,
+    keys: &'a rtdb_keys::lineage::LineageKeys, after: u64, through: u64,
+) -> impl Iterator<Item = (TableRef, Iid)> + 'a {
+    use rtdb_value::coord::Version;
+    use std::ops::Bound::{Excluded, Included};
+    manifest.events.range((Excluded(Version(after)), Included(Version(through))))
+        .flat_map(|(_, edits)| edits)
+        .map(move |(_, edit)| {
+            let table = edit.table.table_ref();
+            let place = keys.change_place(&table, &edit.place);
+            (table, place)
+        })
 }
 
 fn activity_uncertain(head: &HeadState, after: u64) -> bool {
@@ -296,6 +316,8 @@ impl FeedActivity {
         }
         let index = head.meta.index();
         self.touches.extend(index.changed_tables_after(Version(after)).cloned().map(FeedTouch::Table));
+        self.touches.extend(series_touches(index.instant_series(), head.snapshot().lineage_keys(), after, through)
+            .map(|(table, place)| FeedTouch::Place(table, place)));
         self.touches.extend(index.row_addresses(Version(after + 1)..=Version(through)).flat_map(|commit| {
             commit.touches().map(|(table, place)| {
                 place.map_or_else(|| FeedTouch::Table(table.clone()), |place| FeedTouch::Place(table.clone(), place))
@@ -394,6 +416,34 @@ pub(crate) async fn check_erased_since(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn series_only_activity_includes_retractions_and_replacements_at_the_exclusive_resume() {
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_value::coord::Version;
+    let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
+    let mut manifest = rtdb_fold_persisted::history::InstantSeriesManifest::default();
+    let edit = |label: &[u8], op| Edit {
+        table: rtdb_typed::model::TableName::new("app", "series").unwrap(),
+        place: b"home".to_vec(), series_id: vec![1], key_payload: vec![2], label: label.to_vec(), op,
+    };
+    manifest.record_edits(Version(2), &[edit(b"A", Op::Span { from: 5, to: Some(11) })]);
+    manifest.record_edits(Version(3), &[edit(b"B", Op::Put(Sample {
+        at_micros: 5, accepted_micros: Some(3), expires_after_micros: None, expires_micros: None,
+        value: vec![3], label: b"B".to_vec(), units: Default::default(),
+    })), edit(b"B", Op::Point(5))]);
+    let table = TableRef::new("app", "series");
+    let place = keys.change_place(&table, b"home");
+    let mut watch = FeedWatch::default();
+    watch.place(table.clone(), b"home", WatchChange::Register);
+    let applied = AppliedFeedWatch { watch: &watch, keys: &keys };
+    assert!(series_touches(&manifest, &keys, 1, 2).any(|(t, p)| applied.observes(&t, Some(p))));
+    let mut activity = FeedActivity::default();
+    for (t, p) in series_touches(&manifest, &keys, 2, 3) { activity.record(FeedTouch::Place(t, p)); }
+    assert_eq!(activity.touches().cloned().collect::<Vec<_>>(), [FeedTouch::Place(table, place)]);
+    assert!(series_touches(&manifest, &keys, 3, 4).next().is_none());
 }
 
 #[cfg(test)]
