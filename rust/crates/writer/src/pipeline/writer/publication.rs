@@ -351,7 +351,7 @@ impl WriterCore {
             self.retire_staged_payload_keys().await?;
             return Ok(prior.released_bytes.get());
         }
-        let key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let key = id.receipt_key();
         let read = TransactState::receipt_read_key(&key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_unconsumed_publication(reads, &key)
@@ -420,7 +420,7 @@ impl WriterCore {
     }
 
     async fn require_open_publication(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
-        let key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let key = id.receipt_key();
         let read = TransactState::receipt_read_key(&key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_open_publication(reads, &key)
@@ -447,14 +447,14 @@ impl WriterCore {
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
-        use rtdb_tx::publication::{publish_intent, receipt_key};
+        use rtdb_tx::publication::publish_intent;
 
         self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
             return Err(no_writer().with_prior_use_unknown());
         }
-        let key = receipt_key(&id.principal, &id.key);
+        let key = id.receipt_key();
         let client_admission_tag = write_admission.as_ref().and_then(|admission| admission.client_tag.clone());
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),

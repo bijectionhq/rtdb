@@ -217,7 +217,7 @@ impl GuardedWrite {
         submit.resolve_literal_unions();
         let (publication_manifest, publication_intent) = publication.unzip();
         Self {
-            key: crate::adapter::submission_key(&principal, &submit.retry_key, publication_manifest),
+            key: rtdb_typed::submit::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),

@@ -502,7 +502,7 @@ class ProtocolsShellTests(ShellCase):
             ("publication pages use the same ordered receipt and bind its request",
              "let reply = self.publish_parts(target, request, tag, generation_lease).await?;", "let reply = proto::SubmitReply::default();"),
             ("publication pages use the same ordered receipt and bind its request",
-             "rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
+             "rtdb_typed::submit::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
             ("publication pages use the same ordered receipt and bind its request",
              "request_sha256: Bytes::copy_from_slice(&request_sha256)", "request_sha256: Bytes::new()"),
             ("a caller can check the authenticated reply against its exact publication request",

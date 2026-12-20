@@ -227,13 +227,23 @@ impl WriteCall {
             self.publish_scope(writer.epoch.0).await?;
         }
         let principal = id.principal;
-        let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let retry_key = id.receipt_key();
         let (visibility, write_admission) = self.submit_admission(RightSet::only(Right::Write), tag).map_err(publish_refusal)?;
-        let (receipt, exact) = self.attachment().adapter_publish(
+        let published = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
             id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, self.descendant_reader.clone(), &self.cancellation,
         )
-            .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
+            .await;
+        let (receipt, exact) = match published {
+            Ok(published) => published,
+            Err(error) => {
+                if error.prior_use_unknown() {
+                    return Err(writer_refusal(Verb::Publish, error));
+                }
+                let effect = effect_for(Verb::Publish, &reason_for_anomaly(&error), true);
+                return Err(status_from_anomaly(error, self.settled_effect(&retry_key, effect).await));
+            }
+        };
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
             .map_err(publish_refusal)?;
         self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await
@@ -250,7 +260,7 @@ impl WriteCall {
     ) -> Result<PublicationPages, Status> {
         let request_sha256 = rtdb_adapter_api::evidence::publication::request_digest(&request);
         let manifest = request.manifest.clone();
-        let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
+        let receipt_key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &target.key);
         let reply = self.publish_parts(target, request, tag, generation_lease).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into_bytes().into(), request_sha256, reply, memory)
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;

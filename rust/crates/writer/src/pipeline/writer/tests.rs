@@ -522,10 +522,100 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
 }
 
+/// A typed submission carries its window in `within`, not in the request's own window, and the arm's fence judges that one.
+#[tokio::test]
+async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+    use rtdb_tx::publication;
+    use rtdb_typed::submit::{Evidence, HistoryWindow};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let database = writer.writes().adapter_writer().await.unwrap().db_log;
+    let cut = writer.head().cut();
+    let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    let request = settling_key(rtdb_typed::submit::receipt_key(&principal, &key).as_bytes());
+    writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000), PinClass::Durable,
+        PinTerms { settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence }), account: None }).await.unwrap();
+    let submit = |before| {
+        let mut submit = publication::join(database, key.clone(), Some(HistoryWindow::Before(before)), []).unwrap();
+        submit.ops.push(adapter::Mutation::SetGlobal { key: b"armed".to_vec(), value_digest: [5; 32] });
+        submit
+    };
+
+    let late = writer.apply_transaction(&GuardedWrite::adapter(principal, submit(Timestamp(fence.0 + 1)))).await.unwrap_err();
+    assert_eq!(late.code, crate::errors::PIN_REQUEST_OUTSIDE_FENCE);
+    let applied = writer.apply_transaction(&GuardedWrite::adapter(principal, submit(fence))).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(writer.head().meta.pin("placed").map(|pin| pin.settling), Some(None), "its receipt records the placement");
+}
+
+/// An attempt too large for an inline Submit is published. Its pins are armed on its retry key, whichever verb orders it.
+#[tokio::test]
+async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, HistoryWindow};
+
+    for applies in [true, false] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+        let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
+        let cut = writer.head().cut();
+        let request = settling_key(rtdb_typed::submit::receipt_key(&id.principal, &id.key).as_bytes());
+        let fence = Timestamp(cut.system_time.0 + 30_000_000);
+        for (name, on) in [("placed", SettlesOn::Refusal), ("released", SettlesOn::Commit)] {
+            writer.forks().pin_feed(name, cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000), PinClass::Durable,
+                PinTerms { settling: Some(PinSettling { request, on, fence }), account: None }).await.unwrap();
+        }
+        let part = PartKey { cell: PartCell::HOME, name: vec![1] };
+        let staged = writer.stage_publication_part(admission, &id, part, None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 2).await.unwrap();
+        let within = Some(HistoryWindow::Before(if applies { fence } else { Timestamp(1) }));
+        let receipt = writer.publish_publication(admission, &id, staged.manifest, None, within, DecisionVisibility::unrestricted()).await.unwrap();
+        assert_eq!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), applies);
+        let held = |name| writer.head().meta.pin(name).map(|pin| pin.settling);
+        assert_eq!(held("placed"), applies.then_some(None), "an applied receipt records the placement and a refused one frees it");
+        assert_eq!(held("released"), (!applies).then_some(None), "the applied receipt frees the pin its commit releases");
+    }
+}
+
+/// A Publish of a key an inline Submit was received under applies nothing, and its staged parts stay releasable.
+#[tokio::test]
+async fn one_retry_key_applies_once_whichever_verb_orders_it() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{self, Part, PartCell, PartKey, PublicationId};
+    use rtdb_typed::submit::{Evidence, Refusal};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+    let key = rtdb_value::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
+    let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
+    let at = PartKey { cell: PartCell::HOME, name: vec![1] };
+    let staged = writer.stage_publication_part(admission, &id, at, None, Part::new(Vec::new(), Vec::new(), None).unwrap(), 2).await.unwrap();
+    let mut submit = publication::join(id.database, id.key.clone(), None, []).unwrap();
+    submit.ops.push(adapter::Mutation::SetGlobal { key: b"inline".to_vec(), value_digest: [5; 32] });
+    let inline = writer.apply_transaction(&GuardedWrite::adapter(id.principal, submit)).await.unwrap();
+    assert!(matches!(inline.adapter, Some(Evidence::Applied { .. })));
+    let published = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(published.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))), "the key already has its receipt: {:?}", published.adapter);
+    assert_eq!(writer.head().cut().basis, inline.basis);
+    assert!(writer.abandon_publication(admission, &id, staged.manifest).await.unwrap() > 0);
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+}
+
 #[tokio::test]
 async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_tx::publication::{self, Part, PartCell, PartKey, PublicationId};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal};
     use rtdb_value::coord::{DatabaseId, LogId};
 
@@ -543,7 +633,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     assert_eq!(head.cut.through, receipt.basis.version());
     assert!(receipt.basis.version() > before.basis.version());
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
-    let key = publication::receipt_key(&id.principal, &id.key);
+    let key = id.receipt_key();
     drop(writer);
     let mut writer = cell.writer(DATABASE, 2).await;
     let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
@@ -554,6 +644,11 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     let replayed = writer.publish_publication(admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed, reopened);
+    let before_inline = writer.head().cut();
+    let inline = rtdb_tx::publication::join(id.database, id.key.clone(), None, [&part]).unwrap();
+    let conflict = writer.apply_transaction(&GuardedWrite::adapter(id.principal, inline)).await.unwrap();
+    assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+    assert_eq!(writer.head().cut().basis, before_inline.basis);
     for (manifest, tail, within) in [
         ([0; 32], None, None),
         (staged.manifest, Some(&part), None),

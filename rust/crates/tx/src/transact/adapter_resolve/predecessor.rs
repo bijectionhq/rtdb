@@ -147,7 +147,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: RetryIdentity,
-    publication_manifest: Option<[u8; 32]>,
     definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
@@ -187,7 +186,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             generation_floors: view.meta().generation_floors().clone(),
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
-            head, key, publication_manifest: request.publication_manifest,
+            head, key,
             definitions: std::sync::Arc::new(BTreeMap::new()), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
@@ -623,7 +622,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
-        if crate::adapter::submission_key(principal, key, self.publication_manifest) != self.key {
+        if rtdb_typed::submit::receipt_key(principal, key) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }
         Ok(None)

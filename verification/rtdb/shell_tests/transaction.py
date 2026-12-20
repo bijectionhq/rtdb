@@ -2307,7 +2307,7 @@ class TransactionShellTests(ShellCase):
             ("let Some(edit) = edit else { return Ok(staged); };",),
         )
         self.check_rejected_replacements(
-            shell, "a missing Publish intent occupies its key and returns the original position as unverifiable",
+            shell, "a redacted receipt occupies its key and returns the original position as unverifiable",
             "(false, None) => ReceiptState::Redacted { position: self.receipt.basis.position() },",
             ("(false, None) => ReceiptState::Absent,",),
         )
@@ -2378,9 +2378,8 @@ class TransactionShellTests(ShellCase):
              "if part.encode() != bytes { return Err(PartError::InvalidEncoding); }", ""),
             ("publication fingerprints commit to the manifest and ordered submission",
              ".chain_update(manifest).chain_update(submit)", ".chain_update(submit)"),
-            ("ordinary submits and publication receipts use distinct keys",
-             "Some(_) => crate::publication::receipt_key(principal, key),",
-             "Some(_) => rtdb_typed::submit::receipt_key(principal, key),"),
+            ("Submit and Publish share the principal-scoped receipt key",
+             "rtdb_typed::submit::receipt_key(&self.principal, &self.key)", "self.key.clone()"),
             ("an exact Publish retry answers before opening released staging pages",
              "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
             ("the retained Publish intent must match before the original receipt is returned",

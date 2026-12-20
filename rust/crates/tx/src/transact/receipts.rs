@@ -331,13 +331,11 @@ impl TransactState {
             let Some(retained) = find_receipt(reads, key, None)? else { return Ok(()); };
             // A redacted row hides whether it recorded a refusal, so it never releases held stock.
             let stored = retained.body()?;
-            if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) { return Ok(()); }
+            // An inline Submit of the key consumed no staged part.
+            if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) || stored.publication_intent.is_none() { return Ok(()); }
             let meta = &self.head().meta;
             let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             if Retained::Body(&stored).expired(key, retention, meta.effective_retry_floor()) { return Err(expired_publication()); }
-            if stored.publication_intent.is_none() {
-                return Err(crate::ledger::retry_unverifiable(stored.receipt.basis.position()));
-            }
             Err(conflicting_key())
         })
     }
@@ -354,6 +352,9 @@ impl TransactState {
             let expired = retained.as_ref().expired(key, retention, meta.effective_retry_floor());
             // A redacted row still occupies the key when its authenticated intent is unavailable.
             let step = match &retained {
+                // A live inline receipt belongs to a different request even when its effects match the staged body.
+                Retained::Body(stored) if !expired && stored.publication_intent.is_none() =>
+                    decide_receipt(ReceiptState::Comparable { fingerprint_matches: false, recorded: () }),
                 Retained::Body(stored) => stored.decide(expired, stored.publication_intent, intent),
                 Retained::Redacted { position, .. } => decide_redacted(expired, *position),
                 Retained::Expired { .. } => decide_receipt(ReceiptState::Expired),
