@@ -921,7 +921,7 @@ theorem a_loss_without_a_successor_retires_its_roots :
 
 end Controls
 
-/-- One key under one retirement identity. A successful reserve CAS
+/- One key under one retirement identity. A successful reserve CAS
 changes the pending register. Compatible joins retain that bit. A collector
 can remove the record only after provider erase, and an erased immutable
 name is never allocated again. -/

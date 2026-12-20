@@ -724,12 +724,12 @@ theorem rejected_acquire_bounds_close {cap name : Nat} {evict : List Entry → L
     List.any_eq_true.mpr ⟨(name, old), present, by simp⟩
   apply List.mem_filter.mpr
   constructor
-  · simp only [record, found, if_true]
+  · simp only [record, found, ite_true]
     exact List.mem_map.mpr ⟨(name, old), present, by simp⟩
   · cases old with
     | none => exact (Logkeeper.Lease.liveAt_iff _ _).mpr early
     | some prior =>
-      exact (Logkeeper.Lease.liveAt_iff _ _).mpr (lt_of_lt_of_le early (le_max_right prior expiry))
+      exact (Logkeeper.Lease.liveAt_iff _ _).mpr (Int.lt_of_lt_of_le early (Int.le_max_right prior expiry))
 
 theorem replay_keeps_other {cap name : Nat} {evict : List Entry → List Entry}
     {lo expiry : Option Int} {xs : List Entry} {old other : Entry}
@@ -738,7 +738,7 @@ theorem replay_keeps_other {cap name : Nat} {evict : List Entry → List Entry}
     other ∈ record cap evict lo xs name expiry := by
   have found : (survivors lo xs).any (fun e => e.1 == name) = true :=
     List.any_eq_true.mpr ⟨old, present, by simp [same]⟩
-  simp only [record, found, if_true]
+  simp only [record, found, ite_true]
   exact List.mem_map.mpr ⟨other, live, by simp [distinct]⟩
 
 theorem room_keeps_survivors {cap name : Nat} {evict : List Entry → List Entry}
@@ -750,13 +750,10 @@ theorem room_keeps_survivors {cap name : Nat} {evict : List Entry → List Entry
 
 theorem replay_deadline (x y : Int) :
     merge (merge (some x) (some y)) (some y) = some (max x y) := by
-  simp [merge, max_assoc]
+  simp [merge, Int.max_assoc]
 
 theorem missing_floor (xs : List Entry) : survivors none xs = xs := by
-  induction xs with
-  | nil => rfl
-  | cons e xs ih =>
-    simpa [survivors, holds] using congrArg (List.cons e) ih
+  simp [survivors, holds]
 
 -- In expiry order, the production victim is the head. Moving eviction
 -- ahead of the existing-name decision loses name 1 on replay of name 2.
