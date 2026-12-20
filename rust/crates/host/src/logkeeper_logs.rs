@@ -43,7 +43,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
     ) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
         Box::pin(async move {
             // This is the pinned Logkeeper locator. The wrapping pool can change after Move.
-            let path = format!("db/{:032x}/seg/{:032x}", db.0, segment.0);
+            let path = keyhome::seg_path(db.0, segment.0);
             if !matches!(self.0.read(&path).await, Err(keyhome::Error::Punctured)) {
                 return KeyTombstone::Pending;
             }
@@ -60,14 +60,13 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
         use logkeeper_contract::{Refusal, SegmentId};
 
         Box::pin(async move {
-            let prefix = format!("db/{:032x}/seg/", db.0);
+            let prefix = keyhome::seg_prefix(db.0);
             let paths = self.0.unretired(&prefix).await.map_err(|error| rtdb_log::log_error(match error {
                 keyhome::Error::Denied { operation, object } => Refusal::StorageDenied { operation, object },
                 _ => Refusal::Unreachable,
             }))?;
             paths.iter().map(|path| {
-                path.strip_prefix(&prefix).filter(|name| name.len() == 32)
-                    .and_then(|name| u128::from_str_radix(name, 16).ok()).map(SegmentId)
+                keyhome::parse_canonical_segment_name(&prefix, path).map(SegmentId)
                     .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
             }).collect()
         })
@@ -82,8 +81,8 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
         use logkeeper_contract::{Refusal, SegmentId};
 
         Box::pin(async move {
-            let prefix = format!("db/{:032x}/seg/", db.0);
-            let after_path = after.map(|segment| format!("{prefix}{:032x}", segment.0));
+            let prefix = keyhome::seg_prefix(db.0);
+            let after_path = after.map(|segment| keyhome::seg_path(db.0, segment.0));
             let page = self
                 .0
                 .unretired_page(&prefix, after_path.as_deref(), limit)
@@ -95,13 +94,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
                     _ => Refusal::Unreachable,
                 }))?;
             let parse_seg = |path: &str| {
-                path.strip_prefix(&prefix)
-                    .filter(|name| {
-                        name.len() == 32
-                            && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-                    })
-                    .and_then(|name| u128::from_str_radix(name, 16).ok())
-                    .map(SegmentId)
+                keyhome::parse_canonical_segment_name(&prefix, path).map(SegmentId)
                     .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
             };
             let segments = page.paths.iter().map(|path| parse_seg(path)).collect::<Result<Vec<_>>>()?;

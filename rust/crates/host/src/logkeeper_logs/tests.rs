@@ -161,6 +161,18 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
     assert!(home.read(&format!("db/{:032x}/seg/{:032x}", db.db.0, segment.0)).await.unwrap().is_some());
 }
 
+#[tokio::test]
+async fn neither_sweep_can_redirect_an_unretired_alias_to_a_tombstoned_key() {
+    let home = test_key_home().await;
+    let db = logkeeper_contract::DbId(7);
+    let canonical = keyhome::seg_path(db.0, 10);
+    home.commit(&canonical, keyhome::Change::Retire).await.unwrap();
+    home.commit(&canonical.replace('a', "A"), keyhome::Change::Create(b"other")).await.unwrap();
+    let port = SegmentKeyHome(home);
+    assert!(port.unretired(db).await.is_err());
+    assert!(port.unretired_page(db, None, 2).await.is_err());
+}
+
 async fn test_key_home() -> Arc<keyhome::KeyHome> {
     Arc::new(keyhome::KeyHome::open(
         logkeeper_testkit::TEST_DOMAIN,
