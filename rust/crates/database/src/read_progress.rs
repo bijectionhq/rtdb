@@ -8,6 +8,7 @@ use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_with
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
+use rtdb_value::id::{Iid, TableRef};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -109,47 +110,114 @@ pub struct InflightBasis {
     masks: Arc<LineageErasures>,
 }
 
-/// The table and place selection driving an attached feed's applied wake.
+/// A registration contributes each of its postings once. Only its owner
+/// removes it, including when a witness detaches before its rows drain.
+#[derive(Clone, Copy)]
+pub enum WatchChange { Register, Withdraw }
+
+impl WatchChange {
+    fn count(self, count: &mut usize) {
+        *count = match self {
+            Self::Register => count.checked_add(1).expect("feed registration count fits in memory"),
+            Self::Withdraw => count.checked_sub(1).expect("withdrawing a live posting"),
+        };
+    }
+
+    fn post<K: Ord>(self, postings: &mut BTreeMap<K, usize>, key: K) {
+        use std::collections::btree_map::Entry;
+        match postings.entry(key) {
+            Entry::Vacant(slot) => {
+                let mut count = 0;
+                self.count(&mut count);
+                slot.insert(count);
+            }
+            Entry::Occupied(mut slot) => {
+                self.count(slot.get_mut());
+                if *slot.get() == 0 { slot.remove(); }
+            }
+        }
+    }
+}
+
+/// The passive applied-wake index. A broader registration never overwrites
+/// narrower registrations that will outlive it.
 #[derive(Default)]
 pub struct FeedWatch {
-    tables: BTreeMap<rtdb_value::id::TableRef, WatchedPlaces>,
-    witness_tables: BTreeSet<rtdb_value::id::TableRef>,
-    router_tables: BTreeSet<rtdb_value::id::TableRef>,
-    /// A keyed lane revision or certificate boundary is not represented by row addresses.
-    pub control_progress: bool,
+    tables: BTreeMap<TableRef, WatchedPlaces>,
+    witness_tables: BTreeMap<TableRef, usize>,
+    router_tables: BTreeMap<TableRef, usize>,
+    control: usize,
 }
 
 #[derive(Default)]
 struct WatchedPlaces {
-    whole: bool,
-    logical: BTreeSet<Vec<u8>>,
-    digests: BTreeSet<rtdb_value::id::Iid>,
-    translated: OnceLock<BTreeSet<rtdb_value::id::Iid>>,
+    whole: usize,
+    logical: BTreeMap<Vec<u8>, usize>,
+    digests: BTreeMap<Iid, usize>,
+    translated: OnceLock<Translated>,
+}
+
+/// Translation is lazy until the first receipt probe. The feed stays in
+/// one lineage. A later registration edits the same translation in place.
+struct Translated {
+    keys: rtdb_keys::lineage::LineageKeys,
+    places: BTreeMap<Iid, usize>,
+}
+
+impl WatchedPlaces {
+    fn observes(&self, keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, place: Option<Iid>) -> bool {
+        self.whole != 0 || place.is_none_or(|place| {
+            self.digests.contains_key(&place) || self.translated.get_or_init(|| {
+                let mut places = BTreeMap::<Iid, usize>::new();
+                for (name, count) in &self.logical {
+                    *places.entry(keys.change_place(table, name)).or_default() += *count;
+                }
+                Translated { keys: keys.clone(), places }
+            }).places.contains_key(&place)
+        })
+    }
 }
 
 impl FeedWatch {
-    pub fn whole(&mut self, table: rtdb_value::id::TableRef) {
-        self.tables.entry(table).or_default().whole = true;
+    fn amend(&mut self, table: TableRef, edit: impl FnOnce(&mut WatchedPlaces, &TableRef)) {
+        let places = self.tables.entry(table.clone()).or_default();
+        edit(places, &table);
+        if places.whole == 0 && places.logical.is_empty() && places.digests.is_empty() {
+            self.tables.remove(&table);
+        }
     }
 
-    pub fn place(&mut self, table: rtdb_value::id::TableRef, place: &[u8]) {
-        self.tables.entry(table).or_default().logical.insert(place.to_vec());
+    pub fn whole(&mut self, table: TableRef, change: WatchChange) {
+        self.amend(table, |places, _| change.count(&mut places.whole));
     }
 
-    pub fn place_digest(&mut self, table: rtdb_value::id::TableRef, place: rtdb_value::id::Iid) {
-        self.tables.entry(table).or_default().digests.insert(place);
+    pub fn place(&mut self, table: TableRef, place: &[u8], change: WatchChange) {
+        self.amend(table, |places, table| {
+            change.post(&mut places.logical, place.to_vec());
+            if let Some(translated) = places.translated.get_mut() {
+                change.post(&mut translated.places, translated.keys.change_place(table, place));
+            }
+        });
     }
 
-    pub fn witness_table(&mut self, table: rtdb_value::id::TableRef) {
-        self.witness_tables.insert(table);
+    pub fn place_digest(&mut self, table: TableRef, place: Iid, change: WatchChange) {
+        self.amend(table, |places, _| change.post(&mut places.digests, place));
     }
 
-    pub fn router_table(&mut self, table: rtdb_value::id::TableRef) {
-        self.router_tables.insert(table);
+    pub fn witness_table(&mut self, table: TableRef, change: WatchChange) {
+        change.post(&mut self.witness_tables, table);
     }
 
-    pub fn watches_router_table(&self, table: &rtdb_value::id::TableRef) -> bool {
-        self.router_tables.contains(table)
+    pub fn router_table(&mut self, table: TableRef, change: WatchChange) {
+        change.post(&mut self.router_tables, table);
+    }
+
+    pub fn control(&mut self, change: WatchChange) { change.count(&mut self.control); }
+
+    pub(crate) fn control_progress(&self) -> bool { self.control != 0 }
+
+    pub fn watches_router_table(&self, table: &TableRef) -> bool {
+        self.router_tables.contains_key(table)
     }
 
     pub(crate) fn applied<'a>(&'a self, head: &'a HeadState) -> AppliedFeedWatch<'a> {
@@ -167,13 +235,7 @@ impl AppliedFeedWatch<'_> {
     pub(crate) fn watches_router(&self) -> bool { !self.watch.router_tables.is_empty() }
 
     pub(crate) fn observes(&self, table: &rtdb_value::id::TableRef, place: Option<rtdb_value::id::Iid>) -> bool {
-        self.watch.tables.get(table).is_some_and(|places| {
-            places.whole || place.is_none_or(|place| {
-                places.digests.contains(&place) || places.translated.get_or_init(|| {
-                    places.logical.iter().map(|name| self.keys.change_place(table, name)).collect()
-                }).contains(&place)
-            })
-        })
+        self.watch.tables.get(table).is_some_and(|places| places.observes(self.keys, table, place))
     }
 
     /// Inspect writer receipts in this newly applied window. Unknown locations are table-wide.
@@ -185,7 +247,7 @@ impl AppliedFeedWatch<'_> {
         }
         let index = head.meta.index();
         index.changed_tables_after(Version(after)).any(|table| {
-            self.watch.tables.contains_key(table) || self.watch.witness_tables.contains(table)
+            self.watch.tables.contains_key(table) || self.watch.witness_tables.contains_key(table)
         }) || index.row_addresses(Version(after + 1)..=Version(through))
             .any(|commit| commit.touches().any(|(table, place)| self.observes(table, place)))
     }
@@ -332,6 +394,34 @@ pub(crate) async fn check_erased_since(
             "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
             deadline.0, error.code))),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn withdrawal_preserves_shadowed_shared_and_translated_postings() {
+    use WatchChange::{Register, Withdraw};
+    let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
+    let table = TableRef::new("app", "series");
+    let home = keys.change_place(&table, b"home");
+    let away = keys.change_place(&table, b"away");
+    let sees = |watch: &FeedWatch, place| watch.tables.get(&table)
+        .is_some_and(|places| places.observes(&keys, &table, Some(place)));
+    let mut watch = FeedWatch::default();
+    watch.place(table.clone(), b"home", Register);
+    assert!(sees(&watch, home));
+    watch.whole(table.clone(), Register);
+    watch.place(table.clone(), b"away", Register);
+    watch.place(table.clone(), b"home", Register);
+    watch.place(table.clone(), b"home", Withdraw);
+    watch.whole(table.clone(), Withdraw);
+    assert!(sees(&watch, home) && sees(&watch, away));
+    watch.place_digest(table.clone(), home, Register);
+    watch.place(table.clone(), b"home", Withdraw);
+    assert!(sees(&watch, home));
+    watch.place_digest(table.clone(), home, Withdraw);
+    assert!(!sees(&watch, home) && sees(&watch, away));
+    watch.place(table.clone(), b"away", Withdraw);
+    assert!(watch.tables.is_empty());
 }
 
 #[cfg(test)]

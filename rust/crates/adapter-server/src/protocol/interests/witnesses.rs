@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch};
+use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
 use logkeeper_contract::effects::WallTime;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_typed::interest::WitnessInterest;
@@ -41,6 +41,15 @@ impl Places {
 }
 
 impl WatchedWitness {
+    fn amend_watch(&self, watch: &mut FeedWatch, change: WatchChange) {
+        for (table, places) in &self.dependencies {
+            watch.witness_table(table.clone(), change);
+            if self.router_tables.contains(table) { watch.router_table(table.clone(), change); }
+            if places.whole { watch.whole(table.clone(), change); }
+            for &place in &places.exact { watch.place_digest(table.clone(), place, change); }
+        }
+    }
+
     pub fn new(interest: WitnessInterest, keys: &LineageKeys) -> Self {
         let selection = interest.evidence.selection();
         let data = selection.table.table_ref();
@@ -96,7 +105,6 @@ impl WatchedWitness {
 struct TableWitnesses {
     all: BTreeSet<InterestId>,
     whole: BTreeSet<InterestId>,
-    router: BTreeSet<InterestId>,
     places: HashMap<Iid, BTreeSet<InterestId>>,
 }
 
@@ -109,29 +117,29 @@ pub(super) struct Witnesses {
 }
 
 impl Witnesses {
-    pub(super) fn insert(&mut self, id: InterestId, witness: &WatchedWitness) {
-        self.live.insert(id);
+    pub(super) fn insert(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) {
+        assert!(self.live.insert(id), "a new witness has a fresh registration");
+        witness.amend_watch(watch, WatchChange::Register);
         self.fresh.insert(id);
         for (table, places) in &witness.dependencies {
             let watchers = self.tables.entry(table.clone()).or_default();
             watchers.all.insert(id);
             if places.whole { watchers.whole.insert(id); }
-            if witness.router_tables.contains(table) { watchers.router.insert(id); }
             for &place in &places.exact {
                 watchers.places.entry(place).or_default().insert(id);
             }
         }
     }
 
-    pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness) {
+    pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) {
         if !self.live.remove(&id) { return; }
+        witness.amend_watch(watch, WatchChange::Withdraw);
         self.fresh.remove(&id);
         self.rechecks.remove(id);
         for (table, places) in &witness.dependencies {
             let watchers = self.tables.get_mut(table).expect("a witness indexes its tables");
             watchers.all.remove(&id);
             watchers.whole.remove(&id);
-            watchers.router.remove(&id);
             for place in &places.exact {
                 let ids = watchers.places.get_mut(place).expect("a witness indexes its places");
                 ids.remove(&id);
@@ -144,20 +152,6 @@ impl Witnesses {
     pub(super) fn require_judgment(&mut self) { self.fresh.extend(&self.live); }
 
     pub(super) fn is_empty(&self) -> bool { self.live.is_empty() }
-
-    pub(super) fn add_to(&self, watch: &mut FeedWatch) {
-        for (table, witnesses) in &self.tables {
-            watch.witness_table(table.clone());
-            if !witnesses.router.is_empty() {
-                watch.router_table(table.clone());
-            }
-            if !witnesses.whole.is_empty() {
-                watch.whole(table.clone());
-            } else {
-                for &place in witnesses.places.keys() { watch.place_digest(table.clone(), place); }
-            }
-        }
-    }
 
     /// The witnesses a page must judge: fresh ones, those its activity touched, every one whose premise the keeper
     /// lower bound `judged` has passed, and every one whose wake the node clock `woken` has passed. The node clock only
@@ -269,12 +263,13 @@ mod tests {
             family: b"team".to_vec(), arity: 1, member_column: 0, valid: None,
         };
         let mut witnesses = Witnesses::default();
+        let mut watch = FeedWatch::default();
         for (id, table, place, footprint) in [
             (1, "data", b"home".as_slice(), DerivedFootprint::rows(BTreeSet::from([b"home".to_vec()]), None).with_membership(member)),
             (2, "other", b"home".as_slice(), DerivedFootprint::place_selection()),
             (3, "data", b"away".as_slice(), DerivedFootprint::place_selection()),
         ] {
-            witnesses.insert(id, &witnessed(&keys, table, place, footprint));
+            witnesses.insert(id, &witnessed(&keys, table, place, footprint), &mut watch);
             witnesses.observed(id, None);
         }
 
@@ -293,14 +288,15 @@ mod tests {
         let witness = witnessed(&keys, "data", b"home", DerivedFootprint::place_selection());
         let recheck = |premise, wake| Some(Recheck { premise: Timestamp(premise), wake: WallTime::from_micros(wake) });
         let mut witnesses = Witnesses::default();
+        let mut watch = FeedWatch::default();
         // Witness 8's wake was converted under a lead the node clock has since lost: its premise has passed the
         // keeper bound although its wake has not.
         for (id, premise, wake) in [(7, 45, 45), (8, 30, 90), (9, 60, 60), (10, 40, 40)] {
-            witnesses.insert(id, &witness);
+            witnesses.insert(id, &witness, &mut watch);
             witnesses.observed(id, recheck(premise, wake));
         }
         witnesses.observed(9, recheck(70, 70));
-        witnesses.remove(10, &witness);
+        witnesses.remove(10, &witness, &mut watch);
         assert_eq!(witnesses.next_wake(), Some(WallTime::from_micros(45)));
         let idle = FeedActivity::default();
         assert!(witnesses.candidates(&idle, None, WallTime::from_micros(44)).is_empty());
@@ -326,24 +322,27 @@ mod tests {
         let approx_section = SectionKey { table: approx_table.clone(), identity: [2; 32], generation: 1 };
 
         let mut witnesses = Witnesses::default();
-        let exact_witness = witnessed(&keys, "exact_vecs", b"home", DerivedFootprint::exact_vector_ranges(exact_section, vec![range.clone()]));
-        witnesses.insert(1, &exact_witness);
-        witnesses.observed(1, None);
         let mut watch = FeedWatch::default();
-        witnesses.add_to(&mut watch);
+        let exact_witness = witnessed(&keys, "exact_vecs", b"home", DerivedFootprint::exact_vector_ranges(exact_section, vec![range.clone()]));
+        witnesses.insert(1, &exact_witness, &mut watch);
+        witnesses.observed(1, None);
         assert!(!watch.watches_router_table(&exact_table));
 
         let approx_witness = witnessed(&keys, "approx_vecs", b"home", DerivedFootprint::ranges(approx_section, vec![range]));
-        witnesses.insert(2, &approx_witness);
+        witnesses.insert(2, &approx_witness, &mut watch);
         witnesses.observed(2, None);
-        let mut watch = FeedWatch::default();
-        witnesses.add_to(&mut watch);
         assert!(!watch.watches_router_table(&exact_table));
+        assert!(watch.watches_router_table(&approx_table));
+        witnesses.insert(3, &approx_witness, &mut watch);
+        witnesses.remove(3, &approx_witness, &mut watch);
+        witnesses.remove(3, &approx_witness, &mut watch);
         assert!(watch.watches_router_table(&approx_table));
 
         // Calibration activity routed to (approx_table, home) selects the approximate vector watcher.
         let mut calibration = FeedActivity::default();
         calibration.record(FeedTouch::Place(approx_table.clone(), keys.change_place(&approx_table, b"home")));
         assert_eq!(witnesses.candidates(&calibration, None, WallTime::from_micros(20)), BTreeSet::from([2]));
+        witnesses.remove(2, &approx_witness, &mut watch);
+        assert!(!watch.watches_router_table(&approx_table));
     }
 }

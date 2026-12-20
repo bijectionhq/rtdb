@@ -10,6 +10,7 @@ mod intervals;
 mod place;
 mod witnesses;
 
+use rtdb_database::read_progress::{FeedWatch, WatchChange};
 use place::{PlaceInterests, Shape};
 use witnesses::Witnesses;
 pub use witnesses::{Recheck, WatchedWitness};
@@ -18,7 +19,7 @@ use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::{ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    sync::{Arc, OnceLock},
+    sync::Arc,
 };
 
 use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection};
@@ -60,13 +61,13 @@ pub struct InterestIndex<A = ()> {
     keyed: BTreeSet<InterestId>,
     latest: BTreeSet<InterestId>,
     witnesses: Witnesses,
-    applied_watch: OnceLock<rtdb_database::read_progress::FeedWatch>,
+    applied_watch: FeedWatch,
     lapses: BTreeSet<(WallTime, AuthorityHandle)>,
 }
 
 impl<A> Default for InterestIndex<A> {
     fn default() -> Self {
-        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), witnesses: Witnesses::default(), applied_watch: OnceLock::new(), lapses: BTreeSet::new() }
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), keyed: BTreeSet::new(), latest: BTreeSet::new(), witnesses: Witnesses::default(), applied_watch: FeedWatch::default(), lapses: BTreeSet::new() }
     }
 }
 
@@ -102,6 +103,22 @@ impl KeyedInterest {
 }
 
 impl Target {
+    // Row delivery outlives witness judgment while an invalidation drains.
+    fn amend_rows(&self, watch: &mut FeedWatch, change: WatchChange) {
+        if let Self::Keyed(keyed) = self {
+            watch.place(keyed.rows.selection.table.table_ref(), keyed.place(), change);
+            if keyed.rows.binding.is_some() { watch.control(change); }
+        } else if let Some(selection) = self.selection() {
+            if selection.every_place() || !selection.families.is_empty() {
+                watch.whole(selection.table.table_ref(), change);
+            } else {
+                for place in &selection.places {
+                    watch.place(selection.table.table_ref(), place, change);
+                }
+            }
+        }
+    }
+
     fn selection(&self) -> Option<&Selection> {
         match self {
             Self::Selection(selection) => Some(selection),
@@ -306,24 +323,24 @@ impl<A> InterestIndex<A> {
         match &target {
             Target::Keyed(_) => { self.keyed.insert(id); }
             Target::LatestRows(_) => { self.latest.insert(id); }
-            Target::Witnessed(witness) => self.witnesses.insert(id, witness),
+            Target::Witnessed(witness) => self.witnesses.insert(id, witness, &mut self.applied_watch),
             Target::Selection(_) => {}
         }
         entry.interests.insert(id);
+        target.amend_rows(&mut self.applied_watch, WatchChange::Register);
         self.interests.insert(id, Registered { target, shape, handle, _charge: charge });
-        self.applied_watch.take();
         Ok(())
     }
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
         let Some(Registered { target, shape, handle, .. }) = self.interests.remove(&id) else { return false };
-        self.applied_watch.take();
+        target.amend_rows(&mut self.applied_watch, WatchChange::Withdraw);
         let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
         entry.interests.remove(&id);
         self.keyed.remove(&id);
         self.latest.remove(&id);
-        if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness); }
+        if let Target::Witnessed(witness) = &target { self.witnesses.remove(id, witness, &mut self.applied_watch); }
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         let shape = shape.expect("a selection has an index shape");
@@ -375,26 +392,7 @@ impl<A> InterestIndex<A> {
         })
     }
 
-    pub fn applied_watch(&self) -> &rtdb_database::read_progress::FeedWatch {
-        self.applied_watch.get_or_init(|| {
-            let mut watch = rtdb_database::read_progress::FeedWatch::default();
-            for (table, interests) in &self.tables {
-                if interests.every_place.is_empty() && interests.families.is_empty() {
-                    for place in interests.places.keys() {
-                        watch.place(table.table_ref(), place);
-                    }
-                } else {
-                    watch.whole(table.table_ref());
-                }
-            }
-            for (_, keyed, _) in self.keyed() {
-                watch.place(keyed.rows.selection.table.table_ref(), keyed.place());
-                watch.control_progress |= keyed.rows.binding.is_some();
-            }
-            self.witnesses.add_to(&mut watch);
-            watch
-        })
-    }
+    pub fn applied_watch(&self) -> &FeedWatch { &self.applied_watch }
 
     pub fn has_witnesses(&self) -> bool { !self.witnesses.is_empty() }
 
@@ -422,8 +420,7 @@ impl<A> InterestIndex<A> {
 
     pub fn witness_invalidated(&mut self, id: InterestId) {
         if let Some(Target::Witnessed(witness)) = self.interests.get(&id).map(|registered| &registered.target) {
-            self.witnesses.remove(id, witness);
-            self.applied_watch.take();
+            self.witnesses.remove(id, witness, &mut self.applied_watch);
         }
     }
 

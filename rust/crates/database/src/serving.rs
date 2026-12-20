@@ -1816,7 +1816,7 @@ impl HostedDatabase {
         cancellation.run_until_cancelled(async {
             let opening = self.current_head().await?;
             let mut applied = self.handle.watch_applied().await;
-            let control_progress = watch.control_progress;
+            let control_progress = watch.control_progress();
             let watch = watch.applied(opening.state());
             let mut scanned = observed.min(witnessed.unwrap_or(observed));
             loop {

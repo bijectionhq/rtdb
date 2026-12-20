@@ -157,4 +157,21 @@ theorem waiting_requires_an_open_untouched_interval (touches complete timeRemain
       touches = false ∧ complete = false ∧ timeRemaining = true := by
   cases touches <;> cases complete <;> cases timeRemaining <;> decide
 
+/-- Each slot counts contributions to one applied posting, including multiple
+owners of the same place. Row and judgment contributions detach separately. -/
+def postingCount (owners : List Nat) (slot : Nat) : Nat :=
+  (owners.filter (· == slot)).length
+
+theorem withdraw_posting (left right : List Nat) (removed slot : Nat) :
+    postingCount (left ++ [removed] ++ right) slot - (if removed = slot then 1 else 0) =
+      postingCount (left ++ right) slot := by
+  by_cases same : removed = slot
+  · subst removed
+    simp [postingCount, List.filter_append] <;> omega
+  · simp [postingCount, List.filter_append, same]
+
+theorem shared_posting_survives (slot : Nat) :
+    postingCount [slot, slot] slot - 1 = 1 := by
+  simp [postingCount]
+
 end RTDB.Read.Changes
