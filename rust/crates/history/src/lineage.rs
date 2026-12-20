@@ -348,7 +348,7 @@ impl ForkedBirth {
     pub fn opens_import(self, position: u64, coordinates: crate::frame_header::FrameCoordinates) -> bool {
         let Some(point) = self.point() else { return false; };
         self.imported_root.is_some() && position == 1
-            && crate::frame_header::FrameCoordinates::aligned_at(Lsn(0), point.cut.basis.version())
+            && crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version())
                 .is_ok_and(|expected| coordinates == expected)
     }
 
