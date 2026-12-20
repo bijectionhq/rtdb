@@ -349,9 +349,9 @@ pub(super) fn claim_unchanged(
             version.written_after(cut) || crossed(version.valid.lower()) || crossed(version.valid.upper())
         }))
     };
-    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
+    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt));
     let Some(regions) = claim.footprint.regions() else {
-        if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
+        if meta.changed_catalog().is_some_and(|at| at.order(basis).is_none_or(std::cmp::Ordering::is_gt)) { return Ok(false); }
         let tables: BTreeSet<_> = meta.tables(meta.head().basis).map(|(table, _)| table)
             .chain(rows.reads().head().snapshot().table_names()).collect();
         for table in tables {

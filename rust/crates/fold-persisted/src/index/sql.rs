@@ -123,7 +123,7 @@ pub fn detached_ordered(meta: &DbHead, table: &TableRef, cut: rtdb_value::coord:
     };
     let basis = meta.lookup_basis(cut.basis);
     let mut previous = BTreeSet::new();
-    for entry in history.iter().take_while(|entry| entry.basis < basis) {
+    for entry in history.iter().take_while(|entry| entry.basis.order(basis).is_some_and(|order| order.is_lt())) {
         if !entry.definition.dropped { previous.extend(ordered(&entry.definition)?); }
     }
     if let Some(active) = definitions.definition(table, basis).filter(|definition| !definition.dropped) {

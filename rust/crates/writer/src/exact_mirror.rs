@@ -89,7 +89,7 @@ impl ExactQuorumMirror {
         let fresh = self.fresh.clone()?;
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
-        if basis.database_id() != state.database_id || basis > state.head.applied.cut().basis {
+        if basis.database_id() != state.database_id || !basis.order(state.head.applied.cut().basis).is_some_and(|order| order.is_le()) {
             return None;
         }
         let committed_lsn = state.committed_lsn;

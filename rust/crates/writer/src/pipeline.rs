@@ -589,7 +589,7 @@ impl WriterCore {
         }
         self.refresh().await?;
         let head = self.durable_transactions().head();
-        if at.basis > head.cut().basis {
+        if at.basis.version() > head.cut().basis.version() {
             return Err(Anomaly::from_code(crate::errors::CHANGE_BASIS_AHEAD,
                 "The requested basis has not applied"));
         }

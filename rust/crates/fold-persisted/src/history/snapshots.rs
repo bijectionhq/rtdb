@@ -539,7 +539,7 @@ impl Schema for Definitions {
         for entry in snapshot.tables {
             let table = TableRef::new(required(entry.table_schema, "a table's schema")?, required(entry.table_name, "a table's name")?);
             let history = entry.history.into_iter().map(|defined| decode_defined(&table, defined)).collect::<Result<Vec<_>>>()?;
-            if history.is_empty() || !history.windows(2).all(|pair| pair[0].basis <= pair[1].basis) {
+            if history.is_empty() || !history.windows(2).all(|pair| pair[0].basis.order(pair[1].basis).is_some_and(|order| order.is_le())) {
                 return Err(invalid("A table's definitions must be nonempty and ordered by basis"));
             }
             if tables.insert(table, Arc::new(history)).is_some() {

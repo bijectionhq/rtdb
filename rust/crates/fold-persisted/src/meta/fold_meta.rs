@@ -486,7 +486,7 @@ impl DbHead {
     /// The census weights its deltas at the batch's recorded `census_moment`.
     pub fn advance_at(&self, cut: Cut, census_moment: Timestamp) -> Result<Self> {
         self.require_database_id(cut.basis)?;
-        if cut.basis <= self.index.cut.basis || cut.system_time < self.index.cut.system_time {
+        if cut.basis.version() <= self.index.cut.basis.version() || cut.system_time < self.index.cut.system_time {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
@@ -548,7 +548,7 @@ impl DbHead {
     /// Checks that `basis` names an applied position of this database id; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Basis) -> Result<()> {
         self.require_database_id(basis)?;
-        if basis > self.index.cut.basis {
+        if basis.version() > self.index.cut.basis.version() {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
         }
         Ok(())

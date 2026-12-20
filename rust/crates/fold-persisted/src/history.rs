@@ -504,7 +504,7 @@ impl IndexHead {
         if basis.database_id() != self.cut.basis.database_id() {
             return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The basis belongs to another database id"));
         }
-        if basis > self.cut.basis {
+        if basis.version() > self.cut.basis.version() {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_BASIS, "The database has no transaction at this basis"));
         }
         Ok(())

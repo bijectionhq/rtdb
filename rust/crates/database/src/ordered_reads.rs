@@ -282,6 +282,21 @@ mod tests {
     }
 
     #[test]
+    fn retained_definitions_are_visible_only_on_their_own_database_line() {
+        let table = TableRef::new("app", "records");
+        let at = Basis::new([1; 16], 2);
+        let head = rtdb_fold_persisted::history::DbHead::genesis(at.database_id())
+            .advance(Cut { basis: at, system_time: Timestamp(10) }).unwrap()
+            .define(table.clone(), Default::default(), Timestamp::MIN).unwrap();
+        assert!(head.definition(&table, at).is_some());
+        assert!(head.definition(&table, Basis::new([1; 16], 1)).is_none());
+        let foreign = Basis::new([2; 16], 3);
+        assert!(head.definition(&table, foreign).is_none());
+        assert_eq!(head.require_applied(foreign).unwrap_err().code, rtdb_fold_persisted::errors::FOREIGN_BASIS);
+        assert_eq!(head.require_applied(Basis::new([1; 16], 3)).unwrap_err().code, rtdb_fold_persisted::errors::UNKNOWN_BASIS);
+    }
+
+    #[test]
     fn an_erase_does_not_cover_a_later_commit_at_the_same_time() {
         use rtdb_value::{position::TxId, time::EventPosition};
 

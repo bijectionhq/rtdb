@@ -19,7 +19,7 @@ impl Definitions {
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.tables.get(table)?.iter().rev().find(|defined| defined.basis <= basis).map(|defined| &defined.definition)
+        self.tables.get(table)?.iter().rev().find(|defined| defined.basis.order(basis).is_some_and(|order| order.is_le())).map(|defined| &defined.definition)
     }
 
     /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
@@ -39,7 +39,7 @@ impl Definitions {
     /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
     pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
         let mut since = None;
-        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().skip_while(|(_, defined)| defined.basis > at) {
+        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().filter(|(_, defined)| defined.basis.order(at).is_some_and(|order| order.is_le())) {
             if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
             since = Some(match offset {
                 0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),

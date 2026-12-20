@@ -940,7 +940,7 @@ impl RebindableAppend {
                         let Some(regions) = claim.footprint.regions() else { return Ok(None) };
                         for region in regions {
                             let ClaimRegion::Row { table, iid } = region else { return Ok(None) };
-                            if meta.defined_at(table).is_some_and(|at| at > claim.basis) { return Ok(None); }
+                            if meta.defined_at(table).is_some_and(|at| !at.order(claim.basis).is_some_and(|order| order.is_le())) { return Ok(None); }
                             if !reads.contains(&ReadKey::Point { table: table.clone(), iid: *iid }) {
                                 return Ok(None);
                             }
