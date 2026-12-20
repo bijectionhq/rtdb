@@ -624,6 +624,46 @@ theorem gone_after_turn (e : Kernel.Evidence) (otherWriters : Bool) (slot : Hand
       | cons => simp [stagingEvidence, settleTurn, paid] at noWriters
   · cases rest <;> simp [stagingEvidence, settleTurn, paid] at noWriters
 
+/-- A fresh empty observation after any number of visits accounts for every
+original handle. A receipt must occur at that handle's turn, even when
+the reservation advanced durably and the caller lost the payment reply. -/
+theorem empty_after_visits (slot : Handle → Slot) (vs : List Resolution)
+    (q : List Handle) (h : Handle) (live : h ∈ q) (empty : runVisits slot vs q = []) :
+    ∃ before r after tail, vs = before ++ r :: after ∧
+      runVisits slot before q = h :: tail ∧ r.receipt = slot h ∧
+      paidAt h (slot h) r.observation = true ∧ r.current = some (slot h) ∧
+      r.payment.landed = true := by
+  induction vs generalizing q with
+  | nil => simp [runVisits] at empty; simp [empty] at live
+  | cons v vs ih =>
+    cases q with
+    | nil => simp at live
+    | cons x xs =>
+      by_cases paid : x = h ∧ removes x (slot x) v = true
+      · obtain ⟨rfl, won⟩ := paid
+        exact ⟨[], v, vs, xs, rfl, rfl, (resolve_turn _ _ _).mp won⟩
+      have remains : h ∈ settleTurn slot v (x :: xs) := by
+        simp only [settleTurn]
+        split
+        · rename_i won
+          exact (List.mem_cons.mp live).resolve_left (fun eq => paid ⟨eq.symm, won⟩)
+        · simp only [List.mem_append, List.mem_singleton]
+          exact Or.symm (List.mem_cons.mp live)
+      obtain ⟨before, r, after, tail, path, head, evidence⟩ := ih _ remains empty
+      exact ⟨v :: before, r, after, tail, by simp only [path, List.cons_append], head, evidence⟩
+
+theorem gone_accounts_for_every_visit (e : Kernel.Evidence) (others : Bool)
+    (slot : Handle → Slot) (vs : List Resolution) (q : List Handle) (db : Kernel.Db)
+    (gone : Kernel.verdict (stagingEvidence e others (runVisits slot vs q)) = .gone db) :
+    others = false ∧ ∀ h ∈ q, ∃ r ∈ vs, removes h (slot h) r = true := by
+  obtain ⟨_, _, _, _, clear, _⟩ := Kernel.gone_only_with_complete_evidence gone
+  have closed : others = false ∧ runVisits slot vs q = [] := by
+    cases others <;> cases eq : runVisits slot vs q <;> simp [stagingEvidence, eq] at clear ⊢
+  refine ⟨closed.1, ?_⟩
+  intro h live
+  obtain ⟨before, r, after, _, path, _, evidence⟩ := empty_after_visits slot vs q h live closed.2
+  exact ⟨r, by simp [path], (resolve_turn _ _ _).mpr evidence⟩
+
 /-- Hold all unrelated disposal observations fixed. A paid head with a
 sibling, or an interrupted final payment, still blocks destruction. -/
 theorem disposal_restart :

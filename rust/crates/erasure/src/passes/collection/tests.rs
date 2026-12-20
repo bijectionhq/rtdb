@@ -1363,7 +1363,7 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     use rtdb_blob::{ForkUploadId, sha256};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
     use rtdb_store::{
-        fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{DrainOutcome, ForkStaging}},
+        fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase}},
         register::{Db, RegisterStore},
     };
     use rtdb_unit_store::publication::claims::Claimant;
@@ -1375,8 +1375,8 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     impl ForkUploadSettler for PaySibling<'_> {
         async fn settle_fork_upload(&self, obligation: &ForkObligation) -> rtdb_blob::error::Result<UploadReceipt> {
             let receipt = self.2.settle_fork_upload(obligation).await?;
-            assert_eq!(self.0.drain(self.1, self.2).await.unwrap(),
-                DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
+            self.0.drain(self.1, self.2).await.unwrap();
+            assert_eq!(self.0.observe(self.1).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
             Ok(receipt)
         }
     }
@@ -1420,8 +1420,8 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     first.finish().await.unwrap();
     let claim = records.claim(CHILD, Claimant::LogTail { position: 7, projected: 0 }, None, key).await.unwrap();
     writer.abort().await.unwrap();
-    assert_eq!(stages.drain(last, &PaySibling(&stages, last, store.as_ref())).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+    stages.drain(last, &PaySibling(&stages, last, store.as_ref())).await.unwrap();
+    assert_eq!(stages.observe(last).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
     let remaining = reopen().physical_obligations().await.unwrap();
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].upload().id, ForkUploadId(Uuid::from_u128(133)));
@@ -1430,7 +1430,8 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     assert!(matches!(reclamation.forget_ended(CHILD, None).await.unwrap().1,
         super::DisposalProgress::Remaining { .. }));
     assert!(records.is_disposed(CHILD).await.unwrap());
-    assert_eq!(reopen().drain(last, store.as_ref()).await.unwrap(), DrainOutcome::Finished);
+    reopen().drain(last, store.as_ref()).await.unwrap();
+    assert_eq!(reopen().observe(last).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
     assert_eq!(observe().await.unwrap(), DisposalVerdict::Sweep);
     records.release_claim_key(claim.claim_key()).await.unwrap();
     let DisposalVerdict::Gone(grant) = observe().await.unwrap() else { panic!("missing grant") };

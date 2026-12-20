@@ -33,18 +33,6 @@ pub enum ForkStagingPhase {
     Finished,
 }
 
-/// Result of draining a closed fork-staging attempt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrainOutcome {
-    /// Every upload was physically discharged and the attempt transitioned to
-    /// [`ForkStagingPhase::Finished`].
-    Finished,
-    /// Admission is durably closed and every unarmed slot released, while
-    /// `remaining` allocated or attached provider handles remain durably visible in
-    /// [`ForkStagingPhase::LogicallyClosed`] until genuine provider evidence discharges them.
-    LogicallyClosedPhysicalOwed { remaining: usize },
-}
-
 impl ForkStagingPhase {
     pub fn deadline(&self) -> Option<Millis> {
         match self {
@@ -349,7 +337,8 @@ impl ForkStaging {
 
     /// Reserve one turn before any provider I/O. A crash or dropped future loses only
     /// that turn. No new ids can enter this ordered set after the Writing CAS loses.
-    pub async fn drain(&self, attempt: Uuid, provider: &dyn ForkUploadSettler) -> Result<DrainOutcome> {
+    /// Success completes one visit. Only a fresh identified read can authorize retirement.
+    pub async fn drain(&self, attempt: Uuid, provider: &dyn ForkUploadSettler) -> Result<()> {
         use logkeeper_law::{CancelAuthority, CancelObligation, CancelSettlement, settle_cancel_obligation};
 
         let key = self.key(attempt)?;
@@ -385,7 +374,7 @@ impl ForkStaging {
         let upload = match reserved.map(|row| row.value) {
             Some(ForkStagingPhase::LogicallyClosed { mut physical_obligations, after }) =>
                 physical_obligations.remove(&after).ok_or_else(staging_pending)?,
-            None | Some(ForkStagingPhase::Finished) => return Ok(DrainOutcome::Finished),
+            None | Some(ForkStagingPhase::Finished) => return Ok(()),
             Some(ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. }
                 | ForkStagingPhase::Draining { .. }) => return Err(staging_pending()),
         };
@@ -407,13 +396,7 @@ impl ForkStaging {
             _ => return Err(staging_pending()),
         };
         if paid { self.resolve(attempt, &upload).await?; }
-        match self.observe(attempt).await?.map(|row| row.value) {
-            Some(ForkStagingPhase::LogicallyClosed { physical_obligations, .. }) =>
-                Ok(DrainOutcome::LogicallyClosedPhysicalOwed { remaining: physical_obligations.len() }),
-            None | Some(ForkStagingPhase::Finished) => Ok(DrainOutcome::Finished),
-            Some(ForkStagingPhase::Preparing { .. } | ForkStagingPhase::Writing { .. }
-                | ForkStagingPhase::Draining { .. }) => Err(staging_pending()),
-        }
+        Ok(())
     }
 
     /// A negative result covers continuously present writers under this domain and child.
@@ -510,6 +493,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_finished_visit_cannot_retire_a_replacement_at_the_same_key() {
+        let registers = registers();
+        let reopen = || ForkStaging::new(&registers, "domain", db(1)).unwrap();
+        let attempt = Uuid::from_u128(2);
+        let first = reopen().prepare(attempt, 50).await.unwrap();
+        reopen().start(first).await.unwrap().finish().await.unwrap();
+        let finished = reopen().observe_identified(attempt).await.unwrap().unwrap();
+        reopen().settle_identified(attempt, &finished).await.unwrap();
+        let next = reopen().prepare(attempt, 60).await.unwrap();
+        let writer = reopen().start(next).await.unwrap();
+        assert!(reopen().settle_identified(attempt, &finished).await.is_err());
+        let current = reopen().observe_identified(attempt).await.unwrap().unwrap();
+        assert!(!current.value.is_logically_closed());
+        assert!(reopen().settle_identified(attempt, &current).await.is_err());
+        writer.finish().await.unwrap();
+        assert!(reopen().settle_identified(attempt, &finished).await.is_err());
+        let fresh = reopen().observe_identified(attempt).await.unwrap().unwrap();
+        reopen().settle_identified(attempt, &fresh).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn format_seven_attempts_are_refused_at_the_cutover() {
         let registers = registers();
         let staging = ForkStaging::new(&registers, "domain", db(1)).unwrap();
@@ -591,10 +595,8 @@ mod tests {
         staging.close_expired(attempt, 51).await.unwrap();
 
         // Drain discharges the Unarmed upload and moves ONLY the Attached handle to LogicallyClosed.
-        assert_eq!(
-            staging.drain(attempt, &PendingSettler).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
-        );
+        staging.drain(attempt, &PendingSettler).await.unwrap();
+        assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
         let closed = staging.observe_identified(attempt).await.unwrap().unwrap();
         assert!(closed.value.is_logically_closed());
         assert!(!closed.value.has_open_writers());
@@ -641,11 +643,12 @@ mod tests {
         let wrong = Reply(UploadOutcome::Transfer(logkeeper_law::CancelSettlement::Committed));
         assert!(reopen().drain(attempt, &wrong).await.is_err());
         let pending = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::Unconfirmed));
-        assert_eq!(reopen().drain(attempt, &pending).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+        reopen().drain(attempt, &pending).await.unwrap();
+        assert_eq!(reopen().observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
         assert_eq!(reopen().physical_obligations().await.unwrap(), vec![reopen().obligation(attempt, allocated).unwrap()]);
         let released = Reply(UploadOutcome::Allocation(rtdb_blob::ForkCancellation::AllocationReleased));
-        assert_eq!(reopen().drain(attempt, &released).await.unwrap(), DrainOutcome::Finished);
+        reopen().drain(attempt, &released).await.unwrap();
+        assert_eq!(reopen().observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
         assert!(writer.finish().await.is_err());
     }
 
@@ -741,12 +744,12 @@ mod tests {
             result = stage.drain(attempt, &interrupted) => panic!("unexpected settlement: {result:?}"),
         }
         assert_eq!(reopen().physical_obligations().await.unwrap(), left);
-        assert_eq!(reopen().drain(attempt, &Provider).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
+        reopen().drain(attempt, &Provider).await.unwrap();
+        assert_eq!(reopen().observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
         assert_eq!(reopen().physical_obligations().await.unwrap(), left[..2]);
         assert!(reopen().drain(attempt, &Provider).await.is_err());
-        assert_eq!(reopen().drain(attempt, &Provider).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+        reopen().drain(attempt, &Provider).await.unwrap();
+        assert_eq!(reopen().observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
         assert!(reopen().drain(attempt, &Provider).await.is_err());
         assert_eq!(reopen().physical_obligations().await.unwrap(), vec![left[0].clone()]);
         assert!(writer.finish().await.is_err());

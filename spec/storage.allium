@@ -406,6 +406,8 @@ entity PublicationReceipt {
 -- Read admission checks every held cutoff against its own clock and preserves the cutoff kind on expiry.
 -- A read context preserves every active cancellation signal and releases each scoped overlay with its own guard.
 -- An attached upload keeps its custody during drain until the provider outcome is established.
+-- One drain visit reserves at most one handle before provider I/O and returns no completion judgment.
+-- The reservation preserves all owed handles until exact payment lands, even when the visitor disappears.
 -- Cleanup may record a returned native allocation during Draining but cannot authorize it.
 -- A failed upload-intent write is returned even if the subsequent abort fails.
 -- An erase publication retains each unreleased claim until its deletion succeeds.

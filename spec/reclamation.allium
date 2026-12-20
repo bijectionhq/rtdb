@@ -614,6 +614,9 @@ rule DestroyDisposedGenerationSeries {
     -- Restart at the first page on every verdict, including the final grant after sweeping.
     -- A parent releasing a pin keeps the child's tombstone until DisposalReady is durable even if birth and lineage are already absent.
     -- The scan sees the actual conditional replacement after restart, including a payment whose reply was lost.
+    -- After every drain visit, including a failed visit, reread the identified attempt before processing discard or closing its edge.
+    -- Only logical closure permits that work and only Finished permits subsequent conditional deletion of that observed write.
+    -- Absence ends this invitation without certifying a payment or authorizing another transfer.
     -- A repeated inventory cursor keeps fork staging pending and cannot establish the absence of writers.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- An unreadable key home supplies no new observation and cannot erase a previous live observation.

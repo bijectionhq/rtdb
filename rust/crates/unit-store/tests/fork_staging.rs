@@ -20,7 +20,7 @@ use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{
         ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome, UploadReceipt,
-        staging::{DrainOutcome, ForkStaging, ForkStagingPhase},
+        staging::{ForkStaging, ForkStagingPhase},
     },
     register::{Db, RegisterStore},
 };
@@ -179,7 +179,8 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
             staging.close_expired(attempt, 51).await.unwrap();
         }
         if scenario == Scenario::DrainedBeforeSend {
-            assert_eq!(staging.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+            staging.drain(attempt, &units).await.unwrap();
+            assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
             let observed = staging.observe_identified(attempt).await.unwrap().unwrap();
             staging.settle_identified(attempt, &observed).await.unwrap();
         }
@@ -208,7 +209,8 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
             assert_eq!(provider.payload_calls.load(Ordering::SeqCst), 0);
             assert!(writer.clone().finish().await.is_err());
             writer.abort().await.unwrap();
-            assert_eq!(staging.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+            staging.drain(attempt, &units).await.unwrap();
+            assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
         }
         Scenario::DrainedBeforeSend => {
             assert!(result.is_err());
@@ -235,7 +237,8 @@ async fn check_first_payload(payload: Payload, scenario: Scenario) {
             let token = provider.token.lock().unwrap().clone().unwrap();
             assert_eq!(uploads[&token.id()].fence, ForkUploadFence::Attached(token));
             let reopened = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
-            assert_eq!(reopened.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+            reopened.drain(attempt, &units).await.unwrap();
+            assert_eq!(reopened.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
             assert_eq!(units.read_object(&key, ObjectRead::Whole).await.unwrap(), plaintext);
         }
         Scenario::Success | Scenario::LostAttachReply => {
@@ -813,10 +816,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let attached = staging.obligation(attempt, attached).unwrap();
 
     staging.close_expired(attempt, 51).await.unwrap();
-    assert_eq!(
-        staging.drain(attempt, &units).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 },
-    );
+    staging.drain(attempt, &units).await.unwrap();
+    assert_eq!(staging.observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
 
     assert!(writer.authorize(&empty).await.is_err());
     // Logical closure holds (no open writers, late admit/attach refused), while physical
@@ -836,10 +837,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     // 3. Simulate restart with a fresh ForkStaging handle: state remains LogicallyClosed,
     //    and a repeated drain while key is still absent stays LogicallyClosedPhysicalOwed.
     let restarted = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
-    assert_eq!(
-        restarted.drain(attempt, &units).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 },
-    );
+    restarted.drain(attempt, &units).await.unwrap();
+    assert_eq!(restarted.observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
     assert!(restarted.has_writers().await.unwrap());
 
     let first = Uuid::from_u128(0x9980);
@@ -861,8 +860,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
         let allocated = writer.record_allocation(&intent, native).await.unwrap();
         let earlier = writer.authorize(&allocated).await.unwrap();
         writer.abort().await.unwrap();
-        assert_eq!(restarted.drain(behind, &units).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+        restarted.drain(behind, &units).await.unwrap();
+        assert_eq!(restarted.observe(behind).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
         restarted.obligation(behind, earlier).unwrap()
     };
     let reopened = ForkStaging::new(&registers, "test-domain", Db(child)).unwrap();
@@ -870,7 +869,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     assert_eq!(reopened.physical_obligations().await.unwrap(),
         vec![earlier, attached.clone(), sibling.clone()]);
     fence.store(true, Ordering::SeqCst);
-    assert_eq!(reopened.drain(behind, &units).await.unwrap(), DrainOutcome::Finished);
+    reopened.drain(behind, &units).await.unwrap();
+    assert_eq!(reopened.observe(behind).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
     fence.store(false, Ordering::SeqCst);
     let paid_earlier = reopened.observe_identified(behind).await.unwrap().unwrap();
     reopened.settle_identified(behind, &paid_earlier).await.unwrap();
@@ -894,8 +894,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
             _ = before_payment.notified() => {}
         }
         stall.store(false, Ordering::SeqCst);
-        assert_eq!(restarted.drain(attempt, &units).await.unwrap(),
-            DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 2 });
+        restarted.drain(attempt, &units).await.unwrap();
+        assert_eq!(restarted.observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 2);
         stall.store(true, Ordering::SeqCst);
         resume_payment.notify_one();
         tokio::select! {
@@ -925,8 +925,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let foreign = Misrouted(&units, &attached);
     assert!(resumed.drain(attempt, &foreign).await.is_err());
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
-    assert_eq!(resumed.drain(attempt, &units).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 });
+    resumed.drain(attempt, &units).await.unwrap();
+    assert_eq!(resumed.observe(attempt).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling.clone()]);
     assert!(writer.finish().await.is_err());
     assert!(resumed.has_writers().await.unwrap());
@@ -947,7 +947,8 @@ async fn interrupted_lookup_and_stalled_cancel_pay_only_the_late_exact_upload_af
     let wrong_attempt = resumed.obligation(late, sibling.upload().clone()).unwrap();
     assert!(resumed.drain(attempt, &Misrouted(&units, &wrong_attempt)).await.is_err());
     assert_eq!(resumed.physical_obligations().await.unwrap(), vec![sibling]);
-    assert_eq!(resumed.drain(attempt, &units).await.unwrap(), DrainOutcome::Finished);
+    resumed.drain(attempt, &units).await.unwrap();
+    assert_eq!(resumed.observe(attempt).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
     assert!(resumed.has_writers().await.unwrap());
     late_writer.finish().await.unwrap();
     assert!(!resumed.has_writers().await.unwrap());
@@ -1146,10 +1147,8 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let err_u = pub_u.put_unit(&name_u, &FIXED, Bytes::from_static(b"raced-page-bytes")).await.unwrap_err();
     assert!(matches!(err_u, Error::Closed(_)), "unfenced occupied race must fail closed: {err_u:?}");
     writer_u.abort().await.unwrap();
-    assert_eq!(
-        staging_u.drain(attempt_u, &units_u).await.unwrap(),
-        DrainOutcome::LogicallyClosedPhysicalOwed { remaining: 1 },
-    );
+    staging_u.drain(attempt_u, &units_u).await.unwrap();
+    assert_eq!(staging_u.observe(attempt_u).await.unwrap().unwrap().value.physical_obligations().unwrap().len(), 1);
     assert!(staging_u.has_writers().await.unwrap());
     assert_eq!(staging_u.physical_obligations().await.unwrap().len(), 1);
 
@@ -1195,7 +1194,8 @@ async fn fork_staged_pre_allocate_dedup_race_retains_debt_on_unfenced_and_conver
     let name_rival = UnitName::new(key_rival).unwrap();
     assert!(pub_rival.put_unit(&name_rival, &FIXED, Bytes::from_static(b"expected-bytes")).await.is_err());
     writer_rival.abort().await.unwrap();
-    assert_eq!(staging_f.drain(attempt_rival, &units_f).await.unwrap(), DrainOutcome::Finished);
+    staging_f.drain(attempt_rival, &units_f).await.unwrap();
+    assert_eq!(staging_f.observe(attempt_rival).await.unwrap().unwrap().value, ForkStagingPhase::Finished);
 }
 
 #[tokio::test]

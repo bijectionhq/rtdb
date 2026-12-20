@@ -10,7 +10,7 @@ use logkeeper_contract::{EndCause, Head, Refusal};
 use logkeeper_contract::effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, QuorumFenced, log_error};
 use rtdb_log::ended::LogEnded;
-use rtdb_store::fork_upload::staging::{DrainOutcome, ForkStagingPhase, staging_pending};
+use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
@@ -563,17 +563,15 @@ impl PoolDueWork for NodePoolDueWork {
             let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
-        let mut deferred = None;
         if !matches!(observed.value, ForkStagingPhase::Finished) {
-            match stages.drain(attempt, self.databases.opener().store().as_ref()).await {
-                Ok(DrainOutcome::Finished | DrainOutcome::LogicallyClosedPhysicalOwed { .. }) => {}
-                Err(error) => deferred = Some(error),
-            }
+            let visit = stages.drain(attempt, self.databases.opener().store().as_ref()).await;
             let Some(settled) = stages.observe_identified(attempt).await? else {
                 return Ok(FireOutcome::Done);
             };
-            if let Some(error) = deferred {
-                if !settled.value.is_logically_closed() { return Err(error); }
+            if !settled.value.is_logically_closed() {
+                return Err(visit.err().unwrap_or_else(staging_pending));
+            }
+            if let Err(error) = visit {
                 tracing::warn!(%child, %attempt, %error, "Fork settlement deferred after durable closure");
             }
             observed = settled;

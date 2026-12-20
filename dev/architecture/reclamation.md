@@ -42,6 +42,11 @@ For example, a failed rewrite at position 7 can leave another catalog at 7 that 
 Collection checks even equal and newer owner catalogs before retiring the input, including catalog-owned index sections.
 An unreadable catalog interrupts settlement.
 While fork staging has writers the collector reports pending work.
+The node samples keeper time before closing expired admission and reserves one of at most 64 handles per visit before the five-second provider wait.
+Only the identified reread after a visit determines whether to defer physical work or conditionally delete a finished attempt.
+An unreadable row leaves the invitation pending and a replacement write defeats stale deletion.
+A continuously owed handle reaches selection within 64 successful reservations under closed admission.
+Settlement additionally needs a returning, conclusive visit and a landed update, and visible completion needs a returning reread and deletion settlement.
 The child announces Writing before checking final retirement, disposal tombstones and permanent readiness, in that order.
 The disposer reads its fence before listing attempts, then samples lineage, generations and owned inventory after that scan.
 This order catches an upload that finished during pagination and left a claim or object to sweep.
