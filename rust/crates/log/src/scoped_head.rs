@@ -560,7 +560,7 @@ impl ScopedHeadRegisters {
     #[cfg(feature = "sim")]
     pub fn simulate_retirement_cut(
         &self, db: logkeeper_contract::DbId, target: logkeeper_contract::SegmentId,
-    ) -> ReadResult<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Sender<()>)>> {
+    ) -> ReadResult<tokio::sync::oneshot::Receiver<(Vec<logkeeper_contract::SegmentId>, tokio::sync::oneshot::Receiver<()>)>> {
         self.bound_log()?.simulate_retirement_cut(db, target)
     }
 
