@@ -298,11 +298,11 @@ async fn keyrings_with_interruptible_recovery() -> (Arc<rtdb_keys::keyrings::Uni
         paused: Mutex::default(),
         blocked: tokio::sync::Notify::new(),
     });
-    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone()).await.unwrap();
+    let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap();
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
     let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
-    let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock, &rtdb_effects::system::effects()));
+    let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::with_clock(lineages, clock));
     (keyrings, recovery)
 }
 

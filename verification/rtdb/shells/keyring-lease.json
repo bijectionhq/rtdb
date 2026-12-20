@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/keys/src/keyrings/keyring.rs"],
+      "require": {
+        "a refused retry draw preserves a possibly landed mutation": "(?s)let preserve_doubt = .*?if sends\\.preserves_doubt\\(\\).*?Error::Unsettled.*?sends\\.record\\(Sent::Unknown\\).*?let runtime = home\\.runtime\\(\\);\\s*let delay = jitter\\(attempt, runtime\\.entropy\\.as_ref\\(\\)\\)\\s*\\.map_err\\(\\|error\\| preserve_doubt\\(&sends, &unsettled_msg, error\\)\\)\\?;\\s*runtime\\.monotonic\\.sleep\\(delay\\)\\.await;"
+      }
+    },
+    {
+      "paths": ["rust/crates/keys/src/keyrings/leases.rs"],
+      "require": {
+        "cleanup wakes on the scheduler and evicts only by the safety clock": "(?s)async fn expire.*?let now = clock\\.now\\(\\);\\s*state\\.evict_expired\\(now\\);.*?scheduler\\.sleep\\(delay\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
         "each retirement boundary uses a fresh witnessed deadline": "(?s)pub async fn witness_retirement\\(.*?let now = time\\.witness_scope\\(\\)\\.await\\?;\\s+let lease_deadline = rtdb_log::WitnessedDeadline::after_key_lease\\(now\\)\\?;\\s+let leases: Vec<_> = scopes\\.iter\\(\\)\\.copied\\(\\)\\.map\\(\\|scope\\| RetiredKeyLease \\{ scope, lease_deadline \\}\\)\\.collect\\(\\);\\s+self\\.record_retired_key_leases\\(database, &leases, Some\\(now\\)\\)\\.await"

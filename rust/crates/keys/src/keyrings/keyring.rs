@@ -14,7 +14,7 @@ use std::{
 
 use keyhome::{Change, Error, Held, Key32, Result};
 use logkeeper_proto::{MutationSends, Sent};
-use rtdb_effects::entropy::fill_random_bytes;
+use logkeeper_contract::effects::Entropy;
 
 use super::{
     KeyringCommit, LineageId, LineageSecrets,
@@ -71,9 +71,9 @@ impl KeyringName {
 
 impl Keyring {
     /// A keyring with a fresh root seed.
-    pub fn new() -> Result<Self> {
+    pub fn new(entropy: &dyn Entropy) -> Result<Self> {
         Ok(Self {
-            cover: Cover::new(Key32::random()?),
+            cover: Cover::new(Key32::draw(entropy)?),
             punctures: BTreeSet::new(),
             successors: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -164,7 +164,7 @@ impl Keyrings {
     ) -> Result<Vec<u8>> {
         let key = self.lineages.key(lineage).await?;
         let path = path(lineage, name);
-        format::seal(&key, &path, keyring)
+        format::seal(&key, &path, keyring, self.lineages.home().runtime().entropy.as_ref())
     }
 
     async fn open(
@@ -300,7 +300,10 @@ impl Keyrings {
                 return Ok(UpdateOutcome::Committed(regions));
             }
             stored = latest;
-            tokio::time::sleep(jitter(attempt)).await;
+            let runtime = home.runtime();
+            let delay = jitter(attempt, runtime.entropy.as_ref())
+                .map_err(|error| preserve_doubt(&sends, &unsettled_msg, error))?;
+            runtime.monotonic.sleep(delay).await;
         }
         Err(preserve_doubt(
             &sends,
@@ -370,9 +373,9 @@ pub enum Settled {
 }
 
 /// A random wait below `2^attempt` milliseconds, capped at 128.
-fn jitter(attempt: u32) -> Duration {
+fn jitter(attempt: u32, entropy: &dyn Entropy) -> Result<Duration> {
     let mut byte = [0; 2];
-    fill_random_bytes(&mut byte);
+    entropy.fill_bytes(&mut byte).map_err(|_| Error::Unavailable("keyring retry entropy unavailable".into()))?;
     let bound = 1u64 << attempt.min(7);
-    Duration::from_millis(u64::from(u16::from_be_bytes(byte)) % bound + 1)
+    Ok(Duration::from_millis(u64::from(u16::from_be_bytes(byte)) % bound + 1))
 }

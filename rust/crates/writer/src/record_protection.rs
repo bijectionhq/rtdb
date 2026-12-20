@@ -223,10 +223,10 @@ mod tests {
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages, &rtdb_effects::system::effects()));
+        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
@@ -281,10 +281,10 @@ mod tests {
         };
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary).await.unwrap();
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages, &rtdb_effects::system::effects()));
+        let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let protection = Arc::new(LogRecordProtection {

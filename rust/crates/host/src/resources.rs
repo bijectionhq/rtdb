@@ -113,6 +113,7 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
 /// memory media hold a memory one.
 #[derive(Clone)]
 pub struct KeyHomeMedia {
+    runtime: keyhome::KeyRuntime,
     domain: rtdb_keys::StorageDomain,
     home: Arc<tokio::sync::OnceCell<Arc<rtdb_keys::keyrings::PublicationKeyHome>>>,
     primary: Arc<dyn logkeeper_proto::Bucket>,
@@ -127,8 +128,9 @@ impl KeyHomeMedia {
         primary: Arc<dyn logkeeper_proto::Bucket>,
         secondary: Arc<dyn logkeeper_proto::Bucket>,
         kms: Arc<dyn keyhome::Kms>,
+        effects: &rtdb_effects::Effects,
     ) -> Self {
-        Self { domain, home: Arc::default(), primary, secondary, kms }
+        Self { runtime: rtdb_keys::keyrings::key_runtime(effects), domain, home: Arc::default(), primary, secondary, kms }
     }
 
     /// The storage domain this key home keeps the keys of.
@@ -140,7 +142,7 @@ impl KeyHomeMedia {
 
     async fn publication_home(&self) -> Result<&Arc<rtdb_keys::keyrings::PublicationKeyHome>> {
         self.home.get_or_try_init(|| async {
-            rtdb_keys::keyrings::PublicationKeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary))
+            rtdb_keys::keyrings::PublicationKeyHome::open(self.domain.as_str(), Arc::clone(&self.primary), Arc::clone(&self.secondary), self.runtime.clone())
                 .await.map(Arc::new).map_err(key_home_error)
         }).await
     }
@@ -167,19 +169,19 @@ impl KeyHomeMedia {
     }
 
     /// The keyrings of `scope`'s pool: each database's lineage secret, wrapped under the pool's KEK in this key home.
-    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress, effects: &rtdb_effects::Effects) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
-        let clock = rtdb_keys::keyrings::UnitKeyrings::lease_clock(effects);
+    pub async fn keyrings(&self, scope: &rtdb_identity::PoolAddress) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
+        let clock = self.runtime.lease_clock();
         let lineages = rtdb_keys::pool_lineage::PoolLineageKms::open(
             Arc::clone(self.publication_home().await?), scope.to_string(), Arc::clone(&self.kms), Arc::clone(&clock),
         ).map_err(key_home_error)?;
-        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::with_clock(lineages, clock, effects)))
+        Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::with_clock(lineages, clock)))
     }
 
     /// The per-segment data keys `K_S` the log client seals the pool's records under, wrapped under the pool's KEK in
     /// this key home (IDEAL §0.1).
-    pub async fn segment_keys(&self, effects: &rtdb_effects::Effects) -> Result<Arc<keyhome::SegmentKeys>> {
-        Ok(Arc::new(keyhome::SegmentKeys::with_clock(
-            self.home().await?, Arc::clone(&self.kms), rtdb_keys::keyrings::UnitKeyrings::lease_clock(effects),
+    pub async fn segment_keys(&self) -> Result<Arc<keyhome::SegmentKeys>> {
+        Ok(Arc::new(keyhome::SegmentKeys::new(
+            self.home().await?, Arc::clone(&self.kms),
         )))
     }
 }

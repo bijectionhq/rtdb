@@ -3369,12 +3369,12 @@ use rtdb_adapter_server::data::service::DataRoutes;
             existing: Mutex::default(),
             hold_updates: AtomicBool::new(false),
         });
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone())
+        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone(), keyhome::KeyRuntime::host())
             .await.unwrap();
         let lease = Arc::new(ManualLeaseClock::default());
-        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32])));
+        let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([41; 32]), rtdb_effects::system::entropy()));
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::with_clock(Arc::new(home), kms, lease.clone()));
-        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, lease.clone(), &rtdb_effects::system::effects()));
+        let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, lease.clone()));
         let cell = HostedCell::with_keyrings(Arc::new(|| Timestamp(10)), lease, Arc::clone(&keyrings));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);

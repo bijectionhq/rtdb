@@ -188,7 +188,7 @@ async fn source_ports(
     )?);
     let domain = key_home.domain().clone();
     let (generations, retirement) = super::key_home::key_service(bound).await?.with_retirement();
-    let lineages = Arc::clone(key_home.keyrings(scope, bound.effects()).await?.lineages());
+    let lineages = Arc::clone(key_home.keyrings(scope).await?.lineages());
     let keys = Arc::new(KeyHomeRecoveryKeys::new(serving_region.clone(), generations, lineages)?);
     let evidence = Arc::new(MaterialEvidence::new(keeper.clone(), serving_material));
     let authority = Arc::new(WitnessRecoveryAuthority::new(

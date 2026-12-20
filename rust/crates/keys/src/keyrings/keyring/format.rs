@@ -32,9 +32,9 @@ pub struct Keyring {
     pub(super) names: BTreeMap<u32, String>,
 }
 
-pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring) -> Result<Vec<u8>> {
+pub(super) fn seal(key: &Key32, path: &str, keyring: &Keyring, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Vec<u8>> {
     let mut out = KEYRING_FORMAT.to_be_bytes().to_vec();
-    out.extend(seal_bytes(key, &aad(path), &encode(keyring))?);
+    out.extend(seal_bytes(key, &aad(path), &encode(keyring), entropy)?);
     Ok(out)
 }
 

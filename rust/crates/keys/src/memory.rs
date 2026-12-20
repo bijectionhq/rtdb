@@ -157,18 +157,17 @@ pub async fn memory_keyrings_on(clock: Arc<dyn LeaseClock>, effects: &rtdb_effec
         Arc::new(MemoryKeyBucket::new("primary")),
         Arc::new(MemoryKeyBucket::new("secondary")),
     );
-    let home = PublicationKeyHome::open("memory", primary, secondary)
+    let home = PublicationKeyHome::open("memory", primary, secondary, crate::keyrings::key_runtime(effects))
         .await
         .map_err(|error| Error::Task(format!("The memory key home does not open: {error}")))?;
-    let mut key = zeroize::Zeroizing::new([0; 32]);
-    effects.entropy().fill_bytes(&mut *key).map_err(|error| Error::Task(error.to_string()))?;
-    let kms = Arc::new(MemoryKms::new(Key32::new(*key)));
+    let key = Key32::draw(effects.entropy().as_ref()).map_err(|error| Error::Task(error.to_string()))?;
+    let kms = Arc::new(MemoryKms::new(key, effects.entropy().clone()));
     let lineages = Arc::new(LineageSecrets::with_clock(
         Arc::new(home),
         kms,
         Arc::clone(&clock),
     ));
-    Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock, effects)))
+    Ok(Arc::new(UnitKeyrings::with_clock(lineages, clock)))
 }
 
 /// Opens [`memory_keyrings`] on the boot clock for synchronous callers.

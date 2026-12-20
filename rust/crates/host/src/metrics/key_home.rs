@@ -32,6 +32,7 @@ mod tests {
             let home = keyhome::KeyHome::open("test",
                 Arc::new(keyhome::MemoryKeyBucket::new("primary")),
                 Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+                keyhome::KeyRuntime::host(),
             ).await.unwrap();
             let _registration = register_key_home(&registry, Arc::new(home)).unwrap();
             let rows = registry.metrics().unwrap();

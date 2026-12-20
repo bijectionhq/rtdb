@@ -53,6 +53,7 @@ pub(crate) struct Leases<K, V> {
     state: Arc<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
+    scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>,
 }
 
 impl<K, V> Leases<K, V>
@@ -60,7 +61,7 @@ where
     K: Clone + Ord + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
-    pub(crate) fn new(clock: Arc<dyn LeaseClock>) -> Self {
+    pub(crate) fn new(clock: Arc<dyn LeaseClock>, scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>) -> Self {
         Self {
             state: Arc::new(RwLock::new(State {
                 entries: BTreeMap::new(),
@@ -69,6 +70,7 @@ where
             })),
             changed: Arc::new(Notify::new()),
             clock,
+            scheduler,
         }
     }
 
@@ -95,6 +97,8 @@ where
             gate: entry.gate.clone(),
         }
     }
+
+    pub(crate) fn clock(&self) -> &Arc<dyn LeaseClock> { &self.clock }
 
     pub(crate) fn now(&self) -> Duration {
         self.clock.now()
@@ -150,6 +154,7 @@ where
                 Arc::downgrade(&self.cache.state),
                 self.cache.changed.clone(),
                 self.cache.clock.clone(),
+                self.cache.scheduler.clone(),
             ));
             state.worker = Some(task.abort_handle());
         }
@@ -182,6 +187,7 @@ async fn expire<K, V>(
     state: Weak<RwLock<State<K, V>>>,
     changed: Arc<Notify>,
     clock: Arc<dyn LeaseClock>,
+    scheduler: Arc<dyn logkeeper_contract::effects::Monotonic>,
 ) where
     K: Clone + Ord + Send + Sync + 'static,
     V: Send + Sync + 'static,
@@ -200,7 +206,7 @@ async fn expire<K, V>(
         };
         tokio::select! {
             _ = changed.notified() => {},
-            _ = tokio::time::sleep(delay) => {},
+            _ = scheduler.sleep(delay) => {},
         }
     }
 }
@@ -223,7 +229,7 @@ mod tests {
     #[tokio::test]
     async fn leases_evict_the_earliest_deadline_when_full_and_discard_expired_entries() {
         let clock = Arc::new(Clock::default());
-        let leases = Leases::new(clock.clone());
+        let leases = Leases::new(clock.clone(), rtdb_effects::system::monotonic());
         for key in 0..=MAX_CACHED_KEYS {
             let slot = leases.slot(key);
             let _guard = slot.lock().await;

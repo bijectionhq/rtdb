@@ -258,8 +258,9 @@ mod tests {
     async fn secrets(store: Arc<UnitStore>) -> KeyHomeLineageSecrets {
         let home = Arc::new(PublicationKeyHome::open(
             "d", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")),
+            keyhome::KeyRuntime::host(),
         ).await.unwrap());
-        KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))))))
+        KeyHomeLineageSecrets::new(store, Arc::new(KeyHomeSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())))))
     }
 
     async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<[u8; 32]> {

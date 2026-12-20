@@ -539,9 +539,10 @@ async fn recovery_keys(region: &str) -> (ReplicaRecoveryKeys, Arc<crate::BucketK
     let (serving, recovery) = regional_media();
     let generations = Arc::new(crate::BucketKeyService::open(domain.clone(), serving, recovery.clone()).await.unwrap());
     let replica = Arc::new(keyhome::MemoryKeyBucket::new("b"));
-    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32])));
+    let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy()));
     let home = Arc::new(crate::keyrings::PublicationKeyHome::open(
         "domain", Arc::new(keyhome::MemoryKeyBucket::new("a")), replica.clone(),
+        keyhome::KeyRuntime::host(),
     ).await.unwrap());
     let lineages = Arc::new(crate::keyrings::LineageSecrets::new(home, Arc::clone(&kms)));
     let keys = ReplicaRecoveryKeys::new(
@@ -572,7 +573,7 @@ async fn recovery_keys_open_from_the_recovery_region_alone_and_refuse_another_do
         Arc::new(crate::RegionalGenerations::open(StorageDomain::new("domain").unwrap(), recovery)),
         Arc::new(crate::keyrings::ReplicaLineageKeys::new(
             keyhome::RecoveryReplica::open("other", Arc::new(keyhome::MemoryKeyBucket::new("b"))).unwrap(),
-            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]))),
+            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([5; 32]), rtdb_effects::system::entropy())),
         )),
     );
     assert!(mismatched.is_err(), "generations and lineage keys of two domains never pair");

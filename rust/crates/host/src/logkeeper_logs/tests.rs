@@ -36,8 +36,8 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
 
     let primary = Arc::new(MemoryKeyBucket::new("primary"));
     let secondary = Arc::new(MemoryKeyBucket::new("secondary"));
-    let home = Arc::new(KeyHome::open("domain", primary.clone(), secondary.clone()).await.unwrap());
-    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+    let home = Arc::new(KeyHome::open("domain", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
     let source = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("source"), db: DbId(1) };
     let target = DbRef { pool: logkeeper_testkit::test_pool("target"), ..source.clone() };
@@ -115,8 +115,8 @@ async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
     let recovery = Arc::new(RecoveryKeyBucket {
         inner: MemoryKeyBucket::new("recovery"), refusing: std::sync::atomic::AtomicBool::new(false),
     });
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone()).await.unwrap());
-    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms);
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
     let segment = SegmentId(2);
@@ -144,8 +144,8 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
 
     let serving = Arc::new(MemoryKeyBucket::new("serving"));
     let recovery = Arc::new(MemoryKeyBucket::new("recovery"));
-    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery).await.unwrap());
-    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery, keyhome::KeyRuntime::host()).await.unwrap());
+    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
     let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
     let segment = SegmentId(2);
@@ -166,6 +166,7 @@ async fn test_key_home() -> Arc<keyhome::KeyHome> {
         logkeeper_testkit::TEST_DOMAIN,
         Arc::new(keyhome::MemoryKeyBucket::new("serving")),
         Arc::new(keyhome::MemoryKeyBucket::new("recovery")),
+        keyhome::KeyRuntime::host(),
     ).await.unwrap())
 }
 

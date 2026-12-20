@@ -58,7 +58,7 @@ mod tests {
     async fn every_node_of_a_pool_stages_one_session_state_key_and_another_pool_gets_its_own() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let (domain, cell, pool) = names();
         let node = || SessionStateKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());
         let (node_a, node_b) = (node(), node());
@@ -76,7 +76,7 @@ mod tests {
     async fn a_session_state_key_is_not_the_pool_s_due_signing_key() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let (domain, cell, pool) = names();
         let sessions = SessionStateKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());
         let due = super::super::due_signing::DueSigningKeys::new(&domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone());

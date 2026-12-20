@@ -35,11 +35,12 @@ mod tests {
                 "domain",
                 Arc::new(MemoryKeyBucket::new("primary")),
                 Arc::new(MemoryKeyBucket::new("secondary")),
+                keyhome::KeyRuntime::host(),
             )
             .await
             .unwrap(),
         );
-        let keys = LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]))));
+        let keys = LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([5; 32]), rtdb_effects::system::entropy())));
         let lineage = LineageId([1; 16]);
         keys.create(lineage).await.unwrap();
         let (parent, child, group) = ([1; 16], [2; 16], [7; 16]);

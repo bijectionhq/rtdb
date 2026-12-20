@@ -443,7 +443,7 @@ mod tests {
 
     const SEAL: UnitSeal = UnitSeal { lineage: LineageId([3; 16]), keyring: [4; 16], object: 2 };
 
-    fn keyring() -> Keyring { Keyring::new().unwrap() }
+    fn keyring() -> Keyring { Keyring::new(rtdb_effects::system::entropy().as_ref()).unwrap() }
 
     fn object(name: &str) -> ObjectKey {
         ObjectKey::new(name).unwrap()

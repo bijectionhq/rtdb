@@ -249,7 +249,7 @@ impl BucketKeyService {
             replica,
             ceiling,
             drifted: Mutex::new(true),
-            masters: Leases::new(Arc::new(BootClock)),
+            masters: Leases::new(Arc::new(BootClock), rtdb_effects::system::monotonic()),
         };
         service.requalify().await?;
         Ok(service)
@@ -448,7 +448,7 @@ pub struct RegionalGenerations {
 
 impl RegionalGenerations {
     pub fn open(domain: StorageDomain, medium: Medium) -> Self {
-        Self { domain, medium, masters: Leases::new(Arc::new(BootClock)) }
+        Self { domain, medium, masters: Leases::new(Arc::new(BootClock), rtdb_effects::system::monotonic()) }
     }
 
     pub fn domain(&self) -> &StorageDomain {
@@ -653,7 +653,7 @@ mod tests {
         let writer = BucketKeyService::open(domain.clone(), primary.clone(), replica.clone()).await.unwrap();
         let mut reader = BucketKeyService::open(domain, replica, primary).await.unwrap();
         let clock = Arc::new(crate::memory::ManualLeaseClock::default());
-        reader.masters = Leases::new(clock.clone());
+        reader.masters = Leases::new(clock.clone(), rtdb_effects::system::monotonic());
         let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
         let key = DataKey::new([42; 32]);
         let context = b"series";

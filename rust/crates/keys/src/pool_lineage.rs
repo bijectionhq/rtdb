@@ -43,7 +43,7 @@ impl PoolLineageKms {
         }
         Ok(Self {
             home: Arc::clone(home.storage()), pool, kms,
-            keks: Leases::new(clock),
+            keks: Leases::new(clock, home.storage().runtime().monotonic.clone()),
         })
     }
 
@@ -72,7 +72,7 @@ impl PoolLineageKms {
                 Held::Live(stored) => (stored, None),
                 Held::Retired => return Err(Error::Punctured),
                 Held::Absent => {
-                    let key = Key32::random()?;
+                    let key = Key32::draw(self.home.runtime().entropy.as_ref())?;
                     let wrapped = self.kms.wrap(&context, &key).await?;
                     let settled = self.home.commit(&path, Change::Create(&wrapped)).await?;
                     match settled.held {
@@ -135,7 +135,7 @@ impl Kms for PoolLineageKms {
             wrapped.push(u8::try_from(self.pool.len()).expect("validated cell and pool lengths"));
             wrapped.extend_from_slice(self.pool.as_bytes());
             let aad = [context, &wrapped].concat();
-            let sealed = keyhome::seal(&wrapping_key(&held, context), &aad, key.as_bytes())?;
+            let sealed = keyhome::seal(&wrapping_key(&held, context), &aad, key.as_bytes(), self.home.runtime().entropy.as_ref())?;
             wrapped.extend_from_slice(&sealed);
             Ok(wrapped)
         })
@@ -171,7 +171,7 @@ mod tests {
 
     impl CountedKms {
         fn new() -> Self {
-            Self { inner: MemoryKms::new(Key32::new([7; 32])), wraps: AtomicUsize::new(0), unwraps: AtomicUsize::new(0) }
+            Self { inner: MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()), wraps: AtomicUsize::new(0), unwraps: AtomicUsize::new(0) }
         }
     }
 
@@ -230,15 +230,15 @@ mod tests {
     async fn a_lineage_kek_read_uses_the_replica_on_busy_and_propagates_a_definite_refusal() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let home = PublicationKeyHome::open("domain", primary, replica.clone()).await.unwrap();
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let home = PublicationKeyHome::open("domain", primary, replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let key = Key32::new([2; 32]);
         let writer = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let wrapped = writer.wrap(b"lineage", &key).await.unwrap();
         let busy = Arc::new(FaultedBucket {
             bucket: Arc::new(MemoryKeyBucket::new("primary")), refuse_get: Some(RegisterError::Busy), refuse_put: None,
         });
-        let home = PublicationKeyHome::open("domain", busy, replica.clone()).await.unwrap();
+        let home = PublicationKeyHome::open("domain", busy, replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         assert!(matches!(reader.wrap(b"lineage", &key).await, Err(Error::Busy(_))));
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
@@ -248,7 +248,7 @@ mod tests {
             refuse_get: Some(RegisterError::denied(logkeeper_proto::ObjectOperation::Get, "lineage key")),
             refuse_put: None,
         });
-        let home = PublicationKeyHome::open("domain", denied, replica).await.unwrap();
+        let home = PublicationKeyHome::open("domain", denied, replica, keyhome::KeyRuntime::host()).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms, Arc::new(keyhome::BootClock)).unwrap();
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Denied { operation: logkeeper_proto::ObjectOperation::Get, object: "lineage key".into() });
     }
@@ -257,7 +257,7 @@ mod tests {
     async fn failover_unwraps_once_per_birth_pool_and_preserves_lineage_destruction() {
         let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
         let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
-        let home = Arc::new(PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap());
+        let home = Arc::new(PublicationKeyHome::open("domain", primary.clone(), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap());
         let kms = Arc::new(CountedKms::new());
         let node = |pool: &str| Arc::new(PoolLineageKms::new(&home, pool.into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap());
         let writer = LineageSecrets::new(home.clone(), node("cell/source"));
@@ -292,7 +292,7 @@ mod tests {
         let unavailable = Arc::new(FaultedBucket {
             bucket: Arc::clone(&replica), refuse_get: None, refuse_put: Some(RegisterError::Busy),
         });
-        let home = PublicationKeyHome::open("domain", primary.clone(), unavailable).await.unwrap();
+        let home = PublicationKeyHome::open("domain", primary.clone(), unavailable, keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let interrupted = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let path = "keys/domain/lineage-kek/cell/pool";
@@ -301,7 +301,7 @@ mod tests {
         let primary_copy = primary.get(path).await.unwrap().expect("the creator wrote the primary").0;
         assert!(replica.get(path).await.unwrap().is_none());
 
-        let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
+        let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let successor = PoolLineageKms::new(&home, "cell/pool".into(), kms.clone(), Arc::new(keyhome::BootClock)).unwrap();
         let wrapped = successor.wrap(b"lineage", &key).await.unwrap();
         assert_eq!(replica.get(path).await.unwrap().unwrap().0, primary_copy);
@@ -314,7 +314,7 @@ mod tests {
     async fn legacy_lineage_ciphertext_is_refused_without_a_kms_call() {
         let primary: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("primary"));
         let replica: Arc<dyn Bucket> = Arc::new(MemoryKeyBucket::new("replica"));
-        let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone()).await.unwrap();
+        let home = PublicationKeyHome::open("domain", primary.clone(), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap();
         let kms = Arc::new(CountedKms::new());
         let context = b"rtdb/keyhome/lineage/v1/test";
         let key = Key32::new([9; 32]);

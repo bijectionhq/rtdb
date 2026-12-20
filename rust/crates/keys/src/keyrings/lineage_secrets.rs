@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
+use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
 
 use super::{LineageId, LineageKey, custody, hex, leases::Leases, page};
@@ -18,8 +18,9 @@ impl PublicationKeyHome {
         domain: &str,
         primary: Arc<dyn Bucket>,
         replica: Arc<dyn Bucket>,
+        runtime: keyhome::KeyRuntime,
     ) -> Result<Self> {
-        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica).await?) })
+        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica, runtime).await?) })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
@@ -75,7 +76,8 @@ pub struct LineageSecrets {
 
 impl LineageSecrets {
     pub fn new(home: Arc<PublicationKeyHome>, kms: Arc<dyn Kms>) -> Self {
-        Self::with_clock(home, kms, Arc::new(BootClock))
+        let clock = home.storage().runtime().lease_clock();
+        Self::with_clock(home, kms, clock)
     }
 
     pub fn with_clock(
@@ -84,11 +86,13 @@ impl LineageSecrets {
         clock: Arc<dyn LeaseClock>,
     ) -> Self {
         Self {
+            leases: Leases::new(clock, home.storage().runtime().monotonic.clone()),
             home,
             kms,
-            leases: Leases::new(clock),
         }
     }
+
+    pub(super) fn clock(&self) -> &Arc<dyn LeaseClock> { self.leases.clock() }
 
     pub(super) fn home(&self) -> &KeyHome {
         self.home.storage()
@@ -102,7 +106,7 @@ impl LineageSecrets {
             Held::Retired => return Err(Error::Punctured),
             Held::Absent => {}
         }
-        let key = Key32::random()?;
+        let key = Key32::draw(self.home().runtime().entropy.as_ref())?;
         let wrapped = self.kms.wrap(&context(lineage), &key).await?;
         self.create_key(&path, &wrapped).await
     }
@@ -208,7 +212,8 @@ impl LineageSecrets {
         let sealed = keyhome::seal(
             &lineage_key,
             &custody::context(lineage.0, origin, group),
-            Key32::random()?.as_bytes(),
+            Key32::draw(self.home().runtime().entropy.as_ref())?.as_bytes(),
+            self.home().runtime().entropy.as_ref(),
         )?;
         self.create_key(&path, &sealed).await
     }
@@ -306,12 +311,12 @@ mod tests {
     #[tokio::test]
     async fn an_adopted_family_key_derives_the_source_secret_and_is_destroyed_like_any_family_key() {
         let source = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b"))).await.unwrap()),
-            Arc::new(MemoryKms::new(Key32::new([1; 32]))),
+            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("a")), Arc::new(MemoryKeyBucket::new("b")), keyhome::KeyRuntime::host()).await.unwrap()),
+            Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy())),
         );
         let partner = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("partner", Arc::new(MemoryKeyBucket::new("c")), Arc::new(MemoryKeyBucket::new("d"))).await.unwrap()),
-            Arc::new(MemoryKms::new(Key32::new([2; 32]))),
+            Arc::new(PublicationKeyHome::open("partner", Arc::new(MemoryKeyBucket::new("c")), Arc::new(MemoryKeyBucket::new("d")), keyhome::KeyRuntime::host()).await.unwrap()),
+            Arc::new(MemoryKms::new(Key32::new([2; 32]), rtdb_effects::system::entropy())),
         );
         let lineage = LineageId([3; 16]);
         source.create(lineage).await.unwrap();
@@ -333,9 +338,9 @@ mod tests {
     #[tokio::test]
     async fn the_replica_alone_opens_a_lost_sources_lineage_key_and_never_a_retired_one() {
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let kms: Arc<dyn Kms> = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+        let kms: Arc<dyn Kms> = Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()));
         let source = LineageSecrets::new(
-            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("primary")), replica.clone()).await.unwrap()),
+            Arc::new(PublicationKeyHome::open("source", Arc::new(MemoryKeyBucket::new("primary")), replica.clone(), keyhome::KeyRuntime::host()).await.unwrap()),
             Arc::clone(&kms),
         );
         let (live, retired) = (LineageId([3; 16]), LineageId([4; 16]));
@@ -361,8 +366,8 @@ mod tests {
             bucket: MemoryKeyBucket::new("secondary"), first_put: AtomicBool::new(true),
             started: Notify::new(), resume: Notify::new(),
         });
-        let home = Arc::new(PublicationKeyHome::open("test", primary.clone(), secondary.clone()).await.unwrap());
-        let keys = Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([1; 32])))));
+        let home = Arc::new(PublicationKeyHome::open("test", primary.clone(), secondary.clone(), keyhome::KeyRuntime::host()).await.unwrap());
+        let keys = Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([1; 32]), rtdb_effects::system::entropy()))));
         let lineage = LineageId([2; 16]);
         let create = {
             let keys = Arc::clone(&keys);

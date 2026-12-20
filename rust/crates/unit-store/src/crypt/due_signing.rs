@@ -48,7 +48,7 @@ mod tests {
     async fn concurrent_due_signing_key_staging_keeps_one_wrapped_generation_in_both_buckets() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
         let replica = Arc::new(MemoryKeyBucket::new("replica"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let domain = DomainName::try_from("domain".to_owned()).unwrap();
         let cell = CellName::try_from("cell".to_owned()).unwrap();
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
@@ -69,7 +69,7 @@ mod tests {
     #[tokio::test]
     async fn due_signing_key_refuses_unframed_ciphertext() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
-        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32])));
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
         let home = DueSigningKeys::new(
             &DomainName::try_from("domain".to_owned()).unwrap(),
             &CellName::try_from("cell".to_owned()).unwrap(),

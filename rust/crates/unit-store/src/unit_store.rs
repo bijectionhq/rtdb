@@ -1734,8 +1734,15 @@ mod tests {
         }
         let host = rtdb_effects::system::effects();
         let effects = rtdb_effects::Effects::new(host.monotonic().clone(), host.wall().clone(), Arc::new(Refuse), None);
-        let (_, store, clock) = store().await;
-        let keys = Arc::new(UnitKeyrings::with_clock(store.keys().lineages().clone(), clock, &effects));
+        use rtdb_keys::keyrings::{LineageSecrets, PublicationKeyHome, key_runtime};
+        let home = PublicationKeyHome::open(
+            "test",
+            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+            Arc::new(keyhome::MemoryKeyBucket::new("replica")),
+            key_runtime(&effects),
+        ).await.unwrap();
+        let kms = keyhome::MemoryKms::new(keyhome::Key32::new([7; 32]), effects.entropy().clone());
+        let keys = Arc::new(UnitKeyrings::new(Arc::new(LineageSecrets::new(Arc::new(home), Arc::new(kms)))));
         let (_, refusing) = open_at_root(keys.clone(), PlaintextTier::Off);
         assert!(refusing.object_allocator().is_err());
         let publication = PublicationKeys::new(keys.clone(), LINEAGE);
@@ -1812,7 +1819,7 @@ mod tests {
     /// Punctures every page of `unit`'s object from another node, whose keyrings share this one's key home and clock.
     async fn puncture_elsewhere(store: &UnitStore, raw: &Raw, unit: &ObjectKey, clock: &Arc<ManualLeaseClock>) {
         let seal = UnitHeader::parse(unit, &raw.read_object(unit, ObjectRead::Whole).await.unwrap()).unwrap().seal;
-        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone(), &rtdb_effects::system::effects());
+        let elsewhere = UnitKeyrings::with_clock(Arc::clone(store.keys().lineages()), clock.clone());
         elsewhere.puncture_object(unit, seal).await.unwrap();
     }
 
@@ -1915,11 +1922,11 @@ mod tests {
 
         let primary: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let replica_keys: Arc<dyn Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("replica"));
-        let home = PublicationKeyHome::open("test", primary, replica_keys.clone()).await.unwrap();
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+        let home = PublicationKeyHome::open("test", primary, replica_keys.clone(), keyhome::KeyRuntime::host()).await.unwrap();
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap(), rtdb_effects::system::entropy()));
         let clock = Arc::new(ManualLeaseClock::default());
         let keys = Arc::new(UnitKeyrings::with_clock(
-            Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(), &rtdb_effects::system::effects(),
+            Arc::new(LineageSecrets::with_clock(Arc::new(home), kms.clone(), clock.clone())), clock.clone(),
         ));
         let (_, store) = open_at_root(keys, PlaintextTier::Off);
         let history = RecoveryBucket::default();
@@ -1929,10 +1936,10 @@ mod tests {
         store.publish_erase_closure([key.clone()]).await.unwrap();
         let sealed = history.get(&key);
 
-        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica"))).await.unwrap();
+        let replica_home = PublicationKeyHome::open("test", replica_keys, Arc::new(keyhome::MemoryKeyBucket::new("new-replica")), keyhome::KeyRuntime::host()).await.unwrap();
         let replica_lineage = Arc::new(LineageSecrets::with_clock(Arc::new(replica_home), kms, clock.clone()));
         let replica_store = || open_at_root(
-            Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone(), &rtdb_effects::system::effects())), PlaintextTier::Off,
+            Arc::new(UnitKeyrings::with_clock(replica_lineage.clone(), clock.clone())), PlaintextTier::Off,
         ).1;
         assert_eq!(&replica_store().open_sealed(&key, &sealed).await.unwrap()[..], b"closure");
 

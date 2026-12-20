@@ -559,6 +559,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         key_home: Arc::new(keyhome::KeyHome::open("pool-a",
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            keyhome::KeyRuntime::host(),
         ).await.unwrap()),
         keyrings: rtdb_keys::memory::boot_clock_keyrings(),
         recovery_history: None,

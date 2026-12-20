@@ -866,7 +866,7 @@ impl Cell {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;
         let keys = rtdb_keys::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
         let (home, kms) = self.key_home().await?;
-        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms))), &rtdb_effects::system::effects()));
+        let keyrings = Arc::new(UnitKeyrings::new(Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let (units, _, objects) = self.open_objects(Arc::clone(&keyrings));
         let store: Arc<UnitStore> = Arc::new(units.clone());
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
@@ -930,11 +930,12 @@ impl Cell {
     async fn key_home(&self) -> Result<(Arc<rtdb_keys::keyrings::PublicationKeyHome>, Arc<dyn keyhome::Kms>)> {
         let key_home = |error: keyhome::Error| Anomaly::from_code(KEY_HOME, error.to_string());
         let root = &self.key_files.0;
-        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key")).map_err(key_home)?);
+        let kms: Arc<dyn keyhome::Kms> = Arc::new(keyhome::FileKms::open(root.join("kms.key"), rtdb_effects::system::entropy()).map_err(key_home)?);
         let home = Arc::new(rtdb_keys::keyrings::PublicationKeyHome::open(
             DOMAIN,
             Arc::new(keyhome::FileKeyBucket::new("primary", root.join("primary"))),
             Arc::new(keyhome::FileKeyBucket::new("secondary", root.join("secondary"))),
+            keyhome::KeyRuntime::host(),
         ).await.map_err(key_home)?);
         Ok((home, kms))
     }

@@ -26,7 +26,7 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
     let (primary, secondary, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, Arc<dyn Kms>) = match bound.deployment() {
         Deployment::Local(local) => {
             let path = &local.keys.directory;
-            let kms = keyhome::FileKms::open(path.join("kms.key")).map_err(key_home_error)?;
+            let kms = keyhome::FileKms::open(path.join("kms.key"), bound.effects().entropy().clone()).map_err(key_home_error)?;
             (Arc::new(keyhome::FileKeyBucket::new("primary", path.join("primary"))),
              Arc::new(keyhome::FileKeyBucket::new("secondary", path.join("secondary"))),
              Arc::new(kms))
@@ -46,7 +46,7 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
     if primary.name() == secondary.name() {
         return Err(key_home_error(keyhome::Error::Invalid("the key home needs two distinct buckets".into())));
     }
-    Ok(KeyHomeMedia::new(domain, primary, secondary, kms))
+    Ok(KeyHomeMedia::new(domain, primary, secondary, kms, bound.effects()))
 }
 
 /// Recovery history uses the replica key home's region, scoped to its own bucket's origins.

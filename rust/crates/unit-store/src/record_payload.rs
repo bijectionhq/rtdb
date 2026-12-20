@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn authenticated_chunk_count_distinguishes_raw_and_compressed_records() {
-        let keys = TestRing(Keyring::new().unwrap());
+        let keys = TestRing(Keyring::new(rtdb_effects::system::entropy().as_ref()).unwrap());
         let name = ObjectKey::new("~objects/a/0").unwrap();
         let seal = UnitSeal { lineage: rtdb_keys::names::LineageId([3; 16]), keyring: [4; 16], object: 2 };
         for (body, chunks) in [(vec![], 1), (vec![0, 1], 1), (vec![1, 0], 1), (vec![7; 8192], 2)] {

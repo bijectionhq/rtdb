@@ -129,7 +129,7 @@ async fn node_providers(
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
-    let segment_keys = key_home.segment_keys(&effects).await?;
+    let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
@@ -194,7 +194,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
     let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
-    let segment_keys = key_home.segment_keys(&effects).await?;
+    let segment_keys = key_home.segment_keys().await?;
     let (zones, replication) = deployment.keeper_topology()?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones, replication)?;
     if let (Certification::Renewed(renewal), Some(transport)) = (&certification, transport) {
@@ -433,7 +433,7 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
             keys: Keys::Retiring(key_home::key_service(bound).await?.with_retirement().1),
             key_home: key_home.home().await?,
-            keyrings: key_home.keyrings(scope, effects).await?,
+            keyrings: key_home.keyrings(scope).await?,
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
         session_state: key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -457,7 +457,7 @@ pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, sc
         recovery_history: None,
         keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),
         key_home: key_home.home().await?,
-        keyrings: key_home.keyrings(scope, effects).await?,
+        keyrings: key_home.keyrings(scope).await?,
     })
 }
 

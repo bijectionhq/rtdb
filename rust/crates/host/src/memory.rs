@@ -123,7 +123,8 @@ impl MemoryMedia {
             StorageDomain::new(MEMORY_DOMAIN)?,
             Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key))),
+            Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new(kms_key), effects.entropy().clone())),
+            &effects,
         );
         let (registers, _) = MemoryBlobStore::new(format!("{MEMORY_CELL}-registers")).open_with_retirement(&StorageRoot::root())?;
         Ok(Self {
@@ -266,7 +267,7 @@ impl MemoryMedia {
                 recovery_history: None,
                 keys: Keys::Retiring(self.keys.clone().with_retirement().1),
                 key_home: self.key_home.home().await?,
-                keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
+                keyrings: self.key_home.keyrings(&scope).await?,
             },
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -280,7 +281,7 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            segment_keys: self.key_home.segment_keys(&self.effects).await?,
+            segment_keys: self.key_home.segment_keys().await?,
             domain,
             region_recovery: None,
             network: Arc::clone(&self.network) as Arc<dyn Network>,
@@ -300,7 +301,7 @@ impl MemoryMedia {
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
-            keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
+            keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Worker(WorkerProviders {
             effects: self.effects.clone(),
@@ -329,7 +330,7 @@ impl MemoryMedia {
             recovery_history: None,
             keys: Keys::Shared(Arc::new(self.keys.clone())),
             key_home: self.key_home.home().await?,
-            keyrings: self.key_home.keyrings(&scope, &self.effects).await?,
+            keyrings: self.key_home.keyrings(&scope).await?,
         };
         Ok(Providers::Follower(FollowerProviders {
             effects: self.effects.clone(),
@@ -340,7 +341,7 @@ impl MemoryMedia {
             heads: self.heads.clone(),
             log,
             keeper_verifier: self.ports.verifier(),
-            segment_keys: self.key_home.segment_keys(&self.effects).await?,
+            segment_keys: self.key_home.segment_keys().await?,
             storage,
             due_keys: self.key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
             session_state: self.key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
