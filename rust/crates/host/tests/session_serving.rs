@@ -4874,3 +4874,112 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         assert_eq!(judged.load(Ordering::SeqCst), 2);
     });
 }
+
+#[test]
+fn ordered_series_edits_survive_takeover_and_restore_the_exact_predecessor() {
+    use logkeeper_contract::effects::WallTime;
+    use rtdb_database::feeds::AdapterReadEvidence;
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+    use rtdb_typed::{
+        filter::ValidSelect,
+        instant::{Edit, Op, Sample},
+        model::{ColumnDef, ColumnType, Value as Field},
+        query::Shape,
+        read::AdapterOrigin,
+        submit::{Evidence, Mutation},
+    };
+
+    let runtime = DeterministicEffects::with_epoch(Seed(2901), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
+    let effects = runtime.effects();
+    runtime.block_on(async move {
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = HostedCell::simulated({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        }, &effects, 64 << 20, None);
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = Arc::new(cell.writer(id, 1).await);
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+        def.instant_series = true;
+        def.valid_time = true;
+        def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).collect();
+        let define = submit_typed!(&writer, epoch, 1, vec![Mutation::Define(def)]);
+        assert!(matches!(define.adapter, Some(Evidence::Applied { .. })));
+        let edit = |op| Edit {
+            table: notes(), place: b"public".to_vec(), series_id: b"tick".to_vec(),
+            key_payload: b"tick".to_vec(), label: b"public".to_vec(), op,
+        };
+        let put = |at_micros, byte| edit(Op::Put(Sample {
+            at_micros, value: vec![byte], label: b"public".to_vec(), units: BTreeSet::new(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }));
+        let mutations = |edits: Vec<Edit>| edits.into_iter().map(Mutation::InstantSeries).collect::<Vec<_>>();
+        let mut query = notes_query(Shape::InstantSeries {
+            ids: [b"tick".to_vec()].into(), prefix: None, limit: 8, after: None,
+        });
+        query.predicate.valid = ValidSelect::Present(15);
+        clock.store(200, Ordering::SeqCst);
+        let cap = submit_typed!(&writer, epoch, 2, mutations(vec![put(10, 1), put(20, 2)]));
+        assert!(matches!(cap.adapter, Some(Evidence::Applied { .. })));
+        writer.flush().await.unwrap();
+        let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), cell.memory.clone());
+        let cancel = CancellationToken::new();
+        let scope = ReaderScope::Unrestricted;
+        let projection = |page: &rtdb_database::feeds::AdapterRows| {
+            let (rows, resume) = answered_rows(page);
+            assert!(resume.is_none());
+            rows.into_iter().map(|(row, origin)| {
+                let Field::Binary(value) = &row.columns["value"] else { panic!("series value") };
+                (row.valid.from, value.clone(), origin)
+            }).collect::<Vec<_>>()
+        };
+        let original = AdapterOrigin::Committed { database: None, position: cap.basis.position() };
+        let expected = vec![(10, vec![1], original), (20, vec![2], original)];
+        let (before, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        assert_eq!(projection(&before), expected);
+
+        // A span removes the just-staged point but excludes its upper end.
+        // Reversing the point deletion and replacement would expose 10 instead of 14.
+        // The all-time control also detects a surviving 12 hidden by that winner.
+        let edits = vec![put(12, 3), edit(Op::Span { from: 11, to: Some(20) }),
+                         put(14, 4), edit(Op::Point(14)), put(14, 5)];
+        let mut staged = query.clone();
+        staged.staged.instant_series = edits.clone();
+        let (preview, _) = driver.adapter_read(vec![staged], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        assert_eq!(projection(&preview), vec![(14, vec![5], AdapterOrigin::Staged), (20, vec![2], original)]);
+        drop((preview, before, driver));
+
+        clock.store(300, Ordering::SeqCst);
+        let decision = submit_typed!(&writer, epoch, 3, mutations(edits.clone()));
+        assert!(matches!(&decision.adapter, Some(Evidence::Applied { .. })));
+        assert!(decision.basis.position() > cap.basis.position());
+        drop(writer);
+        cell.past_lease();
+        clock.store(400, Ordering::SeqCst);
+        let successor = Arc::new(cell.writer(id, 2).await);
+        let next = successor.adapter_writer().await.unwrap().epoch;
+        assert_ne!(epoch, next);
+        let reader = HostedDatabase::new(DatabaseHandle::open(successor.clone()), cell.memory.clone());
+        let read = |at| reader.adapter_read(vec![query.clone()], at, AdapterReadEvidence::None, &scope, &cancel, false);
+        let (recovered, _) = read(None).await.unwrap();
+        let applied = AdapterOrigin::Committed { database: None, position: decision.basis.position() };
+        assert_eq!(projection(&recovered), vec![(14, vec![5], applied), (20, vec![2], original)]);
+        let mut all = query.clone();
+        all.predicate.valid = ValidSelect::All;
+        let (timeline, _) = reader.adapter_read(vec![all], None, AdapterReadEvidence::None, &scope, &cancel, false).await.unwrap();
+        assert_eq!(projection(&timeline), vec![(10, vec![1], original), (14, vec![5], applied), (20, vec![2], original)]);
+        assert_eq!(projection(&read(Some(cap.basis.position())).await.unwrap().0), expected);
+        let replay = submit_typed!(&successor, next, 3, mutations(edits));
+        assert_eq!((replay.basis, replay.adapter), (decision.basis, decision.adapter));
+        successor.flush().await.unwrap();
+        clock.store(500, Ordering::SeqCst);
+        successor.restore_to(cap.system_time).await.unwrap();
+        let refused = read(Some(decision.basis.position())).await.err().expect("interior cut was undone");
+        assert_eq!(refused.code.name, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(projection(&read(None).await.unwrap().0), expected);
+    });
+}
