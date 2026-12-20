@@ -126,8 +126,9 @@ theorem unpositioned_first {tx : Int} (valid : -9223372036854775808 ≤ tx)
     (iid : Key) (time : Int) (commit : Nat) (bound : commit < 4294967296)
     (ordinal : Nat) (op next : Operation Value) :
     (Event.mk iid ⟨time, commit⟩ op).earlier (positionedEvent iid time tx ordinal next) = true := by
-  rw [Event.earlier_sound]
-  simp only [Event.time, Event.ordinal, positionedEvent]
+  refine Event.earlier_sound.mpr (.inr ⟨rfl, ?_⟩)
+  change commit < (tx + 9223372036854775809).toNat * 18446744073709551616 + ordinal
+  have positive : 1 ≤ (tx + 9223372036854775809).toNat := by omega
   omega
 
 /-- A positioned page carries the original transaction and operation index.

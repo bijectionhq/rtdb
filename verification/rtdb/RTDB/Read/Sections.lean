@@ -539,7 +539,7 @@ theorem text_score_inputs (t : Int) (owns : NativeEdit (List Nat) → Bool)
     unfold textMeasure
     dsimp only
     rw [repair_partition, output_net, replay_at, winner]
-    simp [assertedAt, ordinary, put, weight, List.contains_iff_mem, visible]
+    simp [assertedAt, ordinary, put, weight, visible]
   simp only [payload]
 
 /-- None requests document fallback. A phrase needs its multiplicity
