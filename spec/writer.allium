@@ -674,6 +674,9 @@ rule GroupCommitQueuedWrites {
     -- A reservation advances neither the physical replay cut nor the acknowledged tail.
     -- An append outside a burst (a flush cut, its catalog-only root or a derived publication) that is interrupted leaves the writer recovering, and the writer recovers right after it.
     -- A recovery that does not finish is retried in the background while the writer holds its seat and before the next write batch is decided, so linearizable reads and idle writers do not stay wedged on an uncommitted tail and a recovering writer never refuses writes as having no writer while it still holds its seat.
+    -- The actor admits flush policy, park, checkpoint work and compaction only on a serving prefix whose acknowledged end equals the applied head and whose speculative pipeline is empty.
+    -- It obtains this prefix anew after draining a cut, advancing a checkpoint, handling an interleaved write or recovering an interrupted publication.
+    -- Without it the actor skips idle and byte triggers, offers no job root and refuses pending maintenance while preserving withdrawal and recovery.
     -- On every schedule a recovering writer owes no boundary cut and has a retry armed that needs no client write, from which a recovered retry serves and a fenced one withdraws (RTDB.System.Multi.Schedule.recovering_armed, retry_progress; Schedule.Control.idle_unarmed, 5a7d4a81c4).
     -- Progress is stated given a witnessed time advance: a retry of an unknown append resolves, resumed or fenced, at the first keeper time round past its undecided deadline (RTDB.Log.Settle.progress_given_witnessed_advance, Premise ledger X-20), so no host timer decides when the writer settles; X-17 remains only for an armed retry running at all.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.

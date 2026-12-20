@@ -1747,6 +1747,67 @@ impl CutLifecycle {
     }
 }
 
+/// A policy decision borrows the applied prefix only until the next mutable writer turn.
+struct SettledPrefix<'a> {
+    authority: AppendAuthority,
+    state: &'a super::Committed,
+    policy: &'a super::flush::FlushCut,
+}
+
+impl SettledPrefix<'_> {
+    fn bytes_due(&self) -> bool {
+        self.state.cut.is_none() && self.policy.bytes_due(self.state.transactions.head())
+    }
+
+    fn idle_delay(&self, now: Timestamp) -> Option<std::time::Duration> {
+        self.policy.idle_delay(self.state.transactions.head(), now)
+    }
+}
+
+impl WriterCore {
+    fn settled_prefix(&self) -> Result<SettledPrefix<'_>> {
+        let epoch = self.flush_read().settled_authority()?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::FLUSH_UNSETTLED, "A flush cut waits for the writes in flight to settle")
+        })?;
+        Ok(SettledPrefix { authority: epoch, state: self.state(), policy: &self.flush_cut })
+    }
+
+    fn settled_flush(&mut self, epoch: AppendAuthority) -> Result<super::flush::FlushWriter<'_>> {
+        if self.settled_prefix()?.authority.epoch != epoch.epoch { return Err(no_writer()); }
+        Ok(self.flush_writer())
+    }
+}
+
+impl Submission {
+    /// Draining an earlier cut can lose the prefix. Withdrawal and recovery must still run.
+    fn admit_maintenance(self, database: &WriterCore) -> Option<Self> {
+        use ports::{AfterCutControl as After, WriterControl as Control};
+        if !matches!(self, Self::Flush(_) | Self::Park(_) | Self::Control(_) | Self::AfterCut(_)) {
+            return Some(self);
+        }
+        let Err(error) = database.settled_prefix() else { return Some(self) };
+        match self {
+            Self::Flush(reply) => { let _ = reply.send(Err(error)); }
+            Self::Park(reply) => { let _ = reply.send(Err(error)); }
+            Self::Control(control) => match *control {
+                Control::JobRoot(reply) => { let _ = reply.send(Ok(None)); }
+                Control::PublicationBasis(reply) => { let _ = reply.send(Err(error)); }
+                _ => return Some(Self::Control(control)),
+            },
+            Self::AfterCut(control) => match *control {
+                After::ParkCold { reply, .. } => { let _ = reply.send(Err(error)); }
+                After::ForkScan(reply) => { let _ = reply.send(Err(error)); }
+                After::JobCheckpoint(reply) => { let _ = reply.send(Err(error)); }
+                After::InstallJobRoot(_, reply) => { let _ = reply.send(Err(error)); }
+                After::MaterializeFork(_, reply) | After::DropJobSegments(_, _, reply) => { let _ = reply.send(Err(error)); }
+                _ => return Some(Self::AfterCut(control)),
+            },
+            other => return Some(other),
+        }
+        None
+    }
+}
+
 impl Writer {
     async fn run(self) {
         let Self { mut database, status, mut input, mut controls } = self;
@@ -1781,11 +1842,12 @@ impl Writer {
             let used = budget.unpublished();
             let limit = budget.limits().unpublished_bytes;
             let pressure = database.flush_cut.flow.window(limit, used, 1) == 0;
-            let idle_cut = if !cuts.is_active() && database.seat.phase.serving().is_some()
+            let idle_cut = if !cuts.is_active()
                 && database.options.flush_max_age != std::time::Duration::ZERO
+                && let Ok(prefix) = database.settled_prefix()
             {
                 let now = monotonic.now();
-                database.flush_cut.idle_delay(database.state().transactions.head(), Timestamp(database.options.wall.now().as_micros()))
+                prefix.idle_delay(Timestamp(database.options.wall.now().as_micros()))
                     .and_then(|delay| now.checked_add(delay))
                     .map(|deadline| retry_cut.map_or(deadline, |retry| deadline.max(retry)))
             } else { None };
@@ -1829,11 +1891,11 @@ impl Writer {
                         *upload = Box::pin(finish_cut(&mut database, &status, uploaded, waiting, Continuation::IfDue)).await;
                         if upload.is_none() {
                             // A finite, frozen schedule: no later publication or policy cut can overtake these replies.
-                            let mut reconsider = database.state().cut.is_none()
-                                && database.flush_cut.bytes_due(database.state().transactions.head());
+                            let mut reconsider = database.settled_prefix().is_ok_and(|prefix| prefix.bytes_due());
                             for turn in waiting.release() {
                                 if pending.is_none() { pending = controls.try_recv().ok(); }
                                 if turn.allows_writes() && !pressure && pending.is_none() && barrier.is_none()
+                                    && database.settled_prefix().is_ok()
                                     && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
                                 {
                                     match input.try_recv() {
@@ -1889,7 +1951,7 @@ impl Writer {
                     {
                         Box::pin(database.writes().recover_after_failure()).await;
                         writer_recovery_schedule.record_attempt(database.seat.phase.recovering(), monotonic.now());
-                        if !database.seat.phase.recovering() && upload.is_none() {
+                        if upload.is_none() {
                             *upload = start_cut(&mut database).await;
                         }
                         status.publish(&database);
@@ -1937,6 +1999,7 @@ impl Writer {
             if cuts.prepare_for(&submission) == CutAction::DrainBeforeDispatch {
                 cuts.drain(&mut database, &status).await;
             }
+            let Some(submission) = submission.admit_maintenance(&database) else { continue };
             // The Home writer dispatches each submission from its ordered queue.
             match submission {
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
@@ -2029,7 +2092,9 @@ impl Writer {
                         cuts.set_task(start_cut(&mut database).await);
                         status.publish(&database);
                     }
-                    if cuts.is_active() {
+                    if let Err(error) = database.settled_prefix() {
+                        let _ = reply.send(Err(error));
+                    } else if cuts.is_active() {
                         let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
                         if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
                             let _ = reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
@@ -2110,22 +2175,20 @@ impl CutTask {
         };
         let task = match work {
             CutWork::Image(cut) => {
-                let (checkpoint, removed) = database.flush_writer().prepare_cut(epoch, &cut).await?;
+                let (checkpoint, removed) = database.settled_flush(epoch)?.prepare_cut(epoch, &cut).await?;
                 tokio::spawn(async move {
                     Ok(CutReady::Image(Box::new(checkpoint.prepare().await?), attempt, dropped || removed))
                 })
             }
             CutWork::Retention(image) => {
-                let Some(plan) = database.flush_writer().prepare_retention(epoch, *image).await? else { return Ok(None) };
+                let Some(plan) = database.settled_flush(epoch)?.prepare_retention(epoch, *image).await? else { return Ok(None) };
                 tokio::spawn(async move {
                     Ok(CutReady::Checkpoint(Box::new(plan.prepare().await?), attempt, dropped))
                 })
             }
             CutWork::Segments(scan) => {
-                let successor = if continuation == Continuation::IfDue && database.state().cut.is_none()
-                    && database.flush_cut.bytes_due(database.state().transactions.head())
-                {
-                    database.flush_writer().begin_cut(epoch, super::flush::Trigger::Policy).await?
+                let successor = if continuation == Continuation::IfDue && database.settled_prefix()?.bytes_due() {
+                    database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
                         .map(|upload| AbortOnDropHandle::new(tokio::spawn(upload.upload())))
                 } else { None };
                 tokio::spawn(async move {
@@ -2139,7 +2202,7 @@ impl CutTask {
 
 /// Captures a flush cut between append groups, then uploads its files while the actor accepts more work.
 async fn start_cut(database: &mut WriterCore) -> Option<CutTask> {
-    let epoch = database.authority().ok()?;
+    let epoch = database.settled_prefix().ok()?.authority;
     match Box::pin(database.flush_writer().begin_cut(epoch, super::flush::Trigger::Policy)).await {
         Ok(cut) => cut.map(|cut| {
             let now = database.monotonic().now();
@@ -2168,24 +2231,24 @@ async fn drain_cut(database: &mut WriterCore, status: &Observations, upload: &mu
 
 async fn advance_cut(database: &mut WriterCore, ready: Result<(AppendAuthority, CutReady)>, continuation: Continuation) -> Result<Option<CutTask>> {
     let (epoch, phase) = ready?;
-    if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
+    let mut flush = database.settled_flush(epoch)?;
     let (work, attempt, dropped) = match phase {
         CutReady::Files(uploaded) => {
-            let Some(plan) = database.flush_writer().plan_tables(uploaded).await? else { return Ok(None) };
+            let Some(plan) = flush.plan_tables(uploaded).await? else { return Ok(None) };
             let task = tokio::spawn(async move { Ok(CutReady::Tables(Box::new(plan.prepare().await?))) });
             return Ok(Some(CutTask::Checkpoint { epoch, task: AbortOnDropHandle::new(task), intake: CutIntake::Concurrent }));
         }
         CutReady::Tables(prepared) => {
-            let Some(cut) = database.flush_writer().commit_tables(epoch, *prepared).await? else { return Ok(None) };
+            let Some(cut) = flush.commit_tables(epoch, *prepared).await? else { return Ok(None) };
             (CutWork::Image(cut), 0, false)
         }
         CutReady::Image(image, attempt, dropped) => (CutWork::Retention(image), attempt, dropped),
         CutReady::Checkpoint(prepared, attempt, dropped) => {
-            let Some(retry) = database.flush_writer().commit_cut(epoch, *prepared, dropped).await? else { return Ok(None) };
+            let Some(retry) = flush.commit_cut(epoch, *prepared, dropped).await? else { return Ok(None) };
             (retry, attempt + 1, dropped)
         }
         CutReady::Segments(evidence, successor) => {
-            database.flush_writer().drop_prepared_segments(epoch, *evidence).await?;
+            flush.drop_prepared_segments(epoch, *evidence).await?;
             return Ok(successor.map(|task| CutTask::Files { epoch, task }));
         }
     };
@@ -2203,7 +2266,7 @@ async fn finish_cut(
 ) -> Option<CutTask> {
     let clock = database.monotonic();
     let started = clock.now();
-    waiting.hold_publication_pages(database);
+    if database.settled_prefix().is_ok() { waiting.hold_publication_pages(database); }
     let phase = match &ready {
         Ok((_, CutReady::Files(_))) => "files",
         Ok((_, CutReady::Tables(_))) => "tables",
@@ -2261,10 +2324,14 @@ impl PublicationTurn<PreparedPublication> {
     async fn commit(self, database: &mut WriterCore, status: &Observations) {
         let clock = database.monotonic();
         let started = clock.now();
+        let Ok(prefix) = database.settled_prefix() else {
+            self.withdraw();
+            return;
+        };
+        let epoch = prefix.authority;
         match self {
             Self::Catalog => {
-                if let Ok(epoch) = database.authority()
-                    && let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await
+                if let Err(error) = Box::pin(database.flush_writer().publish_catalog(epoch)).await
                 {
                     tracing::warn!(code = %error.code.name, "A catalog-only root after a flush cut was not published; the next gap retries it");
                 }
@@ -2629,7 +2696,7 @@ impl Writes<'_> {
     ) -> Result<BTreeSet<RouterRetirement>> {
         self.database.refresh_for_write().await?;
         let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
-        let authority = self.database.authority()?;
+        let authority = self.database.settled_prefix()?.authority;
         self.database.flush_writer().log_punctures(authority).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let head = self.database.head();
@@ -2934,7 +3001,7 @@ impl Writes<'_> {
         if self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon) {
             return Ok(Some(ReceiptWitness::NotDue));
         }
-        let mut flush = self.database.flush_writer();
+        let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         let published_at = flush.publish_current_root(epoch).await?;
         let at = self.database.state().stream.version(published_at)?;
@@ -2947,7 +3014,7 @@ impl Writes<'_> {
 
     async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
         self.database.refresh_for_write().await?;
-        let epoch = self.database.authority()?;
+        let epoch = self.database.settled_prefix()?.authority;
         let state = self.database.state();
         let top = state.stream.version(state.head)?;
         if after > top || through <= top {
@@ -2959,7 +3026,7 @@ impl Writes<'_> {
             return Ok(None);
         }
         let sample = self.database.db_log.sample_idle_time().await?;
-        if self.database.authority()?.epoch != epoch.epoch {
+        if self.database.settled_prefix()?.authority.epoch != epoch.epoch {
             return Err(no_writer());
         }
         let state = self.database.state();
@@ -2984,7 +3051,7 @@ impl Writes<'_> {
         self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
 
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
-        let mut flush = self.database.flush_writer();
+        let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         flush.publish_current_root(epoch).await?;
         let committed_lo = self.database.state().transactions.head().meta.witnessed_lo();
@@ -2993,12 +3060,12 @@ impl Writes<'_> {
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
         self.database.refresh_for_write().await?;
-        let epoch = self.database.authority()?;
+        let epoch = self.database.settled_prefix()?.authority;
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
             return Ok(outcome);
         }
         let sample = self.database.db_log.sample_idle_time().await?;
-        if self.database.authority()?.epoch != epoch.epoch {
+        if self.database.settled_prefix()?.authority.epoch != epoch.epoch {
             return Err(no_writer());
         }
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
@@ -3028,7 +3095,7 @@ impl Writes<'_> {
             Err(error) => return Err(error),
         }
         self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
-        let mut flush = self.database.flush_writer();
+        let mut flush = self.database.settled_flush(epoch)?;
         while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
         flush.publish_current_root(epoch).await?;
         let committed_ok = self.database.state().transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon);
@@ -3491,6 +3558,48 @@ mod tests;
 mod run_state_tests {
     use super::*;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn settled_prefix_excludes_recovery_unapplied_writes_and_withdrawal() {
+        use crate::pipeline::seat::{Health, RecoveryCause, WriterMode};
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.settled_prefix().unwrap().authority;
+        let head = writer.state().head;
+        writer.seat.phase.writer_mut().unwrap().acknowledged = Lsn(head.0 + 1);
+        assert_eq!(writer.settled_prefix().err().unwrap().code, crate::errors::FLUSH_UNSETTLED);
+        assert!(writer.settled_flush(epoch).is_err());
+        writer.seat.phase.writer_mut().unwrap().acknowledged = head;
+        for cause in [RecoveryCause::Expired, RecoveryCause::Other] {
+            writer.seat.phase.occupant_mut().unwrap().mode = WriterMode::Recovering(cause);
+            assert!(writer.seat.phase.prefix().is_some());
+            assert!(writer.settled_prefix().is_err());
+            assert!(start_cut(&mut writer).await.is_none());
+            let (send, reply) = oneshot::channel();
+            assert!(Submission::Park(send).admit_maintenance(&writer).is_none());
+            assert!(reply.await.unwrap().is_err());
+            let (send, reply) = oneshot::channel();
+            let job = Submission::Control(Box::new(ports::WriterControl::JobRoot(send)));
+            assert!(job.admit_maintenance(&writer).is_none());
+            assert!(reply.await.unwrap().unwrap().is_none());
+            let (send, reply) = oneshot::channel();
+            let checkpoint = Submission::AfterCut(Box::new(ports::AfterCutControl::JobCheckpoint(send)));
+            assert!(checkpoint.admit_maintenance(&writer).is_none());
+            assert!(reply.await.unwrap().is_err());
+        }
+        writer.seat.phase.occupant_mut().unwrap().mode = WriterMode::Serving;
+        assert!(writer.settled_flush(epoch).is_ok());
+        writer.seat.phase.fail(|_| Health::Unavailable(None));
+        assert!(!writer.settled_prefix().is_ok_and(|prefix| prefix.bytes_due()));
+        assert!(start_cut(&mut writer).await.is_none());
+        let (send, reply) = oneshot::channel();
+        assert!(Submission::Flush(send).admit_maintenance(&writer).is_none());
+        assert!(reply.await.unwrap().is_err());
+        assert!(Submission::Shutdown(oneshot::channel().0).admit_maintenance(&writer).is_some());
+    }
 
     #[test]
     fn recovery_ship_schedule_prioritizes_unattempted_then_earliest_retry_and_prunes_stale_tail() {
