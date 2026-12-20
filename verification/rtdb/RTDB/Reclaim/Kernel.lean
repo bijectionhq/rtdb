@@ -398,7 +398,7 @@ theorem held_tail_coverage (c : Certified) (first last : Nat) (opened : List Nat
     (g : Nat) (lo : c.certifiedPrefix < g) (hi : g ≤ last) : c.frames g = true ∨ g ∈ opened := by
   by_cases tail : first ≤ g
   · exact .inr (opened_positions opened first (last + 1) g walk tail (by omega))
-  · exact .inl (((project_known_iff _ _ _).mp prior).2.2 g lo (le_max_of_le_right (by omega)))
+  · exact .inl (((project_known_iff _ _ _).mp prior).2.2 g lo (by omega))
 
 example : opensFrom 4 [4, 6] = none := by decide
 example : opensFrom 4 [4, 4, 5] = none := by decide
@@ -416,7 +416,7 @@ theorem a_gap_projects_unknown {c : Certified} {after through g : Nat}
 theorem held_tail_missing_predecessor {c : Certified} {first g : Nat}
     (lo : c.certifiedPrefix < g) (before : g < first) (gap : c.frames g = false) :
     project c c.certifiedPrefix (max c.certifiedPrefix (first - 1)) = .unknown :=
-  a_gap_projects_unknown lo (le_max_of_le_right (by omega)) gap
+  a_gap_projects_unknown lo (by omega) gap
 
 theorem a_range_below_the_certified_prefix_projects_unknown {c : Certified} {after through : Nat}
     (h : after < c.certifiedPrefix) : project c after through = .unknown := by
@@ -1141,7 +1141,8 @@ theorem physical_retirement {I : Type} (state : Nat → Gate)
   have drain : ∀ j, admit j < fence → acquired j → settled j := by
     intro j early yes
     by_cases prior : admit j ≤ sample
-    · by_contra active
+    · apply Classical.byContradiction
+      intro active
       rcases seen j yes prior active with hit | pending
       · exact negative j hit
       · omega

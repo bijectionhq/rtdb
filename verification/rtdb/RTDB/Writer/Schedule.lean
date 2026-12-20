@@ -2442,7 +2442,7 @@ theorem submission_result {start result : W} {entries : List Entry}
     change (_root_.Logkeeper.Fold.guardStep Appends advance start e).bind
       (fun w => submitLog w es) = some result at sent
     by_cases ok : Appends start e
-    · simp only [_root_.Logkeeper.Fold.guardStep, if_pos ok, Option.bind_some] at sent
+    · simp only [_root_.Logkeeper.Fold.guardStep, ite_eq_left ok, Option.bind_some] at sent
       exact ih sent
     · simp [_root_.Logkeeper.Fold.guardStep, ok] at sent
 

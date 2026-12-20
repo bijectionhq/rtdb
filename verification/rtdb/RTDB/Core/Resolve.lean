@@ -1745,9 +1745,9 @@ theorem retry_settlement (s : State A) (t : Turn A) (tx : Tx A) (r : Request)
   rw [req]
   by_cases eq : r = tx.request
   · subst r
-    rw [«exact» s tx t.retention fresh.1 live, if_pos rfl]
+    rw [«exact» s tx t.retention fresh.1 live, ite_eq_left rfl]
     rfl
-  · rw [changed s tx r t.retention fresh.1 same eq live, if_neg eq]
+  · rw [changed s tx r t.retention fresh.1 same eq live, ite_eq_right eq]
     rfl
 
 /-- Later conflicting terminal evidence cannot replace the original
@@ -1757,7 +1757,7 @@ theorem contradictory_receipt [DecidableEq A] (tx : Tx A) (p : Pos) (d : Decisio
     Logkeeper.Settlement.Verdict.observe
       (Observation.original tx.pos tx.decision).settlement
       (Observation.original p d).settlement = (.revoked, .contradicted) := by
-  simp only [Observation.settlement, Logkeeper.Settlement.Verdict.observe, if_neg different]
+  simp only [Observation.settlement, Logkeeper.Settlement.Verdict.observe, ite_eq_right different]
 
 theorem ordered_read (s : State A) (t : Turn A) (tx : Tx A)
     (made : judge s t = .append tx) :

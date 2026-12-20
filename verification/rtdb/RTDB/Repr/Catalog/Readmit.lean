@@ -533,7 +533,7 @@ open RTDB.Read.CutView.Historical in
 theorem split_covers_every_cell {parts : List (Nat × Nat)}
     (accepted : covers 0 (2^64) parts = true) {cell : Nat} (inside : cell < 2^64) :
     hits cell parts = 1 := by
-  rw [covers_exact accepted cell, if_pos ⟨Nat.zero_le _, inside⟩]
+  rw [covers_exact accepted cell, ite_eq_left ⟨Nat.zero_le _, inside⟩]
 
 /-- Census retention applies complementary predicates to the very same row.
 Home is represented by a false move predicate, including a transfer of all numeric cells. -/
@@ -614,7 +614,10 @@ theorem fresh_adoption_requires_copy_and_order {Catalog : Type} {home copy cut o
     pending = true ∧ home = copy ∧ cut = otherCut ∧ cut + 1 = place ∧ place + 1 = adopted ∧
       compose current = some next := by
   by_cases h : pending = true ∧ home = copy ∧ cut = otherCut ∧ cut + 1 = place ∧ place + 1 = adopted
-  · have folded : compose current = some next := by simpa [adopt, h] using ok
+  · have folded : compose current = some next := by
+      unfold adopt at ok
+      rw [ite_eq_right (by simp), ite_eq_left ⟨rfl, h⟩] at ok
+      exact ok
     obtain ⟨hp, hi, hc, hv, ho⟩ := h
     exact ⟨hp, hi, hc, hv, ho, folded⟩
   · simp [adopt, h] at ok

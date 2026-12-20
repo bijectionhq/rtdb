@@ -70,16 +70,16 @@ theorem reduction_exact (t : Int) (old : Option α) (ops : List (Op α)) :
         rw [skip, skip]
         exact ih base
   simp only [overlay, reduce]
-  cases mask : ops.any (covers t) with
-  | true =>
+  by_cases mask : ops.any (covers t) = true
+  · simp only [mask, ite_true]
     have hit := action ops old
-    simp only [mask, if_true] at hit
+    simp only [mask, ite_true] at hit
     rw [hit]
     cases ops.foldl (applyOp t) none <;> rfl
-  | false =>
+  · simp only [mask]
     have miss := action ops old
     have empty := action ops none
-    simp only [mask, Bool.false_eq_true, if_false] at miss empty
+    simp only [mask] at miss empty
     rw [miss, empty]
     rfl
 
@@ -103,9 +103,9 @@ theorem staged_at_cut (t : Int) (v : Logkeeper.Catalog.CutView.View) (s : List (
   rw [live_at_cut t v s hf hh]
   exact congrArg some (reduction_exact t _ ops)
 
-theorem checkpoint (t : Int) (old : Option α) (prefix suffix : List (Commit α)) :
-    (history t).run (prefix ++ suffix) old = (history t).run suffix ((history t).run prefix old) :=
-  Logkeeper.Fold.machine_checkpoint (step t) old prefix suffix
+theorem checkpoint (t : Int) (old : Option α) (initial suffix : List (Commit α)) :
+    (history t).run (initial ++ suffix) old = (history t).run suffix ((history t).run initial old) :=
+  Logkeeper.Fold.machine_checkpoint (step t) old initial suffix
 
 /-- One decision is projected onto both stores. A refusal keeps both predecessors. -/
 def publish {β : Type} (t : Int) (old : β × Option α) (decision : Option (β × Commit α)) : β × Option α :=

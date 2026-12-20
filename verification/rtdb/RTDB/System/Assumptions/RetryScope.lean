@@ -67,7 +67,8 @@ theorem provisioned_retry_keeps_first_outcome
     rw [exactAnswer]
     split
     · exact iff_of_true rfl ⟨by assumption, by omega⟩
-    · simp_all
+    · rename_i refused
+      simp [refused]
   unfold answer
   have samePrincipal := ((shared.aAuth retryCap retry retryAccepted).1.trans retryProvisioned).trans
     (((shared.aAuth firstCap first firstAccepted).1.trans firstProvisioned).symm)

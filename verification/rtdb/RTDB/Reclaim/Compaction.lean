@@ -344,7 +344,7 @@ theorem slot_within_revolution {α : Type} (before rest : List α) (target : α)
     ∃ offset < 2 * (before ++ target :: rest).length,
       target ∈ (((planningOrder (before ++ target :: rest) ((start + offset) % (2^64))).filter eligible).take (budget + 1)) := by
   have inside : before.length < (before ++ target :: rest).length := by simp
-  obtain ⟨offset, bound, slot⟩ := RTDB.Erase.Live.rotation_reaches start _ _ fits inside
+  obtain ⟨offset, bound, slot⟩ := RTDB.Erase.Live.Archive.rotation_reaches start _ _ fits inside
   exact ⟨offset, bound, eligible_gets_first_slot before rest target eligible ready budget _ slot⟩
 
 end RTDB.Reclaim.Compaction

@@ -154,7 +154,7 @@ theorem keeperAdvance_bounds {retained : Option Int} {lo hi b₀ e₀ b e : Int}
   refine ⟨meet.1, ?_⟩
   intro upper hu
   obtain rfl := Option.some.inj hu
-  exact le_trans (meet.2 hi rfl) (le_max_left _ _)
+  exact Int.le_trans (meet.2 hi rfl) (Int.le_max_left _ _)
 
 open Logkeeper.WitnessedTime in
 /-- The origin handed to a relay or an empty Head starts after the request,
@@ -167,10 +167,10 @@ theorem keeperAdvance_request_bounds {retained : Option Int} {lo hi b₀ e₀ b 
       request delivered := by
   have hull := keeperAdvance_bounds hr hf
   rw [canon_bounds, Witness.bounds_iff] at hull hf ⊢
-  refine ⟨fun lower eq => le_trans (hull.1 lower eq) (max_le oldDone done), ?_⟩
+  refine ⟨fun lower eq => Int.le_trans (hull.1 lower eq) (Int.max_le.mpr ⟨oldDone, done⟩), ?_⟩
   intro upper eq
   obtain rfl := Option.some.inj eq
-  exact le_trans fresh (le_trans (hf.2 hi rfl) (le_max_left _ _))
+  exact Int.le_trans fresh (Int.le_trans (hf.2 hi rfl) (Int.le_max_left _ _))
 
 open Logkeeper.WitnessedTime in
 /-- A retained ceiling would let a post-publication request arm from time 2
@@ -194,13 +194,13 @@ theorem keeperAdvance_extends {retained : Option Int} {lo hi m h : Int}
             else some ((keeperAdvance retained lo hi).1, hi)) = some (m, h) at hok
     rw [floor, ceiling] at hok
     by_cases crossed : h < m
-    · rw [if_pos crossed] at hok
+    · rw [ite_eq_left crossed] at hok
       contradiction
-    · exact le_of_not_gt crossed
+    · omega
   apply Prod.ext
   · exact floor
   · change max hi (keeperAdvance retained lo hi).1 = h
-    rw [floor, ceiling, max_eq_left ordered]
+    rw [floor, ceiling, Int.max_eq_left ordered]
 
 open Logkeeper.WitnessedTime in
 /-- The origin caps delivery at floor + remaining, while the hop carries
@@ -217,13 +217,13 @@ theorem relay_budget_after_uncertainty {lo hi deadline : Int} {elapsed remaining
   subst origin
   rw [Relay.judge, Relay.carry_some fit, canon_judge]
   by_cases past : deadline ≤ lo
-  · rw [if_pos past]
+  · rw [ite_eq_left past]
     exact iff_of_false (by decide) (by omega)
-  · rw [if_neg past]
+  · rw [ite_eq_right past]
     by_cases live : hi + elapsed < deadline
-    · rw [if_pos live]
+    · rw [ite_eq_left live]
       exact iff_of_true rfl (by omega)
-    · rw [if_neg live]
+    · rw [ite_eq_right live]
       exact iff_of_false (by decide) (by omega)
 
 open Logkeeper.WitnessedTime in

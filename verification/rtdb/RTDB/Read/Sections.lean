@@ -376,7 +376,8 @@ theorem piece_exactly_once (expected : Nat) (matchesAtKey : List Nat) :
   cases matchesAtKey with
   | nil => simp [consumePiece]
   | cons actual rest =>
-    cases rest <;> simp [consumePiece, eq_comm]
+    cases rest <;> simp [consumePiece]
+    exact eq_comm
 
 /-- At every pin the two repairs partition the same ordered replay.
 The signed weight of an event may depend on its entire preceding history.
@@ -387,7 +388,7 @@ theorem repair_partition (owns : α → Bool) (w : α → Int) (events : List α
   induction events with
   | nil => simp [weight]
   | cons e es ih =>
-    cases h : owns e <;> simp [List.filter_cons, h, weight] <;> omega
+    cases h : owns e <;> simp [h, weight] <;> omega
 
 /-- For sibling pieces with identical precedence, opposite file visits
 must hand the same first split to the same owner. The step may observe
@@ -535,7 +536,7 @@ theorem dictionary_after_mask (edited : α → Bool) (documents : List α) :
   | cons d ds ih =>
     cases h : edited d with
     | false => simp [h]
-    | true => simpa [h] using ih
+    | true => simp [h]
 
 theorem version_only_duplicates :
     let pieces : List (Nat × Int) := [(2, 10), (2, 25)]
@@ -729,10 +730,10 @@ theorem prune_hit (bound : σ → Option Nat) (keep : σ → α → σ)
     (if reachesPrefix (bound s) lower then scanHit bound keep s hit else s) =
       scanHit bound keep s hit := by
   cases h : bound s with
-  | none => simp [h, reachesPrefix]
+  | none => simp [reachesPrefix]
   | some last =>
     by_cases ok : lower ≤ last
-    · simp [h, reachesPrefix, ok]
+    · simp [reachesPrefix, ok]
     · cases hit with
       | none => simp [scanHit]
       | some pair =>
@@ -924,7 +925,7 @@ theorem ordered_overflow {β γ : Type} (issued pending : List α)
     rw [List.length_append]
     omega
   simp only [List.filter_append, List.take_append_of_le_length (Nat.le_of_lt overflow),
-    overflow_witness admit issued pending width overflow, if_pos more, if_pos overflow]
+    overflow_witness admit issued pending width overflow, ite_eq_left more, ite_eq_left overflow]
 
 /-- Same delivered row and lookahead, different held sample custody.
 The recorded range cannot use delivery's stop as its evidence stop. -/

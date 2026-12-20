@@ -61,10 +61,10 @@ theorem eviction_counterexample :
 
 /-- A covered catalog can occur with several different recovery bodies.
     The seal selects by body digest, independently of listing order. -/
-theorem sealed_selection {α : Type} (digest : α → Nat) (seal : Nat)
+theorem sealed_selection {α : Type} (digest : α → Nat) (sealDigest : Nat)
     (images : List α) (image : α) :
-    image ∈ images.filter (fun i => digest i == seal) ↔
-      image ∈ images ∧ digest image = seal := by
+    image ∈ images.filter (fun i => digest i == sealDigest) ↔
+      image ∈ images ∧ digest image = sealDigest := by
   simp [List.mem_filter]
 
 open RTDB.Reclaim.Kernel.Reservation
@@ -73,27 +73,27 @@ open RTDB.Reclaim.Kernel.Reservation
 Only successful fresh reads enter selection. An unavailable read aborts
 the pass before this projection. A missing object has no image. -/
 def recoveryBodies (listed : List Nat) (rows : List (Nat × Bool))
-    (fresh : Nat → Option Nat) (seal : Nat) : List Nat :=
-  ((sweepNames listed rows).eraseDups.filterMap fresh).filter (fun body => body == seal)
+    (fresh : Nat → Option Nat) (sealDigest : Nat) : List Nat :=
+  ((sweepNames listed rows).eraseDups.filterMap fresh).filter (fun body => body == sealDigest)
 
 theorem recovery_body_iff (listed : List Nat) (rows : List (Nat × Bool))
-    (fresh : Nat → Option Nat) (seal body : Nat) :
-    body ∈ recoveryBodies listed rows fresh seal ↔
-      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = seal := by
+    (fresh : Nat → Option Nat) (sealDigest body : Nat) :
+    body ∈ recoveryBodies listed rows fresh sealDigest ↔
+      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = sealDigest := by
   simpa only [recoveryBodies, List.mem_filterMap, List.mem_eraseDups] using
-    (sealed_selection (fun x : Nat => x) seal ((sweepNames listed rows).eraseDups.filterMap fresh) body)
+    (sealed_selection (fun x : Nat => x) sealDigest ((sweepNames listed rows).eraseDups.filterMap fresh) body)
 
 /-- The admission directory can find a loser even when the object
 listing omits it. Its body cannot stand in for the installed seal. -/
 theorem named_loser (listed : List Nat) (rows : List (Nat × Bool))
-    (fresh : Nat → Option Nat) (key seal body : Nat)
-    (owed : (key, false) ∈ rows) (read : fresh key = some body) (lost : body ≠ seal) :
+    (fresh : Nat → Option Nat) (key sealDigest body : Nat)
+    (owed : (key, false) ∈ rows) (read : fresh key = some body) (lost : body ≠ sealDigest) :
     key ∈ sweepNames listed rows ∧ body ∈ (sweepNames listed rows).eraseDups.filterMap fresh ∧
-    body ∉ recoveryBodies listed rows fresh seal := by
+    body ∉ recoveryBodies listed rows fresh sealDigest := by
   have found : key ∈ sweepNames listed rows := List.mem_append.mpr (Or.inr
     (List.mem_map.mpr ⟨(key, false), List.mem_filter.mpr ⟨owed, rfl⟩, rfl⟩))
   exact ⟨found, List.mem_filterMap.mpr ⟨key, List.mem_eraseDups.mpr found, read⟩,
-    fun h => lost ((recovery_body_iff listed rows fresh seal body).mp h).2⟩
+    fun h => lost ((recovery_body_iff listed rows fresh sealDigest body).mp h).2⟩
 
 /-- Replaying an erase needs a closed gate and an unpaid admission.
 A fresh miss alone is compatible with both a paused send and a lost
@@ -163,11 +163,11 @@ coverage only for its catalog. A second body at that catalog still has to
 match the installed digest. Cleanup is independent of this projection. -/
 theorem winner_after_competing_upload (winner loser : RootId) (s : Positioned)
     (listed : List Nat) (rows : List (Nat × Bool)) (fresh : Nat → Option Nat)
-    (seal body : Nat) :
+    (sealDigest body : Nat) :
     project (observe winner (observe winner s (.seal winner))
       (sealAttempt (some winner) loser)) = true ∧
-    (body ∈ recoveryBodies listed rows fresh seal ↔
-      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = seal) := by
+    (body ∈ recoveryBodies listed rows fresh sealDigest ↔
+      (∃ key ∈ sweepNames listed rows, fresh key = some body) ∧ body = sealDigest) := by
   refine ⟨?_, recovery_body_iff _ _ _ _ _⟩
   change project (observe winner s (.seal winner)) = true
   rw [seal_projection winner winner s rfl]

@@ -202,8 +202,8 @@ inductive Kind where
   | hole | control | system | replay | admitted
   deriving DecidableEq, Repr
 
-def admitsPrefix (prefix : List (Database.Slot V)) (candidate : Core.Intake) : Bool :=
-  Core.Intake.admissible ((Core.Intake.submissions (prefix.map Core.frameEntry)).foldl
+def admitsPrefix (prior : List (Database.Slot V)) (candidate : Core.Intake) : Bool :=
+  Core.Intake.admissible ((Core.Intake.submissions (prior.map Core.frameEntry)).foldl
     (fun hw item => Core.Intake.advance hw item.1) Core.Intake.empty) candidate
 
 def admits (history : List (Database.Slot V)) (i : Nat) (candidate : Core.Intake) : Bool :=

@@ -17,7 +17,7 @@ theorem resume_after_rotation (sample marker old : Nat) (replacement : Option Na
     (changed : marker ≠ sample) (fresh : replacement ≠ some old) :
     resume sample marker old replacement ≠ some old := by
   unfold resume
-  rw [if_neg changed]
+  rw [ite_eq_right changed]
   split <;> simp [fresh]
 
 inductive MarkerRead where
@@ -140,13 +140,13 @@ theorem swept_address (floor : Nat) (cutOf : Nat → Nat) (vs : List Visit)
   | nil => simp at listed
   | cons w rest ih =>
     by_cases keep : floor ≤ cutOf w.key ∧ w.clean = true
-    · rw [sweep, if_pos keep] at complete
+    · rw [sweep, ite_eq_left keep] at complete
       rcases List.mem_cons.mp listed with rfl | tail
       · rcases required with expired | dirty
         · exact False.elim (Nat.not_lt_of_ge keep.1 expired)
         · simp [dirty] at keep
       · exact ih receipts complete tail
-    · rw [sweep, if_neg keep] at complete
+    · rw [sweep, ite_eq_right keep] at complete
       cases h : w.removed with
       | none => simp [h] at complete
       | some atTime =>

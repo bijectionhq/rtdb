@@ -176,7 +176,8 @@ theorem undo_reply_exact {W : Type} (floor head : Nat) (left right : Nat → Opt
     funext p
     have answer := Option.some.inj (same p)
     have recovered := congrArg (Sum.elim some (fun _ : Selection => (none : Option W))) answer
-    cases hl : left p <;> cases hr : right p <;> simpa [hl, hr, Option.elim] using recovered
+    cases hl : left p <;> cases hr : right p <;> simp [hl, hr, Option.elim] at recovered ⊢
+    exact recovered
   · rintro rfl p
     rfl
 

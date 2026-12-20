@@ -352,14 +352,14 @@ def admit (history : List (Birth α)) (report : List α) : Bool :=
 theorem covered_birth {history : List (Birth α)} {report : List α} {event : Birth α}
     (accepted : admit history report = true) (born : event ∈ history) : event.identity ∈ report := by
   unfold admit at accepted
-  have covers := (Bool.and_eq_true.mp (Bool.and_eq_true.mp accepted).1).2
+  have covers := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp accepted).1).2
   exact of_decide_eq_true (List.all_eq_true.mp covers event born)
 
 theorem exact_inventory {history : List (Birth α)} {report : List α}
     (accepted : admit history report = true) :
     report.Nodup ∧ ∀ id, id ∈ report ↔ id ∈ history.map Birth.identity := by
-  have parts := Bool.and_eq_true.mp accepted
-  refine ⟨of_decide_eq_true (Bool.and_eq_true.mp parts.1).1, ?_⟩
+  have parts := Bool.and_eq_true_iff.mp accepted
+  refine ⟨of_decide_eq_true (Bool.and_eq_true_iff.mp parts.1).1, ?_⟩
   intro id
   constructor
   · intro reported
@@ -371,6 +371,7 @@ theorem exact_inventory {history : List (Birth α)} {report : List α}
 /-- The sealed journal is newest first. The semantic history is in publication order. -/
 def reload (journal : List (Birth α)) : List (Birth α) := journal.reverse
 
+omit [DecidableEq α] in
 theorem persist_reload (journal : List (Birth α)) (event : Birth α) :
     reload (event :: journal) = reload journal ++ [event] := by
   simp [reload]
@@ -429,6 +430,7 @@ def register (held : List (Shipment α)) (offer : Shipment α) : List (Shipment 
 
 def registrations (offers : List (Shipment α)) := offers.foldl register []
 
+omit [DecidableEq α] in
 theorem registration_retained (offers : List (Shipment α)) (cut : Nat) :
     registrations (offers.take cut) ⊆ registrations offers := by
   have keep (tail held : List (Shipment α)) : held ⊆ tail.foldl register held := by
@@ -641,7 +643,8 @@ private theorem ascending_unique {xs ys : List Nat}
       obtain ⟨lx, tx⟩ := List.pairwise_cons.mp left
       obtain ⟨ly, ty⟩ := List.pairwise_cons.mp right
       have heads : x = y := by
-        by_contra different
+        apply Classical.byContradiction
+        intro different
         have xy := lx y ((List.mem_cons.mp ((same y).mpr (by simp))).resolve_left (Ne.symm different))
         have yx := ly x ((List.mem_cons.mp ((same x).mp (by simp))).resolve_left different)
         omega
@@ -715,7 +718,10 @@ theorem late_registration_separates_scopes :
     retireCovered [7] [1, 2, 3] [1, 2] [1, 2, 4] none none false winner = none ∧
     reopenReviews 1 [2] [] ≠ reopenReviews 1 [2] [4] ∧
     Descends [.registered 1 2, .detached 2, .released 2, .registered 2 3] 1 3 := by
-  refine ⟨by simp [retireCovered, publish, retire], by simp [retireCovered, publish, retire], by decide, ?_⟩
+  refine ⟨by simp [retireCovered, publish, retire], by simp [retireCovered], ?_, ?_⟩
+  · intro same
+    have lengths := congrArg List.length same
+    simp [reopenReviews] at lengths
   exact Descends.step (parent := 2) (Descends.step .root (by simp)) (by simp)
 
 theorem interrupted_scope_controls :

@@ -30,7 +30,8 @@ theorem replace_exact (w : Row → Key → Int) (group : Key → Group)
   · simp [yes]
   by_cases member : group k = g
   · have same : derive w d.added k = derive w d.removed k := by
-      by_contra changed
+      apply Classical.byContradiction
+      intro changed
       exact yes (complete g ⟨k, member, changed⟩)
     simp [yes, run, member, patch, same]
   · simp [yes, run, member]
@@ -211,7 +212,7 @@ theorem checked_replay (w : Row → Key → Int) (a b c : List Row)
   rw [patch_exact w a b d ab]
   have ok : install (derive w a) (derive w b) changed true = derive w b := by
     unfold install
-    apply if_pos
+    apply ite_eq_left
     simpa only [Bool.true_and, List.all_eq_true, decide_eq_true_eq] using fits
   rw [ok, patch_exact w b c e bc]
 
@@ -377,7 +378,8 @@ theorem bindWindows_exact {Scope : Type} [DecidableEq Scope]
       obtain ⟨s, rows⟩ := w
       by_cases same : q = s
       · subst s
-        by_cases tail : qs = rest.map Prod.fst <;> simp [bindWindows, ih, tail]
+        simp only [bindWindows, ih]
+        by_cases tail : qs = rest.map Prod.fst <;> simp [tail]
       · simp [bindWindows, same]
 
 theorem omitted_shared_window :

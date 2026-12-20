@@ -125,7 +125,7 @@ theorem physical_basis_from_positions {Value : Type} (view : Log.View (Compose.D
     physicalReadBasis view cut seen cap =
       some ⟨recordedTimeThrough view cut, recordedTimeThrough view seen, cap⟩ := by
   dsimp only [physicalReadBasis]
-  exact if_pos ⟨ordered, within, recorded_time_through_mono view valid ordered, window⟩
+  exact ite_eq_left ⟨ordered, within, recorded_time_through_mono view valid ordered, window⟩
 
 private theorem physical_basis_has_recorded_times {Value : Type}
     {view : Log.View (Compose.Database.Slot Value)} {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
@@ -165,13 +165,15 @@ theorem row_prefix_at_physical_cut {Value : Type}
   have within : position - 1 < foldEnd := Nat.lt_of_lt_of_le index (Nat.min_le_left _ _)
   rw [List.getElem?_take_of_lt within] at resident
   unfold rowPrefixAllows
-  split
-  · have included : position ≤ cut := by omega
-    exact iff_of_true trivial included
-  · refine ⟨And.left, fun included => ⟨included, ?_⟩⟩
+  by_cases earlier : foldEnd ≤ cut
+  · rw [ite_eq_left earlier]
+    have included : position ≤ foldEnd := Nat.le_of_pred_lt within
+    exact iff_of_true trivial (Nat.le_trans included earlier)
+  · rw [ite_eq_right earlier]
+    refine ⟨And.left, fun included => ⟨included, ?_⟩⟩
     intro limit atLimit
     have byCut := (batch_time_matches_physical_cut view cut valid positive resident stored).mpr included
-    simpa [recordedTimeThrough, atLimit] using byCut
+    rwa [recordedTimeThrough, atLimit, Option.getD_some] at byCut
 
 /-- Connect the version filter to the ordinary event branch of the captured
 read. Erasures instead use the seen horizon in physical_scan_admits_a_later_recorded_erase. -/

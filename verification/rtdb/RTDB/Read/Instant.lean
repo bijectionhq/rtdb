@@ -191,12 +191,12 @@ theorem future_gaps (a b : Int → Option α) (lo hi : Int) (ops : List (Op α))
 /-- Recover a retained prefix, replay its suffix and any further committed
 history, then project staged starts and apply policy only to the winner. -/
 theorem splice_reload (t : Int) (old : Option α)
-    (prefix suffix future : List (Commit α)) (ops : List (Op α))
+    (initial suffix future : List (Commit α)) (ops : List (Op α))
     (policy : Option α → Option α) :
     policy (splice t ((history t).run future
-      ((history t).run suffix ((history t).run prefix old))) ops) =
-    policy (ops.foldl (applyOp t) ((history t).run ((prefix ++ suffix) ++ future) old)) := by
-  rw [splice_exact, checkpoint t old (prefix ++ suffix) future, checkpoint t old prefix suffix]
+      ((history t).run suffix ((history t).run initial old))) ops) =
+    policy (ops.foldl (applyOp t) ((history t).run ((initial ++ suffix) ++ future) old)) := by
+  rw [splice_exact, checkpoint t old (initial ++ suffix) future, checkpoint t old initial suffix]
 
 theorem splice_at_cut (t : Int) (v : Logkeeper.Catalog.CutView.View)
     (s : List (Commit α)) (hf : v.floor ≤ v.cut) (hh : v.cut ≤ v.head)
