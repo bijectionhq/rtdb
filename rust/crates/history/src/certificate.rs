@@ -82,6 +82,13 @@ pub struct OpenedFrame {
     pub database: [u8; 16],
 }
 
+impl OpenedFrame {
+    pub(crate) fn from_authenticated(at: Lsn, header: FrameHeader, database: [u8; 16]) -> Result<Self, Invalid> {
+        let version = header.coordinates().and_then(|coordinates| coordinates.version(at)).map_err(|_| Invalid::Malformed)?.0;
+        Ok(Self { at: at.0, version, header, database })
+    }
+}
+
 impl SealedFrame {
     /// The frame of the wire evidence's fields: the segment id, the inlined genesis and Exact seal, the header, the record
     /// leaf and the frame's path in the batch.
@@ -152,11 +159,7 @@ impl SealedFrame {
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
             FrameHeader::Genesis { .. } => return Err(Invalid::Malformed),
         }
-        let version = header.coordinates().and_then(|coordinates| coordinates.version(at)).map_err(|_| Invalid::Malformed)?.0;
-        Ok(OpenedFrame {
-            at: at.0, version, header,
-            database: self.genesis.db.db.0.to_be_bytes(),
-        })
+        OpenedFrame::from_authenticated(at, header, self.genesis.db.db.0.to_be_bytes())
     }
 }
 

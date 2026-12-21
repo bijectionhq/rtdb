@@ -138,7 +138,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.position\\(\\)\\?;\\s*let replication = crate::writer_evidence::segment_replication\\(&self\\.genesis\\)\\?;\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at, replication\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?fn position\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*self\\.opening\\.batch_position\\(&self\\.genesis, &self\\.seal, self\\.path\\.index\\)\\.ok_or\\(Invalid::Seal\\)[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;"
+        "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.position\\(\\)\\?;\\s*let replication = crate::writer_evidence::segment_replication\\(&self\\.genesis\\)\\?;\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at, replication\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?fn position\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*self\\.opening\\.batch_position\\(&self\\.genesis, &self\\.seal, self\\.path\\.index\\)\\.ok_or\\(Invalid::Seal\\)[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;[\\s\\S]*?OpenedFrame::from_authenticated\\(at, header, self\\.genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\)"
       }
     },
     {

@@ -938,6 +938,8 @@ class ProtocolsShellTests(ShellCase):
              "authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at, logkeeper_contract::Replication::LocalSingleKeeper)?;"),
             ("an Exact certificate derives its physical position and authenticates before projecting a version",
              "let at = self.authenticate()?;", "let at = self.seal.last;"),
+            ("an Exact certificate derives its physical position and authenticates before projecting a version",
+             "OpenedFrame::from_authenticated(at, header, self.genesis.db.db.0.to_be_bytes())", "OpenedFrame::from_authenticated(at, header, [0; 16])"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
