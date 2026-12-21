@@ -3184,6 +3184,80 @@ theorem Placement.first_packet {row : Nat → B} {source : Source B V A} {storag
   · rw [hot] at terminal
     contradiction
 
+section RecordedPacket
+
+open _root_.Logkeeper.WalPrefix _root_.Logkeeper.Keeper.DoubleBuffer
+
+variable {row : Nat → B} {source : Source B V A} {storage : Store A (List B)}
+  {p : Ordinary} {c : Codec}
+
+/-- Specialize the logical projection to the two returned ordinary writes.
+The application cannot substitute an encoder for the opening port. -/
+theorem Placement.recorded_packet
+    (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
+    (inside : 1 < n) (port : HistoryA.PacketPort row p c) :
+    ∃ (frame : Core.Framed V) item, frame.pos = 2 ∧
+      source.openFrame 2 (row 2) = some (source.basis.coordinates, frame) ∧
+      source.codec.read source.basis frame = some item ∧ xs.flatten[1]? = some item ∧
+      Retained.Serialized source.producer.orders (Retained.project []) (events xs) ∧
+      HistoryA.Recorded3 row port := by
+  obtain ⟨frame, item, pos, opened, read, located, serial, _⟩ :=
+    placed.first_packet binding inside (fun _ _ => p.body c)
+  exact ⟨frame, item, pos, opened, read, located, serial, HistoryA.recorded3 row port⟩
+
+/-- The first record in each returned change decodes to the item *after*
+the writer claim in the installed stream, including when a page ends between them. -/
+theorem Placement.recorded_after_claim
+    (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
+    (inside : 1 < n) (port : HistoryA.PacketPort row p c) {claim : Core.Framed V}
+    (first : source.openFrame 1 (row 1) = some (source.basis.coordinates, claim))
+    (writer : claim.stored.entry = .claim ⟨1, .writer⟩) :
+    ∃ control item, claim.pos = 1 ∧ claim.stored.entry = .claim ⟨1, .writer⟩ ∧
+      source.codec.read source.basis claim = some control ∧ xs.flatten[0]? = some control ∧
+      xs.flatten[1]? = some item ∧
+      ∀ a ∈ HistoryA.reports (HistoryA.batch3 row),
+        let g := Receipt.pairFlight (HistoryA.stamp (HistoryA.batch3 row) 1)
+          (HistoryA.stamp (HistoryA.batch3 row) 2) (fun _ _ => p.body c) a.keeper
+        ∃ disk, Positioned c.writePacked g 24 (36 + (p.body c).length) (g.image c 24) disk ∧
+          Encoded c disk 24 (p.body c) ∧
+          (do
+            let records ← Ordinary.members c (slice disk 36 (p.body c).length)
+            let member ← records.head?
+            let bytes ← port.read member
+            let pair ← source.openFrame member.position bytes
+            source.codec.read source.basis pair.2) = some item := by
+  obtain ⟨frame, item, _, opened, read, located, _, packet⟩ :=
+    placed.recorded_packet binding inside port
+  let stop := max i 22
+  have stable := HistoryA.stable row (t := stop) (Nat.le_trans (show 15 ≤ 22 by decide)
+    (Nat.le_max_right i 22))
+  have hot : (HistoryA.states row stop).head = .hot 1 := by rw [stable]; rfl
+  have prior : history (HistoryA.states row stop) 1 = row 1 := by rw [stable]; rfl
+  obtain ⟨f, control, pos, opening, decoded, zero, _⟩ :=
+    placed.serial_history binding HistoryA.inj hot (Nat.le_max_left _ _) (show 0 < n by omega)
+  change source.openFrame 1 (history (HistoryA.states row stop) 1) =
+    some (source.basis.coordinates, f) at opening
+  rw [prior, first] at opening
+  have eq : claim = f := (Prod.mk.inj (Option.some.inj opening)).2
+  subst f
+  refine ⟨control, item, pos, writer, decoded, zero, located, ?_⟩
+  intro a ha
+  obtain ⟨_, _, _, _, _, _, disk, _, _, _, issued, encoded, _⟩ := packet.2.2 a ha
+  refine ⟨disk, issued, encoded, ?_⟩
+  have members : Ordinary.members c (slice disk 36 (p.body c).length) = some [p.left, p.right] :=
+    Ordinary.read_slice port.valid encoded.bytes
+  rw [members]
+  change ((port.read p.left).bind fun bytes =>
+    (source.openFrame p.left.position bytes).bind fun pair =>
+      source.codec.read source.basis pair.2) = some item
+  rw [port.left, port.valid.leftPos]
+  change ((source.openFrame 2 (row 2)).bind fun pair =>
+    source.codec.read source.basis pair.2) = some item
+  rw [opened]
+  exact read
+
+end RecordedPacket
+
 section Reserve
 
 open Execution.Concurrent (Action serial)
@@ -4653,6 +4727,7 @@ end Witnesses
 #print axioms Placement.serial_extension
 #print axioms serial_packet
 #print axioms Placement.first_packet
+#print axioms Placement.recorded_after_claim
 #print axioms serial_after_trim
 #print axioms Placement.concurrent_cut
 #print axioms Placement.serial_reserve

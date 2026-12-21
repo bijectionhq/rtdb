@@ -11,6 +11,10 @@
 -- A substituted store, reordered commitment vector or shifted wire start yields no offset.
 -- A lost local barrier return is neither a quorum nor caller delivery.
 -- A reporting voter needs its own released group, successful ordered applications, matching store and delivered position.
+-- Report labels alone establish no record correspondence.
+-- For an ordinary two-record advance, open the ordered records and sending seal on the reporting keeper's own returned image.
+-- The first member after a writer claim at position one occupies journal position two even when it starts a new page.
+-- Equal packet contents need not give keepers the same local sequence or advance time.
 -- The released writer fact ends exactly at the verified packet end.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
 -- A later covering vote preserves the original member's sync time bound and cannot extend the packet.

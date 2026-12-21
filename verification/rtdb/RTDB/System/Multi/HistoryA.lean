@@ -562,6 +562,102 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
   rw [counted] at quorum
   exact ⟨quorum, committed, synced, cancelled, interrupted, delivered⟩
 
+section OrdinaryPacket
+
+open _root_.Logkeeper.WalPrefix _root_.Logkeeper.Keeper.DoubleBuffer
+
+/-- External X-1 openings on just the two stored records and their sending seal.
+The codec checks framing, not authentication.
+These are inputs to a possible pair of writes, never evidence of native I/O. -/
+structure PacketPort (row : Nat → R) (p : Ordinary) (c : Codec) where
+  valid : p.Valid c
+  segment : p.segment = 1
+  generation : c.generation = 1
+  unpacked : c.writePacked = false
+  fits : 36 + (p.body c).length ≤ c.extent
+  read : _root_.Logkeeper.Plain.Stored (List UInt8) (List UInt8) → Option R
+  left : read p.left = some (row 2)
+  right : read p.right = some (row 3)
+  authenticate : Nat → List UInt8 → Option (BatchSeal (List R))
+  sealOpened : authenticate p.segment p.sealBytes = some (batch3 row)
+
+variable {p : Ordinary} {c : Codec}
+
+/-- The two cuts index observations, not the writer clock or a caller schedule.
+The later trim and suffix extend the very same sync map. -/
+theorem packet_steps :
+    HistoryRunSteps hash [] (states row 12) ((line row).prefixAt 12).tenure
+      ((line row).prefixAt 12).sync (states row 22) ((line row).prefixAt 22).tenure
+      ((line row).prefixAt 22).sync :=
+  (later row).steps
+
+/-- This schedule aligns both keepers’ local advance fields on distinct openings.
+The list in the seal chain runs backwards, the decoded records run forwards. -/
+def Recorded3 (port : PacketPort row p c) : Prop :=
+  Reported3 row (fun _ _ => p.body c) ∧
+  fact3 ∈ (states row 22).facts ∧
+  ∀ a ∈ reports (batch3 row),
+    let g := Receipt.pairFlight (stamp (batch3 row) 1) (stamp (batch3 row) 2)
+      (fun _ _ => p.body c) a.keeper
+    (a.keeper = 1 ∨ a.keeper = 2) ∧ a.accepted = 3 ∧ a.chain = [row 3, row 2, row 1] ∧
+    g.origin = a.keeper ∧ g.generation = c.generation ∧
+    ∃ t disk,
+      ((line row).prefixAt 12).sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some t ∧
+      ((line row).prefixAt 22).sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some t ∧
+      t < fact3.time ∧ Positioned c.writePacked g 24 (36 + (p.body c).length) (g.image c 24) disk ∧
+      Encoded c disk 24 (p.body c) ∧ changeAt disk 24 = p.change ∧
+      port.authenticate 1 p.sealBytes = some (batch3 row) ∧
+      (Ordinary.members c (slice disk 36 (p.body c).length)).map
+        (fun records => records.map fun r => (r.position, port.read r)) =
+        some [(2, some (row 2)), (3, some (row 3))]
+
+theorem recorded3 (port : PacketPort row p c) : Recorded3 row port := by
+  have logical := reported3 row (fun _ _ => p.body c)
+  have retained := (packet_steps row).syncExtends inj ((line row).prefixAt 12).rooted.syncTrace
+  refine ⟨logical, retained.keepsFacts fact3 (ack3 row), ?_⟩
+  intro a ha
+  obtain ⟨t, sync, early, _⟩ := logical.2.2.1 a ha
+  obtain ⟨_, generation, owner, disk, issued, encoded, change, decoded⟩ :=
+    Receipt.ordinary_pair (stamp (batch3 row) 1) (stamp (batch3 row) 2) rfl rfl
+      port.valid port.segment port.generation port.unpacked port.fits a ha
+  have metadata : (a.keeper = 1 ∨ a.keeper = 2) ∧ a.accepted = 3 ∧
+      a.chain = [row 3, row 2, row 1] := by
+    simp only [reports, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl
+    · exact ⟨Or.inl rfl, rfl, rfl⟩
+    · exact ⟨Or.inr rfl, rfl, rfl⟩
+  refine ⟨metadata.1, metadata.2.1, metadata.2.2, owner, generation, t, disk, sync,
+    retained.keepsSync _ _ _ sync, early, issued, encoded, change, ?_, ?_⟩
+  · rw [← port.segment]
+    exact port.sealOpened
+  · rw [decoded]
+    simp only [Option.map_some, List.map_cons, List.map_nil, port.valid.leftPos,
+      port.valid.rightPos, port.left, port.right]
+
+/-- An empty push can label both logical returns, but cannot be the stored body
+of even one decodable WAL frame. -/
+theorem empty_report :
+    Reported3 row (fun _ _ => []) ∧ ∀ codec : Codec, ¬ Encodable codec [] := by
+  refine ⟨reported3 row (fun _ _ => []), ?_⟩
+  rintro codec ⟨change, eq, positive, _⟩
+  have len := congrArg List.length eq
+  unfold stored at len
+  split at len <;> simp only [List.length_nil, List.length_append] at len <;> omega
+
+/-- A fixed decoder cannot attach the same WAL body to two different members
+at offset zero, even when both batches have the same endpoints. -/
+theorem same_body_member {other : Nat → R} {q : Ordinary}
+    (a : PacketPort row p c) (b : PacketPort other q c)
+    (reader : a.read = b.read) (same : p.body c = q.body c) : row 2 = other 2 := by
+  have decoded := Ordinary.roundtrip a.valid
+  rw [same, Ordinary.roundtrip b.valid] at decoded
+  have left := (List.cons.inj (Option.some.inj decoded)).1
+  have opened := a.left
+  rw [reader, ← left, b.left] at opened
+  exact (Option.some.inj opened).symm
+
+end OrdinaryPacket
+
 open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Keeper.Checkpoint
   _root_.Logkeeper.Ideal.WalNamespace _root_.Logkeeper.Ideal.WalRestart
   _root_.Logkeeper.WalPrefix in
