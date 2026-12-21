@@ -17,7 +17,7 @@ open RecoveredImage (Header)
 noncomputable section
 
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (x : Input R)
 
@@ -64,7 +64,18 @@ theorem retained (mark₆ : Nat) (pending : List (Upload R)) :
     exact (by decide : (6 : Nat) ≠ 11) pos
   exact ⟨pair.2.2 different (by simp), pair.2.1⟩
 
-def winner := ((RegisterObservation.book x).value.roots 11).winner
+/-- Evaluate the slot on the observed register. Its defining equation is
+independent of how the publication journal produced that register. -/
+private def selectedCatalog (book : NativePublication.Tagged (List R)) :=
+  (book.value.roots 11).winner
+
+def winner := selectedCatalog (RegisterObservation.book x)
+
+omit [DecidableEq R] in
+theorem winner_eq : winner x = ((RegisterObservation.book x).value.roots 11).winner :=
+  let slot (book : NativePublication.Tagged (List R)) :
+      selectedCatalog book = (book.value.roots 11).winner := rfl
+  slot (RegisterObservation.book x)
 
 def disk (mark₆ : Nat) (pending : List (Upload R))
     (resolve : List R → Option (RootRef Nat (List R))) (keys : List (RootRef Nat (List R))) :=
@@ -88,10 +99,11 @@ theorem first_transfer (fences : RootAppend.Fences x.earlier)
     (Transfer d policy x.digest noRoot request old ↔ request.ref ∈ keys) ∧
       ¬ Transfer d policy x.digest noRoot request x.object := by
   intro old d
-  let q : RootAppend.Request := ⟨x.db, 6, 8, mark₆, predecessor x.oldDigest, x.hash, x.enc⟩
-  have won : (x.prior.value.roots 6).winner = some (x.tag x.old) :=
-    RootAppend.registered q x.tag ⟨0, NativePublication.empty (List R)⟩ x.earlier fences
-      (by decide : 0 ≤ 2) rfl (by decide : 6 ≤ 8)
+  have won : (x.prior.value.roots 6).winner = some (x.tag x.old) := by
+    rw [Input.prior, RootPublication.Plan.finish, ite_eq_left fences.accepts]
+    exact RootPublication.winner (p := RootPublication.boundary x.old)
+      (prior := ⟨0, NativePublication.empty (List R)⟩) (catalog := x.tag x.old)
+      (by decide : 0 ≤ 2) rfl rfl (by decide : 6 ≤ 8)
   have selected : (x.prior.value.roots 6).winner.bind resolve = some request.ref := by
     rw [won]
     exact bound
@@ -116,8 +128,9 @@ theorem transfer_iff (h : Decoded x)
   have rule := uploaded_transfer (candidate := x.candidate) (obj := x.object) (hash := x.digest)
     ((winner x).bind resolve) keys (firstStore x mark₆) [] [] pending (by simp)
     checked named checked (show policy.ValidLoss none from trivial) rfl rfl
-  have selected : (winner x).bind resolve = some x.candidate.ref :=
-    RegisterObservation.selected x h resolve bound
+  have selected : (winner x).bind resolve = some x.candidate.ref := by
+    rw [winner_eq]
+    exact RegisterObservation.selected x h resolve bound
   exact ⟨fun ht => (rule.mp ht).2, fun mem => rule.mpr ⟨selected, mem⟩⟩
 
 /-- put_root_object_leased samples last_masking before certification.
@@ -164,8 +177,7 @@ theorem open_received {P : Type} (h : Decoded x)
     ((x.db, x.file.name) ∉ delivered → RootOpening.selected d x.candidate.ref read = none) := by
   intro d t read
   have transfer := (transfer_iff x mark₆ pending resolve keys policy noRoot h bound admits named).2 received
-  have won : winner x = some x.written.catalog :=
-    (RegisterObservation.transition x h).2.2.2.2.2
+  have won := (winner_eq x).trans (RegisterObservation.transition x h).2.2.2.2.2
   have copy := file_delivery x bytes delivered
   refine ⟨transfer, ?_, ?_⟩
   · intro present
@@ -215,8 +227,10 @@ theorem surviving_media {P : Type} (h : Decoded x)
         (x.hash bytes = x.file.digest → ∀ p, decode bytes = some p →
           Opens d policy x.digest noRoot x.candidate read (t, [p]))) := by
   intro pointer d t read
-  have transfer : Transfer d policy x.digest noRoot x.candidate x.object :=
-    (RegisterObservation.refetch x h sample pin policy noRoot admits named
+  have transfer : Transfer d policy x.digest noRoot x.candidate x.object := by
+    unfold d pointer
+    rw [winner_eq]
+    exact (RegisterObservation.refetch x h sample pin policy noRoot admits named
       (firstStore x mark₆) [] [] pending (by simp) keys).2 ⟨current, pinned, received⟩
   have selected : RootOpening.selected d x.candidate.ref read = read x.written := by
     unfold RootOpening.selected
@@ -234,8 +248,7 @@ theorem surviving_media {P : Type} (h : Decoded x)
     rw [selected]
     simp [read, present, RootOpening.openAt, restored, one, RootOpening.readFile, found, stale]
   · intro digest p decoded
-    have won : winner x = some x.written.catalog :=
-      (RegisterObservation.transition x h).2.2.2.2.2
+    have won := (winner_eq x).trans (RegisterObservation.transition x h).2.2.2.2.2
     apply transfer.opened
     unfold read
     rw [present]
