@@ -31,7 +31,7 @@ def Plan.observations (p : Plan) : List Observation :=
   .publish p.id p.publishAt ::
     (if p.unrooted.isNone then [.cover p.id p.publishAt p.endAt] else [])
 
-def Plan.closed (p : Plan) := project (replay p.id {} p.observations)
+def Plan.closed (p : Plan) := project (RTDB.Writer.RootLife.replay p.id {} p.observations)
 
 theorem covered_iff (p : Plan) (ordered : p.id.through ≤ p.start) :
     p.closed = true ↔ p.unrooted = none := by
@@ -47,9 +47,9 @@ theorem covered_iff (p : Plan) (ordered : p.id.through ≤ p.start) :
       omega
     have accepted := (coverage_exact p.id p.id p.publishAt p.publishAt p.endAt).2
       ⟨before, rfl, rfl, later⟩
-    simp [Plan.closed, replay, Plan.observations, h, first, accepted]
+    simp [Plan.closed, RTDB.Writer.RootLife.replay, Plan.observations, h, first, accepted]
   | some mark =>
-    simp [Plan.closed, replay, Plan.observations, h, first, project, observe, before]
+    simp [Plan.closed, RTDB.Writer.RootLife.replay, Plan.observations, h, first, project, observe, before]
 
 variable {D : Type}
 
