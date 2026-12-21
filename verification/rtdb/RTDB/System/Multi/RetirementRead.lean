@@ -7,6 +7,7 @@ set_option autoImplicit false
 namespace RTDB.System.Multi.PhysicalRetirement
 
 open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.TrimRound (queryBound slot)
 open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
 open RTDB.Reclaim RTDB.Reclaim.Replacement
 open RTDB.Repr.Catalog.Pages
@@ -102,7 +103,7 @@ theorem authorized_round (auth : Authorization run db census)
     (((Steps.tail Steps.refl trim).tail erase).tail drop).tail loss, same, gone, opened⟩
   intro k absent
   change s.created k 2 = false at absent
-  simp [slotReply, absent]
+  simp [slotReply, slot, absent]
 
 /-- LK-16 is an independent gate. Use the actual winner at six for the
 journal and the current transfer through eleven for the ideal steps.

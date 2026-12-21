@@ -140,34 +140,13 @@ theorem one_loss (permission : Handoff ⟨db, 11⟩ 0 11 15)
     · exact (by decide : 7 ≤ 12)
     · exact (by decide : 7 ≤ 12)
 
-/-- Final query round of Logkeeper src/log/maintenance.rs, Log::trim.
-Only State replies contribute accepted positions. A missing reply prevents
-dispatch, whether the caller sees Unreachable or deferred success.
-The caller still checks the segment base and owns checkpoint verification. -/
-def queryBound (reply : Nat → Option Nat) : List Nat → Nat → Option Nat
-  | [], cap => some cap
-  | k :: ks, cap =>
-    match reply k with
-    | none => none
-    | some n => queryBound reply ks (min cap n)
-
-theorem query_reaches (reply : Nat → Option Nat) (members : List Nat) (cap q : Nat) :
-    (∃ bound, queryBound reply members cap = some bound ∧ q ≤ bound) ↔
-      q ≤ cap ∧ ∀ k ∈ members, ∃ n, reply k = some n ∧ q ≤ n := by
-  induction members generalizing cap with
-  | nil => simp [queryBound]
-  | cons k ks ih =>
-    cases h : reply k with
-    | none => simp [queryBound, List.forall_mem_cons, h]
-    | some n =>
-      simp only [queryBound, h, ih, Nat.le_min, List.forall_mem_cons]
-      simp [h, and_assoc]
+open _root_.Logkeeper.TrimRound (queryBound query_reaches slot plan response)
 
 /-- Best possible replies for live slots at a fixed cut. A missing slot
 has no State reply (keeper/src/core/read.rs, read_durable_with_overlay).
 This projection is for the hot segment without tombstones. -/
 def slotReply (s : Sys Nat Nat R Nat) (k : Nat) : Option Nat :=
-  if s.created k 2 && !s.gone k 2 then some (s.acc k 2) else none
+  slot s 2 k
 
 /-- Even allowing lost replies and arbitrary reports from the two
 created members, the ideal first step cannot be dispatched at this cut. -/
@@ -250,6 +229,69 @@ theorem caught_up (permission : Handoff ⟨db, 11⟩ 0 11 15)
   · exact ⟨rfl, rfl, (by decide : 7 ≤ 11), Nat.le_refl 11⟩
   · exact ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 3, by decide, rfl, rfl,
       (by decide : 7 ≤ 11), Nat.le_refl 11⟩
+
+open SuccessorRun (controlState)
+
+variable (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+
+/-- Replay the actual segment log on member three, starting with an
+empty slot. No new writer report, commitment or application event. -/
+private def repair : Nat → Sys Nat Nat R Nat
+  | 0 =>
+    let s := controlState row boundary b suffix 22
+    { s with created := fun j i => if j = 3 ∧ i = 2 then true else s.created j i
+             now := s.now + 1 }
+  | n+1 =>
+    let s := repair n
+    { s with
+      acc := fun j i => if j = 3 ∧ i = 2 then 6+n+1 else s.acc j i
+      aacc := fun j i => if j = 3 ∧ i = 2 then 6+n+1 else s.aacc j i
+      cseen := fun j i => if j = 3 ∧ i = 2 then max (s.cseen 3 2) (s.wcommit 2) else s.cseen j i
+      now := s.now + 1 }
+
+private theorem repair_prefix (n : Nat) (bound : n ≤ 12) :
+    let s := controlState row boundary b suffix 22
+    let t := repair row boundary b suffix n
+    Steps HistoryA.hash [] s t ∧ t.gen 2 = some liveGen ∧ t.Present 3 2 ∧
+      t.fenced 3 2 = false ∧ t.acc 3 2 = 6+n ∧ t.wlen 2 = 22 := by
+  induction n with
+  | zero =>
+    exact ⟨.tail .refl (.createMember _ 3 2 liveGen rfl (by decide) rfl rfl),
+      rfl, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+  | succ n ih =>
+    obtain ⟨path, gen, present, free, atN, len⟩ := ih (by omega)
+    let t := repair row boundary b suffix n
+    have step : Step HistoryA.hash [] t (repair row boundary b suffix (n+1)) :=
+      .accept _ 3 2 2 (6+n+1) (t.log 2 (6+n+1)) liveGen gen (by decide) rfl present
+        free (congrArg Nat.succ atN.symm) (by change 6+n+1 ≤ t.wlen 2; unfold t; rw [len]; omega) rfl
+    exact ⟨path.tail step, gen, present, free, rfl, len⟩
+
+def repair18 := repair row boundary b suffix 12
+
+theorem repair_steps :
+    Steps HistoryA.hash [] (controlState row boundary b suffix 22)
+      (repair18 row boundary b suffix) :=
+  (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).1
+
+/-- Only the last full sample may be used. Even an earlier full bound
+is discarded if the injected extra query gets an incomplete quorum.
+A reply on the trim RPC itself is a different observation. -/
+theorem ordinary_queries :
+    let s := controlState row boundary b suffix 22
+    let ready := repair18 row boundary b suffix
+    let ask := fun sample extra => plan liveGen.members 2 liveGen.base 18 sample extra 0 3
+    let quiet := fun _ : Nat => false
+    let one := fun k => if k = 1 then slotReply ready k else none
+    ask (fun _ => one) quiet = .unreachable ∧
+    ask (fun _ => slotReply s) quiet = .deferred ∧
+    ask (fun _ => slotReply (repair row boundary b suffix 0)) quiet = .deferred ∧
+    ask (fun _ => slotReply (repair row boundary b suffix 1)) quiet = .send 7 ∧
+    ask (fun i => slotReply (if i = 0 then repair row boundary b suffix 1 else ready)) quiet =
+      .send 18 ∧
+    ask (fun i => slotReply (if i = 0 then ready else s)) (fun _ => true) = .deferred ∧
+    ask (fun _ => slotReply ready) quiet = .send 18 ∧
+    response liveGen.members one = true ∧ response liveGen.members (fun _ => none) = false :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end
 end RTDB.System.Multi.PhysicalRetirement

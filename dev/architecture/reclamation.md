@@ -63,12 +63,14 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
   In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
   A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
 * **Dispatch.** Logkeeper `src/log/maintenance.rs` (`Log::trim`) checks writer identity and the database's verified checkpoint before querying every genesis member.
-  `query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
+  Logkeeper `TrimRound.query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
   `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
   In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.
   In `caught_up` the new slot starts at six and accepts seven through eleven without changing history.
   With complete replies, delivering the request to voter one alone now leaves eleven open on voter three after voter two is lost, reversing the observation in `one_loss`.
   [RetirementRead](../../verification/rtdb/RTDB/System/Multi/RetirementRead.lean) compares both paths in `authorized_round` under the same authorization and checkpoint transfer.
+  At the ordinary tip of twenty-two, `repair_steps` uses the actual writer log for accepts seven through eighteen.
+  `ordinary_queries` distinguishes a retry that reaches eighteen from an incomplete retry that defers even after a full sample.
   These are ideal continuations and a query projection, with no evidence of an RTDB hot trim sender, simultaneous observations, a successful repair RPC or complete deletion.
 * **Durability.** Logkeeper `keeper/src/core/trim.rs` (`trim`) uses `law/src/segment.rs` (`trim_base`) to bound advancement by local acceptance and may defer reclamation.
   In `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.

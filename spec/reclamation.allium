@@ -60,6 +60,9 @@
 -- A later writer installation fences the old writer while preserving the independent reader and its trim bound.
 -- A replay cancellation supplies no local drain evidence, and one drain after two starts leaves the closed slot occupied.
 -- A trim of one voter through eleven and a drop of the sealed predecessor through six can leave seven through eleven readable on another voter.
+-- At tip twenty-two a missing third slot defers trim despite quorum success.
+-- Four complete queries can dispatch the last minimum through seven when the third slot has accepted only seven.
+-- Catching up through eighteen permits a full dispatch, while an incomplete extra query discards an earlier bound.
 -- The ordinary L0 catalog still requires direct access to both file descriptors for a direct read.
 -- Custody groups leave RTDB per cross-pass X13.
 
