@@ -52,7 +52,7 @@ theorem reacquired {w : W} (gone : w.phase = .withdrawn) (es : List Event)
     have unchanged : (advance after (.tx d)).log = after.log := by
       change (after.onTx fixed d).log = _
       have no : ¬ canAppend fixed after := blocked
-      rw [W.onTx, if_neg no]
+      rw [W.onTx, ite_eq_right no]
       split <;> rfl
     have grew : (advance after (.tx d)).log = after.log ++ [.tx d] := issued.1
     rw [unchanged] at grew

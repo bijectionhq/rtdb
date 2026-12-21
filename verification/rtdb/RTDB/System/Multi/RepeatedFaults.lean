@@ -37,7 +37,7 @@ theorem renewed {start tip : Nat} (gen : s.gen 2 = some liveGen)
       MemberHolds (wipe s loss) i 2 p := by
     refine ⟨h.1, ?_, h.2.2⟩
     change (if i = loss ∧ (2 : Nat) = 2 then true else s.gone i 2) = false
-    rw [if_neg (fun eq => other eq.1)]
+    rw [ite_eq_right (fun eq => other eq.1)]
     exact h.2.1
   refine ⟨live, key, liveGen, gen, ?_⟩
   by_cases hit : j = loss

@@ -268,7 +268,7 @@ theorem crossed (version : E → Nat) (a b : Payload A E) (c : Cold V)
       | [] => openFiles version (some (t,[a,b]))
       | _ => none)
     else none) = none
-  exact if_neg (fun ok => mismatch ok.2.2)
+  exact ite_eq_right (fun ok => mismatch ok.2.2)
 
 open _root_.Logkeeper.Composition
 
@@ -305,7 +305,7 @@ theorem cold (version : E → Nat)
     else none) = _
   have accepted : c.db = t.metadata.1 ∧ c.epoch = 2 ∧ NativeReplay.sections c e (bytes r) =
       some (expected r.material.hash r.material.enc t digest) := ⟨rfl, rfl, declarations⟩
-  rw [if_pos accepted]
+  rw [ite_eq_left accepted]
   unfold c digest
   rw [consumed] <;> rfl
 

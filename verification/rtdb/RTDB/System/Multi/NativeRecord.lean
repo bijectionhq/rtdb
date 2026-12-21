@@ -60,11 +60,11 @@ theorem run_record (r : FrozenGroup.Run) (through metadata : Nat) (unitSet : Opt
       some (r.entry through, r.target.name :: metadata ::
         (r.target.sections.map FrozenGroup.Section.object ++ unitSet.toList)) := by
   unfold upload record
-  rw [if_pos rfl] <;> rfl
+  rw [ite_eq_left rfl] <;> rfl
 
 theorem wrong_refs (oid lower through : Nat) (refs : List (Nat × Nat)) (o : Output)
     (different : refs ≠ [o.data]) : record oid lower through refs o = none :=
-  if_neg different
+  ite_eq_right different
 
 /-- Only the batch projection uses the first and last frozen positions this way.
 For another table the last row can precede the upper frontier. -/
@@ -100,7 +100,7 @@ theorem ordinary_pair {old tail : Nat} (a : First old) (b : L0 old tail)
     (installed old tail).flushed = 48 := by
   rw [a.committed, b.committed]
   unfold upload record
-  rw [if_pos rfl, if_pos rfl]
+  rw [ite_eq_left rfl, ite_eq_left rfl]
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Read the clock record back from the suffix used for the root.
@@ -150,7 +150,7 @@ theorem section_separation (old tail : Nat) :
   dsimp only
   refine ⟨?_, ?_, ?_, rfl, ?_⟩
   · unfold record
-    rw [if_pos (show [(later tail ⟨4, [], none⟩).data] = [(rival tail 4 5).data] from rfl)] <;> rfl
+    rw [ite_eq_left (show [(later tail ⟨4, [], none⟩).data] = [(rival tail 4 5).data] from rfl)] <;> rfl
   · change 5 ∉ ([2, 4] : List Nat)
     decide
   · change 5 ∈ ([2, 4, 5] : List Nat)

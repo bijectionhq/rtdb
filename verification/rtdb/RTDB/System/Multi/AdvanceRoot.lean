@@ -261,11 +261,11 @@ theorem selected (room : margin issued checked = true) :
   intro p
   constructor
   · unfold Plan.afterPass
-    rw [if_pos u.done] <;> rfl
+    rw [ite_eq_left u.done] <;> rfl
   · unfold winner
     rw [readback]
     change ((book r codec mark u issued checked).value.roots 18).winner = _
-    rw [book, Plan.finish, if_pos (u.fences room).accepts]
+    rw [book, Plan.finish, ite_eq_left (u.fences room).accepts]
     exact RootPublication.winner (p := plan r codec) (prior := MultiRoot.book r)
       (catalog := (written r codec mark).catalog) (vacant r).1.le (vacant r).2 rfl
       (Nat.le_refl 18)
@@ -403,7 +403,7 @@ theorem opened (room : margin issued checked = true)
       [] [] [] (by simp) delivered
   refine ⟨?_, ?_, ?_⟩
   · intro present
-    rw [if_pos present] at copy
+    rw [ite_eq_left present] at copy
     exact RootOpening.opened_exact (tag := r.material.tag) (hash := r.material.hash)
       (enc := r.material.enc) (decode := codec.decode) (h := written r codec mark)
       (t := t) (f := GuardedClock.output r.material.hash codec) (files := files r codec delivered)
@@ -411,7 +411,7 @@ theorem opened (room : margin issued checked = true)
       transfer rfl rfl rfl rfl (fun _ => rfl) rfl rfl held won rfl rfl rfl rfl copy
       (codec.decode_encode GuardedClock.payload)
   · intro absent
-    rw [if_neg absent] at copy
+    rw [ite_eq_right absent] at copy
     unfold RootOpening.selected
     rw [found]
     exact (RootOpening.required_missing (t := t) (f := GuardedClock.output r.material.hash codec)
@@ -534,7 +534,7 @@ theorem guarded
         if (r.material.db, 3) ∈ delivered then some (codec.encode GuardedClock.payload) else none :=
       delivered_barrier (fun _ => none) (r.material.db, 3) (codec.encode GuardedClock.payload)
         [] [] [] (by simp) delivered
-    rw [builtEq, copy, if_pos copied] <;> rfl
+    rw [builtEq, copy, ite_eq_left copied] <;> rfl
 
 end
 

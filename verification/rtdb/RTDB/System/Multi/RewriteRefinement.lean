@@ -125,7 +125,7 @@ theorem masked_slot (tx : Retained.Tx A) (unit wanted : Core.Digest) :
   intro row retained dropped
   have hit : retained.lookup tx.request.slot = some row := by
     change (if tx.request.slot = tx.request.slot then some row else none) = some row
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
   have absent : dropped.lookup tx.request.slot = none := rfl
   unfold inquiry
   rw [hit, absent]

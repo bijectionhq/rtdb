@@ -38,7 +38,7 @@ private def Reads (reader : Record.Codec V A Command) (lo hi : Nat) : Prop :=
 private theorem version (n : Nat) (bound : n ≤ 15) :
     HistoryA.basis.version n = some (n + 40) := by
   change (if n + 40 ≤ 18446744073709551615 then some (n + 40) else none) = _
-  rw [if_pos (by omega)]
+  rw [ite_eq_left (by omega)]
 
 private theorem historical (lo hi : Nat) (last : hi ≤ 15) :
     Reads run e (recordCodec (A := A) e (owner run)) lo hi := by
@@ -232,7 +232,7 @@ theorem trimmed (same : run.codec = codec e) :
     ∀ f : Core.Framed V, f.pos ≤ 11 → (surviving run).openEntry f = none := by
   refine ⟨cold_four run e same _ (surviving_faithful run e same), ?_⟩
   intro f gone
-  exact if_neg (Nat.not_lt.mpr gone)
+  exact ite_eq_right (Nat.not_lt.mpr gone)
 
 /-- Core counts the unkeyed carrier in its physical batch clock even though
 the owner interpretation emits no transaction or receipt. -/

@@ -29,7 +29,7 @@ theorem fresh {epoch tip : Nat} (r : Reservation epoch tip)
     change r.writer.onFlush fixed = _
     have ready : canAppend fixed r.writer ∧ r.writer.rs.cut = none ∧ r.writer.rs.dirty = true :=
       ⟨allowed, free, dirty⟩
-    rw [W.onFlush, if_pos ready]
+    rw [W.onFlush, ite_eq_left ready]
   rw [emitted]
   change r.writer.rs.lsn + 1 = tip + 1 ∧
     some (Cut.mk r.writer.rs.lsn r.writer.rs.stamp false) = _ ∧ _
@@ -59,7 +59,7 @@ theorem resume {epoch tip : Nat} (r : Reservation epoch tip) (c : Cut)
   rw [unchanged, named]
   have selected : r.writer.rs.pending (r.writer.rs.fresh c) = some c := by
     rw [RS.pending, pending]
-    exact if_pos ⟨rfl, Or.inl newRoot⟩
+    exact ite_eq_left ⟨rfl, Or.inl newRoot⟩
   refine ⟨?_, rfl, rfl, congrArg (· + 1) r.held.2.2.2.1.symm⟩
   simp [absorb, selected]
 

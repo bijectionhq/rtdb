@@ -89,11 +89,11 @@ theorem interrupted_publish (h : Decoded x) (refresh : List (Nat × Nat))
     simp [Checks.accepts, changed]
   have eq : stopped = stagedBook x := by
     unfold stopped
-    rw [Plan.finish, if_neg refused]
-    exact if_pos (show
+    rw [Plan.finish, ite_eq_right refused]
+    exact ite_eq_left (show
       ({ x.later with refreshed := refresh } : Checks).canStage = true from ready)
   have fresh : x.prior.value.epoch ≤ (single x.base.catalog).epoch := by
-    rw [Input.prior, Plan.finish, if_pos h.early]
+    rw [Input.prior, Plan.finish, ite_eq_left h.early]
     exact Nat.le_refl 2
   rw [eq]
   exact ⟨rfl, (register x h).2.1, (staged (catalog := x.written.catalog) fresh).1⟩
@@ -140,7 +140,7 @@ theorem sync_cuts [DecidableEq R] (h : Decoded x)
     exact (by decide : (11 : Nat) ≠ 6) (congrArg (fun r : RootRef Nat (List R) => r.through) same)
   have absent : early key = none := by
     change (if key = predecessor.witness.ref then some predecessor else none) = none
-    exact if_neg different
+    exact ite_eq_right different
   have kept := UploadedSuccessor.retained x mark₆ pending
   obtain ⟨old, empty, _, tag, _, _, _, _, won⟩ := register x h
   change staged.tag = 3 at old

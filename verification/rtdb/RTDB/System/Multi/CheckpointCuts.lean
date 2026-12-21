@@ -200,7 +200,7 @@ theorem Run.resume_cut (run : Run line src i target xs)
     rw [join]
     unfold full at checkpoint ⊢
     rw [NonemptySuffix.replay_append, checkpoint, Option.bind_some]
-    simp only [resumePage, if_pos terminal, opened, if_pos links, parsed] <;> rfl
+    simp only [resumePage, ite_eq_left terminal, opened, ite_eq_left links, parsed] <;> rfl
   · intro out result
     change (xs.foldl (advance src) (some src.birth)).map (fun m =>
       (m, (events xs).foldl Directory.step (directory (Retained.project [])))) = some out at result

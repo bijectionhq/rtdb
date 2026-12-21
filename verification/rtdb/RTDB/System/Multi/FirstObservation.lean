@@ -175,7 +175,7 @@ theorem transfer [DecidableEq R]
       · intro impossible
         cases impossible
     · intro ok
-      exact if_pos ⟨rfl, ok⟩
+      exact ite_eq_left ⟨rfl, ok⟩
   refine rule.trans ?_
   unfold selected
   rw [exact_read, (readback run).2.2.2, scope, r.generation]

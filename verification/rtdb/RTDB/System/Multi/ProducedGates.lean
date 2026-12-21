@@ -168,7 +168,7 @@ theorem outside (n : Nat) (d : Compose.DatabaseId) (id : Compose.SessionId) (epo
     (foreign : ¬ (d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2)) :
     (e.samples.occupant n d id epoch).phase = .withdrawn := by
   change (if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw).phase = _
-  rw [if_neg foreign] <;> rfl
+  rw [ite_eq_right foreign] <;> rfl
 
 theorem continuation : Continuation e.samples db :=
   replayContinuation db e.grants e.retained
@@ -262,7 +262,7 @@ theorem observedSamples : SecondObservation.Samples r r.readFirst r.gates.firstM
     r.gates.late.putBeforeAppend, r.gates.secondBasis⟩
   have seen : r.gates.delivery.receivedAt r.gates.db r.firstEdit.tag =
       some r.gates.delivery.seen := by rw [tag]; exact r.gates.delivery.received
-  exact if_pos (And.intro rfl seen)
+  exact ite_eq_left (And.intro rfl seen)
 
 /-- The first observed inventory is the one edited after the first walk.
 Only the first three records are available when the writer seals its tip. -/
@@ -317,7 +317,7 @@ def grants (db : Compose.DatabaseId) (slot : Nat) : Current := fun d id epoch =>
 theorem atSlot (db : Compose.DatabaseId) (slot : Nat) (lo : 7 ≤ slot) (hi : slot ≤ 15) :
     grants db slot db ⟨0, 2⟩ 2 = grant (.live (.serving 1) none) .serving := by
   unfold grants
-  exact if_pos ⟨lo, hi, rfl, rfl, rfl⟩
+  exact ite_eq_left ⟨lo, hi, rfl, rfl, rfl⟩
 
 def seat (db : Compose.DatabaseId) (slot : Nat) (d : Compose.DatabaseId) :
     Option (Compose.SessionId × Nat) :=
@@ -430,7 +430,7 @@ def calls : Delivery db early (second m db).issued where
   occupied := by
     intro i hi
     unfold seat
-    rw [if_pos rfl]
+    rw [ite_eq_left rfl]
     have slots : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
     rcases slots with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   receivedAt := receivedAt m db
@@ -439,7 +439,7 @@ def calls : Delivery db early (second m db).issued where
   returned := by decide
   received := by
     change (if db = db ∧ (2 : Nat) = 2 then some 6 else none) = some 6
-    exact if_pos ⟨rfl, rfl⟩
+    exact ite_eq_left ⟨rfl, rfl⟩
   ordered := by decide
   upload := by show 7 ≤ 8; decide
 
@@ -495,7 +495,7 @@ theorem registered (row : Nat → R) (firstRow data : R) (codec : Codec R) :
     TableCommit.tailUpload m.oldDigest r.gates.b.tailDigest ≠ some r.gates.b.entry := by
   intro r
   have prior : (promote m).2 = r.input.prior := by
-    rw [PublishedSuccessor.Input.prior, RootPublication.Plan.finish, if_pos r.decoded.early,
+    rw [PublishedSuccessor.Input.prior, RootPublication.Plan.finish, ite_eq_left r.decoded.early,
       RootPublication.Plan.registered,
       (RootPublication.covered_iff (RootPublication.boundary r.input.old)
         (by decide : 6 ≤ 8)).2 rfl] <;> rfl
@@ -574,9 +574,9 @@ def extended : L0Gates m :=
       have prior := g.through i hi
       change Live (replaySamples db (grants db)) db i at prior
       change Live (longer db) db i
-      exact ⟨by simpa only [longer, if_pos early, replaySamples] using prior.eligible,
-        by simpa only [longer, if_pos early] using prior.serving,
-        by simpa only [longer, if_pos early] using prior.tip⟩
+      exact ⟨by simpa only [longer, ite_eq_left early, replaySamples] using prior.eligible,
+        by simpa only [longer, ite_eq_left early] using prior.serving,
+        by simpa only [longer, ite_eq_left early] using prior.tip⟩
     firstGrant := g.firstGrant
     secondGrant := g.secondGrant
     firstSeat := g.firstSeat

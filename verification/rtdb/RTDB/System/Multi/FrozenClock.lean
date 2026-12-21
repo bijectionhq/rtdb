@@ -193,10 +193,10 @@ theorem remask (old digest replacement : Nat) :
       cases impossible
     change (if effects r.gates.b.work.scope 11 (tailFile digest) =
       effects r.gates.b.work.scope 11 fresh then some (1, masked) else none) = _
-    exact if_neg different
+    exact ite_eq_right different
   · change (if effects r.gates.b.work.scope 11 fresh =
       effects r.gates.b.work.scope 11 fresh then some (1, masked) else none) = _
-    exact if_pos rfl
+    exact ite_eq_left rfl
 
 theorem abandoned :
     let w := r.gates.b.work

@@ -57,7 +57,7 @@ theorem complete (t : TableCommit.First x.oldDigest) (f : RootAppend.Fences x.ea
   refine ⟨⟨issued, checked⟩, t.position, t.admitted, rfl, (fun _ => rfl),
     staged (p := (root x).plan) (prior := initial R) (catalog := x.tag x.old) (Nat.zero_le _),
     path.1, path.2, ?_, ?_⟩
-  · rw [Input.prior, Plan.finish, if_pos gates.accepts, Plan.registered,
+  · rw [Input.prior, Plan.finish, ite_eq_left gates.accepts, Plan.registered,
       (covered_iff (boundary x.old) (by decide : 6 ≤ 8)).2 rfl] <;> rfl
   · exact RootAppend.registered (root x) x.tag (initial R) x.earlier gates (Nat.zero_le _)
       rfl (by decide : 6 ≤ 8)

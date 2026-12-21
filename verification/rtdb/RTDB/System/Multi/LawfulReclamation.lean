@@ -292,7 +292,7 @@ theorem staggered_release (h : Permission run db) :
         cases bad
       · have entry : put 3 (some hold) s.roots j = some r := alive.1
         have free : put 3 (some Reason.released) middle.released j = none := alive.2.2
-        rw [put, if_neg three] at entry free
+        rw [put, ite_eq_right three] at entry free
         exact .inr (.inr ⟨j, r, ⟨entry, rfl, free⟩, target⟩)
   obtain ⟨old, current, priorSlot, slot, cap, bound11⟩ := (h.exactFloor 11).mpr (Nat.le_refl _)
   have safeLast : TrimSafe last 11 := fun p pos hi reached =>
@@ -317,7 +317,7 @@ theorem delayed_upload (h : Permission run db) :
   have early : x.prior = (boundary x.old).registered (x.tag x.old)
       ⟨0, NativePublication.empty (List R)⟩ := by
     unfold PublishedSuccessor.Input.prior
-    rw [Plan.finish, if_pos run.decoded.early]
+    rw [Plan.finish, ite_eq_left run.decoded.early]
   have fresh : x.prior.value.epoch ≤ (single x.base.catalog).epoch := by
     rw [early] <;> exact Nat.le_refl 2
   have free : (x.prior.value.roots 11).winner = none := by
@@ -331,7 +331,7 @@ theorem delayed_upload (h : Permission run db) :
     simp [late, Checks.accepts, margin_equality]
   have pending : book late = (single x.base.catalog).pending x.written.catalog x.prior := by
     unfold book
-    rw [Plan.finish, if_neg stop, if_pos (show late.later.canStage = true from stage)] <;> rfl
+    rw [Plan.finish, ite_eq_right stop, ite_eq_left (show late.later.canStage = true from stage)] <;> rfl
   have pendingSlot := RootPublication.staged (catalog := x.written.catalog) fresh
   have absent : ((book late).value.roots 11).winner = none := by
     rw [pending]

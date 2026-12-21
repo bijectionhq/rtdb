@@ -103,7 +103,7 @@ theorem open_pair (project : D → Nat) (lineage : Nat)
   have decoded : fromRegister project hash enc codec.decode db 11 mask floor winner
       (trees lineage) (objects lineage) obj.bytes = some (t, [a, b]) := by
     unfold fromRegister
-    rw [if_pos won, retained]
+    rw [ite_eq_left won, retained]
     have coordinates : (tree db old tail).metadata = (db, 11) := rfl
     unfold t at payloads
     simp [openRegistered, openAt, headerCut, headerMask, bounded, held, won, named,

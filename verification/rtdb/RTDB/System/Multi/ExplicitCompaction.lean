@@ -252,11 +252,11 @@ theorem readback (version : E → Nat) (hash : Pages.Bytes → Nat)
   · have same : media.map (fun pair => CheckpointMaterial.required pair.1) =
         some (resident old tail).live := rfl
     unfold build
-    rw [if_pos same, opened]
+    rw [ite_eq_left same, opened]
     change (submit (resident old tail) s digest checked (receipts s digest) ends).bind
       (fun p => some (p, bytes)) = _
     rw [ready] <;> rfl
-  · rw [opened, Pages.read, if_pos (show output.name = output.name ∧ hash bytes = output.digest from
+  · rw [opened, Pages.read, ite_eq_left (show output.name = output.name ∧ hash bytes = output.digest from
       ⟨rfl, rfl⟩)]
     exact codec.decode_encode _
 

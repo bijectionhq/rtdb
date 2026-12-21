@@ -289,7 +289,7 @@ theorem crossed_cover :
   refine ⟨PublishedSuccessor.committed_controls r.crossed, ?_, fun h => wrong h.coverB⟩
   unfold PublishedSuccessor.Input.current
   rw [Reservation.next, Reservation.next, Reservation.next, Plan.readback]
-  exact if_neg (fun h => wrong h.2.2)
+  exact ite_eq_right (fun h => wrong h.2.2)
 
 /-- An altered record at the same physical position fails the owner comparison.
 This only separates changes visible in R, not colliding encodings. -/
@@ -422,11 +422,11 @@ theorem observed :
   have edit : r.firstEdit = SecondFlush.book r.initial.id.digest
       (r.material.tag r.initial.id.digest) r.earlier := path.2
   have tag : r.firstEdit.tag = 2 := by
-    rw [edit, SecondFlush.book, Plan.finish, if_pos r.earlyFences.accepts, Plan.registered,
+    rw [edit, SecondFlush.book, Plan.finish, ite_eq_left r.earlyFences.accepts, Plan.registered,
       (covered_iff (boundary r.initial.id.digest) (by decide : 6 ≤ 8)).2 rfl] <;> rfl
   have delivered : r.received = some r.firstEdit := by
     unfold received
-    rw [tag, if_pos r.gates.delivery.received]
+    rw [tag, ite_eq_left r.gates.delivery.received]
   refine ⟨path.1, ?_, r.gates.delivery.returned.trans
     (r.gates.delivery.ordered.trans r.gates.delivery.upload),
     r.gates.secondBasis.trans r.gates.late.current⟩

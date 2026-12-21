@@ -169,13 +169,13 @@ theorem open_received {P : Type} (h : Decoded x)
   have copy := file_delivery x bytes delivered
   refine ⟨transfer, ?_, ?_⟩
   · intro present
-    rw [if_pos present] at copy
+    rw [ite_eq_left present] at copy
     exact RootOpening.opened_exact (tag := x.tag) (hash := x.hash) (enc := x.enc)
       (h := x.written) (t := t) (f := x.file) (files := files x bytes delivered)
       (decode := decode) (floor := floor) transfer rfl rfl rfl rfl (fun _ => rfl)
       rfl rfl held won rfl rfl rfl matchesFile copy decoded
   · intro absent
-    rw [if_neg absent] at copy
+    rw [ite_eq_right absent] at copy
     have missing : read x.written = none :=
       (RootOpening.required_missing (t := t) (f := x.file) (files := files x bytes delivered)
         (tag := x.tag) (hash := x.hash) (enc := x.enc) (decode := decode)

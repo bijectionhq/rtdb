@@ -75,7 +75,7 @@ theorem boundary (room : RootPublication.margin issued checked = true) :
       some (r.material.tag r.initial.id.digest) ∧
     required r.initial.pages = [CheckpointMaterial.predecessor r.material.oldDigest] := by
   refine ⟨?_, rfl⟩
-  rw [MultiRoot.Advance.book, RootPublication.Plan.finish, if_pos (u.fences room).accepts]
+  rw [MultiRoot.Advance.book, RootPublication.Plan.finish, ite_eq_left (u.fences room).accepts]
   have closed : (MultiRoot.Advance.plan r codec).closed = true :=
     (RootPublication.covered_iff (MultiRoot.Advance.plan r codec) (Nat.le_refl 18)).2 rfl
   simp only [RootPublication.Plan.registered, closed, ite_true]

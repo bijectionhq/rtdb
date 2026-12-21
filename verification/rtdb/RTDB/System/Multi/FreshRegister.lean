@@ -44,7 +44,7 @@ def media (s : Store A D) (db digest : Nat) (im : Image A) (old : D) : Store A D
 theorem sample (s : Store A D) (db digest : Nat) (im : Image A) (old : D) :
     (media s db digest im old).register db 24 =
       ((plan digest).finish (s.digest (writePages im)) (prior old) checks).value.roots 24 := by
-  simp only [media, view, if_pos (Eq.refl db)]
+  simp only [media, view, ite_eq_left (Eq.refl db)]
 
 theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (old : D) (b : Binding s) :
     Binding (media s db digest im old) := ⟨b.header, b.catalog⟩
@@ -63,7 +63,7 @@ variable (s : Store A D) (db digest : Nat) (im : Image A) (old : D)
 
 theorem won :
     ((media s db digest im old).register db 24).winner = some (s.digest (writePages im)) := by
-  rw [sample, Plan.finish, if_pos accepted]
+  rw [sample, Plan.finish, ite_eq_left accepted]
   exact RootPublication.winner (p := plan digest) (current old) (free old) rfl (by decide : 24 ≤ 25)
 
 /-- The first send protects the new catalog after the table group.
@@ -121,7 +121,7 @@ theorem interrupted {r : RootRef Nat D} (read : Opened s r)
     cases impossible
   · exact FreshFlush.overtaken digest { checks with refreshed := mark } changed d (prior old)
       (by decide : checks.canStage = true)
-  · simp only [uploaded, view, if_pos (Eq.refl db)]
+  · simp only [uploaded, view, ite_eq_left (Eq.refl db)]
     exact (RootPublication.staged (p := plan digest) (catalog := d) (current old)).2.trans (free old)
   · rw [database, cut, ← read.checked, same]
     exact won s db digest im old

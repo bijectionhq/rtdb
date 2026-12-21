@@ -69,7 +69,7 @@ theorem atCut (pub : Published line src store i n image ref)
     (binding : Binding store) (read : Opened store ref) (empty : linked n [] = true) :
     restart src read linked n [] = some (n, image.material, directory image.receipts) := by
   obtain ⟨db, cut⟩ := coordinates pub
-  rw [restart, if_pos db, cut, pub.opened binding read]
+  rw [restart, ite_eq_left db, cut, pub.opened binding read]
   rw [resumePage_replay src linked n n _ [] (frames := []) (items := []) rfl rfl empty rfl] <;> rfl
 
 theorem «partial» (pub : Published line src store i n image ref) (binding : Binding store)
@@ -125,7 +125,7 @@ theorem resume {xs : List (Chunk V A)} {m : Material}
     rw [← flat]
     simp [events, same]
   obtain ⟨db, cut⟩ := coordinates pub
-  rw [restart, if_pos db, cut, resumePage_replay src linked _ _ _ _ rfl opened links decoded,
+  rw [restart, ite_eq_left db, cut, resumePage_replay src linked _ _ _ _ rfl opened links decoded,
     chunks, installed]
   cases materialize src (xs ++ ys) <;> rfl
 
@@ -145,7 +145,7 @@ theorem splitDelivery :
   refine ⟨w, ?_, short w.read (by rw [cut]; decide)⟩
   have rows := (w.suffix.installed w.publication.toProtected w.binding w.read w.prior w.folded).2.2
   change w.rows = directory (Retained.project (events [front Command, back Command])) at rows
-  rw [restart, if_pos db, cut, w.live, rows] <;> rfl
+  rw [restart, ite_eq_left db, cut, w.live, rows] <;> rfl
 
 end
 end RTDB.System.Multi.ColdRestart

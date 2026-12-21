@@ -176,7 +176,7 @@ theorem Work.prepared (w : Work through file) (r : Reservation 2 ack)
     w.commit r catalog upload =
       prepare w.scope through (effects w.scope through file) (planTables catalog (ack + 1 + 40) upload) := by
   unfold Work.commit commitTables
-  rw [if_pos (And.intro w.same w.margin_ok), w.cut, Nat.add_sub_cancel, w.recorded, r.next] <;> rfl
+  rw [ite_eq_left (And.intro w.same w.margin_ok), w.cut, Nat.add_sub_cancel, w.recorded, r.next] <;> rfl
 
 theorem Work.blocked (w : Work through file) (r : Reservation 2 ack)
     (catalog : TableCat) (upload : Option Entry) (other : Option Basis)
@@ -216,7 +216,7 @@ theorem First.committed (x : First digest) :
   rw [Work.prepared, boundary_uploaded]
   change (if effects x.work.scope 6 (predecessor digest) = effects x.work.scope 6 (predecessor digest)
     then some x.entry else none) = some x.entry
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 variable {R : Type}
 
@@ -300,7 +300,7 @@ theorem First.separation (x : First digest) :
     exact Nat.succ_ne_self _ (congrArg (fun b => b.erase.length) (Option.some.inj h))
   have pair := w.blocked x.reserve {} (boundaryUpload digest) _ moved
   refine ⟨x.committed, ?_, pair.2, pair.1, (w.blocked x.reserve {} (boundaryUpload digest) _ stale).1⟩
-  simp only [commitTables, if_pos (And.intro x.work.same x.work.margin_ok), x.position,
+  simp only [commitTables, ite_eq_left (And.intro x.work.same x.work.margin_ok), x.position,
     boundary_uploaded] <;> rfl
 
 /-- The selected table projection after the two ordinary admissions.
@@ -352,7 +352,7 @@ theorem L0.committed (x : L0 old digest) :
   rw [Work.prepared, frozen_tail, tail_uploaded]
   change (if effects x.work.scope 11 (tailFile digest) = effects x.work.scope 11 (tailFile digest)
     then some x.entry else none) = some x.entry
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 set_option maxHeartbeats 8000000 in
 theorem L0.locked (x : L0 old digest) :
@@ -380,11 +380,11 @@ theorem L0.separation (x : L0 old digest) (packed : Nat) :
     attempt w.pending w.checked (effects w.scope 11 (packedFile packed)) = none := by
   have stop := x.work.blocked x.reserve (before old) (frozenUpload old digest) none (by simp)
   refine ⟨x.committed, stop.1, stop.2, ?_⟩
-  simp only [commitTables, if_pos (And.intro x.work.same x.work.margin_ok),
+  simp only [commitTables, ite_eq_left (And.intro x.work.same x.work.margin_ok),
     x.work.cut, x.position, frozen_tail, tail_uploaded]
   change (if effects x.work.scope 11 (packedFile packed) = effects x.work.scope 11 (tailFile digest)
     then some x.entry else none) = none
-  apply if_neg
+  apply ite_eq_right
   intro same
   have eq := (List.cons.inj same).1
   have files : Effect.put (packedFile packed) = Effect.put (tailFile digest) := congrArg Prod.snd eq
@@ -427,7 +427,7 @@ theorem Second.committed (x : Second old digest) :
   rw [tail_uploaded]
   change (if effects x.work.scope 11 (packedFile digest) = effects x.work.scope 11 (packedFile digest)
     then some x.entry else none) = some x.entry
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 end
 

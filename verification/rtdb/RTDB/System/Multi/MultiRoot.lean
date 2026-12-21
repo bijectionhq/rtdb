@@ -71,7 +71,7 @@ theorem guarded :
       (r.gates.through 1 (by decide)).reserve (r.gates.through 2 (by decide)).reserve).2
   have late : walked = plan r := by
     unfold walked Plan.afterPass
-    rw [if_pos r.gates.late.done] <;> rfl
+    rw [ite_eq_left r.gates.late.done] <;> rfl
   rw [early, late, Reservation.next, Reservation.next]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -282,7 +282,7 @@ theorem refused {P : Type} (decode : Bytes → Option P)
       (some (checkpointPages r.material.hash r.material.enc (catalog r)))
       (objects lineage) (written r) = none := by
     unfold RootOpening.fromRegister
-    rw [if_pos (winners r).2]
+    rw [ite_eq_left (winners r).2]
     exact bad
   unfold RootOpening.selected
   rw [transfer.selected]

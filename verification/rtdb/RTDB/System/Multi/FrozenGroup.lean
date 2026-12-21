@@ -212,7 +212,7 @@ theorem tail_commit (old digest : Nat) (w : Work 11 (tailFile digest))
   rw [Work.prepared, tail_group]
   change (if effects w.scope 11 (tailFile digest) = effects w.scope 11 (tailFile digest)
     then some (1, tailRecord digest) else none) = _
-  exact if_pos rfl
+  exact ite_eq_left rfl
 
 /- A different frozen history, with two batches and two eligible data tables.
 The first data table has two effects at 47 and no row at 48.

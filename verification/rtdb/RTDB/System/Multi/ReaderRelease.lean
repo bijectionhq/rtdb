@@ -29,7 +29,7 @@ theorem checkpoint_decision (requested : Nat) (verify : Option Nat) (target floo
   · have next : floor = requested + 1 := by omega
     have fits : requested ≤ target := by omega
     unfold afterTrim
-    rw [if_neg stale, if_neg short, if_pos (show requested < floor ∧ floor - 1 ≤ target from ⟨progress, enough⟩)]
+    rw [ite_eq_right stale, ite_eq_right short, ite_eq_left (show requested < floor ∧ floor - 1 ≤ target from ⟨progress, enough⟩)]
     rw [← same]
     simp [fits, next]
   · have ne : floor ≠ requested + 1 := by omega
@@ -203,10 +203,10 @@ theorem Released.reacquire (receipt : Released pub read name prior head)
     receipt.handoff.successor receipt.advance fresh
   refine ⟨stale, ?_, ?_, ?_, next, take, live, fun other =>
     distinct (ReaderDuty.identity (show ReaderDuty.Due next 2 fresh cut from live) other).1, obj, tail, ?_⟩
-  · rw [checkpoint_decision, if_neg (Nat.not_le_of_lt (Nat.lt_succ_of_lt receipt.advance))]
+  · rw [checkpoint_decision, ite_eq_right (Nat.not_le_of_lt (Nat.lt_succ_of_lt receipt.advance))]
     have applied := receipt.applied
     have advance := receipt.advance
-    rw [if_neg (by omega), if_neg (fun h => by have eq := h.1; omega)]
+    rw [ite_eq_right (by omega), ite_eq_right (fun h => by have eq := h.1; omega)]
   · simp [afterTrim, receipt.applied]
   · simp [afterTrim, receipt.applied]
   · intro p pos hi

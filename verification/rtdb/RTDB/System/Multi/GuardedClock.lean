@@ -211,7 +211,7 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
       rw [MultiCatalog.selected_pair opened]
       rfl
     unfold built build
-    rw [if_pos same, read]
+    rw [ite_eq_left same, read]
     change (submit c s d checked (receipts s d) ends).bind (fun p => some (p, bytes)) = _
     rw [ready] <;> rfl
   refine ⟨?_, registered, safe _ reached, (FrozenClock.submitted r).2.2, rfl, result, ?_, rfl, ?_⟩

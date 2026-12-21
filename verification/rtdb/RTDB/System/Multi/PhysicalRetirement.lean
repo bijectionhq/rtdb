@@ -122,7 +122,7 @@ theorem one_loss (permission : Handoff ⟨db, 11⟩ 0 11 15)
       refine ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 2, by decide, rfl, ?_,
         (by decide : 7 ≤ 11), (by decide : 11 ≤ 15)⟩
       change (if 2 = k ∧ (2 : Nat) = 2 then true else false) = false
-      rw [if_neg (fun h => other h.1.symm)]
+      rw [ite_eq_right (fun h => other h.1.symm)]
   · have few : ¬ Quorum liveGen.members (fun j => (wipe x k).gone j 2) := by
       change k ∈ [1,2,3] at member
       simp at member

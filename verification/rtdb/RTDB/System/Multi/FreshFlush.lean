@@ -152,7 +152,7 @@ theorem fresh (r : Reservation 3 24) (before : Schedule.RS) (kind : Schedule.Tim
       by rw [timed] <;> exact free, by rw [timed] <;> rfl⟩
   have emits : next = r.writer.emit .cut := by
     change Schedule.W.onFlush Schedule.fixed r.writer = _
-    rw [Schedule.W.onFlush, if_pos ready]
+    rw [Schedule.W.onFlush, ite_eq_left ready]
   refine ⟨?_, r.next, (selection r (by rw [timed] <;> exact clear)).mpr ready.2, ?_, ?_, ?_⟩
   · have lt : live.absorbed < 64 := by omega
     have last (xs : List (Nat × Core.Time)) (x : Nat × Core.Time) :

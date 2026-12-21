@@ -156,7 +156,7 @@ theorem interrupted (bad : after + bytes.length ≠ target ∨ after < floor ∨
     · exact Nat.not_lt_of_ge kept trimmed
     · have impossible := List.all_eq_true.mp present none hole
       contradiction
-  simp only [decode, readPage, if_neg no]
+  simp only [decode, readPage, ite_eq_right no]
 
 theorem unlinked {frames : List (Core.Framed V)}
     (opened : pageFrames src.basis src.openFrame after bytes = some frames)

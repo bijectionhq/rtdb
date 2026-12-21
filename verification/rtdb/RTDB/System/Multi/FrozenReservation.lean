@@ -48,7 +48,7 @@ theorem batches {w : Schedule.W} (h : ReplayAtNine w) (serving : w.phase = .serv
     ⟨⟨serving, Or.inl (by rw [h.state] <;> rfl)⟩, by rw [h.state] <;> rfl⟩
   have step : Schedule.advance w (.file .batches) = w.emit (.file .batches) := by
     change w.onControl Schedule.fixed (.file .batches) = _
-    rw [Schedule.W.onControl, if_pos allowed]
+    rw [Schedule.W.onControl, ite_eq_left allowed]
   refine ⟨?_, ?_, ?_⟩
   · unfold Schedule.Appends
     rw [step]

@@ -66,7 +66,7 @@ theorem locked (r : Reservation 2 11) (same : r.writer.rs = tip) :
     change Schedule.W.onFlush Schedule.fixed r.writer = _
     have guard : Schedule.canAppend Schedule.fixed r.writer ∧ r.writer.rs.cut = none ∧
         r.writer.rs.dirty = true := ⟨allowed, by rw [same] <;> rfl, by rw [same] <;> rfl⟩
-    rw [Schedule.W.onFlush, if_pos guard]
+    rw [Schedule.W.onFlush, ite_eq_left guard]
   have state : (Schedule.advance r.writer .cut).rs = frozen := by
     rw [emits]
     change Schedule.absorb r.writer.rs .cut = frozen
@@ -152,13 +152,13 @@ theorem selected (a : Nat) (old : List R) (c : Checks) (ok : c.accepts = true)
     r.window.position = 12 ∧ ((book a old c).value.roots 6).winner = some old := by
   have won : ((book a old c).value.roots 6).winner = some old := by
     unfold book Plan.finish
-    rw [if_pos ok]
+    rw [ite_eq_left ok]
     exact winner (p := boundary a) (prior := ⟨0, NativePublication.empty (List R)⟩)
       (catalog := old) (Nat.zero_le 2) rfl rfl (show 6 ≤ 8 by decide)
   refine ⟨?_, r.next, won⟩
   have linked : acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ 10 = true := by
     simp [acceptsCoverage, RTDB.Writer.RootLife.precedes]
-  rw [observed, if_pos linked]
+  rw [observed, ite_eq_left linked]
   simp only [Option.bind_some, won] <;> rfl
 
 theorem wrong_cover (a : Nat) (read : Option (NativePublication.Tagged (List R))) :

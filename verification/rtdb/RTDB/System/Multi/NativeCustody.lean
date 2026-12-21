@@ -45,7 +45,7 @@ theorem registered_open {t : Tree} {p : P} {f : Repr.Catalog.File}
     have projected : fromRegister project hash enc decode db through mask floor winner
         (some pages) files obj.bytes = some (t, [p]) := by
       unfold fromRegister
-      rw [if_pos won]
+      rw [ite_eq_left won]
       rw [Option.bind_some]
       unfold openRegistered openAt
       split

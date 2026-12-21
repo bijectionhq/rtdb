@@ -325,8 +325,8 @@ private theorem flat18 : Flat (reading18 db) := by
   by_cases same : x = .obj ⟨db,18⟩
   · right
     change (if x = .obj ⟨db,18⟩ then some ([] : List Edge) else none) = some []
-    rw [if_pos same]
-  · exact .inl (if_neg same)
+    rw [ite_eq_left same]
+  · exact .inl (ite_eq_right same)
 
 private theorem leaves20 (x : Name) :
     (made20 db).graph.decode x = none ∨ (made20 db).graph.decode x = some [] := by
@@ -351,7 +351,7 @@ private theorem flat24 : Flat (made24 db) := by
     right; simp [made24, allocateImage]
   · change put (.obj ⟨db,24⟩) (some []) (made20 db).graph.decode x = none ∨
       put (.obj ⟨db,24⟩) (some []) (made20 db).graph.decode x = some []
-    simpa only [put, if_neg same] using leaves20 db x
+    simpa only [put, ite_eq_right same] using leaves20 db x
 
 private theorem leafKnown {s : State} (flat : Flat s) (image : Core.ObjectName) (cut : Nat)
     (decoded : s.graph.decode (.obj image) = some []) :

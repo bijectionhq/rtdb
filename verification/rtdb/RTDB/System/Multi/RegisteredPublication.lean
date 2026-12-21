@@ -311,12 +311,12 @@ def media (s : Store A D) (db digest : Nat) (im : Image A) : Store A D :=
 theorem other_database (s : Store A D) (db digest : Nat) (im : Image A)
     {other : Nat} (different : other ≠ db) :
     (media s db digest im).register other = s.register other := by
-  simp only [media, view, if_neg different]
+  simp only [media, view, ite_eq_right different]
 
 theorem sample (s : Store A D) (db digest : Nat) (im : Image A) :
     (media s db digest im).register db 24 =
       ((plan digest).finish (s.digest (writePages im)) (prior D) checks).value.roots 24 := by
-  simp only [media, view, if_pos (Eq.refl db)]
+  simp only [media, view, ite_eq_left (Eq.refl db)]
 
 theorem binding {s : Store A D} (db digest : Nat) (im : Image A) (b : Binding s) :
     Binding (media s db digest im) := ⟨b.header, b.catalog⟩
@@ -341,7 +341,7 @@ theorem installed (s : Store A D) (db digest : Nat) (im : Image A) :
   refine ⟨rfl, staged.1, staged.2.trans (free D), ?_, ?_, sample s db digest im, ?_⟩
   · simp only [book, Plan.finish, accepted, ite_true, Plan.registered, (positions digest).1] <;> rfl
   · simp only [book, Plan.finish, accepted, ite_true, Plan.registered, (positions digest).1] <;> rfl
-  · rw [sample, Plan.finish, if_pos accepted]
+  · rw [sample, Plan.finish, ite_eq_left accepted]
     exact RootPublication.winner (p := plan digest) (current D) (free D) rfl (Nat.le_refl 24)
 
 /-- A delayed promotion still holds the tag of the empty book. Protection
@@ -360,7 +360,7 @@ theorem stale (s : Store A (List R)) (im : Image A) (digest : Nat)
   refine ⟨refused, held.1, ?_⟩
   rintro ⟨pub⟩
   have won := pub.won
-  simp only [view, refused, if_pos (Eq.refl source.db)] at won
+  simp only [view, refused, ite_eq_left (Eq.refl source.db)] at won
   have vacant : (stage.value.roots 24).winner = none := held.2.trans (free (List R))
   have impossible := vacant.symm.trans won
   cases impossible

@@ -30,7 +30,7 @@ theorem reported {u : Sys Nat Nat R Nat} {stamp E : Nat}
     let m := ControlPackets.report u 4 E b RepeatedFence.votes
     change (if 4 = 4 ∧ (E+1) = m.wlen 4 + 1 then r else m.log 4 (E+1)) = b
     have tip : m.wlen 4 = (E+1) := (ready.advance b).tip
-    rw [tip, if_neg (show ¬ (4 = 4 ∧ E+1 = E+1+1) by omega)]
+    rw [tip, ite_eq_right (show ¬ (4 = 4 ∧ E+1 = E+1+1) by omega)]
     exact ready.slot b
   · unfold history
     rw [show (RecurringPublication.reportedPair u 4 E b r).head = .hot 4 from final.hot]

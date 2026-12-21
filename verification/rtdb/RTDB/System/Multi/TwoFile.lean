@@ -54,7 +54,7 @@ theorem applied (step : S → Payload A E → S) (start : S)
   change (if 11 = 11 ∧ (MultiCatalog.tree db old tail).tables =
     (MultiCatalog.tree db old tail).tables ∧ valid version a b = true then
       some (step (step start a) b) else none) = _
-  exact if_pos ⟨rfl, rfl, ok⟩
+  exact ite_eq_left ⟨rfl, rfl, ok⟩
 
 private theorem collect_eq {X : Type} (xs ys : List X) :
     ys.foldl (fun acc x => acc ++ [x]) xs = xs ++ ys := by

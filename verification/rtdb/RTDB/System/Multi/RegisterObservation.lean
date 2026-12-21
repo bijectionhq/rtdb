@@ -31,7 +31,7 @@ private theorem first (h : Decoded x) :
     x.prior = (boundary x.old).registered (x.tag x.old)
       ⟨0, NativePublication.empty (List R)⟩ := by
   unfold Input.prior
-  rw [Plan.finish, if_pos h.early]
+  rw [Plan.finish, ite_eq_left h.early]
 
 private theorem boundaryClosed (a : Nat) : (boundary a).closed = true :=
   (covered_iff (boundary a) (by decide : 6 ≤ 8)).2 rfl
@@ -47,7 +47,7 @@ theorem sends (h : Decoded x) :
     (stagedBook x).tag = 3 ∧ ((stagedBook x).value.roots 11).winner = none ∧
     cas (stagedBook x) 3 2 (promote x.written.catalog) = (.applied, book x) := by
   unfold book stagedBook
-  rw [Plan.finish, if_pos h.late, first x h]
+  rw [Plan.finish, ite_eq_left h.late, first x h]
   simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -57,7 +57,7 @@ theorem transition (h : Decoded x) :
     ((book x).value.roots 6).winner = some (x.tag x.old) ∧
     ((book x).value.roots 11).winner = some x.written.catalog := by
   unfold book
-  rw [Plan.finish, if_pos h.late, first x h]
+  rw [Plan.finish, ite_eq_left h.late, first x h]
   simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -69,7 +69,7 @@ theorem current (h : Decoded x) : some ((book x).value.roots 11) = x.current := 
   split
   · rfl
   · rename_i missing
-    rw [if_neg missing] at present
+    rw [ite_eq_right missing] at present
     cases present
 
 theorem selected (h : Decoded x) (resolve : List R → Option (RootRef Nat (List R)))
@@ -102,7 +102,7 @@ theorem superseded (h : Decoded x) (later : List R) :
     (next.value.roots 11).winner = none ∧ (next.value.roots 16).winner = some later := by
   refine ⟨(sends x h).2.2.2, ?_⟩
   unfold book
-  rw [Plan.finish, if_pos h.late, first x h]
+  rw [Plan.finish, ite_eq_left h.late, first x h]
   simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
@@ -120,7 +120,7 @@ theorem head (h : Decoded x) :
     scope x = ⟨x.db, a.pool, 2, 2, 2, 4, 11⟩ := by
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   unfold scope book
-  rw [Plan.finish, if_pos h.late, first x h]
+  rw [Plan.finish, ite_eq_left h.late, first x h]
   simp only [Plan.registered, boundaryClosed, singleClosed, if_true] <;> rfl
 
 /-- Project the actual register for this database into the maintained
@@ -230,7 +230,7 @@ theorem refetch (h : Decoded x) (sample : Scope Nat) (pin : Option (List R))
       · intro impossible
         cases impossible
     · intro ok
-      exact if_pos ⟨rfl, ok⟩
+      exact ite_eq_left ⟨rfl, ok⟩
   constructor
   · rintro ⟨⟨same, _, _, found⟩, delivered⟩
     exact ⟨same, resolved.mp found, delivered⟩
@@ -270,7 +270,7 @@ theorem sampled (h : Decoded x) (freshHead : Scope Nat → Option Nat)
     refine ⟨rfl, rfl, (transition x h).2.2.2.1.symm, ?_⟩
     change carried x.object pin x.written.catalog = some x.candidate.ref
     unfold carried
-    exact if_pos ⟨rfl, allowed⟩
+    exact ite_eq_left ⟨rfl, allowed⟩
 
 /-- Neither the catalog projection nor the committed chain determines
 the marker. Even a digest collision would leave different references.

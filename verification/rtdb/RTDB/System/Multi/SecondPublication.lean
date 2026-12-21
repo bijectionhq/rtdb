@@ -91,7 +91,7 @@ theorem file_readback (old : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat)
       some [(42, row 2), (43, row 3), (44, row 4), (45, row 5), (46, row 6), (48, data)] := by
   intro bytes file
   refine ⟨(admitted old (hash bytes)).2.2.2, ?_⟩
-  rw [Repr.Catalog.Pages.read, if_pos (show file.name = file.name ∧ hash bytes = file.digest from
+  rw [Repr.Catalog.Pages.read, ite_eq_left (show file.name = file.name ∧ hash bytes = file.digest from
     ⟨rfl, rfl⟩)]
   exact (codec.decode_encode (packed row first data suffix)).trans
     (congrArg some (contents row first data suffix).1)

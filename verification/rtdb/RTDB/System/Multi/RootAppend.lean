@@ -57,7 +57,7 @@ def Request.register := q.plan.finish (tag q.id.digest) prior c
 theorem registered (f : Fences c) (fresh : prior.value.epoch ≤ 2)
     (free : (prior.value.roots q.through).winner = none) (ordered : q.through ≤ q.start) :
     ((q.register tag prior c).value.roots q.through).winner = some (tag q.id.digest) := by
-  rw [Request.register, Plan.finish, if_pos f.accepts]
+  rw [Request.register, Plan.finish, ite_eq_left f.accepts]
   exact winner (p := q.plan) (prior := prior) (catalog := tag q.id.digest) fresh free rfl ordered
 
 /-- The walk records every issuer, including an unarmed failure.
@@ -89,7 +89,7 @@ theorem disposition (f : Fences c) (fresh : prior.value.epoch ≤ 2)
   · cases h : covered jobs <;>
       simp [Request.sections, f.accepts, Request.walk, Plan.afterPass, h, Plan.endAt,
         Plan.publishAt, Request.plan]
-  · rw [Request.edit, Plan.finish, if_pos f.accepts]
+  · rw [Request.edit, Plan.finish, ite_eq_left f.accepts]
     exact (pass_result (p := { q.plan with punctures := punctures }) (prior := prior)
       (catalog := tag q.id.digest) debt jobs fresh free ordered).2
 
