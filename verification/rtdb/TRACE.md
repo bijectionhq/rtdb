@@ -730,6 +730,8 @@ The `anchored-receipts`, `window-pending` and `group-commit` shells bind these p
 `transact/outcome.rs` encodes the original sample, while `transact/receipts.rs` can encode identical native rows for distinct samples.
 The historical `lastTx` bound and sample are unnecessary for receipt lookup at a checkpoint.
 `System.Multi.serialized_ordered` yields receipt order and `serialized_mutations` identifies the entire tagged application trace for that slot.
+`Retained.append_prefetch_iff` characterizes all substitute reads preserving a successful decision by predecessor, slot and required key coverage.
+`Retained.serialized_extension` transports an already serialized prefix when later orders fill vacant positions without changing earlier ones.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
 Its `retry_floor_spends_waits` conjunct bounds completed waits for a retry admitted under that key.
 The fold lower-bounds the session floor, omitting intermediate wall advances and excess backoff.

@@ -2682,6 +2682,46 @@ theorem serialized_append (orders : Orders A) (s : State A) (xs ys : List (Event
       Serialized orders s xs ∧ Serialized orders (xs.foldl step s) ys :=
   Logkeeper.Fold.guarded_append (serializedOk orders) step s xs ys
 
+/-- Hold a successful decision fixed and replace its prefetch. The
+remaining admission checks do not read this field. Coverage is a set
+condition even when physical reads and the declaration have duplicates. -/
+theorem append_prefetch_iff {A : Type} {s : State A} {t : Turn A}
+    {tx : Tx A} (made : judge s t = .append tx) (r : Prefetch) :
+    judge s { t with reads := some r } = .append tx ↔
+      r.cut = t.predecessor ∧ r.slot = t.request.slot ∧
+        ∀ key ∈ t.required, key ∈ r.dependencies := by
+  obtain ⟨alone, ready, unseen, valid, result, record⟩ :=
+    (judge_append_iff _ _ _).mp made
+  have enough : judge s { t with reads := some r } = .append tx ↔
+      Turn.ready s { t with reads := some r } = true :=
+    ⟨fun h => (judge_append _ _ _ h).1, fun h =>
+      (judge_append_iff _ _ _).mpr ⟨alone, h, unseen, valid, result, record⟩⟩
+  rw [enough]
+  cases reads : t.reads with
+  | none => simp [Turn.ready, reads] at ready
+  | some old =>
+    simp only [Turn.ready, reads, Bool.and_eq_true] at ready
+    simp only [Turn.ready, Bool.and_eq_true, ready.1.2, ready.2, and_true,
+      decide_eq_true_eq, List.all_eq_true, List.contains_iff_mem, and_assoc]
+
+/-- Filling an unused order slot preserves every previously serialized
+prefix. No prior request or transaction needs to be evaluated again. -/
+theorem serialized_extension {A : Type} {old new : Orders A}
+    (extendsOrders : ∀ p, old p ≠ none → new p = old p) {s events}
+    (valid : Serialized old s events) : Serialized new s events := by
+  refine _root_.Logkeeper.Fold.guarded_mono step ?_ s events valid
+  intro prior event ok
+  cases event with
+  | tx t =>
+    rw [serializedOk] at ok ⊢
+    have present : old t.pos ≠ none := by
+      intro missing
+      rw [missing] at ok
+      cases ok
+    rw [extendsOrders t.pos present]
+    exact ok
+  | _ => trivial
+
 theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
     (run : Serialized orders s (.tx tx :: es)) :
     ∃ t, orders tx.pos = some t ∧ judge s t = .append tx ∧
