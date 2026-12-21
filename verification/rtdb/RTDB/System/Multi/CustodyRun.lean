@@ -71,6 +71,50 @@ theorem stream (row : Nat → Joint V S) (boundary b : Joint V S) :
       some ((List.range 8).map (fun i => history (throughB row boundary b) (i + 1))) := by
   simp only [birth_input, tail_input, SuccessorRun.records, Option.map_some]
 
+/-- The two outer packets and the protected reader ticket are the only
+inputs. No copy of the middle packet is taken from the page. -/
+def receive (first last : List (Joint V S))
+    (ticket : Option ((Nat × Joint V S) × (Nat × Joint V S))) : Option (List (Joint V S)) :=
+  match first, last, ticket with
+  | [a], [d, e, f], some ((2, b), (3, c)) => some [a, b, c, d, e, f]
+  | _, _, _ => none
+
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Ideal.WalRestart
+  _root_.Logkeeper.Composition in
+/-- The history appears only in agreement. The two slices are from the
+verified read at the fence. The pair is from one surviving voter's disk.
+The later observation includes the control and the attested B member. -/
+theorem inherited_input (row : Nat → Joint V S) (boundary b : Joint V S)
+    (page : Log.Logkeeper.VerifiedPage HistoryA.hash [] (PriorWriter.fenced row))
+    (birth : page.after = 0) (covered : 6 ≤ page.records.length)
+    (input : HistoryA.PacketInput row)
+    (limit : (input.packet.body input.codec).length ≤ 268435456)
+    (lost : Nat → Bool) (budget : HistoryA.genesis.members.countP lost ≤ 1) :
+    ∃ xs, _root_.Logkeeper.RecoveredPrefix.select 6 (HistoryA.packets row) page.records = some xs ∧
+      xs = (HistoryA.birthPage row).records ∧
+      (∀ i, i < 6 → xs[i]? = some (history (throughB row boundary b) (i + 1))) ∧
+      (attestedB row boundary b).WriterAttested HistoryA.hash [] (throughB row boundary b) 2 ∧
+      (batchBoundary row boundary).plainRoot ++ (attestedB row boundary b).plainRoot =
+        [boundary, b] ∧
+      ∃ a ∈ HistoryA.reports (HistoryA.batch3 row), lost a.keeper = false ∧
+        let bytes := input.packet.body input.codec
+        let seal := HistoryA.batch3 row
+        let g := Receipt.pairFlight (HistoryA.stamp seal 1) (HistoryA.stamp seal 2)
+          (fun _ _ => bytes) a.keeper
+        ∃ old, Positioned input.codec.writePacked g 24 (36 + bytes.length)
+            (g.image input.codec 24) old ∧
+          ∀ disk, PowerLoss old disk g.protectedEnd →
+            receive (xs.take 1) (xs.drop 3) (input.payload.reader.ticket input.codec disk 24) =
+              some xs := by
+  obtain ⟨_, xs, selected, same, _, actual⟩ := RecoveredA.inherited row page birth covered
+    ((boundary_steps row boundary).trans (append_steps row boundary b))
+  obtain ⟨a, voted, live, _, _, _, old, placed, survives⟩ :=
+    input.surviving_pair limit lost budget
+  refine ⟨xs, selected, same, fun i h => (actual i h).1,
+    (attestation row boundary b).2.2, rfl, a, voted, live, old, placed, ?_⟩
+  intro disk power
+  rw [(survives disk power).2.1, same] <;> rfl
+
 /-- Use the actual successor partition. The control is outside the
 data seal and occupies a different physical position. -/
 theorem successor_at (row : Nat → Joint V S) (boundary b : Joint V S) :
