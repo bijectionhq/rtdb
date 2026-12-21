@@ -2985,6 +2985,11 @@ rule PoolFeedLosslessRepairOrReset {
     -- If a gap follows an advance in the retained position, the owner settles that prefix with More even when every consumed change was excluded.
     -- A stationary range's watermark alone leaves the position at the gap and does not defer Reset.
     -- A continuing source page that examines entries must advance its cursor even when the entries are outside the selection.
+    -- For a gap between signed hot batches, replay starts at the authenticated cursor or segment seed.
+    -- Every inspected keeper batch must link to the current position and chain, authenticate under
+    -- the same genesis and strictly advance without crossing the requested predecessor.
+    -- Stop at the first exact link into the notification. A missing page waits, a bad link refuses.
+    -- Page boundaries do not change the answer and the position gap bounds the number of accepted batches.
     -- Reusing that cursor after examined work is a malformed keeper response and the owner releases no page.
     -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)

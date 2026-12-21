@@ -1850,6 +1850,9 @@ rust/crates/log/src/writer_seal.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Lo
 rust/crates/log/src/writer_seal/codec.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
 rust/crates/tx/src/restore_proof.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
 rust/crates/writer/src/pipeline/restore.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact keeper notification and page traversal	design	active
+rust/crates/pool-feed/src/advance.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact keeper notification and page traversal	design	active
+rust/crates/pool-feed/src/lib.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact keeper notification and page traversal	design	active
 rust/crates/log/src/seat.rs	packet_cover	verus	keep	r-w1-log-link	Identify owned predecessors for the retained path	design	active
 rust/crates/log/src/seat/selection.rs	packet_cover	verus	keep	r-w1-log-link	Unique retained suffix and exact predecessor probe count	design	active
 rust/crates/log/src/segment_log.rs	packet_cover	verus	keep	r-w1-log-link	Select the unspent signed path for each adjacent packet	design	active

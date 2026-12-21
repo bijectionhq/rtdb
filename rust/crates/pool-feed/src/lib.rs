@@ -42,6 +42,8 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+mod advance;
+pub use advance::{IncompleteHistory, SealStep};
 pub mod errors;
 
 const POSITION_TAG_V1: &[u8] = b"rtdb/pool-feed-pos/v1\0";
@@ -1134,7 +1136,7 @@ impl PoolFeedVerifier {
     }
 
     pub fn links_head(
-        &self, previous: Option<Head>, last: Option<(SegmentGenesis, BatchSeal)>, next: &Head, is_lost: bool,
+        &self, previous: Option<Head>, last: Option<VerifiedSeal>, next: &Head, is_lost: bool,
     ) -> std::result::Result<bool, IncompleteHistory> {
         if is_lost { return Ok(true); }
         if let Some(Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, last_masking }, root, basis })) = &previous
@@ -1158,9 +1160,9 @@ impl PoolFeedVerifier {
             if !linked { return Err(IncompleteHistory); }
         }
         if let Some(Head::Hot { genesis: previous, .. }) = &previous {
+            let held = last.as_ref().filter(|seal| seal.end().segment == previous.id()).map(VerifiedSeal::seal);
             let point = match next {
                 Head::Hot { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
-                    let held = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id()).map(|(_, seal)| seal);
                     match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
                         Ok(end) => Some((end.last, end.chain)),
                         Err(ContinuityRefusal::HeldBehind) => return Ok(false),
@@ -1172,47 +1174,52 @@ impl PoolFeedVerifier {
                     .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
             };
             if let Some((through, chain)) = point {
-                let before = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id())
-                    .map_or((previous.predecessor_end(), chain_base(previous.id())), |(_, seal)| (seal.last, seal.chain));
+                let before = held.map_or_else(|| (previous.predecessor_end(), chain_base(previous.id())), |seal| (seal.last, seal.chain));
                 if before.0 < through { return Ok(false); }
                 if before != (through, chain) { return Err(IncompleteHistory); }
             }
         }
-        if let Some((_, seal)) = last {
+        if let Some(seal) = last.as_ref().map(VerifiedSeal::seal) {
             if next.recorded() < seal.commit.min(seal.last) { return Err(IncompleteHistory); }
         }
         Ok(true)
     }
 
-    pub fn verify_keeper_seal(&self, feed_key: &[u8], genesis: &SegmentGenesis, seal: &BatchSeal) -> bool {
-        feed_key == genesis.feed_key.as_bytes()
-            && self.verify_genesis(genesis)
-            && VerifiedSeal::verify(genesis, seal).is_ok()
-    }
-
     pub async fn check_seal_step(
         &self,
         current: Option<Head>,
-        prior: Option<(SegmentGenesis, BatchSeal)>,
+        prior: Option<VerifiedSeal>,
         feed_key: &[u8],
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
-        if !self.verify_keeper_seal(feed_key, genesis, seal) { return Err(Refusal::Corrupted); }
-        let same_segment = matches!(&current, Some(Head::Hot { segment, .. }) if *segment == genesis.id());
-        let held = prior.as_ref().filter(|(previous, _)| previous.id() == genesis.id()).map(|(_, seal)| *seal);
-        let step = seal_step(current, prior, genesis, seal).map_err(|_| Refusal::Corrupted)?;
-        if step != SealStep::Wait || !same_segment {
-            return Ok(step);
-        }
-
-        let mut end = match held {
-            Some(seal) => VerifiedSeal::verify(genesis, &seal).map_err(|_| Refusal::Corrupted)?.end(),
-            None => BatchEnd::genesis(genesis),
-        };
-        if end.last >= seal.previous_last {
+        if feed_key != genesis.feed_key.as_bytes() || !self.verify_genesis(genesis) {
             return Err(Refusal::Corrupted);
         }
+        let target = VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)?;
+        let segment_id = target.end().segment;
+        if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {
+            return Ok(SealStep::Duplicate);
+        }
+        if !matches!(&current, Some(Head::Hot { segment, .. }) if *segment == segment_id) {
+            return Ok(if current.as_ref().is_some_and(|head| head.recorded() >= seal.last) {
+                SealStep::Duplicate
+            } else {
+                SealStep::Wait
+            });
+        }
+        let mut end = if let Some(held) = prior.filter(|held| held.end().segment == segment_id) {
+            let step = advance::classify(&held, &target).map_err(|_| Refusal::Corrupted)?;
+            if step != SealStep::Wait { return Ok(step); }
+            held.end()
+        } else {
+            let initial = BatchEnd::genesis(genesis);
+            if seal.previous_last == initial.last && seal.previous == initial.chain {
+                return Ok(SealStep::Advance);
+            }
+            if initial.last >= seal.previous_last { return Err(Refusal::Corrupted); }
+            initial
+        };
         let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.as_ref().clone());
         loop {
@@ -1221,15 +1228,9 @@ impl PoolFeedVerifier {
                 Ok(_) | Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Lapsed) => return Ok(SealStep::Wait),
                 Err(error) => return Err(error),
             };
-            for candidate in page {
-                if candidate.previous_last != end.last || candidate.previous != end.chain || candidate.last > seal.previous_last {
-                    return Err(Refusal::Corrupted);
-                }
-                end = VerifiedSeal::verify(genesis, &candidate).map_err(|_| Refusal::Corrupted)?.end();
-                if end.last == seal.previous_last {
-                    return if seal.links_onto(&candidate) { Ok(SealStep::Advance) } else { Err(Refusal::Corrupted) };
-                }
-            }
+            end = advance::bridge(end, &target, &page, |candidate| VerifiedSeal::verify(genesis, candidate).is_ok())
+                .ok_or(Refusal::Corrupted)?;
+            if end.last == seal.previous_last { return Ok(SealStep::Advance); }
         }
     }
 
@@ -1279,47 +1280,6 @@ pub enum WatchTime {
     Batch(i64),
     NoBatch,
     Missing,
-}
-
-#[derive(Debug)]
-pub struct IncompleteHistory;
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum SealStep { Wait, Duplicate, Advance }
-
-fn seal_step(
-    current: Option<Head>,
-    prior: Option<(SegmentGenesis, BatchSeal)>,
-    genesis: &SegmentGenesis,
-    seal: &BatchSeal,
-) -> std::result::Result<SealStep, IncompleteHistory> {
-    if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {
-        return Ok(SealStep::Duplicate);
-    }
-    if !matches!(&current, Some(Head::Hot { segment, .. }) if *segment == genesis.id()) {
-        return Ok(if current.as_ref().is_some_and(|head| head.recorded() >= seal.last) {
-            SealStep::Duplicate
-        } else {
-            SealStep::Wait
-        });
-    }
-    if let Some((_, before)) = prior.filter(|(previous, _)| previous.id() == genesis.id()) {
-        // The same segment, end and commit is already reflected in the held cut.
-        if seal.reseals(&before) {
-            return Ok(if seal.commit > before.commit { SealStep::Advance } else { SealStep::Duplicate });
-        }
-        if seal.links_onto(&before) { return Ok(SealStep::Advance); }
-        if seal.last < before.previous_last || seal.last == before.previous_last && seal.chain == before.previous {
-            return Ok(SealStep::Duplicate);
-        }
-        if seal.previous_last > before.last { return Ok(SealStep::Wait); }
-        return Err(IncompleteHistory);
-    }
-    if seal.previous_last == genesis.predecessor_end() && seal.previous == chain_base(genesis.id()) {
-        Ok(SealStep::Advance)
-    } else {
-        Ok(SealStep::Wait)
-    }
 }
 
 #[cfg(test)]

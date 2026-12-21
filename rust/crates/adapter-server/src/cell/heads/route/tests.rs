@@ -551,6 +551,11 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     assert_eq!(seal_step(&verifier, &consumed, &feed_key, &genesis, &seal).await, Ok(SealStep::Duplicate));
     let mut bad_seal = seal;
     bad_seal.chain[3] ^= 1;
+    let bad_cursor = proto::PoolWatchDatabaseCursor {
+        last: Some(crate::protocol::seal_evidence::seal_evidence(&genesis, Some(&bad_seal), proto::SealKind::Covering)),
+        ..cursor.clone()
+    };
+    assert_eq!(seal_step(&verifier, &bad_cursor, &feed_key, &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
     assert_eq!(seal_step(&verifier, &cursor, &feed_key, &genesis, &bad_seal).await, Err(Reason::IncompleteHistory(Empty {})));
     assert_eq!(seal_step(&verifier, &cursor, b"elsewhere", &genesis, &seal).await, Err(Reason::IncompleteHistory(Empty {})));
 }
@@ -573,7 +578,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
         .await.unwrap().into_parts();
 
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
-    let held = |seal| Some((segment.genesis.clone(), seal));
+    let held = |seal| Some(VerifiedSeal::verify(&segment.genesis, &seal).unwrap());
     assert!(!verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());
     assert!(!verifier.links_head(Some(previous.value.clone()), held(before), &next.value, false).unwrap());
     assert!(verifier.links_head(Some(previous.value), held(final_seal), &next.value, false).unwrap());
@@ -2571,6 +2576,12 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     };
     let genesis = Arc::new(segment.genesis.clone());
     let feed_key: Bytes = segment.genesis.feed_key.clone().into();
+    let inside = writer.committed_seal_holding(Lsn(3)).unwrap();
+    assert_eq!(
+        super::pool_watch::seal_step(&verifier, &held, &feed_key, &genesis, &inside).await,
+        Ok(SealStep::Advance),
+        "stop at the exact link even when keeper history already extends beyond the notification",
+    );
     assert_eq!(
         super::pool_watch::seal_step(&verifier, &held, &feed_key, &genesis, &repaired_seal).await,
         Ok(SealStep::Advance),

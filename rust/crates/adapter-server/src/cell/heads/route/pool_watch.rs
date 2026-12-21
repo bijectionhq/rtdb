@@ -916,20 +916,17 @@ fn last_seal(
     verifier: &PoolFeedVerifier,
     db: &DbRef,
     state: &proto::PoolWatchDatabaseCursor,
-) -> Reply<Option<(SegmentGenesis, BatchSeal)>> {
+) -> Reply<Option<VerifiedSeal>> {
     state
         .last
         .as_ref()
         .map(|evidence| {
             let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
             let seal = seal.ok_or_else(incomplete)?;
-            if &genesis.db != db
-                || !verifier.verify_genesis(&genesis)
-                || VerifiedSeal::verify(&genesis, &seal).is_err()
-            {
+            if &genesis.db != db || !verifier.verify_genesis(&genesis) {
                 return Err(incomplete());
             }
-            Ok((genesis, seal))
+            VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())
         })
         .transpose()
 }

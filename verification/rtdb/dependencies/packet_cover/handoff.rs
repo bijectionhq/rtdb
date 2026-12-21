@@ -1,6 +1,7 @@
 //! Compose the production path selector, Logkeeper traversal and overlap
 //! check used by PacketSettlement::follows. Handle identity, verification
 //! and the projection of Stand and SegmentRef remain caller obligations.
+use crate::{advance::{self, SealStep}, path::{self, VerifiedSeal}};
 use crate::append_packet::{VerifiedAppend, VerifiedPacket};
 use crate::cover::{advance_cover, agrees};
 use crate::roll::{self, Model, Opening};
@@ -134,5 +135,40 @@ fn receive<H, T, L: Fn(&T) -> Option<(u128, u128)>, P: Fn(&T) -> Opening,
         }
     }
     ok
+}
+
+/// Replaying both authenticated notifications is a finite decision procedure
+/// for equality of all future same-segment classifier replies. Relative to
+/// path acceptance the additional observation is exactly the commit point.
+fn retry_equivalence(a: &VerifiedSeal, b: &VerifiedSeal) -> (equal: bool)
+    requires
+        a.tip().segment == b.tip().segment,
+        a.value().previous_last.0 < a.value().last.0,
+        b.value().previous_last.0 < b.value().last.0,
+    ensures
+        equal == (path::same_batch(*a, *b) && a.value().commit == b.value().commit),
+        equal == (forall|next: VerifiedSeal| next.tip().segment == a.tip().segment ==>
+            #[trigger] advance::verdict(*a, next) == advance::verdict(*b, next)),
+        equal == ((forall|tail: Seq<VerifiedSeal>, target: path::BatchEnd|
+            #[trigger] path::from_held(*a, tail, target) == path::from_held(*b, tail, target))
+            && a.value().commit == b.value().commit),
+{
+    let left = advance::classify(a, b);
+    let right = advance::classify(b, a);
+    let _ = a.end();
+    let _ = b.end();
+    proof {
+        path::path_residual(*a, *b);
+        advance::cursor_residual(*a, *b);
+        assert(advance::same_cursor(*a, *b) ==
+            (path::same_batch(*a, *b) && a.value().commit == b.value().commit));
+        assert(advance::verdict(*a, *a) == Ok(SealStep::Duplicate));
+        assert(advance::verdict(*b, *b) == Ok(SealStep::Duplicate));
+        if !advance::same_cursor(*a, *b) {
+            assert(exists|next: VerifiedSeal| next.tip().segment == a.tip().segment &&
+                #[trigger] advance::verdict(*a, next) != advance::verdict(*b, next));
+        }
+    }
+    matches!(left, Ok(SealStep::Duplicate)) && matches!(right, Ok(SealStep::Duplicate))
 }
 }

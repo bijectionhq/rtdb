@@ -966,7 +966,7 @@ class ProtocolsShellTests(ShellCase):
         law = "the starting seal links to the exact prior end and later reseals preserve the span"
         for check, mutant in (
             ("next.seal.reseals(before)", "true"),
-            ("next.seal.previous == self.chain", "true"),
+            ("next.seal.links_after(self.last, &self.chain)", "next.seal.links_after(self.last, &next.seal.previous)"),
             ("if next.segment.0 != self.segment.0 || !linked {", "if !linked {"),
             ("at.chain == target.chain", "true"),
         ):
@@ -986,15 +986,18 @@ class ProtocolsShellTests(ShellCase):
             "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
             ("self.seal.equivocates(&other.seal)",),
         )
-        keeper = "if seal.reseals(&before) {"
+        for check, mutant in (
+            ("advance::classify(&held, &target)", "advance::classify(&target, &target)"),
+            ("VerifiedSeal::verify(genesis, candidate).is_ok()", "true"),
+            ("if end.last == seal.previous_last", "if end.last <= seal.previous_last"),
+        ):
+            self.check_rejected_replacements(
+                "seal-evidence", "the keeper path accepts only links and genuine reseals", check, (mutant,)
+            )
         self.check_rejected_replacements(
-            "seal-evidence", "the keeper path accepts only links and genuine reseals", keeper,
-            ("if seal.last == before.last {",),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", "the keeper path accepts only links and genuine reseals",
-            "if seal.links_onto(&before) { return Ok(SealStep::Advance); }",
-            ("if seal.previous_last == before.last { return Ok(SealStep::Advance); }",),
+            "seal-evidence", "the adapter authenticates the held seal under the cursor database's genesis",
+            "VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())",
+            ("Err(incomplete())",),
         )
 
     def test_archive_ports_use_lsns_for_pack_ranges_and_paging(self):

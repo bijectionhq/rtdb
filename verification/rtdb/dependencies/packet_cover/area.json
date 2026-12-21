@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. Writer seals use the selected keeper span and cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. Writer seals use the selected keeper span and cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external. The complete genesis and signed batch determine the kept seal uniquely and cost exactly their combined length. The production encoder and parser compose with any genesis decoder accepting the given language and recovering the submitted genesis. Prefix freedom of nonempty genesis words is necessary and sufficient for rejecting all proper truncations and extensions. The concrete genesis decoder remains external. Replaying the two held nonempty seals decides all same-segment classifier replies. The extra distinction over path acceptance is exactly the commit point. Given a stable authentication verdict, replay traverses the unique valid prefix or rejects at the first incorrect edge. Splitting a reply before the target preserves its answer, cursor and total number of inspected batches. Feed addressing, native verification and the asynchronous request loop remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -49,7 +49,9 @@
     "rust/crates/log/src/writer_seal.rs",
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/tx/src/restore_proof.rs",
-    "rust/crates/writer/src/pipeline/restore.rs"
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -115,7 +117,16 @@
     "proof::batch_wire::BatchSeal::put": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
     "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
     "proof::batch_wire::BatchSeal::parse": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
-    "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/packet_cover/batch_wire.rs"
+    "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/packet_cover/batch_wire.rs",
+    "proof::advance::classify": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::cursor_residual": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::bridge": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::unique_count": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::must_continue": "rust/crates/pool-feed/src/advance.rs",
+    "proof::advance::split_page": "rust/crates/pool-feed/src/advance.rs",
+    "proof::handoff::retry_equivalence": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+    "proof::batch_wire::BatchSeal::links_after": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::lineage::SegmentRef::check_watermarks": "verification/rtdb/dependencies/packet_cover/installation.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -558,8 +569,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "next.seal.previous == self.chain",
-          "replace": "true"
+          "find": "next.seal.links_after(self.last, &self.chain)",
+          "replace": "next.seal.links_after(self.last, &next.seal.previous)"
         }
       ],
       "expect": [
@@ -827,6 +838,278 @@
           "file": "rust/crates/log/src/writer_seal/codec.rs",
           "function": "round_trip",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cross_segment_advance": {
+      "defect": "Admit a notification from a different segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if held.end().segment.0 != next.end().segment.0",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_commit_advance": {
+      "defect": "Deduplicate a higher commit on the same batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if seal.commit.0 > before.commit.0",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forge_watch_reseal": {
+      "defect": "Treat all equal ends as the same batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if seal.reseals(before)",
+          "replace": "if seal.last.0 == before.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_wrong_link": {
+      "defect": "Advance on matching positions alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if seal.links_onto(before)",
+          "replace": "if seal.previous_last.0 == before.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "watch_old_fork": {
+      "defect": "Deduplicate a predecessor with a different chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "&& seal.chain == before.previous",
+          "replace": "&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wait_on_conflict": {
+      "defect": "Wait on a conflicting direct successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "seal.previous_last.0 > before.last.0",
+          "replace": "seal.previous_last.0 >= before.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_page": {
+      "defect": "A zero-candidate page is successful without inspection.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "|| page.is_empty()",
+          "replace": "|| false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "bad_page_segment": {
+      "defect": "Drop the initial segment check.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "start.segment.0 != target.end().segment.0 || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "overshoot_gap": {
+      "defect": "Jump over the notification predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "candidate.last.0 > seal.previous_last.0",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unsigned_edge": {
+      "defect": "Advance on an unauthenticated candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "!authenticated(candidate)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "broken_last_link": {
+      "defect": "Accept a final chain that disagrees with the notification.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "&& !seal.links_onto(candidate)",
+          "replace": "&& false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "drop_prefix": {
+      "defect": "Stop after the first candidate regardless of the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "if end.last.0 == seal.previous_last.0 {",
+          "replace": "if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lost_link_cost": {
+      "defect": "Forget to charge the first failing candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "*inspected = Ghost(i as nat + 1);",
+          "replace": "*inspected = Ghost(i as nat);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mispriced_cursor": {
+      "defect": "Discard the need to compare commit in the two-replay decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "same_cursor(a, b) ==\n            (verdict(a, b)",
+          "replace": "(repetition(a.value(), b.value()) && a.tip().segment == b.tip().segment) ==\n            (verdict(a, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "cursor_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_page": {
+      "defect": "Treat a non-advancing initial beacon as a traversed batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "!candidate.links_after(end.last, &end.chain)",
+          "replace": "candidate.previous_last.0 != end.last.0 || candidate.previous != end.chain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_page_chain": {
+      "defect": "Advance on a signature from a different predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "find": "!candidate.links_after(end.last, &end.chain)",
+          "replace": "!candidate.links_after(end.last, &candidate.previous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/advance.rs",
+          "function": "bridge",
+          "category": "assertion failed"
         }
       ]
     }

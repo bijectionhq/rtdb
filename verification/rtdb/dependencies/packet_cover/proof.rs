@@ -4,6 +4,7 @@
 // the commit selected jointly by Cargo and Lake.
 extern crate self as logkeeper_law;
 extern crate self as logkeeper_contract;
+extern crate self as rtdb_history;
 mod acceptance;
 mod acknowledged;
 mod append_checks;
@@ -61,6 +62,9 @@ mod cover;
 mod selection;
 #[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
 mod path;
+use path as writer_evidence;
+#[path = "../../../../rust/crates/pool-feed/src/advance.rs"]
+mod advance;
 #[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]
 mod codec;
 mod handoff;

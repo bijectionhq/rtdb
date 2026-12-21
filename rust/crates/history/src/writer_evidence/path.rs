@@ -185,7 +185,9 @@ impl VerifiedSeal {
         self.seal.commit.0 >= self.seal.last.0
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tip()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.tip(), out.last == self.value().last, out.chain == self.value().chain,
+    ))]
     pub fn end(&self) -> BatchEnd {
         BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
     }
@@ -247,9 +249,7 @@ impl BatchEnd {
         while i < path.len() {
             let next = &path[i];
             let linked = if i == 0 {
-                next.seal.previous_last.0 == self.last.0
-                    && next.seal.previous == self.chain
-                    && next.seal.last.0 > self.last.0
+                next.seal.links_after(self.last, &self.chain)
             } else {
                 let before = &path[i - 1].seal;
                 next.seal.reseals(before) || next.seal.links_onto(before)
@@ -264,7 +264,6 @@ impl BatchEnd {
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                if i == 0 { assert(next.seal.previous =~= self.chain); }
                 assert(step(*self, path@, i as int));
             }
             i += 1;
