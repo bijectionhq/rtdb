@@ -236,6 +236,28 @@ theorem displaced (inj : ChainInjective H) (reach : Reachable H d0 s)
   have finalInv := reachable_inv inj (later.reachable reached)
   exact ⟨fun _ c => finalInv.committed_le_E kept c, sealed_no_fresh finalInv kept⟩
 
+/-- A returned capability cannot justify reopening after HeadMoved.
+Any different head rules out fresh votes now, including a park or end. -/
+theorem moved_no_fresh (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : Steps H d0 s t) (before : s.head = .hot S) (moved : t.head ≠ .hot S) :
+    ¬ FreshQuorum t S := by
+  obtain ⟨_, installed⟩ := (hot_install (reachable_inv inj reach) before).1
+  exact fun q => moved (fresh_hot (reachable_inv inj (run.reachable reach))
+    (run.keeps_installed installed) q)
+
+/-- A rival hot installation permanently excludes admission of the old grant,
+even if a later head has the same owner and epoch. -/
+theorem displaced_never_reopens (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : Steps H d0 s t) (before : Matches ws old) (after : t.head = .hot T)
+    (changed : old.segment ≠ T) {v : Sys Nat W R X} (later : Steps H d0 t v)
+    (wv : WriterFaithfulTenure v) : ¬ Matches wv old := by
+  obtain ⟨_, sealed, _, _⟩ := displaced inj reach run before.1 after changed
+  have reached := run.reachable reach
+  have kept := (sealed_prefix_is_history inj reached sealed later).1
+  intro reopened
+  have unsealed := (hot_install (reachable_inv inj (later.reachable reached)) reopened.1).2
+  cases unsealed.symm.trans kept
+
 /-- Even a same-node return advances the epoch when the new segment
 opens a tenure. A self-seal can instead retain the owner and epoch. -/
 theorem succession (inj : ChainInjective H) (reach : Reachable H d0 s)

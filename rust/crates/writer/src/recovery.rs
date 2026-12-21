@@ -338,8 +338,8 @@ pub struct Withdrawn {
     pub writer: Box<dyn Writer>,
 }
 
-/// A self-seal that did not install a segment. `withdrawn` is the capability back when Logkeeper refused before it sent
-/// any fence, so the old segment is still writable; `None` once it may have been fenced.
+/// A failed self-seal. A returned capability is withheld if the reseal observed a moved head.
+/// The new seat must still establish its authority before serving.
 pub struct ResealRefused {
     pub anomaly: Anomaly,
     pub withdrawn: Option<Withdrawn>,
@@ -362,7 +362,12 @@ impl Withdrawn {
         let writer = match writer.reseal(published.map(PublishedCheckpoint::into_checkpoint)).await {
             Ok(writer) => writer,
             Err(failed) => {
-                let withdrawn = failed.writer.map(|writer| Withdrawn { log: log.clone(), writer });
+                // No fence sent by this call says nothing about a rival's successful seal.
+                // Keep HeadMoved distinct from an annex-only retry exhausted as Busy.
+                let withdrawn = match failed.error.definite() {
+                    Some(Refusal::HeadMoved { .. }) => None,
+                    _ => failed.writer.map(|writer| Withdrawn { log, writer }),
+                };
                 return Err(ResealRefused { anomaly: write_anomaly(failed.error), withdrawn });
             }
         };
@@ -655,6 +660,42 @@ mod tests {
         assert!(mem_keys.has_live(s1.id));
         assert_eq!(counted_keys.counts.get("list"), lists_before, "recovery must not scan key home on the serving path");
         assert_eq!(counted_keys.counts.get("get"), 0, "retirement observation must not call SegmentKeys::get");
+    }
+
+    #[tokio::test]
+    async fn withdrawn_reseal_keeps_a_pre_send_busy_writer_but_never_reopens_a_displaced_one() {
+        use logkeeper_testkit::{FaultLog, LogCall};
+
+        let db = Uuid::from_u128(0x10_1002);
+        let world = MemoryLog::world(Duration::ZERO);
+        let verifier = world.lock().unwrap().identities();
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
+        let handle = |key, node| MemoryLog::handle(
+            &world, [key; 32], NodeId(node), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
+        );
+        let faults = Arc::new(FaultLog::new(handle(1, 1)));
+        let rival = Arc::new(handle(2, 2));
+        let keys = world.lock().unwrap().segment_keys();
+        let log = PoolLog::over(rtdb_effects::system::monotonic(), Arc::clone(&faults), keys.clone(),
+            verifier.clone(), CellLimits::TEST_DEFAULT, scope.clone()).database(db);
+        let other = PoolLog::over(rtdb_effects::system::monotonic(), rival, keys,
+            verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+        let store = rtdb_unit_store::memory::writer();
+        let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
+        let (hot, writer) = wake_as(&log, created.version).await;
+        faults.inject(LogCall::Reseal, Refusal::Busy.into());
+        let busy = (Withdrawn { log, writer }).reseal(store.as_ref()).await.err().unwrap();
+        assert_eq!(busy.anomaly.code, rtdb_log::errors::LOG_BUSY);
+        let kept = busy.withdrawn.unwrap();
+        assert_eq!(kept.writer.installed_head(), &hot);
+
+        let (replacement, _writer) = wake_as(&other, hot.version).await;
+        assert_ne!(replacement.value.segment(), hot.value.segment());
+        let moved = kept.reseal(store.as_ref()).await.err().unwrap();
+        assert_eq!(moved.anomaly.code, rtdb_log::errors::HEAD_MOVED);
+        assert!(moved.withdrawn.is_none());
     }
 
     #[tokio::test]
