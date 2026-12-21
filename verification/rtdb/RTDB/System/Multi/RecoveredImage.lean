@@ -2418,6 +2418,142 @@ theorem material_flat (source : Source B V A) (chunks : List (Chunk V A)) :
   unfold materialize advance applyChunk
   rw [List.foldl_flatten]
 
+/-- Keep the ordinal across both decoders.
+Membership alone cannot distinguish two identical control frames. -/
+private theorem decoded_at {α β : Type} {f : α → Option β} {bytes : List α}
+    {out : List β} {p : Nat} {x : α} (read : bytes.mapM f = some out)
+    (atPos : bytes[p]? = some x) : ∃ y, f x = some y ∧ out[p]? = some y := by
+  induction bytes generalizing out p with
+  | nil => simp at atPos
+  | cons a rest ih =>
+    cases h : f a with
+    | none => simp [List.mapM_cons, h] at read
+    | some b =>
+      cases r : rest.mapM f with
+      | none => simp [List.mapM_cons, h, r] at read
+      | some bs =>
+        simp [List.mapM_cons, h, r] at read
+        subst out
+        cases p with
+        | zero =>
+          simp at atPos
+          subst x
+          exact ⟨b, h, rfl⟩
+        | succ p =>
+          simp at atPos ⊢
+          exact ih r atPos
+
+/-- A physical index in an installed image selects an item of the *same*
+serial run that supplies its material and receipts, across page boundaries.
+The Hot cut is historical evidence, not permission to serve a read. -/
+theorem Placement.serial_history (placed : Placement line src store i n xs s)
+    (binding : Binding store) (inj : ChainInjective H) {t seg : Nat}
+    (hot : (states t).head = .hot seg) (later : i ≤ t) {p : Nat} (inside : p < n) :
+    ∃ (frame : Core.Framed V) item, frame.pos = p + 1 ∧
+      src.openFrame (p + 1) (history (states t) (p + 1)) = some (src.basis.coordinates, frame) ∧
+      src.codec.read src.basis frame = some item ∧ xs.flatten[p]? = some item ∧
+      Multi.Record.Valid src.producer (Retained.project []) xs.flatten ∧
+      materialize src xs = some s.material ∧ s.receipts = Retained.project (events xs) := by
+  obtain ⟨run, mat, receipts⟩ := placed.sound binding
+  obtain ⟨frames, opened, parsed⟩ := run.physical inj hot later
+  have within : p < (historySlots (states t) 0 n).length := by simpa [historySlots] using inside
+  have slot : (historySlots (states t) 0 n)[p]? = some (history (states t) (p + 1), p + 1) := by
+    rw [List.getElem?_eq_getElem within]
+    simp [historySlots, List.getElem_range', Nat.add_comm]
+  obtain ⟨frame, read, located⟩ := decoded_at opened slot
+  obtain ⟨item, decoded, ordinal⟩ := decoded_at parsed located
+  obtain ⟨pos, bytes, _⟩ := openSlot_exact read
+  exact ⟨frame, item, pos, bytes, decoded, ordinal, run.valid, mat, receipts⟩
+
+/-- Replacement can use different pages, checkpoint stores and replica boots.
+Replay exactly the decoded difference, including controls that move no row.
+An earlier occupied slot cannot turn into a miss or answer another payload. -/
+theorem Placement.serial_extension {other : Store A D}
+    (left : Placement line src store i n xs a) (right : Placement line src other j k ys b)
+    (bindLeft : Binding store) (bindRight : Binding other) (inj : ChainInjective H)
+    {t seg : Nat} (hot : (states t).head = .hot seg) (firstSeen : i ≤ t) (nextSeen : j ≤ t)
+    (ordered : n ≤ k) :
+    ∃ extra, ys.flatten = xs.flatten ++ extra ∧
+      Multi.Record.Valid src.producer a.receipts extra ∧
+      advance src (some a.material) extra = some b.material ∧
+      b.receipts = (events [extra]).foldl Retained.step a.receipts ∧
+      ∀ tx : Retained.Tx A, Retained.Event.tx tx ∈ events xs →
+        ∀ request : Retained.Request, request.slot = tx.request.slot →
+        ∀ duration available caughtUp,
+          let answer := (directory b.receipts).observe (.retry request) duration available caughtUp
+          answer ≠ .miss ∧ ∀ pos decision, answer = .original pos decision →
+            request = tx.request ∧ pos = tx.pos ∧ decision = tx.decision := by
+  obtain ⟨old, oldMat, oldRows⟩ := left.sound bindLeft
+  obtain ⟨newRun, newMat, newRows⟩ := right.sound bindRight
+  obtain ⟨_, extra, _, _, split⟩ := old.extension newRun inj hot firstSeen nextSeen ordered
+  have delta : events ys = events xs ++ events [extra] := by
+    unfold events
+    rw [split]
+    simp [List.flatten_append]
+  refine ⟨extra, split, ?_, ?_, ?_, ?_⟩
+  · have legal := newRun.valid
+    rw [split] at legal
+    rw [oldRows]
+    exact ((Multi.Record.valid_append _ _ _ _).mp legal).2
+  · rw [material_flat, split] at newMat
+    rw [material_flat] at oldMat
+    unfold advance applyChunk at oldMat newMat
+    rw [List.foldl_append, oldMat] at newMat
+    exact newMat
+  · rw [newRows, delta, Retained.checkpoint, oldRows]
+  · intro tx member request same duration available caughtUp
+    simp only [right.observe bindRight, newRows]
+    apply absorbed_retry _ newRun.journal.ordered _ _ _ _ tx _ same
+    rw [delta]
+    exact List.mem_append_left _ member
+
+/-- Invert a physical opening, rather than assuming a member of the
+abstract event list. The predecessor includes every preceding control. -/
+theorem Placement.serial_decision (placed : Placement line src store i n xs s)
+    (binding : Binding store) (inj : ChainInjective H) {t seg : Nat}
+    (hot : (states t).head = .hot seg) (later : i ≤ t) {p : Nat} (inside : p < n)
+    {frame : Core.Framed V} {tx : Retained.Tx A} {ops : List (Core.Op V)}
+    (opened : src.openFrame (p + 1) (history (states t) (p + 1)) = some (src.basis.coordinates, frame))
+    (decoded : src.codec.read src.basis frame = some (.tx tx ops)) :
+    let prior := Retained.project (events [xs.flatten.take p])
+    ∃ input batch, src.producer.input tx.pos = some input ∧
+      (input.turn.predecessor.pos, input.turn.predecessor.time) = prior.lastTx.getD src.producer.birth ∧
+      Retained.judge prior input.turn = .append tx ∧ input.turn.sample = tx.admittedAt ∧
+      frame.stored.entry = .batch batch ∧ batch.ops = input.selected ∧
+      Multi.Record.writesAt tx.request.slot xs.flatten = batch.ops ∧
+      Retained.Event.tx tx ∈ events xs ∧
+      ∀ request : Retained.Request, request.slot = tx.request.slot →
+        ∀ duration available caughtUp,
+          let answer := (directory s.receipts).observe (.retry request) duration available caughtUp
+          answer ≠ .miss ∧ ∀ pos decision, answer = .original pos decision →
+            request = tx.request ∧ pos = tx.pos ∧ decision = tx.decision := by
+  intro prior
+  obtain ⟨f, item, _, bytes, read, ordinal, legal, _, rows⟩ :=
+    placed.serial_history binding inj hot later inside
+  have eq := (Prod.mk.inj (Option.some.inj (bytes.symm.trans opened))).2
+  subst f
+  have kind := Option.some.inj (read.symm.trans decoded)
+  subst item
+  obtain ⟨bound, entry⟩ := List.getElem?_eq_some_iff.mp ordinal
+  have split : xs.flatten = xs.flatten.take p ++ .tx tx ops :: xs.flatten.drop (p + 1) := by
+    have parts := List.take_append_drop p xs.flatten
+    rw [List.drop_eq_getElem_cons bound, entry] at parts
+    exact parts.symm
+  rw [split] at legal
+  obtain ⟨input, issued, pred, _, made, sampled, _, chosen, _⟩ := Multi.Record.original legal
+  obtain ⟨_, _, batch, recorded, _, _, _, operations⟩ := Multi.Record.transaction decoded
+  have member : Retained.Event.tx tx ∈ events xs := by
+    exact List.mem_flatten.mpr ⟨_, List.mem_map.mpr ⟨_, List.mem_of_getElem? ordinal, rfl⟩,
+      List.mem_cons_self ..⟩
+  have chosenOps := placed.selected binding (List.mem_of_getElem? ordinal)
+  refine ⟨input, batch, issued, ?_, ?_, sampled, recorded, operations.symm.trans chosen.symm,
+    chosenOps.trans operations, member, ?_⟩
+  · simpa [prior, events, Retained.project] using pred
+  · simpa [prior, events, Retained.project] using made
+  · intro request same duration available caughtUp
+    simp only [placed.observe binding, rows]
+    exact absorbed_retry _ (placed.sound binding).1.journal.ordered _ _ _ _ tx member same
+
 /-- Independent openings at any two Hot frontiers along a finite history.
 The endpoints may coincide and the intervening installs need no reader.
 The first directory may be replaced by any jointly equivalent representation.
@@ -2876,6 +3012,23 @@ theorem recovered_example :
     (front := beforeFrames) (back := afterFrames) (xs := front Command) (ys := back Command)
     early late (read_front Command) (read_back Command) (first Command) (second Command)
     rfl rfl rfl rfl (sampleRegistration Nat)
+
+open Multi.Record.ExampleA in
+/-- The first decision follows a claim.
+Its physical slot is two, its version is 42, and the old slot remains
+occupied after trim and installation of the three following records. -/
+theorem serial_after_trim (request : Retained.Request) (same : request.slot = (req 2).slot)
+    (duration : Nat) (available caughtUp : Bool) :
+    let answer := (directory (Retained.project (events [front Command, back Command]))).observe
+      (.retry request) duration available caughtUp
+    answer ≠ .miss ∧ ∀ pos decision, answer = .original pos decision →
+      request = req 2 ∧ pos = 42 ∧ decision = .applied 42 := by
+  obtain ⟨w⟩ := recovered_example.surviving
+  obtain ⟨earlyCut, restored, _⟩ := w.placements
+  obtain ⟨_, _, _, _, _, retry⟩ := earlyCut.serial_extension restored w.binding w.binding
+    HistoryA.inj (t := 15) (seg := 1) rfl (Nat.zero_le _) (Nat.le_refl _) (by decide)
+  exact retry (issued 2 42 100 90) (by simp [events, front, Multi.Record.Item.events])
+    request same duration available caughtUp
 
 theorem stored_substitutions (xs : Chunk V A) (registration : RegistrationA V) :
     let read := openedA row registration.observed xs

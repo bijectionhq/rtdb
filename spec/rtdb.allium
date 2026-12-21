@@ -1205,6 +1205,10 @@ guarantee SerialHistory {
 }
 
 guarantee SerializableDecision {
+    -- RecoveredImage.Placement.serial_decision locates each opened transaction by physical ordinal before projecting out controls.
+    -- The predecessor includes the earlier controls and the producer input is checked at that predecessor.
+    -- Placement.serial_extension compares two installed cuts of that same source at a common Hot observation, even across a change of checkpoint store.
+    -- A slot beyond an installed cut, a missing opening or an unreadable page supplies no negative answer.
     -- Every guarded write's committed record is the decision function at its ordered predecessor; its requirements, QueryClaim Unchanged guards and Absent guards answer at the order point as they did at its basis.
     -- premises: LogSegment.FencedAppendExclusive, WitnessedInstant.WitnessIsALowerBound, WitnessedInstant.WitnessIsAnUpperBound (clock questions).
     -- class: safety.
