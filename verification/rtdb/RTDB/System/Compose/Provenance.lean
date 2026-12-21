@@ -311,6 +311,73 @@ theorem reply_requires_origin {journal : Database.Journal V} {ledger : Option Le
   refine ⟨fun q different allowed => different ?_, fun missing allowed => missing allowed.2⟩
   exact congrArg ClaimTicket.proposal (Option.some.inj (allowed.1.symm.trans active))
 
+/-- The demand removes just this call. The reply is a separate replica turn
+at the same boot, with the remaining queue and allocation counter intact. -/
+theorem respondKeeping {action : backend.Action} {log : backend.State}
+    {epoch a cover p : Nat} {old : List Request}
+    (live : s.nodes id.node = .running id.boot apps)
+    (waiting : (apps db).writer = ⟨.claiming epoch none a, epoch, a⟩)
+    (ballot : (apps db).ballot = some ⟨epoch, p⟩)
+    (pending : s.pending = old ++ [⟨db, id, .claim epoch .none p⟩])
+    (fresh : Request.mk db id (.claim epoch .none p) ∉ old)
+    (step : backend.machine.next s.log action log)
+    (demand : backend.requires s.log action log = [⟨db, id, .claim epoch .none p⟩])
+    (covered : a ≤ cover)
+    (observed : (backend.journal log db).observed id (.claimed epoch cover p)) :
+    let g := { s with log, pending := old }
+    let cmd := Database.Command.reply (.claimed epoch cover p)
+    let t := g.applyCommand db id apps cmd
+    Next s (.log action) g ∧ Next g (.replica db id.node cmd) t ∧
+      t.pending = old ∧ t.nextProposal = s.nextProposal ∧ t.store = s.store ∧ t.log = log ∧
+      ∃ rs, t.nodes id.node = .running id.boot rs ∧
+        (rs db).writer = ⟨.install epoch cover, epoch, a⟩ ∧ (rs db).ballot = some ⟨epoch, p⟩ := by
+  intro g cmd t
+  have paid : Next s (.log action) g := by
+    apply Next.log step
+    rw [pending, demand]
+    exact Request.consume_fresh old _ fresh
+  obtain ⟨reply, installed, retained, _⟩ :=
+    accept (s := g) (db := db) (id := id) (apps := apps) live waiting ballot covered observed
+  have silent : (cmd.step (apps db) g.nextProposal).2 = [] := by
+    simp [cmd, Database.Command.step, Database.Command.event, Database.Observation.event,
+      waiting, Writer.Session.step, Writer.Session.claimAdmission, Writer.Session.handoffOk,
+      Nat.not_lt.mpr covered, Database.Command.logRequest]
+  refine ⟨paid, reply, ?_, ?_, rfl, rfl,
+    update apps db (cmd.step (apps db) g.nextProposal).1, ?_, ?_, ?_⟩
+  · simp [t, State.applyCommand, silent, show g.pending = old from rfl]
+  · simp only [t, State.applyCommand, silent] <;> rfl
+  · exact update_at _ _ _
+  · rw [update_at]
+    exact installed
+  · rw [update_at]
+    exact retained
+
+/-- Even a journal that observes both responses cannot install the old
+proposal on a recycled node. The epoch and cover may also be replayed. -/
+theorem delayed {epoch p e cover q : Nat}
+    (live : s.nodes id.node = .running id.boot apps)
+    (ballot : (apps db).ballot = some ⟨epoch, p⟩) (earlier : q < p) :
+    ¬ ∃ t, Next s (.replica db id.node (.reply (.claimed e cover q))) t := by
+  rintro ⟨t, edge⟩
+  cases edge with
+  | replica running allowed _ =>
+    rw [live] at running
+    cases running
+    have same := congrArg ClaimTicket.proposal (Option.some.inj (allowed.1.symm.trans ballot))
+    exact (Nat.ne_of_lt earlier) same
+
+theorem earlier_ticket (run : Run (machine backend)) {i j epoch p : Nat} {guard : Writer.Guard}
+    (before : i < j)
+    (issued : Request.mk db id (.claim epoch guard p) ∈ emitted (run.state i) (run.action i)) :
+    p < (run.state j).nextProposal :=
+  Nat.lt_of_lt_of_le ((run.next i).emitted_claim_ticket issued).2.1 (proposal_monotone run before)
+
+theorem pending_lower (run : Run (machine backend)) {j epoch p : Nat} {guard : Writer.Guard}
+    (queued : Request.mk db id (.claim epoch guard p) ∈ (run.state j).pending) :
+    p < (run.state j).nextProposal := by
+  obtain ⟨i, before, issued⟩ := pending_previously_emitted run queued
+  exact earlier_ticket run before issued
+
 end SuccessorClaim
 
 end RTDB.System.Compose

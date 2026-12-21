@@ -473,6 +473,10 @@ invariant EncoderIdentity {
 -- Compose.SuccessorClaim.issue attaches the live node and boot, database, observed guard and allocated proposal to the request.
 -- A routed proposal used by an emitted append identifies the same earlier claim turn (Discharge.append_origin).
 -- Its reply requires the current ballot and an observation for that session, and requests ledger installation only.
+-- SuccessorClaim.earlier_ticket traces a prior issue to a strict lower bound on the current allocator, including proposals still pending (pending_lower).
+-- SuccessorClaim.respondKeeping spends the matching demand and preserves unrelated requests in order through delivery to the issuing boot.
+-- A delayed claim response with a lower ticket has no replica edge even if the journal records both responses (SuccessorClaim.delayed).
+-- Neither allocation space nor delivery follows from this exclusion.
 -- The installation CAS consumes no log position.
 -- For a fresh opener, SuccessorClaim.refine_issued uses HotPublication.Opened.delivered with a matched conditional update and two authenticated reads in this database and pool (LK-5, X-2).
 -- Annex writes between the update, settlement and Seat::leased preserve the opening epoch.
