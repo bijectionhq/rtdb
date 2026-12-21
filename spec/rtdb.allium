@@ -488,7 +488,8 @@ invariant EncoderIdentity {
 -- Any one segment-two wipe leaves a direct suffix source, but the selected fence pair requires both voters.
 -- Wiping both voters leaves no direct suffix unless another member accepted it.
 -- Four further accepts before those wipes preserve direct access without restoring the selected fence pair.
--- Packet boundaries, checkpoint transfer, release and application decoding remain separate obligations.
+-- LossInquiry.ordinary uses the four-report partition from RepairedReentry and discharges retirement with the selected transfer and permission.
+-- LossInquiry.direct still requires an observed delivery and its application evidence at a compatible reclamation floor.
 -- A register observation and private proposal delivery are still required before projecting the new claim.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
