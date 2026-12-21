@@ -176,12 +176,42 @@ theorem Custody.basis {x : Publication line src store i p image ref} {t : Sys Na
   rw [bytes]
   exact (published x).won
 
-/-- The winning catalog is protected by the register, so no partial RTDB
-sweep at any cut removes its pages. -/
-theorem pinned (x : Publication line src store i p image ref) (cut : Nat) (visited : D → Prop) :
+/-- The winning catalog is protected by the register's elected winner,
+the projection of the published root set (`RootSet.published`, read by
+`rank_root_objects` as `is_published`), so no partial RTDB sweep at any
+cut removes its pages. No native pin is used: production ranks roots with
+an empty `pinned_roots`. -/
+theorem winnerProtected (x : Publication line src store i p image ref) (cut : Nat)
+    (visited : D → Prop) :
     (HistoryReclamation.during store src.db cut visited).pages (store.digest (writePages image)) =
       store.pages (store.digest (writePages image)) :=
   HistoryReclamation.shared (Or.inl (published x).won) visited
+
+/-- Live readers through the RTDB sweep at the replacement's own cut,
+interrupted after any set of visited pages, still see the elected
+material and receipts. The reader opens on the swept store itself. -/
+theorem servedDuring (x : Publication line src store i p image ref) (binding : Binding store)
+    (visited : D → Prop)
+    (read : Opened (HistoryReclamation.during store src.db p.id.through visited) ref) :
+    read.view = (image.material, directory image.receipts) :=
+  HistoryReclamation.viewDuring (published x) binding visited read
+
+/-- An earlier catalog, such as an image below the replacement's cut, is
+a third copy only while something protects it. Once no register protects
+it and every surviving lookup citing it is a reference of this database
+below the replacement's cut, the sweep at that cut removes its pages. The
+replacement's own catalog never meets this condition. -/
+theorem supersededCollected (x : Publication line src store i p image ref) {d : D}
+    {page : Pages A} (before : store.pages d = some page)
+    (old : ∀ r reply, store.lookup r = some reply → reply.fetched.bytes.catalog = d →
+      r.db = src.db ∧ r.through < p.id.through)
+    (free : ∀ owner n, ¬ (store.register owner n).protects d) :
+    (HistoryReclamation.trimmed store src.db p.id.through).pages d = none ∧
+    d ≠ store.digest (writePages image) := by
+  refine ⟨(HistoryReclamation.old_only before old free).2, fun same => ?_⟩
+  apply free src.db p.id.through
+  subst same
+  exact Or.inl (published x).won
 
 /-- Positive construction. Whatever the census floor, and in particular
 below the sealed end where the end-guarded retirement is refused, the
