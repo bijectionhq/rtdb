@@ -308,7 +308,15 @@ use "./history.allium" as history
 -- A supplied system-time cap is still checked by the snapshot against the history floor and the captured transaction head.
 -- Narrowing a SQL capture preserves the selected admitted partition's owner share even when another share uses the same snapshot.
 -- The transaction records the query's claim footprint before execution in the same batch recorder that supplies the writer's claim.
--- Scan admission isolates interactive headroom from bulk and background traffic lanes so saturated non-interactive scans never exhaust interactive scan concurrency, and refuses already-expired request deadlines before acquiring a scan permit.
+-- Each ScanCursor opening samples its request deadline once before any gate lock, including without a gate.
+-- Equality or expiry at that sample refuses before capacity and leaves occupancy unchanged.
+-- A configured gate charges one permit until open fails or the cursor drops.
+-- Bulk and background together cannot consume a configured interactive reserve.
+-- No waiter is queued and another opener can repeatedly win the released slot.
+-- Indexed and primary paths share this decision but their later reservations and measured work may differ.
+-- An Arrow candidate allocation charges 256 plus 16 bytes per capacity slot, with one charge across clones until last drop.
+-- CPU allowance gates the start of a measured poll and cannot bound its finishing charge.
+-- A page requires separate live delivery authority after the pull and encoding, and does not prove receipt.
 
 enum Readiness {
     regressed

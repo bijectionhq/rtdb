@@ -133,6 +133,28 @@ mod tests {
     }
 
     #[test]
+    fn borrowed_offer_blocks_the_next_nomination_until_last_drop() {
+        let bytes = 256 + 16;
+        let parent = MemoryBudget::new(bytes);
+        let child = parent.scope();
+        let ids = [Iid([1; 16])];
+        let offer = CandidateIids::from_sorted(&ids, &child).unwrap();
+        let borrowed = offer.clone();
+        drop(offer);
+        assert!(CandidateIids::from_sorted(&ids, &child).is_err());
+        assert_eq!((parent.used_bytes(), child.used_bytes()), (bytes, bytes));
+        assert_eq!(borrowed.position(ids[0]), Some(0));
+        drop(borrowed);
+        assert_eq!((parent.used_bytes(), child.used_bytes()), (0, 0));
+
+        let tight = parent.scope_with_limit(bytes - 1);
+        assert!(CandidateIids::from_sorted(&ids, &tight).is_err());
+        assert_eq!((parent.used_bytes(), tight.used_bytes()), (0, 0));
+        let retry = CandidateIids::from_sorted(&ids, &child).unwrap();
+        assert_eq!(retry.position(ids[0]), Some(0));
+    }
+
+    #[test]
     fn visibility_keeps_the_grant_for_an_unchanged_arrow_scope() {
         let memory = MemoryBudget::new(4096);
         let first = Iid([1; 16]);

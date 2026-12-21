@@ -19,6 +19,33 @@ A directory end excludes padding even when the final data byte is zero.
 A valid slice can still fail the caller's value grammar.
 The local origin position identifies neither a database nor a read cut, so the surrounding read must supply both and retain its witnesses.
 
+## Indexed scan resource observations
+
+The session node shares a scan gate across openings.
+`ScanAdmission::admit_scan` samples the request deadline before touching capacity.
+An exclusive cutoff at that sample wins over overload, even if a slot frees during the lock wait.
+With one slot, each competitor can acquire and drop between attempts while every attempt sees saturation.
+There is no queue or service bound.
+A returning attempt needs the task and lock to run, and success requires room at acquisition.
+
+`ScanCursor::open` charges a permit before normalization and reserves 4096 bytes plus label lengths before calling a side reader.
+Its local guards unwind on failure or cancellation and move into either cursor on success.
+`CandidateIids::build` separately reserves 256 + 16C bytes for C slots before building Arrow storage.
+For a one-key offer a 272-byte ordinary scope suffices in isolation, while one byte retained elsewhere in a 272-byte parent prevents the same allocation.
+Cloning the offer keeps its original charge.
+A child refusal releases provisional parent bytes but can leave a higher peak and a refusal count.
+Dropping the cursor cannot release backing still held by a returned column.
+
+`Query.Controls.page_exact_iff` projects a sorted unique offer onto residual rows in traversal order, conditional on the other reads, allocations and authority checks succeeding.
+It covers representable sizes, ordinary two-level budgets without competing changes, and measured polls in one CPU window.
+The mask must cover every surviving occurrence, even if the answer is empty after filtering.
+The limited `QueryCpu` checks before a poll and charges measured thread nanoseconds afterwards.
+There is no per-instruction fuel guarantee or finite overshoot bound.
+`MemoryAdmission.residual_gap` distinguishes two live balances by a common next charge and another poll.
+Thus page-only substitution can vary work within available limits, while telemetry and future admission observers retain actual charges and window boundaries.
+Neither spare capacity nor a completed pull substitutes for `QueryContext::reading` and the post-encode delivery grant.
+A late response can fail despite a timely open, and transport loss leaves caller receipt unknown.
+
 ## SQL scan filtering
 
 `ScanCursor::open` intersects a partition share with the requested IID range.

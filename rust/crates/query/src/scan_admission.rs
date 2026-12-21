@@ -59,7 +59,7 @@ impl ScanAdmissionBudget {
     }
 }
 
-pub(crate) fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {
+fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {
     if let Some(cutoff) = deadline
         && now >= cutoff
     {
@@ -84,11 +84,11 @@ pub(crate) struct ScanAdmission;
 impl ScanAdmission {
     pub(crate) fn admit_scan(context: &QueryContext) -> Result<Option<LanePermit>> {
         let now = context.monotonic_now();
-        check_deadline(context.deadline(), now)?;
-        context
-            .scan_admission()
-            .map(|budget| budget.admit(context.traffic_lane(), context.deadline(), now))
-            .transpose()
+        let deadline = context.deadline();
+        match context.scan_admission() {
+            Some(budget) => budget.admit(context.traffic_lane(), deadline, now).map(Some),
+            None => check_deadline(deadline, now).map(|()| None),
+        }
     }
 
     pub(crate) fn require_table(catalog: &CatalogSnapshot, scan: &Scan) -> Result<()> {
@@ -262,7 +262,7 @@ mod tests {
         };
         let cancel = CancellationToken::new();
 
-        let make_exec = |lane: TrafficLane, deadline: Option<Tick>| {
+        let execution = |host: &QueryHost, lane: TrafficLane, deadline: Option<Tick>| {
             let settings = ReadSettings {
                 traffic_lane: lane,
                 deadline,
@@ -288,14 +288,30 @@ mod tests {
             }
         };
 
-        // Expired scan is fast-rejected before acquiring any permit.
+        let make_exec = |lane, deadline| execution(&host, lane, deadline);
+
         let now = monotonic.now();
+        let detached = execution(&QueryHost::detached(), TrafficLane::Bulk, Some(now));
+        let expired = ScanCursor::open(scan.clone(), detached, None).await.err().unwrap();
+        assert_eq!(expired.code, crate::errors::DEADLINE_EXCEEDED);
+
         let expired_err = ScanCursor::open(scan.clone(), make_exec(TrafficLane::Bulk, Some(now)), None)
             .await
             .err()
             .expect("expired deadline must fail before scan admission");
         assert_eq!(expired_err.kind, Kind::Interrupted(InterruptedKind::DeadlineExceeded));
         assert_eq!(budget.snapshot().active_total(), 0);
+
+        let pending = make_exec(TrafficLane::Bulk, None);
+        let held = memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap();
+        let borrowed = Arc::clone(&held);
+        drop(held);
+        let refused = ScanCursor::open(scan.clone(), pending, None).await.err().unwrap();
+        assert_eq!(refused.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+        assert_eq!(budget.snapshot().active_total(), 0);
+        assert_eq!(memory.used_bytes(), borrowed.bytes());
+        drop(borrowed);
+        assert_eq!(memory.used_bytes(), 0);
 
         // One bulk scan saturates the bulk cap (1); a second bulk scan is refused while 2 interactive scans succeed.
         let future = Some(now.saturating_add(Duration::from_secs(5)));

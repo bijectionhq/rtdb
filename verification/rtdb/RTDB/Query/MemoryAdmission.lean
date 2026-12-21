@@ -95,6 +95,92 @@ theorem admitted_charge_stays_within_its_limits (limits : Limits) (prior : Usage
     · simp [attempt, childFits, grantFits] at admitted
   · simp [attempt, childFits] at admitted
 
+/-- Slices of a single measured CPU window. Each entry is charged AFTER its poll.
+    No window reset, meter failure or competing charge in this slice. -/
+def pollsFit (allowance used : Nat) : List Nat → Bool
+  | [] => true
+  | elapsed :: rest => decide (used < allowance) && pollsFit allowance (used + elapsed) rest
+
+theorem cheaper_polls_fit (allowance used : Nat) (polls : List Nat)
+    (room : used + polls.sum < allowance) : pollsFit allowance used polls = true := by
+  induction polls generalizing used with
+  | nil => rfl
+  | cons elapsed rest ih =>
+    rw [List.sum_cons] at room
+    have start : used < allowance := by omega
+    have tail := ih (used + elapsed) (by omega)
+    simp [pollsFit, start, tail]
+
+/-- In a shared window less charged CPU preserves future poll admission in one
+    direction only. A meter observer can still distinguish the two executions. -/
+theorem residual_polls (allowance low high : Nat) (future : List Nat)
+    (le : low ≤ high) (fits : pollsFit allowance high future = true) :
+    pollsFit allowance low future = true := by
+  induction future generalizing low high with
+  | nil => rfl
+  | cons elapsed rest ih =>
+    simp only [pollsFit, Bool.and_eq_true, decide_eq_true_eq] at fits ⊢
+    exact ⟨Nat.lt_of_le_of_lt le fits.1, ih _ _ (Nat.add_le_add_right le elapsed) fits.2⟩
+
+/-- Below the cap a shared future can distinguish even one nanosecond.
+    Charge exactly the larger balance's remaining room and try one more poll. -/
+theorem residual_gap (limit low high : Nat) (gap : low < high) (live : high < limit) :
+    pollsFit limit low [limit - high, 0] = true ∧
+    pollsFit limit high [limit - high, 0] = false := by
+  have early : low < limit := by omega
+  have left : low + (limit - high) < limit := by omega
+  have right : ¬ high + (limit - high) < limit := by omega
+  simp [pollsFit, early, left, live, right]
+
+theorem final_poll_can_overshoot (n : Nat) :
+    pollsFit 1 0 [n + 1] = true ∧ pollsFit 1 0 [n + 1, 0] = false := by
+  simp [pollsFit]
+
+/-- Ordinary two-level MemoryBudget::admit, without prepayment or fair-share hooks.
+    Counts include every live backing once, including charges held by other readers.
+    The second component is parent residency after return, excluding peak telemetry. -/
+def reserveOrdinary (parentLimit childLimit parent child bytes : Nat) : Bool × Nat :=
+  if parent + bytes ≤ parentLimit then
+    if child + bytes ≤ childLimit then (true, parent + bytes)
+    else (false, parent + bytes - bytes)
+  else (false, parent)
+
+theorem ordinary_charge (p c parent child bytes : Nat) :
+    reserveOrdinary p c parent child bytes =
+      if parent + bytes ≤ p ∧ child + bytes ≤ c then (true, parent + bytes)
+      else (false, parent) := by
+  unfold reserveOrdinary
+  by_cases fits : parent + bytes ≤ p <;> simp [fits]
+
+/-- One measured nonempty scan opening, after the first CPU check and before any response.
+    The deadline sample precedes the gate lock. An absent gate skips only capacity. -/
+inductive Opening where
+  | expired | saturated | proceed
+  deriving DecidableEq
+
+def openScan (now : Nat) (deadline free : Option Nat) : Opening :=
+  if deadline.any (fun cutoff => decide (cutoff ≤ now)) then .expired
+  else if free = some 0 then .saturated else .proceed
+
+theorem single_sample (now : Nat) (deadline free : Option Nat) :
+    (if deadline.any (fun cutoff => decide (cutoff ≤ now)) then Opening.expired
+     else openScan now deadline free) = openScan now deadline free := by
+  cases h : deadline.any (fun cutoff => decide (cutoff ≤ now)) <;> simp [openScan, h]
+
+/-- At every retry a competitor takes the sole free slot and drops it after the refusal.
+    Finite individual holds give no bound on the number of failed attempts. -/
+theorem repeated_overtaking (attempts : Nat) :
+    (∀ tick < attempts, openScan tick none (some (1 - 1)) = .saturated) ∧
+    openScan attempts none (some 1) = .proceed :=
+  ⟨fun _ _ => rfl, rfl⟩
+
+#print axioms cheaper_polls_fit
+#print axioms residual_polls
+#print axioms residual_gap
+#print axioms final_poll_can_overshoot
+#print axioms ordinary_charge
+#print axioms single_sample
+#print axioms repeated_overtaking
 #print axioms rounded_up_covers_request
 #print axioms rounding_slack_is_below_one_quantum
 #print axioms grant_covers_usage
