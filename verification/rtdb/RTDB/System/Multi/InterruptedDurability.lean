@@ -14,7 +14,7 @@ open PublishedSuccessor RootPublication SuccessorRun
 
 noncomputable section
 set_option maxRecDepth 8192
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (x : Input R)
 
@@ -38,6 +38,25 @@ theorem coverage (h : Decoded x) :
 
 open RegisterObservation (stagedBook promote carried)
 
+private theorem appliedEdit (staged done : NativePublication.Tagged (List R))
+    (old current : List R) (slot : Option (RecoveredImage.Register (List R)))
+    (tag : staged.tag = 3) (empty : (staged.value.roots 11).winner = none)
+    (sent : NativePublication.cas staged 3 2 (promote current) = (.applied, done))
+    (next : done.tag = 4) (retained : (done.value.roots 6).winner = some old)
+    (won : (done.value.roots 11).winner = some current)
+    (seen : (slot.bind fun r => r.winner) = some current) :
+    let attempt := NativePublication.cas staged staged.tag 2 (promote current)
+    let durable := attempt.2
+    staged.tag = 3 ∧ (staged.value.roots 11).winner = none ∧
+    attempt.1 = .applied ∧ durable.tag = 4 ∧ durable = done ∧
+    NativePublication.cas durable staged.tag 2 (promote current) = (.conflict, durable) ∧
+    (durable.value.roots 6).winner = some old ∧
+    (durable.value.roots 11).winner = (slot.bind fun r => r.winner) ∧
+    (durable.value.roots 11).winner = some current := by
+  rw [tag, sent]
+  exact ⟨rfl, empty, rfl, next, rfl, NativePublication.conflict done 3 2 _ (by rw [next]; decide),
+    retained, won.trans seen.symm, won⟩
+
 /-- Drop the response by retaining only the second projection. A retry
 using the original tag conflicts with the installed edit. The current
 winner comes from the positioned read, independently of either reply. -/
@@ -52,65 +71,42 @@ theorem register (h : Decoded x) :
     (durable.value.roots 6).winner = some (x.tag x.old) ∧
     (durable.value.roots 11).winner = (x.current.bind fun slot => slot.winner) ∧
     (durable.value.roots 11).winner = some x.written.catalog := by
-  intro staged attempt durable
-  obtain ⟨_, tag, empty, applied⟩ := RegisterObservation.sends x h
+  obtain ⟨_, tag, empty, sent⟩ := RegisterObservation.sends x h
   obtain ⟨_, _, next, _, retained, won⟩ := RegisterObservation.transition x h
-  have sent : attempt = (.applied, RegisterObservation.book x) := by
-    unfold attempt staged
-    rw [tag]
-    exact applied
-  have landed : durable = RegisterObservation.book x := congrArg Prod.snd sent
-  have version : durable.tag = 4 := (congrArg NativePublication.Tagged.tag landed).trans next
-  have current : (durable.value.roots 11).winner = some x.written.catalog := by
-    rw [landed]
-    exact won
-  refine ⟨tag, empty, congrArg Prod.fst sent, version, landed,
-    NativePublication.conflict _ _ _ _ ?_, ?_, current.trans (readback x h).2.2.symm, current⟩
-  · have old : staged.tag = 3 := tag
-    rw [old, version]
-    decide
-  · rw [landed]
-    exact retained
+  exact appliedEdit (stagedBook x) (RegisterObservation.book x) (x.tag x.old)
+    x.written.catalog x.current tag empty sent next retained won (readback x h).2.2
 
-/-- Change only the last ledger sample. The staging edit still protects
-the upload, but there is no winning slot to return on this branch. -/
-theorem interrupted_publish (h : Decoded x) (refresh : List (Nat × Nat))
-    (changed : x.later.planned ≠ refresh) :
-    let stopped := (single x.base.catalog).finish x.written.catalog x.prior
-      { x.later with refreshed := refresh }
-    stopped = stagedBook x ∧ (stopped.value.roots 11).winner = none ∧
-      (stopped.value.roots 11).protects x.written.catalog := by
-  intro stopped
+/-- The outstanding upload and the untouched winner are distinct observations. -/
+def Staged (result : NativePublication.Tagged (List R)) : Prop :=
+  result = stagedBook x ∧ (result.value.roots 11).winner = none ∧
+    (result.value.roots 11).protects x.written.catalog
+
+private theorem refreshAt (h : Decoded x) (refresh : List (Nat × Nat))
+    (changed : x.later.planned ≠ refresh) (result : NativePublication.Tagged (List R))
+    (made : result = (single x.base.catalog).finish x.written.catalog x.prior
+      { x.later with refreshed := refresh }) : Staged x result := by
   have ready : x.later.canStage = true := by
     have ok := h.late
     simp only [Checks.accepts, Bool.and_eq_true] at ok
     exact ok.1.1
   have refused : ({ x.later with refreshed := refresh } : Checks).accepts ≠ true := by
     simp [Checks.accepts, changed]
-  have eq : stopped = stagedBook x := by
-    unfold stopped
-    rw [Plan.finish, ite_eq_right refused]
-    exact ite_eq_left (show
-      ({ x.later with refreshed := refresh } : Checks).canStage = true from ready)
-  have fresh : x.prior.value.epoch ≤ (single x.base.catalog).epoch := by
-    rw [Input.prior, Plan.finish, ite_eq_left h.early]
-    exact Nat.le_refl 2
-  rw [eq]
-  exact ⟨rfl, (register x h).2.1, (staged (catalog := x.written.catalog) fresh).1⟩
+  exact RegisterObservation.stagedSlot x { x.later with refreshed := refresh } result
+    h.early ready refused made
 
-/-- Use the very same upload list on both sides of the object barrier.
-The zero-prefix crash is a storage counterfactual, not a lawful successful
-publication. With a barrier, vary only the observed generation, the slot
-or the receiver's completed keys. No durable lookup, completed witness,
-or winner is supplied. -/
-theorem sync_cuts [DecidableEq R] (h : Decoded x)
-    (policy : RootPolicy Nat (List R)) (noRoot : List R)
-    (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
-    (named : x.digest x.written ≠ noRoot)
+/-- Change only the last ledger sample. The staging edit still protects
+the upload, but there is no winning slot to return on this branch. -/
+theorem interrupted_publish (h : Decoded x) (refresh : List (Nat × Nat))
+    (changed : x.later.planned ≠ refresh) :
+    Staged x ((single x.base.catalog).finish x.written.catalog x.prior
+      { x.later with refreshed := refresh }) :=
+  refreshAt x h refresh changed _ rfl
+
+/-- Observations across both object barriers, indexed by the two actual
+register images. No successful receipt or transfer is an input. -/
+def SyncCuts [DecidableEq R] (policy : RootPolicy Nat (List R)) (noRoot : List R)
     (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
-    (keys : List (RootRef Nat (List R))) (missing : x.candidate.ref ∉ keys) :
-    let staged := stagedBook x
-    let book := (NativePublication.cas staged staged.tag 2 (promote x.written.catalog)).2
+    (keys : List (RootRef Nat (List R))) (staged book : NativePublication.Tagged (List R)) : Prop :=
     let key := x.candidate.ref
     let predecessor := UploadedSuccessor.predecessorObject x mark₆
     let store := UploadedSuccessor.firstStore x mark₆
@@ -133,8 +129,19 @@ theorem sync_cuts [DecidableEq R] (h : Decoded x)
     ¬ boot selected durable keys ∧
     boot selected durable (key :: keys) ∧ boot selected durable (keys ++ [key]) ∧
     (∀ delivered, boot selected durable delivered ↔ key ∈ delivered) ∧
-    CheckpointCovers HistoryA.hash [] (through15 x.row x.first x.data x.suffix) 11 := by
-  intro staged book key predecessor store early durable winner expected read selected boot
+    CheckpointCovers HistoryA.hash [] (through15 x.row x.first x.data x.suffix) 11
+
+private theorem syncAt [DecidableEq R] (h : Decoded x)
+    (policy : RootPolicy Nat (List R)) (noRoot : List R)
+    (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
+    (named : x.digest x.written ≠ noRoot)
+    (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
+    (keys : List (RootRef Nat (List R))) (missing : x.candidate.ref ∉ keys)
+    (staged book : NativePublication.Tagged (List R)) (old : staged.tag = 3)
+    (tag : book.tag = 4) (won : (book.value.roots 11).winner = some x.written.catalog) :
+    SyncCuts x policy noRoot mark₆ pending keys staged book := by
+  unfold SyncCuts
+  intro key predecessor store early durable winner expected read selected boot
   have different : key ≠ predecessor.witness.ref := by
     intro same
     exact (by decide : (11 : Nat) ≠ 6) (congrArg (fun r : RootRef Nat (List R) => r.through) same)
@@ -142,11 +149,6 @@ theorem sync_cuts [DecidableEq R] (h : Decoded x)
     change (if key = predecessor.witness.ref then some predecessor else none) = none
     exact ite_eq_right different
   have kept := UploadedSuccessor.retained x mark₆ pending
-  obtain ⟨old, empty, _, tag, _, _, _, _, won⟩ := register x h
-  change staged.tag = 3 at old
-  change (staged.value.roots 11).winner = none at empty
-  change book.tag = 4 at tag
-  change (book.value.roots 11).winner = some x.written.catalog at won
   have chosen : selected = some key := by
     unfold selected read winner
     rw [tag, won]
@@ -181,7 +183,7 @@ theorem sync_cuts [DecidableEq R] (h : Decoded x)
     (live _).mpr (by simp), live, extension.2.1⟩
   · exact (missing_name (candidate := x.candidate) (policy := policy) (hash := x.digest)
       (noRoot := noRoot) selected [key] early absent).2 x.object
-  · rw [rule, empty, stale]
+  · rw [rule, stale]
     simp
   · rw [rule]
     intro denied
@@ -189,6 +191,25 @@ theorem sync_cuts [DecidableEq R] (h : Decoded x)
     cases bad
   · rw [rule, stale]
     simp
+
+/-- Use the very same upload list on both sides of the object barrier.
+A crash before the first sync cannot supply the publication. With a
+barrier, vary only the observed generation, the slot
+or the receiver's completed keys. No durable lookup, completed witness,
+or winner is supplied. -/
+theorem sync_cuts [DecidableEq R] (h : Decoded x)
+    (policy : RootPolicy Nat (List R)) (noRoot : List R)
+    (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
+    (named : x.digest x.written ≠ noRoot)
+    (mark₆ : Nat) (pending : List (UploadedSuccessor.Upload R))
+    (keys : List (RootRef Nat (List R))) (missing : x.candidate.ref ∉ keys) :
+    let staged := stagedBook x
+    let book := (NativePublication.cas staged staged.tag 2 (promote x.written.catalog)).2
+    SyncCuts x policy noRoot mark₆ pending keys staged book := by
+  have committed := register x h
+  exact syncAt x h policy noRoot admits named mark₆ pending keys missing (stagedBook x)
+    (NativePublication.cas (stagedBook x) (stagedBook x).tag 2 (promote x.written.catalog)).2
+    committed.1 committed.2.2.2.1 committed.2.2.2.2.2.2.2.2
 
 end
 end RTDB.System.Multi.InterruptedDurability
