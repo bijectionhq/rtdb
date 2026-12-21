@@ -141,15 +141,204 @@ The second control of each pair is a beacon in Schedule and a referenced
 coverage in RootLife. The transaction stamp stays at B across both pairs. -/
 theorem two_cuts :
     let old : Schedule.Stamp := ⟨6, 6, 220⟩
-    let next : Schedule.Stamp := ⟨7, 8, 260⟩
+    let next : Schedule.Stamp := ⟨7, 8, 222⟩
     let opening : Schedule.RS := ⟨6, old, 0, 0, none, none, true, true⟩
     let first : Schedule.Root := ⟨6, 0, old, 0⟩
     let second : Schedule.Root := ⟨11, 0, next, 0⟩
     Schedule.replay Schedule.verify opening
-      [.boundary, .tx (.at .terminal 260), .file .material, .publish first, .beacon,
+      [.boundary, .tx (.at .terminal 222), .file .material, .publish first, .beacon,
        .cut, .file .material, .publish second, .beacon] =
       some ⟨15, next, 0, 0, none, some second, false, false⟩ := by
   rfl
+
+/-- Positive leased path only, in keeper microseconds.
+The zero fallback in upload_lease_expires supplies no lease witness here.
+Each mark lists the lineage issuers and their observed ledger ends. -/
+structure Checks where
+  tableIssued : Nat
+  tableCheck : Nat
+  rootIssued : Nat
+  beforePut : Nat
+  beforeAppend : Nat
+  planned : List (Nat × Nat)
+  refreshed : List (Nat × Nat)
+  sketchDrops : List Nat
+
+def margin (issued now : Nat) : Bool :=
+  decide (issued + 900000000 < 2 ^ 63 ∧ now + 300000000 < issued + 900000000)
+
+def Checks.canStage (c : Checks) : Bool :=
+  margin c.tableIssued c.tableCheck && margin c.rootIssued c.beforePut
+
+def Checks.accepts (c : Checks) : Bool :=
+  c.canStage && margin c.rootIssued c.beforeAppend &&
+    decide (c.planned = c.refreshed ∧ c.sketchDrops = [])
+
+/-- Store effects on a successful, uncontended writer path, stopped at the
+first failed fence. An interrupted put and a withheld edit are different
+from an edit whose response never returned. -/
+def Plan.finish (p : Plan) (catalog : D) (prior : Tagged D) (c : Checks) : Tagged D :=
+  if c.accepts then p.registered catalog prior
+  else if c.canStage then p.pending catalog prior else prior
+
+theorem guarded_pair (a b : Nat) (old current : D) (u v : Checks)
+    (hu : u.accepts = true) (hv : v.accepts = true) :
+    let book := (single b).finish current ((boundary a).finish old
+      ⟨0, NativePublication.empty D⟩ u) v
+    (book.value.roots 6).winner = some old ∧ (book.value.roots 11).winner = some current ∧
+      book.tag = 4 := by
+  simpa only [Plan.finish, if_pos hu, if_pos hv] using both_slots a b old current
+
+theorem margin_equality (issued : Nat) : margin issued (issued + 600000000) = false := by
+  simp [margin, Nat.add_assoc]
+
+/-- Same certified put, same absent caller reply. In the first history a
+lineage change prevents append. In the second the register edit is durable.
+Only a fresh read of the latter slot supplies this winner. -/
+theorem orphan_or_lost_reply (c : Checks) (fresh : prior.value.epoch ≤ p.epoch)
+    (free : (prior.value.roots p.id.through).winner = none)
+    (ready : p.unrooted = none) (ordered : p.id.through ≤ p.start)
+    (ok : c.accepts = true) (mark : List (Nat × Nat)) (changed : c.planned ≠ mark) :
+    let orphan := (p.finish catalog prior { c with refreshed := mark }).value.roots p.id.through
+    let durable := (p.finish catalog prior c).value.roots p.id.through
+    orphan.protects catalog ∧ orphan.winner = none ∧ durable.winner = some catalog := by
+  have stage : c.canStage = true := by
+    simp only [Checks.accepts, Bool.and_eq_true] at ok
+    exact ok.1.1
+  have refused : ({ c with refreshed := mark } : Checks).accepts = false := by
+    simp [Checks.accepts, changed]
+  have same : ({ c with refreshed := mark } : Checks).canStage = true := stage
+  have h := staged (catalog := catalog) fresh
+  have noAppend : ({ c with refreshed := mark } : Checks).accepts ≠ true := by
+    rw [refused]
+    decide
+  simp only [Plan.finish, if_neg noAppend, if_pos same, if_pos ok]
+  exact ⟨h.1, h.2.trans free, winner fresh free ready ordered⟩
+
+/-- Each append_section_group needs its own settled prefix. The original
+captured epoch stays fixed. The writer window advances between groups. -/
+structure Reservation (epoch ack : Nat) where
+  writer : Schedule.W
+  window : RTDB.Writer.Window.State Nat Nat
+  appliedEpoch : Nat
+  held : Schedule.HeldPrefix writer window epoch epoch appliedEpoch ack (some epoch)
+
+theorem Reservation.next {epoch ack : Nat} (r : Reservation epoch ack) :
+    r.window.position = ack + 1 := by
+  obtain ⟨_, _, _, atTip, position, _⟩ := r.held
+  rw [position, atTip]
+
+open _root_.Logkeeper.Ideal (Sys Evidence Checkpoint Committed history)
+open _root_.Logkeeper.Composition (RootRef)
+
+variable {W B X V A : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+  {states : Nat → Sys Nat W B X}
+
+/-- The table group and the two reserved positions come from the writer.
+The decoder at each position reads the actual surviving log. A different
+reference, missing table or substituted cut cannot project this edit. -/
+def Plan.readback (p : Plan) (frontier : Nat) (catalog : D) (prior : Tagged D)
+    (checks : Checks) (rows : Nat → B) (table : B → Option Nat)
+    (decode : B → Option NativePublication.Positioned.Section)
+    (first publication coverage : Nat) : Option (Register D) :=
+  if (List.range' first p.tables.length).mapM (fun n => table (rows n)) = some p.tables ∧
+      decode (rows publication) = some (.publish p.id frontier) ∧
+      decode (rows coverage) = some (.cover p.id p.publishAt) then
+    some ((p.finish catalog prior checks).value.roots p.id.through)
+  else none
+
+/-- Successful quiet flush at a previously unoccupied slot.
+The put names the full header and the installed evidence, independently
+of the register's catalog projection. The decoder sees committed records.
+Store observation and lease samples are environmental inputs. -/
+structure Publication (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
+    (store : Store A D) (i : Nat) (p : Plan) (image : Image A) (ref : RootRef Nat D) where
+  evidence : Evidence D
+  installed : evidence.Installed H d0 (states i) p.id.through ref.chain
+  frontier : Nat
+  mapped : src.basis.version p.id.through = some frontier
+  bounded : ref.lastMasking ≤ p.id.through
+  emitted : ref = ⟨src.db, p.id.through, ref.chain,
+    store.hash (header store image p.id.through frontier ref.lastMasking), ref.lastMasking⟩
+  canonical : store.validHeader (header store image p.id.through frontier ref.lastMasking)
+  encoded : store.validPages (writePages image)
+  tag : D → Nat
+  named : tag (store.digest (writePages image)) = p.id.digest
+  checks : Checks
+  accepted : checks.accepts = true
+  ordered : p.id.through ≤ p.start
+  tables : Reservation p.epoch p.start
+  publish : Reservation p.epoch (p.publishAt - 1)
+  quietChain : p.punctures = []
+  ready : p.unrooted = none
+  cover : Reservation p.epoch (p.endAt - 1)
+  j : Nat
+  later : i ≤ j
+  segment : Nat
+  hot : (states j).head = .hot segment
+  committed : Committed (states j) segment p.endAt
+  table : B → Option Nat
+  files : (List.range' (p.start + 1) p.tables.length).mapM
+    (fun n => table (history (states j) n)) = some p.tables
+  decode : B → Option NativePublication.Positioned.Section
+  publication : decode (history (states j) p.publishAt) = some (.publish p.id frontier)
+  coverage : decode (history (states j) p.endAt) = some (.cover p.id p.publishAt)
+  prior : Tagged D
+  current : prior.value.epoch ≤ p.epoch
+  free : (prior.value.roots p.id.through).winner = none
+  observed : some (store.register src.db p.id.through) =
+    p.readback frontier (store.digest (writePages image)) prior checks (history (states j))
+      table decode tables.window.position publish.window.position cover.window.position
+
+variable {line : Log.Logkeeper.Timeline H d0 key states} {src : Source B V A}
+  {store : Store A D} {i : Nat} {image : Image A} {ref : RootRef Nat D}
+
+/-- Neither a free-standing checkpoint nor a winner/protection premise.
+The ghost record function is obtained from the installed segment alone. -/
+def published (x : Publication line src store i p image ref) :
+    Published line src store i p.id.through image ref := by
+  let records := Classical.choose x.installed.witness
+  have verified : (Checkpoint.mk p.id.through ref.chain records x.evidence).Verified H d0
+      (states i) := Classical.choose_spec x.installed.witness
+  have won : (store.register src.db p.id.through).winner =
+      some (store.digest (writePages image)) := by
+    have receipt := x.observed
+    have pubPos : p.publishAt - 1 + 1 = p.publishAt := by unfold Plan.publishAt; omega
+    have coverPos : p.endAt - 1 + 1 = p.endAt := by
+      unfold Plan.endAt Plan.publishAt
+      omega
+    rw [x.tables.next, x.publish.next, x.cover.next, pubPos, coverPos,
+      Plan.readback, if_pos ⟨x.files, x.publication, x.coverage⟩] at receipt
+    rw [Option.some.inj receipt, Plan.finish, if_pos x.accepted]
+    exact winner x.current x.free x.ready x.ordered
+  exact {
+    cp := ⟨p.id.through, ref.chain, records, x.evidence⟩
+    verified := verified
+    through := rfl
+    frontier := x.frontier
+    mapped := x.mapped
+    mask := ref.lastMasking
+    raised := Nat.le_refl _
+    bounded := x.bounded
+    park := fun h => False.elim ((Nat.lt_irrefl _) h)
+    emitted := x.emitted
+    canonical := x.canonical
+    encoded := x.encoded
+    registered := Or.inl won
+    won := won }
+
+/-- A later read needs independent custody and binding for the complete
+reference. Only then can its catalog be identified with the winning slot. -/
+theorem selected (x : Publication line src store i p image ref) (binding : Binding store)
+    (read : Opened store ref) :
+    (store.register src.db p.id.through).winner = some read.fetched.bytes.catalog ∧
+    x.tag read.fetched.bytes.catalog = p.id.digest ∧
+    read.pages = writePages image := by
+  have pub := published x
+  have selectedWinner := pub.winner binding read
+  have same := Option.some.inj (selectedWinner.symm.trans pub.won)
+  exact ⟨selectedWinner, (congrArg x.tag same).trans x.named,
+    (pub.toProtected.selected binding read).2.1⟩
 
 end
 
