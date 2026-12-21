@@ -153,6 +153,33 @@ theorem refine_issued [DecidableEq W] {V : Type} {backend : Backend V}
     apply project opened
     simpa [routedCall] using bound
 
+/-- The issued claim, fenced keeper and observed register have one common
+target. The installation does not require the caller to exhibit a winning
+partition or a seat. Delivery remains scoped to this writer and nonce. -/
+theorem next_issued [DecidableEq W] {V : Type} {backend : Backend V}
+    {state : State backend} {action : Action backend} {s : Sys Nat W R X} {q : Nat}
+    (capacity : Nat) (writer : W) (key : X)
+    (inj : ChainInjective H) (h : RepeatedFence.Input H d0 s S q E)
+    (fresh : s.gen T = none) (absent : s.keys T = .absent) (draw : key ∉ s.drawn)
+    (room : s.ver < HeadAnnex.lastVersion) (wf : WriterFaithfulTenure s)
+    (current : wf.epochOf S ≤ s.ver)
+    (issued : emitted state action = [⟨db, id, .claim (s.ver + 1) guard p⟩])
+    (turn : Turn) (delivery : Delivery) (observed : Observed turn S T (s.ver + 1))
+    (delivered : delivery db T (wf.writerKey writer) turn.nonce = some p) :
+    let u := HotPublication.nextState s S q T E capacity writer key
+    Steps H d0 s u ∧ HotPublication.Opened H d0 u S T E (s.ver + 1) writer ∧
+      Won u turn delivery (emitted state action) T (wf.writerKey writer) writer db id guard
+        (s.ver + 1) E p := by
+  obtain ⟨path, opened, nextWf, _, opener, keys⟩ :=
+    HotPublication.next_open capacity writer key inj h fresh absent draw room wf current
+  have sent : delivery db T (nextWf.writerKey writer) turn.nonce = some p := by
+    rw [keys]
+    exact delivered
+  have won := (refine_issued opened inj (path.reachable h.reached) nextWf opener issued
+    turn delivery observed sent).2
+  rw [keys] at won
+  exact ⟨path, opened, won⟩
+
 variable {turn : Turn} {delivery : Delivery} {key : Nat}
 
 theorem Won.delivered [DecidableEq W] {calls : List Request}
@@ -226,6 +253,29 @@ theorem Won.lost_delivery [DecidableEq W] {calls : List Request}
     simp [won.issued, recipient, lost]
   rw [missing]
   rfl
+
+/-- Delay settlement alone. Even with the very same recipient, successful
+conditional write and final head read, a stale first read cannot create
+the local core. This is a cut before evidence arrives, not a lost CAS. -/
+theorem Won.before_settlement [DecidableEq W] {calls : List Request}
+    (won : Won t turn delivery calls T key writer db id guard epoch E p)
+    (fresh : turn.prior.record.nonce ≠ turn.nonce) :
+    let early := { turn with read := turn.prior.record }
+    let call := recipient delivery turn.nonce key calls T
+    let route := routedCall delivery turn.nonce key calls writer
+    HeadAnnex.comparePut early.live (early.candidate T) = some (early.candidate T).replacement ∧
+      early.seen = turn.seen ∧
+      early.boot T writer call = none ∧
+      replyAt t route (early.seat T writer call) = none ∧
+      replyAt t route (turn.seat T writer call) = some (db, id, guard, .claimed epoch E p) := by
+  intro early call route
+  have stopped : early.boot T writer call = none := by
+    unfold call
+    rw [won.routed]
+    exact (HotPublication.unresolved (T := T) turn.prior turn.nonce writer fresh).2.2.2.1
+  refine ⟨won.put, rfl, stopped, ?_, won.reply⟩
+  unfold Turn.seat
+  rw [stopped] <;> rfl
 
 theorem competitor_no_seat (turn : Turn) (T : Nat) (writer : W) (call : Request)
     (changed : turn.prior.tag ≠ turn.live.tag) (other : turn.live.record.nonce ≠ turn.nonce)

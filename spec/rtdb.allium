@@ -478,6 +478,9 @@ invariant EncoderIdentity {
 -- A delayed claim response with a lower ticket has no replica edge even if the journal records both responses (SuccessorClaim.delayed).
 -- Neither allocation space nor delivery follows from this exclusion.
 -- The installation CAS consumes no log position.
+-- SuccessorClaim.next_issued continues one faithful tenure history from a hot segment whose epoch is at most the register version.
+-- With a fresh fence round on members 1 and 2 of [1,2,3] holding the acknowledged writer end, fresh segment and key resources and version room, the same installation supplies the opener and the issued claim's cover.
+-- Won.before_settlement keeps the install, recipient and final head read fixed while a stale settlement read with the predecessor nonce yields no core and no reply.
 -- For a fresh opener, SuccessorClaim.refine_issued uses HotPublication.Opened.delivered with a matched conditional update and two authenticated reads in this database and pool (LK-5, X-2).
 -- Annex writes between the update, settlement and Seat::leased preserve the opening epoch.
 -- Private custody associates the database, segment, authenticated writer key and seal nonce with one recipient proposal in the deployment (X-1, P4-11-tenure-binding).
