@@ -61,12 +61,8 @@ pub(super) fn open(
 /// The verifier of keepers' fence replies over the cell's trust anchors, the anchors the node's own identity and its
 /// peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool, naming the
 /// replying keeper and certifying its zone, valid when the keeper signed it.
-pub(super) fn verifier(trust: &Trust, replication: Replication) -> Arc<dyn IdentityVerifier> {
-    let verifier: Arc<dyn IdentityVerifier> = Arc::new(CaIdentityVerifier::new(trust.root_store()));
-    match replication {
-        Replication::Standard => verifier,
-        Replication::LocalSingleKeeper => Arc::new(logkeeper_contract::LocalSingleKeeperVerifier::new(verifier)),
-    }
+pub(super) fn ca_verifier(trust: &Trust) -> Arc<dyn IdentityVerifier> {
+    Arc::new(CaIdentityVerifier::new(trust.root_store()))
 }
 
 /// The keepers' transport identity for a node identity: its chain and key as they stand now, and the cell's trust
@@ -118,6 +114,13 @@ mod tests {
         let refusal = open(&identity, &wrong_domain, Arc::clone(&hints), Scale::default(), zones.clone(), Replication::Standard).err().unwrap();
         assert_eq!(refusal.code, rtdb_log::errors::LOG_SCOPE);
         let domain = StorageDomain::new("bound").unwrap();
+        let (local, local_transport) = open(
+            &identity, &domain, Arc::clone(&hints), Scale::default(), keeper_zones(["euw1-az1".to_owned()]).unwrap(),
+            Replication::LocalSingleKeeper,
+        ).unwrap();
+        assert!(local_transport.is_none());
+        let local_verifier = local.verifier(ca_verifier(identity.trust()));
+        assert_eq!(local_verifier.replication(), Replication::LocalSingleKeeper);
         let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones, Replication::Standard).unwrap();
         assert!(matches!(boundary, KeeperBoundary::Standard { placement: Placement::Hints(_), .. }));
         let transport = transport.unwrap();
@@ -125,9 +128,13 @@ mod tests {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         let kind = logkeeper_contract::SignKind::WriterBinding;
         let signature = transport.0.sign(kind, b"binding").unwrap();
-        let verifier = verifier(identity.trust(), Replication::Standard);
+        let verifier = boundary.verifier(ca_verifier(identity.trust()));
+        assert_eq!(verifier.replication(), Replication::Standard);
         let caller = verifier.verify_caller(now, kind, b"binding", &signature).unwrap();
         assert_eq!(caller, *transport_identity(&identity).unwrap().caller());
-        assert_eq!(verifier.verify_caller(now, kind, b"other binding", &signature), None);
+        assert_eq!(local_verifier.verify_caller(now, kind, b"binding", &signature), Some(caller));
+        for verifier in [verifier, local_verifier] {
+            assert_eq!(verifier.verify_caller(now, kind, b"other binding", &signature), None);
+        }
     }
 }

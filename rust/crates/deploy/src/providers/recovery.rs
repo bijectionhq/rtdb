@@ -134,7 +134,7 @@ async fn partner_ports(
     let trust = rtdb_identity::Trust::from_pem(
         partner.source_trust_pem.as_bytes(), Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()),
     )?;
-    let keeper = Arc::new(KeeperTenures::new(witness.clone(), super::keepers::verifier(&trust, logkeeper_contract::Replication::Standard)));
+    let keeper = Arc::new(KeeperTenures::new(witness.clone(), super::keepers::ca_verifier(&trust)));
     let domain = StorageDomain::new(partner.source_domain.as_str())?;
     let generations = Arc::new(RegionalGenerations::open(domain.clone(), super::key_home::medium(aws, &partner.source_replica_key_bucket, key)?, bound.effects()));
     let replica = keyhome::RecoveryReplica::open(domain.as_str(), super::key_home::bucket(aws, &partner.source_replica_key_bucket, key).await?)
