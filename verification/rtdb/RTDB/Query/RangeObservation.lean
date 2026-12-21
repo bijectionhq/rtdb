@@ -1,3 +1,4 @@
+import RTDB.Query.RankCutoff
 import RTDB.Query.TypedRange
 import RTDB.Read.AlignedFrame
 import RTDB.Repr.Layout.MemoryTrie
@@ -466,6 +467,33 @@ theorem split_tie :
   exact (rebuild_observations hash (fun _ _ => true) 1 { now with log := old.log }
     [(2, ⟨old.systemAt + 1, ⟨0, 1⟩, .put 10⟩)] q [] 2 now [] []).2.1
 
+open RTDB.Repr.Layout.MemoryTrie (insertBatches batched_rows_match_history)
+open RTDB.Repr.Layout.OrderedRead (Order)
+
+/-- In contrast to raw operations in same_stamp_swap, these are complete
+resolved positions at one admitted ranking generation. Rebuild once or
+insert in batches under another partition. Neither implementation may
+drop duplicate contenders before the boundary check. -/
+theorem rebuild_ranked {α : Type} (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (after : Option α)
+    (wire : List α × Option α → List UInt8) (cap : Nat)
+    (first second : α → Nat → Bucket) (split other : Nat → List α → Bool)
+    (depth height : Nat) (batches : List (List α)) :
+    let built := rebuild first split 0 depth batches.flatten
+    let updated := insertBatches second other height 0 (.leaf []) batches
+    let deliver := fun tree => encodedPage wire cap (checkedRanked order image cursor
+      base side limit bytes (afterPosition order after (contents tree)))
+    deliver built = deliver updated := by
+  intro built updated deliver
+  have left : (contents built).Perm batches.flatten :=
+    rebuild_preserves_rows first split 0 depth batches.flatten
+  have right : (contents updated).Perm batches.flatten := by
+    simpa only [updated, contents, List.nil_append] using
+      batched_rows_match_history second other height 0 batches (.leaf [])
+  exact congrArg (encodedPage wire cap) (ranked_permutation order image cursor
+    base side limit bytes after _ _ (left.trans right.symm))
+
+#print axioms rebuild_ranked
 #print axioms rebuild_history
 #print axioms rebuild_inputs
 #print axioms rebuild_claim
