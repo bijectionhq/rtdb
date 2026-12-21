@@ -90,6 +90,23 @@
     "proof::laws::empty_roll_changes_placement": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "probe_forgets_the_selected_successor": {
+      "defect": "End an optional read using an empty page from a sealed predecessor.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "page_start(floor, head, at, probe, end.is_none(), true)",
+          "replace": "page_start(floor, head, at, probe, true, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "selected_probe",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "sealed_end_includes_successor": {
       "defect": "Include the first record of the successor in the selected sealed segment.",
       "mutate": [

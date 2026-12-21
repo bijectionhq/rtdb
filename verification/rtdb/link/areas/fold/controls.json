@@ -86,8 +86,15 @@
   {
     "name": "finish_empty_promised_page",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
-    "find": "    } else if probe && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
-    "replace": "    } else if probe || page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
+    "find": "    } else if probe && active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
+    "replace": "    } else if probe && active || page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
+    "theorem": "link_page_start"
+  },
+  {
+    "name": "finish_empty_sealed_probe",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "    } else if probe && active && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
+    "replace": "    } else if probe && page_head < expected {\n        PageStart::ProbeEnd\n    } else {\n        PageStart::Gap\n    },",
     "theorem": "link_page_start"
   },
   {

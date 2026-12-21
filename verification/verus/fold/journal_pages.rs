@@ -74,7 +74,7 @@ fn admitted_page_extends_the_applied_prefix(
     {
         let (at, floor, page_head) = records[i];
         let Some(expected) = cursor else { return None; };
-        let PageStart::Read = page_start(floor, page_head, expected, false, false) else { return None; };
+        let PageStart::Read = page_start(floor, page_head, expected, false, false, false) else { return None; };
         let Delivery::Record(payload, next) = deliver(floor, page_head, target, expected, at, i)
             else { return None; };
         assert(payload == i);
@@ -136,7 +136,7 @@ spec fn requested(pass: Pass, prior: u64) -> u64 {
 // empty-page evidence, unlike the zero-length target at a floor predecessor.
 fn retained_range(
     pass: Pass, prior: u64, newest: Option<u64>, records: &[(u64, u64, u64)],
-    empty_floor: u64, empty_head: u64,
+    empty_floor: u64, empty_head: u64, active: bool,
 ) -> (out: Continuation)
     requires
         prior < u64::MAX,
@@ -145,7 +145,7 @@ fn retained_range(
     ensures
         !(out is Gap) <==> (
             if pass is Probe && records@.len() == 0 {
-                newest is Some && newest.unwrap() <= prior + 1
+                active && newest is Some && newest.unwrap() <= prior + 1
                     && 0 < empty_floor <= prior + 1 && empty_floor <= empty_head + 1 && empty_head <= prior
             } else {
                 prior + records@.len() == requested(pass, prior)
@@ -173,7 +173,7 @@ fn retained_range(
     let through = match retained_span(pass, from, newest) {
         Span::Probe => {
             if records.is_empty() {
-                let PageStart::ProbeEnd = page_start(empty_floor, empty_head, from, true, true)
+                let PageStart::ProbeEnd = page_start(empty_floor, empty_head, from, true, active, true)
                     else { return Continuation::Gap; };
                 return retained_next(pass, from, prior, None, newest);
             }
@@ -334,7 +334,7 @@ fn unchanged_verifies_one_anchor<D>(
         && 0 < held_floor <= applied && floor == held_floor && head == selected));
     let Some(observed) = opened else { return; };
     assert(observed == page[0].1);
-    let start = page_start(floor, head, applied, false, false);
+    let start = page_start(floor, head, applied, false, false, false);
     assert(start is Read);
     let ordinary = deliver(floor, head, selected, applied, applied, observed);
     assert(ordinary == Delivery::Record(observed, None));
@@ -373,10 +373,10 @@ fn anchor_readback_is_stable<D>(
     assert(again == if applied == position && observed@ == later@ { Ok(Some(later)) } else { Ok(None) });
 }
 
-fn only_unpromised_tail_can_end(floor: u64, head: u64, expected: u64, probe: bool, empty: bool) {
-    let start = page_start(floor, head, expected, probe, empty);
+fn only_unpromised_tail_can_end(floor: u64, head: u64, expected: u64, probe: bool, active: bool, empty: bool) {
+    let start = page_start(floor, head, expected, probe, active, empty);
     assert((start is ProbeEnd) <==> (
-        0 < floor && floor <= head as int + 1 && floor <= expected && empty && probe && head < expected
+        0 < floor && floor <= head as int + 1 && floor <= expected && empty && probe && active && head < expected
     ));
     assert((start is Read) <==> (
         0 < floor && floor <= head as int + 1 && floor <= expected && !empty

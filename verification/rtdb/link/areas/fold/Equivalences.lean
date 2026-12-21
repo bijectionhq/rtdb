@@ -141,9 +141,9 @@ theorem link_page_limit (expected target capacity : Nat) (fits : capacity < 2 ^ 
       omega
     · omega
 
-theorem link_page_start (floor head expected : Nat) (probe empty : Bool) :
-    page_start floor head expected probe empty =
-      RTDB.Log.Page.start floor head expected probe empty := by
+theorem link_page_start (floor head expected : Nat) (probe active empty : Bool) :
+    page_start floor head expected probe active empty =
+      RTDB.Log.Page.start floor head expected (probe && active) empty := by
   have malformed : ((head : Int) + 1 < (floor : Int)) ↔ head < floor - 1 := by omega
   cases empty <;> simp [page_start, RTDB.Log.Page.start, malformed]
 

@@ -740,6 +740,9 @@ rule DurablePrefixCuts {
     -- Discard the attempt and retain the maximum of the old obligation and every head evidenced by the partial read.
     -- A missing record through that bound or before a sealed successor base refuses recovery.
     -- Only a one-position probe outside that bound on the active segment may finish on an empty page with lower evidence.
+    -- Both the stand scheduling the probe and the stand selecting the segment for the read must place the first unread position in their active segments.
+    -- An empty reply from a predecessor sealed by either stand is a gap, even if a different quorum reports less than the requested position.
+    -- A bare end of iteration supplies no evidence of an empty segment (RTDB.Recovery.Tail.empty_pass_iff, serving_stand_necessary).
     -- A zero-length target at a floor predecessor therefore requires a probe before completion.
     -- On any completed drain, the final cut covers the requested target and every captured obligation.
     -- Including discarded attempts, at most final cut + 2 passes run (RTDB.Log.Retained.completed).

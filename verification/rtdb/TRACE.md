@@ -1391,7 +1391,9 @@ The numerical links do not translate callback contracts or the ordering relation
 The newest eligible segment wins, including ties after empty rolls.
 Its end is absent for the active segment and otherwise exactly one before the immediate successor's base.
 Missing selection means every retained base exceeds the request.
-The `segment_boundary` proof `selected_probe` connects the located base, page limit, next position after puncture and trim decision.
+The `segment_boundary` proof `selected_probe` connects the located base, page limit, next position after puncture, trim decision and empty response.
+`SegmentLog::page` carries the absence of a successor from the same stand that supplied the segment and floor.
+`link_page_start` gives the reference page guard the conjunction of the original probe permission and that observation.
 `repeated_segment_bases` checks both identity and end after a repeated base.
 Page reads, seated frame placement and boundary checkpoint construction all call `Stand::segment_holding`.
 The checkpoint caller looks up the first position after the promised end and requires the selected segment to start there and carry that exact predecessor end.
@@ -1444,13 +1446,20 @@ Handing off an interrupted replay requires adjacency to the applied state, a sto
 The links for `extent` and `resumable` connect those decisions to `Tail.interrupted_handoff`.
 `Tail.release_iff` characterizes success for both warm and cold readers.
 
-`Tail.readRetained` consumes the nonempty page replies and trim reports of each pass, computing the next obligation and the retained vector.
+`Tail.readRetained` consumes the nonempty page replies and the end, trim or empty reply of each pass, computing the next obligation and the retained vector.
+`Tail.empty_pass_iff` requires a positive request, a valid empty header and permission from both the captured and serving stands.
+`Tail.serving_stand_necessary` separates the decisions under weak quorum evidence, including the missing-reply case.
+This separator does not establish that a quorum can supply such a reply after an authentic seal.
+Logkeeper `SealedPage.predecessor_probe` at `85ba3c0b07902fe7f13ab3fb72ae536fb49bcfa7` excludes it given an installed successor before invocation and actual quorum replies.
 `records_from` requests `page_limit(expected, end, PAGE_SIZE)` on every fetch, including the last representable position.
 `link_page_limit` equates this production contract to the smaller of the capacity and the remaining inclusive width in `Tail.pageLimit`.
 `bounded_response` composes that request with record delivery over arbitrary page lengths.
 `Tail.readPass_cons` derives the two admission bounds from the single requested limit on an adjacent reply.
 `Tail.empty_response` distinguishes a legitimate empty probe from a hole at a promised position using the selected segment base and the provider's empty-page contract.
 The provider must respect the request limit and supply authentic contiguous positions.
+Logkeeper `verification/verus/read_page/laws.rs` at `0215f506173edcae015be34a714e9bd4d72e2169` proves the response shape for the supplied cut.
+These upstream results are references only.
+The asynchronous cut, quorum provenance and record projection still require a cross-repository proof.
 `Tail.retained_range` derives a completed drain and its final page cover from the same successful run.
 All delivered pages split into discarded attempts followed by exactly the returned pages.
 For final cut `c`, the total decoded frame count including discarded attempts plus the number of trim restarts is at most `c`.

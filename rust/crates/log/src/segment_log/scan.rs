@@ -131,7 +131,7 @@ where
                 Err(SegmentLogError::Extension { at, .. }) if at > expected => return Err(ScanError::Gap),
                 Err(error) => return Err(ScanError::Read(error)),
             };
-            match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.records.is_empty()) {
+            match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.active, next.records.is_empty()) {
                 PageStart::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
                 PageStart::Trimmed => return Err(ScanError::Trimmed { floor: next.floor }),
                 PageStart::ProbeEnd => return Ok(None),
@@ -167,6 +167,7 @@ mod tests {
         Ok(Page {
             floor: Lsn(floor),
             head: Lsn(head),
+            active: true,
             records: positions.iter().map(|&at| (Lsn(at), Bytes::from_static(b"frame"))).collect(),
         })
     }
@@ -311,6 +312,19 @@ mod tests {
         assert_eq!(probe(4, &[]).next().await, Some(Err(ScanError::Gap)));
         assert_eq!(probe(5, &[5]).next().await, Some(Err(ScanError::Gap)));
         assert_eq!(scan(4, 4, [(4, page(1, 3, &[]))]).next().await, Some(Err(ScanError::Gap)));
+    }
+
+    #[tokio::test]
+    async fn replacement_seal_cannot_end_an_active_probe() {
+        let probe = |head, positions: &'static [u64]| records_from(Demand::Probe(Lsn(4)), move |_, _| {
+            ready(page(1, head, positions).map(|p| Page { active: false, ..p }))
+        });
+        let mut missing = probe(3, &[]);
+        assert_eq!(missing.next().await, Some(Err(ScanError::Gap)));
+        assert!(missing.next().await.is_none());
+        let mut present = probe(4, &[4]);
+        assert_eq!(present.next().await.unwrap().unwrap().0, Lsn(4));
+        assert!(present.next().await.is_none());
     }
 
     #[tokio::test]

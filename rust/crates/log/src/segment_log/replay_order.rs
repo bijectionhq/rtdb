@@ -96,8 +96,8 @@ pub(super) enum PageStart {
     Corrupted,
 }
 
-/// Validate the page before yielding any record. A lower evidence head is a
-/// gap for a promised position, even when an empty tail probe could stop.
+/// A probe is optional only if the stand serving the read still places
+/// the requested position in its active segment. A successor promises it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if floor == 0 || page_head + 1 < floor {
         PageStart::Corrupted
@@ -105,13 +105,13 @@ pub(super) enum PageStart {
         PageStart::Trimmed
     } else if !empty {
         PageStart::Read
-    } else if probe && page_head < expected {
+    } else if probe && active && page_head < expected {
         PageStart::ProbeEnd
     } else {
         PageStart::Gap
     },
 ))]
-pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool, empty: bool) -> PageStart {
+pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool, active: bool, empty: bool) -> PageStart {
     if floor == 0 || page_head < floor - 1 {
         return PageStart::Corrupted;
     }
@@ -120,7 +120,7 @@ pub(super) fn page_start(floor: u64, page_head: u64, expected: u64, probe: bool,
     }
     if !empty {
         PageStart::Read
-    } else if probe && page_head < expected {
+    } else if probe && active && page_head < expected {
         PageStart::ProbeEnd
     } else {
         PageStart::Gap

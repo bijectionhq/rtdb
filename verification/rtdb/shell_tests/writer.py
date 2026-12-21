@@ -2188,8 +2188,17 @@ class WriterShellTests(ShellCase):
                 original, (mutant,),
             )
         for original, mutant in (
+            ("let active = sealed_end.is_none();", "let active = true;"),
+            ("head: page.committed, active, records", "head: page.committed, active: true, records"),
+            ("head: Lsn(committed), active, records", "head: Lsn(committed), active: false, records"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "the page carries the serving stand across the read", original, (mutant,),
+            )
+        for original, mutant in (
             ("this.head.map(|seen| seen.0)", "None"),
-            ("expected.0, probe, next.records.is_empty()", "expected.0, true, next.records.is_empty()"),
+            ("expected.0, probe, next.active", "expected.0, true, next.active"),
+            ("expected.0, probe, next.active", "expected.0, probe, true"),
         ):
             self.check_rejected_replacements(
                 "multi-replay", "only a probe can finish below the requested position", original, (mutant,),

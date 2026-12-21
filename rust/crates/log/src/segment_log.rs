@@ -75,6 +75,8 @@ struct Page {
     floor: Lsn,
     /// The highest position the read's quorum evidenced as committed: a later read can report a lower one.
     head: Lsn,
+    /// True if the stand that selected the segment had no successor for it.
+    active: bool,
     records: Vec<(Lsn, Bytes)>,
 }
 
@@ -834,6 +836,7 @@ impl SegmentLog {
         let stand = seat.stand();
         let floor = stand.floor();
         let (segment, sealed_end) = stand.segment_holding(from).ok_or(SegmentLogError::Trimmed { base: floor })?;
+        let active = sealed_end.is_none();
         let page = match (seat.log.segments.read(segment, from, limit).await, sealed_end) {
             (Ok(page), _) => page,
             // Only a fenced predecessor has a successor. Its sealed end is the successor's base
@@ -846,7 +849,7 @@ impl SegmentLog {
             (Err(Refusal::Trimmed { base }), end) => match logkeeper_contract::trimmed_read(from.0, base.0) {
                 logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
                 logkeeper_contract::TrimmedRead::PastEnd { committed } if end.is_none() && base.0 > 0 => {
-                    return Ok(Page { floor, head: Lsn(committed), records: Vec::new() });
+                    return Ok(Page { floor, head: Lsn(committed), active, records: Vec::new() });
                 }
                 logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
             },
@@ -873,7 +876,7 @@ impl SegmentLog {
             };
             records.push((at, bytes));
         }
-        Ok(Page { floor, head: page.committed, records })
+        Ok(Page { floor, head: page.committed, active, records })
     }
 
     pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
@@ -3646,7 +3649,7 @@ mod tests {
     #[test]
     fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
         let frame = Bytes::from_static(b"frame");
-        let page = Page { floor: Lsn(2), head: Lsn(3), records: vec![(Lsn(3), frame.clone())] };
+        let page = Page { floor: Lsn(2), head: Lsn(3), active: true, records: vec![(Lsn(3), frame.clone())] };
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)), Some(frame));
         assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)), None);
         assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)), None);
@@ -3663,7 +3666,7 @@ mod tests {
         let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
         assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)), None);
         let last = Lsn(u64::MAX);
-        let tip = Page { floor: last, head: last, records: vec![(last, Bytes::from_static(b"tip"))] };
+        let tip = Page { floor: last, head: last, active: true, records: vec![(last, Bytes::from_static(b"tip"))] };
         assert_eq!(tip.unchanged_tail(last, last), Some(Bytes::from_static(b"tip")));
     }
 

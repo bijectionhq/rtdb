@@ -631,13 +631,47 @@ theorem covered_range (through target limit : Nat) (pages : List (Reply log))
 
 /-! ## Retained reads across trim retries -/
 
-/-- The successful pages of one pass and the optional trim notice
-that interrupted it. The caller samples the newest segment once per
-attempt. The bounds also allow different samples on successive passes. -/
+/-- Reaching a bound issues no further request. An empty reply supplies
+the floor, quorum head and active segment base of the stand serving it.
+A trim carries a replacement floor instead. -/
+inductive PassEnd where
+  | drained
+  | empty (floor head servingBase : Nat)
+  | trimmed (floor : Nat)
+
+/-- The caller samples the newest segment once per attempt. A later
+stand can serve the page after a writer change. -/
 structure PassReply (log : List E) where
   pages : List (Reply log)
   newest : Option Nat
-  trimmed : Option Nat
+  stop : PassEnd
+
+def PassReply.trimmed (b : PassReply log) : Option Nat :=
+  match b.stop with
+  | .trimmed floor => some floor
+  | _ => none
+
+/-- A scheduled probe becomes mandatory if a successor now seals the
+requested position. A previously captured promise stays mandatory. -/
+def emptyAnswer (pass : Log.Retained.Pass) (expected : Nat) (newest : Option Nat)
+    (floor head servingBase : Nat) : Log.Page.Start :=
+  let probe := decide (Log.Retained.span pass expected newest = .probe)
+  Log.Page.start floor head expected (probe && decide (servingBase ≤ expected)) true
+
+theorem active_probe_iff (pass : Log.Retained.Pass) (expected : Nat) (newest : Option Nat)
+    (floor head servingBase : Nat) :
+    emptyAnswer pass expected newest floor head servingBase = .probeEnd ↔
+      0 < floor ∧ floor - 1 ≤ head ∧ floor ≤ expected ∧ pass = .probe ∧
+      (∃ base, newest = some base ∧ base ≤ expected) ∧ servingBase ≤ expected ∧ head < expected := by
+  simp [emptyAnswer, Log.Page.probe_end_iff, Log.Retained.span_probe, and_assoc]
+
+def PassReply.accepts (b : PassReply log) (pass : Log.Retained.Pass) (expected limit : Nat) : Bool :=
+  match b.stop with
+  | .trimmed _ => true
+  | .drained => !(pass == .probe && b.pages.isEmpty)
+  | .empty floor head servingBase =>
+    b.pages.isEmpty && decide (0 < limit) &&
+      decide (emptyAnswer pass expected b.newest floor head servingBase = .probeEnd)
 
 /-- Consume adjacent nonempty pages within both the pass and per-reply bounds.
 Only a delivered page contributes a head to the running maximum. -/
@@ -704,20 +738,52 @@ def readRetained (target limit floor prior : Nat) (pass : Log.Retained.Pass)
     (kept : List (Reply log)) : List (PassReply log) → Option (Nat × Nat × List (Reply log))
   | [] => none
   | b :: rest =>
-    match readPass limit (Log.Retained.promise pass (prior + 1)) prior none b.pages with
-    | none => none
-    | some (last, seen) =>
-      match b.trimmed with
-      | some trimmed =>
-        match Log.Retained.retry pass last target trimmed seen with
-        | none => none
-        | some required =>
-          readRetained target limit trimmed (trimmed - 1) (.target required) [] rest
-      | none =>
-        match Log.Retained.advance pass (prior + 1) last seen b.newest with
-        | .gap => none
-        | .complete => if rest.isEmpty then some (floor, last, kept ++ b.pages) else none
-        | .next next => readRetained target limit floor last next (kept ++ b.pages) rest
+    if b.accepts pass (prior + 1) limit then
+      match readPass limit (Log.Retained.promise pass (prior + 1)) prior none b.pages with
+      | none => none
+      | some (last, seen) =>
+        match b.trimmed with
+        | some trimmed =>
+          match Log.Retained.retry pass last target trimmed seen with
+          | none => none
+          | some required =>
+            readRetained target limit trimmed (trimmed - 1) (.target required) [] rest
+        | none =>
+          match Log.Retained.advance pass (prior + 1) last seen b.newest with
+          | .gap => none
+          | .complete => if rest.isEmpty then some (floor, last, kept ++ b.pages) else none
+          | .next next => readRetained target limit floor last next (kept ++ b.pages) rest
+    else none
+
+/-- A bare end of iteration cannot certify an absent record. Both
+samples must place the same first unread position in the active segment. -/
+theorem empty_pass_iff (target limit floor prior : Nat) (pass : Log.Retained.Pass)
+    (kept : List (Reply log)) (newest : Option Nat) (first head servingBase : Nat) :
+    readRetained target limit floor prior pass kept [⟨[], newest, .empty first head servingBase⟩] =
+      some (floor, prior, kept) ↔
+    0 < limit ∧ 0 < first ∧ first - 1 ≤ head ∧ first ≤ prior + 1 ∧ pass = .probe ∧
+      (∃ base, newest = some base ∧ base ≤ prior + 1) ∧ servingBase ≤ prior + 1 ∧ head < prior + 1 := by
+  simp only [readRetained, PassReply.accepts, List.isEmpty_nil, Bool.and_eq_true, true_and,
+    decide_eq_true_eq, active_probe_iff]
+  split
+  · rename_i valid
+    obtain ⟨_, _, _, _, rfl, ⟨base, rfl, held⟩, _⟩ := valid
+    simp [readPass, PassReply.trimmed, Log.Retained.advance, Log.Retained.span, *]
+  · rename_i invalid
+    constructor
+    · intro h
+      cases h
+    · exact fun h => (invalid h).elim
+
+/-- Under weak quorum evidence the same empty header can be a valid
+end or a hole. Neither the old nor the serving stand alone decides.
+Ending without a reply loses the distinction entirely. -/
+theorem serving_stand_necessary :
+    let read := fun (base : Nat) (stop : PassEnd) =>
+      readRetained (log := [1, 2, 3, 4]) 3 1 1 3 .probe [] [⟨[], some base, stop⟩]
+    read 1 (.empty 1 3 1) = some (1, 3, []) ∧ read 1 (.empty 1 3 5) = none ∧
+      read 5 (.empty 1 3 1) = none ∧ read 1 .drained = none := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem readPass_range {limit bound prior last : Nat} {initial seen : Option Nat} {pages : List (Reply log)}
     (read : readPass limit bound prior initial pages = some (last, seen)) :
@@ -809,6 +875,8 @@ private theorem readRetained_bound {target limit floor prior finalFloor finalCut
   | nil => simp [readRetained] at loaded
   | cons b rest ih =>
     rw [readRetained] at loaded
+    split at loaded
+    case isFalse => contradiction
     cases read : readPass limit (Log.Retained.promise pass (prior + 1)) prior none b.pages with
     | none => simp [read] at loaded
     | some pair =>
@@ -917,15 +985,16 @@ issue no request. A completed run can end with an empty active probe. -/
 inductive Response (log : List E) where
   | page (p : Reply log)
   | trimmed (floor : Nat)
-  | probeEnd
+  | probeEnd (floor head servingBase : Nat)
 
 def responses : List (PassReply log) → List (Response log)
   | [] => []
   | b :: rest =>
     b.pages.map Response.page ++
-      match b.trimmed with
-      | some floor => Response.trimmed floor :: responses rest
-      | none => if rest.isEmpty && b.pages.isEmpty then [.probeEnd] else responses rest
+      match b.stop with
+      | .trimmed floor => Response.trimmed floor :: responses rest
+      | .drained => responses rest
+      | .empty floor head servingBase => [.probeEnd floor head servingBase]
 
 private theorem response_count (passes : List (PassReply log)) :
     (responses passes).length ≤ (passes.flatMap PassReply.pages).length +
@@ -933,18 +1002,9 @@ private theorem response_count (passes : List (PassReply log)) :
   induction passes with
   | nil => simp [responses]
   | cons b rest ih =>
-    cases trim : b.trimmed with
-    | some floor =>
-      simp only [responses, trim, List.length_append, List.length_map, List.length_cons,
-        List.flatMap_cons, List.filterMap_cons]
-      omega
-    | none =>
-      simp only [responses, trim, List.length_append, List.length_map, List.flatMap_cons,
-        List.filterMap_cons]
-      split
-      · simp only [List.length_singleton]
-        omega
-      · omega
+    cases stop : b.stop <;>
+      simp only [responses, PassReply.trimmed, stop, List.length_append, List.length_map,
+        List.length_cons, List.length_nil, List.flatMap_cons, List.filterMap_cons] <;> omega
 
 private theorem count_losses (attempts : List (Option (Response log))) :
     attempts.length = (attempts.filterMap id).length + (attempts.filter Option.isNone).length := by
@@ -995,13 +1055,14 @@ private theorem prepend_trims {target : Nat} {last : Reply log} {finish : List (
     exact ⟨finish, done, by simp, by simp, by simp, rfl⟩
   | succ n ih =>
     obtain ⟨steps, run, count, served, trims, frames⟩ := ih (prior + 1) (by omega)
-    let b : PassReply log := ⟨[], some (target + 2), some (prior + 2)⟩
+    let b : PassReply log := ⟨[], some (target + 2), .trimmed (prior + 2)⟩
     have restart : Log.Retained.retry (.target target) prior target (prior + 2) none =
         some target := Log.Retained.retry_iff.mpr ⟨target, rfl, by omega, by omega, by simp⟩
     refine ⟨b :: steps, ?_, by rw [List.length_cons]; omega, ?_, ?_, ?_⟩
-    · simpa only [readRetained, readPass, b, restart, show prior + 2 - 1 = prior + 1 by omega] using run
+    · simpa only [readRetained, PassReply.accepts, PassReply.trimmed, ↓reduceIte, readPass,
+        b, restart, show prior + 2 - 1 = prior + 1 by omega] using run
     · simp [responses, b, served, Nat.succ_add]
-    · simp [b, trims, Nat.succ_add]
+    · simp [b, show b.trimmed = some (prior + 2) by rfl, trims, Nat.succ_add]
     · simpa [decoded, b] using frames
 
 /-- Every nonzero final cut attains all three bounds in the same run.
@@ -1026,9 +1087,10 @@ theorem retained_sharp (priorLog : List E) (beacon : E) (losses : Nat) :
   have seen : view.head = target + 1 := by simp [Log.View.head, view, history, target]
   let last : Reply history := ⟨view, ⟨target, target + 1, Nat.le_refl _, by omega, by omega⟩,
     List.prefix_refl _, Nat.lt_succ_self _⟩
-  let empty : PassReply history := ⟨[], some (target + 2), none⟩
-  let one : PassReply history := ⟨[last], some (target + 2), none⟩
-  let finish := [empty, one, empty]
+  let empty : PassReply history := ⟨[], some (target + 2), .drained⟩
+  let one : PassReply history := ⟨[last], some (target + 2), .drained⟩
+  let final : PassReply history := ⟨[], some (target + 2), .empty (target + 1) (target + 1) (target + 2)⟩
+  let finish := [empty, one, final]
   have record : last.reads = [⟨target + 1, target + 1, target + 1, beacon⟩] := by
     simp [last, Reply.reads, Log.Page.records, view, history, target, Log.View.head]
   have done : readRetained target 1 (target + 1) target (.target target) [] finish =
@@ -1036,12 +1098,12 @@ theorem retained_sharp (priorLog : List E) (beacon : E) (losses : Nat) :
     have read : readPass 1 (target + 1) target none [last] =
         some (target + 1, some (target + 1)) := by
       simp [readPass, last, Log.Page.observedHead, seen]
-    simp [finish, empty, one, readRetained, read, readPass.eq_1, Log.Retained.advance,
-      Log.Retained.promise, Log.Retained.span]
+    simp [finish, empty, one, final, readRetained, PassReply.accepts, PassReply.trimmed,
+      active_probe_iff, read, readPass.eq_1, Log.Retained.advance, Log.Retained.promise, Log.Retained.span]
   obtain ⟨passes, loaded, count, served, trims, frames⟩ := prepend_trims done 0 target (by simp)
   have lengths : finish.length = 3 ∧ (responses finish).length = 2 ∧
       (finish.filterMap PassReply.trimmed).length = 0 := ⟨rfl, rfl, rfl⟩
-  have size : decoded finish = 1 := by simp [decoded, finish, empty, one, record]
+  have size : decoded finish = 1 := by simp [decoded, finish, empty, one, final, record]
   let attempts := List.replicate losses none ++ (responses passes).map some
   have visible : attempts.filterMap id = responses passes := by simp [attempts]
   have issued : attempts.length = losses + (responses passes).length := by simp [attempts]
@@ -1060,11 +1122,11 @@ theorem trimmed_restart :
       ⟨⟨history, 2, by decide⟩, ⟨2, 4, by decide, by decide, by decide⟩, List.prefix_refl _, by decide⟩
     let short : Reply history :=
       ⟨⟨history, 2, by decide⟩, ⟨2, 3, by decide, by decide, by decide⟩, List.prefix_refl _, by decide⟩
-    let attempt : PassReply history := ⟨[early], some 1, some 3⟩
-    let passes := [attempt, ⟨[fresh], some 3, none⟩]
+    let attempt : PassReply history := ⟨[early], some 1, .trimmed 3⟩
+    let passes := [attempt, ⟨[fresh], some 3, .drained⟩]
     readRetained 3 2 1 0 (.target 3) [] passes = some (3, 4, [fresh]) ∧
       decoded passes = 3 ∧ readRetained 3 2 1 0 (.target 3) []
-        [attempt, ⟨[short], some 3, none⟩] = none ∧
+        [attempt, ⟨[short], some 3, .drained⟩] = none ∧
       Log.Retained.retry (.target 3) 1 3 2 (some 4) = none := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 

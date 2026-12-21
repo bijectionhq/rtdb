@@ -46,9 +46,9 @@ fn selected_probe(
     if floor == 0 || floor > at || head < floor - 1 { return; }
     let from = if at < held.0 { held.0 } else { at };
     if size == 0 || head < from {
-        let answer = page_start(floor, head, at, probe, true);
-        assert(probe ==> answer is ProbeEnd);
-        assert(!probe ==> answer is Gap);
+        let answer = page_start(floor, head, at, probe, end.is_none(), true);
+        assert((answer is ProbeEnd) <==> (probe && active.0 <= at));
+        assert((answer is Gap) <==> (!probe || at < active.0));
     }
 }
 

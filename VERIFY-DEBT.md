@@ -1260,3 +1260,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.
+- fix(log): require the scheduling and serving stands to agree before ending an empty probe.
+  Native cases await `cargo test --locked -p rtdb-log --lib replacement_seal_cannot_end_an_active_probe` and `cargo test --locked -p rtdb-log --lib only_an_empty_probe_below_the_requested_position_can_finish_early`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position`.
+  The serving stand, authenticated quorum, invocation order and asynchronous record delivery remain external to the checked guard.
