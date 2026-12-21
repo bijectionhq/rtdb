@@ -1483,8 +1483,18 @@ where
     step().await
 }
 
-fn covers_page(records: &[(Lsn, logkeeper_contract::Record)], from: u64, through: Lsn) -> bool {
-    records.iter().map(|(lsn, _)| lsn.0).eq(from..=through.0)
+#[derive(Debug, PartialEq, Eq)]
+enum FencedPage {
+    Complete,
+    Short,
+}
+
+fn fenced_page(records: &[(Lsn, logkeeper_contract::Record)], from: u64, through: Lsn) -> Option<FencedPage> {
+    let mut expected = from..=through.0;
+    if records.is_empty() || !records.iter().all(|(lsn, _)| expected.next() == Some(lsn.0)) {
+        return None;
+    }
+    Some(if expected.next().is_none() { FencedPage::Complete } else { FencedPage::Short })
 }
 
 async fn recovered_cut(
@@ -1502,15 +1512,14 @@ async fn recovered_cut(
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
         let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
-        let mut records = page.records;
-        let last = records.last().ok_or_else(malformed)?.0;
-        if last > through || !covers_page(&records, from, last) { return Err(malformed()); }
-        if last < through {
-            // Only a contiguous short prefix can trigger the byte-limit fallback.
-            records = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?.records;
-            if !covers_page(&records, through.0, through) { return Err(malformed()); }
-        }
-        let first = records.first().ok_or_else(malformed)?.0;
+        let (first, records) = match fenced_page(&page.records, from, through).ok_or_else(malformed)? {
+            FencedPage::Complete => (from, page.records),
+            FencedPage::Short => {
+                let tail = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?;
+                if fenced_page(&tail.records, through.0, through) != Some(FencedPage::Complete) { return Err(malformed()); }
+                (through.0, tail.records)
+            }
+        };
         for (lsn, record) in records.into_iter().rev() {
             if current.as_ref().is_none_or(|batch| !batch.seal().holds(lsn)) {
                 current = Some(resume_certification(move || prefix.plain_batch(lsn)).await.map_err(crate::log_error)?);
@@ -1544,7 +1553,7 @@ async fn recovered_cut(
                 }
             }
         }
-        through = Lsn(first.0 - 1);
+        through = Lsn(first - 1);
     }
     cut.pending = cut.pending.or(previous.pending);
     Ok(cut)
@@ -2058,13 +2067,16 @@ mod tests {
 
     #[test]
     fn a_fenced_page_covers_the_requested_interval_once_in_order() {
-        let covers = |positions: &[u64]| {
+        let classify = |positions: &[u64], from, through| {
             let records: Vec<_> = positions.iter().map(|n| (Lsn(*n), logkeeper_contract::Record::plain(Bytes::new(), [0; 32]))).collect();
-            covers_page(&records, 5, Lsn(7))
+            fenced_page(&records, from, Lsn(through))
         };
-        assert!(covers(&[5, 6, 7]));
+        assert_eq!(classify(&[25, 26, 27, 28, 29], 25, 29), Some(FencedPage::Complete));
+        assert_eq!(classify(&[25, 26, 27, 28], 25, 29), Some(FencedPage::Short));
+        assert_eq!(classify(&[29], 29, 29), Some(FencedPage::Complete));
+        assert_eq!(classify(&[u64::MAX], u64::MAX, u64::MAX), Some(FencedPage::Complete));
         for positions in [&[][..], &[5, 7], &[5, 5, 7], &[6, 5, 7], &[5, 6, 7, 8]] {
-            assert!(!covers(positions));
+            assert_eq!(classify(positions, 5, 7), None);
         }
     }
 

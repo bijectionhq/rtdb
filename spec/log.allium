@@ -797,6 +797,7 @@ rule DeclaredLossRestsOnItsCertificate {
     -- A nonempty served history carried through empty rolls supplies no frame opening to a replacement node.
     -- Check each returned page against the requested start and fenced limit before taking any time decision.
     -- Only a nonempty contiguous short prefix permits a single-position reread of the missing endpoint.
+    -- Resume the reverse walk immediately before the requested start on complete coverage, or immediately before the endpoint after its exact singleton reread.
     -- Open the consumed suffix through the first decisive time and any referenced pending record in that segment.
     -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, SeatedLog::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
