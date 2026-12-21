@@ -36,6 +36,9 @@ use crate::{
 /// The logical place both tables key their rows at.
 pub const BOUND_PLACE: &[u8] = b"bound";
 
+const PARENTS: &str = "bounds";
+const BLOCKS: &str = "bound_blocks";
+
 fn table(name: &str) -> TableName { TableName { schema: "sys".to_owned(), name: name.to_owned() } }
 
 fn column(name: &str, ty: ColumnType) -> ColumnDef { ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None } }
@@ -46,7 +49,7 @@ fn def(name: &str, columns: Vec<ColumnDef>) -> TableDef {
 
 /// The parents of every bound.
 pub fn bounds_table() -> TableDef {
-    let mut def = def("bounds", vec![
+    let mut def = def(PARENTS, vec![
         column("bound", ColumnType::Id),
         column("table", ColumnType::Utf8),
         column("index", ColumnType::Utf8),
@@ -63,11 +66,11 @@ pub fn bounds_table() -> TableDef {
 }
 
 /// Whether this reference names the intrinsic parent table.
-pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == "sys" && table.table == "bounds" }
+pub fn is_parent_table(table: &rtdb_value::id::TableRef) -> bool { table.schema == "sys" && table.table == PARENTS }
 
 /// Every owner's block of every bound, each at the shard that owns it.
 pub fn bound_blocks_table() -> TableDef {
-    def("bound_blocks", vec![
+    def(BLOCKS, vec![
         column("bound", ColumnType::Id),
         column("owner", ColumnType::Int64),
         column("spent", ColumnType::Int64),
@@ -79,7 +82,7 @@ pub fn bound_blocks_table() -> TableDef {
 
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
-    *table == bounds_table().table || *table == bound_blocks_table().table
+    table.schema == "sys" && matches!(table.name.as_str(), PARENTS | BLOCKS)
 }
 
 /// How many leading bytes of a bound's identity name its table ([`table_prefix`]).
@@ -108,7 +111,7 @@ pub fn parents_range(table: &TableName) -> (Vec<u8>, Vec<u8>) {
 /// Every parent of `table`'s bounds: the rows of `sys.bounds` whose identity starts with its [`table_prefix`].
 pub fn parents_of(table: &TableName) -> Predicate {
     Predicate {
-        table: bounds_table().table,
+        table: self::table(PARENTS),
         places: BTreeSet::from([BOUND_PLACE.to_vec()]),
         families: BTreeSet::new(),
         valid: ValidSelect::All,

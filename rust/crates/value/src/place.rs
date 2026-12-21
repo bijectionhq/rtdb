@@ -13,12 +13,19 @@ pub fn family_of(place: &[u8]) -> &[u8] {
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
 /// names two rows. The key is the place's length (two bytes, big-endian), the place, then the id.
 pub fn row_key(place: &[u8], id: &[u8]) -> Vec<u8> {
+    let mut key = Vec::new();
+    row_key_into(place, id, &mut key);
+    key
+}
+
+/// Replace a scratch buffer with one storage key.
+pub fn row_key_into(place: &[u8], id: &[u8], key: &mut Vec<u8>) {
+    key.clear();
+    key.reserve(2 + place.len() + id.len());
     let length = u16::try_from(place.len()).unwrap_or(u16::MAX);
-    let mut key = Vec::with_capacity(2 + place.len() + id.len());
     key.extend_from_slice(&length.to_be_bytes());
     key.extend_from_slice(place);
     key.extend_from_slice(id);
-    key
 }
 
 /// The place and id a storage key names.

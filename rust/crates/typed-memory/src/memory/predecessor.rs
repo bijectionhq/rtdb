@@ -1,6 +1,7 @@
 //! Reads the retained state at the transaction predecessor.
 
 use super::*;
+use std::borrow::Cow;
 use rtdb_typed::{
     changes::DeclaredReactionKey,
     erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
@@ -15,8 +16,8 @@ pub(super) struct PredecessorView<'a> {
     pub(super) scope: &'a ReaderScope,
     principal: Digest,
     commit_time: Timestamp,
-    changes: BTreeMap<(Predicate, Version), Result<TableChanges, ChangeError>>,
-    indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
+    changes: BTreeMap<Version, BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>>,
+    indexed_guards: BTreeMap<Option<Version>, BTreeMap<&'a Predicate, Result<IndexedGuardSelection, IndexedGuardError>>>,
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
@@ -30,11 +31,10 @@ pub(super) struct PredecessorView<'a> {
 }
 
 impl<'a> PredecessorView<'a> {
-    /// The erasure units of every row the judge read through this view.
-    pub(super) fn read_units(&self) -> BTreeSet<UnitDigest> { self.read_units.borrow().clone() }
-
-    /// The tables the decision's receipt depends on whole, as the persisted host's aggregate entries name them.
-    pub(super) fn folded(&self) -> Folded { self.folded.borrow().clone() }
+    /// Transfer the decision's erasure and whole-table dependencies to the receipt.
+    pub(super) fn into_dependencies(self) -> (BTreeSet<UnitDigest>, Folded) {
+        (self.read_units.into_inner(), self.folded.into_inner())
+    }
 
     pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(table.clone()); }
 
@@ -103,7 +103,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     pub(super) fn new(
-        db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
+        db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &'a Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
         binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
@@ -145,7 +145,7 @@ impl<'a> PredecessorView<'a> {
         Ok(view)
     }
 
-    pub(super) fn observe_arm(&mut self, submit: &Submit, branch: rtdb_typed::submit::Branch) {
+    pub(super) fn observe_arm(&mut self, submit: &'a Submit, branch: rtdb_typed::submit::Branch) {
         self.read_guards(submit.arm_observations(branch));
         self.observed_arm = Some(branch);
     }
@@ -159,14 +159,15 @@ impl<'a> PredecessorView<'a> {
         Ok(())
     }
 
-    fn read_guards<'guard>(&mut self, guards: impl Iterator<Item = &'guard Guard>) {
+    fn read_guards(&mut self, guards: impl Iterator<Item = &'a Guard>) {
         let Self { db, erased, scope, commit_time, .. } = *self;
         let guards: Vec<_> = guards.collect();
         // A guard's verdict, and any refusal or branch it selects, depends on the rows of its selection.
         // Deduplicate scanned tables/places/keys across guards and skip tables that carry no erasure units.
         let mut noted_all_tables: BTreeSet<&TableName> = BTreeSet::new();
         let mut noted_places: BTreeMap<&TableName, BTreeSet<Vec<u8>>> = BTreeMap::new();
-        let mut noted_keys: BTreeSet<(&TableName, Vec<u8>)> = BTreeSet::new();
+        let mut noted_keys = BTreeSet::new();
+        let mut scratch = Vec::new();
         for predicate in guards.iter().filter_map(|guard| guard.predicate()) {
             if noted_all_tables.contains(&predicate.table) { continue; }
             let Some(data) = db.state.tables.get(&predicate.table) else { continue; };
@@ -188,14 +189,22 @@ impl<'a> PredecessorView<'a> {
                     units.extend(rtdb_typed::erase::row_units(&predicate.table, row).iter().map(|unit| UnitDigest::of(unit)));
                 });
             };
-            if let Some(keys) = predicate.pinned_keys() {
+            if let (Some(places), Some(id)) = (predicate.closed_places(), predicate.point_id()) {
+                for place in places {
+                    if noted_places.get(&predicate.table).is_some_and(|seen| seen.contains(place)) { continue; }
+                    rtdb_value::place::row_key_into(place, id, &mut scratch);
+                    if let Some((stored, events)) = data.rows.get_key_value(&scratch) && noted_keys.insert((&predicate.table, stored.as_slice())) {
+                        record_events(events);
+                    }
+                }
+            } else if let Some(keys) = predicate.pinned_keys() {
                 let table_places = noted_places.get(&predicate.table);
                 for key in keys {
                     if table_places.is_some_and(|places| rtdb_value::place::split_key(&key).is_some_and(|(place, _)| places.contains(place))) {
                         continue;
                     }
-                    if noted_keys.insert((&predicate.table, key.clone()))
-                        && let Some(events) = data.rows.get(&key)
+                    if let Some((stored, events)) = data.rows.get_key_value(&key)
+                        && noted_keys.insert((&predicate.table, stored.as_slice()))
                     {
                         record_events(events);
                     }
@@ -223,20 +232,21 @@ impl<'a> PredecessorView<'a> {
         }
         for (predicate, since) in guards.iter().filter_map(|guard| guard.indexed_basis()) {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
-            self.indexed_guards.entry((predicate.clone(), since)).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
+            self.indexed_guards.entry(since).or_default().entry(predicate).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
         }
         for guard in guards {
             let Guard::Unchanged { predicate, since } = guard else { continue };
             let predicate = if predicate.has_membership() {
-                let Some(Ok(selection)) = self.indexed_guards.get(&(predicate.clone(), Some(Version(*since)))) else { continue };
+                let Some(Ok(selection)) = self.indexed_guards.get(&Some(Version(*since))).and_then(|set| set.get(predicate)) else { continue };
                 let Some(data) = selection.data.as_ref() else { continue };
-                data
-            } else { predicate };
-            let key = (predicate.clone(), Version(*since));
-            if self.changes.contains_key(&key) { continue; }
+                // Registry expansion belongs to this view, unlike the request predicates.
+                Cow::Owned(data.clone())
+            } else { Cow::Borrowed(predicate) };
+            let by_predicate = self.changes.entry(Version(*since)).or_default();
+            if by_predicate.contains_key(predicate.as_ref()) { continue; }
             let Ok(since_state) = db.retained(*since) else { continue };
-            let result = Self::unchanged_changes(db, since_state, *since, predicate, erased, commit_time);
-            self.changes.insert(key, result);
+            let result = Self::unchanged_changes(db, since_state, *since, &predicate, erased, commit_time);
+            by_predicate.insert(predicate, result);
         }
     }
 
@@ -475,12 +485,12 @@ impl Predecessor for PredecessorView<'_> {
         Ok(rows)
     }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
-        self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
+        self.indexed_guards.get(&since).and_then(|set| set.get(predicate)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?
             .as_ref().map_err(|error| *error)
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
         if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
-        self.changes.get(&(predicate.clone(), after)).ok_or(ChangeError::Unavailable)?
+        self.changes.get(&after).and_then(|changes| changes.get(predicate)).ok_or(ChangeError::Unavailable)?
             .as_ref().map_err(|error| *error)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {

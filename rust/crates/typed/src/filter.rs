@@ -744,7 +744,25 @@ impl Predicate {
 
     /// The selection an erased row's address must fall in to change an `Unchanged` guard over this predicate once
     /// the erase has removed the row's payload.
-    pub fn erased_addresses(&self) -> ErasedAddresses<'_> { ErasedAddresses { predicate: self, pinned: self.pinned_ids() } }
+    pub fn erased_addresses(&self) -> ErasedAddresses<'_> {
+        let pinned = match self.point_id() {
+            Some(id) => Pinned::One(id),
+            None => self.pinned_ids().map_or(Pinned::Any, Pinned::Set),
+        };
+        ErasedAddresses { predicate: self, pinned }
+    }
+
+    /// Borrow the id of a direct equality without constructing a singleton set.
+    pub fn point_id(&self) -> Option<&[u8]> {
+        match &self.filter {
+            Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id) }) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn with_valid(&self, valid: ValidSelect) -> Cow<'_, Self> {
+        if self.valid == valid { Cow::Borrowed(self) } else { Cow::Owned(Self { valid, ..self.clone() }) }
+    }
 
     pub fn and(&self, conjunct: Filter) -> Self {
         let filter = match &self.filter {
@@ -800,7 +818,13 @@ impl Predicate {
 /// else in the table never influences the guard's verdict.
 pub struct ErasedAddresses<'p> {
     predicate: &'p Predicate,
-    pinned: Option<BTreeSet<Vec<u8>>>,
+    pinned: Pinned<'p>,
+}
+
+enum Pinned<'p> {
+    Any,
+    One(&'p [u8]),
+    Set(BTreeSet<Vec<u8>>),
 }
 
 impl ErasedAddresses<'_> {
@@ -812,12 +836,16 @@ impl ErasedAddresses<'_> {
         if !self.predicate.valid.admits(valid) { return false; }
         match rtdb_value::place::split_key(key) {
             Some((place, id)) => self.admits_identity(place, id),
-            None => self.pinned.is_none() || self.predicate.closed_places().is_none(),
+            None => matches!(self.pinned, Pinned::Any) || self.predicate.closed_places().is_none(),
         }
     }
 
     pub(crate) fn admits_identity(&self, place: &[u8], id: &[u8]) -> bool {
-        self.predicate.admits_place(place) && self.pinned.as_ref().is_none_or(|ids| ids.contains(id))
+        self.predicate.admits_place(place) && match &self.pinned {
+            Pinned::Any => true,
+            Pinned::One(one) => *one == id,
+            Pinned::Set(ids) => ids.contains(id),
+        }
     }
 }
 

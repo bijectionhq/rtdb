@@ -191,6 +191,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         let refused = |_| Refusal::ProtectedRowUnreadable;
         let column = self.view.label_column(&predicate.table);
         let support = match predicate.closed_places() {
+            _ if !self.visibility.restricts_table(column.is_some()) => DecisionSupport::Open,
             // A closed place can be write-only. Check the narrower authorized
             // key set before falling back to whole-place read authority.
             _ if predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys)) => DecisionSupport::Written,
@@ -311,7 +312,7 @@ fn guard_conflict<V: Predecessor>(
             // The read clock belongs to the assertion even when its registry selected no places.
             if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
             let Some(predicate) = data else { return Ok(None); };
-            let judged = Predicate { valid: predicate.valid.at_commit(view.time), ..predicate.clone() };
+            let judged = predicate.with_valid(predicate.valid.at_commit(view.time));
             Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
         }
         Guard::Unchanged { predicate, since } => {
@@ -331,7 +332,7 @@ fn guard_conflict<V: Predecessor>(
             let Some(read) = data else { return Ok(registry_changed); };
             // A present selection is judged through the commit's own instant: a changed version that holds anywhere
             // from the read's present to it, or a stored one that holds at only one of them.
-            let predicate = &Predicate { valid: read.valid.through_commit(view.time), ..read.clone() };
+            let predicate = &read.with_valid(read.valid.through_commit(view.time));
             let changes = view.view.changes(read, since).map_err(retired(index))?;
             if changes.wholesale.into_iter().chain(changes.redacted).any(|at| at > predecessor)
             {

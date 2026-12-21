@@ -259,8 +259,7 @@ impl MemoryDatabase {
                 verdict => break verdict?,
             }
         };
-        let read_units = view.read_units();
-        let folded = view.folded();
+        let (read_units, folded) = view.into_dependencies();
         let reaction_edits = request.has_reaction_edits();
         if reaction_edits {
             require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Reaction(Box::new(error)))?;
