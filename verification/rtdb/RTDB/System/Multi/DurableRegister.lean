@@ -161,7 +161,7 @@ theorem recompute_gone (p b : Stored V) (observed : Option (Stored V))
   intro h
   subst h
   by_cases same : p.write = b.write
-  · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of, same] at next
+  · simp [Command.settle, settleTaggedMutation, Next.of, same] at next
   · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of, same] at next
 
 /-- A replace whose predecessor was replaced never lands on later bytes, since
@@ -180,7 +180,7 @@ theorem create_absent_live (b : Stored V) :
     Next.of ((Command.mk .absent b).settle none) = .recompute ∧
       (Command.mk .absent b).send none = (some b, true) := by
   constructor
-  · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Pre.stands, Next.of]
+  · simp [Command.settle, settleTaggedMutation, Pre.isCreate, Next.of]
   · rfl
 
 /-- Two writes scheduled under the same precondition, such as an in-flight send
