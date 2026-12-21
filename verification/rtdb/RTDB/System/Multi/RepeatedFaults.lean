@@ -268,5 +268,158 @@ theorem separation (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 2
   exact ⟨fun read => (by decide : (3 : Nat) ≠ 4) ((early f choice).2.1.mp read),
     (complete f choice).2.1.mpr rfl⟩
 
+open _root_.Logkeeper.Ideal.Membership (Whole committed_survivor open_suffix no_present_quorum)
+open _root_.Logkeeper.ControlPackets (report quorum)
+
+/-- The new slot belongs to the installed roster. Neither wiped slot is reused. -/
+def loseThird (t : Keeper R) (k : Nat) : Keeper R :=
+  { t with gone := fun j i => if j = k ∧ i = 3 then true else t.gone j i
+           now := t.now + 1 }
+
+def standby (t : Keeper R) : Keeper R :=
+  let u := loseThird t 1
+  { u with created := fun j i => if j = 3 ∧ i = 3 then true else u.created j i
+           now := u.now + 1 }
+
+def destination (t : Keeper R) : Keeper R :=
+  let u := standby t
+  { u with fenced := fun j i => if j = 3 ∧ i = 3 then true else u.fenced j i
+           now := u.now + 1 }
+
+def copied (t : Keeper R) (n : Nat) : Keeper R :=
+  let u := destination t
+  { u with acc := fun j i => if j = 3 ∧ i = 3 then n else u.acc j i
+           now := u.now + 1 }
+
+def survivor (t : Keeper R) (n : Nat) := loseThird (copied t n) 2
+def interrupted (t : Keeper R) := loseThird (destination t) 2
+
+def NoMajority (u : Keeper R) : Prop :=
+  ∀ A, Quorum [1,2,3] A → ¬ ∀ j ∈ [1,2,3], A j = true → u.Present j 3
+
+private theorem lostPair {u : Keeper R} (one : u.gone 1 3 = true)
+    (two : u.gone 2 3 = true) : NoMajority u := by
+  intro A majority
+  refine no_present_quorum (g := Successor.genesis (3 : Nat) 22 49)
+    (s := u) (S := 3) ?_ majority
+  have pair : Quorum [1,2,3] HistoryA.votes := by unfold Quorum; decide
+  refine pair.mono fun j _ yes => ?_
+  unfold HistoryA.votes at yes
+  rcases of_decide_eq_true yes with rfl | rfl
+  · exact one
+  · exact two
+
+/-- Only the copy is interposed between the common fence and loss of slot two.
+The source is stronger than the high-water comparison in Ideal.Step.repair. -/
+structure RepairFork (s t : Keeper R) (n : Nat) : Prop where
+  nonempty : 22 < n
+  prefixPathToTip : Steps HistoryA.hash [] (ThirdTenure.installed s 22) t
+  prepare : Steps HistoryA.hash [] t (destination t)
+  source : Whole (destination t) 2 3 22 n
+  access : ∀ p, 22 < p → p ≤ n → SegmentOpenable (destination t) 3 p
+  copy : Step HistoryA.hash [] (destination t) (copied t n)
+  late : Step HistoryA.hash [] (copied t n) (survivor t n)
+  early : Step HistoryA.hash [] (destination t) (interrupted t)
+  good : RecoveryLoss.DurableHandoff s 22 (survivor t n)
+  bad : RecoveryLoss.DurableHandoff s 22 (interrupted t)
+  retained : Whole (survivor t n) 3 3 22 n
+  read : ∀ p, 22 < p → p ≤ n → SegmentOpenable (survivor t n) 3 p
+  missing : ∀ p, 22 < p → ¬ SegmentOpenable (interrupted t) 3 p
+  sameHistory : history (survivor t n) = history (interrupted t)
+  sameReports : (survivor t n).facts = (interrupted t).facts
+  noVotes : NoMajority (survivor t n) ∧ NoMajority (interrupted t)
+
+theorem repairContinuity {t : Keeper R} {n : Nat} {f : Fact Nat}
+    (h : ThirdTenure.Input s 22) (later : Steps HistoryA.hash [] (ThirdTenure.installed s 22) t)
+    (same : t.installed = (ThirdTenure.installed s 22).installed) (hot : t.head = .hot 3)
+    (recorded : f ∈ t.facts) (writer : f.src = .writer) (seg : f.seg = 3) (pos : f.pos = n)
+    (vote : f.A 2 = true) (alive : t.gone 2 3 = false) (trim : t.trimBase 2 3 ≤ 23)
+    (unused : t.created 3 3 = false) (available : t.gone 3 3 = false)
+    (base : t.trimBase 3 3 = 23) (empty : t.acc 3 3 = 22) (nonempty : 22 < n) :
+    RepairFork s t n := by
+  let g := Successor.genesis (3 : Nat) 22 49
+  have hand := RecoveryLoss.durableHandoff h later same
+  have gen : t.gen 3 = some g := hand.nextGen
+  have member : 3 ∈ g.members := by change 3 ∈ [1,2,3]; decide
+  have wipeOne : Step HistoryA.hash [] t (loseThird t 1) := .wipe _ 1 3 g gen
+  have create : Step HistoryA.hash [] (loseThird t 1) (standby t) :=
+    .createMember _ 3 3 g gen member available unused
+  have fence : Step HistoryA.hash [] (standby t) (destination t) :=
+    .fence _ 3 3 g gen member ⟨rfl, available⟩
+  have prepare := ((Steps.tail .refl wipeOne).tail create).tail fence
+  have path := later.trans prepare
+  have reach := prepare.reachable hand.reached
+  have source : Whole (destination t) 2 3 22 n :=
+    (committed_survivor (s := destination t) (k := 2) (floor := 22)
+      HistoryA.inj reach gen recorded writer seg pos
+      (by change 2 ∈ [1,2,3]; decide) vote).mpr ⟨alive, trim⟩
+  obtain ⟨x, live⟩ := ks_live_while_hot HistoryA.inj hand.reached hot
+  have kept : t.dropped 3 = false := by
+    cases hd : t.dropped 3 with
+    | false => rfl
+    | true =>
+      have deleted := (reachable_kinv hand.reached).dropped_del 3 hd
+      rw [live] at deleted
+      cases deleted
+  have copy : Step HistoryA.hash [] (destination t) (copied t n) :=
+    .repair _ 3 2 3 n g gen member ⟨rfl, available⟩ rfl
+      (Nat.le_trans (Nat.le_of_eq empty) (Nat.le_of_lt nonempty)) source.2.2
+  have late : Step HistoryA.hash [] (copied t n) (survivor t n) := .wipe _ 2 3 g gen
+  have early : Step HistoryA.hash [] (destination t) (interrupted t) := .wipe _ 2 3 g gen
+  have retained : Whole (survivor t n) 3 3 22 n :=
+    ⟨⟨rfl, available⟩, Nat.le_of_eq base, Nat.le_refl n⟩
+  refine ⟨nonempty, later, prepare, source, open_suffix (s := destination t) (k := 2) gen kept ⟨x, live⟩
+      (by change 2 ∈ [1,2,3]; decide) source, copy, late, early,
+    RecoveryLoss.durableHandoff h ((path.tail copy).tail late) same,
+    RecoveryLoss.durableHandoff h (path.tail early) same, retained,
+    open_suffix (s := survivor t n) (k := 3) gen kept ⟨x, live⟩ member retained, ?_, rfl, rfl,
+    lostPair rfl rfl, lostPair rfl rfl⟩
+  rintro p lo ⟨_, _, other, header, j, hj, _, present, _, high⟩
+  have eq := Option.some.inj (gen.symm.trans header)
+  subst other
+  change j ∈ [1,2,3] at hj
+  simp at hj
+  rcases hj with rfl | rfl | rfl
+  · exact Bool.noConfusion (show true = false from present)
+  · exact Bool.noConfusion (show true = false from present)
+  · exact Nat.not_le_of_lt lo (Nat.le_trans high (Nat.le_of_eq empty))
+
+/-- At every proper packet cut the endpoint distinguishes the histories.
+A wiped source still satisfies the raw numerical bound, so it cannot
+stand in for a read of the missing interval. -/
+theorem RepairFork.cuts {t : Keeper R} {n start : Nat} (fork : RepairFork s t n)
+    (cut : PacketCut start ps floor) (lo : 22 ≤ floor) (hi : floor < n) :
+    DirectCut (survivor t n) 3 start n ps floor ∧
+    ¬ DirectCut (interrupted t) 3 start n ps floor ∧
+    n ≤ (interrupted t).acc 2 3 ∧
+    ¬ ∃ j ∈ [1,2,3], Whole (interrupted t) j 3 floor n := by
+  refine ⟨⟨cut, fun p left right => fork.read p (Nat.lt_of_le_of_lt lo left) right⟩,
+    fun read => fork.missing n fork.nonempty (read.2 n hi (Nat.le_refl n)), fork.source.2.2, ?_⟩
+  rintro ⟨j, member, whole⟩
+  obtain ⟨kept, key, _⟩ := fork.access n fork.nonempty (Nat.le_refl n)
+  exact fork.missing n fork.nonempty
+    ⟨kept, key, _, fork.bad.nextGen, j, member, whole.holds n hi (Nat.le_refl n)⟩
+
+def reported24 (s : Keeper R) (first data : R) :=
+  report (report (ThirdTenure.installed s 22) 3 22 first HistoryA.votes) 3 23 data HistoryA.votes
+
+/-- At partialState this is exactly RegisteredTrim.tip24. No repaired image,
+source acceptance bound or replacement roster is an input. -/
+theorem freshRepair (h : ThirdTenure.Input s 22) (first data : R) :
+    RepairFork s (reported24 s first data) 24 := by
+  let a := report (ThirdTenure.installed s 22) 3 22 first HistoryA.votes
+  let f : Fact Nat := ⟨3, 24, HistoryA.votes, (quorum a 3 23 data).now, .writer⟩
+  obtain ⟨one, ready, _⟩ := ThirdTenure.packet (ThirdTenure.initial h) first (by decide)
+  obtain ⟨two, ⟨_, done24⟩, _⟩ := ThirdTenure.packet ready data (by decide)
+  have available : s.gone 3 3 = false := by
+    cases eq : s.gone 3 3 with
+    | false => rfl
+    | true =>
+      obtain ⟨_, header⟩ := (reachable_inv HistoryA.inj h.reached).gone_gen 3 3 eq
+      rw [h.fresh] at header
+      cases header
+  exact repairContinuity (f := f) h (one.trans two) rfl done24.hot List.mem_cons_self
+    rfl rfl rfl rfl done24.present₂.2 (Nat.le_refl 23) rfl available rfl rfl (by decide)
+
 end
 end RTDB.System.Multi.RepeatedFaults
