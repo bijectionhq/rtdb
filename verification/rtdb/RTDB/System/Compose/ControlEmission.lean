@@ -39,6 +39,37 @@ theorem Ready.emit (h : Ready s db id apps epoch cover proposal) (f : Core.Frame
     contradiction
   · simp [emitted, h.running, issued, request]
 
+/-- Match the producer's reservation to this turn, including the first
+position of a table group. The writer projection and grant must be current
+at this turn. An earlier reservation cannot be reused at the new head. -/
+theorem Ready.reserved (h : Ready s db id apps epoch cover proposal)
+    {ack : Nat} (r : Multi.RootPublication.Reservation epoch ack)
+    (f : Core.Framed V) (position : f.pos = r.window.position)
+    (room : (backend.journal s.log db).view.head < 2 ^ 64 - 1)
+    (atHead : ack = (backend.journal s.log db).view.head := by rfl) :
+    let n := (backend.journal s.log db).view.head
+    let cmd := Command.submit n f.stored.digest
+    f.pos = n + 1 ∧ r.writer.phase = .serving ∧
+    Next s (.replica db id.node cmd) (s.applyCommand db id apps cmd) ∧
+    emitted s (.replica db id.node cmd) =
+      [Request.mk db id (.append epoch r.window.position proposal f.stored.digest)] := by
+  intro n cmd
+  have slot : r.window.position = n + 1 := r.next.trans (congrArg Nat.succ atHead)
+  obtain ⟨submit, issued⟩ := h.emit f room
+  refine ⟨position.trans slot, Multi.Schedule.seatPhase_serving r.held.1, submit, ?_⟩
+  rw [slot]
+  exact issued
+
+/-- Local Compose state may survive withdrawal unchanged. No reservation
+for that withdrawn writer can justify a send, even at the same cursor. -/
+theorem withdrawn {w : Multi.Schedule.W} (vacant : w.phase = .withdrawn)
+    (epoch ack : Nat) :
+    ¬ ∃ r : Multi.RootPublication.Reservation epoch ack, r.writer = w := by
+  rintro ⟨r, rfl⟩
+  have serving := Multi.Schedule.seatPhase_serving r.held.1
+  rw [vacant] at serving
+  contradiction
+
 theorem Ready.origin (run : Run (machine backend)) (time : Nat)
     (h : Ready (run.state time) db id apps epoch cover proposal) (f : Core.Framed V)
     (room : (backend.journal (run.state time).log db).view.head < 2 ^ 64 - 1)
