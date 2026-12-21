@@ -60,6 +60,20 @@ def fencedPrefix : Log.Logkeeper.Prefix HistoryA.hash [] id (fenced row) :=
   ⟨(roundSix row).tenure, ((untrimmedLine row).prefixAt 15).sync,
     ((untrimmedLine row).prefixAt 15).rooted.extend (roundSix row).path⟩
 
+/-- The wake at step four is still the only installed opener.
+The fence itself allocates neither a writer epoch nor a log position. -/
+def wf : WriterFaithfulTenure (fenced row) := (fencedPrefix row).tenure
+
+theorem writerKey : (wf row).writerKey = id := rfl
+
+theorem strict : ∀ i t, (fenced row).installed i = some t → (wf row).epochOf i < 2 := by
+  intro i t installed
+  change upd (fun _ => none) 1 (some 4) i = some t at installed
+  by_cases same : i = 1
+  · subst i
+    exact Nat.lt_succ_self 1
+  · simp [upd, same] at installed
+
 theorem history_steps :
     ((untrimmedLine row).prefixAt 15).Extends (fencedPrefix row) := (roundSix row).path
 
