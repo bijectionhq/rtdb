@@ -425,9 +425,9 @@ impl RowMap {
     }
 
     fn purge(&mut self, key: &[u8], index: usize) {
-        if let Some(events) = self.0.get_mut(key) {
+        if let Some(mut events) = self.get(key).cloned() {
             events.purge(index);
-            self.1.insert(key.to_vec(), events.clone(), self.0.len());
+            self.insert(key.to_vec(), events);
         }
     }
 }
@@ -1745,8 +1745,8 @@ impl Table {
         &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
         changed: &mut TableChanges,
     ) {
-        let is_new_key = {
-            let existing = self.rows.get(&key);
+        let existing = self.rows.get(&key);
+        {
             let visible_previous = existing.map(|history| self.overlapping(history, event.valid, erased)).unwrap_or_default();
             if stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped {
                 let any_erased = event.erased(erased)
@@ -1775,8 +1775,7 @@ impl Table {
                 changed.overwrite(Version(event.at), row, event.valid);
             }
             changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
-            existing.is_none()
-        };
+        }
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
             let posting = rtdb_index::occupancy::posting(&row.place, event.version, event.at, event.valid.from,
@@ -1784,14 +1783,14 @@ impl Table {
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
         self.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
-        if is_new_key
+        if existing.is_none()
             && let Some((place, _)) = rtdb_value::place::split_key(&key)
         {
             let entry = self.place_counts.entry(rtdb_typed::seek::places_key(place))
                 .or_insert_with(|| (place.to_vec(), 0));
             entry.1 += 1;
         }
-        let mut events = self.rows.get(&key).cloned().unwrap_or_default();
+        let mut events = existing.cloned().unwrap_or_default();
         self.version_keys.insert(event.version, (key.clone(), events.len()));
         events.push(event);
         self.rows.insert(key, events);

@@ -93,8 +93,24 @@ mod tests {
             }
             let held = rows.clone();
             rows.purge(&[], 0);
+            assert!(matches!(rows.get(&[]).unwrap()[0].operation, EventOperation::Delete(_)));
             assert!(rows.get(&[]).unwrap().ptr_eq(&rows[&Vec::new()]));
             assert!(!rows.get(&[]).unwrap().ptr_eq(held.get(&[]).unwrap()));
+            for (key, history) in &reference {
+                let index = history.len() - 1;
+                let last = &history[index];
+                if !matches!(last.operation, EventOperation::Put(_)) { continue; }
+                rows.purge(key, index);
+                let point = rows.get(key).unwrap();
+                let scanned = rows.range::<Vec<u8>, _>(key.clone()..).next().unwrap();
+                assert_eq!(scanned.0, key);
+                assert!(point.ptr_eq(scanned.1));
+                assert!(point.purged && scanned.1.purged);
+                let winner = point.at(last.valid.from).unwrap();
+                assert_eq!(winner.version, last.version);
+                assert!(matches!(winner.operation, EventOperation::Erased));
+                assert!(matches!(held[key][index].operation, EventOperation::Put(_)));
+            }
         }
     }
 }
