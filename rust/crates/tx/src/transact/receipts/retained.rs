@@ -129,7 +129,7 @@ pub(super) fn same_slot(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (anchor == place && key@ == recorded@ && namespace == owner),
 ))]
-pub(super) fn same_row(
+pub(crate) fn same_row(
     anchor: Place, key: &[u8], namespace: Option<[u8; 32]>,
     place: Place, recorded: &[u8], owner: Option<[u8; 32]>,
 ) -> bool {
