@@ -155,7 +155,7 @@ theorem actual (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fits a
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.stored, Settlement.decoded, Settlement.e19, Settlement.e20, Settlement.e21,
     Settlement.e22, Settlement.e23, Settlement.e24, Settlement.f19, Settlement.f20, Settlement.f21,
-    Settlement.f22, Settlement.f23, control, boundary, claim, claimFrame, frame,
+    Settlement.f22, Settlement.f23, SecondDecode.control, boundary, claim, claimFrame, frame,
     NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
 
 /-- The next writer reacquires one epoch above the decoded claim at the cover. -/
@@ -169,7 +169,7 @@ theorem reacquired (e : Encoding V) (a : Anchor) (s : Settlement V) (fits : s.Fi
 
 section Physical
 
-open _root_.Logkeeper.Ideal (ChainInjective chainTo Sys)
+open _root_.Logkeeper.Ideal (BatchSeal ChainInjective chainTo Sys)
 open _root_.Logkeeper.RecoveredInterval (select memberPages)
 
 variable {D : Type}
@@ -221,13 +221,13 @@ theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : Chain
   rcases window with rfl | rfl | rfl | rfl | rfl | rfl
   · simp [held 19 (by decide) (by decide), written.r19, Settlement.e19, boundary, Settlement.pages]
   · simp [held 20 (by decide) (by decide), written.r20, Settlement.e20, claim, Settlement.pages]
-  · simp [held 21 (by decide) (by decide), written.r21, Settlement.e21, control, project,
+  · simp [held 21 (by decide) (by decide), written.r21, Settlement.e21, SecondDecode.control, project,
       Settlement.pages]
-  · simp [held 22 (by decide) (by decide), written.r22, Settlement.e22, control, project,
+  · simp [held 22 (by decide) (by decide), written.r22, Settlement.e22, SecondDecode.control, project,
       Settlement.pages]
-  · simp [held 23 (by decide) (by decide), written.r23, Settlement.e23, control, project,
+  · simp [held 23 (by decide) (by decide), written.r23, Settlement.e23, SecondDecode.control, project,
       Settlement.pages]
-  · simp [held 24 (by decide) (by decide), written.r24, Settlement.e24, control, project,
+  · simp [held 24 (by decide) (by decide), written.r24, Settlement.e24, SecondDecode.control, project,
       Settlement.pages]
 
 /-- The positive construction on the retired keeper: one member of segment four that holds (18, 24],
@@ -298,7 +298,7 @@ theorem missingTable (fits : s.Fits a) :
   simp [decode, opening, tables, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e23, Settlement.f19,
-    Settlement.f20, Settlement.f21, Settlement.f22, control, boundary, claim, claimFrame, frame,
+    Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim, claimFrame, frame,
     NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
 
 /-- The table at 21 is stored under the image's tenure, across the version separator at 18. -/
@@ -318,7 +318,7 @@ differs. -/
 theorem crossedBoundary (fits : s.Fits a) :
     decode e a [⟨a.db, s.next, s.f19 e, [.boundary 13 s.frozen]⟩, s.e20 e a, s.e21 e a, s.e22 e a,
       s.e23 e a, s.e24 e a] = .error (.identity 19) := by
-  simp [decode, opening, SecondDecode.step, Anchor.start, Settlement.f19, NativeSegment.frame,
+  simp [decode, opening, SecondDecode.step, SecondDecode.claimed, Anchor.start, Settlement.f19, NativeSegment.frame,
     fits.cut, fits.link]
 
 /-- The log ends at the boundary: no claim survives. -/
@@ -335,7 +335,7 @@ theorem truncated (fits : s.Fits a) :
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.e23,
-    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, control, boundary, claim,
+    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim,
     claimFrame, frame, NativeControl.entry, NativeSegment.frame, project, Section.carrier,
     fits.cut, fits.link, fresh]
 
@@ -348,7 +348,7 @@ theorem olderRoot (fits : s.Fits a) (other : Nat) :
   simp [decode, opening, tables, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.f19,
-    Settlement.f20, Settlement.f21, Settlement.f22, control, boundary, claim, claimFrame, frame,
+    Settlement.f20, Settlement.f21, Settlement.f22, SecondDecode.control, boundary, claim, claimFrame, frame,
     NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
 
 /-- The cover at 24 names 22, not the publication's position 23. -/
@@ -360,7 +360,7 @@ theorem staleCover (fits : s.Fits a) :
   simp [decode, opening, tables, cover, SecondDecode.link, SecondDecode.step, SecondDecode.tenure,
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22, Settlement.e23,
-    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, Settlement.f23, control,
+    Settlement.f19, Settlement.f20, Settlement.f21, Settlement.f22, Settlement.f23, SecondDecode.control,
     boundary, claim, claimFrame, frame, NativeControl.entry, NativeSegment.frame, project,
     Section.carrier, fits.cut, fits.link, fresh]
 
@@ -381,7 +381,7 @@ theorem trailing (fits : s.Fits a) (z : Stored V) :
     SecondDecode.single, SecondDecode.claimed, Anchor.start,
     Settlement.stored, Settlement.e19, Settlement.e20, Settlement.e21, Settlement.e22,
     Settlement.e23, Settlement.e24, Settlement.f19, Settlement.f20, Settlement.f21,
-    Settlement.f22, Settlement.f23, control, boundary, claim, claimFrame, frame,
+    Settlement.f22, Settlement.f23, SecondDecode.control, boundary, claim, claimFrame, frame,
     NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fresh]
 
 end Separators
