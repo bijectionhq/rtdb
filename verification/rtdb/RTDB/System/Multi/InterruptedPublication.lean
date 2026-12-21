@@ -165,7 +165,9 @@ theorem single_boot {R : Type} [DecidableEq R]
       (Checkpoint.mk candidate.ref.through candidate.ref.chain
         (history (through11 row claim data suffix)) candidate.evidence).Verified HistoryA.hash [] t ∧
       ∃ u, Step HistoryA.hash [] t u ∧ u.trimBase 1 2 = 12 ∧ u.trimBase 2 2 = 7 ∧
-        u.acc 1 2 = 15 ∧ u.acc 2 2 = 15) := by
+        u.acc 1 2 = 15 ∧ u.acc 2 2 = 15 ∧
+        (∀ n, 7 ≤ n → n ≤ 11 → ¬ MemberHolds u 1 2 n ∧ SegmentOpenable u 2 n) ∧
+        (∀ n, 12 ≤ n → n ≤ 15 → MemberHolds u 1 2 n ∧ MemberHolds u 2 2 n)) := by
   intro prior durable disk selected t
   have closed : (boundary a).closed = true :=
     (covered_iff (boundary a) (by decide : 6 ≤ 8)).2 rfl
@@ -206,7 +208,14 @@ theorem single_boot {R : Type} [DecidableEq R]
     (SuccessorRun.reachable11 row claim data suffix) installed
     (SuccessorRun.steps15 row claim data suffix) keep rfl (by decide) ⟨rfl, rfl⟩
     (Nat.le_of_eq cut.symm) (by decide : 11 ≤ 15) (by decide : 7 ≤ 12)
-  exact ⟨read, proof, _, step, rfl, rfl, rfl, rfl⟩
+  refine ⟨read, proof, _, step, rfl, rfl, rfl, rfl, ?_, ?_⟩
+  · intro n lo hi
+    refine ⟨?_, rfl, ⟨2, rfl⟩, liveGen, rfl, 2, by decide, rfl, rfl, lo,
+      Nat.le_trans hi (show 11 ≤ 15 by decide)⟩
+    intro held
+    exact Nat.not_succ_le_self 11 (Nat.le_trans (show 12 ≤ n from held.2.2.1) hi)
+  · intro n lo hi
+    exact ⟨⟨rfl, rfl, lo, hi⟩, rfl, rfl, Nat.le_trans (show 7 ≤ 12 by decide) lo, hi⟩
 
 end
 
