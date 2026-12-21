@@ -921,7 +921,12 @@ rule FlushOnBytesOrAge {
     -- Preparation keeps the original cut metadata throughout retention planning and commit.
     -- If the cut already names the unchanged catalog, both publication paths use its immutable image and original publication facts.
     -- The actor registers the pending root and stores the certified checkpoint before checking the erase ledgers again and ordering RootPublish.
-    -- After erase work has run or been armed the actor orders RootCovered and projects the retained inventory from replay.
+    -- An outstanding boundary cut finishes before a new Own cut freezes the last transaction and seals the immediately preceding physical tip, including intervening controls.
+    -- Each leased table group and root publication needs strictly more than the commit margin at its own check.
+    -- A changed lineage mark or a required sketch drop after the put leaves the object pending without authorizing RootPublish.
+    -- After erase work has run or been armed the actor orders RootCovered only if no unrooted mark remains, naming the exact publication even across punctures.
+    -- The following register edit projects replayed coverage without consuming a log position.
+    -- A lost reply to that edit does not remove a durable winner, and a pending object cannot replace the incumbent.
     -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
     -- The actor checks the current segment and publication before forgetting settled segments.
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.

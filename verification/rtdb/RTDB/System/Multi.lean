@@ -18,6 +18,7 @@ import RTDB.System.Multi.PacketReceipt
 import RTDB.System.Multi.PacketCustody
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
+import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.SnapshotComparison
 import RTDB.Writer.Schedule
