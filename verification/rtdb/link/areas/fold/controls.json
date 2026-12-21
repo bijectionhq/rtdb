@@ -77,6 +77,13 @@
     "theorem": "link_deliver"
   },
   {
+    "name": "extension_at_a_later_position",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "out == if position < expected { regressed } else if position > expected { gap } else { current },",
+    "replace": "out == if position < expected { regressed } else if position > expected { current } else { current },",
+    "theorem": "link_refusal"
+  },
+  {
     "name": "deliver_above_the_page_commit",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "floor == 0 || position < floor || page_head < position || target < position",

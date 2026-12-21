@@ -53,6 +53,7 @@
       "retained_span": "RTDB.Log.Retained.span",
       "retained_next": "RTDB.Log.Retained.advance",
       "retained_retry": "RTDB.Log.Retained.retry",
+      "refusal": "RTDB.Recovery.Tail.refusal",
       "deliver": "RTDB.Recovery.Tail.deliverRecord",
       "resume": "RTDB.Recovery.Tail.resume",
       "after_page": "Logkeeper.Fold.Fold.afterPage",

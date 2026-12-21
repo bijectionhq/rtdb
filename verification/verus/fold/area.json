@@ -72,6 +72,7 @@
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::bounded_response": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::clipped_deliveries": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::extension_after_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
@@ -110,6 +111,7 @@
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_limit": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::refusal": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::unchanged": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::retained_next": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -1639,8 +1641,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "            Delivery::Regressed\n        } else if position > expected {",
-          "replace": "            Delivery::Gap\n        } else if position > expected {"
+          "find": "refusal(expected, position, Delivery::Corrupted, Delivery::Regressed, Delivery::Gap)",
+          "replace": "refusal(expected, position, Delivery::Corrupted, Delivery::Gap, Delivery::Gap)"
         }
       ],
       "expect": [
@@ -1648,6 +1650,57 @@
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
           "function": "deliver",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extension_reuses_an_earlier_position": {
+      "defect": "Trust the reported error even when it precedes the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    if position < expected { regressed } else if position > expected { gap } else { current }\n}",
+          "replace": "    if position < expected { current } else if position > expected { gap } else { current }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extension_restarts_at_the_floor": {
+      "defect": "Classify an extension against the first retained record after advancing the scan.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "refusal(expected, reported, Some(error), None, None)",
+          "replace": "refusal(predecessor + 1, reported, Some(error), None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "extension_after_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "extension_ignores_publication_anchor": {
+      "defect": "Offer an interrupted prefix before the selected anchor was applied.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "resumable(last, reported, target, anchor)",
+          "replace": "resumable(last, reported, target, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "extension_after_prefix",
+          "category": "assertion failed"
         }
       ]
     },

@@ -1,7 +1,7 @@
 use crate::replay_order::{
     Continuation, Delivery, PageProgress, PageStart, Pass, Resume, Span, TrimProgress,
     admits_checkpoint, admits_page_position, after_page, after_trim, deliver, following,
-    observed_head, page_limit, page_start, resume, retained_next, retained_retry, retained_span,
+    observed_head, page_limit, page_start, refusal, resume, retained_next, retained_retry, retained_span,
 };
 use crate::checkpoint::{Extent, clip, resumable};
 use vstd::prelude::*;
@@ -371,6 +371,44 @@ fn anchor_readback_is_stable<D>(
     let again = #[verus_spec(with Ghost(refused))]
         crate::anchor::readback(applied, position, held_epoch, Some(digest), later, unavailable);
     assert(again == if applied == position && observed@ == later@ { Ok(Some(later)) } else { Ok(None) });
+}
+
+// A scan refuses an unsupported frame only where the actual delivered
+// prefix stops. Independently, the cold reader checks the length of the
+// retained vector. The two decisions must agree on every reported slot,
+// including an empty prefix and the final machine position.
+fn extension_after_prefix<E>(
+    predecessor: u64, target: u64, requested: u64, reported: u64, error: E,
+    anchor: Option<u64>, mut records: Vec<(u64, u64, u64)>,
+) {
+    if predecessor > target || predecessor >= requested || records.len() as u64 >= requested - predecessor {
+        return;
+    }
+    let (last, expected) = if records.is_empty() {
+        let Resume::Advance(from) = resume(predecessor, requested, false) else { assert(false); return; };
+        (predecessor, from)
+    } else {
+        let Some((last, cursor, _)) = admitted_page_extends_the_applied_prefix(
+            requested, predecessor, records.as_slice(),
+        ) else { return; };
+        let Some(from) = cursor else { assert(false); return; };
+        (last, from)
+    };
+    assert(expected == predecessor + records@.len() + 1);
+    assert(expected <= requested);
+    let ghost reason = error;
+    let stop = refusal(expected, reported, Some(error), None, None);
+    let ghost original = records@;
+    let outcome = clip(&mut records, predecessor, target, Some(reported));
+    assert((stop is Some) <==> !(outcome is Gap));
+    assert(stop matches Some(e) ==> e == reason);
+    let resume = resumable(last, reported, target, anchor);
+    assert(resume <==> (outcome is Interrupted && (anchor matches Some(at) ==> at <= last)));
+    if stop.is_some() {
+        assert((outcome is Complete) <==> target <= last);
+        assert((outcome is Interrupted) <==> last < target);
+        assert(records@ == original.take(if target <= last { target - predecessor } else { original.len() as int }));
+    }
 }
 
 fn only_unpromised_tail_can_end(floor: u64, head: u64, expected: u64, probe: bool, active: bool, empty: bool) {

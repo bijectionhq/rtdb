@@ -2203,11 +2203,13 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements(
                 "multi-replay", "only a probe can finish below the requested position", original, (mutant,),
             )
-        for comparison in ("at < expected", "at > expected"):
-            self.check_rejected_replacements(
-                "multi-replay", "extension errors stop only at the requested occurrence",
-                comparison, ("false",),
-            )
+        self.check_rejected_replacements(
+            "multi-replay", "extension errors stop only at the requested occurrence",
+            "expected.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,",
+            ("at.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,",
+             "expected.0, at.0, ScanError::Gap, ScanError::Regressed, ScanError::Read(error),",
+             "expected.0, at.0, ScanError::Read(error), ScanError::Gap, ScanError::Regressed,"),
+        )
         ordered = "replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes)"
         self.check_rejected_replacements(
             "multi-replay", "the shared scan validates each position against its page and selected end",

@@ -176,6 +176,15 @@ pub(super) enum Delivery<T> {
     Corrupted,
 }
 
+/// A read failure belongs to its occurrence. Earlier and later failures
+/// cannot justify refusing the position that the caller requested.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if position < expected { regressed } else if position > expected { gap } else { current },
+))]
+pub(super) fn refusal<T>(expected: u64, position: u64, current: T, regressed: T, gap: T) -> T {
+    if position < expected { regressed } else if position > expected { gap } else { current }
+}
+
 /// The payload and cursor move together. No rejected occurrence supplies either.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if position < expected {
@@ -192,13 +201,7 @@ pub(super) fn deliver<T>(
     floor: u64, page_head: u64, target: u64, expected: u64, position: u64, payload: T,
 ) -> Delivery<T> {
     if !admits_page_position(floor, page_head, target, expected, position) {
-        return if position < expected {
-            Delivery::Regressed
-        } else if position > expected {
-            Delivery::Gap
-        } else {
-            Delivery::Corrupted
-        };
+        return refusal(expected, position, Delivery::Corrupted, Delivery::Regressed, Delivery::Gap);
     }
     match after_page(expected, position, target) {
         PageProgress::Complete => Delivery::Record(payload, None),

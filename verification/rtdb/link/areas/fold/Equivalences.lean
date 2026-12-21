@@ -155,11 +155,16 @@ theorem link_observed_head (previous : Option Nat) (head : Nat) :
     simp [observed_head, RTDB.Log.Page.observedHead]
     split <;> omega
 
+theorem link_refusal {E : Type} [Nonempty E] (expected position : Nat) (current regressed gap : E) :
+    refusal expected position current regressed gap =
+      RTDB.Recovery.Tail.refusal expected position current regressed gap := by
+  simp [refusal, RTDB.Recovery.Tail.refusal, gt_iff_lt]
+
 theorem link_deliver {E : Type} [Nonempty E]
     (floor head target expected position : Nat) (payload : E) (bounded : target < 2 ^ 64) :
     deliver floor head target expected position payload =
       RTDB.Recovery.Tail.deliverRecord floor head target expected position payload := by
-  unfold deliver RTDB.Recovery.Tail.deliverRecord
+  unfold deliver RTDB.Recovery.Tail.deliverRecord RTDB.Recovery.Tail.refusal
   by_cases admitted : Logkeeper.Fold.Fold.admitsPagePosition floor head target expected position = true
   · rw [ite_eq_left admitted]
     obtain ⟨floor0, lo, hi, upper, same⟩ := RTDB.Recovery.Tail.admits_iff.mp admitted
@@ -209,6 +214,7 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
 #print axioms link_retained_retry
 #print axioms RTDB.Log.Retained.completed
 #print axioms link_resume
+#print axioms link_refusal
 #print axioms link_deliver
 #print axioms link_admits_checkpoint
 #print axioms link_after_page

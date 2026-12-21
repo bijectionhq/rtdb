@@ -63,15 +63,23 @@ inductive RecordDelivery (E : Type) where
   | gap
   | torn
 
+def refusal (expected position : Nat) (current regressed gap : E) : E :=
+  if position < expected then regressed
+  else if expected < position then gap
+  else current
+
+theorem refusal_current (expected position : Nat) (error : E) :
+    refusal expected position (some error) none none = some error ↔ position = expected := by
+  unfold refusal
+  split <;> (try split) <;> simp <;> omega
+
 def deliverRecord (floor head target expected position : Nat) (payload : E) : RecordDelivery E :=
   if admitsPagePosition floor head target expected position then
     match afterPage expected position target with
     | .complete => .record payload none
     | .fetch next => .record payload (some next)
     | .unavailable => .gap
-  else if position < expected then .regressed
-  else if expected < position then .gap
-  else .torn
+  else refusal expected position .torn .regressed .gap
 
 /-- Validate the new page before looking at its first position. On later
 records of the same page the header remains valid and the cursor advances. -/
@@ -262,7 +270,7 @@ theorem unchanged_iff {applied heldFloor floor head : Nat} {records : List (Nat 
           simp [deliverRecord, ok, afterPage_admitted (Nat.le_refl p)] at accepted
           exact ⟨same.1, same.2, same.2 ▸ positive, same.2 ▸ retained, by rw [accepted]⟩
         · by_cases before : p < applied <;> by_cases after : applied < p <;>
-            simp [deliverRecord, ok, before, after] at accepted
+            simp [deliverRecord, refusal, ok, before, after] at accepted
       · cases accepted
   · rintro ⟨rfl, rfl, positive, retained, rfl⟩
     have ok := admits_iff.mpr ⟨positive, retained, Nat.le_refl _, Nat.le_refl _, rfl⟩
@@ -371,7 +379,7 @@ theorem scan_cons (target expected : Nat) (r : Read E) (rest : List (Read E))
     · rw [ite_eq_right done, ite_eq_right done]
       cases tail : scan target (expected + 1) rest <;> simp [Except.map, tail] <;> exact eq_comm
   · rw [iff_false_intro adm, false_and, iff_false]
-    unfold step deliverRecord
+    unfold step deliverRecord refusal
     rw [ite_eq_right adm]
     cases Log.Page.start r.floor r.head expected false false <;>
       by_cases lt : r.position < expected <;> by_cases gt : expected < r.position <;>

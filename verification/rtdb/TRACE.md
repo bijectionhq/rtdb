@@ -1471,6 +1471,11 @@ Verus checks the actual truncation and `clipped_deliveries` shows it preserves e
 An unsupported frame ends lookahead when it lies beyond the target.
 Handing off an interrupted replay requires adjacency to the applied state, a stop within the target and a reached anchor.
 The links for `extent` and `resumable` connect those decisions to `Tail.interrupted_handoff`.
+`replay_order::refusal` handles both invalid record positions and unsupported openings.
+`link_refusal` and `Tail.refusal_current` preserve the original error exactly at the requested position.
+Verus `extension_after_prefix` derives the first unread position from the delivered vector or the empty scan's initial cursor.
+It checks that the cold reader independently classifies the same extension, clips exactly beyond the target and withholds an interrupted handoff until the selected anchor was reached.
+The host still supplies the error kind, selected anchor, page bytes and applied state.
 `Tail.release_iff` characterizes success for both warm and cold readers.
 
 `Tail.readRetained` consumes the nonempty page replies and the end, trim, extension or empty reply of each pass, computing the next obligation and the retained vector.
@@ -1485,6 +1490,7 @@ Logkeeper `SealedPage.predecessor_probe` at `85ba3c0b07902fe7f13ab3fb72ae536fb49
 `Tail.empty_response` distinguishes a legitimate empty probe from a hole at a promised position using the selected segment base and the provider's empty-page contract.
 The provider must respect the request limit and supply authentic contiguous positions.
 Logkeeper `verification/verus/read_page/laws.rs` at `0215f506173edcae015be34a714e9bd4d72e2169` proves the response shape for the supplied cut.
+Logkeeper `verification/verus/read_page/cut.rs` at `f73d5f739c79e0744767596cac7b47893b96b5c9` connects a fenced quorum member to the required recorded end and replay.
 These upstream results are references only.
 The asynchronous cut, quorum provenance and record projection still require a cross-repository proof.
 `Tail.retained_range` derives the final page cover for both completed and interrupted drains.

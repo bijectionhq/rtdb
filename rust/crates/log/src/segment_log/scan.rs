@@ -126,9 +126,9 @@ where
             let next = match read(expected, limit).await {
                 Ok(next) => next,
                 Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
-                // An unsupported opening can stop replay only at the first unread slot.
-                Err(SegmentLogError::Extension { at, .. }) if at < expected => return Err(ScanError::Regressed),
-                Err(SegmentLogError::Extension { at, .. }) if at > expected => return Err(ScanError::Gap),
+                Err(error @ SegmentLogError::Extension { at, .. }) => return Err(replay_order::refusal(
+                    expected.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,
+                )),
                 Err(error) => return Err(ScanError::Read(error)),
             };
             match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.active, next.records.is_empty()) {

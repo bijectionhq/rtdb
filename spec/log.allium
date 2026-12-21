@@ -261,6 +261,7 @@
 -- Equal bodies at distinct LSNs each advance the cursor once.
 -- A trim discards the attempt, preserving the promised end.
 -- An unsupported opening stops replay only at the first unread position, with earlier positions regressed and later ones gaps.
+-- The original refusal is preserved at that position, and the checkpoint extent computed from the delivered vector independently agrees on the same position.
 -- An empty tail probe below the next LSN cannot discharge a promised position.
 -- Validate the reported floor and head before interpreting an empty page.
 -- A zero floor or a head below the floor predecessor is corrupt even on a probe.
