@@ -27,10 +27,21 @@ mod fixtures;
 
 use fixtures::hosted_cell::{DEFAULT_MEMORY_BYTES, HostedCell};
 use rtdb_tx::{transact::{Cell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window}, valid_time::ValidTime};
-use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{id::{EntityId, TableRef}, error::{Anomaly, Kind, Result}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+pub const WRITER_RETRIES: u64 = 16;
+
+pub fn transient_writer_error(error: &Anomaly) -> bool {
+    matches!(error.kind, Kind::Unavailable(_) | Kind::Interrupted(_) | Kind::Route(_))
+        || error.code == rtdb_writer::errors::ROOT_OVERTAKEN
+}
+
+pub async fn writer_backoff(attempt: u64) {
+    tokio::time::sleep(Duration::from_millis(10 * (attempt + 1).min(10))).await;
+}
 
 /// A configured local `rtdb` principal with default read-write policy for node integration tests.
 pub async fn principal() -> Arc<rtdb_auth::Principal> {
@@ -209,11 +220,25 @@ impl Placed {
         }
     }
 
+    async fn open_writer_with_retry(&self, db_id: Uuid, writer_node: u8) -> rtdb_writer::WriterHandle {
+        let mut retries = 0;
+        loop {
+            match self.cell.try_writer(db_id, writer_node).await {
+                Ok(writer) => return writer,
+                Err(error) if retries < WRITER_RETRIES && transient_writer_error(&error) => {
+                    writer_backoff(retries).await;
+                    retries += 1;
+                }
+                Err(error) => panic!("opening writer {writer_node} for {db_id} after {retries} retries: {error:?}"),
+            }
+        }
+    }
+
     /// Attaches an already-created database (e.g. a fork child) under `name`.
     pub async fn attach_existing(&self, name: &str, db_id: Uuid) -> Arc<Database> {
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
-        let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
+        let seat = Arc::new(Seat::new(self.open_writer_with_retry(db_id, writer_node).await));
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
         let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
@@ -282,15 +307,7 @@ impl Placed {
                 db_id
             }
         };
-        let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
-        let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
-        let seat = Arc::new(Seat::new(self.cell.writer(db_id, writer_node).await));
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
-        let permit = self.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");
-        let placement = AttachmentGeneration { database: db_id, writer_epoch: u64::try_from(epoch).unwrap() };
-        let database = self.node.attach_hosted(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
-        self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving, seat });
-        database
+        self.attach_existing(name, db_id).await
     }
 
     /// Detaches `name`, shuts its writer down and attaches it again under a writer that fails over from it, which opens
@@ -377,14 +394,10 @@ impl Placed {
         }
     }
 
-    pub async fn apply_job(&self, name: &str, request: JobRequest) -> Option<Decision> {
-        let reply = self.jobs.dispatch(request.clone()).await.unwrap()?;
-        let seat = self.seat(name);
-        match seat.maintenance().accept_job(request, reply).await {
-            Ok(decision) => decision,
-            Err(err) if err.code.name == "rtdb/root-overtaken" => None,
-            Err(err) => panic!("apply_job accept_job failed unexpectedly: {err:?}"),
-        }
+    /// Surface transient failures so the planner can retry with a current root and writer epoch.
+    pub async fn apply_job(&self, name: &str, request: JobRequest) -> Result<Option<Decision>> {
+        let Some(reply) = self.jobs.dispatch(request.clone()).await? else { return Ok(None) };
+        self.seat(name).maintenance().accept_job(request, reply).await
     }
 
     /// `name`'s applied head, as its writer last folded it.

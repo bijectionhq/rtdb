@@ -65,7 +65,7 @@ mod placed;
 #[path = "support/shrink.rs"]
 mod shrink;
 use history_law::{Row, Version};
-use placed::Placed;
+use placed::{Placed, WRITER_RETRIES, transient_writer_error, writer_backoff};
 
 const DB: &str = "rtdb";
 /// The erasure incidents that report a keeper-witnessed deadline missed, by `PhysicalErasure`'s deadline verdict.
@@ -519,10 +519,12 @@ impl World {
 
     async fn compact_traced(&self, label: &str) {
         let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
-        let (seat, db_id) = (self.placed.seat(DB), self.placed.database_id(DB));
+        let db_id = self.placed.database_id(DB);
         let cancellation = tokio_util::sync::CancellationToken::new();
         let mut applied_at_root: BTreeMap<((u64, [u8; 32]), String), (usize, Option<rtdb_maintenance::jobs::JobRoot>)> = BTreeMap::new();
-        for pass in 0..128usize {
+        let mut retries = 0;
+        'plan: for pass in 0..128usize {
+            let seat = self.placed.seat(DB);
             let Some(root) = seat.maintenance().job_root().await.unwrap() else { return };
             let comp = self.placed.cell.jobs().compaction_requests(db_id, root).await.unwrap();
             let art = self.placed.cell.jobs().artefact_requests(db_id, root, &cancellation).await.unwrap();
@@ -542,7 +544,16 @@ impl World {
                 if verbose {
                     eprintln!("[sim_model seed={}] {label} pass={pass} dispatch {request:?}", self.seed);
                 }
-                let decision = self.placed.apply_job(DB, request.clone()).await;
+                let decision = match self.placed.apply_job(DB, request.clone()).await {
+                    Ok(decision) => decision,
+                    Err(error) if retries < WRITER_RETRIES && transient_writer_error(&error) => {
+                        // The job's upload lease and epoch belong to the old plan.
+                        self.retry_writer(retries).await;
+                        retries += 1;
+                        continue 'plan;
+                    }
+                    Err(error) => panic!("seed {}: {label} applying {request:?}: {error:?}", self.seed),
+                };
                 if verbose {
                     eprintln!("[sim_model seed={}] {label} pass={pass} decision={decision:?}", self.seed);
                 }
@@ -582,11 +593,13 @@ impl World {
 
     async fn flush_checked(&self, label: &str) {
         self.sync_keeper_clock();
-        for attempt in 0..3u8 {
+        let mut retries = 0;
+        let mut coverage_retries = 0;
+        loop {
             match self.placed.seat(DB).maintenance().retained_root(None).await {
                 Ok(_) => return,
                 Err(error)
-                    if attempt < 2
+                    if coverage_retries < 2
                         && error.code == rtdb_fold_persisted::errors::BASIS_RETIRED
                         && error.message.as_deref() == Some("No retained root covers the requested position") =>
                 {
@@ -594,6 +607,11 @@ impl World {
                     // writer's opened root withheld; settle erasures and retry so a fresh root covers it.
                     self.run_erasure_and_reclaim().await;
                     self.sync_keeper_clock();
+                    coverage_retries += 1;
+                }
+                Err(error) if retries < WRITER_RETRIES && transient_writer_error(&error) => {
+                    self.retry_writer(retries).await;
+                    retries += 1;
                 }
                 Err(error) => {
                     let db_id = self.placed.database_id(DB);
@@ -776,6 +794,19 @@ impl World {
     async fn restart(&self) {
         self.placed.restart(DB).await;
         self.lease.lock().unwrap().reboot();
+    }
+
+    async fn reattach_if_stepped_down(&self) {
+        if !self.placed.seat(DB).handle().is_writer().await {
+            self.sync_keeper_clock();
+            self.restart().await;
+        }
+    }
+
+    async fn retry_writer(&self, attempt: u64) {
+        writer_backoff(attempt).await;
+        self.sync_keeper_clock();
+        self.reattach_if_stepped_down().await;
     }
 
     /// Collection passes over the quiescent database after every lease has passed, until one deletes nothing and owes
@@ -1518,11 +1549,30 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
             clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
         }
         let steps = maintenance(Arc::clone(&world), Arc::clone(&plan)).await;
-        while let Some(joined) = clients.join_next().await {
-            joined.unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
-        }
+        let drained = tokio_util::sync::CancellationToken::new();
+        let drain = async {
+            while let Some(joined) = clients.join_next().await {
+                joined.unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
+            }
+            drained.cancel();
+        };
+        // Maintenance has handed off sole ownership of restarts. Finish any in-flight
+        // reattachment even if the last client exits between detach and attach.
+        let supervise = async {
+            if !fault_disk { return; }
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = drained.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(10)) => world.reattach_if_stepped_down().await,
+                }
+            }
+        };
+        tokio::join!(biased; drain, supervise);
         if fault_disk {
             keepers.set_disk_faults_enabled(false);
+            // The final client may have triggered a step-down just before cancellation.
+            world.reattach_if_stepped_down().await;
             let stats = keepers.disk_stats();
             if stats.misdirected_reads + stats.misdirected_writes > 0 {
                 world.reached("simdisk_misdirected_io_injected");
@@ -2187,8 +2237,8 @@ fn sim_model_seed_replays_bit_for_bit_identically() {
 
 #[test]
 fn pinned_wave1_to_3_regression_seeds() {
-    // Historical failing seeds from DST Waves 1–5 that uncovered real RTDB bugs.
-    for seed in [1u64, 24, 45, 56, 64, 70, 84, 89, 93, 106, 169, 285, 401, 1818] {
+    // Historical failing seeds through DST Wave 6C.
+    for seed in [1u64, 24, 45, 56, 64, 70, 84, 89, 93, 106, 169, 239, 285, 401, 431, 1818] {
         let outcome = run_seed(seed, Steps::Fixed);
         assert!(
             outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
