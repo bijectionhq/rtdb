@@ -146,7 +146,10 @@ impl<'a> Scope<'a> {
         if !retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace) {
             return None;
         }
-        let (payload, fields) = body::decode(body.wire.as_slice())?;
+        // The aligned owner refuses all critical extensions.
+        proof { body::first_tag(body.wire@); }
+        let ordinary = framing::aligned(body.wire.as_slice())?;
+        let (payload, fields) = body::decode(ordinary)?;
         let known = payload == body.payload.as_slice();
         proof { if known { assert(payload@ =~= body.payload@); } }
         if !known || !retained::same_slot(key, self.namespace, body.key.as_slice(), fields.namespace)

@@ -3593,14 +3593,17 @@ class TransactionShellTests(ShellCase):
 
     def test_receipt_extension_keeps_the_wire_and_runtime_route(self):
         for law, original, mutant in (
-            ("retained transaction framing copies the extension bytes exactly",
-             "bytes.extend(extension);", "bytes.extend([0; 32]);"),
+            ("transaction records and stored receipts frame the same extension bytes",
+             "extension::attach(receipt.extension.as_deref(), encoded)", "extension::attach(None, encoded)"),
             ("base replay asks the installed runtime for the receipt route and counter owner",
              "route.coordinator.unwrap_or(route.anchor_owner)", "route.coordinator.unwrap_or(ShardId::HOME)"),
-            ("the installed record facts supply the retained receipt extension boundary",
-             "let end = facts.receipt_extension_len(bytes)?;", "let end = (bytes[15] as usize) * 4 + 16;"),
-            ("stored receipt reads verify a retained opening through the installed facts",
-             "facts.validate_receipt_extension(extension, receipt.basis.position())?;", ""),
+            ("the installed interpreter can deny the extension before the record opens",
+             "extension::split(bytes, || facts.require_extension())", "extension::split(bytes, || Ok(()))"),
+            ("the interpreter validates the exact opening at the receipt basis for both callers",
+             "extension::admit(opening, basis.position(),", "extension::admit(opening, 0,"),
+            ("stored rows use the same opening and receipt decoder as transaction records",
+             "super::outcome::receipt_of(Some(crate::family::decode(payload)?), extension, facts)",
+             "super::outcome::receipt_of(Some(crate::family::decode(payload)?), None, facts)"),
         ):
             self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
 

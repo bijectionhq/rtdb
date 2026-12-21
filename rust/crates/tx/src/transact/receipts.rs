@@ -81,18 +81,14 @@ impl StoredReceipt {
             receipt.encode(&mut bytes).ok()?;
             Some(bytes)
         }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))?;
-        Ok(super::outcome::with_extension(&self.receipt, encoded))
+        super::outcome::with_extension(&self.receipt, encoded)
     }
 
     /// The receipt a row's body holds. The row identity supplies its anchor.
     pub(crate) fn decode(bytes: &[u8], anchor: Place, facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = super::outcome::split_extension(bytes, facts)?;
         let (payload, fields) = body::decode(bytes).ok_or_else(invalid_record)?;
-        let mut receipt = super::outcome::receipt_of(Some(crate::family::decode(payload)?))?;
-        if let Some(extension) = &extension {
-            facts.validate_receipt_extension(extension, receipt.basis.position())?;
-        }
-        receipt.extension = extension;
+        let receipt = super::outcome::receipt_of(Some(crate::family::decode(payload)?), extension, facts)?;
         Ok(Self {
             receipt,
             fingerprint: fields.fingerprint,

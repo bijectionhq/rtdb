@@ -3,7 +3,8 @@
 //! A record's bytes are its `rtdb.tx.TransactionRecord` message, which its entry's `TxBatch` section embeds and a
 //! cross-shard share carries whole; a receipt row's body is its `rtdb.tx.StoredReceipt` message. Neither carries a
 //! version byte: the family's schema identity is the `TxBatch` section's derived `SchemaId`, which a leader admits
-//! through `SchemaAdmitted` before it writes the family.
+//! through `SchemaAdmitted` before it writes the family. Either message can
+//! carry one critical extension before its nonzero first field.
 
 use prost::Message;
 use rtdb_format::log_record::RecordFacts;
@@ -44,8 +45,7 @@ impl TransactionRecord {
             return Err(invalid_record());
         }
         let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
-        let mut receipt = receipt_of(message.receipt)?;
-        receipt.extension = extension;
+        let mut receipt = receipt_of(message.receipt, extension, facts)?;
         if receipt.adapter.is_some() {
             return Err(invalid_record());
         }
@@ -155,23 +155,13 @@ impl ResolvedTransact {
     }
 }
 
-// A placed Xact share or its receipt may carry this envelope. Zero cannot start a protobuf
-// message, so ordinary transactions and the TxBatch schema keep their existing bytes.
-const XACT_RECEIPT: &[u8] = b"\0rtdb/xact-receipt/v1\0";
-
-pub(super) fn with_extension(receipt: &Receipt, encoded: Vec<u8>) -> Vec<u8> {
-    let Some(extension) = &receipt.extension else { return encoded };
-    let mut bytes = XACT_RECEIPT.to_vec();
-    bytes.extend(extension);
-    bytes.extend(encoded);
-    bytes
+pub(super) fn with_extension(receipt: &Receipt, encoded: Vec<u8>) -> Result<Vec<u8>> {
+    extension::attach(receipt.extension.as_deref(), encoded)
+        .ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot frame the transaction or stored receipt"))
 }
 
-pub(super) fn split_extension<'a>(bytes: &'a [u8], facts: &dyn RecordFacts) -> Result<(Option<Vec<u8>>, &'a [u8])> {
-    let Some(bytes) = bytes.strip_prefix(XACT_RECEIPT) else { return Ok((None, bytes)) };
-    let end = facts.receipt_extension_len(bytes)?;
-    let (extension, body) = bytes.split_at_checked(end).ok_or_else(invalid_record)?;
-    Ok((Some(extension.to_vec()), body))
+pub(super) fn split_extension<'a>(bytes: &'a [u8], facts: &dyn RecordFacts) -> Result<(Option<&'a [u8]>, &'a [u8])> {
+    extension::split(bytes, || facts.require_extension())?.ok_or_else(invalid_record)
 }
 
 /// Encodes `tx` for an entry's `TxBatch` payload without cloning `tx` or `tx.receipt`:
@@ -202,7 +192,7 @@ fn encode_tx(tx: &ResolvedTransact, include_metadata: bool) -> Result<Vec<u8>> {
         dated_units: tx.dated_units().iter().map(dated_work::unit_message).collect(),
         receipt_units: tx.receipt_units.iter().cloned().collect(),
     };
-    Ok(with_extension(&tx.receipt, message.encode_to_vec()))
+    with_extension(&tx.receipt, message.encode_to_vec())
 }
 
 /// `receipt` as the family carries it, its adapter evidence included where it has some.
@@ -241,9 +231,12 @@ fn receipt_with_adapter(receipt: &Receipt, include_adapter: bool) -> Result<prot
 }
 
 /// The receipt [`receipt`] carried.
-pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
+pub(super) fn receipt_of(receipt: Option<proto::Receipt>, opening: Option<&[u8]>, facts: &dyn RecordFacts) -> Result<Receipt> {
     let receipt = required(receipt, "a receipt")?;
     let basis = cut_of(receipt.basis)?;
+    let extension = extension::admit(opening, basis.position(), |data, position| {
+        facts.validate_receipt_extension(data, position)
+    })?;
     let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
     let head = evidence_head(Cut { basis, system_time });
     let decoded = Receipt {
@@ -256,7 +249,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
-        extension: None, admission: None,
+        extension, admission: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
     };
     check_adapter_receipt(&decoded)?;
@@ -925,10 +918,6 @@ mod tests {
             fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
                 Err(extension_unsupported())
             }
-            fn receipt_extension_len(&self, bytes: &[u8]) -> Result<usize> {
-                assert!(bytes.starts_with(OPENING));
-                Ok(OPENING.len())
-            }
             fn validate_receipt_extension(&self, bytes: &[u8], basis: u64) -> Result<()> {
                 if bytes != OPENING || basis != 3 {
                     return Err(invalid_record());
@@ -939,14 +928,27 @@ mod tests {
 
         let mut tx = record(Vec::new(), Metadata::default());
         let ordinary = TransactionRecord::Tx(tx.clone()).encode().unwrap();
-        assert!(!ordinary.starts_with(XACT_RECEIPT));
+        assert_ne!(ordinary[0], 0);
         tx.receipt.extension = Some(OPENING.to_vec());
         let bytes = TransactionRecord::Tx(tx.clone()).encode().unwrap();
-        assert_eq!(&bytes[XACT_RECEIPT.len() + OPENING.len()..], ordinary.as_ref());
+        assert_eq!(&bytes[..2], &[0, OPENING.len() as u8]);
+        assert_eq!(&bytes[2..2 + OPENING.len()], OPENING);
+        assert_eq!(&bytes[2 + OPENING.len()..], ordinary.as_ref());
         assert_eq!(TransactionRecord::decode(&bytes, &AlignedRecordFacts).unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
         let TransactionRecord::Tx(replayed) = TransactionRecord::decode(&bytes, &InstalledFacts).unwrap();
         assert_eq!(replayed.receipt.extension, tx.receipt.extension);
+        let mut damaged = bytes.to_vec();
+        damaged[2] ^= 1;
+        assert_eq!(TransactionRecord::decode(&damaged, &InstalledFacts).unwrap_err().code, invalid_record().code);
+        let mut wrong_basis = tx.clone();
+        wrong_basis.receipt.basis = Basis::new([7; 16], 4);
+        let mismatch = TransactionRecord::Tx(wrong_basis).encode().unwrap();
+        assert_eq!(TransactionRecord::decode(&mismatch, &InstalledFacts).unwrap_err().code, invalid_record().code);
+        let mut nonminimal = bytes.to_vec();
+        nonminimal[1] |= 0x80;
+        nonminimal.insert(2, 0);
+        assert_eq!(TransactionRecord::decode(&nonminimal, &InstalledFacts).unwrap_err().code, invalid_record().code);
 
         use super::super::receipts::StoredReceipt;
         let mut retained = StoredReceipt::of(tx.receipt.clone(), &tx).unwrap();
@@ -954,6 +956,7 @@ mod tests {
         assert_eq!(StoredReceipt::decode(&row, tx.anchor(), &AlignedRecordFacts).unwrap_err().code,
             rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
         assert_eq!(StoredReceipt::decode(&row, tx.anchor(), &InstalledFacts).unwrap().receipt.extension, tx.receipt.extension);
+        assert!(StoredReceipt::decode(&[&row[..2 + OPENING.len()], &row].concat(), tx.anchor(), &InstalledFacts).is_err());
         retained.receipt.basis = Basis::new([7; 16], 4);
         assert_eq!(StoredReceipt::decode(&retained.encode().unwrap(), tx.anchor(), &InstalledFacts).unwrap_err().code, invalid_record().code);
     }
@@ -1065,7 +1068,7 @@ mod tests {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
             armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
-        assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
+        assert_eq!(receipt_of(Some(receipt(&stored).unwrap()), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
     }
 
     #[test]
@@ -1127,13 +1130,13 @@ mod tests {
             let stored = Receipt { outcome, adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             let mut contradictory = receipt(&stored).unwrap();
             contradictory.outcome = Some(super::outcome(&Outcome::Otherwise { failed: vec![0] }).unwrap());
-            assert!(receipt_of(Some(contradictory)).is_err());
+            assert!(receipt_of(Some(contradictory), None, &rtdb_format::log_record::AlignedRecordFacts).is_err());
             if matches!(stored.adapter, Some(Evidence::Applied { .. })) {
                 let mut changed = stored.clone();
                 changed.system_time = Timestamp(31);
                 assert!(receipt(&changed).is_err());
             }
-            assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
+            assert_eq!(receipt_of(Some(receipt(&stored).unwrap()), None, &rtdb_format::log_record::AlignedRecordFacts).unwrap(), stored);
         }
         assert!(evidence(&Evidence::Unrecorded(Refusal::KeyConflict)).is_err(), "an unrecorded refusal is never stored");
     }

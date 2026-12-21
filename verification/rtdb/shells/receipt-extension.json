@@ -5,8 +5,9 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "retained transaction framing copies the extension bytes exactly": "let Some\\(extension\\) = &receipt\\.extension else \\{ return encoded \\};\\s*let mut bytes = XACT_RECEIPT\\.to_vec\\(\\);\\s*bytes\\.extend\\(extension\\);\\s*bytes\\.extend\\(encoded\\);[\\s\\S]*?let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(\\(Some\\(extension\\.to_vec\\(\\)\\), body\\)\\)",
-        "the installed record facts supply the retained receipt extension boundary": "let Some\\(bytes\\) = bytes\\.strip_prefix\\(XACT_RECEIPT\\) else \\{ return Ok\\(\\(None, bytes\\)\\) \\};\\s*let end = facts\\.receipt_extension_len\\(bytes\\)\\?;\\s*let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;"
+        "transaction records and stored receipts frame the same extension bytes": "pub\\(super\\) fn with_extension\\(receipt: &Receipt, encoded: Vec<u8>\\) -> Result<Vec<u8>> \\{\\s*extension::attach\\(receipt\\.extension\\.as_deref\\(\\), encoded\\)[\\s\\S]*?with_extension\\(&tx\\.receipt, message\\.encode_to_vec\\(\\)\\)",
+        "the installed interpreter can deny the extension before the record opens": "let \\(extension, bytes\\) = split_extension\\(bytes, facts\\)\\?;\\s*let message: proto::TransactionRecord = family::decode\\(bytes\\)\\?;[\\s\\S]*?let mut receipt = receipt_of\\(message\\.receipt, extension, facts\\)\\?;[\\s\\S]*?extension::split\\(bytes, \\|\\| facts\\.require_extension\\(\\)\\)\\?\\.ok_or_else\\(invalid_record\\)",
+        "the interpreter validates the exact opening at the receipt basis for both callers": "fn receipt_of\\(receipt: Option<proto::Receipt>, opening: Option<&\\[u8\\]>, facts: &dyn RecordFacts\\)[\\s\\S]*?let basis = cut_of\\(receipt\\.basis\\)\\?;\\s*let extension = extension::admit\\(opening, basis\\.position\\(\\), \\|data, position\\| \\{\\s*facts\\.validate_receipt_extension\\(data, position\\)\\s*\\}\\)\\?;[\\s\\S]*?extension, admission: None,"
       }
     },
     {
@@ -25,7 +26,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "stored receipt reads verify a retained opening through the installed facts": "if let Some\\(extension\\) = &extension \\{\\s*facts\\.validate_receipt_extension\\(extension, receipt\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*receipt\\.extension = extension;"
+        "stored rows use the same opening and receipt decoder as transaction records": "super::outcome::with_extension\\(&self\\.receipt, encoded\\)[\\s\\S]*?let \\(extension, bytes\\) = super::outcome::split_extension\\(bytes, facts\\)\\?;\\s*let \\(payload, fields\\) = body::decode\\(bytes\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let receipt = super::outcome::receipt_of\\(Some\\(crate::family::decode\\(payload\\)\\?\\), extension, facts\\)\\?;"
       }
     }
   ]

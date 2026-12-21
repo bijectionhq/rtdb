@@ -80,6 +80,9 @@
 -- The transaction carries the direct answer in its submit frame, whereas the retained body embeds adapter evidence.
 -- A retired-sources refusal is recognizable without a frame.
 -- A comparable body needs its own fingerprint and any installed receipt extension must validate at its recorded position.
+-- Transaction records and retained rows use the same critical extension. A leading zero introduces one minimal
+-- unsigned length and exactly that many bytes before a nonempty protobuf message starting with a nonzero tag.
+-- An interpreter may refuse the exact opening at the receipt basis. It cannot change where the message starts.
 -- StoredReceipt admits a single ordered outer encoding. The length of its embedded Receipt is minimal.
 -- A required 32-byte fingerprint precedes the optional 32-byte namespace and optional 32-byte publication intent.
 -- Repetitions, unknown fields and incomplete fields invalidate the whole body before any comparison.

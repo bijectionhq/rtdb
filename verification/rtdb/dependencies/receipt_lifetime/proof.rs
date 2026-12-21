@@ -12,6 +12,12 @@ mod submessage;
 #[path = "../../../../rust/crates/tx/src/transact/receipts/body.rs"]
 mod body;
 
+#[path = "../../../../rust/crates/tx/src/transact/extension.rs"]
+mod extension;
+
+#[path = "../../../../verification/verus/receipt_visibility/framing.rs"]
+mod framing;
+
 #[path = "../../../../verification/verus/receipt_visibility/storage.rs"]
 mod storage;
 
@@ -366,6 +372,8 @@ fn one_decision<R>(
         assert(body::size(payload@.len() as u64, fields) > isize::MAX);
         return;
     };
+    proof { body::first_tag(wire@); }
+    let Some(wire) = extension::attach(None, wire) else { assert(false); return; };
     let rows: [Event<Recorded<R>, ()>; 1] = [
         Event {
             op: Operation::Put(Recorded {
