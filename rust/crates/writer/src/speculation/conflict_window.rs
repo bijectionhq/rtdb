@@ -464,6 +464,12 @@ mod tests {
         assert_eq!(window.judge_window(&premise_at_1, &reads).unwrap(), WindowVerdict::Clean);
         assert!(window.admit_conflict_window(&premise_at_1, &mut reads).unwrap());
 
+        let (_, mut empty_range) = prefetch_empty_head(&BTreeSet::from([
+            ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() },
+        ])).await;
+        assert_eq!(window.judge_window(&premise_at_1, &empty_range).unwrap(), WindowVerdict::Conflict);
+        assert!(!window.admit_conflict_window(&premise_at_1, &mut empty_range).unwrap());
+
         // Intervening write at position 2 touches row 1 (direct ReadFootprint point conflict).
         let (fp2, w2) = staged_row_write(&memory, &table, 2, 1, PlacementClass::Home, None);
         window.record_written(fp2, w2);
