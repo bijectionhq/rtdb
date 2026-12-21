@@ -142,19 +142,26 @@ theorem gap_forces_head_read (stand : Stand) (later : List (Option Nat))
   apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
   simp [excludesFence, gap_persists, observeSuspend]
 
-theorem local_excludes_silence {stand : Stand} {checked quietUs holderRate trueUs silentUs : Nat}
+/-- Compare the keeper's silence in any positive number of ticks per
+microsecond, including native nanoseconds. Only the local elapsed duration
+is rounded up for the lease check. -/
+theorem local_excludes_silence {stand : Stand}
+    {checked quietUs holderRate trueTicks silentTicks ticks : Nat}
+    (unitPos : 0 < ticks)
     (localUse : excludesFence stand checked quietUs holderRate)
     (holder : ∀ sent, stand.acknowledgedSend = some sent →
-      trueUs * (Logkeeper.ProtocolBasis.rateScale - holderRate) * 1000 ≤
-        (checked - sent) * 1000000)
-    (keeper : silentUs * Logkeeper.ProtocolBasis.rateScale ≤
-      trueUs * (Logkeeper.ProtocolBasis.rateScale + stand.signedRate)) :
-    silentUs + Logkeeper.ProtocolBasis.leasePrecisionUs < quietUs := by
+      trueTicks * (Logkeeper.ProtocolBasis.rateScale - holderRate) * 1000 ≤
+        ticks * (checked - sent) * Logkeeper.ProtocolBasis.rateScale)
+    (keeper : silentTicks * Logkeeper.ProtocolBasis.rateScale ≤
+      trueTicks * (Logkeeper.ProtocolBasis.rateScale + stand.signedRate)) :
+    silentTicks + ticks * Logkeeper.ProtocolBasis.leasePrecisionUs < ticks * quietUs := by
   obtain ⟨_, _, _, _, _, sent, ack, _, live⟩ := localUse
-  refine headLeaseHoldsUs_excludes_silent_fence ?_ keeper live
-  have raw := holder sent ack
-  unfold Logkeeper.ProtocolBasis.rateScale at *
-  omega
+  refine headLeaseHoldsUs_excludes_silent_fence unitPos ?_ keeper live
+  apply Nat.le_of_mul_le_mul_right _ (by decide : 0 < 1000)
+  have rounded : checked - sent ≤ ((checked - sent + 999) / 1000) * 1000 := by omega
+  refine Nat.le_trans (holder sent ack) ?_
+  rw [Nat.mul_right_comm (ticks * _) Logkeeper.ProtocolBasis.rateScale 1000, Nat.mul_assoc ticks _ 1000]
+  exact Nat.mul_le_mul_right _ (Nat.mul_le_mul_left ticks rounded)
 
 example : headLeaseHoldsUs ((1 + 999) / 1000) 1001 0 0 = false ∧
     headLeaseHoldsUs 0 1001 0 0 = true := by decide
