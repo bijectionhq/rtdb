@@ -1,3 +1,4 @@
+import Logkeeper.FiniteRenewal
 import RTDB.System.Compose.Allocation
 import RTDB.System.Multi.ThirdTenure
 import RTDB.System.Multi.PhysicalRetirement
@@ -139,5 +140,106 @@ theorem grant {D V : Type} {H : D → R → D} {d0 : D}
     held.segment held.absent held.draw epoch wf current calls turn delivery observed sent
   exact ⟨edge, Allocation.proposalSpent room advance, path, opened, won,
     Nat.le_min.mpr ⟨((RecurringPublication.pairRoom owner E capacity).mpr pair).2, space⟩⟩
+
+/-- Continue the exact fixed-floor witness. Each proposed replacement
+below collides in just one coordinate with F. Changing the offer to
+(5,6,6) lets writer 5 count two more records in a new generation.
+This is the ideal keeper schedule only, without an RTDB registration. -/
+theorem fixedRenewal (x : PublishedSuccessor.Input R)
+    (retired : Steps HistoryA.hash [] (SuccessorRun.through15 x.row x.first x.data x.suffix)
+      (PhysicalRetirement.survivor x))
+    (markD dataD markE dataE markF dataF markG dataG : R) :
+    let start := ThirdTenure.installed (PhysicalRetirement.survivor x) 15
+    let boundary := ControlPackets.report start 3 15 markD HistoryA.votes
+    let d := ControlPackets.report boundary 3 16 dataD HistoryA.votes
+    let e := RecurringPublication.reportedPair
+      (HotPublication.nextState d 3 3 4 17 2 4 4) 4 17 markE dataE
+    let f := RecurringPublication.reportedPair
+      (HotPublication.nextState e 4 4 5 19 2 5 5) 5 19 markF dataF
+    let g := RecurringPublication.reportedPair
+      (HotPublication.nextState f 5 5 6 21 2 5 6) 6 21 markG dataG
+    Steps HistoryA.hash [] (PhysicalRetirement.survivor x) e ∧
+    (∀ a ∈ [(4,6,6), (5,5,6), (5,6,5)], Free e a.1 a.2.1 a.2.2) ∧
+    Steps HistoryA.hash [] e f ∧ Free f 5 6 6 ∧
+    (∀ z, Steps HistoryA.hash [] f z →
+      ¬ ∃ a ∈ [(4,6,6), (5,5,6), (5,6,5)], Free z a.1 a.2.1 a.2.2) ∧
+    Steps HistoryA.hash [] f g ∧
+    RecurringPublication.Reported HistoryA.hash [] g 6 21 6 5 2 markG dataG ∧
+    ∀ z, Steps HistoryA.hash [] g z → z.wlen 5 = 21 ∧ z.wlen 6 = 23 := by
+  intro start boundary d e f g
+  obtain ⟨path, wf, turns⟩ := fixedFloor x retired markD dataD markE dataE markF dataF
+  obtain ⟨_, _, _, _, pair, enter, one, again, two, ⟨last, _, epoch⟩, _⟩ := turns
+  have fresh : FiniteRenewal.Free f 5 6 6 :=
+    ⟨rfl, rfl, rfl, show 6 ∉ [5,4,3,2,1] by decide⟩
+  have room : f.ver < HeadAnnex.lastVersion := by
+    change 5 < HeadAnnex.lastVersion
+    decide
+  obtain ⟨advance, counted, _, full⟩ :=
+    FiniteRenewal.renew HistoryA.inj pair last (Nat.le_of_eq epoch) fresh room markG dataG
+  refine ⟨path.trans (enter.trans one), ?_, again.trans two, fresh, ?_, advance, counted, full⟩
+  · intro a mem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact ⟨rfl, rfl, rfl, show 6 ∉ [4,3,2,1] by decide⟩
+    · exact ⟨rfl, rfl, rfl, show 6 ∉ [4,3,2,1] by decide⟩
+    · exact ⟨rfl, rfl, rfl, show 5 ∉ [4,3,2,1] by decide⟩
+  exact FiniteRenewal.exhausted (H := HistoryA.hash) (d0 := []) e 4 4 5 19 2 5 5 markF dataF
+    [(4,6,6), (5,5,6), (5,6,5)] (by
+      intro a mem _
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+      rcases mem with rfl | rfl | rfl
+      · exact Or.inl rfl
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inr (Or.inr rfl))
+
+/-- The issued claim pays the last ticket if only one remains. No future
+Compose action in a run through that state can emit another claim.
+The ideal report schedule uses that grant's target, with an independent
+last-version obstruction even if proposal tickets remain. -/
+theorem grantPair {D V : Type} {H : D → R → D} {d0 : D}
+    {backend : Backend V} {s : State backend} {id : SessionId} {db : DatabaseId}
+    {apps : DatabaseId → Database.Replica} {S E a : Nat}
+    (owner : Nat) (turn : SuccessorClaim.Turn) (delivery : SuccessorClaim.Delivery)
+    (live : s.nodes id.node = .running id.boot apps)
+    (follower : (apps db).writer = ⟨.follower, k.ver, a⟩)
+    (inj : ChainInjective H) (input : Ideal.RepeatedFence.Input H d0 k S q E)
+    (held : Free k q T key) (wf : WriterFaithfulTenure k) (current : wf.epochOf S ≤ k.ver)
+    (epoch : k.ver < HeadAnnex.lastVersion) (ticket : 1 ≤ Allocation.proposals s)
+    (space : E + 2 ≤ 2 ^ 64 - 1)
+    (observed : SuccessorClaim.Observed turn S T (k.ver + 1))
+    (sent : delivery db T (wf.writerKey owner) turn.nonce = some s.nextProposal)
+    (b r : R) :
+    let cmd := Database.Command.claim .none none
+    let issued := s.applyCommand db id apps cmd
+    let u := HotPublication.nextState k S q T E 2 owner key
+    let m := RecurringPublication.reportedPair u T E b r
+    Next s (.replica db id.node cmd) issued ∧
+    Allocation.proposals issued + 1 = Allocation.proposals s ∧
+    SuccessorClaim.Won u turn delivery (emitted s (.replica db id.node cmd))
+      T (wf.writerKey owner) owner db id .none (k.ver + 1) E s.nextProposal ∧
+    Steps H d0 k m ∧ RecurringPublication.Reported H d0 m T E (k.ver+1) owner 2 b r ∧
+    (∀ z, Steps H d0 m z → z.wlen T = E+2 ∧
+      (k.ver+1 = HeadAnnex.lastVersion → ¬ z.ver < HeadAnnex.lastVersion)) ∧
+    (Allocation.proposals s = 1 → ∀ (run : Run (machine backend)) (i j : Nat),
+      run.state i = issued → i ≤ j → ∀ db' id' v guard p,
+      Request.mk db' id' (.claim v guard p) ∉ emitted (run.state j) (run.action j)) := by
+  intro cmd issued u m
+  obtain ⟨edge, spent, enter, _, won, _⟩ :=
+    grant owner 2 turn delivery live follower inj input held wf current epoch ticket space
+      (by decide) observed sent
+  obtain ⟨_, writes, pair, _⟩ := RecurringPublication.openPair 2 owner key b r inj input
+    held.segment held.absent held.draw epoch (by decide) wf current
+  obtain ⟨_, ready⟩ := pair.ready
+  refine ⟨edge, spent, won, enter.trans writes, pair, ?_, ?_⟩
+  · intro z later
+    exact ⟨RecurringPublication.saturated ready.gen ready.tip later,
+      fun last => FiniteRenewal.noEpoch (Nat.le_of_eq (ready.version.trans last).symm) later⟩
+  · intro last run i j atIssue ordered db' id' v guard p claim
+    have mono := proposal_monotone run ordered
+    rw [atIssue] at mono
+    obtain ⟨same, _, legal⟩ := (run.next j).emitted_claim_ticket claim
+    have empty : Allocation.proposals issued = 0 := by omega
+    unfold Allocation.proposals at empty
+    omega
 
 end RTDB.System.Multi.TenureAllocation
