@@ -76,7 +76,7 @@ def run_case_with_timeout(command, directory, evidence, case, env, timeout):
 
 def rust_function_at(source, line):
     signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|proof\s+)?fn (\w+)\s*[<(]")
-    loop_header = re.compile(r"^(?:'\w+:\s*)?(?:for|loop|while)\b")
+    local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|(?:move\s+)?\|)")
     function = None
     contract_indent = None
     for index, text in enumerate(source.read_text().splitlines(), 1):
@@ -88,7 +88,7 @@ def rust_function_at(source, line):
         if match:
             function = match[1]
             contract_indent = None
-        elif contract_indent == indent and loop_header.match(stripped):
+        elif contract_indent == indent and local_header.match(stripped):
             contract_indent = None
         if index >= line and contract_indent is None:
             return function
@@ -318,6 +318,19 @@ def verus_coverage_selftest():
                     "pub const fn later(a: u64, b: u64) -> bool {\n    a < b\n}\n"
                 )
                 self.assertEqual(rust_function_at(source, 6), "later")
+
+        def test_closure_contract_diagnostic_names_its_owning_function(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                source = Path(temp) / "step.rs"
+                for capture in ("", "move "):
+                    source.write_text(
+                        "fn observe() {\n    let read = {\n"
+                        "        #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n"
+                        "            ensures out == i,\n        ))]\n"
+                        f"        {capture}|i: usize| -> usize {{ i }}\n"
+                        "    };\n}\nfn unrelated() {}\n"
+                    )
+                    self.assertEqual(rust_function_at(source, 4), "observe")
 
         def test_generated_exec_wrapper_counts_only_for_its_source_function(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
