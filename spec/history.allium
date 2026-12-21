@@ -32,6 +32,7 @@
 -- A still-live earlier reader protects the first position after its own cut even when the later image agrees.
 -- In the six-position example the reporting store supplies the ordered pair at two and three.
 -- The claim at one and the packet at four through six need their own surviving sources.
+-- Comparing a ready retained retry after relocation uses the occupied decision and the presented comparison independently of the two readers' unit lists.
 -- A reader opening the winning image through three needs only the complete linked delivery four through six.
 -- The two paths give the same directory for the same ordered records and interpretation.
 -- A partial response or a cursor inconsistent with the selected interval supplies no target image.

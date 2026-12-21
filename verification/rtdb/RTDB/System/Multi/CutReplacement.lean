@@ -73,7 +73,7 @@ theorem Delivery.Direct.replacement {s : Reclaim.State} {id : Reclaim.RootId}
     exact Nat.lt_of_not_ge fun bound => Reclaim.suffix_blocker live pin moves applied
       ((Reclaim.trim_bound_iff applied).mp bound)
 
-open RTDB.Core.EmbeddedSnapshot in
+open RTDB.Core.EmbeddedSnapshot (Body retry decodeReceipt encodeReceipt) in
 /-- Check the row and its retention conditions once, on the original
 installation. Relocation transports them to the replacement's retry judge. -/
 theorem Delivery.relocated_retry (left : Delivery line src linked n target)
@@ -83,8 +83,8 @@ theorem Delivery.relocated_retry (left : Delivery line src linked n target)
     {m : Material} {d : Directory A} (installed : left.result = some (m, d))
     (turn : Retained.Turn A) (original : Retained.Request) (pos : Core.Pos) (time : Core.Time)
     (body : Body A) (presented : Core.Digest) (same : turn.request.slot = original.slot)
-    (row : d.lookup original.slot =
-      some ⟨pos, time, some ⟨original, body.recorded.decision, body.units⟩⟩)
+    {units : List Core.Digest} (row : d.lookup original.slot =
+      some ⟨pos, time, some ⟨original, body.recorded.decision, units⟩⟩)
     (live : Retained.reached d.floor original.slot.horizon = false)
     (kept : Retained.lapsed d.floor original.slot time turn.retention = false)
     (free : turn.pending.any (Retained.joins turn.request.slot) = false)
