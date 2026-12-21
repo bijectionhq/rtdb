@@ -21,22 +21,22 @@ Unlike the illustrative RootPublication.two_cuts, six positions contain five tim
 The beacon projects the occupancy of coverage only. RootLife checks its reference. -/
 def opening := FrozenPredecessor.installed.rs
 def afterB := FrozenPredecessor.writer.rs
-def afterTable := Schedule.absorb afterB (.file .material)
+def afterTable := Schedule.absorb afterB (.file .batches)
 def predecessor : Schedule.Root := ⟨opening.lsn, 0, opening.stamp, 0⟩
 def afterRoot := Schedule.absorb afterTable (.publish predecessor)
 def tip := Schedule.absorb afterRoot .beacon
 def frozen := Schedule.absorb tip .cut
 def successor : Schedule.Root := ⟨tip.lsn, 0, tip.stamp, 0⟩
 def finished := Schedule.absorb
-  (Schedule.absorb (Schedule.absorb frozen (.file .material)) (.publish successor)) .beacon
+  (Schedule.absorb (Schedule.absorb frozen (.file .batches)) (.publish successor)) .beacon
 
 theorem replay :
     Schedule.replay Schedule.verify opening
-      [.boundary, .tx (.at .sibling 222), .file .material, .publish predecessor, .beacon] =
+      [.boundary, .tx (.at .sibling 222), .file .batches, .publish predecessor, .beacon] =
         some tip ∧
     afterTable.cut = some ⟨6, opening.stamp, true⟩ ∧ afterRoot.cut = none ∧
     tip.stamp = ⟨6, 8, 222⟩ ∧ frozen.cut = some ⟨11, tip.stamp, false⟩ ∧
-    Schedule.replay Schedule.verify tip [.cut, .file .material, .publish successor, .beacon] =
+    Schedule.replay Schedule.verify tip [.cut, .file .batches, .publish successor, .beacon] =
       some finished ∧ finished = ⟨15, tip.stamp, 0, 0, none, some successor, false, false⟩ :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -83,7 +83,7 @@ theorem locked (r : Reservation 2 11) (same : r.writer.rs = tip) :
 /-- RootCovered occupies a beacon in the recorder, without invoking the unrelated park handler.
 Promotion is the successful observation branch. It consumes no additional position. -/
 def published := Schedule.step Schedule.fixed
-  (Schedule.step Schedule.fixed FrozenPredecessor.writer (.file .material)) (.publish false)
+  (Schedule.step Schedule.fixed FrozenPredecessor.writer (.file .batches)) (.publish false)
 def promoted := Schedule.step Schedule.fixed (published.emit .beacon) (.promote predecessor)
 def reservation : Reservation 2 11 := FlushSettlement.reserve promoted 3 rfl rfl
 

@@ -38,7 +38,7 @@ def table (old digest tailDigest : Nat)
   completed := rfl
 
 def filed := Schedule.step Schedule.fixed (Schedule.advance SecondFlush.promoted .cut)
-  (.file .material)
+  (.file .batches)
 def rooted := Schedule.step Schedule.fixed filed (.publish false)
 def registered := Schedule.step Schedule.fixed (rooted.emit .beacon) (.promote SecondFlush.successor)
 
@@ -46,11 +46,19 @@ def publishReservation : Reservation 2 13 := FlushSettlement.reserve filed 5 rfl
 def coverReservation : Reservation 2 14 := FlushSettlement.reserve rooted 6 rfl rfl
 
 theorem writer :
-    filed.rs = Schedule.absorb SecondFlush.frozen (.file .material) ∧
+    filed.rs = Schedule.absorb SecondFlush.frozen (.file .batches) ∧
     rooted.rs.cut = none ∧ registered.rs = SecondFlush.finished ∧
     registered.register = SecondFlush.successor :: SecondFlush.predecessor ::
       SecondFlush.published.register ∧ Schedule.step Schedule.fixed registered .flush = registered :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The modeled upload trace forgets incarnation and pointer identities.
+Matching effects cannot establish which scope produced them. Basis.tip is an
+identity token for the sealed cut, not the physical end. -/
+theorem scope (digest : Nat) (u v : TableCommit.Work 11 (TableCommit.packedFile digest))
+    (different : u.db ≠ v.db) :
+    u.done = v.done ∧ (u.db, u.done) ≠ (v.db, v.done) :=
+  ⟨u.recorded.trans v.recorded.symm, fun h => different (congrArg Prod.fst h)⟩
 
 variable {R : Type} (row : Nat → R) (first data : R) (suffix : Nat → R)
 
@@ -67,6 +75,24 @@ theorem contents :
     Repr.Flush.freeze 46 (SecondFlush.payload row first data suffix).1
       (packed row first data suffix) = [(48, data)] :=
   ⟨rfl, rfl⟩
+
+/-- Instantiate the descriptor with the hash of the actual packed inputs.
+The codec here is for the ordered batch projection only. The store still owes
+custody and a binding from these bytes to any native file representation. -/
+theorem file_readback (old : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat)
+    (codec : Repr.Catalog.Pages.Codec (List (Nat × R))) :
+    let bytes := codec.encode (packed row first data suffix)
+    let file := TableCommit.packedFile (hash bytes)
+    (hot old file).live = [file] ∧
+    Repr.Catalog.Pages.read hash codec ⟨file.descriptor, file.name, file.digest⟩
+      (file.name, bytes) =
+      some [(42, row 2), (43, row 3), (44, row 4), (45, row 5), (46, row 6), (48, data)] := by
+  intro bytes file
+  refine ⟨(admitted old (hash bytes)).2.2.2, ?_⟩
+  rw [Repr.Catalog.Pages.read, if_pos (show file.name = file.name ∧ hash bytes = file.digest from
+    ⟨rfl, rfl⟩)]
+  exact (codec.decode_encode (packed row first data suffix)).trans
+    (congrArg some (contents row first data suffix).1)
 
 variable (db mark old digest : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat) (enc : Encoding)
   (tag : Nat → List R) (early late : Checks)
