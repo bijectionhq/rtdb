@@ -1,4 +1,5 @@
 -- allium: 3
+-- On Linux RTDB_HUGEPAGES=1 requests transparent huge pages for full pages of plaintext cache allocations of at least 2 MiB without changing lock or admission requirements.
 -- Opening a family fence binds the handle to one store-supplied nonce across retries.
 -- Recovering an existing instance adopts its exact identity, and replacing a hold with a publication requires a fresh nonce.
 -- Each lineage manifest revision, standalone birth attempt and child edit draws a fresh UUID from the store entropy port.

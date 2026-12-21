@@ -105,6 +105,45 @@ enum PlaintextAllocation {
     EncryptedSwap(Box<[u8]>),
 }
 
+/// Advise only whole pages owned by this allocation. Advice is best effort.
+fn advise_hugepage(bytes: &mut [u8]) {
+    #[cfg(target_os = "linux")]
+    {
+        if bytes.len() < 2 * 1024 * 1024
+            || std::env::var_os("RTDB_HUGEPAGES").as_deref() != Some(std::ffi::OsStr::new("1"))
+        {
+            return;
+        }
+        // SAFETY: sysconf takes no pointers.
+        let Ok(page) = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }) else {
+            return;
+        };
+        if !page.is_power_of_two() {
+            return;
+        }
+        let offset = bytes.as_ptr().align_offset(page);
+        let Some(tail) = bytes.get_mut(offset..) else { return };
+        let len = tail.len() / page * page;
+        if len != 0 {
+            // SAFETY: the aligned region is wholly inside the live exclusive slice.
+            // MADV_HUGEPAGE changes mapping policy and preserves contents.
+            unsafe { libc::madvise(tail.as_mut_ptr().cast(), len, libc::MADV_HUGEPAGE) };
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = bytes;
+}
+
+#[test]
+fn hugepage_advice_preserves_all_bytes() {
+    advise_hugepage(&mut []);
+    let mut bytes = vec![0x5a; 3 << 20];
+    let start = bytes.as_ptr().align_offset(65536);
+    advise_hugepage(&mut bytes[start..]);
+    advise_hugepage(&mut bytes[start + 1..]);
+    assert!(bytes.iter().all(|&b| b == 0x5a));
+}
+
 fn page_size() -> usize {
     #[cfg(any(target_os = "linux", target_vendor = "apple"))]
     {
@@ -128,11 +167,16 @@ impl Plaintext {
         let charge = memory.reserve(extent).ok()?;
         let allocation = match lock {
             Some(lock) => {
-                let mapping = MmapMut::map_anon(extent).ok()?;
+                let mut mapping = MmapMut::map_anon(extent).ok()?;
+                advise_hugepage(&mut mapping);
                 lock.lock(&mapping).ok()?;
                 PlaintextAllocation::Locked { mapping, lock: Arc::clone(lock) }
             }
-            None => PlaintextAllocation::EncryptedSwap(vec![0; length].into_boxed_slice()),
+            None => {
+                let mut bytes = vec![0; length].into_boxed_slice();
+                advise_hugepage(&mut bytes);
+                PlaintextAllocation::EncryptedSwap(bytes)
+            }
         };
         Some(Self { allocation, length, _charge: charge })
     }
