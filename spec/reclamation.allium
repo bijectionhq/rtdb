@@ -20,6 +20,10 @@
 -- A keeper witness whose upper bound is at or before that limit proves the landing on time.
 -- A lower bound strictly past the limit proves the landing late.
 -- An absent or inconclusive witness records the landing as unjudged for retry.
+-- At an applied checkpoint, the recovery root retains the image closure and every later position, including publication records.
+-- A reader, pin or transitive dependency reaching a positive position at or below the cut prevents trimming through it.
+-- After trim a fresh reader may reacquire the retained suffix, while a request starting below the readable floor refuses.
+-- Keeper manifest durability alone cannot release a reader.
 -- Custody groups leave RTDB per cross-pass X13.
 
 use "./history.allium" as history

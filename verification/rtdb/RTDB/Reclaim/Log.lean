@@ -3,7 +3,7 @@ import RTDB.Reclaim.CheckpointReplayClosure
 import RTDB.Reclaim.CheckpointSourceHandoff
 import RTDB.Reclaim.CheckpointMetadataRetention
 import RTDB.Reclaim.ReplicaTrimAdmission
-import RTDB.Reclaim.Step
+import RTDB.Reclaim.Safety
 
 namespace RTDB.Reclaim
 
@@ -67,6 +67,234 @@ theorem recovery_not_trimmed {s : State} {id : RootId} {checkpoint p : Position}
     ¬ p ≤ trimBound s := by
   intro trimmed
   exact trim_bound_safe s p (Nat.lt_of_le_of_lt (Nat.zero_le checkpoint) later) trimmed (recovery_suffix_reached complete later applied)
+
+theorem trim_bound_iff {s : State} {through : Position} (applied : through ≤ s.head) :
+    through ≤ trimBound s ↔ TrimSafe s through :=
+  ⟨fun bound p pos le => trim_bound_safe s p pos (Nat.le_trans le bound), trim_bound_max applied⟩
+
+private theorem maxPrefix_le (safe : Nat → Prop) (n : Nat) : maxPrefix safe n ≤ n := by
+  induction n with
+  | zero => exact Nat.le_refl _
+  | succ n ih =>
+    rw [maxPrefix]
+    split
+    · exact Nat.le_refl _
+    · exact Nat.le_succ_of_le ih
+
+/-- An empty tail also has a bound. At head the limit comes from the
+applied history itself. Earlier, the first suffix position witnesses it. -/
+theorem replacement_bound {s : State} {id : RootId} {cut : Position}
+    (complete : ClosureComplete s id cut) (applied : cut ≤ s.head) :
+    trimBound s = cut ↔ TrimSafe s cut := by
+  constructor
+  · intro eq
+    exact (trim_bound_iff applied).mp eq.ge
+  · intro safe
+    refine Nat.le_antisymm ?_ (trim_bound_max applied safe)
+    have bound : trimBound s ≤ s.head := maxPrefix_le _ _
+    exact Nat.le_of_not_gt fun later =>
+      recovery_not_trimmed complete later bound (Nat.le_refl _)
+
+theorem suffix_blocker {s : State} {id : RootId} {root : Root} {after through : Position}
+    (live : s.live id root) (suffix : root.target.suffix = some (after + 1))
+    (later : after < through) (applied : through ≤ s.head) : ¬ TrimSafe s through := by
+  intro safe
+  exact safe through (Nat.lt_of_le_of_lt (Nat.zero_le _) later) (Nat.le_refl _)
+    (.seed (.inr (.inr ⟨id, root, live, .inr (.inr ⟨after + 1, through, suffix,
+      rfl, Nat.succ_le_of_lt later, applied⟩)⟩)))
+
+def replayTarget (after : Nat) : Target := ⟨[], none, some (after + 1)⟩
+
+/-- A fresh session can acquire the recovery suffix without a new
+safety premise. Every additional seed was already reached by recovery. -/
+theorem reacquire {s : State} {id cut : Nat} (basis : ClosureComplete s id cut)
+    (inv : s.inv) (floor : s.floor ≤ cut) (session : Incarnation) (fresh : RootId)
+    (active : s.ended (.session session) = none) (unused : s.roots fresh = none)
+    (free : s.released fresh = none) :
+    let root : Root := ⟨.session session, replayTarget cut⟩
+    let next : State := { s with roots := put fresh (some root) s.roots }
+    apply s none (.retain (.session session) fresh (replayTarget cut)) = .ok next ∧
+    next.live fresh root ∧ Subset next.reach s.reach := by
+  intro root next
+  have covered : Subset (s.expand (replayTarget cut)) s.reach := by
+    intro x h
+    rcases h with direct | ⟨_, _, impossible, _⟩ | ⟨first, p, start, rfl, lo, hi⟩
+    · cases x <;> simp [State.explicitName, replayTarget] at direct
+    · cases impossible
+    · have firstEq : cut + 1 = first := Option.some.inj start
+      exact recovery_suffix_reached basis (Nat.lt_of_succ_le (firstEq.symm ▸ lo)) hi
+  have valid : (replayTarget cut).valid s := by
+    refine ⟨?_, by simp [replayTarget], by simp [replayTarget]⟩
+    intro p same
+    have eq : cut + 1 = p := Option.some.inj same
+    exact eq ▸ Nat.lt_succ_of_le floor
+  exact ⟨held_targets_admit s (.session session) fresh _ none inv active unused free valid
+    rfl (by intro h; cases h) covered, ⟨put_here _ _ _, active, free⟩,
+    retain_subset (owner := .session session) (id := fresh) covered⟩
+
+/-- Asking for the deleted interval again fails at admission, even with
+a new identifier and a live session. -/
+theorem stale_reacquire {s : State} {after : Nat} (past : after < s.floor)
+    (session : Incarnation) (fresh : RootId) (active : s.ended (.session session) = none)
+    (unused : s.roots fresh = none) (free : s.released fresh = none) :
+    apply s none (.retain (.session session) fresh (replayTarget after)) = .error .belowFloor := by
+  have invalid : ¬ (replayTarget after).valid s :=
+    fun valid => Nat.not_lt_of_ge (Nat.succ_le_of_lt past) (valid.1 _ rfl)
+  simp [apply, Op.fenced, Op.writerOnly, draft, active, unused, free, invalid]
+
+namespace Replacement
+
+/-- One decoded leaf image, its exact cut and its post-cut replay range.
+The competing reader starts at birth. No other roots or supplied edges. -/
+def recoveryRoot (image : RTDB.Core.ObjectName) (cut : Nat) : Root :=
+  ⟨.recovery cut, ⟨[.obj image], some ⟨cut, some cut⟩, some (cut + 1)⟩⟩
+
+def reader : Root := ⟨.hold 1, ⟨[], none, some 1⟩⟩
+
+def atHead (image : RTDB.Core.ObjectName) (cut head : Nat) : State where
+  database := image.incarnation
+  graph := ⟨fun x => if x = .obj image then some [] else none, fun _ _ => False⟩
+  supplied := fun _ _ => False
+  born := fun x => x = .obj image
+  allocations := fun _ => none
+  roots := fun id => if id = 0 then some (recoveryRoot image cut)
+    else if id = 1 then some reader else none
+  ended := fun _ => none
+  released := fun _ => none
+  dropped := fun _ => False
+  granted := fun _ => False
+  dead := fun _ => False
+  head := head
+  floor := 0
+  cutFloor := 0
+  epoch := some 1
+
+def dropReader (s : State) : State :=
+  { s with released := put 1 (some .released) s.released }
+
+def held (image : RTDB.Core.ObjectName) (cut : Nat) := atHead image cut cut
+def released (image : RTDB.Core.ObjectName) (cut : Nat) := dropReader (held image cut)
+def compacted (image : RTDB.Core.ObjectName) (cut : Nat) : State :=
+  { released image cut with floor := cut }
+
+private def allowed (image : RTDB.Core.ObjectName) (cut : Nat) (x : Name) : Prop :=
+  x = .obj image ∨ (∃ n, x = .cut ⟨image.incarnation, n⟩) ∨ ∃ n, x = .pos n ∧ cut < n
+
+variable (image : RTDB.Core.ObjectName) (cut head : Nat)
+
+private theorem follows (x y : Name) (hx : allowed image cut x)
+    (edge : (atHead image cut head).edges x y) : allowed image cut y := by
+  have link : chain head x y := by
+    have empty : ¬ (atHead image cut head).graph.edges x y := by
+      by_cases same : x = .obj image <;> simp [Graph.edges, atHead, same]
+    have source : (atHead image cut head).graph.edges x y ∨ False ∨ chain head x y := by
+      cases y <;> first | exact edge | exact edge.2
+    exact (source.resolve_left empty).resolve_left id
+  obtain ⟨n, rfl, rfl, _⟩ := link
+  rcases hx with impossible | ⟨_, impossible⟩ | ⟨p, eq, lo⟩
+  · cases impossible
+  · cases impossible
+  · cases eq
+    exact .inr (.inr ⟨_, rfl, Nat.lt_succ_of_lt lo⟩)
+
+private theorem expanded (x : Name)
+    (hx : (atHead image cut head).expand (recoveryRoot image cut).target x) :
+    allowed image cut x := by
+  rcases hx with direct | ⟨_, n, _, rfl, _⟩ | ⟨first, n, start, rfl, lo, _⟩
+  · left
+    cases x <;> simpa [State.explicitName, recoveryRoot] using direct
+  · exact .inr (.inl ⟨n, rfl⟩)
+  · have eq : cut + 1 = first := Option.some.inj start
+    exact .inr (.inr ⟨n, rfl, Nat.lt_of_succ_le (eq.symm ▸ lo)⟩)
+
+private theorem complete :
+    ClosureComplete (dropReader (atHead image cut head)) 0 cut := by
+  refine ⟨⟨recoveryRoot image cut, cut, ⟨rfl, rfl, rfl⟩, rfl, rfl, ?_⟩⟩
+  intro x reached
+  rcases closure_least (expanded image cut head) (follows image cut head) x reached with
+    rfl | ⟨n, rfl⟩ | ⟨n, rfl, _⟩
+  · exact .inr (.inr (.inr (by simp [dropReader, atHead])))
+  · exact .inr (.inl ⟨n, rfl⟩)
+  · exact .inl ⟨n, rfl⟩
+
+private theorem cleared : TrimSafe (dropReader (atHead image cut head)) cut := by
+  let s := dropReader (atHead image cut head)
+  have seeds : Subset s.seeds (allowed image cut) := by
+    intro x seed
+    rcases seed with rfl | ⟨_, _, producer, impossible, _⟩ | ⟨id, root, live, target⟩
+    · exact .inr (.inl ⟨head, rfl⟩)
+    · cases impossible
+    · have only : id = 0 ∧ root = recoveryRoot image cut := by
+        by_cases zero : id = 0
+        · subst id
+          exact ⟨rfl, (Option.some.inj live.1).symm⟩
+        · by_cases one : id = 1
+          · subst id
+            have bad := live.2.2
+            cases bad
+          · have bad := live.1
+            simp [s, dropReader, atHead, zero, one] at bad
+      rw [only.2] at target
+      exact expanded image cut head x target
+  intro p _ hi reached
+  rcases closure_least seeds (follows image cut head) _ reached with
+    impossible | ⟨_, impossible⟩ | ⟨n, eq, lo⟩
+  · cases impossible
+  · cases impossible
+  · cases eq
+    exact Nat.not_lt_of_ge hi lo
+
+/-- Release changes only the reader record. Any control records appended
+after publication are still in the live recovery range. -/
+theorem retirement_tail (positive : 0 < cut) (applied : cut ≤ head) :
+    let before := atHead image cut head
+    let after := dropReader before
+    apply before none (.release 1 .released) = .ok after ∧
+    ¬ TrimSafe before cut ∧ trimBound after = cut ∧
+    ClosureComplete { after with floor := cut } 0 cut ∧
+    ({ after with floor := cut } : State).inv := by
+  intro before after
+  have basis := complete image cut head
+  have safe := cleared image cut head
+  refine ⟨?_, suffix_blocker (s := before) (id := 1) (root := reader) (after := 0)
+    ⟨rfl, rfl, rfl⟩ rfl positive applied,
+    (replacement_bound basis applied).mpr safe, basis,
+    ⟨fun _ _ h => h.elim id id, safe, fun _ h => h⟩⟩
+  refine apply_of_draft (s := before) (after := after) (epoch := none)
+    (op := .release 1 .released) rfl ?_ ⟨fun _ _ h => h.elim id id, ?_, fun _ h => h⟩ ?_
+  · simp [draft, before, after, dropReader, atHead]
+  · exact fun p pos hi => (Nat.not_lt_of_ge hi pos).elim
+  · intro _
+    obtain ⟨root, ckpt, live, owner, _, known⟩ := basis.root
+    exact ⟨0, root, ckpt, live, owner, known⟩
+
+theorem retirement (positive : 0 < cut) :
+    apply (held image cut) none (.release 1 .released) = .ok (released image cut) ∧
+    ¬ TrimSafe (held image cut) cut ∧ trimBound (released image cut) = cut ∧
+    ClosureComplete (compacted image cut) 0 cut ∧ (compacted image cut).inv :=
+  retirement_tail image cut cut positive (Nat.le_refl _)
+
+/-- The same compacted graph admits a new suffix reader from the cut
+and rejects a new request for position one. Both use a fresh name.
+The original catalog remains reached after reacquisition. -/
+theorem second_reader (positive : 0 < cut) (applied : cut ≤ head) :
+    let s : State := { dropReader (atHead image cut head) with floor := cut }
+    let owner := Owner.session image.incarnation
+    apply s none (.retain owner 2 (replayTarget 0)) = .error .belowFloor ∧
+    ∃ next, apply s none (.retain owner 2 (replayTarget cut)) = .ok next ∧
+      next.live 2 ⟨owner, replayTarget cut⟩ ∧ next.reach (.obj image) ∧
+      ∀ p, cut < p → p ≤ head → next.reach (.pos p) := by
+  intro s owner
+  obtain ⟨_, _, _, basis, inv⟩ := retirement_tail image cut head positive applied
+  obtain ⟨ok, live, _⟩ := reacquire basis inv (Nat.le_refl _) image.incarnation 2 rfl rfl rfl
+  refine ⟨stale_reacquire (s := s) positive image.incarnation 2 rfl rfl rfl,
+    _, ok, live, ?_, ?_⟩
+  · exact .seed (.inr (.inr ⟨0, recoveryRoot image cut, ⟨rfl, rfl, rfl⟩,
+      .inl List.mem_cons_self⟩))
+  · intro p lo hi
+    exact .seed (.inr (.inr ⟨2, _, live, .inr (.inr ⟨cut + 1, p, rfl, rfl, lo, hi⟩)⟩))
+
+end Replacement
 
 theorem authenticated_checkpoint_dependencies {s : State} {id : RootId} {root : Root}
     {image : RTDB.Core.ObjectName} {required : Names} (live : s.live id root)

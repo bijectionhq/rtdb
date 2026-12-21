@@ -78,7 +78,7 @@ theorem granted_never_rereferenced {before after : State} {x : Name}
   intro reachable
   exact (step_preserves_inv next).1 x reachable (Or.inl (granted_monotone next x previously))
 
-private theorem retain_subset {s : State} {owner : Owner} {id : RootId} {target : Target}
+theorem retain_subset {s : State} {owner : Owner} {id : RootId} {target : Target}
     (covered : Subset (s.expand target) s.reach) :
     Subset ({ s with roots := put id (some ⟨owner, target⟩) s.roots } : State).reach s.reach := by
   apply closure_least
