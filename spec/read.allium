@@ -709,6 +709,12 @@ entity TypedRead {
     -- Readers, including hosted followers, refuse a retired placed held-answer manifest as InvalidReadWitness.
     -- A follower can still redeem a whole record held by one log.
     -- The recorded answer compares its digest after a candidate change and retains the signed ranges and clocks of the observation.
+    -- An exhausted ordered run retains its entire requested interval after the cursor, including the gaps of an empty or short page.
+    -- A row-limit continuation covers the first additional match including its tie position, since removing it can change only the continuation.
+    -- Both signs of a change and projected replacements at an unchanged key can require replay.
+    -- A changed effective read scope refuses redemption even on an empty page.
+    -- Expiry at the ordering instant can require replay without an intervening write.
+    -- A transient match can trigger replay and still leave the final projected page and continuation equal.
     -- The summary inputs used to update live counts, groups and totals are absent from the recorded answer dependency.
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.

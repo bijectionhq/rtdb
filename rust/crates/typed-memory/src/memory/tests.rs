@@ -2915,6 +2915,81 @@ fn a_counter_recreated_after_expiry_restores_the_count_but_changes_the_contribut
 }
 
 #[test]
+fn empty_ordered_guards_retain_their_bounds_and_replay_short_projected_pages() {
+    use rtdb_typed::filter::{Column, Compare, Filter, OrderKey};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.expires = true;
+    def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None });
+    def.indexes = vec![IndexDef { name: "by_n".into(), kind: IndexKind::Ordered { columns: vec!["n".into()] } }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let row = |id, n, body, expires| {
+        let mut op = put(id, body, b"unit/stock");
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
+        row.expires = expires;
+        op
+    };
+    let scope = ReaderScope::Unrestricted;
+    let capture = |db: &MemoryDatabase, lower, expected: &[u8]| {
+        let column = Column::Field("n".into());
+        let order = vec![OrderKey { column: column.clone(), descending: false }];
+        let mut query = Query { shape: Shape::Rows { project: Projection::All, order, limit: 3, after: None }, ..text() };
+        query.predicate.filter = Some(Filter::And(vec![
+            Filter::Compare { column: column.clone(), op: Compare::Ge, value: Value::Int64(lower) },
+            Filter::Compare { column, op: Compare::Lt, value: Value::Int64(12) },
+        ]));
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
+        let Answer::Rows { rows, resume: None } = &read.result.answers[0].answer else { panic!("exhausted page") };
+        assert_eq!(rows.iter().map(|(row, _)| row.id[0]).collect::<Vec<_>>(), expected);
+        let observation = read.recorded_answers.into_iter().next().flatten().unwrap();
+        let held = db.open_recorded_answer(&observation.sealed, &observation.recipe, &BTreeSet::new()).unwrap();
+        let mut ranges = Vec::new();
+        held.witness().footprint().visit_ranges(|_, range| ranges.push(range.clone()));
+        assert_eq!(ranges.len(), 1);
+        (observation, held, ranges)
+    };
+    let judge = |db: &mut MemoryDatabase, time, answer: &AnswerObservation, reader: &ReaderScope, ops| {
+        db.submit(&Submit {
+            fence_lineage: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![answer.clone().guard()], ops, alternative: None, within: None,
+        }, [4; 32], &reader.clone().for_decision(), Timestamp(i64::from(time)))
+    };
+    let (ten, a, wide) = capture(&db, 10, &[]);
+    let (eleven, b, narrow) = capture(&db, 11, &[]);
+    assert_eq!(a.witness().cut(), b.witness().cut());
+    assert!(wide[0].0 < narrow[0].0);
+    assert_eq!(wide[0].1, narrow[0].1);
+    assert!(db.open_recorded_answer(&ten.sealed, &eleven.recipe, &BTreeSet::new()).is_err());
+    assert_eq!(judge(&mut db, 2, &ten, &ReaderScope::PublicOnly, Vec::new()), Err(Refusal::InvalidReadWitness));
+    apply(&mut db, 3, vec![row(2, 12, "outside", None)]);
+    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(3), false).unwrap(), None);
+    apply(&mut db, 4, vec![row(1, 10, "first", None)]);
+    assert_eq!(db.match_witness(a.witness(), Use::Unchanged, &scope, Timestamp(4), false).unwrap(), Some(Version(db.head)));
+    assert_eq!(db.match_witness(b.witness(), Use::Unchanged, &scope, Timestamp(4), false).unwrap(), None);
+    let (short, _, _) = capture(&db, 10, &[1]);
+    let _ = capture(&db, 11, &[]);
+    let write = || vec![row(4, 12, "receipt", None)];
+    let predecessor = db.head;
+    assert!(matches!(judge(&mut db, 5, &ten, &scope, write()), Err(Refusal::AssertFailed { guard: 0, .. })));
+    assert_eq!(db.head, predecessor);
+    assert!(matches!(judge(&mut db, 6, &eleven, &scope, write()), Ok(Evidence::Applied { .. })));
+    apply(&mut db, 7, vec![row(1, 10, "replacement", None)]);
+    assert!(matches!(judge(&mut db, 8, &short, &scope, Vec::new()), Err(Refusal::AssertFailed { guard: 0, .. })));
+    let (replacement, _, _) = capture(&db, 10, &[1]);
+    apply(&mut db, 9, vec![Mutation::Delete {
+        table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
+    }]);
+    assert!(matches!(judge(&mut db, 10, &replacement, &scope, Vec::new()), Err(Refusal::AssertFailed { guard: 0, .. })));
+    assert!(matches!(judge(&mut db, 11, &ten, &scope, Vec::new()), Ok(Evidence::Validated { .. })));
+    apply(&mut db, 12, vec![row(3, 11, "perishable", Some(Instant::At(14)))]);
+    let (live, _, _) = capture(&db, 11, &[3]);
+    assert!(matches!(judge(&mut db, 13, &live, &scope, Vec::new()), Ok(Evidence::Validated { .. })));
+    assert!(matches!(judge(&mut db, 14, &live, &scope, Vec::new()), Err(Refusal::AssertFailed { guard: 0, .. })));
+}
+
+#[test]
 fn answer_guard_compares_the_count_after_a_matching_write() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

@@ -647,6 +647,18 @@ The client echoes `Answer.answer_recipe` in `Guard.answer_recipe` with the handl
 The recipe carries the residual, shape, cursor and staged operands under its own token purpose.
 Place selectors and registry intervals are represented once in held evidence.
 Ordered redemption authenticates the handle and recipe and checks the held cut before accepting the guard.
+For an exhausted ordered run, `ordered_answer` retains every bound from `OrderedPage::ranges`.
+An empty read of [10, 12) and one of [11, 12) therefore disagree on an insertion at 10.
+A row-limit page uses `OrderedRun::through` at the first extra match, including its IID tie position.
+`RecordedAnswer::capture` preserves these ranges and binds the projection and cursor through the recipe.
+The memory predecessor's `answer_conflict` and the single-log adapter's `answer_changed` can replay after a signed change or expiry.
+A removed transient match can leave the answer equal even though the signed witness changed.
+
+`RTDB.Query.TypedRange.indexed_path_iff` relates this logical guard to `Recovery.OrderedIndex.scanRows` for one ascending integer run at a point with the key, IID and a projected value.
+It derives the frontier from the original indexed answer and compares both directions of the visible image changes at each cut.
+Physical signed entries may cause additional replay.
+Correspondence of those entries, expiry inputs, projected data and authority to the cuts, token authentication and digest equality remain implementation obligations.
+Work-limited section cursors, byte caps, multiple places and SQL session claims are outside this result.
 A reader, including a follower, refuses a retired placed manifest as `InvalidReadWitness`.
 A missing held body, a retired cut or an intersecting erase is refused as `InvalidReadWitness`.
 The single-log floor and restore retire expired records.
