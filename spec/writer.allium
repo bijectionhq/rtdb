@@ -953,6 +953,7 @@ rule StructuralEpochsBasis {
 
 rule DeferBeforeWindowOpens {
     -- If witnessed_lo < not_before for an unseen retry key, return NotYet without taking a log position or recording a receipt.
+    -- Its retry delay is exactly not_before_micros - writer.witnessed_lo_micros, including distances greater than the largest signed timestamp.
     when: WriteWindowPending(writer, retry_key, not_before_micros)
     requires: writer.active
         and not writer.receipts.contains(retry_key)

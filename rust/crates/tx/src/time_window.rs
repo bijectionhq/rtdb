@@ -27,11 +27,8 @@ use crate::model::GuardedWrite;
 /// `witnessed_lo >= not_before`. Because the writer's witnessed grant assigns at least `witnessed.upper() >= witnessed.lower()`,
 /// a committed write is never before `not_before`.
 pub fn check_not_before(not_before: Option<Timestamp>, witnessed_lo: Timestamp) -> Option<Duration> {
-    let start = not_before?;
-    (witnessed_lo < start).then(|| {
-        let delay = u64::try_from(start.0.saturating_sub(witnessed_lo.0)).unwrap_or(0);
-        Duration::from_micros(delay)
-    })
+    let delay = witnessed_lo.micros_until(not_before?);
+    (delay != 0).then(|| Duration::from_micros(delay))
 }
 
 /// Non-terminal `Busy` refusal returned when `witnessed_lo < not_before`.
@@ -132,6 +129,16 @@ mod tests {
     use crate::transact::{Effects, Window};
 
     const WINDOW: TimeWindow = TimeWindow { not_before: Some(Timestamp(100)), before: Some(Timestamp(200)) };
+
+    #[test]
+    fn pending_window_names_the_exact_delay_across_the_epoch() {
+        let lower = Timestamp::MIN;
+        assert_eq!(check_not_before(Some(Timestamp::MAX), lower), Some(Duration::from_micros(u64::MAX)));
+        assert_eq!(check_not_before(Some(Timestamp(3)), Timestamp(-5)), Some(Duration::from_micros(8)));
+        assert_eq!(check_not_before(Some(lower), lower), None);
+        assert_eq!(check_not_before(Some(lower), Timestamp::MAX), None);
+        assert_eq!(check_not_before(None, lower), None);
+    }
 
     fn plain(window: Window) -> GuardedWrite {
         GuardedWrite {

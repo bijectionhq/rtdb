@@ -1251,6 +1251,9 @@ Written, not run (no cargo, no terraform under the owner rule):
   The page still walks the place's in-memory postings in the window; only the opened histories shrink to the pinned rows.
 - refactor(value): share the full signed timestamp distance with retry admission.
   Run `cargo test --locked -p rtdb-value --lib distance_covers_the_entire_signed_line`.
+- fix(tx): preserve the full delay to a pending window.
+  Run `cargo test --locked -p rtdb-tx --lib pending_window_names_the_exact_delay_across_the_epoch` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_a_write_before_its_window_is_pending_without_a_position_or_a_receipt`.
+  The proof covers timestamp distance. Delay conversion and reply delivery need separate checks.
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.
