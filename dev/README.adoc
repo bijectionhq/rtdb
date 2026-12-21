@@ -199,3 +199,18 @@ Decimal literals use their exact coefficient and fractional scale without passin
 A precision or fractional scale above 64 digits stops staging before any target writes.
 Local document times and timestamps retain their wall-clock values, while temporal interval boundaries and snapshot lookups require explicit time zones.
 Unsupported value types stop the import.
+
+== Optimized host build
+
+Run `dev/pgo-build.sh --thin-lto --native --pgo` from the workspace root.
+The opt-in `perf` profile defaults to ThinLTO and one codegen unit with unwinding for training.
+Omit `--native` for machines with different CPU features.
+PGO trains on typed-memory submissions through the commit judge and query scans, so server-only paths can lack samples.
+Install `rustup component add llvm-tools-preview` or set `LLVM_PROFDATA` to a matching tool.
+Omit `--pgo` to skip training.
+The driver replaces `target/perf-artifacts/<host>/rtdb` on success and removes its private build and profile files.
+
+On Linux, add `--bolt` for ELF relocation emission and identical code folding with `llvm-bolt`.
+For profile-guided layout, also set `BOLT_FDATA` to matching BOLT samples from the same build configuration.
+LLVM PGO data cannot substitute for BOLT samples.
+Run `bash dev/test-pgo-build.sh` to exercise the driver with fake tools.
