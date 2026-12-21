@@ -7,7 +7,9 @@ Builds and executes RTDB's DST binaries (`sim`, `sim_model`, `sim_wire` for both
 throughput (`seeds/sec`), and optionally runs the pinned regression & RAW
 bit-for-bit replay corpus.
 
-Each shard minimizes its first failure unless RTDB_DST_NO_SHRINK=1.
+By default, replay one seed per distinct panic after all sweep shards finish.
+Use --shrink-mode inline for per-shard minimization or none for seed-only diagnostics.
+Fast crypto is selected by the Rust sweep harness from the seed.
 Sweeps default to RUST_LOG=warn and print a RUST_LOG=debug command for each reproducer.
 Use RTDB_DST_ALLOW_SHORT_RUN=1 for cluster or model sweeps of 2–7 seeds.
 Apply the printed seed and mask to the same standalone Rust sweep.
@@ -65,11 +67,35 @@ def extract_reproducer(output: str) -> dict[str, Any] | None:
     return info
 
 
+PANIC_SITE = re.compile(r"panicked at ([^\n]+?\.rs:\d+)(?::\d+)?:[ \t]*")
+ANOMALY = re.compile(r'\b(?:anomaly(?:[ _-]code)?|code)["\x27]?\s*[:=]\s*["\x27]?([\w.-]+)', re.I)
+
+
+def failure_signature(output: str) -> str:
+    """Identify the panic before Replay, ignoring subsequent worker join panics."""
+    diagnostic = output.rsplit("\nReplay:", 1)[0]
+    site = PANIC_SITE.search(diagnostic, max(0, diagnostic.rfind("panicked at ")))
+    payload = diagnostic[site.end():] if site else diagnostic
+    code = ANOMALY.search(payload)
+    if site:
+        message = payload.strip().partition("\n")[0]
+    else:
+        message = next((line.strip() for line in reversed(payload.splitlines())
+                        if line.strip() and not line.startswith(("Replay:", "running ", "test "))),
+                       "unknown failure")
+    message = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?", "#", message)
+    message = re.sub(r"\b(?:0x[\da-fA-F]+|\d+(?:\.\d+)?)(?:ns|us|ms|s)?\b", "#", message)
+    parts = [site[1] if site else "", code[1] if code else "", message]
+    return " ".join(filter(None, parts))
+
+
 def build_test_binaries(
     profile: str,
     buggify: bool,
     build_jobs: int | None,
     targets: tuple[str, ...] = ("sim", "sim_model", "sim_wire"),
+    *,
+    use_sccache: bool = True,
 ) -> dict[str, Path]:
     if not targets:
         return {}
@@ -91,6 +117,12 @@ def build_test_binaries(
 
     env = os.environ.copy()
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
+    if sys.platform == "darwin":
+        env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
+    if use_sccache and "RUSTC_WRAPPER" not in env:
+        wrapper = shutil.which("sccache")
+        if wrapper:
+            env["RUSTC_WRAPPER"] = wrapper
     if build_jobs is not None:
         env["CARGO_BUILD_JOBS"] = str(build_jobs)
 
@@ -257,7 +289,7 @@ def shard_ranges(first: int, count: int, shards: int) -> list[tuple[int, int]]:
     ]
 
 
-def run_shard(suite: Suite, first: int, count: int, directory: Path) -> ShardResult:
+def run_shard(suite: Suite, first: int, count: int, directory: Path, shrink_mode: str = "unique") -> ShardResult:
     """Default only the sweep subprocess to warning-level logging.
 
     >>> from unittest.mock import patch
@@ -279,6 +311,7 @@ def run_shard(suite: Suite, first: int, count: int, directory: Path) -> ShardRes
         f"{suite.prefix}_SEEDS": str(count),
         f"{suite.prefix}_THREADS": "1",
         suite.receipt_env: str(path),
+        "RTDB_DST_NO_SHRINK": "0" if shrink_mode == "inline" else "1",
         "RTDB_DST_FLEET_SHARD": "1",
     }
     started = time.monotonic()
@@ -304,12 +337,38 @@ def run_shard(suite: Suite, first: int, count: int, directory: Path) -> ShardRes
     return ShardResult(first, count, started, finished, ok, data, "" if ok else output)
 
 
+def shrink_failure(suite: Suite, record: dict[str, Any], artifacts_dir: Path | None) -> None:
+    seed = record["seed"]
+    env = {
+        "RTDB_DST_SEED": str(seed),
+        "RTDB_DST_NO_SHRINK": "0",
+        "RTDB_DST_FLEET_SHARD": "1",
+        f"{suite.prefix}_THREADS": "1",
+        "RUST_LOG": os.environ.get("RUST_LOG", "warn"),
+    }
+    if "adaptive_steps" in record:
+        env["RTDB_SIM_ADAPTIVE_STEPS"] = record["adaptive_steps"]
+    ok, elapsed, output = run_test_filter(suite.binary, suite.test, env, nocapture=True)
+    record["shrink_elapsed_secs"] = round(elapsed, 3)
+    if artifacts_dir is not None:
+        directory = artifacts_dir / "failures"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{suite.name}-{seed}.shrink.log").write_text(output)
+    replay = extract_reproducer(output)
+    if (not ok and replay and replay.get("seed") == seed and "mask" in replay
+            and failure_signature(output) == record["signature"]):
+        record.update(replay)
+    else:
+        print(f"[dst-fleet] no validated mask for {suite.name} seed={seed}", file=sys.stderr)
+
+
 def summarize_suite(
     suite: Suite,
     results: list[ShardResult],
     artifacts_dir: Path | None = None,
     profile: str = "dst",
     buggify: bool = True,
+    shrink_mode: str = "unique",
 ) -> dict[str, Any]:
     """Merge completed ranges in seed order and check coverage over the whole suite.
 
@@ -346,6 +405,9 @@ def summarize_suite(
     shards = []
     merged: dict[str, Any] = {"suite": suite.name, "failures": []}
     target_name = suite.cargo_test_target or suite.binary.name
+    # Each summary owns one (suite, test) pair. Choose representatives in seed order.
+    signatures: set[str] = set()
+    attempted: set[str] = set()
     for result in results:
         shards.append({
             "first_seed": result.first,
@@ -363,8 +425,11 @@ def summarize_suite(
             print(f"[dst-fleet] failed: {suite.name} first={result.first} count={result.count}", file=sys.stderr)
             sys.stderr.write(result.output)
             reproducer = extract_reproducer(result.output)
+            signature = failure_signature(result.output)
+            signatures.add(signature)
             failure_record: dict[str, Any] = {
                 "suite": suite.name,
+                "signature": signature,
                 "target": target_name,
                 "test": suite.test,
                 "first_seed": result.first,
@@ -372,13 +437,19 @@ def summarize_suite(
             }
             if reproducer is not None:
                 failure_record.update(reproducer)
+                seed = reproducer.get("seed")
+                if (shrink_mode == "unique" and signature not in attempted
+                        and seed is not None and result.first <= seed < result.first + result.count
+                        and "mask" not in reproducer):
+                    attempted.add(signature)
+                    shrink_failure(suite, failure_record, artifacts_dir)
                 features_flag = " --features rtdb-effects/buggify" if buggify else ""
                 failure_record["command"] = (
-                    f"RUST_LOG=debug {reproducer['replay_line']} cargo test --locked --profile {profile}{features_flag} "
+                    f"RUST_LOG=debug {failure_record['replay_line']} cargo test --locked --profile {profile}{features_flag} "
                     f"-p rtdb-host --test {target_name} -- --exact {suite.test} --nocapture"
                 )
                 print(f"[dst-fleet] replay: {failure_record['command']}", file=sys.stderr)
-            if result.receipt is None or not result.receipt.get("failures"):
+            if reproducer or not result.receipt or not result.receipt.get("failures"):
                 merged["failures"].append(failure_record)
             if artifacts_dir is not None:
                 failures_dir = artifacts_dir / "failures"
@@ -414,6 +485,7 @@ def summarize_suite(
         flush=True,
     )
     merged.update(
+        unique_failures=len(signatures),
         seeds=seeds,
         seed_count=len(seeds),
         elapsed_secs=round(elapsed, 3),
@@ -436,7 +508,23 @@ def summarize_suite(
     }
 
 
-def main() -> int:
+def print_suite_table(entries: dict[str, Any]) -> None:
+    if not entries:
+        return
+    rows = [("suite", "passed", "seeds", "elapsed", "seeds/s", "buggify_fires", "missing_gates", "unique_failures")]
+    for name, entry in entries.items():
+        data = entry["receipt"]
+        rows.append((
+            name, "yes" if entry["passed"] else "no", f"{data['seed_count']}/{entry['seed_count']}",
+            f"{entry['elapsed_secs']:.2f}s", f"{entry['seeds_per_sec']:.2f}",
+            str(data["buggify_fires"]), str(len(entry["missing_gates"])), str(data["unique_failures"]),
+        ))
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    for row in rows:
+        print("  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
+
+
+def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run RTDB's unified DST fleet and aggregate receipts.")
     parser.add_argument("--sim-seeds", type=int, default=20, help="Number of full-cluster sim seeds (0 to skip)")
     parser.add_argument("--model-seeds", type=int, default=20, help="Number of sim_model seeds (0 to skip)")
@@ -456,12 +544,20 @@ def main() -> int:
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
     parser.add_argument("--artifacts-dir", type=Path, default=None, help="Write per-shard JSON receipts and ddmin failure reproducers to DIR")
+    parser.add_argument("--shrink-mode", choices=("unique", "inline", "none"), default="unique",
+                        help="Shrink once per distinct panic after the sweep (default), per shard, or never")
+    parser.add_argument("--no-sccache", action="store_true", help="Skip automatic sccache detection")
+    return parser
+
+
+def main() -> int:
+    parser = argument_parser()
     args = parser.parse_args()
 
     if args.shards < 1 or args.workers < 1 or args.build_jobs < 1:
         parser.error("--shards, --workers and --build-jobs must be positive")
     if args.build_only is not None:
-        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs)
+        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, use_sccache=not args.no_sccache)
         args.build_only.mkdir(parents=True, exist_ok=True)
         for target, binary in binaries.items():
             shutil.copy(binary, staged_binary(args.build_only, target, args.profile, args.buggify))
@@ -492,7 +588,7 @@ def main() -> int:
         )
     )
     if args.binaries_dir is None:
-        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, needed_targets)
+        binaries = build_test_binaries(args.profile, args.buggify, args.build_jobs, needed_targets, use_sccache=not args.no_sccache)
     else:
         binaries = {
             name: staged_binary(args.binaries_dir, name, args.profile, args.buggify)
@@ -545,15 +641,18 @@ def main() -> int:
         # and failure logs are emitted in declaration order, independent of completion order.
         pending = {
             suite: [
-                pool.submit(run_shard, suite, first, count, Path(tmpdir))
+                pool.submit(run_shard, suite, first, count, Path(tmpdir), args.shrink_mode)
                 for first, count in shard_ranges(args.first_seed, suite.count, args.shards)
             ]
             for suite in suites if suite.count
         }
-        for suite, futures in pending.items():
+        # No shrink competes with a sweep worker.
+        completed = {suite: [future.result() for future in jobs] for suite, jobs in pending.items()}
+        for suite, results in completed.items():
             entry = summarize_suite(
                 suite,
-                [future.result() for future in futures],
+                results,
+                shrink_mode=args.shrink_mode,
                 artifacts_dir=args.artifacts_dir,
                 profile=args.profile,
                 buggify=args.buggify,
@@ -575,6 +674,7 @@ def main() -> int:
 
     summary = {
         "passed": not any_failed,
+        "shrink_mode": args.shrink_mode,
         "cargo_profile": args.profile,
         "seed_base": args.first_seed,
         "shards": args.shards,
@@ -608,6 +708,8 @@ def main() -> int:
     if simdisk_stats:
         print(f"SimDiskStats: {json.dumps(simdisk_stats)}", flush=True)
     print(f"Sometimes gates hit: {len(merged_sometimes)}", flush=True)
+
+    print_suite_table(suite_receipts)
 
     if args.receipt is not None:
         args.receipt.parent.mkdir(parents=True, exist_ok=True)

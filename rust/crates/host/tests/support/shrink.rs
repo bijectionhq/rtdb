@@ -5,7 +5,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    convert::Infallible,
+    collections::HashSet,
     env,
     panic::{self, AssertUnwindSafe},
     sync::{Arc, Once, atomic::{AtomicBool, Ordering}},
@@ -182,10 +182,67 @@ fn minimize<T>(
         1 | 2 => return Some(all),
         limit => limit - 2,
     };
-    let reduced = replay::reduce_hierarchical(all, &original, budget, |ids| {
-        Ok::<_, Infallible>(trial(ids))
-    }).unwrap();
+    let reduced = reduce_masks(all, budget, |ids| trial(ids).as_ref() == Some(&original));
+    // Validation deliberately bypasses the candidate cache to catch unstable failures.
     (trial(&reduced) == Some(original)).then_some(reduced)
+}
+
+fn reduce_masks(
+    all: Vec<u64>,
+    budget: usize,
+    mut reproduces: impl FnMut(&[u64]) -> bool,
+) -> Vec<u64> {
+    // Accepted masks strictly shrink the plan. Only rejected masks can recur.
+    let mut rejected = HashSet::<Vec<u64>>::new();
+    replay::reduce_hierarchical(all, &(), budget, |ids| {
+        if rejected.contains(ids) {
+            return Ok(None);
+        }
+        if !reproduces(ids) {
+            rejected.insert(ids.to_vec());
+            return Ok(None);
+        }
+        // The reducer probes the empty mask first, so a singleton is now minimal.
+        if ids.len() <= 1 {
+            return Err(ids.to_vec());
+        }
+        Ok(Some(()))
+    })
+    .unwrap_or_else(|minimal| minimal)
+}
+
+#[test]
+fn rejecting_a_half_also_rules_out_the_same_mask_after_a_single_deletion() {
+    let mut calls = 0;
+    let reduced = reduce_masks(vec![0, 1, 2, 3], 0, |ids| {
+        if ids == [0, 1] {
+            calls += 1;
+        }
+        ids.starts_with(&[0, 1, 2])
+    });
+    assert_eq!(calls, 1);
+    assert_eq!(reduced, vec![0, 1, 2]);
+}
+
+#[test]
+fn candidate_masks_are_unique_and_match_hierarchical_reduction() {
+    for required in [vec![], vec![13], vec![1, 6, 14], (0..17).collect()] {
+        let matches = |ids: &[u64]| required.iter().all(|id| ids.contains(id));
+        let all: Vec<_> = (0..17).collect();
+        let expected = replay::reduce_hierarchical(all.clone(), &(), 0, |ids| {
+            Ok::<_, std::convert::Infallible>(matches(ids).then_some(()))
+        }).unwrap();
+        let mut seen = HashSet::new();
+        let mut minimal = false;
+        let reduced = reduce_masks(all, 0, |ids| {
+            assert!(!minimal);
+            assert!(seen.insert(ids.to_vec()));
+            minimal = ids.len() <= 1 && matches(ids);
+            matches(ids)
+        });
+        assert_eq!(reduced, expected);
+        assert_eq!(reduced, required);
+    }
 }
 
 pub fn run<T>(
