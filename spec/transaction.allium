@@ -828,6 +828,9 @@ invariant ReplayRequiresTheRetainedCommitment {
 -- Different samples can yield byte-identical native receipt rows at the same assigned time.
 -- A validation or an unrecorded refusal creates no directory entry.
 -- Native guard-only validation requires both original arms to be empty.
+-- For one fresh literal arm without procedure, ancillary effects or publication settlement, count every effective write, including metadata.
+-- At a drained predecessor, Resolve.literal_publication_iff requires exactly a nonempty vector, admitted ranges and effective read-back at the next position with the staged digest.
+-- With no writes, the same admitted guards return the predecessor cut even with a retry key.
 -- An ordinary keyed write that selects an empty arm still records its decision at the assigned cut.
 -- A missed internal session resolution instead answers at the predecessor without deciding the logical key.
 -- Application consumes the selected mutations of the authenticated transaction in their original order, once per decided slot.

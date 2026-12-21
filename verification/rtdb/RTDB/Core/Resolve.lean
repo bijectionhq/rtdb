@@ -1398,6 +1398,66 @@ theorem read_back_can_publish_without_append_reply (p : Pipeline V) (head : Stag
       some ⟨p.applied ++ [some (.batch head.batch)], tail⟩ := by
   simp [Pipeline.publish, queue, predecessor, confirms]
 
+/-- One fresh, single-arm literal request, without procedure, settlement or
+ancillary effects. Classify the complete vector before running the program.
+An empty application projection need not mean an empty vector. -/
+def literalSubmission (guards : List Guard) : List (Op V) → Submission V
+  | [] => .guardsOnly guards
+  | op :: rest => .guardedWrite guards (literalWrites (op :: rest))
+
+/-- At a drained predecessor, stage exactly the prepared batch and publish
+it as the next entry. The digest and effective observation come from outside
+the resolver. This relation does not authenticate them or establish a miss. -/
+def LiteralPublication (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (t : Time) (key : RetryKey) (guards : List Guard) (ops : List (Op V))
+    (digest : Digest) (seen : ReadBack) : Prop :=
+  let batch : Batch V := ⟨t, ops, some key, none⟩
+  let next : Staged V := ⟨h.length, digest, batch⟩
+  let staged : Pipeline V := ⟨h, [next]⟩
+  prepareSubmissionWithEraseRanges port m projection h floor t (some key)
+      (literalSubmission guards ops) =
+    .ok (.writes (h.length + 1) ⟨batch, .inr rfl⟩) ∧
+  (Pipeline.mk h []).stage next = some staged ∧
+  staged.publish seen = some ⟨h ++ [some (.batch batch)], []⟩
+
+theorem literal_publication_iff (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (t : Time) (key : RetryKey) (guards : List Guard) (ops : List (Op V))
+    (digest : Digest) (seen : ReadBack) :
+    LiteralPublication port m projection h floor t key guards ops digest seen ↔
+      ops ≠ [] ∧ Guard.admitWithEraseRanges projection h floor guards = .ok () ∧
+        confirms (h.length + 1) digest seen = true := by
+  cases ops with
+  | nil =>
+    refine iff_of_false ?_ (fun h => h.1 rfl)
+    intro published
+    have prepared := published.1
+    cases admitted : Guard.admitWithEraseRanges projection h floor guards with
+    | error cause =>
+      rw [literalSubmission, prepareSubmissionWithEraseRanges, Submission.guards, admitted] at prepared
+      cases prepared
+    | ok done =>
+      cases done
+      rw [literalSubmission, (guards_only_validated_after_range_admission port m projection h
+        floor t (some key) guards).mpr admitted] at prepared
+      cases prepared
+  | cons op rest =>
+    cases confirmed : confirms (h.length + 1) digest seen <;>
+      simp [LiteralPublication, literalSubmission, prepared_guard_window, guard_exact,
+        Pipeline.stage, Pipeline.resolverView, Pipeline.publish, confirmed]
+
+theorem literal_empty_validation (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos)
+    (t : Time) (key : RetryKey) (guards : List Guard) (digest : Digest) (seen : ReadBack)
+    (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ()) :
+    prepareSubmissionWithEraseRanges port m projection h floor t (some key)
+        (literalSubmission guards []) = .ok (.validated ⟨h.length, lastBatchTime h, t⟩) ∧
+      ¬ LiteralPublication port m projection h floor t key guards [] digest seen :=
+  ⟨(guards_only_validated_after_range_admission port m projection h floor t (some key) guards).mpr admitted,
+    fun published => ((literal_publication_iff port m projection h floor t key guards [] digest seen).mp
+      published).1 rfl⟩
+
 /-- One local owner. Rejected calls and dropped replies leave the pipeline unchanged.
     Discard drops speculative work without saying whether a remote append took effect. -/
 inductive Pipeline.Reaches (start : Pipeline V) : Pipeline V → Prop where
