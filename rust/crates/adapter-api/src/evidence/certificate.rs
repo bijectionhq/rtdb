@@ -56,6 +56,8 @@ impl ClientState {
 /// The authenticated Exact Applied address.
 #[derive(Debug)]
 pub struct AppliedOpening {
+    /// Digest of the authenticated member header, including for an interior position.
+    pub header_digest: [u8; 32],
     pub version: u64,
     pub time: i64,
     pub owner: u32,
@@ -84,7 +86,7 @@ pub fn exact_applied_frame(
     {
         return Err(invalid());
     }
-    Ok(AppliedOpening { version: cut.position, time, owner: 0 })
+    Ok(AppliedOpening { header_digest: opening.opening().header.digest(), version: cut.position, time, owner: 0 })
 }
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate

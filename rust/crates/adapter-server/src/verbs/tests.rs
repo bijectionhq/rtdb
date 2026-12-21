@@ -522,8 +522,15 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         write_admission: None,
     };
 
+    use rtdb_adapter_api::evidence::certificate;
+    let mut headers = std::collections::BTreeSet::new();
     for at in 1..=3 {
         let own = applied(timed(at, at as i64), sealed_frame(signer, genesis, 0, 3, at, 0));
+        let opened = certificate::exact_applied_frame(&own, DATABASE).unwrap();
+        let member = certificate::sealed_frame(own.sealed.as_ref().unwrap(), own.frame.as_ref().unwrap()).unwrap();
+        assert_eq!(opened.header_digest, member.opening.header.digest());
+        assert!(headers.insert(opened.header_digest));
+        assert!(certificate::exact_applied_frame(&own, [18; 16]).is_err());
         assert!(data::applied(&own, &DATABASE).is_ok(), "frame {at} of a three-frame group's batch");
     }
     assert!(data::applied(&applied(timed(2, 2), sealed_frame(signer, genesis, 0, 3, 3, 0)), &DATABASE).is_err(),

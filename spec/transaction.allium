@@ -92,6 +92,7 @@
 -- A raise joins at the greater value and a sealed range dominates every slot of each lineage it contains.
 -- A repeated raise or seal keeps the recorded change position.
 -- R79 Exact Applied opens the original committed frame under its owner's Exact seal.
+-- The returned header digest comes from that verified member, including at an interior batch position.
 -- A zero-query evidenced head read can refresh the roster and judge the retained acknowledgement.
 -- Only an authenticated contradictory owner row or segment range is an acknowledgement integrity contradiction.
 -- Applied tag 14 is reserved; a reply carrying the retired evidence arm is refused before advancing a client floor.
