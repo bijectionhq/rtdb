@@ -478,6 +478,25 @@ theorem positioned_pages_iff (page rest : List (Positioned Key Value))
       out = capturedAnswer ((page ++ rest).map Positioned.event) basis w := by
   rw [completeRead_fold_iff, positioned_stream_order, List.pairwise_append]
 
+/-- Once a logical event reaches the basis fold, a changed operation at the
+same coordinate cannot complete an interrupted page either. -/
+theorem native_retry_refused (page rest : List (Event Key Value))
+    (a b : NativeOrdinal) (x y : Key) (s t lo hi : Int) (op next : Operation Value)
+    (first : a.event x s op ∈ page) (again : b.event y t next ∈ rest)
+    (repeated : (x, (a.event x s op).coord, lo) = (y, (b.event y t next).coord, hi))
+    (basis : Basis) (w : Window) :
+    fold (page ++ rest) basis w = .error .unsorted := by
+  obtain ⟨sameKey, sameTime, sameOrder, _⟩ := (replay_piece_iff a b x y s t lo hi op next).mp repeated
+  subst y
+  subst t
+  subst b
+  apply fold_unsorted_pairwise
+  rw [List.pairwise_append]
+  intro ordered
+  have impossible := ordered.2.2 _ first _ again
+  cases a <;> simp [orderedAfter, NativeOrdinal.event, positionedEvent, Event.earlier,
+    Event.time, Event.ordinal] at impossible
+
 theorem positioned_retry_refused (page rest : List (Positioned Key Value))
     (p : Positioned Key Value) (first : p ∈ page) (again : p ∈ rest)
     (basis : Basis) (w : Window) :

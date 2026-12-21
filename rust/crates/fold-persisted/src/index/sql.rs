@@ -17,7 +17,7 @@ use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ord
 use rtdb_typed::read::OwnerSectionSource;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::Result,
+    error::{Anomaly, Result},
     id::{Iid, Place, PlacementClass, TableRef},
     index_key::{FieldValue, KeyRange, ordered_place, split_ordered_place, successor},
     position::TransactionKey,
@@ -25,7 +25,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_order, version_of}, repaired_sections_at, section_missing};
+use super::{IndexSections, Repair, SectionDerivation, derive::{derive_events, derive_file, piece, replay_events, version_of}, repaired_sections_at, section_missing};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
@@ -386,8 +386,10 @@ pub fn current_text_entries(
 ) -> Result<Vec<rtdb_index::section::SignedEntry>> {
     use rtdb_index::{derive::{Asserted, signed}, section::Sign};
 
-    let mut events: Vec<_> = events.iter().collect();
-    events.sort_by_key(|event| replay_order(*event));
+    let events = replay_events(events)?;
+    if events.first().is_some_and(|first| events.iter().any(|event| event.iid != first.iid)) {
+        return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "A text row history spans multiple IIDs"));
+    }
     let mut current: Vec<Asserted<_>> = Vec::new();
     for event in events {
         super::derive::derive_event(&mut current, event, SqlImage::at_read(event, &target.key, class, None)?,
@@ -919,6 +921,30 @@ mod tests {
         };
         let before = put(1, "fox fox", "dog", Interval::ALL);
         let after = put(2, "dog", "fox", Interval::from_micros(10, 20).unwrap());
+        let rebuild = |rows: &[StoredEvent]| current_text_entries(title, &PlacementClass::Home, rows, 2, 20);
+        let mut old = before.clone();
+        old.system_from = after.system_from;
+        old.position.as_mut().unwrap().ordinal = u64::MAX;
+        let mut last = after.clone();
+        last.position.as_mut().unwrap().ordinal = u64::MAX;
+        last.operation = StoredOperation::DELETE;
+        let mut sibling = last.clone();
+        sibling.valid_time = Interval::from_micros(20, 30).unwrap();
+        let history = [sibling.clone(), last.clone(), after.clone(), old.clone()];
+        let rebuilt = [Section::new(rebuild(&history).unwrap())];
+        let mut interrupted = history.to_vec();
+        interrupted.push(StoredEvent { operation: after.operation.clone(), ..last });
+        assert_eq!(rebuild(&interrupted).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        interrupted.pop();
+        interrupted[0].iid = Iid([8; 16]);
+        assert_eq!(rebuild(&interrupted).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        let mut unpositioned = old.clone();
+        unpositioned.position = None;
+        unpositioned.commit_position = u32::MAX;
+        assert!(rebuild(&[old.clone(), unpositioned.clone()]).is_ok());
+        assert_eq!(rebuild(&[unpositioned.clone(), old.clone(), unpositioned]).unwrap_err().code,
+            crate::errors::CORRUPT_PAGE);
+
         let delta = write_entries(&projections, &[before.clone(), after], &[], &PlacementClass::Home).unwrap();
         let title = [Section::new(delta[&title.key].clone())];
         let body = [Section::new(delta[&body.key].clone())];
@@ -935,6 +961,12 @@ mod tests {
             read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 20)
                 .map(|entry| (entry.version, entry.summary.length)).collect::<Vec<_>>()
         };
+        for valid in [9, 30] {
+            assert_eq!(stats(&rebuilt, TEXT_DOCUMENT, valid), [(version_of(&old), 2)]);
+        }
+        for valid in [10, 19, 20, 29] {
+            assert!(stats(&rebuilt, TEXT_DOCUMENT, valid).is_empty());
+        }
         assert_eq!(stats(&title, TEXT_DOCUMENT, 5), [(version_of(&before), 2)]);
         assert_eq!(stats(&title, TEXT_TERM, 5), [(version_of(&before), 2)]);
         assert!(stats(&title, TEXT_TERM, 15).is_empty());

@@ -144,7 +144,14 @@ For a history-preserving merge, `SegmentCompactor::write_indexed_pages` derives 
 `output_section_rows` reads their complete IID histories at the captured input root once per task and recency output, shared by all projections.
 A predecessor can lie outside the merge, so replay advances across every event and emits only for the output's own matched pieces.
 A failed read or piece mismatch stops the merge before publication.
-The shared retained-event fold groups equal replay precedence and valid start after sorting.
+`derive::replay_events` groups equal replay precedence and valid start after sorting for both signed derivation and `sql::current_text_entries`.
+The latter feeds `rtdb-tx::index_derive::rebuild_partitions` and refuses multiple IIDs because its coverage belongs to a single row.
+At one instant, unpositioned commit 4294967295 precedes even the minimum signed transaction, and transaction 1 at ordinal 18446744073709551615 precedes transaction 2 at ordinal zero.
+The section stamp projects a version only after ordering.
+A stamp alone cannot distinguish absent and zero transaction IDs.
+`RTDB.Core.Temporal.replay_piece_iff` characterizes a tie including IID and valid start.
+The logical basis fold has no physical piece discriminator and rejects a repeated event even with a substituted operation (`native_retry_refused`).
+Neither test detects omitted history or supplies the captured version, seen erase frontier or final authorization.
 A second occurrence of the same IID in a group refuses derivation, even for an unowned before-image.
 For N events and a widest tie of T, this costs O(N log(T + 1)) comparisons and O(T) transient identities beyond the replay sort.
 A disjoint surviving piece at another valid start remains distinct.

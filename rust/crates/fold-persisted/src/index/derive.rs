@@ -15,10 +15,27 @@ pub(super) fn piece(event: &StoredEvent) -> (RowVersion, Timestamp) {
     (event.header().version(), event.valid_time.lower())
 }
 
-/// Tied pieces must split a predecessor in the same order in every file repair.
-pub(super) fn replay_order(event: &impl EncodedEvent) -> ((Timestamp, (u128, u64)), Timestamp) {
-    let header = event.header();
-    (header.precedence(), header.valid_time.lower())
+/// Validate the whole timeline before a section or a text checkpoint consumes any image.
+pub(super) fn replay_events<'a, E: EncodedEvent + 'a>(
+    events: impl IntoIterator<Item = &'a E>,
+) -> Result<Vec<&'a E>> {
+    let replay_order = |event: &E| {
+        let header = event.header();
+        (header.precedence(), header.valid_time.lower())
+    };
+    let mut events: Vec<_> = events.into_iter().collect();
+    // A repeated before-image can change later retractions even when this file
+    // owns neither copy. Equal pieces necessarily share both replay coordinates.
+    events.sort_by_key(|event| replay_order(*event));
+    for tied in events.chunk_by(|a, b| replay_order(*a) == replay_order(*b)) {
+        if tied.len() == 1 { continue; }
+        let mut iids = BTreeSet::new();
+        if tied.iter().any(|event| !iids.insert(event.header().iid)) {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE,
+                "An index timeline contains a repeated version at the same valid start"));
+        }
+    }
+    Ok(events)
 }
 
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
@@ -72,22 +89,11 @@ pub fn derive_events<'a, I: ProjectableImage, E: EncodedEvent + 'a>(
 ) -> Result<IndexDelta> {
     let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
-    let mut events: Vec<_> = events.into_iter().collect();
-    events.sort_by_key(|event| replay_order(*event));
-    // A repeated before-image can change later retractions even when this file
-    // owns neither copy. Equal pieces necessarily share both replay coordinates.
-    for tied in events.chunk_by(|a, b| replay_order(*a) == replay_order(*b)) {
-        if tied.len() == 1 { continue; }
-        let mut iids = BTreeSet::new();
-        if tied.iter().any(|event| !iids.insert(event.header().iid)) {
-            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE,
-                "An index timeline contains a repeated version at the same valid start"));
-        }
-    }
+    let events = replay_events(events)?;
     let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
     for event in events {
         let header = event.header();
-        let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
+        let at = header.version().transaction_version().0;
         let stamp = emit(event)?.then_some((at, header.system_from.0));
         let held = rows.entry(header.iid).or_default();
         derive_event(held, event, image(event)?, stamp, indexes, &mut delta);

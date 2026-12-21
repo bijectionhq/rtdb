@@ -211,3 +211,49 @@ theorem positioned_mask_iff (position seen : Nat) (marker row : Positioned Nat V
   omega
 
 end RTDB.Core.Temporal
+
+namespace RTDB.Core.Temporal
+
+/-- Only the active branch of the decoded header participates in precedence. -/
+inductive NativeOrdinal where
+  | commit (index : Fin 4294967296)
+  | operation (tx : { t : Int // -9223372036854775808 ≤ t ∧ t < 9223372036854775808 })
+      (index : Fin 18446744073709551616)
+
+def NativeOrdinal.event (order : NativeOrdinal) (iid : Key) (time : Int)
+    (op : Operation Value) : Event Key Value :=
+  match order with
+  | .commit i => ⟨iid, ⟨time, i.val⟩, op⟩
+  | .operation tx i => positionedEvent iid time tx.val i.val op
+
+/-- A repair tie is exactly one source slot and valid start, independently
+of payload, interval end, page and the inactive commit column. -/
+theorem replay_piece_iff (a b : NativeOrdinal) (x y : Key) (s t lo hi : Int)
+    (op next : Operation Value) :
+    (x, (a.event x s op).coord, lo) = (y, (b.event y t next).coord, hi) ↔
+      x = y ∧ s = t ∧ a = b ∧ lo = hi := by
+  cases a with
+  | commit i =>
+    cases b with
+    | commit j =>
+      simp only [NativeOrdinal.event, Prod.mk.injEq, Coord.mk.injEq, NativeOrdinal.commit.injEq,
+        Fin.ext_iff, and_assoc]
+    | operation tx j =>
+      have gap := unpositioned_first tx.property.1 x s i.val i.isLt j.val op next
+      rw [Event.earlier_sound] at gap
+      simp [positionedEvent, Event.time, Event.ordinal] at gap
+      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_lt gap, Nat.ne_of_gt gap]
+  | operation tx i =>
+    cases b with
+    | commit j =>
+      have gap := unpositioned_first tx.property.1 y t j.val j.isLt i.val next op
+      rw [Event.earlier_sound] at gap
+      simp [positionedEvent, Event.time, Event.ordinal] at gap
+      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_lt gap, Nat.ne_of_gt gap]
+    | operation ty j =>
+      have pair := positionedEvent_sound tx.property.1 ty.property.1 i.isLt j.isLt x y s t op next
+      simp only [Event.ordinal, positionedEvent] at pair
+      simp only [NativeOrdinal.event, positionedEvent, Prod.mk.injEq, Coord.mk.injEq,
+        NativeOrdinal.operation.injEq, pair, Subtype.ext_iff, Fin.ext_iff, and_assoc]
+
+end RTDB.Core.Temporal

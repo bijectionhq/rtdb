@@ -130,6 +130,10 @@ value PurgeLine {
 -- A readable input section with a missing posting cannot certify a replacement section.
 -- Missing, duplicate or mismatched output pieces during replay abort publication, as does a failed history read.
 -- A retained-event derivation refuses a repeated IID at equal replay precedence and valid start, including a before-image owned by another output.
+-- SQL text checkpoint reconstruction consumes this same checked replay before projecting any current assertion.
+-- Each such history belongs to one IID, including when a retry crosses a page boundary.
+-- At tied times compare unpositioned commit indices before assigned positions, then signed transaction and full unsigned operation ordinal.
+-- A different payload or end cannot disambiguate a repeated start.
 -- Distinct surviving starts of the same version and distinct IIDs at the same replay coordinate remain independent.
 -- Cancellation observed on return from SQL section capture refuses even when no entry remains to inspect.
 -- A run without an expected object digest supplies no postings until repaired from history or refused.

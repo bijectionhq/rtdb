@@ -875,6 +875,7 @@ entity TypedRead {
     -- At one system time, a later transaction version takes precedence over every ordinal of an earlier transaction.
     -- Within that transaction a greater original ordinal wins, even across a page boundary.
     -- Unpositioned commits precede every positioned transaction at that time and compare by commit position.
+    -- Scalar and page decoding use the same nullable position column, ignoring commit position for an assigned event.
     -- Source priority breaks physical merge ties only.
     -- A repeated logical coordinate in the basis fold refuses the staged result, including after a retry.
     -- Replacing pages preserves original coordinates and may drop masked history only under a retained admitted marker for that read.
