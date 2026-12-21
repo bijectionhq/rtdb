@@ -118,4 +118,24 @@ theorem fresh {Value : Type} {backend : Backend Value} (run : Run (machine backe
   rw [same, absent] at present
   contradiction
 
+/-- A retained installed fence supplies the current ideal checkpoint.
+The application still chooses a covered cut and establishes its reader census. -/
+theorem sealedTrim {a : Reclaim.State} {sr : SealRec Nat}
+    (clear : Reclaim.TrimSafe a q) (applied : q ≤ a.head)
+    (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (seal : s.sealed S = some sr) (covered : q ≤ sr.E)
+    (gen : s.gen S = some g) (member : k ∈ g.members) (present : s.Present k S)
+    (accepted : q ≤ s.acc k S) (base : s.trimBase k S ≤ q + 1) :
+    let u := trimMember s k S q
+    q ≤ Reclaim.trimBound a ∧ Step H d0 s u ∧ u.trimBase k S = q + 1 ∧
+    (∀ p, (MemberHolds s k S p ∧ ¬ MemberHolds u k S p) ↔
+      s.trimBase k S ≤ p ∧ p ≤ q) ∧
+    u.wlen = s.wlen ∧ u.gen = s.gen ∧ u.keys = s.keys ∧ u.dropped = s.dropped := by
+  classical
+  have verified := _root_.Logkeeper.Composition.Published.verified_cut inj reach
+    (.fence S sr seal)
+  obtain ⟨bound, edge, moved, _, interval, frame⟩ :=
+    trim clear applied verified covered gen member present accepted base
+  exact ⟨bound, edge, moved, interval, frame⟩
+
 end RTDB.System.Multi.ReclamationBudget
