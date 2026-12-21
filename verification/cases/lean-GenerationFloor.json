@@ -1,0 +1,147 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Erase/Ledger.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Erase/Ledger.lean"
+    ]
+  },
+  "cases": [
+    {
+      "name": "lean-generation-floor-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "name": "lean-generation-floor-omit-last-operation",
+      "expect": {
+        "failed_theorems": [
+          "arm_close_iff",
+          "iterated_closes"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "ops.flatMap fun op => (erase op).filterMap decode",
+          "replace": "ops.dropLast.flatMap fun op => (erase op).filterMap decode"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-replace-previous-raise",
+      "expect": {
+        "failed_theorems": [
+          "raised_point"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "then max floor (u.2 + 1) else floor",
+          "replace": "then u.2 + 1 else floor"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-notice-moves-one-past-close",
+      "expect": {
+        "failed_theorems": [
+          "notice_before_join",
+          "control_selected_only",
+          "control_exhaustion_and_missing"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "familyMaximum (floor p)",
+          "replace": "some (floor p)"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-understate-live-minimum",
+      "expect": {
+        "failed_theorems": [
+          "generation_refusal",
+          "control_exhaustion_and_missing"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "else if g < value then .below value else .unavailable",
+          "replace": "else if g < value then .below g else .unavailable"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-omit-ordered-floor",
+      "expect": {
+        "failed_theorems": [
+          "generation_refusal",
+          "control_exhaustion_and_missing"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "if g < floor then .below floor",
+          "replace": "if g < floor then .unavailable"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-omit-live-entry",
+      "expect": {
+        "failed_theorems": [
+          "checkGeneration_exact",
+          "generation_refusal",
+          "control_exhaustion_and_missing"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "| some none => .below (2^64)",
+          "replace": "| some none => .admitted"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-wire-little-endian-generation",
+      "expect": {
+        "failed_theorems": [
+          "generation_wire",
+          "control_generation_wire"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "octetsLE (body.drop 32).reverse",
+          "replace": "octetsLE (body.drop 32)"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-wire-missing-nul",
+      "expect": {
+        "failed_theorems": [
+          "control_generation_wire"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "def generationDomain : List UInt8 := \"rtdb.generation-unit.v1\".toUTF8.data.toList ++ [0]",
+          "replace": "def generationDomain : List UInt8 := \"rtdb.generation-unit.v1\".toUTF8.data.toList"
+        }
+      ]
+    }
+  ]
+}

@@ -8,10 +8,25 @@ A source lane that changes code a proof mounts appends a task here instead of ed
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
 **Kernel 32 generation floors.**
-`Erase.Ledger.floor_minimal` covers the per-protection floor observer, and `family_admits` joins a notice with prior closes.
-Connect exact arm extraction, digest identity, section decoding and the three checked calls to `taints` to those laws.
-The generation-floor shell and regression sources are unexecuted.
-Neither a clean publication nor that summary discharges physical destruction, reader or notice obligations.
+[Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) connects the
+[unit encoding](rust/crates/value/src/unit_digest.rs) to the rule in
+[GenerationFloors](rust/crates/typed/src/generation_floor.rs).
+`generation_wire` and `generation_unique` characterize the domain, exact
+widths and big-endian fields. `iterated_closes` proves that taking the maximum
+for one protection over the selected operations commutes with joining its
+prior floor. `selected_notice_exact` and `notice_unit` require a real unit
+of this arm at the reported maximum. An older close in the predecessor
+cannot supply that witness. `checked_family_admission` and `generation_refusal`
+separate a missing publication, a missing protection in a supplied publication,
+and an ordered floor refusal. The [cases](verification/cases/lean-GenerationFloor.json)
+exercise the model and its controls.
+
+Production correspondence still requires the selected branch and exact erase
+inputs, the Rust codec and digest binding, section decoding, publication
+freshness and the checked route into all three calls of
+[`taints`](rust/crates/tx/src/transact/state.rs). The pointwise model assumes
+the supplied arm metadata matched the recomputation. Physical destruction,
+reader safety and settlement of notices remain separate obligations.
 
 **Evidence boundary at Kernel 23 entry.**
 Task status tracks work, including incomplete correspondence.
