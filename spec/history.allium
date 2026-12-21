@@ -432,7 +432,10 @@ entity HistoryFold {
     inherited_undone: Set<UndoneSpan>
 
     invariant FoldMatchesImagePlusSuffix {
-        -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
+        -- At any admissible packet cut the image represents the fold through that cut.
+        -- Replay opens every subsequent position through the observed head in order, including controls and empty decisions.
+        -- The resulting fold matches the full history through that head.
+        -- The stream maps the observed head to a version even when the last decision precedes it or no decision exists.
         installed_base != null implies installed_base.image_complete
     }
 
