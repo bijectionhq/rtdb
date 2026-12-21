@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_blob::key::ObjectKey;
-use rtdb_value::coord::{Lsn, Version};
+use rtdb_value::coord::Version;
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -139,9 +139,13 @@ pub struct RootRankingInput {
 }
 
 /// A checked recovery basis with a complete pruned image and the original seal at the floor.
+///
+/// `basis` is the published `(through, digest)` coordinate the caller checked.
+/// The ranking honours it only when `basis` is the newest publication its own scan selects, and then supersedes
+/// below that root's physical position; against any other newest it supersedes nothing.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RetainedRootReplacement {
-    pub through: Lsn,
+    pub basis: (u64, [u8; 32]),
     pub materialized_birth: Option<ObjectKey>,
 }
 
@@ -188,11 +192,14 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
     };
     let object_at = |i: usize| {
         let info = &ordered[i];
-        let replacement = input.replacement.as_ref().map(|basis| kernel_step::Replacement {
-            through: basis.through.0,
-            materialized_birth: basis.materialized_birth.as_ref() == Some(&info.key),
-        });
-        (info.key.clone(), info.through.0, replacement)
+        let mark = input.replacement.as_ref().map_or(
+            kernel_step::Replacement { basis: false, materialized_birth: false },
+            |replacement| kernel_step::Replacement {
+                basis: info.coord() == Some(replacement.basis),
+                materialized_birth: replacement.materialized_birth.as_ref() == Some(&info.key),
+            },
+        );
+        (info.key.clone(), info.through.0, mark)
     };
     kernel_step::rank_roots(
         ordered.len(), floor,
@@ -204,6 +211,8 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::coord::Lsn;
+
     use super::*;
 
     const DB: Uuid = Uuid::from_u128(7);
@@ -570,6 +579,89 @@ mod tests {
         assert_eq!(retired_keys(&input), vec![objects[0].key.clone(), objects[2].key.clone()]);
     }
 
+    fn replacing(basis: &RootObjectInfo) -> Option<RetainedRootReplacement> {
+        Some(RetainedRootReplacement { basis: basis.coord().unwrap(), materialized_birth: None })
+    }
+
+    fn replacement_listing(listed: Vec<RootObjectInfo>) -> RootRankingInput {
+        RootRankingInput {
+            database: DB,
+            roots: RootSet { published: listed.iter().filter_map(RootObjectInfo::coord).collect(), ..RootSet::default() },
+            listed,
+            restorable_version: Version(20),
+            restorable_time: Some(Timestamp(200)),
+            ..RootRankingInput::default()
+        }
+    }
+
+    #[test]
+    fn a_replacement_checked_against_a_superseded_publication_supersedes_nothing() {
+        let listed = vec![root(10, 0, 1, 100), root(20, 0, 2, 200), root(30, 0, 3, 300)];
+        let input = replacement_listing(listed.clone());
+        let admitted = RootRankingInput { replacement: replacing(&listed[2]), ..input.clone() };
+        assert_eq!(retired_keys(&admitted), vec![listed[0].key.clone(), listed[1].key.clone()]);
+        let stale = RootRankingInput { replacement: replacing(&listed[1]), ..input.clone() };
+        assert_eq!(rank_root_objects(&stale), rank_root_objects(&input));
+        assert_eq!(rank_root_objects(&stale), vec![
+            (listed[0].key.clone(), RootDecision::Delete),
+            (listed[1].key.clone(), RootDecision::PreviousRoot),
+            (listed[2].key.clone(), RootDecision::NewestRoot),
+        ]);
+    }
+
+    #[test]
+    fn a_tie_the_scan_resolves_to_another_root_refuses_the_replacement() {
+        let older = root(10, 0, 1, 100);
+        let floor = root(20, 0, 2, 200);
+        let first = root(30, 0, 3, 300);
+        let second = root(30, 1, 4, 300);
+        let input = replacement_listing(vec![second.clone(), older.clone(), first.clone(), floor.clone()]);
+        assert_eq!(rank_root_objects(&RootRankingInput { replacement: replacing(&second), ..input.clone() }), vec![
+            (older.key.clone(), RootDecision::Delete),
+            (floor.key.clone(), RootDecision::Delete),
+            (first.key.clone(), RootDecision::PreviousRoot),
+            (second.key.clone(), RootDecision::NewestRoot),
+        ]);
+        assert_eq!(rank_root_objects(&RootRankingInput { replacement: replacing(&first), ..input }), vec![
+            (older.key, RootDecision::Delete),
+            (floor.key, RootDecision::RestorableFloor),
+            (first.key, RootDecision::PreviousRoot),
+            (second.key, RootDecision::NewestRoot),
+        ]);
+    }
+
+    #[test]
+    fn an_admitted_replacement_supersedes_below_the_selected_roots_physical_position() {
+        let older = root(10, 0, 1, 100);
+        let between = root(20, 0, 2, 200);
+        let newest = RootObjectInfo { published_through: Some(Lsn(15)), ..root(30, 0, 3, 300) };
+        let input = replacement_listing(vec![older.clone(), between.clone(), newest.clone()]);
+        assert_eq!(rank_root_objects(&RootRankingInput { replacement: replacing(&newest), ..input }), vec![
+            (older.key, RootDecision::Delete),
+            (between.key, RootDecision::Delete),
+            (newest.key, RootDecision::NewestRoot),
+        ]);
+    }
+
+    #[test]
+    fn a_materialized_birth_is_released_only_by_an_admitted_replacement() {
+        let birth = birth_root();
+        let floor = root(20, 0, 2, 200);
+        let newest = root(30, 0, 3, 300);
+        let input = RootRankingInput {
+            restorable_version: Version(5),
+            ..replacement_listing(vec![birth.clone(), floor.clone(), newest.clone()])
+        };
+        assert_eq!(rank_root_objects(&input)[0], (birth.key.clone(), RootDecision::RestorableFloor));
+        let marked = |basis: &RootObjectInfo| Some(RetainedRootReplacement {
+            basis: basis.coord().unwrap(), materialized_birth: Some(birth.key.clone()),
+        });
+        let admitted = RootRankingInput { replacement: marked(&newest), ..input.clone() };
+        assert_eq!(rank_root_objects(&admitted)[0], (birth.key.clone(), RootDecision::Delete));
+        let refused = RootRankingInput { replacement: marked(&floor), ..input.clone() };
+        assert_eq!(rank_root_objects(&refused), rank_root_objects(&input));
+    }
+
     #[test]
     fn a_pruned_recovery_basis_replaces_only_unheld_prior_roots() {
         let held = root(10, 0, 1, 100);
@@ -585,7 +677,7 @@ mod tests {
             pinned_roots: BTreeSet::from([held.coord().unwrap()]),
             restorable_version: Version(20),
             restorable_time: Some(Timestamp(200)),
-            replacement: Some(RetainedRootReplacement { through: newest.through, materialized_birth: None }),
+            replacement: replacing(&newest),
             ..RootRankingInput::default()
         };
         assert_eq!(retired_keys(&input), vec![superseded.key]);
@@ -607,7 +699,7 @@ mod tests {
             claimed_keys: BTreeSet::from([claimed.key.clone()]),
             fork_edge_roots: BTreeSet::from([held]),
             birth_roots: BTreeSet::from([held]),
-            replacement: Some(RetainedRootReplacement { through: head.through, materialized_birth: None }),
+            replacement: replacing(&head),
             ..RootRankingInput::default()
         };
         assert_eq!(rank_root_objects(&input), vec![

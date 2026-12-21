@@ -1116,8 +1116,9 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("input.has_final_retirement,", "true,"),
             ("input.checked_ending.is_some_and(|ending| ending.database() == input.database),", "true,"),
-            ("(info.key.clone(), info.through.0, replacement)", "(ordered[0].key.clone(), info.through.0, replacement)"),
-            ("materialized_birth: basis.materialized_birth.as_ref() == Some(&info.key),", "materialized_birth: true,"),
+            ("(info.key.clone(), info.through.0, mark)", "(ordered[0].key.clone(), info.through.0, mark)"),
+            ("materialized_birth: replacement.materialized_birth.as_ref() == Some(&info.key),", "materialized_birth: true,"),
+            ("basis: info.coord() == Some(replacement.basis),", "basis: true,"),
         ):
             self.check_rejected_replacements("reverse-birth", ranking_law, original, (replacement,))
 

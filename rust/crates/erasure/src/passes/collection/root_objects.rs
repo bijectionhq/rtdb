@@ -115,7 +115,9 @@ pub(super) async fn retire_root_objects(
         } else {
             None
         };
-        Some(RetainedRootReplacement { through: Lsn(newest.through.0), materialized_birth })
+        // The ranking honours this only while `newest` is the publication its own scan selects, and supersedes below
+        // that root's physical position.
+        Some(RetainedRootReplacement { basis: root_identity(newest), materialized_birth })
     } else {
         None
     };

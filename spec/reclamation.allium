@@ -727,7 +727,9 @@ rule CollectBelowARaisedFloor {
     -- A local replacement requires an unplaced history, an explicit committed time and no earlier pin or scoped hold.
     -- The pruned catalog and archived seal must cover the same minimum of the requested and committed versions.
     -- The replacement writer frontier reaches that version and its reader lease reaches the requested time.
-    -- A replacement covers only strictly earlier physical positions or the exact birth key whose materialization it certifies.
+    -- A replacement names the publication coordinate the caller checked, never a position of its own.
+    -- Ranking honours it only when that coordinate is the newest publication its own scan selects; against a later publication or another root at a tied position it supersedes nothing.
+    -- An honoured replacement covers only physical positions strictly before that selected root or the exact birth key whose materialization it certifies.
     -- A local replacement never releases the newest publication or the unconfirmed objects above it.
     -- Report the first applicable protection in the order of the failover window, independent holds and restore obligations.
     -- Among independent holds, prefer the registration, fork edge, birth reference, pin and upload claim in that order.

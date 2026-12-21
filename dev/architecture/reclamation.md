@@ -20,6 +20,8 @@ The collector computes the greatest time covered by the annex, reader lease and 
 A missing annex time contributes the minimum timestamp.
 The time proof compares window age in mathematical integers, including underflow at the minimum timestamp.
 An independent hold survives a checked ending or replacement.
+A replacement supplies only the publication coordinate the caller checked.
+The scan honours it only when that coordinate is its own selected newest, and supersedes below that root's physical position, so a stale or tied basis releases nothing.
 Projection to a set of deletion keys is exact if and only if equal keys agree on permission.
 The proof gives a three-entry counterexample where the same physical predecessor appears twice before a sole publication.
 Only the second occurrence is the adjacent fallback, so the first would allow its deletion.

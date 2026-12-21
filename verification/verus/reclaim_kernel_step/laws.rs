@@ -6,7 +6,7 @@
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
     PublishedRoots, Replacement, RootDecision, RootHolds, RootListing, RootPoint, RootRetention, RestoreFloor,
-    below_restorable, candidate, covered_by, rank_roots, ranked_prefix, root_deletion_key, root_may_retire,
+    below_restorable, candidate, covered_by, rank_roots, ranked_prefix, replaced, root_deletion_key, root_may_retire,
     root_restore_time, root_time_permitted, selected_policy,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
@@ -148,9 +148,9 @@ pub(crate) proof fn unique_key_retirement<K>(
         forall|i: int| 0 <= i < entries.len() && #[trigger] listing.objects[i].0 == listing.objects[target as int].0
             ==> i == target,
     ensures ({
-        let (key, through, replacement) = listing.objects[target as int];
+        let (key, through, mark) = listing.objects[target as int];
         entries.contains((key, RootDecision::Delete)) == root_may_retire(
-            policy, target, listing.points[target as int], through, replacement, listing.holds[target as int],
+            policy, target, listing.points[target as int], through, mark, listing.holds[target as int],
         )
     }),
 {
@@ -163,6 +163,22 @@ pub(crate) proof fn unique_key_retirement<K>(
     assert(entries[target as int].0 == key);
 }
 
+/// A replacement supersedes only through the basis the scan selected as
+/// newest, and only below that root's own physical position. A basis
+/// checked against any other publication releases nothing.
+pub(crate) proof fn supersession_needs_the_selected_basis<K>(
+    listing: RootListing<K>, floor: RestoreFloor, retired: bool, ended: bool, policy: RootRetention,
+)
+    requires selected_policy(listing, floor, retired, ended, policy),
+    ensures
+        policy.superseding matches Some(position) ==> (policy.published matches Some(w)
+            && listing.objects[w.newest as int].2.basis && position == listing.objects[w.newest as int].1),
+        (policy.published matches Some(w) && !listing.objects[w.newest as int].2.basis) ==> policy.superseding is None,
+        forall|point: RootPoint, through: u64, mark: Replacement| #[trigger] replaced(point, through, mark, policy.superseding)
+            ==> policy.superseding is Some,
+{
+}
+
 /// Listing the same unclaimed object twice before a sole publication
 /// makes its second occurrence the adjacent fallback. Projecting the first
 /// occurrence's deletion by key would erase that fallback as well.
@@ -170,15 +186,16 @@ pub(crate) proof fn duplicate_fallback_is_not_exact() {
     let old = RootPoint { birth_or_empty: false, version: Some(1), time: Some(1) };
     let head = RootPoint { birth_or_empty: false, version: Some(2), time: Some(2) };
     let free = RootHolds { registered: false, fork: false, birth: false, pinned: false, claimed: false };
+    let unmarked = Replacement { basis: false, materialized_birth: false };
     let listing = RootListing {
         publications: seq![false, false, true],
         points: seq![old, old, head],
         holds: seq![free, free, RootHolds { registered: true, ..free }],
-        objects: seq![(7u64, 1u64, None), (7u64, 1u64, None), (8u64, 2u64, None)],
+        objects: seq![(7u64, 1u64, unmarked), (7u64, 1u64, unmarked), (8u64, 2u64, unmarked)],
     };
     let floor = RestoreFloor { version: 2, time: None, pin: None, hold: None };
     let roots = PublishedRoots { oldest: 2, newest: 2, previous: Some(1) };
-    let policy = RootRetention { published: Some(roots), anchor: Some(2), floor, withheld: false };
+    let policy = RootRetention { published: Some(roots), anchor: Some(2), floor, withheld: false, superseding: None };
     let entries = seq![
         (7u64, RootDecision::Delete),
         (7u64, RootDecision::PreviousRoot),
@@ -196,7 +213,7 @@ pub(crate) proof fn duplicate_fallback_is_not_exact() {
 /// The ordinal used for the anchor, the decision and the collector key is
 /// the same. The key itself need not equal the ordinal or physical position.
 pub(crate) fn restore_selects_the_latest_usable_checkpoint(
-    points: &[RootPoint], published: &[bool], holds: &[RootHolds], objects: &[(u64, u64, Option<Replacement>)],
+    points: &[RootPoint], published: &[bool], holds: &[RootHolds], objects: &[(u64, u64, Replacement)],
     floor: RestoreFloor, target: usize, final_retirement: bool, matching_ending: bool,
 )
     requires points@.len() == published@.len() == holds@.len() == objects@.len(),
@@ -219,7 +236,7 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     {
         points[i]
     };
-    let object_at = |i: usize| -> (answer: (u64, u64, Option<Replacement>))
+    let object_at = |i: usize| -> (answer: (u64, u64, Replacement))
         requires i < objects@.len(),
         ensures answer == objects@[i as int],
     {
@@ -233,7 +250,7 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     let ghost policy = choose|p: RootRetention| #[trigger] selected_policy(listing, floor, final_retirement, matching_ending, p)
         && ranked_prefix(listing, p, decisions@);
     if target < points.len() {
-        let (key, through, replacement) = objects[target];
+        let (key, through, mark) = objects[target];
         let point = points[target];
         let held = holds[target];
         let (ranked_key, decision) = decisions[target];
@@ -250,8 +267,9 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
                         || (w.previous matches Some(p) && p <= target)
                         || !covered_by(point, floor)
                     {
-                        assert(replacement matches Some(r)
-                            && if point.birth_or_empty { r.materialized_birth } else { through < r.through });
+                        assert(replaced(point, through, mark, policy.superseding));
+                        assert(policy.superseding == Some(objects@[w.newest as int].1)
+                            && objects@[w.newest as int].2.basis);
                     }
                 }
             }

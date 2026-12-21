@@ -156,8 +156,20 @@ pub(crate) open spec fn latest_anchor(
         ==> (anchor matches Some(at) && i <= at)
 }
 
-pub(crate) open spec fn replaced(point: RootPoint, through: u64, replacement: Option<Replacement>) -> bool {
-    replacement matches Some(r) && (if point.birth_or_empty { r.materialized_birth } else { through < r.through })
+/// The checked replacement supersedes only when its basis is the newest
+/// publication this scan selected. The superseding position is that
+/// root's own physical position, never one the caller supplies.
+pub(crate) open spec fn superseding_at<K>(
+    objects: Seq<(K, u64, Replacement)>, published: Option<PublishedRoots>,
+) -> Option<u64> {
+    match published {
+        Some(w) => if objects[w.newest as int].2.basis { Some(objects[w.newest as int].1) } else { None },
+        None => None,
+    }
+}
+
+pub(crate) open spec fn replaced(point: RootPoint, through: u64, mark: Replacement, superseding: Option<u64>) -> bool {
+    superseding matches Some(position) && (if point.birth_or_empty { mark.materialized_birth } else { through < position })
 }
 
 pub(crate) open spec fn independent_hold(holds: RootHolds) -> bool {
@@ -167,13 +179,13 @@ pub(crate) open spec fn independent_hold(holds: RootHolds) -> bool {
 /// A deletion requires discharge of both independent and local obligations.
 /// Supersession releases only the predecessor and restore obligations.
 pub(crate) open spec fn root_may_retire(
-    policy: RootRetention, index: usize, point: RootPoint, through: u64, replacement: Option<Replacement>,
+    policy: RootRetention, index: usize, point: RootPoint, through: u64, mark: Replacement,
     holds: RootHolds,
 ) -> bool {
     &&& !independent_hold(holds)
     &&& policy.withheld || (policy.published matches Some(w)
         && index < w.newest
-        && (replaced(point, through, replacement)
+        && (replaced(point, through, mark, policy.superseding)
             || (!(w.previous matches Some(p) && p <= index)
                 && policy.anchor != Some(index)
                 && covered_by(point, policy.floor))))
@@ -184,9 +196,9 @@ pub(crate) open spec fn root_may_retire(
 /// failover window. The checked replacement affects only local coverage.
 pub(crate) open spec fn root_reason(
     policy: RootRetention, index: usize, point: RootPoint, through: u64,
-    replacement: Option<Replacement>, holds: RootHolds,
+    mark: Replacement, holds: RootHolds,
 ) -> RootDecision {
-    let own = !policy.withheld && !replaced(point, through, replacement);
+    let own = !policy.withheld && !replaced(point, through, mark, policy.superseding);
     let restore = if !own {
         RootDecision::Delete
     } else if policy.anchor == Some(index) {
@@ -225,7 +237,7 @@ pub(crate) struct RootListing<K> {
     pub publications: Seq<bool>,
     pub points: Seq<RootPoint>,
     pub holds: Seq<RootHolds>,
-    pub objects: Seq<(K, u64, Option<Replacement>)>,
+    pub objects: Seq<(K, u64, Replacement)>,
 }
 
 pub(crate) open spec fn selected_policy<K>(
@@ -234,6 +246,7 @@ pub(crate) open spec fn selected_policy<K>(
     &&& policy.floor == floor
     &&& policy.withheld == (retired && ended)
     &&& publication_bounds(listing.publications, policy.published)
+    &&& policy.superseding == superseding_at(listing.objects, policy.published)
     &&& match policy.published {
         None => policy.anchor is None,
         Some(roots) => latest_anchor(listing.points, listing.publications, listing.holds, roots, floor, policy.anchor),
@@ -243,12 +256,12 @@ pub(crate) open spec fn selected_policy<K>(
 pub(crate) open spec fn ranked_entry<K>(
     listing: RootListing<K>, policy: RootRetention, index: int, entry: (K, RootDecision),
 ) -> bool {
-    let (key, through, replacement) = listing.objects[index];
+    let (key, through, mark) = listing.objects[index];
     let point = listing.points[index];
     let holds = listing.holds[index];
     &&& entry.0 == key
-    &&& entry.1 == root_reason(policy, index as usize, point, through, replacement, holds)
-    &&& (entry.1 is Delete) == root_may_retire(policy, index as usize, point, through, replacement, holds)
+    &&& entry.1 == root_reason(policy, index as usize, point, through, mark, holds)
+    &&& (entry.1 is Delete) == root_may_retire(policy, index as usize, point, through, mark, holds)
 }
 
 pub(crate) open spec fn ranked_prefix<K>(
@@ -646,6 +659,8 @@ pub(crate) struct RootRetention {
     pub anchor: Option<usize>,
     pub floor: RestoreFloor,
     pub withheld: bool,
+    /// The selected newest's physical position when it is the checked replacement basis.
+    pub superseding: Option<u64>,
 }
 
 /// Independent evidence specific to one candidate's identity and key.
@@ -658,9 +673,13 @@ pub(crate) struct RootHolds {
     pub claimed: bool,
 }
 
+/// One listed object's relation to the caller's checked replacement.
+/// `basis`: it carries the checked basis publication. `materialized_birth`:
+/// it is the inherited birth root the replacement materialized.
+/// Both are inert unless the scan selects the basis as its newest.
 #[derive(Clone, Copy)]
 pub(crate) struct Replacement {
-    pub through: u64,
+    pub basis: bool,
     pub materialized_birth: bool,
 }
 
@@ -668,17 +687,17 @@ pub(crate) struct Replacement {
     requires
         index < holds@.len(), index_map(inspect, holds@),
     ensures
-        (out is Delete) == root_may_retire(policy, index, point, through, replacement, holds@[index as int]),
-        out == root_reason(policy, index, point, through, replacement, holds@[index as int]),
+        (out is Delete) == root_may_retire(policy, index, point, through, mark, holds@[index as int]),
+        out == root_reason(policy, index, point, through, mark, holds@[index as int]),
 ))]
 pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
-    policy: RootRetention, index: usize, point: RootPoint, through: u64, replacement: Option<Replacement>,
+    policy: RootRetention, index: usize, point: RootPoint, through: u64, mark: Replacement,
     inspect: H, #[cfg(verus_keep_ghost)] holds: Ghost<Seq<RootHolds>>,
 ) -> RootDecision {
-    let superseded = match replacement {
+    let superseded = match policy.superseding {
         None => false,
-        Some(r) if point.birth_or_empty => r.materialized_birth,
-        Some(r) => through < r.through,
+        Some(_) if point.birth_or_empty => mark.materialized_birth,
+        Some(position) => through < position,
     };
     if !policy.withheld {
         let Some(window) = policy.published else { return RootDecision::AboveNewestRoot };
@@ -744,13 +763,13 @@ pub(crate) fn rank_roots<K, P, H, C, O>(
     #[cfg(verus_keep_ghost)] publications: Ghost<Seq<bool>>,
     #[cfg(verus_keep_ghost)] points: Ghost<Seq<RootPoint>>,
     #[cfg(verus_keep_ghost)] holds: Ghost<Seq<RootHolds>>,
-    #[cfg(verus_keep_ghost)] objects: Ghost<Seq<(K, u64, Option<Replacement>)>>,
+    #[cfg(verus_keep_ghost)] objects: Ghost<Seq<(K, u64, Replacement)>>,
 ) -> Vec<(K, RootDecision)>
 where
     P: Fn(usize) -> bool + Copy,
     H: Fn(usize) -> RootPoint + Copy,
     C: Fn(usize) -> RootHolds + Copy,
-    O: Fn(usize) -> (K, u64, Option<Replacement>),
+    O: Fn(usize) -> (K, u64, Replacement),
 {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -766,7 +785,16 @@ where
             #[cfg(verus_keep_ghost)] holds,
         ),
     };
-    let policy = RootRetention { published, anchor, floor, withheld: own_roots_withheld(retired, ended) };
+    // A basis checked against any other publication (a later one, or another
+    // root at a tied position) supersedes nothing.
+    let superseding = match published {
+        None => None,
+        Some(roots) => {
+            let (_, through, mark) = object_at(roots.newest);
+            if mark.basis { Some(through) } else { None }
+        }
+    };
+    let policy = RootRetention { published, anchor, floor, withheld: own_roots_withheld(retired, ended), superseding };
     let mut decisions = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -780,9 +808,9 @@ where
     ))]
     while decisions.len() < count {
         let i = decisions.len();
-        let (key, through, replacement) = object_at(i);
+        let (key, through, mark) = object_at(i);
         let decision = rank_root(
-            policy, i, point_at(i), through, replacement, inspect,
+            policy, i, point_at(i), through, mark, inspect,
             #[cfg(verus_keep_ghost)] holds,
         );
         decisions.push((key, decision));
