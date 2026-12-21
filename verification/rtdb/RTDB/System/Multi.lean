@@ -120,6 +120,7 @@ import RTDB.System.Multi.TrimCompletion
 import RTDB.System.Multi.TwoFile
 import RTDB.System.Multi.OrdinaryReplay
 import RTDB.System.Multi.SecondImage
+import RTDB.System.Multi.SettlementFiles
 import RTDB.System.Multi.SeatRecovery
 import RTDB.System.Multi.SuccessorFlush
 import RTDB.System.Multi.SuccessorCapacity
