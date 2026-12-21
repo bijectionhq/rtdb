@@ -19,6 +19,8 @@
 -- A fresh follower may install an opened winning checkpoint for that exact journal prefix.
 -- An own flush may include one catalog file admission after its covered prefix.
 -- The sealed tip, single table publication, RootPublish and RootCovered must be the four committed successor controls in that order.
+-- Each delivered frame must occupy its own position and decode under the source codec as a control with no receipt effect.
+-- A batch wrapper is eligible only with no key, operations or intake.
 -- The reader consumes these controls without admitting the same file twice and cannot skip a transaction or mask change.
 -- Its recovery database must be the one named by the target incarnation's journal.
 -- Even an identical list of packets cannot supply a missing database binding.

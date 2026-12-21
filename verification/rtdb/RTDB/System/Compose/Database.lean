@@ -112,6 +112,19 @@ structure Incorporated {V A W D X : Type} {H : D → Slot V → D} {d0 : D} {key
     some (src.table, output)
   version : Nat
   logical : src.basis.version (through + 2) = some version
+  /-- Section fidelity is external, but the bytes must also be exactly
+  the four present frames interpreted by the original source codec.
+  Codec.interpret rejects keyed, intake-bearing and nonempty batches
+  as controls. The other three commands have no state or receipt effect. -/
+  frames : List (Core.Framed V)
+  delivered : (journal.view.history.drop through).take 4 = frames.map some
+  positions : frames.map Core.Framed.pos =
+    [through + 1, through + 2, through + 3, through + 4]
+  parsed : frames.mapM (src.codec.read src.basis) = some
+    [.control (publication.frontier + 1) .noop,
+     .control version (.material (.catalog (.publication output))),
+     .control (publication.frontier + 3) .noop,
+     .control (publication.frontier + 4) .noop]
   before : Material
   prior : materialize src xs = some before
   clear : before.owed = []
