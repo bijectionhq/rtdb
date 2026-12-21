@@ -115,15 +115,17 @@ def issue (ready : Synchronized (states i) 22 24)
   have sent := packets ready a b pub cover
   dsimp only at sent
   rw [← tip] at sent
-  obtain ⟨_, _, committed, _, _, hot, h25, h26, h27, h28⟩ := sent
+  have committed := sent.2.2.1
+  have hot := sent.2.2.2.2.2.1
+  have rows := sent.2.2.2.2.2.2
   have files : (List.range' ((plan digest).start + 1) (plan digest).tables.length).mapM
       (fun n => table (history (states j) n)) = some (plan digest).tables := by
     change [25, 26].mapM (fun n => table (history (states j) n)) = some [0, 3]
-    simp [List.mapM_cons, h25, h26, first, second]
+    simp [List.mapM_cons, rows.1, rows.2.1, first, second]
   have at27 : decode (history (states j) 27) = some (.publish (plan digest).id 64) :=
-    (congrArg decode h27).trans written
+    (congrArg decode rows.2.2.1).trans written
   have at28 : decode (history (states j) 28) = some (.cover (plan digest).id 27) :=
-    (congrArg decode h28).trans closed
+    (congrArg decode rows.2.2.2).trans closed
   refine ⟨evidence, installed, 64, mapped, bounded, emitted, canonical, encoded, tag, named,
     checks, accepted, Nat.le_refl 24, tables, publish, rfl, rfl, coverage, j, later, 3, hot,
     committed, table, files, decode, at27, at28, prior, current, free, ?_⟩
