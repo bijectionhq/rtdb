@@ -2269,6 +2269,8 @@ surface ReadSurface {
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
 
 -- A requested single-log evidence reply carries an opened Exact Home frame.
+-- Opening it yields the frame's position, version, header and database, and its segment only as the header names it after the seal matched that header to the carried genesis.
+-- The single-log verdict depends on the database and version alone, so a replacement segment's frame at the same position is admitted exactly as the original's.
 -- The Exact opening tag and bytes are unchanged.
 -- The strict scan proves its completed window under the pool's signed bindings to the exact cut and original query.
 -- A resumed strict scan keeps its authenticated window and cursor on the Home line.

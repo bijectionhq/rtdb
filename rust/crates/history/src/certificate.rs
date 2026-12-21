@@ -20,7 +20,7 @@ use rtdb_value::{coord::{HOME_OWNER, Lsn as HomeLsn}, error::Anomaly, timestamp:
 use rtdb_domain::{cell::CellRange};
 
 use crate::frame_header::{FrameHeader, FrameOpening};
-use crate::writer_evidence::{authenticate_frame, segment_genesis_digest};
+use crate::writer_evidence::authenticate_frame;
 
 /// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +67,10 @@ pub struct SealedFrame {
 }
 
 /// What a verified [`SealedFrame`] establishes.
+///
+/// Its segment is `header.segment()`, which authentication has already matched to the genesis the evidence carries.
+/// It holds no genesis digest: no reader verdict depends on one, and a registrar that binds one segment derives the digest
+/// from the installed genesis bytes itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedFrame {
     /// `L`: the frame's log position in its database.
@@ -76,8 +80,6 @@ pub struct OpenedFrame {
     pub header: FrameHeader,
     /// The database the genesis names.
     pub database: [u8; 16],
-    pub segment: [u8; 16],
-    pub genesis_digest: [u8; 32],
 }
 
 impl SealedFrame {
@@ -154,8 +156,6 @@ impl SealedFrame {
         Ok(OpenedFrame {
             at: at.0, version, header,
             database: self.genesis.db.db.0.to_be_bytes(),
-            segment: self.genesis.id().0.to_be_bytes(),
-            genesis_digest: segment_genesis_digest(&self.genesis.bytes()),
         })
     }
 }
@@ -356,7 +356,7 @@ mod tests {
 
     use super::{
         ClientState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, SingleLogTimeWitness,
-        Verdict, judge, verify_single_log_owner_cut,
+        Verdict, judge, single_log, verify_single_log_owner_cut,
     };
     use crate::frame_header::{
         ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening,
@@ -1335,5 +1335,43 @@ mod tests {
             "mutating durable widening floor after sealing must break BatchSeal commitment"
         );
     }
-}
+    #[test]
+    fn single_log_opening_agrees_across_a_replacement_segment_and_refuses_a_substituted_genesis() {
+        let verifier = TestVerifier::standard();
+        let db_u128 = 31u128;
+        let database = db_u128.to_be_bytes();
+        let at = Lsn(13);
+        let third_signer = Signer::from_seed(&[31u8; 32]);
+        let replacement_signer = Signer::from_seed(&[32u8; 32]);
+        let third = test_genesis(db_u128, Lsn(6), Lsn(1000), 3, &third_signer, verifier.members());
+        let replacement = test_genesis(db_u128, Lsn(6), Lsn(1000), 4, &replacement_signer, verifier.members());
+        assert_ne!(third.id(), replacement.id());
+        assert_ne!(third.bytes(), replacement.bytes());
 
+        let original = seal_frame(&third, &third_signer, at, untimed_header(third.id()));
+        let replaced = seal_frame(&replacement, &replacement_signer, at, untimed_header(replacement.id()));
+        let from_original = original.open().expect("the third tenure's frame at 13 opens");
+        let from_replacement = replaced.open().expect("the replacement's frame at 13 opens");
+        assert_eq!(from_original.header.segment(), third.id());
+        assert_eq!(from_replacement.header.segment(), replacement.id());
+        assert_eq!(
+            (from_original.at, from_original.version, from_original.database),
+            (from_replacement.at, from_replacement.version, from_replacement.database),
+        );
+        assert_eq!(single_log(&original, database, at.0), Ok(at.0));
+        assert_eq!(single_log(&replaced, database, at.0), Ok(at.0));
+
+        let substituted = SealedFrame { genesis: replacement.clone(), ..original.clone() };
+        assert_eq!(substituted.open(), Err(Invalid::Seal));
+        assert_eq!(single_log(&substituted, database, at.0), Err(Invalid::Seal));
+        let renamed = seal_frame(&third, &third_signer, at, untimed_header(replacement.id()));
+        assert_eq!(renamed.open(), Err(Invalid::Seal));
+
+        let foreign_signer = Signer::from_seed(&[33u8; 32]);
+        let foreign = test_genesis(db_u128 + 1, Lsn(6), Lsn(1000), 3, &foreign_signer, verifier.members());
+        let foreign_frame = seal_frame(&foreign, &foreign_signer, at, untimed_header(foreign.id()));
+        assert_eq!(foreign_frame.open().map(|opened| opened.database), Ok((db_u128 + 1).to_be_bytes()));
+        assert_eq!(single_log(&foreign_frame, database, at.0), Err(Invalid::SingleLog));
+        assert_eq!(single_log(&original, database, at.0 + 1), Err(Invalid::SingleLog));
+    }
+}
