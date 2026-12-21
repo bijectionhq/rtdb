@@ -18,7 +18,9 @@ class LogShellTests(ShellCase):
             ("let group = &records[range.clone()];", "let group = &records[..];"),
             ("let group = &records[range.clone()];\n            match seat.send_group(group, kind, max_wall_us).await",
              "let group = &records[range.clone()];\n            match seat.send_group(group, kind, None).await"),
-            ("records, |record| record.bytes.len(),", "records, |record| 0,"),
+            ("fn payload_size(record: &KeeperRecord) -> usize { record.bytes.len() }",
+             "fn payload_size(record: &KeeperRecord) -> usize { 0 }"),
+            ("records, payload_size,", "records, |_| 0,"),
             ("SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },",
              "SegmentLogError::Unavailable, SegmentLogError::TooLarge { max: APPEND_BYTES },"),
         ):
@@ -35,7 +37,11 @@ class LogShellTests(ShellCase):
         law = "the placed append updates the witness at the acknowledged end and checks that end"
         for original, replacement in (
             ("self.origin.sent_stand.mark_unknown_claim(verified.packet().expectation());", ""),
-            ("packets.len() != groups.len()", "false"),
+            ("records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,",
+             "records, packets, logkeeper_contract::EMPTY_CHAIN, None, payload_size,"),
+            ("packet.receipt.expectation(), packet.sent_digest", "packet.receipt.expectation(), [0; 32]"),
+            ("prepared::digest(group, logkeeper_contract::EMPTY_CHAIN, &logkeeper_contract::chain_step)",
+             "logkeeper_contract::EMPTY_CHAIN"),
             ("record.plain_commit), ceiling,", "record.plain_commit), None,"),
             ("self.origin.sent_stand.observed_reply(receipt.expectation());", ""),
             ("self.prefix.push(previous);", "drop(previous);"),

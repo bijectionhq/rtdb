@@ -1,5 +1,5 @@
 {
-  "summary": "The production loop checks every positioned record or reports the first bad one. Its greedy partition minimizes the number of ordered contiguous appends under both caps. The selected Logkeeper contract admits every resulting nonempty span for any supplied root and ceiling. The width callback, commitment derivation, sender order and availability remain external.",
+  "summary": "The production loop checks every positioned record or reports the first bad one. Its greedy partition minimizes the number of ordered contiguous appends under both caps. Settlement reconstructs that partition, checks the count and adjacency verdict, calls the pinned Logkeeper refinement in order and recomputes the original input digest for each group. Payload size, adjacency, field and request projections, the digest step and asynchronous execution remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -23,6 +23,7 @@
     "proof::minimum": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::canonical": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::request": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::submission": "verification/rtdb/dependencies/append_groups/proof.rs",
     "proof::append_claim::plain_batch_fits": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::append_claim::valid_nonempty_span": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::append_claim::AppendExpectation::for_counted_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
@@ -30,10 +31,98 @@
     "proof::groups::admit": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::reject": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::more": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::prepared::digest": "rust/crates/log/src/segment_log/prepared.rs",
+    "proof::prepared::bind": "rust/crates/log/src/segment_log/prepared.rs",
+    "proof::append_claim::AppendExpectation::refine": "verification/rtdb/dependencies/append_groups/append_claim.rs",
     "proof::groups::split": "rust/crates/log/src/segment_log/groups.rs",
     "proof::groups::close": "rust/crates/log/src/segment_log/groups.rs"
   },
   "controls": {
+    "wrong_group_count": {
+      "defect": "A shorter partition can accept an extra receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "find": "if packets.len() != groups.len() { return false; }",
+          "replace": "if packets.len() != groups.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_order": {
+      "defect": "A failed adjacency decision is allowed through.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "find": "if !adjacent { return false; }",
+          "replace": "if !adjacent { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "function": "bind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_refinement": {
+      "defect": "A caller can supply a stronger sealed chain than the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "find": "request.refine(&receipt).is_some()",
+          "replace": "receipt.refine(&request).is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "function": "bind",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_original_input": {
+      "defect": "A correct root excuses a different ordered input digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "find": "                same\n            }",
+          "replace": "                true\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "function": "bind",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reseed_each_row": {
+      "defect": "A prefix of the pre-encryption digest disappears when the next row is folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "find": "let next = step(&previous, row);",
+          "replace": "let next = step(&seed, row);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/prepared.rs",
+          "function": "digest",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "ignore_record_limit": {
       "defect": "Tiny rows can exceed Logkeeper's append count.",
       "mutate": [

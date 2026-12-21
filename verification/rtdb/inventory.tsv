@@ -1817,6 +1817,7 @@ rust/crates/writer/src/pipeline/writer/row_deadlines.rs	packet_cover	verus	keep	
 rust/crates/log/src/segment_log/cover.rs	packet_cover	verus	keep	r-w1-log-link	Exact overlap, settlement across rolls and aggregate comparison cost	design	active
 verification/rtdb/RTDB/Log/PacketCover.lean	-	lean	keep	r-w1-log-link	RTDB.Log.PacketCover (agrees_iff, exact_run, final_path, histories, sharp, minimal, probe_bound, first_conflict, total, linear, streaming)	design	active
 rust/crates/log/src/segment_log/groups.rs	append_groups	verus	keep	r-w1-log-link	Contiguous append ranges under the Logkeeper count and RTDB byte ceilings	design	active
+rust/crates/log/src/segment_log/prepared.rs	append_groups	verus	keep	r-w1-log-link	Original ordered digest and exact reply match through the first failed group	design	active
 rust/crates/log/src/segment_log.rs	append_groups	verus	keep	r-w1-log-link	Preflight every group before first send and repeat for settlement	design	active
 rust/crates/log/src/seat.rs	append_groups	verus	keep	r-w1-log-link	Build the exact caller expectation for each sending stand	design	active
 rust/crates/writer/src/pipeline/writer/row_deadlines.rs	append_groups	verus	keep	r-w1-log-link	Preflight before reserving any row deadline	design	active

@@ -1175,7 +1175,7 @@ class WriterShellTests(ShellCase):
     def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
         for law, original, replacement in (
             ("the placed append updates the witness at the acknowledged end and checks that end",
-             "Self::remaining(packets).is_none()", "false"),
+             "|packets| Self::remaining(packets).is_some()", "|_| true"),
             ("the sending seat admits the verified head before acknowledgement",
              "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)", "Ok(self.records.last().unwrap().0)"),
             ("the sending seat admits the verified head before acknowledgement",

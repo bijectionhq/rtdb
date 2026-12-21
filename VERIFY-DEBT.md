@@ -1327,3 +1327,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(history): open canonical writer receipts under their typed batch.
   Run `cargo test --locked -p rtdb-history --lib writer_receipts_open_the_birth_and_agree_with_continuing_certificates` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_exact_frame_coordinates_require_seal_inclusion`.
   Bijection receipt integration, caller projections, header codec and supplied inclusion evidence still need independent correspondence.
+- refactor(log): reconstruct the sender's partition and ordered digest at settlement.
+  Native coverage and digest correspondence await `cargo test --locked -p rtdb-log --lib -- prepared_claim_uses_the_original_positions_order_and_limit coverage_rejects_a_foreign_middle_even_with_matching_roots_and_endpoints matching_plain_claim_cannot_substitute_stored_bytes_or_masking`.
+  Callback bindings await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_group_ranges_are_validated_before_the_first_send shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation shell_tests.writer.WriterShellTests.test_settlement_survives_each_await_and_requires_the_entire_roll`.

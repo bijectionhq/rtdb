@@ -7,16 +7,17 @@ mod acceptance;
 mod append_claim;
 mod positions;
 pub use acceptance::digest_eq;
-pub use append_claim::MAX_APPEND_RECORDS;
-pub use positions::Lsn;
+pub use append_claim::{AppendExpectation, Digest32, MAX_APPEND_RECORDS};
+pub use positions::{Lsn, SegmentId};
 
 #[path = "../../../../rust/crates/log/src/segment_log/groups.rs"]
 mod groups;
+#[path = "../../../../rust/crates/log/src/segment_log/prepared.rs"]
+mod prepared;
 
-use append_claim::{AppendCommitment, AppendExpectation, Digest32};
+use append_claim::AppendCommitment;
 use core::ops::Range;
 use groups::{Width, admitted, greedy, joined, partition, positioned, weight};
-use positions::SegmentId;
 use vstd::prelude::*;
 
 verus! {
@@ -140,6 +141,51 @@ fn request<T, F: Fn(&T) -> usize>(
     }
     let claim = AppendExpectation::for_counted_root(segment, selected[0].0, selected.len(), root, ceiling);
     Ok((ranges, claim))
+}
+
+// The sender and the receiver run independently. A receiver must accept
+// exactly the replies for the original ranges without being handed those
+// ranges, even when another minimum-count partition would be possible.
+fn submission<T, P, F: Fn(&T) -> usize + Copy, A: Fn(&[P]) -> bool,
+    R: Fn(&P) -> (SegmentId, AppendExpectation, Digest32),
+    C: Fn(SegmentId, &[(Lsn, T)], Option<i64>) -> Option<AppendExpectation>,
+    S: Fn(&Digest32, &T) -> Digest32>(
+    records: &[(Lsn, T)], packets: &[P], seed: Digest32, ceiling: Option<i64>,
+    size: F, ordered: A, read: R, caller: C, step: S,
+    width: Ghost<Width<T>>, model: Ghost<prepared::Evidence<T, P>>,
+) -> (out: (Result<Vec<Range<usize>>, bool>, bool))
+    requires
+        groups::readable(size, width@),
+        prepared::bound(step, model@.step), prepared::projections(model@, read, caller),
+        ordered.requires((packets,)),
+        forall |b: bool| #[trigger] ordered.ensures((packets,), b) ==> b == (model@.ordered)(packets@),
+    ensures
+        (out.0 is Ok) == (records@.len() > 0 && admitted(records@, width@, records@.len() as int)),
+        out.0 is Err ==> !out.1,
+        out.0 matches Ok(sent) ==> {
+            &&& greedy(records@, width@, sent@, records@.len() as int)
+            &&& forall |other: Seq<Range<usize>>| #[trigger]
+                partition(records@, width@, other, records@.len() as int) ==> sent@.len() <= other.len()
+            &&& out.1 == (sent@.len() == packets@.len() && (model@.ordered)(packets@)
+                && prepared::prefix(model@, records@, sent@, packets@, seed, ceiling, sent@.len() as int))
+        },
+{
+    let mut inspected = Ghost(0nat);
+    let sent = groups::split(records, size, false, true, width, &mut inspected);
+    let mut reconstructed = Ghost(Seq::empty());
+    let mut matched = Ghost(0nat);
+    let accepts = prepared::bind(records, packets, seed, ceiling, size, ordered, read, caller, step,
+        width, model, &mut reconstructed, &mut matched);
+    proof {
+        if sent is Ok {
+            let original = sent.unwrap()@;
+            canonical(records@, width@, original, reconstructed@);
+            assert forall |other: Seq<Range<usize>>| #[trigger]
+                partition(records@, width@, other, records@.len() as int) implies original.len() <= other.len()
+                by { minimum(records@, width@, original, other); }
+        }
+    }
+    (sent, accepts)
 }
 }
 

@@ -191,6 +191,7 @@ pub use charge::retained_charge;
 mod cover;
 use cover::advance_cover;
 mod packet;
+mod prepared;
 mod record_frame;
 pub mod replay_order;
 mod retained;
@@ -1661,7 +1662,7 @@ fn ambiguous_served(position: Lsn) -> Anomaly {
 // This is the input to Logkeeper encryption, not the signed ciphertext chain.
 // The positioned plaintext root independently binds the count and commitments.
 fn group_digest(group: &[(Lsn, KeeperRecord)]) -> [u8; 32] {
-    logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, group.iter().map(|(_, record)| record))
+    prepared::digest(group, logkeeper_contract::EMPTY_CHAIN, &logkeeper_contract::chain_step)
 }
 
 /// Passive evidence retained until publication. Only verified observation can mint it.
@@ -1725,19 +1726,15 @@ impl PacketSettlement {
     /// The prepared records determine every group boundary and commitment.
     /// The final end alone cannot distinguish a missing interior reply.
     pub fn covers(packets: &[Self], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>) -> bool {
-        let Ok(groups) = append_group_ranges(records) else { return false };
-        if packets.len() != groups.len() || Self::remaining(packets).is_none() {
-            return false;
-        }
-        packets.iter().zip(groups).all(|(packet, range)| {
-            let group = &records[range];
-            // The partition establishes contiguity. Rebuild the caller's
-            // claim independently of the reply, just as at send time.
-            AppendExpectation::for_plain_commits(
-                packet.stand.segment.id, group[0].0, group.iter().map(|(_, record)| record.plain_commit), ceiling,
-            ).and_then(|prepared| prepared.refine(&packet.receipt.expectation())).is_some()
-                && group_digest(group) == packet.sent_digest
-        })
+        prepared::bind(
+            records, packets, logkeeper_contract::EMPTY_CHAIN, ceiling, payload_size,
+            |packets| Self::remaining(packets).is_some(),
+            |packet| (packet.stand.segment.id, packet.receipt.expectation(), packet.sent_digest),
+            |segment, group, ceiling| AppendExpectation::for_plain_commits(
+                segment, group[0].0, group.iter().map(|(_, record)| record.plain_commit), ceiling,
+            ),
+            logkeeper_contract::chain_step,
+        )
     }
 }
 
@@ -2335,10 +2332,12 @@ impl Landed {
     }
 }
 
+fn payload_size(record: &KeeperRecord) -> usize { record.bytes.len() }
+
 /// The exact atomic keeper appends of an ordered set of prepared records, split at the keeper limits.
 pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<Vec<std::ops::Range<usize>>> {
     groups::split(
-        records, |record| record.bytes.len(),
+        records, payload_size,
         SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },
     )
 }
@@ -3211,6 +3210,10 @@ mod tests {
         ).unwrap();
         let packets = [reply.observe().packet];
         let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
+        assert_eq!(group_digest(&records), logkeeper_contract::chain_fold(
+            logkeeper_contract::EMPTY_CHAIN, records.iter().map(|(_, record)| record),
+        ));
+        assert!(PacketSettlement::covers(&packets, &records, None));
         let original = records[0].1.clone();
         records[0].1.bytes = Bytes::from_static(b"x");
         assert!(!PacketSettlement::covers(&packets, &records, None));
