@@ -13,6 +13,8 @@ mod history_law;
 mod support;
 #[path = "support/backoff.rs"]
 mod backoff;
+#[path = "support/seed.rs"]
+mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
 
@@ -1968,6 +1970,7 @@ fn full_cluster_pinned_wave1_to_3_regression_seeds() {
 fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_monotonicity() {
     let epoch = rtdb_effects::deterministic::DEFAULT_EPOCH;
     let seeds = shrink::seeds(configured_sim_seeds);
+    let pinned = std::env::var_os("RTDB_SIM_SEED").is_some();
     let workers = std::env::var("RTDB_SIM_THREADS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -2000,12 +2003,15 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                     }
                     let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(&seed) = seeds_ref.get(idx) else { break };
-                    let outcome = shrink::run(seed, CLUSTER_STEPS, failed_ref, "", |mask| {
+                    let replay_env = if pinned { format!("RTDB_SIM_SEED={seed} ") } else { String::new() };
+                    let outcome = shrink::run(seed, CLUSTER_STEPS, failed_ref, &replay_env, |mask| {
                         let expect_insert = (0..CLIENTS).any(|id| {
                             let [first, _, second, _, _] = phase1_ops(&mask, id);
                             first || second || phase3_ops(&mask, id)[0]
                         });
-                        let outcome = run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), mask);
+                        let outcome = seed::sweep(seed, pinned, false, || {
+                            run_masked_cluster(seed, epoch, std::env::var_os("RTDB_SIM_CALM_DISK").is_none(), mask)
+                        });
                         assert!(
                             !expect_insert || outcome.writes.len() >= 2,
                             "seed {seed}: expected multiple committed writes across phases, got {}",

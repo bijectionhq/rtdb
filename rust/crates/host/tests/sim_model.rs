@@ -62,6 +62,8 @@ mod history_law;
 mod storage_law;
 #[path = "support/placed.rs"]
 mod placed;
+#[path = "support/seed.rs"]
+mod seed;
 #[path = "support/shrink.rs"]
 mod shrink;
 use history_law::{Row, Version};
@@ -1462,13 +1464,8 @@ struct SeedOutcome {
     buggify: BuggifyReport,
 }
 
-fn run_model<F: Future>(seed: u64, runtime: &DeterministicEffects, scenario: F) -> F::Output {
-    // The cold-manifest regression runs seeds 1..=4. Keep production compression on its first seed.
-    if seed % 5 == 1 {
-        runtime.block_on(scenario)
-    } else {
-        rtdb_format::parquet::simulation::with_fast_zstd(|| runtime.block_on(scenario))
-    }
+fn run_sweep_seed(seed: u64, steps: Steps, mask: shrink::Mask, pinned: bool) -> SeedOutcome {
+    seed::sweep(seed, pinned, seed % 3 == 1, || run_masked_seed(seed, steps, mask))
 }
 
 fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
@@ -1484,7 +1481,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
     let (deterministic, clock) = ticking_effects(seed);
     let effects = deterministic.effects();
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
-    run_model(seed, &deterministic, async move {
+    deterministic.block_on(async move {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let principal = placed::eraser().await;
         let started = Instant::now();
@@ -2190,6 +2187,12 @@ fn adaptive_budgets_are_seed_local_and_never_change_pins() {
 }
 
 #[test]
+fn bulk_sweep_replays_the_raw_model_outcome() {
+    let sweep = || run_sweep_seed(3, Steps::Fixed, shrink::Mask::All, false);
+    assert_eq!(sweep(), sweep());
+}
+
+#[test]
 fn model_replays_raw_journal_and_coverage() {
     let first = run_seed(7, Steps::Fixed);
     let second = run_seed(7, Steps::Fixed);
@@ -2293,7 +2296,8 @@ fn pinned_wave1_to_3_regression_seeds() {
 #[test]
 fn seeded_model_workload_preserves_history_durability_and_cuts() {
     let seeds = shrink::seeds(configured_seeds);
-    let pinned = std::env::var_os("RTDB_SIM_MODEL_SEED").is_some() && std::env::var_os("RTDB_DST_SEED").is_none();
+    let single = std::env::var_os("RTDB_SIM_MODEL_SEED").is_some();
+    let pinned = single && std::env::var_os("RTDB_DST_SEED").is_none();
     let adaptive = std::env::var("RTDB_SIM_ADAPTIVE_STEPS").as_deref() == Ok("1");
     let workers = std::env::var("RTDB_SIM_MODEL_THREADS")
         .ok()
@@ -2328,8 +2332,13 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
                     } else {
                         "RTDB_SIM_ADAPTIVE_STEPS=1 "
                     };
-                    let outcome = shrink::run(seed, count, failed_ref, replay_env, |mask| {
-                        let outcome = run_masked_seed(seed, steps, mask);
+                    let replay_env = if single {
+                        format!("{replay_env}RTDB_SIM_MODEL_SEED={seed} ")
+                    } else {
+                        replay_env.to_owned()
+                    };
+                    let outcome = shrink::run(seed, count, failed_ref, &replay_env, |mask| {
+                        let outcome = run_sweep_seed(seed, steps, mask, single);
                         assert!(
                             outcome.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
                             "seed {seed}: nothing committed"
@@ -2925,7 +2934,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
     for seed in 1..=4u64 {
         let (deterministic, clock) = ticking_effects(seed ^ 0xC01D_0000);
         let effects = deterministic.effects();
-        run_model(seed, &deterministic, async move {
+        deterministic.block_on(async move {
             let principal = placed::eraser().await;
             let started = Instant::now();
             // Configure immediate cold Parquet graduation + ColdManifest offload for historical runs aged past 1970-01-01.
