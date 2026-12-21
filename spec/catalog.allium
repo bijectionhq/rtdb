@@ -69,6 +69,10 @@
 -- A historical admission establishes provenance without granting access to trimmed records or serving dependencies.
 -- A superseding boundary continues from that checkpoint image so a page name never denotes different bytes.
 -- A root publication records a logical version frontier and the physical log position it covers.
+-- In the ordinary clock example the rewrite at position 18 leaves file 3 live through data version 48.
+-- A catalog-only head publication at 19 covers position 18 at version 58 and its coverage at 20 references 19.
+-- A moved issuer mark can leave only staging protection.
+-- Even with a winning register and a surviving top, opening requires the full delivered reference, table index and named file.
 -- Installation and publication-delta checking authenticate the top's digest and physical catalog name.
 -- Format 27 retains its ordinary byte layout.
 -- Format 29 and the retired placement reference layouts in formats 27 and 28 refuse as unsupported.
