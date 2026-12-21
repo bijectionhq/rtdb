@@ -330,6 +330,8 @@ value KeyGeneration {
 entity UnitStore {
     -- Owns sealed unit publication (Frames and Record AEAD) and conditional register CAS.
     published_objects: Map<ObjectKey, ContentDigest>
+    -- The canonical ordered page, chunk length and column assignments in each sealed unit header.
+    published_layout: Map<ObjectKey, Bytes>
     published_key_gen: Map<ObjectKey, KeyGeneration>
     registers: Map<ObjectKey, VersionTag>
     retired_keys: Set<KeyGeneration>
@@ -646,30 +648,35 @@ rule PublishSealedUnit {
     -- UnitStore derives the frame salt from the key locator, object name, plaintext digest and layout when the source provides a digest.
     -- A source without a digest uses a fresh random salt.
     -- UnitStore publishes the sealed unit immutably through its private UnitSpace before returning a PublicationReceipt.
-    when: UnitPublished(store, key, digest)
+    when: UnitPublished(store, key, digest, layout)
     requires: not store.retired_keys.contains(store.active_key_gen)
         and not store.published_objects.contains(key)
 
     ensures:
         store.published_objects[key] = digest
+        store.published_layout[key] = layout
         store.published_key_gen[key] = store.active_key_gen
 }
 
 rule AdoptSealedUnit {
-    -- A create-only upload that finds its key already holding the same plaintext adopts the stored unit, which keeps the keyring that originally sealed it and never takes the adopter's.
+    -- An identical retry authenticates all chunks and adopts the original keyring and stored digest.
+    -- Equal plaintext with different page boundaries, empty chunks or column assignments conflicts before adoption.
+    -- The attempted layout comes from sealing and survives the provider call without rereading the file.
     -- `UnitStore::existing_stream` only reads that original keyring past every lease and refuses once it is retired; adoption writes no keyring name.
     -- The unit's keyring coverage has one owner and one decision point: the upload claim that sealed it covers it until collection releases a claim on it because a root reaches it, and collection first names it on the keyring its seal names (`UnitKeyrings::cover` in `Reclamation::release_rooted`), so the original keyring stays live while the adopter goes on to reference the unit.
     -- The adopter's publication keyring withdraws the name it reserved (`PublicationKeys::adopted`): a publication keyring names only units it sealed, and its emptiness check waits for nothing it does not protect.
     -- Every sealed write reaches adoption through `UnitStore::put_unit` or `put_unit_stream`: retries, fork staging, filtered fork birth, restore staging and seal-archive packs alike.
     -- A recovery-image replacement does not adopt: it re-seals the certified plaintext under the replacement's own keyrings, so the source keyring dies with the source custody.
     -- Law: `RTDB.Erase.KeyringProvenance.stored_units_keep_their_keyring`, `adopted_units_keep_their_keyring`, `publication_names_only_what_it_sealed` and `retired_keyring_stays_retired`, with negative controls against 5ce2b273ee's parent (RTDB #6) and 5ce2b273ee.
-    when: UnitPublished(store, key, digest)
+    when: UnitPublished(store, key, digest, layout)
     requires: store.published_objects.contains(key)
         and store.published_objects[key] == digest
+        and store.published_layout[key] == layout
         and not store.retired_keys.contains(store.published_key_gen[key])
 
     ensures:
         store.published_objects[key] = digest
+        store.published_layout[key] = layout
 }
 
 rule PublishRootImage {

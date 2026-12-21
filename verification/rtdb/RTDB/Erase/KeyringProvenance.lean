@@ -318,6 +318,45 @@ theorem stored_units_keep_their_keyring {s : State R O} (h : Reachable .fixed s)
     ∀ o k, s.stored o = some k → s.ring k = .live :=
   fun o k hs => ((reachable_inv h) o k hs).1
 
+/-- The ordered projection compared by FrameHeader::matches_layout.
+An absent column denotes the page key. Empty chunks still consume an entry. -/
+structure ChunkAddress where
+  page : Nat
+  length : Nat
+  column : Option Nat
+  deriving DecidableEq
+
+def matchesLayout : List ChunkAddress → List ChunkAddress → Bool
+  | [], [] => true
+  | a :: xs, b :: ys => decide (a = b) && matchesLayout xs ys
+  | [], _ :: _ | _ :: _, [] => false
+
+theorem matchesLayout_iff (xs ys : List ChunkAddress) :
+    matchesLayout xs ys = true ↔ xs = ys := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> simp [matchesLayout]
+  | cons x xs ih => cases ys <;> simp [matchesLayout, ih]
+
+/-- At the authenticated collision read, digest binding is needed only for
+these two plaintexts. The keyring's liveness follows from custody. -/
+theorem retry_adoption {s : State R O} (h : Reachable .fixed s) {o : O} {r k : R}
+    (claimed : s.claim o r = .live) (stored : s.stored o = some k)
+    (actual wanted : List ChunkAddress) (opened source : List UInt8)
+    (digest : List UInt8 → Nat) (binding : digest opened = digest source → opened = source) :
+    (matchesLayout actual wanted = true ∧ digest opened = digest source) ↔
+      actual = wanted ∧ opened = source ∧ s.ring k = .live ∧ Step .fixed s s := by
+  have live := stored_units_keep_their_keyring h o k stored
+  constructor
+  · rintro ⟨layout, same⟩
+    exact ⟨(matchesLayout_iff _ _).mp layout, binding same, live,
+      .adopt s o r k claimed stored live⟩
+  · rintro ⟨rfl, rfl, _, _⟩
+    exact ⟨(matchesLayout_iff _ _).mpr rfl, rfl⟩
+
+theorem column_retry_conflict (size : Nat) :
+    matchesLayout [⟨0, size, some 0⟩] [⟨0, size, some 1⟩] = false := by
+  simp [matchesLayout]
+
 /-- Scenario 6. On every interleaving, a unit a current root references, adopted or not, opens under the
 keyring that originally sealed it: collection never retires that keyring while the unit is referenced. -/
 theorem adopted_units_keep_their_keyring {s : State R O} (h : Reachable .fixed s) : Readable s :=

@@ -308,6 +308,15 @@ impl FrameHeader {
         self.entries.len()
     }
 
+    /// Compare the ordered page and column assignments, including empty chunks.
+    /// The salt belongs to the original upload and may differ on a retry.
+    pub fn matches_layout(&self, layout: &PageLayout) -> bool {
+        let expected = layout.pages().iter().enumerate().flat_map(|(page, chunks)| {
+            chunks.iter().map(move |chunk| (page, chunk.length, chunk.of))
+        });
+        self.entries.iter().map(|entry| (entry.page as usize, entry.length, code_of(entry.code))).eq(expected)
+    }
+
     pub fn salt(&self) -> &[u8; 16] {
         &self.salt
     }

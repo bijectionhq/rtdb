@@ -18,7 +18,7 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use crate::artefact_io::{ArtefactStager, LocalArtefactStager, StagingDirectory};
 use rtdb_keys::keyrings::{Keyring, KeyringCommit, RangeLease};
-use rtdb_layout::Paging;
+use rtdb_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
 pub use super::plaintext_cache::PlaintextTier;
@@ -47,6 +47,19 @@ struct SealedUnit<'a> {
     name: &'a UnitName,
     body: SealedBody,
     stored: StoredUnit,
+    layout: PageLayout,
+}
+
+enum UnitCreate {
+    Created(StoredUnit),
+    Occupied(PageLayout),
+}
+
+struct SealedFile {
+    spool: SealedSpool,
+    stored: StoredUnit,
+    layout: PageLayout,
+    plaintext_digest: [u8; 32],
 }
 
 enum SealedBody {
@@ -84,7 +97,7 @@ impl FileSource {
 
     fn seal(
         &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
-    ) -> Result<std::result::Result<(SealedSpool, StoredUnit, [u8; 32]), unit::LeaseEnded>> {
+    ) -> Result<std::result::Result<SealedFile, unit::LeaseEnded>> {
         match self {
             Self::File(path) => {
                 let mut file = std::fs::File::open(path).map_err(|error| Error::io(path, error))?;
@@ -101,7 +114,7 @@ impl FileSource {
     fn seal_reader(
         &self, name: &ObjectKey, pager: &'static dyn Paging, assigned: &rtdb_keys::keyrings::AssignedKeyring,
         length: u64, reader: &mut (impl unit::SealSource + Seek),
-    ) -> Result<std::result::Result<(SealedSpool, StoredUnit, [u8; 32]), unit::LeaseEnded>> {
+    ) -> Result<std::result::Result<SealedFile, unit::LeaseEnded>> {
         let io = |error| Error::io(self.path(), error);
         let layout = pager.layout(reader, length).map_err(|error| malformed(name, error))?;
         reader.seek(SeekFrom::Start(0)).map_err(io)?;
@@ -122,7 +135,10 @@ impl FileSource {
             sha256: sealed.sealed_digest, length,
             sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
         };
-        Ok(Ok((SealedSpool { _directory: directory, path, digest: sealed.sealed_digest, sealed_length: sealed.sealed_length }, stored, sealed.plaintext_digest)))
+        Ok(Ok(SealedFile {
+            spool: SealedSpool { _directory: directory, path, digest: sealed.sealed_digest, sealed_length: sealed.sealed_length },
+            stored, layout, plaintext_digest: sealed.plaintext_digest,
+        }))
     }
 }
 
@@ -148,7 +164,7 @@ impl<'a> Sealer<'a> {
                 sha256: sha256(&sealed), length: plaintext.len() as u64,
                 sealed: Some(SealedPages { seal, pages: layout.page_count() as u32 }),
             };
-            return Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored });
+            return Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored, layout });
         }
         Err(lease_ended(key))
     }
@@ -167,8 +183,8 @@ impl<'a> Sealer<'a> {
                 let attempt = source.seal(&object, pager, &assigned)?;
                 Ok((attempt, assigned))
             }).await?;
-            if let Ok((file, stored, digest)) = attempt {
-                return Ok((SealedUnit { name, body: SealedBody::File(file), stored }, digest));
+            if let Ok(SealedFile { spool, stored, layout, plaintext_digest }) = attempt {
+                return Ok((SealedUnit { name, body: SealedBody::File(spool), stored, layout }, plaintext_digest));
             }
             assigned = assignment;
         }
@@ -526,9 +542,9 @@ impl UnitStore {
         Ok(Sealer { name, keys })
     }
 
-    /// Stores `unit` create-only: the only write of a sealed family to the inner store. `None` when its key already
-    /// holds an object, which the caller compares as a retry.
-    async fn store(&self, unit: SealedUnit<'_>) -> Result<Option<StoredUnit>> {
+    /// A collision returns the layout used for this exact sealing attempt.
+    /// Never reconstruct it from a possibly changed file after the provider answers.
+    async fn store(&self, unit: SealedUnit<'_>) -> Result<UnitCreate> {
         let key = unit.name.key();
         let staging = self.fork_staging.as_ref().map_or(UploadStaging::Plain, UploadStaging::Fork);
         let entropy = self.keys.entropy().as_ref();
@@ -539,8 +555,8 @@ impl UnitStore {
         };
         pending.answer(written.as_ref().err()).await?;
         match written {
-            Ok(()) => Ok(Some(unit.stored)),
-            Err(Error::ConflictingObject(_)) => Ok(None),
+            Ok(()) => Ok(UnitCreate::Created(unit.stored)),
+            Err(Error::ConflictingObject(_)) => Ok(UnitCreate::Occupied(unit.layout)),
             Err(error) => Err(error),
         }
     }
@@ -1095,12 +1111,11 @@ impl UnitStore {
         let sealer = self.sealer(name).await?;
         let unit = sealer.seal(pager, &bytes).await?;
         match self.store(unit).await? {
-            Some(stored) => Ok(stored),
-            None => {
-                let length = bytes.len() as u64;
+            UnitCreate::Created(stored) => Ok(stored),
+            UnitCreate::Occupied(layout) => {
                 let digest = sha256(&bytes);
                 drop(bytes);
-                self.existing_stream(sealer, length, digest).await
+                self.existing_stream(sealer, layout, digest).await
             }
         }
     }
@@ -1117,27 +1132,28 @@ impl UnitStore {
         let ctx = self.read_ctx.current();
         let sealer = self.sealer(name).await?;
         let (unit, digest) = sealer.seal_source(pager, source, &self.local_io, &ctx).await?;
-        let length = unit.stored.length;
         match self.store(unit).await? {
-            Some(stored) => Ok(stored),
-            None => self.existing_stream(sealer, length, digest).await,
+            UnitCreate::Created(stored) => Ok(stored),
+            UnitCreate::Occupied(layout) => self.existing_stream(sealer, layout, digest).await,
         }
     }
 
     /// A retry from a file compares opened chunks and computes the stored receipt with bounded working buffers.
-    async fn existing_stream(&self, sealer: Sealer<'_>, length: u64, expected: [u8; 32]) -> Result<StoredUnit> {
+    async fn existing_stream(&self, sealer: Sealer<'_>, layout: PageLayout, expected: [u8; 32]) -> Result<StoredUnit> {
         let key = sealer.name.key();
         const TRANSFER_TARGET: u64 = 1 << 20;
         let ctx = self.read_ctx.current();
         let source = ByteSource::Direct(&self.inner, &self.read_ctx);
         let (header, bytes) = Self::read_header(source, key).await?;
-        if header.plaintext_length() != length {
+        self.check_lineage(key, header.seal)?;
+        if !header.matches_layout(&layout) {
             return Err(Error::ConflictingObject(key.to_string()));
         }
+        drop(layout);
+        let length = header.plaintext_length();
         if self.inner.head_fresh(key, &ctx).await?.size != header.sealed_length() {
             return Err(Error::CorruptUnit { key: key.to_string(), reason: "The unit's length differs from its header's".into() });
         }
-        self.check_lineage(key, header.seal)?;
         let mut sealed_digest = Sha256::new_with_prefix(bytes);
         let mut plaintext_digest = Sha256::new();
         let mut start = 0;
@@ -2227,6 +2243,30 @@ mod tests {
             retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
             Err(Error::ConflictingObject(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn identical_plaintext_cannot_move_a_chunk_to_another_column_on_retry() {
+        use rtdb_layout::{Chunk, ChunkOf, ReadSeek};
+
+        struct Column(u16);
+        impl Paging for Column {
+            fn layout(&self, _: &mut dyn ReadSeek, length: u64) -> rtdb_value::error::Result<PageLayout> {
+                PageLayout::new(vec![vec![Chunk { length: length.try_into().unwrap(), of: ChunkOf::Column(self.0) }]])
+            }
+        }
+
+        let (_, store, _) = store().await;
+        let key = ObjectKey::new("~objects/a/column-retry").unwrap();
+        let name = name(&key);
+        let bytes = Bytes::from_static(b"same bytes");
+        let first = store.untagged_publication(LINEAGE).put_unit(&name, &Column(0), bytes.clone()).await.unwrap();
+        let source = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(source.path(), &bytes).unwrap();
+        let retry = store.untagged_publication(LINEAGE);
+        assert!(matches!(retry.put_unit_file(&name, &Column(1), source.path()).await, Err(Error::ConflictingObject(_))));
+        assert!(matches!(retry.put_unit(&name, &Column(1), bytes).await, Err(Error::ConflictingObject(_))));
+        assert_eq!(retry.put_unit_file(&name, &Column(0), source.path()).await.unwrap(), first);
     }
 
     #[tokio::test]

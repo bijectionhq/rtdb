@@ -125,6 +125,8 @@ impl UnitHeader {
 
     pub fn plaintext_length(&self) -> u64 { self.frame.plaintext_length() }
 
+    pub(crate) fn matches_layout(&self, layout: &PageLayout) -> bool { self.frame.matches_layout(layout) }
+
     pub fn page_count(&self) -> u32 { self.frame.page_count() }
 
     pub fn sealed_length(&self) -> u64 { self.stored_length }
