@@ -26,6 +26,10 @@
 -- A reader acquired at the predecessor floor still protects the next position after a later checkpoint publishes.
 -- Its recorded release removes that root alone, leaving independent pins, erase reads and recovery dependencies intact.
 -- In the replay graph, installing a successor fences older writer grants and preserves session roots and their trim bound.
+-- Releasing the matching session root before or after a higher installation gives the same image, with both edits charged separately.
+-- A pending suffix at 28 must still cover the slow slot at 24, here by an exact exception.
+-- After acknowledging renewal nine, expiry comparing enrollment seven fails, and expiry comparing nine does not drain the closed slot.
+-- The replica offset gate permits at most 24 while that hold survives, even after a later checkpoint at 28.
 -- Count a cancellation against a reader only with a live match on root ID, session and predecessor cut.
 -- In the single-image replay projection, enrollment precedes access to the first record and survives the change of writer at six.
 -- When reader one leaves and session pin three remains, a cut must fit both the replacement checkpoint and the predecessor of pin three.

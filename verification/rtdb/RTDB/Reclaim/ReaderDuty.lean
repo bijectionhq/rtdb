@@ -143,3 +143,59 @@ theorem separation {image : RTDB.Core.ObjectName} {prior cut head : Nat}
   exact Nat.not_le_of_lt advance ((trim_bound_max (s := a) applied safe).trans path.heldBound.le)
 
 end RTDB.Reclaim.ReaderDuty
+
+namespace RTDB.Reclaim.ReaderDuty
+
+/-- A matching session cancellation only removes seeds.
+In particular its ID cannot also be the recovery witness. -/
+theorem discharge {s : State} {id : RootId} {owner : Incarnation} {prior : Nat}
+    (valid : s.inv) (held : Due s id owner prior) :
+    apply s none (.release id .released) =
+      .ok { s with released := put id (some .released) s.released } := by
+  let t := { s with released := put id (some .released) s.released }
+  have other : ∀ i r, i ≠ id → (t.live i r ↔ s.live i r) := by
+    intro i r ne
+    simp [State.live, t, put, ne]
+  have sub : Subset t.reach s.reach := by
+    refine closure_mono (fun _ _ h => h) ?_
+    rintro x (h | h | ⟨i, r, live, expanded⟩)
+    · exact .inl h
+    · exact .inr (.inl h)
+    · have ne : i ≠ id := by
+        intro same
+        have empty := live.2.2
+        simp [t, put, same] at empty
+      exact .inr (.inr ⟨i, r, (other i r ne).mp live, expanded⟩)
+  refine apply_of_draft rfl ?_ ⟨fun x h => valid.1 x (sub x h),
+    fun p pos hi h => valid.2.1 p pos hi (sub _ h), valid.2.2⟩ ?_
+  · simp [draft, held.1, held.2.2]
+  · rintro ⟨i, r, ck, live, recovery, known⟩
+    have ne : i ≠ id := by
+      intro same
+      subst i
+      have eq := Option.some.inj (live.1.symm.trans held.1)
+      rw [eq] at recovery
+      cases recovery
+    exact ⟨i, r, ck, (other i r ne).mpr live, recovery, known⟩
+
+/-- Installing the next writer commutes with an attributed cancellation.
+No assumption of a successful post-install release or an empty census. -/
+theorem turnover {s : State} {id : RootId} {owner : Incarnation} {prior : Nat}
+    {old next : Epoch} (valid : s.inv) (held : Due s id owner prior)
+    (current : s.epoch = some old) (later : old < next) :
+    let t := { s with released := put id (some .released) s.released }
+    apply s none (.install next) = .ok (seat s next) ∧
+    Due (seat s next) id owner prior ∧
+    apply (seat s next) none (.release id .released) = .ok (seat t next) ∧
+    apply t none (.install next) = .ok (seat t next) ∧
+    (∀ k, k ≤ s.head → (k ≤ trimBound (seat t next) ↔
+      ∀ p, 0 < p → p ≤ k → ¬ Reach s.edges (remaining s id) (.pos p))) := by
+  intro t
+  have move := install valid current later
+  have leave := discharge valid held
+  have kept : Due (seat s next) id owner prior := held
+  exact ⟨move.1, kept, discharge (apply_sound move.1).1 kept,
+    (install (s := t) (apply_sound leave).1 current later).1,
+    fun _ within => residual held leave within⟩
+
+end RTDB.Reclaim.ReaderDuty
