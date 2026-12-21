@@ -1562,6 +1562,10 @@ theorem Placement.concurrent_cut (p : Placement line src store i n xs s) (bindin
       (∀ a b, Execution.Concurrent.Action.receive a ∈ pre →
         Execution.Concurrent.Action.invoke b ∈ post → b ∈ Execution.Concurrent.serial trace →
         a ∈ Execution.Concurrent.serial pre ∧ b ∈ Execution.Concurrent.serial post) ∧
+      (∀ available caughtUp,
+        (directory (Retained.project front)).observe q duration available caughtUp =
+          Retained.observe (Retained.project (Execution.Concurrent.events pre))
+            q duration available caughtUp) ∧
       ∀ o, (∃ available caughtUp,
         (directory (Retained.project front)).observe q duration available caughtUp = o) →
         ∃ available caughtUp, Retained.observe (Retained.project (Execution.Concurrent.events pre))
@@ -1578,8 +1582,11 @@ theorem Placement.concurrent_cut (p : Placement line src store i n xs s) (bindin
     (by
       rintro o ⟨ready, current, observed⟩
       exact ⟨ready, current, (observe_directory _ (coherent front) q duration ready current).symm.trans observed⟩)
-  exact ⟨pre, post, split, before, after, left, right,
-    fun a b => serial.2.2.1 pre post a b split, answers⟩
+  refine ⟨pre, post, split, before, after, left, right,
+    fun a b => serial.2.2.1 pre post a b split, ?_, answers⟩
+  have same : Execution.Concurrent.events pre = front := before
+  rw [same]
+  exact observe_directory _ (coherent front) q duration
 
 /-- For an externally named action boundary, keep that exact split, including
 silent actions. Failure to align the placed stream has an indexed witness,
