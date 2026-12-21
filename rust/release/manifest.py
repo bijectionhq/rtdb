@@ -62,11 +62,11 @@ def conforms(value, schema, root, path="$"):
         missing = [key for key in schema.get("required", []) if key not in value]
         if missing:
             raise ValueError(f"{path} lacks {missing}")
-        properties = schema.get("properties", {})
-        if schema.get("additionalProperties") is False and set(value) - set(properties):
+        properties, additional = schema.get("properties", {}), schema.get("additionalProperties")
+        if not isinstance(additional, dict) and set(value) - set(properties):
             raise ValueError(f"{path} has unknown {sorted(set(value) - set(properties))}")
         for key, item in value.items():
-            conforms(item, properties[key], root, f"{path}.{key}")
+            conforms(item, properties.get(key, additional), root, f"{path}.{key}")
     elif kind == "array":
         if not isinstance(value, list):
             raise ValueError(f"{path} must be an array")
@@ -112,19 +112,10 @@ def check(manifest, schema=None):
         raise ValueError("an assumption is judged without naming the evidence store commit it read")
     for entry in assumed:
         judged = entry["state"] in CLAIM_STATES
-        if any((key in entry) != judged for key in ("records", "premises", "toolchain")) or ("assumes" in entry and not judged):
+        if any((key in entry) != judged for key in ("records", "premises", "toolchain")):
             raise ValueError(f"{entry['contract']}: a claim state carries its counted records, premises and toolchain; a record state carries none")
         if judged and not entry["records"]:
             raise ValueError(f"{entry['contract']}: a claim state rests on at least one counted record")
-        upstream = entry.get("assumes", [])
-        units = [item["unit"] for item in upstream]
-        if units != sorted(set(units)) or entry["unit"] in units:
-            raise ValueError(f"{entry['contract']}: assumed units must be sorted, distinct and other than {entry['unit']}")
-        if any(("records" in item) != (item["state"] in CLAIM_STATES) for item in upstream):
-            raise ValueError(f"{entry['contract']}: an assumed unit carries counted records exactly in a claim state")
-        holding = any(item["state"] != "current" for item in upstream)
-        if (entry["state"] == "current" and holding) or (entry["state"] == "assumes" and not holding):
-            raise ValueError(f"{entry['contract']}: it is current only when every unit it assumes is current, and assumes only when one is not")
     for name, entry in manifest["pool_classes"].items():
         if any(entry[service]["min"] > entry[service]["max"] for service in ("node", "worker", "followers")):
             raise ValueError(f"pool class {name} scales below where it starts")

@@ -138,8 +138,8 @@
         "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
         "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
         "state": {
-          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises`, `toolchain` or `assumes`. Claim states (`failed`, `missing`, `assumes`, `current`) judge the counted records and carry them. Only `current` discharges.",
-          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "assumes", "current"]
+          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises` or `toolchain`. Claim states (`failed`, `missing`, `current`) judge the counted records and carry them. Only `current` discharges.",
+          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "current"]
         },
         "detail": {"type": "string", "pattern": "\\S"},
         "records": {
@@ -149,35 +149,21 @@
           "items": {"$ref": "#/$defs/record"}
         },
         "premises": {"type": "array", "items": {"type": "string", "pattern": "\\S"}},
-        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`, the pin every counted record ran on.", "$ref": "#/$defs/sha256"},
-        "assumes": {
-          "description": "Every Logkeeper unit the counted records assume, transitively, once each, sorted by unit, judged at the same `revision`. Present only when they assume one.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {"$ref": "#/$defs/assumed"}
-        }
+        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`: the declared pin every counted record ran on. The executed tools are each record's signer-attested `observed`.", "$ref": "#/$defs/sha256"}
       }
     },
     "record": {
       "description": "One store record: `<unit>/<paths>/<closure>/<result>/evidence.json` at `proof.evidence.commit`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "result", "paths", "closure"],
+      "required": ["source", "result", "paths", "closure", "signer", "observed"],
       "properties": {
         "source": {"$ref": "#/$defs/revision"},
         "result": {"$ref": "#/$defs/sha256"},
         "paths": {"$ref": "#/$defs/sha256"},
-        "closure": {"$ref": "#/$defs/sha256"}
-      }
-    },
-    "assumed": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["unit", "state"],
-      "properties": {
-        "unit": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"},
-        "state": {"enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "assumes", "current"]},
-        "records": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/record"}}
+        "closure": {"$ref": "#/$defs/sha256"},
+        "signer": {"description": "The principal of verification/verus/evidence-signers at `revision` whose SSH signature over the record's exact bytes verified: its producer.", "type": "string", "pattern": "\\S"},
+        "observed": {"description": "The executed tool identities the record states under its signer's attestation (Verus, Rust and Z3 versions, launcher and solver SHA-256); a tool it could not read is omitted.", "type": "object", "additionalProperties": {"type": "string"}}
       }
     },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},

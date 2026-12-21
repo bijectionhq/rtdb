@@ -117,7 +117,8 @@ def record(of, at, tree=TREE, sealed=True, **fields):
     inputs = {path: sha(tree[path]) for path in CLOSURES[of]}
     value = {
         "schema": 2, "unit": of, "covers": COVERS[of], "source": at, "inputs": inputs,
-        "closure": sha(canonical(inputs)), "callers": {}, "toolchain": {PIN: sha(tree[PIN])}, "observed": {},
+        "closure": sha(canonical(inputs)), "callers": {}, "toolchain": {PIN: sha(tree[PIN])},
+        "observed": {"verus": "0.2026.11.22.1ce6a59", "solver": None},
         "outcome": "passed", "cases": [{"name": name, "errors": 0} for name in CASES[of]],
         "premises": ["the caller supplies a keeper-witnessed floor"], "unchecked": [], "assumes": [],
     }
@@ -140,7 +141,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.base = self.keeper.commit({**TREE, upstream.SIGNERS: self.keeper.signers()})
 
     def judged(self, revision, discharge=DISCHARGE):
-        return upstream.judge_unit(upstream.Logkeeper(self.keeper.git_dir, revision), discharge["unit"], revision, discharge, {})
+        return upstream.judge(upstream.Logkeeper(self.keeper.git_dir, revision), discharge, revision)
 
     def test_without_a_git_database_its_commit_or_its_store_every_assumption_is_unknown(self):
         for git_dir, revision, reason in [(None, self.base, "No Logkeeper Git database"),
@@ -166,11 +167,11 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.assertEqual(judged["state"], "current")
         closure = json.loads(data)["closure"]
         self.assertEqual(judged["records"], [{"source": self.base, "result": json.loads(data)["result"],
-                                              "paths": sha(canonical(CLOSURES[WITNESS])), "closure": closure}])
+                                              "paths": sha(canonical(CLOSURES[WITNESS])), "closure": closure,
+                                              "signer": "verifier", "observed": {"verus": "0.2026.11.22.1ce6a59"}}])
         self.assertEqual(judged["toolchain"], sha(TREE[PIN]))
         self.assertEqual(judged["premises"], ["the caller supplies a keeper-witnessed floor"])
-        self.assertIn(f"run at {self.base}", judged["detail"])
-        self.assertNotIn("assumes", judged)
+        self.assertIn(f"passed at {self.base} by verifier", judged["detail"])
         self.assertEqual(upstream.account(REPOSITORY, later, self.keeper.git_dir)["evidence"],
                          {"ref": upstream.STORE, "commit": store})
 
@@ -226,7 +227,8 @@ class UpstreamEvidenceTest(unittest.TestCase):
             (record(WITNESS, self.base, outcome="unsupported"), None),
             (record(WITNESS, self.base, closure="0" * 64), None),
             (record(WITNESS, self.base, inputs={LAW: sha(TREE[LAW])}), None),
-            (record(WITNESS, self.base, assumes=[WITNESS]), None),
+            (record(WITNESS, self.base, assumes=[BUDGET]), None),
+            (record(WITNESS, self.base, observed={"verus": 1}), None),
             (record(WITNESS, self.base), "1" * 64),
         ]:
             with self.subTest(data=data[-60:]), tempfile.TemporaryDirectory() as directory:
@@ -272,28 +274,19 @@ class UpstreamEvidenceTest(unittest.TestCase):
         self.assertEqual(judged["state"], "missing")
         self.assertIn("witness_passed", judged["detail"])
 
-    def test_a_passed_record_is_current_only_when_every_unit_it_assumes_transitively_is_current(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, assumes=[BUDGET]))
-        held = self.judged(self.base)
-        self.assertEqual(held["state"], "assumes")
-        self.assertEqual(held["assumes"], [{"unit": BUDGET, "state": "absent"}])
-        self.assertIn(f"{BUDGET}, which is absent", held["detail"])
-        self.keeper.publish(BUDGET, record(BUDGET, self.base))
-        current = self.judged(self.base)
-        self.assertEqual(current["state"], "current")
-        self.assertEqual([(entry["unit"], entry["state"], entry["records"][0]["source"]) for entry in current["assumes"]],
-                         [(BUDGET, "current", self.base)])
-        edited = self.keeper.commit({BUDGET_LAW: b"edited\n"})
-        self.assertEqual(self.judged(edited)["state"], "assumes")
-        self.assertEqual(self.judged(edited)["assumes"], [{"unit": BUDGET, "state": "stale"}])
+    def test_a_path_set_that_does_not_list_the_units_area_applies_to_nothing(self):
+        paths = [LAW]
+        inputs = {LAW: sha(TREE[LAW])}
+        data = record(WITNESS, self.base, inputs=inputs, closure=sha(canonical(inputs)))
+        self.keeper.publish(WITNESS, data, paths=paths)
+        self.assertEqual(self.judged(self.base)["state"], "stale")
 
-    def test_units_that_assume_each_other_hold_the_claim_on_a_cycle(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, assumes=[BUDGET]))
-        self.keeper.publish(BUDGET, record(BUDGET, self.base, assumes=[WITNESS]))
-        judged = self.judged(self.base)
-        self.assertEqual(judged["state"], "assumes")
-        self.assertEqual([(entry["unit"], entry["state"]) for entry in judged["assumes"]], [(BUDGET, "assumes")])
-        self.assertIn(f"cycle: {WITNESS} -> {BUDGET} -> {WITNESS}", judged["detail"])
+    def test_a_record_over_an_area_declaration_that_is_not_json_is_unreadable(self):
+        self.keeper.publish(WITNESS, record(WITNESS, self.base))
+        broken = {**TREE, AREA: b"not json\n"}
+        revision = self.keeper.commit({AREA: broken[AREA]})
+        self.keeper.publish(WITNESS, record(WITNESS, revision, tree=broken))
+        self.assertEqual(self.judged(revision)["state"], "unreadable")
 
     def test_every_checked_in_foreign_contract_declares_its_discharge_and_selecting_area(self):
         declared = upstream.discharges(REPOSITORY)

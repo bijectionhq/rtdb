@@ -111,26 +111,24 @@ class ManifestTest(unittest.TestCase):
                 check(manifest)
 
     def test_a_claim_state_carries_its_counted_records_and_a_record_state_carries_none(self):
-        counted = {"source": "a" * 40, "result": "b" * 64, "paths": "c" * 64, "closure": "d" * 64}
+        counted = {"source": "a" * 40, "result": "b" * 64, "paths": "c" * 64, "closure": "d" * 64,
+                   "signer": "verifier", "observed": {"verus": "0.2026.11.22.1ce6a59", "z3": "4.16.0"}}
         found = {"records": [counted], "premises": ["the caller supplies the charged count"], "toolchain": "e" * 64}
-        wal = {"unit": "verus/wal", "state": "current", "records": [dict(counted, result="f" * 64)]}
         manifest = sample()
-        manifest["proof"]["assumptions"][0].update(found, state="current", detail="passed", assumes=[wal])
-        manifest["proof"]["assumptions"][1].update(found, state="assumes", detail="held",
-                                                   assumes=[{"unit": "verus/wal", "state": "untrusted"}])
+        manifest["proof"]["assumptions"][0].update(found, state="current", detail="passed")
+        manifest["proof"]["assumptions"][1].update(found, state="failed", detail="failed",
+                                                   records=[counted, dict(counted, result="f" * 64, observed={})])
         check(manifest)
         for mutate in [
             lambda m: m["proof"]["assumptions"][0].pop("records"),
             lambda m: m["proof"]["assumptions"][0].update(records=[]),
             lambda m: m["proof"]["assumptions"][0].pop("toolchain"),
             lambda m: m["proof"]["assumptions"][0].update(state="untrusted"),
+            lambda m: m["proof"]["assumptions"][0].update(state="assumes"),
+            lambda m: m["proof"]["assumptions"][0].update(assumes=[]),
             lambda m: m["proof"]["assumptions"][0]["records"][0].pop("closure"),
-            lambda m: m["proof"]["assumptions"][0]["assumes"][0].update(state="stale"),
-            lambda m: m["proof"]["assumptions"][0]["assumes"][0].pop("records"),
-            lambda m: m["proof"]["assumptions"][0]["assumes"].append(dict(wal, unit="verus/budget")),
-            lambda m: m["proof"]["assumptions"][0]["assumes"].append(dict(wal, unit="verus/witnessed_time")),
-            lambda m: m["proof"]["assumptions"][1]["assumes"][0].update(state="current"),
-            lambda m: m["proof"]["assumptions"][1]["assumes"][0].update(state="missing"),
+            lambda m: m["proof"]["assumptions"][0]["records"][0].pop("signer"),
+            lambda m: m["proof"]["assumptions"][0]["records"][0]["observed"].update(solver=None),
             lambda m: m["proof"]["evidence"].pop("commit"),
             lambda m: m["proof"]["evidence"].update(ref="refs/heads/main"),
         ]:
@@ -142,7 +140,6 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["proof"]["assumptions"][0].update(records=[counted]),
             lambda m: m["proof"]["assumptions"][0].update(premises=[]),
             lambda m: m["proof"]["assumptions"][0].update(toolchain="e" * 64),
-            lambda m: m["proof"]["assumptions"][0].update(assumes=[]),
             lambda m: m["proof"].pop("evidence"),
         ]:
             absent = sample()
