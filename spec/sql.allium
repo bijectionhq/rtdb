@@ -23,6 +23,12 @@
 
 ---- Scalar expressions
 
+-- A signed Int64 comparison against a literal retains only true occurrences in input order.
+-- Null lanes and absent selected sources yield unknown even when physical payload bits pass the comparison.
+-- A serial filter transfers the truth words to its selection and grows their existing reservation only by the shortfall against the bitmap bound.
+-- Unsupported operands or denied speculative word or bitmap admission discard the entire speculative result before evaluating the complete bound program on the original batch.
+-- A refusal from that evaluation remains a refusal, distinct from a funded empty mask.
+
 -- SQL LIKE parses its ESCAPE expression and reserves its lexical parameter slots without binding or executing it.
 -- Binary LIKE applies wildcard substitutions to hexadecimal text.
 -- ILIKE is text-only and matches all four forms of dotted and dotless I.

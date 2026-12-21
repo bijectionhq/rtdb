@@ -118,15 +118,22 @@ fn try_eval_predicate_selection_serial(
     batch: &ColumnBatch,
     execution: &ExpressionExecution,
 ) -> Result<Option<PredicateSelection>> {
-    let memory = execution.context.memory();
     execution.context.check_cancelled()?;
     let Some(truth) = try_eval_truth_bits(program.root(), batch, execution)? else {
         return Ok(None);
     };
-    let Some(reservation) = memory.try_reserve(PredicateSelection::bitmap_bound(batch.len)) else {
-        return Ok(None);
-    };
-    let (mut words, len) = (truth.values, truth.len);
+    // Buffer::from_vec moves the same words. Retire validity and transfer their
+    // existing charge before exposing any selection to the caller.
+    let TruthBits { values: mut words, valid, len, _reservation: mut reservation } = truth;
+    drop(valid);
+    let lease = Arc::get_mut(&mut reservation).expect("Truth words own their reservation");
+    let bound = PredicateSelection::bitmap_bound(len);
+    if bound > lease.bytes() && let Err(error) = lease.grow_to(bound) {
+        if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
     mask_trailing_bits(&mut words, len);
     let count: usize = words.iter().map(|w| w.count_ones() as usize).sum();
     let buffer = Buffer::from_vec(words);

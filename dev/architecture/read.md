@@ -70,6 +70,18 @@ False and unknown both drop the occurrence, leaving its effect on older versions
 A mixed fragment predicate stays at the coordinator so a later portable conjunct cannot move ahead of an earlier guard.
 An observed cancellation aborts the pull, including at a queued morsel or exhaustion.
 
+An ordered SQL stock scan enters `ScanParts::Ordered`, which declines `try_filter`.
+`ScanCursor::filtered` keeps the residual in `BatchFilter::next_batch`.
+For a serial batch with the single predicate `stock > 1`, `eval_i64_scalar` compares signed values in 64-row words and clears invalid lanes before counting survivors.
+`try_eval_predicate_selection_serial` drops validity and moves the funded values buffer into Arrow.
+With a stable budget the peak for this mask is the larger of the truth allocation and the selection bound, since growth pays only their difference.
+At 65 nullable rows with a null, 32 bytes of words grow to 265 bytes, so 264 free bytes decline and 265 suffice for the mask.
+`ExpressionExecution` retries a decline with the complete bound program, whose bitmap and scratch alone require three selection bounds.
+A missing selected source reads as null, while a bad source address can fail.
+`RTDB.Query.ScalarTrace.stock_selection_exact` covers the ordered occurrence list at selection, assuming correct physical lanes, stable ordinary budget headroom, representable sizes, and the additional scalar evaluation peak.
+Parallel scheduling, cancellation, allocation failures outside the budget, output gathering and candidate coverage are separate obligations.
+The SQL predicate does not register a typed transaction guard.
+
 For a single UTF-8 equality or case-sensitive literal prefix, `TextPredicate::select` uses each resolved operation’s dense put offset.
 A later delete can leave the same physical text in the batch while removing its handle from the group.
 `IndexBatch::compressed_text` retains one funded, non-null string column per batch, so identical codes in different batches can denote different bytes.

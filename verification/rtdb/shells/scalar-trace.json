@@ -28,6 +28,19 @@
       }
     },
     {
+      "paths": ["rust/crates/query-operators/src/vectorized_filter.rs"],
+      "require": {
+        "serial selection transfers the words and grows only the shortfall": "fn try_eval_predicate_selection_serial[\\s\\S]*?drop\\(valid\\);[\\s\\S]*?bound > lease.bytes\\(\\)[\\s\\S]*?lease.grow_to\\(bound\\)[\\s\\S]*?ResourceExhausted[\\s\\S]*?return Ok\\(None\\);[\\s\\S]*?Buffer::from_vec\\(words\\)[\\s\\S]*?PredicateSelection::settled\\(booleans, count, reservation\\)",
+        "signed comparison clears invalid payloads before publication": "fn eval_i64_scalar[\\s\\S]*?BinaryOp::Gt => scan_chunks!\\(\\|v: i64\\| v > lit\\)[\\s\\S]*?apply_single_nulls\\(&mut bits, nulls\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/query-operators/src/vectorized_tests.rs"],
+      "require": {
+        "the stock residual distinguishes a missing source, unsupported suffix and one byte shortfall": "stock_residual_transfers_its_words_or_declines_the_entire_batch[\\s\\S]*?missing source[\\s\\S]*?unsupported second conjunct[\\s\\S]*?drain_cursor\\(filter\\)[\\s\\S]*?\\[0, bound - 1, bound\\][\\s\\S]*?\\[0, 63, 64\\][\\s\\S]*?ResourceExhausted"
+      }
+    },
+    {
       "paths": ["verification/rtdb/RTDB/Query/ScalarTrace.lean"],
       "require": {
         "the oracle records a row frontier and a column-major counterexample": "observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\) =[\\s\\S]*?observe \\(firstRoot \\+\\+ overflow \\+\\+ division\\) ≠ observe \\(firstRoot \\+\\+ division \\+\\+ overflow\\)"

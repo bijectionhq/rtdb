@@ -2051,3 +2051,71 @@ async fn morsel_cancellation_budget_exhaustion_and_oltp_small_batch_zero_leaks()
     }
 }
 
+
+#[tokio::test]
+async fn stock_residual_transfers_its_words_or_declines_the_entire_batch() {
+    let exec = TestExecution::new(TestOptions::default(), 1 << 20);
+    let memory = &exec.context.memory;
+    let stock = plan_field(0, "stock", LogicalType::Scalar(ScalarType::I64).maybe());
+    let schema = Schema::new(vec![stock.clone()]).unwrap();
+    let predicate = Expr::binary(BinaryOp::Gt, stock.expression(), Expr::Literal(Value::I64(1)));
+    let program = Program::bind_builtin(&predicate, &schema).unwrap();
+    let mut values = vec![Some(1); 65];
+    values[0] = Some(2);
+    values[1] = None;
+    values[62] = Some(i64::MIN);
+    values[63] = Some(i64::MAX);
+    values[64] = Some(2);
+    let array: ArrayRef = Arc::new(Int64Array::from(values));
+    let batch = make_batch(vec![arrow_col("stock", Arc::clone(&array), stock.data_type.clone())], 65, memory);
+    assert_filter_equiv(&predicate, &schema, &batch, &exec, true, "signed stock residual");
+    let empty = make_batch(vec![arrow_col("stock", array.slice(0, 0), stock.data_type.clone())], 0, memory);
+    assert_filter_equiv(&predicate, &schema, &empty, &exec, true, "empty candidate set");
+    let selected = Column::Selected(SelectedColumn::new(
+        vec![Some((array, Arc::new(rtdb_columnar::to_field("stock", &stock.data_type).unwrap()),
+            Some(stock.data_type.clone()), None)), None],
+        Arc::new(vec![(0, 64), (1, 0), (0, 1), (0, 64), (0, 62)]),
+    ));
+    let sparse = make_batch(vec![selected], 5, memory);
+    assert_filter_equiv(&predicate, &schema, &sparse, &exec, false, "missing source");
+    let mask = exec.expressions.eval_program_selection(&program, &sparse).unwrap();
+    assert_eq!((0..5).filter(|&i| mask.contains(i)).collect::<Vec<_>>(), [0, 3]);
+    drop(mask);
+
+    let complete = Expr::binary(
+        BinaryOp::And,
+        predicate.clone(),
+        Expr::binary(
+            BinaryOp::Eq,
+            Expr::binary(BinaryOp::Add, stock.expression(), Expr::Literal(Value::I64(0))),
+            Expr::Literal(Value::I64(2)),
+        ),
+    );
+    assert_filter_equiv(&complete, &schema, &batch, &exec, false, "unsupported second conjunct");
+    let filter = BatchFilter::new(
+        Box::new(VecBatches(VecDeque::from([batch.try_clone(memory).unwrap(), sparse]))),
+        schema, complete, exec.expressions.clone(),
+    ).unwrap().with_morsel_config(MorselConfig::serial());
+    assert_eq!(collect_rows(&drain_cursor(filter).await.unwrap()), vec![vec![Value::I64(2)]; 4]);
+
+    let bound = rtdb_columnar::PredicateSelection::bitmap_bound(batch.len);
+    let baseline = memory.used_bytes();
+    for available in [0, bound - 1, bound] {
+        let pressure = memory.reserve(memory.available_bytes() - available).unwrap();
+        let selection = try_eval_predicate_selection_with_config(
+            &program, &batch, &exec.expressions, MorselConfig::serial(),
+        ).unwrap();
+        if available == bound {
+            let mask = selection.unwrap();
+            assert_eq!(mask.count(), 3);
+            assert_eq!((0..65).filter(|&i| mask.contains(i)).collect::<Vec<_>>(), [0, 63, 64]);
+        } else {
+            assert!(selection.is_none());
+            assert_eq!(memory.available_bytes(), available);
+            let error = exec.expressions.eval_program_selection(&program, &batch).err().unwrap();
+            assert!(error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+        }
+        drop(pressure);
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}

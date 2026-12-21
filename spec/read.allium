@@ -20,6 +20,8 @@
 -- A builder seals directly only after writing exactly the advertised entries, checked ends, zero padding and complete epochs.
 -- Reopening the same aligned bytes preserves every occurrence including present empty fields and repeated positions.
 -- Neither an origin position nor an advisory shared epoch authenticates the surrounding read cut.
+-- Ordered scan candidates retain their full residual predicate through batch filtering.
+-- A speculative selection cannot shorten the candidate batch before all predicate operands have been accepted and its mask funded.
 -- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
 -- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.
 -- Each resolved put occurrence selects its own column dictionary and dense operation offset, including repeated positions in a short final bitmap.
