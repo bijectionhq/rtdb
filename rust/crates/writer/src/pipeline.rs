@@ -621,11 +621,17 @@ impl WriterCore {
         self.writes().install_writer(writer_epoch)?;
         let started = async {
             // Nothing precedes the first record on the segment.
-            match first {
-                Some(seat::FirstRecord::Genesis(genesis)) => self.writes().append_genesis(writer_epoch, genesis).await?,
-                Some(seat::FirstRecord::Boundary { end }) => self.flush_writer().cut_boundary(writer_epoch, end).await?,
-                None => {}
-            }
+            let cut_boundary = match first {
+                Some(seat::FirstRecord::Genesis(genesis)) => {
+                    self.writes().append_genesis(writer_epoch, genesis).await?;
+                    false
+                }
+                Some(seat::FirstRecord::Boundary { end }) => {
+                    self.flush_writer().cut_boundary(writer_epoch, end).await?;
+                    true
+                }
+                None => false,
+            };
             if let Some(at) = birth_at {
                 let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
                 if let Some(registers) = &seat.log.scoped_heads
@@ -655,7 +661,11 @@ impl WriterCore {
             // H.19 G4: a stopped writer's hold is first made the publication its committed erase owes, or removed; only then
             // does the owed entry publish, through that one instance.
             self.settle_previous_family_hold(writer_epoch).await?;
-            self.erasure_work().finish_owed_erasure().await
+            self.erasure_work().finish_owed_erasure().await?;
+            if cut_boundary {
+                self.flush_writer().complete_empty_boundary(writer_epoch).await;
+            }
+            Ok(())
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();

@@ -1088,7 +1088,6 @@ impl SeatLifecycle<'_> {
                 SegmentOpening::Written | SegmentOpening::Beacon => None,
             },
         };
-        let claimed = matches!(first, Some(FirstRecord::Boundary { .. }));
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         // A wake continues a checkpoint, so its parked segment is outside the rolled tail.
         // Finish the park after the claim checks and before installing append authority.
@@ -1148,9 +1147,6 @@ impl SeatLifecycle<'_> {
             }
         }
         self.database.start_writer(writer_epoch, first, birth_at).await?;
-        if claimed {
-            self.database.flush_writer().complete_empty_boundary(writer_epoch).await;
-        }
         self.database.start_fence_open();
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
