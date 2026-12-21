@@ -1381,7 +1381,10 @@ The [typed caller](../../rust/crates/value/src/schema.rs) supplies the descripto
 The [entry codec](../../rust/crates/history/src/entry/wire.rs) emits one canonical length-delimited section per frame in order.
 `emitted` reopens any index and derives the family bytes, UTF-8 validity and decoded characters, exact 32-byte descriptor and unchanged body.
 `accepted` reconstructs the canonical input from every structurally accepted section, including a present empty payload.
-That equality also holds after constructing the stored frame whenever the standard library returns the UTF-8 decoding of the accepted name.
+`reencode` derives exact input equality for the entire accepted sequence, including the empty entry.
+`reopen` recovers every arbitrary slot of an emitted entry and releases the exact original payload through the family and schema check.
+Both use the production decoding loop and require the UTF-8 callback to return precisely the decoded valid names and refuse invalid names.
+An invalid outer envelope precedes section processing, and the first malformed section or name determines the inner refusal.
 The section body takes 38–56 bytes beyond the name and payload.
 The wrapped section takes 40–67 beyond them and exactly 41 total at a one-byte family with empty payload.
 The [history caller](../../rust/crates/history/src/entry.rs) delegates name decoding to the standard library and disallows empty, retired and duplicate names.

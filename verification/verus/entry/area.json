@@ -41,9 +41,63 @@
     "proof::submessage::interrupted": "rust/crates/value/src/submessage.rs",
     "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
     "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
-    "proof::wire::restore": "rust/crates/history/src/entry/wire.rs"
+    "proof::wire::restore": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::decode": "rust/crates/history/src/entry/wire.rs",
+    "proof::reopen": "verification/verus/entry/proof.rs",
+    "proof::reencode": "verification/verus/entry/proof.rs"
   },
   "controls": {
+    "drop_frame": {
+      "defect": "Forget a completed section while advancing the decoded count.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "frames.push(frame);",
+          "replace": "let _ = frame;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bad_family": {
+      "defect": "Report a malformed name as malformed section framing.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "return Err(Refusal::Family);",
+          "replace": "return Err(Refusal::Section);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_name": {
+      "defect": "Feed payload bytes to the family decoder.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "let decoded_name = text(name);",
+          "replace": "let decoded_name = text(payload);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "replaced_schema": {
       "defect": "Clear a descriptor byte while reopening the frame.",
       "mutate": [

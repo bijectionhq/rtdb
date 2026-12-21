@@ -60,16 +60,14 @@ impl Schema for Entry {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let sections = wire::sections(bytes).ok_or_else(|| invalid("A history entry requires complete canonical sections"))?;
-        Self::new(sections.into_iter().map(decode_section).collect::<Result<_>>()?)
+        let sections = wire::decode(bytes, |name| std::str::from_utf8(name).ok().map(str::to_owned))
+            .map_err(|why| invalid(match why {
+                wire::Refusal::Envelope => "A history entry requires complete canonical sections",
+                wire::Refusal::Section => "A section requires its family, 32-byte schema and payload in canonical order",
+                wire::Refusal::Family => "A section family requires UTF-8",
+            }))?;
+        Self::new(sections)
     }
-}
-
-fn decode_section(bytes: &[u8]) -> Result<Section> {
-    let (name, schema, payload) = wire::read(bytes)
-        .ok_or_else(|| invalid("A section requires its family, 32-byte schema and payload in canonical order"))?;
-    let family = std::str::from_utf8(name).map_err(|_| invalid("A section family requires UTF-8"))?;
-    Ok(wire::restore(family, schema, payload))
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -144,6 +142,24 @@ mod tests {
         ] {
             assert_eq!(Entry::try_decode(&bytes).unwrap_err().code, crate::errors::INVALID_ENTRY);
         }
+    }
+
+    #[test]
+    fn outer_envelope_precedes_the_first_bad_section_or_family() {
+        use rtdb_value::submessage;
+        let mut bad_name = proto::Section {
+            family: Some("A".into()), schema: Some(vec![3; 32]), payload: Some(Vec::new()),
+        }.encode_to_vec();
+        bad_name[2] = 255;
+        let bad_section = vec![10, 0];
+        let first = submessage::pack(10, &[bad_name.clone(), bad_section.clone()]);
+        let second = submessage::pack(10, &[bad_section, bad_name]);
+        let text = |name: &[u8]| std::str::from_utf8(name).ok().map(str::to_owned);
+        assert!(matches!(wire::decode(&first, text), Err(wire::Refusal::Family)));
+        assert!(matches!(wire::decode(&second, text), Err(wire::Refusal::Section)));
+        let mut torn = first;
+        torn.push(10);
+        assert!(matches!(wire::decode(&torn, text), Err(wire::Refusal::Envelope)));
     }
 
     #[test]

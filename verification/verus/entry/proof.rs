@@ -65,7 +65,7 @@ fn accepted(input: &[u8], index: usize, decoded_name: String) {
     let Some((name, id, payload)) = wire::read(raw[index]) else { return; };
     assert(raw@[index as int]@ == wire::body((name@, id.0@, payload@)));
     assert(id.0@.len() == 32);
-    let restored = wire::restore(decoded_name.as_str(), id, payload);
+    let restored = wire::restore(decoded_name, id, payload);
     proof {
         // The standard library call at the typed boundary must perform
         // UTF-8 decoding. Any result meeting that contract reproduces
@@ -75,6 +75,50 @@ fn accepted(input: &[u8], index: usize, decoded_name: String) {
             assert(wire::body(wire::fields(&restored)) == raw@[index as int]@);
         }
     }
+}
+
+// For every compliant UTF-8 conversion, restoring all frames and
+// encoding the result reproduces every accepted byte.
+fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
+    requires wire::utf8(text),
+{
+    let Ok(frames) = wire::decode(input, text) else { return; };
+    let again = wire::encode(frames.as_slice());
+    assert(again@ == input@);
+}
+
+// Arbitrary sequence and arbitrary index. Name, exact descriptor
+// and released bytes all survive the round trip in the same slot.
+fn reopen<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F, index: usize)
+    requires wire::utf8(text),
+{
+    let bytes = wire::encode(frames);
+    proof {
+        let raw = wire::bodies(frames@);
+        assert forall|i: int| 0 <= i < raw.len() implies #[trigger] wire::refusal(raw[i]) == None by {
+            assert(wire::parse(raw[i]) == Some(wire::fields(&frames@[i])));
+            vstd::utf8::encode_utf8_valid_utf8(frames@[i].fields().0);
+        }
+    }
+    let Ok(restored) = wire::decode(bytes.as_slice(), text) else { assert(false); return; };
+    assert(restored.len() == frames.len());
+    if index >= frames.len() { return; }
+    let again = wire::encode(restored.as_slice());
+    assert(again@ == bytes@);
+    let original = &frames[index];
+    let actual = &restored[index];
+    proof {
+        let slot = index as int;
+        assert(wire::parse(wire::bodies(frames@)[slot]) == Some(wire::fields(original)));
+        assert(wire::parse(wire::bodies(restored@)[slot]) == Some(wire::fields(actual)));
+        assert(wire::fields(actual) == wire::fields(original));
+        vstd::utf8::encode_utf8_decode_utf8(original.fields().0);
+        vstd::utf8::encode_utf8_decode_utf8(actual.fields().0);
+        assert(actual.fields().1 =~= original.fields().1);
+        assert(actual.fields() == original.fields());
+    }
+    let payload = actual.open_as(original.family(), original.schema());
+    assert(payload matches Ok(p) && p@ == original.fields().2);
 }
 
 proof fn wrong_width(name: Seq<u8>, id: Seq<u8>, payload: Seq<u8>)

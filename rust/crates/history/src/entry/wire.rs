@@ -155,8 +155,112 @@ pub(super) fn read(input: &[u8]) -> Option<(&[u8], SchemaId, &[u8])> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.fields() == (family@, schema.0, payload@),
 ))]
-pub(super) fn restore(family: &str, schema: SchemaId, payload: &[u8]) -> Framed {
+pub(super) fn restore(family: String, schema: SchemaId, payload: &[u8]) -> Framed {
     let mut bytes = Vec::with_capacity(payload.len());
     bytes.extend_from_slice(payload);
-    Framed::from_parts(family.to_owned(), schema, bytes)
+    Framed::from_parts(family, schema, bytes)
+}
+
+pub(super) enum Refusal {
+    Envelope,
+    Section,
+    Family,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// The one operation supplied by the string library at the typed boundary.
+    pub(super) open spec fn utf8<F: Fn(&[u8]) -> Option<String>>(decode: F) -> bool {
+        &&& forall|name: &[u8]| #[trigger] decode.requires((name,))
+        &&& forall|name: &[u8], text: Option<String>| #[trigger] decode.ensures((name,), text) ==> {
+            &&& text.is_some() == vstd::utf8::valid_utf8(name@)
+            &&& text matches Some(s) ==> s@ == vstd::utf8::decode_utf8(name@)
+        }
+    }
+
+    pub(super) open spec fn refusal(bytes: Seq<u8>) -> Option<Refusal> {
+        match parse(bytes) {
+            None => Some(Refusal::Section),
+            Some((name, _, _)) =>
+                if vstd::utf8::valid_utf8(name) { None } else { Some(Refusal::Family) },
+        }
+    }
+
+    pub(super) open spec fn clean(raw: Seq<Seq<u8>>, n: int) -> bool {
+        forall|i: int| 0 <= i < n ==> #[trigger] refusal(raw[i]) == None
+    }
+
+    pub(super) open spec fn decoded(input: Seq<u8>, answer: Result<Vec<Framed>, Refusal>) -> bool {
+        match submessage::scan(10, input, Seq::empty()) {
+            Some((raw, rest)) if rest.len() == 0 => match answer {
+                Ok(frames) => raw == bodies(frames@) &&
+                    input == submessage::rows(10, bodies(frames@)) && clean(raw, raw.len() as int),
+                Err(why) => exists|i: int| 0 <= i < raw.len() &&
+                    clean(raw, i) && #[trigger] refusal(raw[i]) == Some(why),
+            },
+            _ => answer == Err(Refusal::Envelope),
+        }
+    }
+}
+
+/// Decode the first malformed section as a refusal. A malformed outer
+/// envelope fails before any name is interpreted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires utf8(text),
+    ensures decoded(input@, out),
+))]
+pub(super) fn decode<F: Fn(&[u8]) -> Option<String>>(
+    input: &[u8], text: F,
+) -> Result<Vec<Framed>, Refusal> {
+    let Some(raw) = sections(input) else { return Err(Refusal::Envelope); };
+    let mut frames = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(bodies(frames@) =~= submessage::borrowed(raw@).take(0));
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            utf8(text),
+            i <= raw.len(),
+            frames.len() == i,
+            submessage::scan(10, input@, Seq::empty()) == Some((submessage::borrowed(raw@), Seq::empty())),
+            input@ == submessage::rows(10, submessage::borrowed(raw@)),
+            bodies(frames@) == submessage::borrowed(raw@).take(i as int),
+            clean(submessage::borrowed(raw@), i as int),
+        decreases raw.len() - i,
+    ))]
+    while i < raw.len() {
+        let bytes = raw[i];
+        let Some((name, schema, payload)) = read(bytes) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(refusal(submessage::borrowed(raw@)[i as int]) == Some(Refusal::Section)); }
+            return Err(Refusal::Section);
+        };
+        let decoded_name = text(name);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(text.ensures((name,), decoded_name)); }
+        let Some(family) = decoded_name else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(refusal(submessage::borrowed(raw@)[i as int]) == Some(Refusal::Family)); }
+            return Err(Refusal::Family);
+        };
+        let frame = restore(family, schema, payload);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            vstd::utf8::decode_utf8_encode_utf8(name@);
+            let all = submessage::borrowed(raw@);
+            let extended = bodies(frames@.push(frame));
+            assert(body(fields(&frame)) == bytes@);
+            assert(extended =~= bodies(frames@).push(bytes@));
+            assert(extended =~= all.take(i + 1));
+            assert(refusal(all[i as int]) == None);
+            assert(clean(all, i + 1));
+        }
+        frames.push(frame);
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(submessage::borrowed(raw@).take(i as int) =~= submessage::borrowed(raw@)); }
+    Ok(frames)
 }

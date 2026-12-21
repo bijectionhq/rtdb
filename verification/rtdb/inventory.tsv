@@ -464,7 +464,7 @@ verification/verus/entry/area.json	-	verus	keep	r-w2-fold	Exact history section 
 verification/verus/entry/area.json	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/proof.rs	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/proof.rs	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
-rust/crates/history/src/entry/wire.rs	entry	verus	keep	r-w2-fold	Canonical ordered section framing and exact schema and payload bytes with no second encoding	design	active
+rust/crates/history/src/entry/wire.rs	entry	verus	keep	r-w2-fold	Canonical insertion and decoding of every entry slot, exact re-encoding and first malformed section or name	design	active
 rust/crates/value/src/varint.rs	entry	verus	keep	r-w2-fold	Shared minimal unsigned field lengths and their width bound	design	active
 rust/crates/value/src/submessage.rs	entry	verus	keep	r-w2-fold	Shared checked length-delimited fields and total consumption of the ordered body list	design	active
 rust/crates/history/src/entry.rs	entry	verus	keep	r-w2-fold	Caller checks UTF-8, section family admission and uniqueness and constructs an entry	design	active
