@@ -97,7 +97,7 @@ theorem flush_fits (T held final G : Nat) (h : List (Class × Nat))
   have fits : final + G ≤ ceiling T .flush := by
     simp only [ceiling] at start hb ⊢
     rcases hb with hb | hb <;> omega
-  simp only [run, if_pos fits]
+  simp only [run, ite_eq_left fits]
 
 /-- Before the repair a pin renewal or turn redemption was a control append.
 With `T = 64 KiB`, client work fills the stock to its ceiling, one 4 KiB renewal reaches the control ceiling, and a

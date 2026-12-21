@@ -332,20 +332,20 @@ theorem retire_iff (pol : Policy) (i : Nat) (e : Entry) :
     verdict pol i e = .delete ↔ mayRetire pol i e = true := by
   unfold verdict mayRetire
   cases hw : pol.withheld
-  · rw [if_neg Bool.false_ne_true]
+  · rw [ite_eq_right Bool.false_ne_true]
     cases hpub : pol.published with
     | none => simp
     | some w =>
       dsimp only
       by_cases hn : w.newest ≤ i
       · have hlt : ¬ i < w.newest := Nat.not_lt.mpr hn
-        rw [if_pos hn]
+        rw [ite_eq_left hn]
         split <;> simp [hlt]
       · have hlt : i < w.newest := Nat.lt_of_not_le hn
-        rw [if_neg hn, window_delete_iff, custody_delete_iff, hw]
+        rw [ite_eq_right hn, window_delete_iff, custody_delete_iff, hw]
         cases hx : replaced pol e <;> cases hwin : inWindow w i <;> cases ha : isAnchor pol i <;>
           cases hv : covered e.point pol.floor <;> cases hi : independent e.holds <;> simp [hlt]
-  · rw [if_pos (rfl : true = true), custody_delete_iff, hw]
+  · rw [ite_eq_left (rfl : true = true), custody_delete_iff, hw]
     cases hi : independent e.holds <;> simp
 
 theorem newest_kept (pol : Policy) (w : Window) (e : Entry)
@@ -398,18 +398,18 @@ theorem scanDown_sound (ok : Nat → Bool) :
   | 0, a, h => by
     unfold scanDown at h
     by_cases h0 : ok 0 = true
-    · rw [if_pos h0] at h
+    · rw [ite_eq_left h0] at h
       cases h
       exact ⟨h0, Nat.le_refl 0, fun j hj hle => absurd (Nat.lt_of_lt_of_le hj hle) (Nat.lt_irrefl 0)⟩
-    · rw [if_neg h0] at h
+    · rw [ite_eq_right h0] at h
       cases h
   | n + 1, a, h => by
     unfold scanDown at h
     by_cases hn : ok (n + 1) = true
-    · rw [if_pos hn] at h
+    · rw [ite_eq_left hn] at h
       cases h
       exact ⟨hn, Nat.le_refl _, fun j hj hle => absurd (Nat.lt_of_lt_of_le hj hle) (Nat.lt_irrefl _)⟩
-    · rw [if_neg hn] at h
+    · rw [ite_eq_right hn] at h
       obtain ⟨ha, hle, hmax⟩ := scanDown_sound ok n a h
       refine ⟨ha, Nat.le_succ_of_le hle, fun j hj hjle => ?_⟩
       by_cases hjn : j = n + 1

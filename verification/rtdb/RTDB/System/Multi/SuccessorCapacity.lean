@@ -130,7 +130,7 @@ theorem framed_replay {xs ys : List Entry} (h : Framed xs ys) (rs : RS) :
     rw [replay_cons, replay_cons, ih (absorb rs e)]
   | frame last _ ih =>
     have ok : verify rs (.packet last) = true := rfl
-    rw [replay_cons, ok, if_pos rfl]
+    rw [replay_cons, ok, ite_eq_left rfl]
     exact ih rs
 
 /-- One frame closing the whole list. -/
@@ -169,7 +169,7 @@ theorem versioned (basis : StreamBasis) (n k : Nat)
     ∀ p, p ≤ n + slots k → basis.version p = some (p + basis.offset) := by
   intro p le
   unfold StreamBasis.version
-  exact if_pos (show p + basis.offset ≤ 18446744073709551615 by omega)
+  exact ite_eq_left (show p + basis.offset ≤ 18446744073709551615 by omega)
 
 /-- One version short: the Own publication still has a stream version, its cover has none. -/
 theorem unversioned (basis : StreamBasis) (n k : Nat)
@@ -179,9 +179,9 @@ theorem unversioned (basis : StreamBasis) (n k : Nat)
   have size := slots_eq k
   constructor
   · unfold StreamBasis.version
-    exact if_pos (show n + slots k - 1 + basis.offset ≤ 18446744073709551615 by omega)
+    exact ite_eq_left (show n + slots k - 1 + basis.offset ≤ 18446744073709551615 by omega)
   · unfold StreamBasis.version
-    exact if_neg (show ¬ n + slots k + basis.offset ≤ 18446744073709551615 by omega)
+    exact ite_eq_right (show ¬ n + slots k + basis.offset ≤ 18446744073709551615 by omega)
 
 /-! ## Keeper capacity -/
 

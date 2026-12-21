@@ -161,7 +161,7 @@ theorem Path.safe (path : Path line src a b count) (initial : Safe line src a) :
     Safe line src b ∧ (∃ extra, b.history = a.history ++ extra) ∧
     a.cut + count ≤ b.cut ∧ a.head + 3 * count ≤ b.head := by
   induction path with
-  | start => exact ⟨initial, ⟨[], (List.append_nil _).symm⟩, le_rfl, le_rfl⟩
+  | start => exact ⟨initial, ⟨[], (List.append_nil _).symm⟩, Nat.le_refl _, Nat.le_refl _⟩
   | @publish b count i p xs ys m store ref previous later moved extend applied issue
       frozen current incumbent carried reader kept binding read name covered live ih =>
     obtain ⟨safe, ⟨extra, history⟩, cuts, heads⟩ := ih
@@ -245,7 +245,7 @@ A publication uses both a pending and a promoted inventory edit. -/
 theorem Path.generations (path : Path line src a b count) :
     a.generation + 2 * count ≤ b.generation := by
   induction path with
-  | start => exact le_rfl
+  | start => exact Nat.le_refl _
   | @publish b count i p xs ys m store ref previous later moved extend applied issue
       frozen current incumbent carried reader kept binding read name covered live ih =>
     have edits := issue.generation.1

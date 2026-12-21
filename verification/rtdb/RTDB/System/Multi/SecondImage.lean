@@ -296,7 +296,7 @@ theorem staleBoot (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R
     (k : Checked) (d : Disk) (stale : k.boot ≠ current) :
     checkedRead hash enc c current k d = none := by
   unfold checkedRead
-  rw [if_neg stale]
+  rw [ite_eq_right stale]
 
 /-- Separating history. The register still names the first image, a single
 packed table. Its pages authenticate, but they do not select the three
@@ -410,7 +410,7 @@ theorem Customer.opens (k : Customer hash enc c) (d : Disk) :
       openImage hash enc c (rootDigest hash enc k.catalog) (checkpointPages hash enc k.catalog)
         d.durable := by
   unfold checkedRead
-  rw [if_pos (show k.checked.boot = k.boot from rfl)]
+  rw [ite_eq_left (show k.checked.boot = k.boot from rfl)]
   exact congrArg (fun r => openImage hash enc c r (checkpointPages hash enc k.catalog) d.durable)
     k.digest_eq
 
