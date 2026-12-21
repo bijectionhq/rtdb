@@ -30,6 +30,9 @@
 -- A prior committed position remains in logical history without requiring its individual writer report.
 -- Existing writer reports survive independently.
 -- At an already replayed cover the accepted ballot requests ledger installation before the boundary send.
+-- WriterActivation.handoff keeps the journal, object map, other ledgers and reader duties while advancing the matching ledger version once.
+-- An installation competing on that spent version leaves the successor image unchanged.
+-- On a newly claimed empty segment continuing a sealed segment, the first successful boundary cut owes completion after settlement and before fence enrollment.
 -- The two admitting keepers can commit that boundary before the writer counts it.
 -- Replay advances the local cursor through the counted frame before the readback acknowledges it.
 -- Counting the boundary does not settle another staged key or replace the configured duty report.

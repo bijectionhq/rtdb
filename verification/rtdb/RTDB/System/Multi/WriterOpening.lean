@@ -15,11 +15,9 @@ def writable (r : Database.Replica) (epoch cover : Nat) : Database.Replica :=
 def advance (before : Ledger) (epoch : Nat) : Ledger :=
   ⟨before.version + 1, { before.image with epoch := some epoch }⟩
 
-theorem installLedger (before : Ledger) (epoch : Nat) (inv : before.image.inv)
+theorem installImage (before : Ledger) (epoch : Nat) (inv : before.image.inv)
     (fresh : ∀ old, before.image.epoch = some old → old ≤ epoch) :
-    Ledger.Next (some before) (.update before.version none (.install epoch))
-      (some (advance before epoch)) := by
-  apply Ledger.Next.update
+    Reclaim.apply before.image none (.install epoch) = .ok (advance before epoch).image := by
   refine Reclaim.apply_of_draft (op := .install epoch) (epoch := none) rfl ?_ ?_ ?_
   · have ok : ¬ ∃ old, before.image.epoch = some old ∧ epoch < old := by
       rintro ⟨old, same, lt⟩
@@ -27,6 +25,12 @@ theorem installLedger (before : Ledger) (epoch : Nat) (inv : before.image.inv)
     simp [Reclaim.draft, ok]
   · exact inv
   · exact fun h => h
+
+theorem installLedger (before : Ledger) (epoch : Nat) (inv : before.image.inv)
+    (fresh : ∀ old, before.image.epoch = some old → old ≤ epoch) :
+    Ledger.Next (some before) (.update before.version none (.install epoch))
+      (some (advance before epoch)) := by
+  exact .update (installImage before epoch inv fresh)
 
 theorem atCover (r : Database.Replica) (epoch cover p : Nat)
     (phase : r.writer.phase = .install epoch cover) (caught : r.writer.applied = cover) :

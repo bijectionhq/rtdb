@@ -56,6 +56,55 @@ theorem activate {before : Ledger}
   · change c.nextProposal = b.nextProposal
     simp [c, State.applyCommand, done]
 
+private theorem appliedLedger {before : Ledger} {after : Option Ledger}
+    {op : Reclaim.Op} {result : Reclaim.State}
+    (ok : Reclaim.apply before.image none op = .ok result)
+    (edge : Ledger.Next (some before) (.update before.version none op) after) :
+    after = some ⟨before.version + 1, result⟩ := by
+  cases edge with
+  | update applied => rw [ok] at applied; cases applied; rfl
+  | lostCAS changed => exact False.elim (changed rfl)
+  | refused failed => rw [ok] at failed; contradiction
+
+private theorem staleInstall {before : Ledger} {expected rival : Nat} {after : Option Ledger}
+    (stale : before.version ≠ expected)
+    (edge : Ledger.Next (some before) (.update expected none (.install rival)) after) :
+    after = some before := by
+  cases edge with
+  | update _ => exact False.elim (stale rfl)
+  | lostCAS _ | refused _ => rfl
+
+/-- An install action alone also admits a lost CAS or a refusal.
+The incoming image and the expected version rule out both branches.
+A competitor reusing that version can only leave the new image untouched. -/
+theorem handoff {before : Ledger} {b c : State backend} {node : NodeId}
+    (stored : s.store.ledgers db = some before) (inv : before.image.inv)
+    (fresh : ∀ old, before.image.epoch = some old → old ≤ epoch)
+    (paid : Next s (.ledger db node (.update before.version none (.install epoch))) b)
+    (localStep : Next b (.replica db node (.installed epoch)) c) :
+    c.log = s.log ∧ c.store.objects = s.store.objects ∧
+    c.store.ledgers db = some (advance before epoch) ∧
+    (∀ other, other ≠ db → c.store.ledgers other = s.store.ledgers other) ∧
+    ∀ rival after, Ledger.Next (c.store.ledgers db)
+      (.update before.version none (.install rival)) after → after = c.store.ledgers db := by
+  have ok := WriterOpening.installImage before epoch inv fresh
+  cases localStep
+  cases paid with
+  | ledger _ _ applied _ =>
+    have edge := applied
+    rw [stored] at edge
+    have image := appliedLedger (before := before) ok edge
+    have current : (s.store.updateLedger db applied).ledgers db =
+        some (advance before epoch) := (update_at s.store.ledgers db _).trans image
+    refine ⟨rfl, rfl, current, ?_, ?_⟩
+    · intro other different
+      exact update_elsewhere s.store.ledgers different _
+    · intro rival after competing
+      change Ledger.Next ((s.store.updateLedger db applied).ledgers db) _ after at competing
+      change after = (s.store.updateLedger db applied).ledgers db
+      rw [current] at competing ⊢
+      exact staleInstall (before := advance before epoch) (Nat.succ_ne_self _) competing
+
 variable {W X D : Type} {H : D → Option (Core.Framed V) → D} {d0 : D}
   {u : Sys Nat W (Option (Core.Framed V)) X}
   {S T key time : Nat} {writer : W} {turn : SuccessorClaim.Turn}
