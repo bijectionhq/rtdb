@@ -12,6 +12,10 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- Regrouping the same ordered decoded records preserves material failure and the receipt fold.
+-- Each transaction retains its operation list, including an empty list, while a control contributes no transaction.
+-- A fold boundary alone does not authorize publication inside an atomic packet.
+
 -- A reader retaining the verified delivery through three before trim can replay from birth to six.
 -- With no intervening trim the birth reader can instead open positions one through six at the later sample.
 -- The same terminal chain after trim does not restore access to positions one through three.
