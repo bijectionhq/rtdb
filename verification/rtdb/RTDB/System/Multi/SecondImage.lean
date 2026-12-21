@@ -320,8 +320,8 @@ variable {A E : Type} {hash : Bytes → Nat} {enc : Encoding} {c : TableCodecs M
 database and cut are supplied by the settlement on the customer chain.
 The root digest is not free: it is the digest of the catalog over the
 three files these producers wrote. The receipt table is the packed
-projection of the journal events through D, and four distinct keys are
-present in the retained directory. -/
+projection of the journal events through D, and four pairwise distinct
+keys are present in the retained directory. -/
 structure Customer (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S (Payload A E)) where
   db : Nat
   through : Nat
@@ -339,10 +339,11 @@ structure Customer (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S 
   events : List (Core.Resolve.Retained.Event A)
   effects : List E
   packed : contents.receipt = pack fp events effects
-  keys : Fin 4 → Core.Resolve.Retained.Slot
-  distinctKeys : ∀ i j, keys i = keys j → i = j
-  present : ∀ i, ∃ row,
-    (RecoveredImage.directory (Core.Resolve.Retained.project events)).lookup (keys i) = some row
+  keys : List Core.Resolve.Retained.Slot
+  four : keys.length = 4
+  distinctKeys : keys.Pairwise fun a b => a ≠ b
+  present : ∀ key ∈ keys, ∃ row,
+    (RecoveredImage.directory (Core.Resolve.Retained.project events)).lookup key = some row
 
 def Customer.catalog (k : Customer hash enc c) : Tree :=
   SecondImage.tree k.db k.through (files hash c k.names k.first k.last k.contents)
@@ -414,13 +415,14 @@ theorem Customer.opens (k : Customer hash enc c) (d : Disk) :
     k.digest_eq
 
 /-- Each of the four keys reads the compact row of the retained directory. -/
-theorem Customer.keyed (k : Customer hash enc c) (i : Fin 4) :
-    ∃ row, (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup (k.keys i) =
+theorem Customer.keyed (k : Customer hash enc c) (key : Core.Resolve.Retained.Slot)
+    (mem : key ∈ k.keys) :
+    ∃ row, (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup key =
         some row ∧
-      k.contents.receipt.lookup (k.keys i) = some (RecoveredImage.Compact.project k.fp row) := by
-  obtain ⟨row, h⟩ := k.present i
-  have e := (congrArg (fun (p : Payload A E) => p.lookup (k.keys i)) k.packed).trans
-    (lookup_pack k.fp k.events k.effects (k.keys i))
+      k.contents.receipt.lookup key = some (RecoveredImage.Compact.project k.fp row) := by
+  obtain ⟨row, h⟩ := k.present key mem
+  have e := (congrArg (fun (p : Payload A E) => p.lookup key) k.packed).trans
+    (lookup_pack k.fp k.events k.effects key)
   exact ⟨row, h, e.trans (congrArg (Option.map (RecoveredImage.Compact.project k.fp)) h)⟩
 
 /-- Positive construction. Fresh names are staged exactly once, the barrier
@@ -455,10 +457,10 @@ theorem Customer.served (k : Customer hash enc c) (d : Disk) (fresh : k.Fresh d)
     ∃ e : Disk, d.stage (outputs c k.names k.contents) = some e ∧
       checkedRead hash enc c k.boot k.checked e.barrier.crash = some k.contents ∧
       checkedRead hash enc c k.boot k.checked e.crash = none ∧
-      ∀ i, ∃ row,
-        (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup (k.keys i) =
+      ∀ key ∈ k.keys, ∃ row,
+        (RecoveredImage.directory (Core.Resolve.Retained.project k.events)).lookup key =
           some row ∧
-        k.contents.receipt.lookup (k.keys i) = some (RecoveredImage.Compact.project k.fp row) := by
+        k.contents.receipt.lookup key = some (RecoveredImage.Compact.project k.fp row) := by
   obtain ⟨w, o⟩ := k.committed d fresh
   exact ⟨_, w, o, k.unbarriered d fresh, k.keyed⟩
 
