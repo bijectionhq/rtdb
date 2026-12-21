@@ -1,4 +1,6 @@
-//! RTDBAF01, shared with Bijection value::aligned.
+//! RTDBAF01 for native and embedded readers.
+//! Only the directory separates data from padding. Field bytes are opaque
+//! here, including trailing zeros. The enclosing read supplies authority.
 //! Little-endian header (magic, version, count), then four u32 offsets per
 //! row (key start, key end, value end, label end). Each following field
 //! starts at the next 8-byte boundary. The last field is one u64 epoch.
@@ -282,6 +284,19 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(frame.row(0).unwrap().epoch, &[255; 8]);
+    }
+
+    #[test]
+    fn exclusive_end_distinguishes_data_zero_from_padding() {
+        let mut builder = AlignedFrameBuilder::default();
+        let encode = |value: &'static [u8]| FrameRow { key: b"", value, label: b"", epoch: 1 };
+        let first = builder.build([encode(b"x")].into_iter()).unwrap();
+        let bytes = first.as_bytes().to_vec();
+        let second = builder.build([encode(b"x\0")].into_iter()).unwrap();
+        assert_eq!(&bytes[32..], &second.as_bytes()[32..]);
+        assert_ne!(word(&bytes, 24), word(second.as_bytes(), 24));
+        let parsed = AlignedFrameRef::parse(second.as_bytes()).unwrap();
+        assert_eq!(parsed.row(0).unwrap().value, b"x\0");
     }
 
     #[test]

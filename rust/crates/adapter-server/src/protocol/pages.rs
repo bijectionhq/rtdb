@@ -534,15 +534,15 @@ pub fn aligned_read_page<'a>(
 
 /// Visit a peer's immutable transport lease only after whole-frame admission.
 pub fn visit_aligned_page<'a>(
-    bytes: &'a [u8], visit: impl FnMut(rtdb_format::aligned::AlignedRowView<'a>),
-) -> Result<(), rtdb_format::aligned::FrameError> {
-    rtdb_wire::aligned_reply(bytes)?.rows().for_each(visit);
+    bytes: &'a [u8], visit: impl FnMut(rtdb_value::aligned::AlignedRowView<'a>),
+) -> Result<(), rtdb_value::aligned::FrameError> {
+    rtdb_value::aligned::AlignedFrameRef::parse(bytes)?.rows().for_each(visit);
     Ok(())
 }
 
 #[test]
 fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
-    use rtdb_format::aligned::{AlignedFrameBuilder, FrameRow};
+    use rtdb_value::aligned::{AlignedFrameBuilder, FrameRow};
     let mut builder = AlignedFrameBuilder::default();
     let frame = builder.build([0, 1].into_iter().map(|epoch| FrameRow { key: b"k", value: b"v", label: b"p", epoch })).unwrap();
     let bytes = frame.as_bytes();

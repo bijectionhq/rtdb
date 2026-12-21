@@ -10,6 +10,8 @@
 -- RTDBAF01 stores little-endian u32 version 1 and count followed by one directory entry of four u32 offsets per row.
 -- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
 -- Each field starts at the next eight-byte boundary with zero padding.
+-- The exclusive end preserves trailing zero data even when the padded payload is identical.
+-- Equality of canonical frames identifies the ordered projected fields only, never the surrounding read or its authority.
 -- Admission requires an aligned base, contiguous canonical layout and exact exhaustion before borrowing any row.
 -- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
 -- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.

@@ -11,6 +11,14 @@ An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 
+## Co-located binary frames
+
+[RTDBAF01](../../rust/crates/value/src/aligned.rs) has one builder and parser in `rtdb_value::aligned`.
+The [adapter visitor](../../rust/crates/adapter-server/src/protocol/pages.rs) validates the whole immutable lease before the first callback.
+A directory end excludes padding even when the final data byte is zero.
+A valid slice can still fail the caller's value grammar.
+The local origin position identifies neither a database nor a read cut, so the surrounding read must supply both and retain its witnesses.
+
 ## SQL scan filtering
 
 `ScanCursor::open` intersects a partition share with the requested IID range.
