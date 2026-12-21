@@ -1717,7 +1717,7 @@ mod tests {
                 let row = if version == first { &old } else if version == last { &new } else { &peer };
                 rank.add(row, &(), None, &mut budget).unwrap();
             }
-            let Answer::Nearest { page, .. } = rank.finish() else { unreachable!() };
+            let Answer::Nearest { page, .. } = rank.finish().unwrap() else { unreachable!() };
             let best = if winner == Some(last) { &new } else { &peer };
             assert_eq!(page.rows[0].0.0.id, best.id);
             assert_eq!(page.resume.is_some(), winner.is_some());
