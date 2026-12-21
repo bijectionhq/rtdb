@@ -1115,7 +1115,7 @@ fn first_reads(
         return Ok(ReadRound::missing(head, keys));
     }
     let valid_from = rtdb_tx::decide::read_valid_from(head, kernel);
-    if reads.valid_from().is_some_and(|fetched| fetched > valid_from) {
+    if !reads.covers_valid_from(valid_from) {
         return Ok(ReadRound::missing(head, keys));
     }
     let touched = reads.touched(mark.position, &written);

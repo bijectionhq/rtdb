@@ -253,7 +253,7 @@ pub async fn read_until<T>(
     loop {
         match query(&reads)? {
             Lookup::Found(found) => return Ok((found, reads)),
-            Lookup::NeedReads(more) => reads.merge(prefetch(head, buffers, &more, cut, admission).await?)?,
+            Lookup::NeedReads(more) => reads = prefetch(head, buffers, &more, reads, admission).await?,
         }
     }
 }

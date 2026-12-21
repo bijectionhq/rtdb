@@ -742,7 +742,7 @@ impl ReadSet {
                 }
             }
         }
-        self.bytes = self.bytes.saturating_add(charge.bytes);
+        self.account.charge(charge.bytes);
         Ok(residual)
     }
 

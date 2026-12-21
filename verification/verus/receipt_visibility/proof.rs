@@ -37,6 +37,9 @@ mod query;
 
 mod round;
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/account.rs"]
+mod account;
+
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/slot.rs"]
 mod slot;
 

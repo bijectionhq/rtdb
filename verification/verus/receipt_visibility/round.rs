@@ -2,7 +2,7 @@
 //! dependency set. Ordered collection laws concern the complete key,
 //! including every byte in the Vec rather than its allocation identity.
 
-use super::{delivery::{Event, Recorded, Scope}, place::Place, query, slot};
+use super::{account::Account, delivery::{Event, Recorded, Scope}, place::Place, query, slot, timestamp::Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_deep_eq}, prelude::*, std_specs::btree::*, view::DeepView};
 
@@ -113,6 +113,126 @@ fn one_round<R, U>(
     assert(read matches Some(row) && row.events@ == fetched.events@);
     let complete = query::answer(Ok::<_, ()>(read), again);
     assert(complete == Ok(query::Lookup::Found(read)));
+}
+
+
+/// A completed prefetch contributes the effective lower bound and
+/// every admitted byte to its owner's accounting.
+struct Fetch {
+    nonempty: bool,
+    requested: Timestamp,
+    cut: Timestamp,
+    charged: usize,
+}
+
+spec fn covers(pass: Fetch, q: i64) -> bool {
+    !pass.nonempty || pass.requested.0 <= q || pass.cut.0 <= q
+}
+
+spec fn total(passes: Seq<Fetch>) -> int
+    decreases passes.len(),
+{
+    if passes.len() == 0 { 0 }
+    else { total(passes.drop_last()) + passes.last().charged }
+}
+
+spec fn permits(account: Account, q: i64) -> bool {
+    account.valid_from.0 <= q
+}
+
+spec fn measured(account: Account, passes: Seq<Fetch>) -> bool {
+    &&& account.bytes == if total(passes) <= usize::MAX { total(passes) } else { usize::MAX as int }
+    &&& forall|q: i64| #[trigger] permits(account, q) <==>
+        (forall|i: int| 0 <= i < passes.len() ==> #[trigger] covers(passes[i], q))
+}
+
+fn accumulated(passes: &[Fetch]) -> (out: Account)
+    ensures measured(out, passes@),
+{
+    let mut account = Account::EMPTY;
+    let mut i = 0;
+    assert(measured(account, passes@.take(0)));
+    while i < passes.len()
+        invariant i <= passes@.len(), measured(account, passes@.take(i as int)),
+        decreases passes@.len() - i,
+    {
+        let ghost prior = account;
+        let item = &passes[i];
+        let paid = Account::fetched(item.nonempty, item.requested, item.cut, item.charged);
+        account.absorb(paid);
+        proof {
+            let old = passes@.take(i as int);
+            let next = passes@.take(i + 1);
+            assert(next.drop_last() =~= old);
+            assert(next.last() == *item);
+            assert(total(next) == total(old) + item.charged);
+            assert forall|q: i64| #[trigger] permits(account, q) <==>
+                (forall|j: int| 0 <= j < next.len() ==> #[trigger] covers(next[j], q)) by {
+                assert(permits(prior, q) <==>
+                    (forall|j: int| 0 <= j < old.len() ==> #[trigger] covers(old[j], q)));
+                assert(paid.valid_from.0 <= q <==> covers(next[i as int], q));
+                assert forall|j: int| 0 <= j < i implies old[j] == next[j] by {}
+            }
+            assert(measured(account, next));
+        }
+        i += 1;
+    }
+    assert(passes@.take(i as int) =~= passes@);
+    account
+}
+
+
+/// A single reuse request and the transferred charge separate any
+/// two unequal accounts. Empty and full-history rounds at equal cost
+/// have exactly the same observations.
+fn distinguishing_read(left: &[Fetch], right: &[Fetch]) {
+    let a = accumulated(left);
+    let b = accumulated(right);
+    let q = Timestamp(a.valid_from.0.min(b.valid_from.0));
+    let usable = a.covers(q);
+    let other = b.covers(q);
+    assert(usable <==> (forall|i: int| 0 <= i < left@.len() ==> #[trigger] covers(left@[i], q.0))) by {
+        assert(permits(a, q.0) == usable);
+    }
+    assert(other <==> (forall|i: int| 0 <= i < right@.len() ==> #[trigger] covers(right@[i], q.0))) by {
+        assert(permits(b, q.0) == other);
+    }
+    assert(a == b <==> usable == other && a.bytes == b.bytes);
+}
+
+fn optional_bound(lower: Option<Timestamp>, bytes: usize, query: Timestamp) {
+    let round = match lower {
+        Some(start) => Account::fetched(true, start, start, bytes),
+        None => Account::fetched(false, query, query, bytes),
+    };
+    let allowed = round.covers(query);
+    assert(allowed <==> !(lower matches Some(bound) && bound.0 > query.0));
+    let full = Account::fetched(true, Timestamp(i64::MIN), query, bytes);
+    assert(round == full <==> (lower is None || lower == Some(Timestamp(i64::MIN))));
+}
+
+/// Every grouping of adjacent rounds carries the same validity
+/// threshold and byte charge, even at the address-space limit.
+fn regroup(mut a: Account, mut b: Account, c: Account) {
+    let mut left = a;
+    left.absorb(b);
+    left.absorb(c);
+    b.absorb(c);
+    a.absorb(b);
+    assert(left == a);
+}
+
+/// The admission charge for an empty slot is its inline entry plus
+/// the owned key. Extra event charges accumulate independently.
+fn receipt_cost<T>(key: &[u8], events: usize, time: Timestamp) {
+    let width = key.len();
+    let entry = slot::retained_bytes::<Place, T>(key);
+    let mut account = Account::fetched(true, time, time, entry);
+    account.charge(events);
+    let ghost bytes = vstd::layout::size_of::<(Slot, T)>() + key@.len() + events;
+    assert(account.bytes == if bytes <= usize::MAX { bytes } else { usize::MAX as int });
+    assert(account.bytes >= width);
+    assert(events == 0 && key@.len() > 0 ==> account.bytes > 0);
 }
 
 } // verus!

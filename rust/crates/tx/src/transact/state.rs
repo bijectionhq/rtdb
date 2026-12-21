@@ -1733,7 +1733,7 @@ impl TransactState {
             bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
         }
         if !bootstrap.is_empty() {
-            reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
+            reads = prefetch(&self.head, buffers, &bootstrap, reads, &mut admission).await?;
         }
         self.with_index_reads(reads);
         Ok(())

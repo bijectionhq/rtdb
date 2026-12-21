@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length.",
   "flags": [
     "--edition",
     "2024",
@@ -36,7 +36,14 @@
     "rust/crates/value/src/coord.rs",
     "rust/crates/fold-core/src/temporal/time_map.rs",
     "rust/crates/value/src/id.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
+    "rust/crates/writer/src/speculation.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/tx/src/transact/state.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
+    "rust/crates/catalog/src/pressure.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -132,7 +139,17 @@
     "proof::round::one_round": "verification/verus/receipt_visibility/round.rs",
     "proof::read_request": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::repaired_read": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
-    "proof::need_for_information": "verification/rtdb/dependencies/receipt_lifetime/proof.rs"
+    "proof::need_for_information": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::slot::retained_bytes": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+    "proof::account::Account::fetched": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+    "proof::account::Account::covers": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+    "proof::account::Account::charge": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+    "proof::account::Account::absorb": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+    "proof::round::accumulated": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::distinguishing_read": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::optional_bound": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::regroup": "verification/verus/receipt_visibility/round.rs",
+    "proof::round::receipt_cost": "verification/verus/receipt_visibility/round.rs"
   },
   "controls": {
     "truncate": {
@@ -850,6 +867,142 @@
         {
           "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
           "function": "read_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_slot": {
+      "defect": "Only events debit a receipt read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "std::mem::size_of::<(Slot<A>, T)>().saturating_add(key.len())",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_word": {
+      "defect": "The fixed entry charge omits the owned key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "find": "std::mem::size_of::<(Slot<A>, T)>().saturating_add(key.len())",
+          "replace": "std::mem::size_of::<(Slot<A>, T)>()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/slot.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "coverage_cut": {
+      "defect": "A bounded physical scan ignores the system cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "requested.0.min(cut.0)",
+          "replace": "requested.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "fetched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_round": {
+      "defect": "An empty read restricts later validity.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "if has_keys { requested.0.min(cut.0) }",
+          "replace": "if true { requested.0.min(cut.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "fetched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strict_reuse": {
+      "defect": "The exact supplied lower bound cannot be reused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.valid_from.0 <= requested.0\n",
+          "replace": "self.valid_from.0 < requested.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "widest_round": {
+      "defect": "The earliest bound incorrectly licenses the other rounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.valid_from.0.max(other.valid_from.0)",
+          "replace": "self.valid_from.0.min(other.valid_from.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "absorb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_prior": {
+      "defect": "Only the most recent round remains charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.bytes = self.bytes.saturating_add(bytes);",
+          "replace": "self.bytes = bytes;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_more": {
+      "defect": "A transferred round contributes no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.charge(other.bytes);",
+          "replace": "self.charge(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "function": "absorb",
           "category": "postcondition not satisfied"
         }
       ]

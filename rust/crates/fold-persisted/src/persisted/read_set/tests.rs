@@ -429,6 +429,20 @@ fn retained_range_and_seek_histories_accept_new_keys_only_with_their_base_point(
 }
 
 #[test]
+fn read_rounds_retain_the_tightest_bound_and_every_charge() {
+    let mut reads = read_at(7);
+    assert!(reads.covers_valid_from(Timestamp::MIN));
+    reads.account = Account::fetched(true, Timestamp::MIN, Timestamp(7), 12);
+    assert!(reads.covers_valid_from(Timestamp::MIN));
+    let mut more = read_at(7);
+    more.account = Account::fetched(true, Timestamp(9), Timestamp(7), 16);
+    reads.merge(more).unwrap();
+    assert_eq!(reads.bytes(), 28);
+    assert!(!reads.covers_valid_from(Timestamp(6)));
+    assert!(reads.covers_valid_from(Timestamp(7)));
+}
+
+#[test]
 fn an_unfetched_receipt_requests_the_exact_place_namespace_and_key_even_next_to_an_empty_slot() {
     let mut reads = read_at(4);
     let anchor = rtdb_value::id::Place::At([0; 4]);

@@ -29,6 +29,7 @@ use rtdb_typed::{erase::binding::{BindingPoint, BoundUnit}, submit::reaction::De
 use rtdb_value::cell::Cell;
 use tokio_util::sync::CancellationToken;
 
+mod account;
 mod cells;
 mod charge;
 mod deadlines;
@@ -45,7 +46,7 @@ mod slot;
 mod tests;
 
 pub use self::{deadlines::*, feed::*, footprint::*, histories::*, keys::*, prefetch::*, scan::*, seek::*};
-use self::{cells::*, charge::*, reader::*};
+use self::{account::Account, cells::*, charge::*, reader::*};
 
 /// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
 #[derive(Clone, Debug)]
@@ -74,17 +75,18 @@ pub struct ReadSet {
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
     across: Option<u64>,
-    /// The tightest valid-time lower bound across every key prefetched into this set (`None` while empty): every
-    /// `Point`, `Range` and `Seek` entry read all runs whose recency passes `min(valid_from, cut.system_time)`.
-    valid_from: Option<Timestamp>,
-    bytes: usize,
+    account: Account,
+}
+
+impl From<Cut> for ReadSet {
+    fn from(cut: Cut) -> Self { Self::new(cut) }
 }
 
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, valid_from: None, bytes: 0,
+            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), across: None, account: Account::EMPTY,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
@@ -92,8 +94,8 @@ impl ReadSet {
 
     pub fn cut(&self) -> Cut { self.cut }
 
-    /// The valid-time lower bound the entries of this set were prefetched with, or `None` when empty.
-    pub fn valid_from(&self) -> Option<Timestamp> { self.valid_from }
+    /// Whether every round read far enough back for this request.
+    pub fn covers_valid_from(&self, requested: Timestamp) -> bool { self.account.covers(requested) }
 
     /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
     /// other shard complete through `below`, and every [`ReadKey::CutTime`] on every shard, whose times
@@ -105,7 +107,7 @@ impl ReadSet {
     pub fn across(&self) -> Option<u64> { self.across }
 
     /// The bytes this read set charged to its admission.
-    pub fn bytes(&self) -> usize { self.bytes }
+    pub fn bytes(&self) -> usize { self.account.bytes }
 
     /// What a decision over this set depends on, its guards, bounds, branch and refusal causes included, as the entries of
     /// its receipt's attachment (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers, [`rtdb_fold_core::erasure::dependency`]):
@@ -209,11 +211,7 @@ impl ReadSet {
         self.markers.extend(other.markers);
         self.binding_premises.extend(other.binding_premises);
         self.across = self.across.or(other.across);
-        self.valid_from = match (self.valid_from, other.valid_from) {
-            (Some(left), Some(right)) => Some(left.max(right)),
-            (left, right) => left.or(right),
-        };
-        self.bytes = self.bytes.saturating_add(other.bytes);
+        self.account.absorb(other.account);
         Ok(())
     }
 
@@ -292,11 +290,7 @@ impl ReadSet {
             *self.markers.entry(key).or_insert(false) |= marked;
         }
         self.binding_premises.extend(other.binding_premises);
-        self.valid_from = match (self.valid_from, other.valid_from) {
-            (Some(left), Some(right)) => Some(left.max(right)),
-            (left, right) => left.or(right),
-        };
-        self.bytes = self.bytes.saturating_add(other.bytes);
+        self.account.absorb(other.account);
         Ok(())
     }
 

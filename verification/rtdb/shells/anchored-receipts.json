@@ -52,6 +52,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
+        "a retry extends the selected read set at its own cut": "Lookup::NeedReads\\(more\\) => reads = prefetch\\(head, buffers, &more, reads, admission\\)\\.await\\?",
         "a stored receipt takes its transaction's anchor and builds its row there": "Ok\\(ReceiptRow\\s+\\{\\s+namespace:\\s+self\\.receipt_namespace,\\s+key:\\s+self\\.receipt\\.key\\.clone\\(\\),\\s+encoded:\\s+self\\.encode\\(\\)\\?,\\s+anchor:\\s+self\\.anchor,"
       }
     },
@@ -84,6 +85,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
       ],
       "require": {
+        "a receipt prefetch reserves the slot even when empty": "ReadKey::Receipt \\{ anchor, namespace, key \\} => \\{\\s*charge\\.hold\\(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>\\(key\\)\\)\\?;",
         "a receipt read is at its anchor's iid of its anchored id and stored under its anchor": "let\\s+iid\\s+=\\s+reader\\.snapshot\\.iids\\(\\&table\\)\\.at\\(\\*anchor,\\s+\\&anchored_receipt_id\\(\\*anchor,\\s+\\*namespace,\\s+key\\)\\);[\\s\\S]*?slot::store\\(&mut set\\.receipts, \\*anchor, \\*namespace, key, ReceiptRead \\{ iid, events, at: at\\.system_time \\}\\);",
         "a receipt lookup is by its anchor": "let row = slot::probe\\(&self\\.receipts, anchor, namespace\\.copied\\(\\), key\\)\\s*\\.map_err\\(\\|\\(anchor, namespace, key\\)\\| ReadKey::Receipt \\{ anchor, namespace, key \\}\\)\\?;\\s*Ok\\(row\\.visible\\(\\)\\)"
       }

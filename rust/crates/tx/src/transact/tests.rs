@@ -2557,11 +2557,14 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     )?;
     let rollback = TransactState::new(rollback, Arc::clone(&budget))
         .with_adapter_receipt_retention(std::time::Duration::from_micros(100));
-    let before_lapse = BTreeSet::from([
-        TransactState::receipt_read_key(&undone_key, None),
-        TransactState::receipt_read_key(&absent_key, None),
-    ]);
-    let reads = prefetch(rollback.head(), &buffers, &before_lapse, rollback.cut(), &mut admission).await?;
+    let absent = TransactState::receipt_read_key(&absent_key, None);
+    let vacant = prefetch(rollback.head(), &buffers, &BTreeSet::from([absent.clone()]), rollback.cut(), &mut admission).await?;
+    let held = vacant.bytes();
+    assert!(held > absent_key.as_bytes().len(), "an empty slot retains its map entry and the key");
+    let before_lapse = BTreeSet::from([TransactState::receipt_read_key(&undone_key, None)]);
+    let reads = prefetch(rollback.head(), &buffers, &before_lapse, vacant, &mut admission).await?;
+    assert_eq!(reads.cut(), rollback.cut());
+    assert!(reads.contains(&absent) && reads.bytes() > held);
     let retry = |key| rollback.anchored_tx_status(&reads, key, None, Place::Home, ReceiptMatch::AdapterFingerprint(fingerprint));
     assert_eq!(retry(&undone_key).err().unwrap().code, crate::ledger::retry_unverifiable(2).code);
     assert_eq!(retry(&absent_key).err().unwrap().code, crate::errors::UNKNOWN_TRANSACTION);

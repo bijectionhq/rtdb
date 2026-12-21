@@ -146,7 +146,7 @@ impl<'a> FeedReader<'a> {
             self.charge.hold(256 + self.table.schema.len() + self.table.table.len())?;
             set.points.insert((self.table.clone(), iid), events);
         }
-        set.bytes = std::mem::take(&mut self.charge.bytes);
+        set.account.charge(std::mem::take(&mut self.charge.bytes));
         Ok(set)
     }
 

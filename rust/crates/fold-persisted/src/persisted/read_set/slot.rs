@@ -10,6 +10,17 @@ use vstd::{prelude::*, std_specs::btree::{btree_map_get_ensures, btree_map_inser
 
 pub(super) type Slot<A> = (A, Option<[u8; 32]>, Vec<u8>);
 
+/// One inline map entry plus the owned key bytes. Event storage is
+/// charged separately as the reader delivers each event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out as nat == if key@.len() + vstd::layout::size_of::<(Slot<A>, T)>() <= usize::MAX {
+        key@.len() + vstd::layout::size_of::<(Slot<A>, T)>()
+    } else { usize::MAX as nat },
+))]
+pub(super) fn retained_bytes<A, T>(key: &[u8]) -> usize {
+    std::mem::size_of::<(Slot<A>, T)>().saturating_add(key.len())
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

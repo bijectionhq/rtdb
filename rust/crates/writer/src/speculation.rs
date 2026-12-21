@@ -152,7 +152,7 @@ impl DecisionSnapshot {
         let cut = self.head.cut();
         let valid_from = rtdb_tx::decide::read_valid_from(&self.head, &kernel);
         let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;
-        let repair = repair.filter(|(prior, _)| !prior.valid_from().is_some_and(|fetched| fetched > valid_from));
+        let repair = repair.filter(|(prior, _)| prior.covers_valid_from(valid_from));
         let mut reads = match repair {
             Some((prior, mut missing)) => {
                 missing.extend(keys.iter().filter(|key| !prior.contains(key)).cloned());
@@ -212,7 +212,7 @@ impl DecisionSnapshot {
             };
             keys.extend(more.iter().cloned());
             if let Some(replays) = &replays { replays.read_pending(buffers, &mut replay_admission).await?; }
-            reads.merge(prefetch_from(&self.head, buffers, &more, cut, valid_from, admission).await?)?;
+            reads = prefetch_from(&self.head, buffers, &more, reads, valid_from, admission).await?;
         }
     }
 }

@@ -1,6 +1,7 @@
 use super::*;
 
-/// Fetches `keys` at `at`, charging every retained event to `admission`.
+/// Fetches `keys` at a fresh cut or into an earlier round at its own
+/// cut. Charge the receipt slots and every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses before any effect: `Overloaded{UnpublishedBytes}` under a batch's admission, and as its budget does under a read's.
 /// Without an explicit valid-time bound, `Point`, `Range` and `Seek` keys read complete history (including aged
 /// historical runs), while `Count` and `Receipt` keys use their own valid time; use [`prefetch_from`] when the caller
@@ -8,21 +9,26 @@ use super::*;
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
 pub async fn prefetch(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, admission: &mut Admission,
 ) -> Result<ReadSet> {
+    let set: ReadSet = basis.into();
     let valid_from = if keys.iter().any(|key| matches!(key, ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. })) {
         Timestamp::MIN
     } else {
-        at.system_time
+        set.cut.system_time
     };
-    prefetch_from(head, storage, keys, at, valid_from, admission).await
+    prefetch_from(head, storage, keys, set, valid_from, admission).await
 }
 
-/// Fetches `keys` at `at`, reading the live index, L0, current files, and every historical run (hot or cold) whose
-/// recency passes the earlier of `at.system_time`, `valid_from`, and any earlier `valid_at` named by a `Count` key.
+/// A repair owns its previous rounds, so only a completed round can
+/// return the combined reads. Read the live index, L0, current files and
+/// every run whose recency passes the earliest of the cut's system time,
+/// `valid_from` and any `valid_at` named by a `Count` key.
 pub async fn prefetch_from(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, valid_from: Timestamp, admission: &mut Admission,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, basis: impl Into<ReadSet>, valid_from: Timestamp, admission: &mut Admission,
 ) -> Result<ReadSet> {
+    let mut set: ReadSet = basis.into();
+    let at = set.cut;
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
@@ -50,8 +56,7 @@ pub async fn prefetch_from(
         _ => None,
     }).fold(valid_from, Timestamp::min);
     let reader = Reader::new(head, storage, at, memory)?.from_valid(valid_from);
-    let mut set = ReadSet::new(at);
-    set.valid_from = (!keys.is_empty()).then_some(valid_from.min(at.system_time));
+    let has_keys = !keys.is_empty();
     let mut charge = Charge { admission, bytes: 0 };
     let mut keys = keys.iter().peekable();
     while let Some(key) = keys.next() {
@@ -117,6 +122,7 @@ pub async fn prefetch_from(
                 set.counted.insert((table.clone(), range.clone()), counted);
             }
             ReadKey::Receipt { anchor, namespace, key } => {
+                charge.hold(slot::retained_bytes::<rtdb_value::id::Place, ReceiptRead>(key))?;
                 let table = receipts_table();
                 let iid = reader.snapshot.iids(&table).at(*anchor, &anchored_receipt_id(*anchor, *namespace, key));
                 let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
@@ -164,7 +170,7 @@ pub async fn prefetch_from(
             }
         }
     }
-    set.bytes = charge.bytes;
+    set.account.absorb(Account::fetched(has_keys, valid_from, at.system_time, charge.bytes));
     Ok(set)
 }
 
