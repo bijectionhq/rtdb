@@ -2338,13 +2338,15 @@ impl Landed {
 
 /// The exact atomic keeper appends of an ordered set of prepared records, split at the keeper limits.
 pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<Vec<std::ops::Range<usize>>> {
-    let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
+    let first = records.first().ok_or(SegmentLogError::Malformed)?.0;
     let mut groups = Vec::new();
     let mut start = 0;
     let mut bytes = 0;
     for (index, (position, record)) in records.iter().enumerate() {
-        if first.0.checked_add(index as u64) != Some(position.0) {
-            return Err(SegmentLogError::Unavailable);
+        // Logkeeper needs a predecessor and an exclusive next position.
+        // Refuse the entire batch before a valid earlier group can be sent.
+        if position.0 == 0 || position.0 == u64::MAX || first.0.checked_add(index as u64) != Some(position.0) {
+            return Err(SegmentLogError::Malformed);
         }
         let size = record.bytes.len();
         if size > APPEND_BYTES {
@@ -3252,6 +3254,27 @@ mod tests {
         assert_eq!(fixture.witnessed.latest(), None);
         assert_eq!(split.observe(), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(fixture.witnessed.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+    }
+
+    #[test]
+    fn keeper_limits_refuse_an_unclaimable_suffix_before_the_first_group() {
+        let small = KeeperRecord::plain(Bytes::from_static(b"x"), [1; 32]);
+        let row = |at| (Lsn(at), small.clone());
+        assert_eq!(append_group_ranges(&[]), Err(SegmentLogError::Malformed));
+        assert_eq!(append_group_ranges(&[row(0)]), Err(SegmentLogError::Malformed));
+        assert_eq!(append_group_ranges(&[row(1), row(3)]), Err(SegmentLogError::Malformed));
+        let first = u64::MAX - APPEND_RECORDS as u64;
+        let invalid: Vec<_> = (first..=u64::MAX).map(row).collect();
+        assert_eq!(append_group_ranges(&invalid), Err(SegmentLogError::Malformed));
+        let valid: Vec<_> = (first - 1..u64::MAX).map(row).collect();
+        let groups = append_group_ranges(&valid).unwrap();
+        assert_eq!(groups, [0..APPEND_RECORDS, APPEND_RECORDS..valid.len()]);
+        for range in groups {
+            let group = &valid[range];
+            assert!(AppendExpectation::for_plain_commits(
+                SegmentId(1), group[0].0, group.iter().map(|(_, record)| record.plain_commit), None,
+            ).is_some());
+        }
     }
 
     #[test]

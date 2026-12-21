@@ -142,6 +142,9 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.
+-- Before reserving or sending any group, the splitter refuses an empty, discontinuous or unrepresentable position sequence as Malformed.
+-- The first position must have a predecessor and the last must have an exclusive successor, including in the final group of a split append.
+-- An oversized record at an otherwise valid position yields TooLarge before any group is sent.
 -- Each physical send binds an immutable pre-reply expectation to the exact sending segment, requested range, plain commitment root and wall ceiling before awaiting any keeper reply.
 -- Refining the caller expectation with the writer claim expectation occurs before awaiting, and any mismatch marks the sending stand unknown and yields Unknown(Corrupted).
 -- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain, links and ceiling yields a VerifiedAppend capability.
