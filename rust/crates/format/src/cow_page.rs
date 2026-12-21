@@ -258,7 +258,19 @@ impl LeafRows {
         let (mut start, mut end) = (0, self.keys.len());
         while start < end {
             let mid = start + (end - start) / 2;
-            if self.keys.value(mid) < key {
+            if end - start >= 8 {
+                for candidate in [start + (mid - start) / 2, mid + (end - mid) / 2] {
+                    if let Some(byte) = self.keys.value(candidate).first() {
+                        crate::probe::prefetch_read_l1(byte);
+                    }
+                }
+            }
+            let stored = self.keys.value(mid);
+            let less = match (stored.first_chunk::<16>(), key.first_chunk::<16>()) {
+                (Some(a), Some(b)) => crate::probe::compare16(a, b).then_with(|| stored[16..].cmp(&key[16..])).is_lt(),
+                _ => stored < key,
+            };
+            if less {
                 start = mid + 1;
             } else {
                 end = mid;
@@ -271,10 +283,18 @@ impl LeafRows {
         let indices = range.map_or(0..self.keys.len(), |range| {
             self.lower_bound(&range.start)..self.lower_bound(&range.end)
         });
+        let end = indices.end;
         indices
-            .map(|row| Row {
-                key: self.keys.value(row).to_vec(),
-                value: self.values.value(row).to_vec(),
+            .map(|row| {
+                if row + 4 < end {
+                    if let Some(byte) = self.keys.value(row + 4).first() {
+                        crate::probe::prefetch_read_l1(byte);
+                    }
+                    if let Some(byte) = self.values.value(row + 4).first() {
+                        crate::probe::prefetch_read_l1(byte);
+                    }
+                }
+                Row { key: self.keys.value(row).to_vec(), value: self.values.value(row).to_vec() }
             })
             .collect()
     }
@@ -544,6 +564,23 @@ mod tests {
 
     fn key(i: usize) -> Vec<u8> {
         (i as u32).to_be_bytes().to_vec()
+    }
+
+    #[test]
+    fn prefetched_leaf_ranges_match_scalar_across_shared_prefixes() {
+        let keys: Vec<_> = (0..96u8).map(|i| {
+            let mut key = vec![i / 32; 16];
+            key.push(i * 2);
+            key
+        }).collect();
+        let rows: Vec<_> = keys.iter().map(|key| Row { key: key.clone(), value: key.clone() }).collect();
+        let bytes = encode(&Page::Leaf(rows.clone()), 0).unwrap();
+        for start in [vec![], vec![0; 16], keys[7].clone(), keys[31].clone(), vec![1; 17], vec![2; 16]] {
+            let range = start..keys[88].clone();
+            let DecodedPage::Leaf(leaf) = decode(bytes.clone(), 0).unwrap() else { panic!("expected leaf") };
+            let expected: Vec<_> = rows.iter().filter(|row| range.contains(&row.key)).cloned().collect();
+            assert_eq!(leaf.into_rows(Some(&range)), expected);
+        }
     }
 
     #[test]

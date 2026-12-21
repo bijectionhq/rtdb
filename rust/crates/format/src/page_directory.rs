@@ -468,7 +468,24 @@ impl PageDirectory {
         let Some(zms) = &self.zone_maps else {
             return ZoneMapDecision::MayMatch;
         };
+        if let Some(next) = zms.maps.pages.get(page.saturating_add(2)) {
+            crate::probe::prefetch_read_l1(next);
+        }
         zms.evaluate(page, compiled)
+    }
+
+    /// Evaluate distinct page numbers in physical order and scatter decisions to request order.
+    pub fn evaluate_pages(&self, pages: &[usize], compiled: &CompiledZoneMapQuery) -> Vec<ZoneMapDecision> {
+        if pages.windows(2).all(|pair| pair[0] < pair[1]) {
+            return pages.iter().map(|&page| self.evaluate_compiled_zone_map_query(page, compiled)).collect();
+        }
+        let order = crate::probe::permutation(pages);
+        let mut decisions = vec![ZoneMapDecision::MayMatch; pages.len()];
+        for group in order.chunk_by(|&a, &b| pages[a] == pages[b]) {
+            let decision = self.evaluate_compiled_zone_map_query(pages[group[0]], compiled);
+            for &index in group { decisions[index] = decision; }
+        }
+        decisions
     }
 
     /// Evaluates a salt-independent [`ZoneMapQuery`] against `page`.
@@ -998,6 +1015,14 @@ mod tests {
         let window_p1 = ZoneMapFilter::unrestricted().with_valid_range(ValidTimeRange::half_open(550, 560).unwrap());
         assert_eq!(reopened_both.evaluate_zone_map(0, &window_p1), ZoneMapDecision::SkipValidTime);
         assert_eq!(reopened_both.evaluate_zone_map(1, &window_p1), ZoneMapDecision::MayMatch);
+
+        let query = crate::zone_map::ZoneMapQuery::unrestricted()
+            .with_valid_range(ValidTimeRange::half_open(550, 560).unwrap());
+        let compiled = reopened_both.compile_zone_map_query(&query).unwrap();
+        for pages in [vec![], vec![0], vec![0, 1], vec![1, usize::MAX, 0, 1, 0]] {
+            let expected: Vec<_> = pages.iter().map(|&p| reopened_both.evaluate_zone_map_query(p, &query)).collect();
+            assert_eq!(reopened_both.evaluate_pages(&pages, &compiled), expected);
+        }
 
         // Closed erasure unit skipping page 0 only
         let closed_alpha = [UnitDigest::of(b"u-alpha").0];

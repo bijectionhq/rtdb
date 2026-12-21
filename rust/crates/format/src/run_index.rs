@@ -116,9 +116,7 @@ impl Membership<'_> {
 
     /// The caller's sorted selection can span many leaves. Search only candidates in this block's bounds.
     pub fn intersects(&self, keys: &[Iid]) -> bool {
-        let Some((first, last)) = self.0.first().zip(self.0.last()) else { return false; };
-        let start = keys.partition_point(|iid| iid.0 < *first);
-        keys[start..].iter().take_while(|iid| iid.0 <= *last).any(|iid| self.contains(*iid))
+        crate::intersects_iids(self.0, keys)
     }
 
     pub fn fingerprints(&self) -> impl Iterator<Item = u32> + '_ {

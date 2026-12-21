@@ -125,14 +125,7 @@ struct ResidentMembershipBlock {
 
 impl ResidentMembershipBlock {
     fn intersects(&self, keys: &[Iid]) -> bool {
-        let Some((first, last)) = self.keys.first().zip(self.keys.last()) else {
-            return false;
-        };
-        let start = keys.partition_point(|iid| iid.0 < *first);
-        keys[start..]
-            .iter()
-            .take_while(|iid| iid.0 <= *last)
-            .any(|iid| self.keys.binary_search(&iid.0).is_ok())
+        rtdb_format::intersects_iids(&self.keys, keys)
     }
 }
 

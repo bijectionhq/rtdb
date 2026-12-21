@@ -395,6 +395,9 @@ entity TypedRead {
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
     -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
+    -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
+    -- Duplicate positions share the lookup and each retained copy counts toward admission.
+    -- Batched directory decisions agree with individual page decisions in caller order, including for absent metadata.
     -- Range seeks take key nominations from the live key directory and from file blocks whose key and IID bounds meet the range.
     -- It reads histories for nominated identities from the blocks that can hold their IID, newest system-time bound first across runs.
     -- Live nominations, retained versions, and examined live history headers are each bounded by the page limit plus one default trie block.

@@ -160,6 +160,7 @@ pub async fn seek_row_window(
 }
 
 /// One event retained by an ordered seek, with a value projected directly from a put's page.
+#[derive(Clone)]
 pub struct ProjectedEvent<T> {
     pub header: EventHeader,
     pub put: Option<T>,
@@ -230,13 +231,13 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     ).await
 }
 
-/// Fetches visible projected histories directly for sorted, deduplicated physical [`Iid`]s
+/// Fetches visible projected histories directly in caller order, probing each distinct physical [`Iid`] once
 /// without a Pass-1 `_id` nomination scan, loading each overlapping persisted leaf page
 /// at most once with optional `RTDBDIR3` zone-map pruning and put-column projection.
 ///
 /// Cold tables absent from `head`'s resident view are made resident for this read automatically.
 #[allow(clippy::too_many_arguments)]
-pub async fn seek_iids_projected_with_zone_map<T: Send>(
+pub async fn seek_iids_projected_with_zone_map<T: Send + Clone>(
     head: &impl ReadBasis,
     storage: &Arc<BufferPool>,
     table: &TableRef,
@@ -270,7 +271,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send>(
 /// Variant of [`seek_iids_projected_with_zone_map`] accepting an explicit
 /// [`crate::persisted::page_reader::PrefetchConfig`].
 #[allow(clippy::too_many_arguments)]
-pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send>(
+pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     head: &impl ReadBasis,
     storage: &Arc<BufferPool>,
     table: &TableRef,
@@ -299,16 +300,49 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send>(
     let reader = seek_reader(head, storage, table, at, admission)?.with_prefetch(prefetch).from_valid(valid_from);
     let open = reader.projection(table, &project);
     let mut charge = Charge { admission, bytes: 0 };
-    reader.seek_iids_projecting_with_zone_map(
-        table,
-        iids,
-        put_columns,
-        SeekVersions::Visible,
-        &open,
-        zone_map,
-        stats,
-        &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes))),
-    ).await
+    let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + size_of::<Vec<ProjectedEvent<T>>>();
+    let scratch = if iids.windows(2).any(|pair| pair[0] >= pair[1]) {
+        Some(reader.memory.reserve(iids.len().saturating_mul(scratch_per_key))?)
+    } else {
+        None
+    };
+    let order = scratch.as_ref().map(|_| rtdb_format::probe::permutation(iids));
+    let unique;
+    let probes = if let Some(indices) = &order {
+        unique = distinct_iids(iids, indices);
+        unique.as_slice()
+    } else {
+        iids
+    };
+    let size = |event: &ProjectedEvent<T>| EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes));
+    let (histories, work) = reader.seek_iids_projecting_with_zone_map(
+        table, probes, put_columns, SeekVersions::Visible, &open, zone_map, stats,
+        &mut |event| charge.hold(size(event)),
+    ).await?;
+    let Some(order) = order else { return Ok((histories, work)) };
+    let histories = restore_order(iids, &order, histories, |event| charge.hold(size(event)))?;
+    Ok((histories, work))
+}
+
+fn distinct_iids(iids: &[Iid], order: &[usize]) -> Vec<Iid> {
+    let mut unique: Vec<_> = order.iter().map(|&index| iids[index]).collect();
+    unique.dedup();
+    unique
+}
+
+fn restore_order<T: Clone>(
+    iids: &[Iid], order: &[usize], histories: Vec<Vec<T>>, mut charge: impl FnMut(&T) -> Result<()>,
+) -> Result<Vec<Vec<T>>> {
+    let mut output = vec![Vec::new(); iids.len()];
+    let groups = order.chunk_by(|&a, &b| iids[a] == iids[b]);
+    for (group, history) in groups.zip(histories) {
+        for &index in &group[1..] {
+            for event in &history { charge(event)?; }
+            output[index] = history.clone();
+        }
+        output[group[0]] = history;
+    }
+    Ok(output)
 }
 
 /// Zone-map-pruned variant of [`seek_ranges`], skipping non-matching `RTDBDIR3` pages in O(1)
@@ -609,4 +643,21 @@ pub async fn projected_basis(
         Ok(())
     }).await?;
     Ok(visible)
+}
+
+#[test]
+fn projected_permutation_preserves_duplicates_misses_and_retained_charges() {
+    for n in [0, 1, 16, 64, 256, 1024] {
+        let iids: Vec<_> = (0..n).rev().map(|i| Iid([(i % 13) as u8; 16])).collect();
+        let history = |iid: &Iid| if iid.0[0] % 2 == 0 { vec![iid.0, iid.0] } else { vec![] };
+        let expected: Vec<_> = iids.iter().map(history).collect();
+        let order = rtdb_format::probe::permutation(&iids);
+        let unique = distinct_iids(&iids, &order);
+        assert!(unique.windows(2).all(|pair| pair[0] < pair[1]));
+        let histories: Vec<_> = unique.iter().map(history).collect();
+        let mut charged: usize = histories.iter().map(Vec::len).sum();
+        let actual = restore_order(&iids, &order, histories, |_| { charged += 1; Ok(()) }).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(charged, expected.iter().map(Vec::len).sum::<usize>());
+    }
 }

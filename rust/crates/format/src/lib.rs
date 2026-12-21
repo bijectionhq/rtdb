@@ -25,6 +25,7 @@ pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
 pub mod page_directory;
+pub mod probe;
 pub mod run_index;
 pub mod float_xor;
 pub mod segment_bitmap;
@@ -38,7 +39,7 @@ pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/protos.rs"));
 }
 
-pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange};
+pub use iid_prefix::{IID_PREFIX_BYTES, IidPrefixRange, intersects_iids, matching_iid_rows};
 pub mod log_record;
 
 pub mod trie;

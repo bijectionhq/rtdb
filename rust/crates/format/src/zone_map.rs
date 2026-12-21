@@ -851,7 +851,13 @@ impl CompiledLabelLattice {
             (Self::Compact { stems, pages }, LabelClauseMask::Compact { stems: dictionary, bits }) =>
                 !Arc::ptr_eq(stems, dictionary) || pages.get(page).is_none_or(|tags| tags & bits != 0),
             (Self::Overflow(pages), LabelClauseMask::Overflow(tags)) =>
-                pages.get(page).is_none_or(|labels| labels.iter().any(|tag| tags.binary_search(tag).is_ok())),
+                pages.get(page).is_none_or(|labels| labels.iter().any(|tag| {
+                    if tags.len() <= 4 {
+                        tags.iter().any(|candidate| crate::probe::equal_tag(candidate, tag))
+                    } else {
+                        tags.binary_search(tag).is_ok()
+                    }
+                })),
             _ => true,
         }
     }

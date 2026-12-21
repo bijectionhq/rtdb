@@ -1316,7 +1316,6 @@ impl<'a> Reader<'a> {
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<Vec<Vec<E>>> {
-        let selected = EventSelection::Selected(iids);
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
         let mut retain = |event: &E, allowance: &mut Option<&mut RowWindowAllowance>| {
             if let Some(allowance) = allowance.as_deref_mut() { allowance.retain()?; }
@@ -1384,10 +1383,7 @@ impl<'a> Reader<'a> {
             .iter()
             .enumerate()
             .flat_map(|(trie, keyed)| {
-                keyed
-                    .pages
-                    .iter()
-                    .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+                matching_pages(&keyed.pages, iids)
                     .map(move |page| (trie, page.page, page.iids, page.max_system_from))
             })
             .collect();
@@ -1536,7 +1532,6 @@ impl<'a> Reader<'a> {
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<Vec<Vec<E>>> {
-        let selected = EventSelection::Selected(iids);
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
         let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
             && header.position.is_none_or(|position| position.transaction.0 <= self.position);
@@ -1571,8 +1566,7 @@ impl<'a> Reader<'a> {
         );
         for (trie, keyed_trie) in keyed.iter().enumerate() {
             let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
-            let mut pages = keyed_trie.pages.iter()
-                .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+            let mut pages = matching_pages(&keyed_trie.pages, iids)
                 .map(|page| (page.page, page.iids, page.max_system_from))
                 .collect::<Vec<_>>();
             if versions.visible() {
@@ -1832,8 +1826,28 @@ pub(super) enum SoughtHistory<E> {
     Visible(visible::VisibleHistory<E>),
 }
 
-/// Locates only rows in `events` matching sorted `iids`, using O(K log N) binary search over
-/// the raw 16-byte IID column when `iids_sorted` holds and decoding full `EventHeader`s only for matches.
+/// Page order may regress or overlap. Reposition only when the lower bound moves backwards.
+fn matching_pages<'a>(
+    pages: &'a [super::super::page_reader::KeyedPage], iids: &'a [Iid],
+) -> impl Iterator<Item = &'a super::super::page_reader::KeyedPage> {
+    let mut cursor = 0;
+    pages.iter().enumerate().filter_map(move |(index, page)| {
+        if let Some(next) = pages.get(index + 2) {
+            rtdb_format::probe::prefetch_read_l1(next);
+        }
+        let Some((first, last)) = page.iids else { return Some(page) };
+        if cursor > 0 && iids[cursor - 1] >= first {
+            cursor = iids[..cursor].partition_point(|iid| *iid < first);
+        } else {
+            while cursor < iids.len() && iids[cursor] < first {
+                cursor += 1;
+            }
+        }
+        (cursor < iids.len() && iids[cursor] <= last).then_some(page)
+    })
+}
+
+/// Merge the sorted IID column with the selection, decoding headers only for matches.
 fn collect_matching_page_rows(
     trie: &CatalogTrie,
     events: &EventBatch,
@@ -1866,21 +1880,11 @@ fn collect_matching_page_rows(
         let raw = &values.value_data()[offset * 16..(offset + len) * 16];
         let (keys, tail) = raw.as_chunks::<16>();
         if tail.is_empty() {
-            let mut cursor = 0usize;
-            for (rel_idx, &target) in targets.iter().enumerate() {
-                let rel = keys[cursor..].partition_point(|key| *key < target.0);
-                let mut row = cursor + rel;
-                while row < keys.len() && keys[row] == target.0 {
-                    if let Some(header) = trie.clip_header(events.header(row)?)
-                        && admitted(header)
-                    {
-                        held.push((start + rel_idx, row, header));
-                    }
-                    row += 1;
-                }
-                cursor = row;
-                if cursor >= keys.len() {
-                    break;
+            for (rel_idx, row) in rtdb_format::matching_iid_rows(keys, targets) {
+                if let Some(header) = trie.clip_header(events.header(row)?)
+                    && admitted(header)
+                {
+                    held.push((start + rel_idx, row, header));
                 }
             }
             return Ok(held);
@@ -1958,6 +1962,24 @@ impl<E: HistoryEvent> SoughtHistory<E> {
 #[cfg(test)]
 mod batch_tests {
     use super::*;
+
+    #[test]
+    fn page_cursor_preserves_unbounded_overlapping_and_regressing_pages() {
+        use crate::persisted::page_reader::KeyedPage;
+        let iid = |n| Iid([n; 16]);
+        let pages: Vec<_> = [Some((0, 3)), Some((3, 5)), None, Some((8, 9)), Some((1, 2)), Some((1, 7))]
+            .into_iter().enumerate().map(|(page, bounds)| KeyedPage {
+                page, keys: None, iids: bounds.map(|(a, b)| (iid(a), iid(b))),
+                max_system_from: None, valid: None,
+            }).collect();
+        for mask in 0..1024 {
+            let probes: Vec<_> = (0..10).filter(|&n| mask & (1 << n) != 0).map(iid).collect();
+            let expected: Vec<_> = pages.iter().filter(|page| page.iids.is_none_or(|(lo, hi)| {
+                probes.iter().any(|key| (lo..=hi).contains(key))
+            })).collect();
+            assert_eq!(matching_pages(&pages, &probes).collect::<Vec<_>>(), expected);
+        }
+    }
 
     #[test]
     fn batch_upper_bounds_keep_overlapping_and_unbounded_predecessors_across_gaps() {

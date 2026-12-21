@@ -239,7 +239,7 @@ impl<'a> SerializedContainer<'a> {
 
     fn contains(&self, low: u16) -> bool {
         match self {
-            Self::Array(values) => values.binary_search_by_key(&low, |value| u16::from_le_bytes(*value)).is_ok(),
+            Self::Array(values) => crate::probe::contains_low(values, low),
             Self::Bitmap(bytes) => bytes[usize::from(low) / 8] & (1 << (low % 8)) != 0,
             Self::Run(runs) => {
                 let index = runs.partition_point(|&[lo, hi, _, _]| u16::from_le_bytes([lo, hi]) <= low);
