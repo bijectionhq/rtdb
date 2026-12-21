@@ -15,6 +15,9 @@
 -- A cut in decoded events lifts to an action prefix on the same line, including hidden steps.
 -- An event count is neither an action index nor proof that a waiter received an answer.
 -- Directory answers at that historical cut include unavailable and behind outcomes.
+-- A retry at a placed directory compares its target journal slot with the installed end.
+-- Recovering the original also needs point service, a live retained floor and no intervening mask.
+-- A poll must sample that intersection after its order, even when both services recur indefinitely.
 -- Finite projection supplies no bound on stuttering and no eventual completion.
 --
 -- Reading conventions:

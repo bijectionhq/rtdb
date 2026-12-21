@@ -2036,6 +2036,34 @@ theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Re
     exact ⟨eq, rfl, rfl⟩
   · contradiction
 
+/-- For a replay through physical slot n, compare the requested journal
+cut with n, never with the transaction version or the poll index.
+The point service supplies keys and the ordered suffix supplies masking. -/
+theorem Placement.readable_retry (placed : Placement line src store i n xs s) (binding : Binding store)
+    (front back : List (Retained.Event A)) (tx : Retained.Tx A)
+    (splitHistory : events xs = front ++ .tx tx :: back)
+    (duration target : Nat) (keys : List Retained.Slot) :
+    (directory s.receipts).observe (.retry tx.request) duration
+        (keys.contains tx.request.slot) (decide (target ≤ n)) = .original tx.pos tx.decision ↔
+      target ≤ n ∧ keys.contains tx.request.slot = true ∧
+      Retained.reached s.receipts.floor tx.request.slot.horizon = false ∧
+      Retained.lapsed s.receipts.floor tx.request.slot tx.time duration = false ∧
+      back.any (masks tx) = false := by
+  obtain ⟨run, _, rows⟩ := placed.sound binding
+  have legal := run.journal.ordered
+  rw [splitHistory] at legal rows
+  have found := ordered_row front back tx legal
+  rw [← rows] at found
+  rw [placed.observe binding]
+  by_cases current : target ≤ n
+  · cases served : keys.contains tx.request.slot <;>
+      cases bounded : Retained.reached s.receipts.floor tx.request.slot.horizon <;>
+      cases timed : Retained.lapsed s.receipts.floor tx.request.slot tx.time duration <;>
+      cases hidden : back.any (masks tx) <;>
+      simp [Retained.observe, Retained.Query.slot, current, served, bounded, found, timed,
+        hidden, Retained.compareBody]
+  · simp [Retained.observe, current]
+
 /-- A replacement judges the turn at its installed predecessor.
 The suffix may include arbitrary other grants, including a restock.
 Even a newly selected result cannot replace the original recorded refusal or empty arm. -/
@@ -4414,6 +4442,7 @@ end Witnesses
 #print axioms Suffix.between_heads
 #print axioms journal_member
 #print axioms ordered_row
+#print axioms Placement.readable_retry
 #print axioms absorbed_lookup
 #print axioms absorbed_row
 #print axioms absorbed_retry
