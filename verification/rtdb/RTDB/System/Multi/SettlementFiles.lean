@@ -567,7 +567,9 @@ def ofCustomer (k : SecondImage.Customer hash enc c) (flushed : Nat) :
   window := ⟨flushed, k.through, k.first, k.last⟩
   material := ⟨1, k.names.material, k.contents.material⟩
   receipts := ⟨3, k.names.receipt, k.contents.receipt⟩
-  tables := by decide
+  tables := by
+    change (1 : Nat) ≠ 3
+    decide
   names := k.distinct.2.1
 
 /-- The group's two files are the image's material and receipt files. -/
