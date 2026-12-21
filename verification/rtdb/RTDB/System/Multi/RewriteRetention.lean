@@ -1,5 +1,6 @@
 import RTDB.System.Multi.ExplicitCompaction
 import RTDB.System.Multi.MultiCatalog
+import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.PhysicalRetirement
 import RTDB.Reclaim.Compaction
 import RTDB.Reclaim.ReaderRetention
@@ -36,7 +37,7 @@ theorem lifetimes (old tail digest cut : Nat) :
   intro cat
   have lives : cat.life =
       [⟨predecessor old, 49, some 58⟩, ⟨tailFile tail, 53, some 58⟩,
-       ⟨file digest, 58, none⟩] := rfl
+       ⟨file digest, 58, none⟩] := (ExplicitCompaction.lifetimes old tail digest).1
   simp [HasFileAt, lives, Reclaim.Compaction.covers, Reclaim.Compaction.interval,
     Reclaim.Life.contains, predecessor, tailFile, file, or_and_right, exists_or]
 
@@ -134,6 +135,41 @@ theorem lost_tail {A : Type} (db : Nat) (hash : Bytes → Nat) (codec : Codec A)
   intro root out missing read
   simp [root, MultiCatalog.required_eq, read, RootOpening.readFile, predecessor, tailFile,
     out, file, missing, first, second, third, codec.decode_encode]
+
+/-- Run both consumers on the same media before and after the loss.
+At the original checkpoint traverse and validate both inputs. At the
+later catalog read the single published descriptor. The equality before
+loss includes the complete payload, so any pure observation agrees. -/
+theorem rewrite_fault {A E : Type} (version : E → Nat) (db : Nat) (hash : Bytes → Nat)
+    (codec : Codec (CheckpointMaterial.Payload A E))
+    (a b : CheckpointMaterial.Payload A E) (files : Nat → Option Bytes)
+    (valid : TwoFile.valid version a b = true)
+    (first : files 1 = some (codec.encode a)) (second : files 2 = some (codec.encode b))
+    (third : files 3 = some (codec.encode (TwoFile.combine a b))) :
+    let old := hash (codec.encode a)
+    let tail := hash (codec.encode b)
+    let digest := hash (codec.encode (TwoFile.combine a b))
+    let root := MultiCatalog.tree db old tail
+    let original := fun store => TwoFile.openFiles version
+      (((required root).mapM (RootOpening.readFile hash codec.decode store)).map
+        (fun ps => (root, ps)))
+    let current := fun store => RewriteRefinement.readOutput hash codec store old tail digest
+    let missing := fun n => if n = 2 then none else files n
+    original files = current files ∧ current files = some (TwoFile.combine a b) ∧
+    original missing = none ∧ current missing = current files := by
+  intro old tail digest root original current missing
+  obtain ⟨both, lost, _, _⟩ := lost_tail db hash codec a b (TwoFile.combine a b)
+    files first second third
+  let consume := fun ps : Option (List (CheckpointMaterial.Payload A E)) =>
+    TwoFile.openFiles version (ps.map (fun values => (root, values)))
+  have oldRead : original files = some (TwoFile.combine a b) :=
+    (congrArg consume both).trans (TwoFile.opened version db old tail a b valid)
+  have newRead : current files = some (TwoFile.combine a b) :=
+    RewriteRefinement.reopened hash codec files old tail _ third
+  refine ⟨oldRead.trans newRead.symm, newRead, ?_, ?_⟩
+  · exact congrArg consume lost
+  · rw [newRead]
+    exact RewriteRefinement.reopened hash codec missing old tail _ third
 
 /-- A hold between admissions permits deleting only the tail, and only
 when the old checkpoint has also ceased to require it. -/
