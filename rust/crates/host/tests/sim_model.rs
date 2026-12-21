@@ -84,7 +84,7 @@ const OPENING_BALANCE: i64 = 100;
 const VALID_FOREVER: &str = "TIMESTAMP '2200-01-01T00:00:00Z'";
 
 /// Seed-independent inputs only. PreparedSql owns a mutable plan and a node budget,
-/// so each world binds these templates locally and opens a fresh snapshot on every read.
+/// so each world binds these templates locally and opens a fresh snapshot for each audit.
 struct ModelSql {
     accounts: String,
     history: String,
@@ -321,6 +321,12 @@ fn text(value: &Value) -> String {
     }
 }
 
+/// Retain the session (and its cancellation scope) only for one quiescent cut audit.
+struct AuditSnapshot {
+    session: rtdb_session::session::Session,
+    context: Arc<rtdb_query::QueryContext>,
+}
+
 /// The world one seed runs in: the placed node its clients and maintenance share.
 struct World {
     placed: Placed,
@@ -330,7 +336,7 @@ struct World {
     /// Coalesced client failures. The drain supervisor rechecks the current seat on every wake.
     check_writer: tokio::sync::Notify,
     seed: u64,
-    /// Prepared reads belong to this node. Every execution opens a fresh snapshot, including after failover.
+    /// Prepared reads belong to this node. No snapshot survives a phase boundary.
     reads: Mutex<BTreeMap<&'static str, rtdb_session::PreparedSql>>,
     /// The keyrings the storage oracles have met, and their judgement so far.
     keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
@@ -362,8 +368,18 @@ impl World {
     }
 
     async fn rows(&self, sql: &'static str, at: Option<i64>) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
-        let mut session = self.session().await?;
-        let context = session.query_context().await?;
+        self.snapshot_rows(sql, at, &mut None).await
+    }
+
+    async fn snapshot_rows(
+        &self, sql: &'static str, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>,
+    ) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+        if snapshot.is_none() {
+            let mut session = self.session().await?;
+            let context = session.query_context().await?;
+            *snapshot = Some(AuditSnapshot { session, context });
+        }
+        let AuditSnapshot { session, context } = snapshot.as_ref().unwrap();
         let arguments: Vec<_> = at.into_iter().map(|value| Value::Timestamp {
             value,
             unit: rtdb_value::logical::TimeUnit::Microsecond,
@@ -378,12 +394,12 @@ impl World {
                     parameter_types: arguments.iter().map(Value::logical_type).enumerate().collect(),
                     ..Default::default()
                 };
-                let statement = rtdb_session::PreparedSql::prepare_with_cache(sql, &context, options, session.shared_plans())?;
+                let statement = rtdb_session::PreparedSql::prepare_with_cache(sql, context, options, session.shared_plans())?;
                 reads.insert(sql, statement.clone());
                 statement
             }
         };
-        let mut cursor = statement.open_query(context, arguments).await?;
+        let mut cursor = statement.open_query(Arc::clone(context), arguments).await?;
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await? {
             let batch = batch.as_record_batch();
@@ -404,13 +420,20 @@ impl World {
 
     /// Reads `sql`, retrying only while the database is between writers.
     async fn read(&self, sql: &'static str, at: Option<i64>) -> Vec<Vec<Value>> {
+        self.read_snapshot(sql, at, &mut None).await
+    }
+
+    async fn read_snapshot(
+        &self, sql: &'static str, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>,
+    ) -> Vec<Vec<Value>> {
         let mut last = None;
         // Preserve the roughly 19s recovery window as retries spread out.
         const ATTEMPTS: u64 = 27;
         for attempt in 0..ATTEMPTS {
-            match self.rows(sql, at).await {
+            match self.snapshot_rows(sql, at, snapshot).await {
                 Ok(rows) => return rows,
                 Err(error) => {
+                    *snapshot = None;
                     self.check_writer.notify_one();
                     last = Some(error);
                 }
@@ -535,12 +558,16 @@ impl World {
     }
 
     async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
+        self.rows_at_snapshot(at, &mut None).await
+    }
+
+    async fn rows_at_snapshot(&self, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>) -> Vec<Row> {
         let sql = match at {
             None => "SELECT _id, val, n FROM docs",
             Some(_) => model_sql().docs_at.as_str(),
         };
         let mut rows: Vec<Row> = self
-            .read(sql, at)
+            .read_snapshot(sql, at, snapshot)
             .await
             .iter()
             .map(|row| Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) })
@@ -903,12 +930,16 @@ impl World {
     }
 
     async fn balance_at(&self, at: Option<i64>) -> i64 {
+        self.balance_at_snapshot(at, &mut None).await
+    }
+
+    async fn balance_at_snapshot(&self, at: Option<i64>, snapshot: &mut Option<AuditSnapshot>) -> i64 {
         self.sync_keeper_clock();
         let sql = match at {
             None => "SELECT bal FROM acct",
             Some(_) => model_sql().balance_at.as_str(),
         };
-        self.read(sql, at).await.iter().map(|row| int(&row[0])).sum()
+        self.read_snapshot(sql, at, snapshot).await.iter().map(|row| int(&row[0])).sum()
     }
 }
 
@@ -1123,7 +1154,58 @@ async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>
     }
 }
 
-async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
+/// Eight slots are coprime to the five client workloads. Every contiguous
+/// twenty-seed window schedules each stressor at least twice, independently
+/// of sharding, trial masks and the adaptive step budget.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SwarmProfile {
+    Regression,
+    Fork,
+    Cold,
+    Compaction,
+    Disk,
+    Recovery,
+    History,
+}
+
+impl SwarmProfile {
+    fn for_seed(seed: u64) -> Self {
+        const ROTATION: [SwarmProfile; 8] = {
+            use SwarmProfile::*;
+            [Fork, Cold, Compaction, Disk, Recovery, History, History, Disk]
+        };
+        ROTATION[(seed % ROTATION.len() as u64) as usize]
+    }
+
+    fn cold(self, seed: u64) -> bool {
+        self == Self::Cold || (self == Self::Regression && seed % 3 == 1)
+    }
+
+    fn fork(self, seed: u64) -> bool {
+        self == Self::Fork || (self == Self::Regression && seed % 3 == 0)
+    }
+
+    fn tune(self, plan: &mut Plan) {
+        match self {
+            Self::Regression | Self::Disk => {}
+            Self::Compaction => {
+                plan.maintenance_steps = plan.maintenance_steps.max(6);
+                plan.reclaim_per_mille = 500;
+                plan.erase_per_mille = plan.erase_per_mille.max(150);
+            }
+            Self::Recovery => {
+                plan.maintenance_steps = plan.maintenance_steps.max(6);
+                plan.restart_per_mille = 500;
+                plan.park_wake_per_mille = 400;
+            }
+            Self::Fork | Self::Cold | Self::History => {
+                plan.maintenance_steps = plan.maintenance_steps.div_ceil(2);
+            }
+        }
+    }
+}
+
+async fn maintenance(world: Arc<World>, plan: Arc<Plan>, swarm: SwarmProfile) -> Vec<String> {
     let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
     let mut rng = Rng::new(world.seed, 0x3A1E);
     let mut steps = Vec::new();
@@ -1134,11 +1216,20 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
         }
         tokio::time::sleep(Duration::from_millis(rng.below(15))).await;
         world.sync_keeper_clock();
-        match rng.below(1000) {
+        let roll = rng.below(1000);
+        // Reserve opportunities for the rare seams even on brisk trials.
+        // Only observed outcomes below count towards coverage.
+        let roll = match (swarm, step_idx) {
+            (SwarmProfile::Recovery, 0) => 0,
+            (SwarmProfile::Recovery, 1) => plan.restart_per_mille,
+            (SwarmProfile::Compaction, 1 | 3) => plan.restart_per_mille + plan.park_wake_per_mille,
+            _ => roll,
+        };
+        match roll {
             roll if roll < plan.restart_per_mille => {
                 // Race a flush with restart on ~35% of restart steps so a pending root in the root
                 // register crosses a crash/restart boundary (edge RT-E1).
-                let raced_flush = if rng.chance(350) {
+                let raced_flush = if rng.chance(350) || swarm == SwarmProfile::Recovery {
                     let seat = world.placed.seat(DB);
                     let handle = tokio::spawn(async move {
                         let _ = seat.maintenance().retained_root(None).await;
@@ -1175,7 +1266,7 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                         world.placed.node.detach_local(DB.into()).await.unwrap();
                         seat.shutdown().await.unwrap();
                         world.placed.attach(DB).await;
-                        if rng.chance(500) {
+                        if rng.chance(500) || swarm == SwarmProfile::Recovery {
                             // Immediate failover after cold wake exercises empty-wake boundary cut + republish.
                             world.restart().await;
                             steps.push("park-empty-wake-failover".into());
@@ -1188,6 +1279,10 @@ async fn maintenance(world: Arc<World>, plan: Arc<Plan>) -> Vec<String> {
                         steps.push("park-fallback-restart".into());
                     }
                 }
+            }
+            _ if matches!(swarm, SwarmProfile::History | SwarmProfile::Fork | SwarmProfile::Cold) => {
+                world.run_erasure_and_reclaim().await;
+                steps.push("reclaim".into());
             }
             roll if roll < plan.restart_per_mille + plan.park_wake_per_mille + plan.reclaim_per_mille => {
                 if verbose { eprintln!("[sim_model seed={}] maint#{step_idx} flush start", world.seed); }
@@ -1249,7 +1344,7 @@ fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
     }
 }
 
-async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
+async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str, swarm: SwarmProfile) {
     shrink::observe("final", 0, phase);
     let history = world.history().await;
     let current = world.rows_at(None).await;
@@ -1291,12 +1386,21 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
         }));
         guard.acct_setup_at
     };
+    // Execute both SQL statements at every distinct cut, including after restart and GC.
+    // Only the underlying immutable head is shared. Pins retain per-statement admission.
+    let mut snapshot = None;
     for at in cuts.into_iter().filter(|at| *at > 0) {
-        let rows = world.rows_at(Some(at)).await;
-        let balance = if acct_setup_at.is_some_and(|setup| at >= setup) {
+        let rows = if swarm == SwarmProfile::Regression {
+            world.rows_at(Some(at)).await
+        } else {
+            world.rows_at_snapshot(Some(at), &mut snapshot).await
+        };
+        let balance = if !acct_setup_at.is_some_and(|setup| at >= setup) {
+            None
+        } else if swarm == SwarmProfile::Regression {
             Some(world.balance_at(Some(at)).await)
         } else {
-            None
+            Some(world.balance_at_snapshot(Some(at), &mut snapshot).await)
         };
         let mut guard = journal.lock().unwrap();
         guard.reads.push((format!("{phase}-asof"), Some(at), rows));
@@ -1502,18 +1606,21 @@ struct SeedOutcome {
 }
 
 fn run_sweep_seed(seed: u64, steps: Steps, mask: shrink::Mask, pinned: bool) -> SeedOutcome {
-    seed::sweep(seed, pinned, seed % 3 == 1, || run_masked_seed(seed, steps, mask))
+    let swarm = if pinned { SwarmProfile::Regression } else { SwarmProfile::for_seed(seed) };
+    seed::sweep(seed, pinned, swarm.cold(seed), || run_masked_seed(seed, steps, mask, swarm))
 }
 
 fn run_seed(seed: u64, steps: Steps) -> SeedOutcome {
-    run_masked_seed(seed, steps, shrink::Mask::All)
+    run_masked_seed(seed, steps, shrink::Mask::All, SwarmProfile::Regression)
 }
 
-fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
-    let plan = Arc::new(steps.plan(seed));
+fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask, swarm: SwarmProfile) -> SeedOutcome {
+    let mut plan = steps.plan(seed);
+    swarm.tune(&mut plan);
+    let plan = Arc::new(plan);
     let verbose = std::env::var_os("RTDB_SIM_VERBOSE").is_some();
     if verbose {
-        eprintln!("sim_model: seed {seed} profile={} steps={steps:?}", plan.profile);
+        eprintln!("sim_model: seed {seed} profile={} steps={steps:?} swarm={swarm:?}", plan.profile);
     }
     let (deterministic, clock) = ticking_effects(seed);
     let effects = deterministic.effects();
@@ -1522,7 +1629,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
         let principal = placed::eraser().await;
         let started = Instant::now();
-        let cold_merge_config = (seed % 3 == 1).then(|| {
+        let cold_merge_config = swarm.cold(seed).then(|| {
             rtdb_maintenance::MergeConfig::default()
                 .with_cold_tier(Some(rtdb_maintenance::compact::cold_tier::ColdTierPolicy {
                     warm_window: Duration::ZERO,
@@ -1549,7 +1656,8 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
 
         // The pinned SimDisk samples its *_ppm fields per thousand. Fault only one segment replica.
         let keepers = world.placed.cell.logs().keeper_set();
-        let fault_disk = seed % 4 == 3 && std::env::var_os("RTDB_SIM_CALM_DISK").is_none();
+        let fault_disk = (swarm == SwarmProfile::Disk || (swarm == SwarmProfile::Regression && seed % 4 == 3))
+            && std::env::var_os("RTDB_SIM_CALM_DISK").is_none();
         if fault_disk {
             let members = keepers.members();
             // Start at the seeded member and skip spare keepers without any segment slots.
@@ -1580,7 +1688,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         for id in 0..plan.clients {
             clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
         }
-        let steps = maintenance(Arc::clone(&world), Arc::clone(&plan)).await;
+        let steps = maintenance(Arc::clone(&world), Arc::clone(&plan), swarm).await;
         // Maintenance hands off sole ownership of restarts here. A notification from
         // before handoff stays pending. Finish each restart before draining another client.
         if fault_disk && !clients.is_empty() {
@@ -1610,7 +1718,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         if verbose {
             eprintln!("sim_model: seed {seed}: maintenance {steps:?}");
         }
-        final_checks(&world, &journal, "live").await;
+        final_checks(&world, &journal, "live", swarm).await;
         world.judge_storage("live", false).await;
 
         world.sync_keeper_clock();
@@ -1619,7 +1727,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         world.run_erasure_and_reclaim().await;
         world.sync_keeper_clock();
         world.restart().await;
-        final_checks(&world, &journal, "after-reclaim-restart").await;
+        final_checks(&world, &journal, "after-reclaim-restart", swarm).await;
         // Publish a covering root on the restarted epoch so the predecessor segment sealed by
         // `restart()` is covered and dropped (`RegisteredRetainedRoots`), releasing earlier roots
         // for physical reclamation to quiescence. If `restart()`'s boundary root logged unlogged
@@ -1654,13 +1762,10 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
                 "seed {seed} [after-collection]: {violation}\npasses={passes:?}\nretirements={rets:?}\nroot_register={reg:?}\naudit={audit:?}\n(replay: RTDB_SIM_MODEL_SEED={seed})"
             );
         }
-        final_checks(&world, &journal, "after-collection").await;
+        final_checks(&world, &journal, "after-collection", swarm).await;
 
-        // Deterministic subset coverage inside the seeded sweep for bitemporal exact fork isolation
-        // (`seed % 3 == 0`) and cold Parquet graduation + offload reads (`seed % 3 == 1`), run on
-        // dedicated probe tables after `after-collection` so `docs`/`acct` history & reclamation
-        // oracles remain uncontaminated.
-        if seed % 3 == 0 {
+        // Dedicated probes run after collection so they cannot affect docs/acct judgements.
+        if swarm.fork(seed) {
             use rtdb_fold_persisted::{durable_roots::ForkCut, meta::DEFAULT_HISTORY_WINDOW};
             use rtdb_value::coord::DatabaseId;
             let exec_on = |db_name: &str, sql: String| {
@@ -1741,7 +1846,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
                 "seed {seed}: child fork lost isolated state"
             );
             world.reached("bitemporal_fork_isolated");
-        } else if seed % 3 == 1 {
+        } else if swarm.cold(seed) {
             for round in 0..2i64 {
                 world.sync_keeper_clock();
                 let mut session = world.session().await.unwrap();
@@ -2248,6 +2353,32 @@ fn adaptive_budgets_are_seed_local_and_never_change_pins() {
             }
         }
         assert_eq!(deep, 1);
+    }
+}
+
+#[test]
+fn swarm_schedules_each_stressor_in_every_twenty_seed_window() {
+    use SwarmProfile::*;
+    for first in 0..8 {
+        for profile in [Fork, Cold, Compaction, Disk, Recovery, History] {
+            let hits = (first..first + 20).filter(|&seed| SwarmProfile::for_seed(seed) == profile).count();
+            assert!(hits >= 2, "{first}: {profile:?} scheduled {hits} times");
+        }
+    }
+    for seed in 0..40 {
+        let swarm = SwarmProfile::for_seed(seed);
+        assert_eq!(swarm == Disk, seed % 4 == 3);
+        assert_eq!(Regression.cold(seed), seed % 3 == 1);
+        assert_eq!(Regression.fork(seed), seed % 3 == 0);
+        for steps in [Steps::Fixed, Steps::Brisk, Steps::Deep] {
+            let mut plan = steps.plan(seed);
+            let operations = plan.clients * plan.ops_per_client;
+            swarm.tune(&mut plan);
+            assert_eq!(plan.clients * plan.ops_per_client, operations);
+            if matches!(swarm, Recovery | Compaction) {
+                assert!(plan.maintenance_steps >= 6);
+            }
+        }
     }
 }
 
@@ -2795,7 +2926,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 world.restart().await;
             }
 
-            final_checks(&world, &journal, "boundary-park-wake").await;
+            final_checks(&world, &journal, "boundary-park-wake", SwarmProfile::Regression).await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
         });
