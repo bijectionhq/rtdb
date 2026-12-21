@@ -12,16 +12,19 @@ reports a floor `φ` above the state's floor (`read_prefix`, replay.rs). A conti
 `Stand::floor`, the base of the oldest segment still in its stand (rust/crates/log/src/seat.rs). That base rises only
 by `Seat::forget` of the oldest-first prefix of fenced tail segments whose drop answered `DropDisposition::Dropped`
 (`SegmentLog::drop_covered`, rust/crates/log/src/segment_log.rs), after which the flush pass refreshes
-(rust/crates/writer/src/pipeline/flush.rs). A boot instead reads the retained prefix from the keeper's own trimmed base
+(rust/crates/writer/src/pipeline/flush.rs). The one other way in is a verify read at the applied head that finds the
+keepers trimmed through exactly that head (`replay_order::after_trim` answers `RetainPrefix` only when the reported
+floor is the head plus one): the floor then moves inside a retained segment and every row is discarded. A seat
+further behind restarts, which is a boot. A boot reads the retained prefix from the keeper's own trimmed base
 (`SegmentLog::read_retained_prefix`, rust/crates/log/src/segment_log/retained.rs) and charges every record it reads.
 
 `Ack` names the answers a seat can see and `Prefix.observe` what each does to the stock:
 
 * `dropped base` lowers it by exactly `freed base` (`dropExact`), and by nothing when `base` is not above the floor
-  (`notAbove`);
+  (`notAbove`); `retainPrefix base` does the same at the keepers' intra-segment base;
 * `boot` replaces it by the charges of the records the keepers still retain;
-* a restorable-floor raise, a keeper's intra-segment trim, a publication, and a drop pass that stops at
-  `StillNeeded`, `Pending` or a failure leave it unchanged (`falls`);
+* a restorable-floor raise, a keeper's intra-segment trim read only above the applied head, a publication, and a
+  drop pass that stops at `StillNeeded`, `Pending` or a failure leave it unchanged (`falls`);
 * the rollback of an interrupted or refused candidate restores the stock it started from (`rollbackRestores`). It is
   not a release.
 
@@ -116,12 +119,16 @@ theorem rollbackRestores (p : Prefix) (cs : List Nat) : (p.append cs).rollback p
 inductive Ack where
   /-- `raise_restorable_floor` or `compare_hot_retention` answered with the raised annex. -/
   | floorRaised
-  /-- A keeper acknowledged `trim` inside a segment that stays in the stand. -/
+  /-- A keeper acknowledged `trim` inside a segment that stays in the stand, and the seat reads only above its
+  applied head. -/
   | keeperTrim
   /-- A `RootPublish` or flush cut was applied. -/
   | published
   /-- `drop_covered` forgot an oldest-first prefix of the tail and the refresh read the stand floor `base`. -/
   | dropped (base : Nat)
+  /-- A verify read at the applied head met the keepers' trim through exactly that head
+  (`TrimProgress::RetainPrefix`); `base` is the head plus one. -/
+  | retainPrefix (base : Nat)
   /-- The drop pass stopped at `DropDisposition::StillNeeded`. -/
   | stillNeeded
   /-- The drop pass stopped at `DropDisposition::Pending`. -/
@@ -134,15 +141,17 @@ inductive Ack where
 /-- What each answer does to the stock. -/
 def Prefix.observe (p : Prefix) : Ack → Prefix
   | .dropped base => if p.floor < base then p.trimTo base else p
+  | .retainPrefix base => if p.floor < base then p.trimTo base else p
   | .boot base rows => ⟨base, rows⟩
   | _ => p
 
-/-- Only a forgotten drop or a boot can lower the stock. -/
+/-- Only a forgotten drop, a retained prefix at the head or a boot can lower the stock. -/
 theorem falls (p : Prefix) (a : Ack) (lt : (p.observe a).held < p.held) :
-    (∃ base, a = .dropped base) ∨ ∃ base rows, a = .boot base rows := by
+    (∃ base, a = .dropped base) ∨ (∃ base, a = .retainPrefix base) ∨ ∃ base rows, a = .boot base rows := by
   cases a with
   | dropped base => exact .inl ⟨base, rfl⟩
-  | boot base rows => exact .inr ⟨base, rows, rfl⟩
+  | retainPrefix base => exact .inr (.inl ⟨base, rfl⟩)
+  | boot base rows => exact .inr (.inr ⟨base, rows, rfl⟩)
   | floorRaised => exact absurd lt (Nat.lt_irrefl _)
   | keeperTrim => exact absurd lt (Nat.lt_irrefl _)
   | published => exact absurd lt (Nat.lt_irrefl _)

@@ -104,7 +104,8 @@
 -- A canceled or refused group releases every tentative charge, including charges of earlier frames in that group.
 -- Advancing the floor removes precisely the charges of the discarded prefix.
 -- A continuing seat advances that floor only to the base of its oldest retained stand segment, after an oldest-first covered drop answered Dropped is forgotten.
--- A restorable floor raise, a keeper trim inside a retained segment, a publication, and a drop pass stopped at StillNeeded, Pending or an error leave the retained charge unchanged.
+-- A restorable floor raise, a keeper trim inside a retained segment read only above the applied head, a publication, and a drop pass stopped at StillNeeded, Pending or an error leave the retained charge unchanged.
+-- A verify read at the applied head that finds the keepers trimmed through exactly that head discards every retained charge, and a seat further behind restarts as a boot.
 -- A boot charges every record it reads from the keepers' trimmed base.
 -- A drop deducts its charge before the segment's bytes are known to be absent.
 -- With positive capacity and arbitrary prefix release, byte answers distinguish all ordered charge lists.
