@@ -141,19 +141,126 @@ variable {linked : Nat → List (Core.Framed V) → Bool}
 def Delivery.result (d : Delivery line src linked n target) :=
   resumePage src.basis src.openFrame src.codec (advance src) linked n target d.base d.bytes
 
-theorem Delivery.agrees (d : Delivery line src linked n target) :
-    ∃ zs, Run line src d.last target zs ∧ d.result = full src zs := by
+variable {i : Nat} {xs : List (Chunk V A)}
+
+/-- Positions count records, including silent controls and empty arms.
+The historical witness need not have the same page boundaries as the reader. -/
+theorem Run.cut_split (run : Run line src i target xs) (covered suffix : Chunk V A)
+    (count : covered.length + suffix.length = target)
+    (prior : ∀ k, k < covered.length → xs.flatten[k]? = covered[k]?)
+    (later : ∀ k, k < suffix.length → xs.flatten[covered.length + k]? = suffix[k]?) :
+    xs.flatten = covered ++ suffix := by
+  have size := run.slot_count
+  apply List.ext_getElem
+  · rw [List.length_append, count, size]
+  intro k left right
+  have same : xs.flatten[k]? = (covered ++ suffix)[k]? := by
+    by_cases early : k < covered.length
+    · rw [List.getElem?_append_left early, prior k early]
+    · rw [List.getElem?_append_right (Nat.le_of_not_gt early)]
+      have hit := later (k - covered.length) (by omega)
+      rw [Nat.add_sub_of_le (Nat.le_of_not_gt early)] at hit
+      exact hit
+  exact Option.some.inj (by
+    rw [List.getElem?_eq_getElem left, List.getElem?_eq_getElem right] at same
+    exact same)
+
+/-- The installed prefix is the only fold supplied by the checkpoint owner.
+The cold codec need agree only on this suffix. Material rejection is preserved.
+The observed version is mapped from the terminal ordinal, while the decision
+stamp comes from projecting the actual events, including erasures. -/
+theorem Run.resume_cut (run : Run line src i target xs)
+    (covered suffix : Chunk V A) (base : Material × Directory A)
+    (cold : Multi.Record.Codec V A Command) (bytes : List B) (frames : List (Core.Framed V))
+    (checkpoint : full src [covered] = some base)
+    (prior : ∀ k, k < covered.length → xs.flatten[k]? = covered[k]?)
+    (terminal : covered.length + bytes.length = target)
+    (opened : pageFrames src.basis src.openFrame covered.length bytes = some frames)
+    (links : linked covered.length frames = true)
+    (parsed : frames.mapM (cold.read src.basis) = some suffix)
+    (later : ∀ k, k < suffix.length → xs.flatten[covered.length + k]? = suffix[k]?) :
+    xs.flatten = covered ++ suffix ∧
+    resumePage src.basis src.openFrame cold (advance src) linked covered.length target base bytes =
+      full src xs ∧
+    ∃ observed, src.basis.position observed = some target ∧
+      ∀ out, full src xs = some out →
+        out.2.resumeState.lastTx = (Retained.project (events xs)).lastTx := by
+  have count : covered.length + suffix.length = target := by
+    unfold pageFrames at opened
+    rw [opened_length _ parsed, opened_length _ opened]
+    simpa using terminal
+  have split := run.cut_split covered suffix count prior later
+  obtain ⟨observed, mapped, _, stamp⟩ := run.frontiers
+  refine ⟨split, ?_, observed, (src.basis.position_iff ..).mpr mapped, ?_⟩
+  · have join : full src xs = full src ([covered] ++ [suffix]) := by
+      unfold full
+      rw [← NonemptySuffix.replay_flat _ _ xs,
+        ← NonemptySuffix.replay_flat _ _ ([covered] ++ [suffix]), split]
+      simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil]
+    rw [join]
+    unfold full at checkpoint ⊢
+    rw [NonemptySuffix.replay_append, checkpoint, Option.bind_some]
+    simp only [resumePage, if_pos terminal, opened, if_pos links, parsed] <;> rfl
+  · intro out result
+    change (xs.foldl (advance src) (some src.birth)).map (fun m =>
+      (m, (events xs).foldl Directory.step (directory (Retained.project [])))) = some out at result
+    rw [directory_suffix _ (coherent [])] at result
+    cases h : xs.foldl (advance src) (some src.birth) with
+    | none => rw [h] at result; contradiction
+    | some m =>
+      rw [h, Option.map_some] at result
+      cases result
+      exact stamp
+
+theorem Delivery.agrees_split (d : Delivery line src linked n target) :
+    ∃ zs, Run line src d.last target zs ∧ zs.flatten = d.xs.flatten ++ d.items ∧
+      d.result = full src zs := by
   have startAt : Suffix line src d.i n d.xs d.i n [] := .start
   obtain ⟨ys, tail, same⟩ := d.pages.extend_suffix startAt d.later d.opened d.parsed
     (by simpa only [List.append_nil] using d.legal)
   rw [List.nil_append, d.terminal] at tail
   obtain ⟨prior, base⟩ := d.anchor.agrees
-  refine ⟨d.xs ++ ys, tail.run prior, ?_⟩
-  unfold Delivery.result
-  rw [resumePage_replay src linked _ _ _ _ d.terminal d.opened d.links d.parsed,
-    ← same, NonemptySuffix.replay_flat, full, NonemptySuffix.replay_append]
-  unfold full at base
-  rw [base] <;> rfl
+  have run := tail.run prior
+  have split : (d.xs ++ ys).flatten = d.xs.flatten ++ d.items := by
+    rw [List.flatten_append, same]
+  have checkpoint : full src [d.xs.flatten] = some d.base := by
+    unfold full at base ⊢
+    rw [NonemptySuffix.replay_flat, base]
+  have resumed := run.resume_cut (linked := linked) d.xs.flatten d.items d.base
+    src.codec d.bytes d.frames checkpoint
+    (by intro k hk; rw [split, List.getElem?_append_left hk])
+    (by rw [prior.slot_count]; exact d.terminal)
+    (by rw [prior.slot_count]; exact d.opened)
+    (by rw [prior.slot_count]; exact d.links) d.parsed
+    (by
+      intro k _
+      rw [split, List.getElem?_append_right (Nat.le_add_right _ _), Nat.add_sub_cancel_left])
+  refine ⟨d.xs ++ ys, run, resumed.1, ?_⟩
+  have result := resumed.2.1
+  rw [prior.slot_count] at result
+  exact result
+
+theorem Delivery.agrees (d : Delivery line src linked n target) :
+    ∃ zs, Run line src d.last target zs ∧ d.result = full src zs := by
+  obtain ⟨zs, run, _, eq⟩ := d.agrees_split
+  exact ⟨zs, run, eq⟩
+
+/-- Only comparison to an independently named run needs the common retained view. -/
+theorem Delivery.reference (d : Delivery line src linked n target)
+    (run : Run line src i target xs) (inj : ChainInjective H)
+    (early : d.last ≤ t) (late : i ≤ t)
+    (keep : ∀ S L, (states t).lost S = some L → target ≤ L.through) :
+    xs.flatten = d.xs.flatten ++ d.items ∧ d.result = full src xs := by
+  obtain ⟨zs, first, split, result⟩ := d.agrees_split
+  obtain ⟨f, read, parsed⟩ := first.retained_physical inj early keep
+  obtain ⟨g, read', parsed'⟩ := run.retained_physical inj late keep
+  have same : f = g := Option.some.inj (read.symm.trans read')
+  subst g
+  have flat := Option.some.inj (parsed.symm.trans parsed')
+  refine ⟨flat.symm.trans split, ?_⟩
+  rw [result]
+  unfold full
+  rw [← NonemptySuffix.replay_flat _ _ zs, ← NonemptySuffix.replay_flat _ _ xs, flat]
 
 /-- Compare independent openings, even with different page/chunk boundaries.
 The later retained history identifies occurrences, never an input to resumePage. -/
@@ -162,17 +269,8 @@ theorem Delivery.relocate {other : Nat} (left : Delivery line src linked n targe
     (early : left.last ≤ t) (late : right.last ≤ t)
     (keep : ∀ S L, (states t).lost S = some L → target ≤ L.through) :
     left.result = right.result := by
-  obtain ⟨xs, first, a⟩ := left.agrees
   obtain ⟨ys, second, b⟩ := right.agrees
-  obtain ⟨f, read, parsed⟩ := first.retained_physical inj early keep
-  obtain ⟨g, read', parsed'⟩ := second.retained_physical inj late keep
-  have same : f = g := Option.some.inj (read.symm.trans read')
-  subst g
-  have flat := Option.some.inj (parsed.symm.trans parsed')
-  rw [a, b]
-  unfold full
-  rw [← NonemptySuffix.replay_flat _ _ xs,
-    ← NonemptySuffix.replay_flat _ _ ys, flat]
+  exact (left.reference second inj early late keep).2.trans b.symm
 
 open Multi.Record.ExampleA in
 /-- The first reader retained the pre-trim delivery. The same six records
@@ -216,6 +314,65 @@ theorem birth_retry :
       (by intro S L lost; cases lost)).trans w.live
   rw [eq, w.installed.2] <;> rfl
 
+open Multi.Record.ExampleA in
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+/-- Cut one is a packet boundary on the untrimmed branch, not the published
+winner at three. Reusing its base at three still opens genuine linked frames,
+but loses the first write and the slot needed to retry it.
+See Bijection llm-wiki/wiki/kernel/writes.md (RG-215) and
+llm-wiki/wiki/infrastructure/storage.md (RG-671). -/
+theorem first_packet_retry :
+    let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
+    let bytes := (HistoryA.birthPage Multi.Record.ExampleA.row).records
+    let base := (source.birth, directory (Retained.project (A := Nat) []))
+    let read := fun n => resumePage source.basis source.openFrame source.codec (advance source)
+      linkedA n 6 base (bytes.drop n)
+    DirectCut (HistoryA.untrimmed Multi.Record.ExampleA.row 15) 1 0 6
+      (HistoryA.packets Multi.Record.ExampleA.row) 1 ∧
+    source.basis.version 1 = some 41 ∧ base.2.resumeState.lastTx = none ∧
+    read 1 = full source [front Command, back Command] ∧
+    (read 1).map (fun v => v.2.observe (.retry (req 2)) 3600 true true) =
+      some (.original 42 (.applied 42)) ∧
+    (read 3).map (fun v => v.2.lookup (req 2).slot) = some none ∧
+    NonemptySuffix.applyArms (fun acc tx op => (tx.pos, op) :: acc) []
+      ((front Command ++ back Command).drop 1) = [(45, effect 11), (42, effect 10)] ∧
+    NonemptySuffix.applyArms (fun acc tx op => (tx.pos, op) :: acc) []
+      ((front Command ++ back Command).drop 3) = [(45, effect 11)] := by
+  intro source bytes base read
+  obtain ⟨w, _, _, _⟩ := stagedA (row := Multi.Record.ExampleA.row)
+    (codec := Multi.Record.ExampleA.codec Command) (producer := Multi.Record.ExampleA.producer)
+    (front := beforeFrames) (back := afterFrames) (xs := front Command) (ys := back Command)
+    early late (read_front Command) (read_back Command) (first Command) (second Command)
+    rfl rfl rfl rfl
+  have run : Run (HistoryA.line Multi.Record.ExampleA.row) source 15 6
+      [front Command, back Command] := w.suffix.run w.prior
+  let pre : Chunk Nat Nat := [.control 41 .noop]
+  let post := (front Command ++ back Command).drop 1
+  have faithful : ∀ k, k < pre.length →
+      [front Command, back Command].flatten[k]? = pre[k]? := by
+    intro k hk
+    change k < 1 at hk
+    have : k = 0 := by omega
+    subst k
+    rfl
+  have rest : ∀ k, k < post.length →
+      [front Command, back Command].flatten[pre.length + k]? = post[k]? := by
+    intro k _
+    unfold post
+    rw [List.getElem?_drop] <;> rfl
+  have resumed : read 1 = full source [front Command, back Command] :=
+    (run.resume_cut (linked := linkedA) pre post base source.codec (bytes.drop 1)
+      ((beforeFrames ++ afterFrames).drop 1) rfl faithful rfl rfl rfl rfl rest).2.1
+  have empty := directory_head (orders := source.producer.orders) (es := []) (by trivial)
+  refine ⟨(history_cuts Multi.Record.ExampleA.row (n := 1)).1.mpr (.inr (.inl rfl)),
+    rfl, empty, resumed, ?_, rfl, rfl, rfl⟩
+  rw [resumed] <;> rfl
+
+#print axioms Run.cut_split
+#print axioms Run.resume_cut
+#print axioms Delivery.reference
+#print axioms first_packet_retry
 #print axioms packet_cut_iff
 #print axioms history_cuts
 #print axioms interior_member
