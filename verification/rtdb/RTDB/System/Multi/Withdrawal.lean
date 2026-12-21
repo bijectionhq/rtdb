@@ -31,6 +31,44 @@ theorem stopped {w : W} (gone : w.phase = .withdrawn) (es : List Event)
   have size := congrArg List.length appended.1
   simp [same] at size
 
+/-- Even allowing claims in the continuation, a later application append
+requires both an intervening claim and a serving writer clear of the
+boundary debt. Merely attempting another claim is insufficient. -/
+theorem reacquired {w : W} (gone : w.phase = .withdrawn) (es : List Event)
+    (d : Decision) (issued : Appends (exec fixed w es) (.tx d)) :
+    (∃ root wall, Event.claim root wall ∈ es) ∧
+    (exec fixed w es).phase = .serving ∧ (exec fixed w es).rs.owed = false := by
+  constructor
+  · apply Classical.byContradiction
+    intro absent
+    have nc : ∀ e ∈ es, ∀ root wall, e ≠ .claim root wall := by
+      rintro e mem root wall rfl
+      exact absent ⟨root, wall, mem⟩
+    exact (stopped gone es nc).2 _ issued
+  · apply appends
+    apply Classical.byContradiction
+    intro blocked
+    let after := exec fixed w es
+    have unchanged : (advance after (.tx d)).log = after.log := by
+      change (after.onTx fixed d).log = _
+      have no : ¬ canAppend fixed after := blocked
+      rw [W.onTx, if_neg no]
+      split <;> rfl
+    have grew : (advance after (.tx d)).log = after.log ++ [.tx d] := issued.1
+    rw [unchanged] at grew
+    have size := congrArg List.length grew
+    simp at size
+
+theorem failedReclaim (w : W) (root : Root) (wall : Nat) (es : List Event)
+    (nc : ∀ e ∈ es, ∀ r t, e ≠ .claim r t) :
+    let attempt := w.onWithdraw.onClaim fixed root wall
+    attempt.rs.owed = true ∧
+      ∀ entry, ¬ Appends (exec fixed (attempt.onBoundaryFails fixed) es) entry := by
+  intro attempt
+  have failed : (attempt.onBoundaryFails fixed).phase = .withdrawn := by
+    simp [attempt, W.onBoundaryFails, W.onClaim, W.reopen, fixed]
+  exact ⟨rfl, (stopped failed es nc).2⟩
+
 /-- Keep the actual captured epoch, applied window and cursor. Even a
 fully settled reservation cannot be reused after giving up this seat. -/
 theorem withdrawnReservation {epoch ack : Nat} (r : Reservation epoch ack) (es : List Event)
