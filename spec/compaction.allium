@@ -142,6 +142,8 @@ rule ExecuteAndPublishCompaction {
     -- Closing the two input lifetimes neither disposes of their objects nor establishes a new covered root.
     -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers).
     -- A merge reads a catalog page view through its authenticated base and patch pages.
+    -- For a lossless two-file merge, preserve the order of tied operations, receipt occupancy and withdrawal dependencies.
+    -- An older checkpoint still consumes its own incorporated admission and retains its own file lifetimes.
     -- The base unit's sealed digest identifies legacy events and does not authenticate the assembled view.
     -- Reads and merge use the same event mask, including its precedence for an erase that names an exact event coordinate.
     -- A put masked directly by a closed attachment becomes a payload-free redaction over its original valid-time slice.

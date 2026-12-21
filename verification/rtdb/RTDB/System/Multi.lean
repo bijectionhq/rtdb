@@ -50,6 +50,7 @@ import RTDB.System.Multi.ProducedGates
 import RTDB.System.Multi.ProducedPublication
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
+import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
 import RTDB.System.Multi.FirstPublication
