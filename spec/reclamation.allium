@@ -263,6 +263,8 @@ rule EraseFrameDestruction {
     -- The reasons are: puncture not logged, not reviewed, not rewritten, unpublished root, open segment, undropped segment, unread history, unacknowledged key tombstone, live key lease, unreleased loss, and a loss that names no segment.
     -- A reason is a report. It is evidence of no destruction, and silence of the keepers reads as unread history, never as a drop.
     -- A live log behind unread history is not deleted by listing: a covered drop must first keep evidence from the frames, and the keepers may return.
+    -- RetirementRead requires the observed live census at release and a fresh reservation at the installed floor.
+    -- The page bundle and the required file must survive independently of the checkpoint reference and remaining voters.
     -- In Multi.PhysicalRetirement the released floor permits one member trim through eleven.
     -- The sealed predecessor loses its key before its bytes in the keeper model.
     -- A second voter may retain seven through eleven and both voters retain twelve through fifteen before loss.
