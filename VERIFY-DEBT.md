@@ -1288,3 +1288,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native cases await `cargo test --locked -p rtdb-log --lib a_shorter_reply_cannot_hide_a_conflicting_covering_seal` and `cargo test --locked -p rtdb-log --lib covering_reply_index_refuses_invalid_offsets_and_resets_at_a_roll`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_completion_retains_each_committed_range_until_ordered_observation shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand`.
   Packet custody, same-segment classification, authority and adjacency remain outside the checked overlap and source selection.
+- refactor(log): verify the ordered settlement walk through every reply and roll.
+  Native empty, single, short, spent and conflicting prefix cases await `cargo test --locked -p rtdb-log --lib a_shorter_reply_cannot_hide_a_conflicting_covering_seal`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_packet_adjacency_uses_the_owned_path_from_the_sending_stand`.
+  The Verus loop takes the link and adjacency projections from the caller.

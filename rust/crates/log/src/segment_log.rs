@@ -1700,14 +1700,13 @@ fn adjacent_packets(
 
 impl PacketSettlement {
     fn remaining(packets: &[Self]) -> Option<&[BatchSeal]> {
-        let mut outstanding = packets.first()?.links.as_slice();
-        for pair in packets.windows(2) {
-            let (before, next) = (&pair[0], &pair[1]);
-            if !next.adjacent(before) { return None; }
-            if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }
-            outstanding = advance_cover(outstanding, next.receipt, &next.links)?.seals();
-        }
-        Some(outstanding)
+        cover::remaining(
+            packets,
+            |packet| packet.links.as_slice(),
+            |before, next| {
+                next.adjacent(before).then_some((before.stand.segment.id == next.stand.segment.id, next.receipt))
+            },
+        )
     }
 
     pub fn end(&self) -> Lsn { self.receipt.expectation().last() }
@@ -3013,6 +3012,7 @@ mod tests {
     #[test]
     fn a_shorter_reply_cannot_hide_a_conflicting_covering_seal() {
         use logkeeper_contract::Appended;
+        assert!(PacketSettlement::remaining(&[]).is_none());
         let f = VerifiedFixture::new();
         let bounds = logkeeper_contract::ClockBounds::DEFAULT;
         let group = |n| f.verify_observation(Lsn(n), Lsn(n), &[10, 20], bounds, None).unwrap();
@@ -3038,7 +3038,9 @@ mod tests {
         assert_eq!(prefix.covering, 2);
         let good = prefix.observe_all().unwrap();
         assert_eq!(good.head, Lsn(3));
-        assert!(PacketSettlement::remaining(&good.packets).is_some());
+        assert_eq!(PacketSettlement::remaining(&good.packets[..1]).unwrap(), &good.packets[0].links[..]);
+        assert_eq!(PacketSettlement::remaining(&good.packets[..2]).unwrap(), &good.packets[0].links[1..]);
+        assert!(PacketSettlement::remaining(&good.packets).unwrap().is_empty());
         assert_ne!(good.packets[0].links[1].commit, good.packets[2].end());
         let limited = f.verify_observation(Lsn(3), Lsn(3), &[10, 20], bounds, Some(21)).unwrap();
         assert!(limited.follows(&good.packets[..2]));

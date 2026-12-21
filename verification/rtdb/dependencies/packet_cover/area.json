@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. Within one opening, each successful reply preserves the longer outstanding path and rejects every conflicting common seal. Verification, shared opening and the source of each packet and path remain caller obligations.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. Each incoming link is charged once to a comparison, a roll or the final path on success. Verification, adjacency, shared opening and the source of each packet and path remain caller obligations.",
   "flags": [
     "--edition",
     "2024",
@@ -42,9 +42,79 @@
     "proof::cover::Cover::seals": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_cover": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::survivor": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::remaining": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::cover::stopped": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
   },
   "controls": {
+    "last_reply": {
+      "defect": "Settlement skips its last incoming reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "while i < packets.len() {",
+          "replace": "while i < packets.len() - 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dropped_history": {
+      "defect": "A shorter intervening reply replaces the actual residual path on the next step.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "let winner = advance_cover(path, receipt, incoming,",
+          "replace": "let winner = advance_cover(links(before), receipt, incoming,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "remaining",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "ignore_adjacency": {
+      "defect": "A rejected edge is reported as a successful prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "return None;\n        };\n        let incoming = links(next);",
+          "replace": "return Some(path);\n        };\n        let incoming = links(next);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "remaining",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unbilled_roll": {
+      "defect": "Discarding unspent links on a certified roll does not account for their retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "find": "*retired = Ghost(retired@ + path@.len());",
+          "replace": "*retired = Ghost(retired@);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/cover.rs",
+          "function": "remaining",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "omit_probe": {
       "defect": "The cost omits the held seal compared with the incoming packet.",
       "mutate": [

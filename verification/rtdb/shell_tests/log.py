@@ -50,10 +50,10 @@ class LogShellTests(ShellCase):
     def test_packet_adjacency_uses_the_owned_path_from_the_sending_stand(self):
         law = "settlement spends the entire outstanding path until the next segment"
         for original, replacement in (
-            ("if !next.adjacent(before) { return None; }", ""),
-            ("if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }", "outstanding = &[];"),
-            ("advance_cover(outstanding, next.receipt, &next.links)?.seals()",
-             "advance_cover(&before.links, next.receipt, &next.links)?.seals()"),
+            ("|packet| packet.links.as_slice()", "|_| &[]"),
+            ("next.adjacent(before).then_some", "true.then_some"),
+            ("before.stand.segment.id == next.stand.segment.id, next.receipt",
+             "before.stand.segment.id == next.stand.segment.id, before.receipt"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
         law = "every packet pair checks the opening and signed intervening rolls"

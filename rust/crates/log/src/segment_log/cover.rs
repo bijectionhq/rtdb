@@ -190,3 +190,145 @@ pub(super) fn advance_index(
     }
     Some(match result { Cover::Held(_) => covering, Cover::Reply(_) => next })
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+#[verifier::reject_recursive_types(T)]
+pub(super) ghost struct Stream<T> {
+    pub links: spec_fn(T) -> Seq<BatchSeal>,
+    pub edge: spec_fn(T, T) -> Option<(bool, VerifiedPacket)>,
+}
+
+pub(super) open spec fn bound<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
+    E: Fn(&T, &T) -> Option<(bool, VerifiedPacket)>>(m: Stream<T>, links: L, edge: E) -> bool {
+    &&& forall |p: &'a T| #[trigger] links.requires((p,))
+    &&& forall |p: &'a T, path: &'a [BatchSeal]| #[trigger] links.ensures((p,), path)
+        ==> path@ == (m.links)(*p)
+    &&& forall |p: &T, q: &T| #[trigger] edge.requires((p, q))
+    &&& forall |p: &T, q: &T, out: Option<(bool, VerifiedPacket)>| #[trigger] edge.ensures((p, q), out)
+        ==> out == (m.edge)(*p, *q)
+}
+
+pub(super) open spec fn history<T>(m: Stream<T>, packets: Seq<T>, n: int) -> Option<Seq<BatchSeal>>
+    decreases n,
+{
+    if n <= 0 || n > packets.len() { None }
+    else if n == 1 { Some((m.links)(packets[0])) }
+    else {
+        let earlier = history(m, packets, n - 1);
+        let edge = (m.edge)(packets[n - 2], packets[n - 1]);
+        let links = (m.links)(packets[n - 1]);
+        if earlier is None || edge is None { None }
+        else if !edge.unwrap().0 { Some(links) }
+        else if !agrees(earlier.unwrap(), edge.unwrap().1, links) { None }
+        else if earlier.unwrap().len() > links.len() + 1 { Some(earlier.unwrap().skip(1)) }
+        else { Some(links) }
+    }
+}
+
+pub(super) open spec fn supplied<T>(m: Stream<T>, packets: Seq<T>, n: int) -> nat
+    decreases n,
+{
+    if n <= 0 || n > packets.len() { 0 }
+    else { supplied(m, packets, n - 1) + (m.links)(packets[n - 1]).len() }
+}
+
+proof fn stopped<T>(m: Stream<T>, packets: Seq<T>, n: int)
+    requires 0 < n <= packets.len(), history(m, packets, n) is None,
+    ensures
+        history(m, packets, packets.len() as int) is None,
+        supplied(m, packets, n) <= supplied(m, packets, packets.len() as int),
+    decreases packets.len() - n,
+{
+    if n < packets.len() {
+        assert(history(m, packets, n + 1) is None);
+        assert(supplied(m, packets, n) <= supplied(m, packets, n + 1));
+        stopped(m, packets, n + 1);
+    }
+}
+}
+
+/// Check the ordered submission once. The caller supplies the path on
+/// each verified reply and checks each adjacent edge before its path is used.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bound(model@, links, edge),
+    ensures
+        (out is Some) == (history(model@, packets@, packets@.len() as int) is Some),
+        out matches Some(path) ==> history(model@, packets@, packets@.len() as int) == Some(path@),
+        final(scanned)@ + final(retired)@ <= supplied(model@, packets@, packets@.len() as int),
+        out matches Some(path) ==> final(scanned)@ + final(retired)@ + path@.len()
+            == supplied(model@, packets@, packets@.len() as int),
+))]
+pub(super) fn remaining<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
+    E: Fn(&T, &T) -> Option<(bool, VerifiedPacket)>>(
+    packets: &'a [T], links: L, edge: E,
+    #[cfg(verus_keep_ghost)] model: Ghost<Stream<T>>,
+    #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
+    #[cfg(verus_keep_ghost)] retired: &mut Ghost<nat>,
+) -> Option<&'a [BatchSeal]> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        *scanned = Ghost(0nat);
+        *retired = Ghost(0nat);
+    }
+    if packets.is_empty() { return None; }
+    let first = &packets[0];
+    let mut path = links(first);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(links.ensures((first,), path));
+        assert(path@ == (model@.links)(*first));
+        assert(supplied(model@, packets@, 0) == 0);
+    }
+    let mut i = 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= i <= packets.len(),
+            bound(model@, links, edge),
+            history(model@, packets@, i as int) == Some(path@),
+            scanned@ + retired@ + path@.len() == supplied(model@, packets@, i as int),
+        decreases packets.len() - i,
+    ))]
+    while i < packets.len() {
+        let before = &packets[i - 1];
+        let next = &packets[i];
+        let adjacent = edge(before, next);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(edge.ensures((before, next), adjacent));
+            assert(adjacent == (model@.edge)(*before, *next));
+            assert(supplied(model@, packets@, i + 1)
+                == supplied(model@, packets@, i as int) + (model@.links)(*next).len());
+        }
+        let Some((same, receipt)) = adjacent else {
+            #[cfg(verus_keep_ghost)]
+            proof! { stopped(model@, packets@, i + 1); }
+            return None;
+        };
+        let incoming = links(next);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(links.ensures((next,), incoming));
+            assert(incoming@ == (model@.links)(*next));
+        }
+        if same {
+            #[cfg(verus_keep_ghost)]
+            let mut cost = *scanned;
+            let winner = advance_cover(path, receipt, incoming, #[cfg(verus_keep_ghost)] &mut cost);
+            #[cfg(verus_keep_ghost)]
+            proof! { *scanned = Ghost(scanned@ + cost@); }
+            let Some(winner) = winner else {
+                #[cfg(verus_keep_ghost)]
+                proof! { stopped(model@, packets@, i + 1); }
+                return None;
+            };
+            path = winner.seals();
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! { *retired = Ghost(retired@ + path@.len()); }
+            path = incoming;
+        }
+        i += 1;
+    }
+    Some(path)
+}
