@@ -54,13 +54,13 @@ theorem applied (step : S → Payload A E → S) (start : S)
   change (if 11 = 11 ∧ (MultiCatalog.tree db old tail).tables =
     (MultiCatalog.tree db old tail).tables ∧ valid version a b = true then
       some (step (step start a) b) else none) = _
-  rw [if_pos ⟨rfl, rfl, ok⟩]
+  exact if_pos ⟨rfl, rfl, ok⟩
 
 private theorem collect_eq {X : Type} (xs ys : List X) :
     ys.foldl (fun acc x => acc ++ [x]) xs = xs ++ ys := by
   induction ys generalizing xs with
   | nil => simp
-  | cons y ys ih => simp [ih]
+  | cons y ys ih => simp [ih, List.append_assoc]
 
 theorem opened (ok : valid version a b = true) :
     openFiles version (some (MultiCatalog.tree db old tail, [a,b])) = some (combine a b) := by
