@@ -20,6 +20,7 @@
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::frame_index::admit": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::frame_index::offset": "rust/crates/tx/src/replay/frame_index.rs",
@@ -690,15 +691,15 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "Ok(Some(Announcement { through, at, root })) if through <= target",
-          "replace": "Ok(Some(Announcement { through, at, root })) if at <= target"
+          "find": "    if through > target {\n        return Placement::Skip;",
+          "replace": "    if announced > target {\n        return Placement::Skip;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "placement",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -758,15 +759,15 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "find": "anchor: if before_publish { through } else { at }",
-          "replace": "anchor: at"
+          "find": "let anchor = if before_publish { through } else { announced };",
+          "replace": "let anchor = announced;"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/tx/src/replay/checkpoint.rs",
-          "function": "select",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "placement",
+          "category": "postcondition not satisfied"
         }
       ]
     },

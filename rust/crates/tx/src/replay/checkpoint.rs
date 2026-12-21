@@ -28,6 +28,46 @@ pub(super) enum Scan<T> {
     Later(Image<T>, Option<T>),
 }
 
+/// Where one retained publication places the scan. The anchor is the position at
+/// which the image becomes usable and the flag records a publication still in
+/// the future of the read target.
+pub(super) enum Placement {
+    Skip,
+    Gap,
+    Exact(u64, bool),
+    Later(u64, bool),
+}
+
+/// The per-announcement decision, linked to `RTDB.Recovery.Cover.Opening.place`.
+/// A cut above the target is ignored, a cut below the physical predecessor is a
+/// gap, and otherwise the image is exact at the predecessor or later than it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if target < through {
+        Placement::Skip
+    } else if through < predecessor {
+        Placement::Gap
+    } else if through == predecessor {
+        Placement::Exact(if target < announced { through } else { announced }, target < announced)
+    } else {
+        Placement::Later(if target < announced { through } else { announced }, target < announced)
+    },
+))]
+pub(super) fn placement(predecessor: u64, target: u64, through: u64, announced: u64) -> Placement {
+    if through > target {
+        return Placement::Skip;
+    }
+    if !replay_order::admits_checkpoint(predecessor, through) {
+        return Placement::Gap;
+    }
+    let before_publish = announced > target;
+    let anchor = if before_publish { through } else { announced };
+    if through == predecessor {
+        Placement::Exact(anchor, before_publish)
+    } else {
+        Placement::Later(anchor, before_publish)
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -146,20 +186,16 @@ where
         }
         match decoded {
             Err(error) => return Err(error),
-            Ok(Some(Announcement { through, at, root })) if through <= target => {
-                state = if !replay_order::admits_checkpoint(predecessor, through) {
-                    Scan::Gap(if predecessor < target { into_basis(state) } else { None })
-                } else {
-                    let before_publish = at > target;
-                    let image = Image { anchor: if before_publish { through } else { at }, before_publish, root };
-                    if through == predecessor {
-                        Scan::Exact(image)
-                    } else {
-                        Scan::Later(image, into_basis(state))
-                    }
+            Ok(Some(Announcement { through, at, root })) => {
+                state = match placement(predecessor, target, through, at) {
+                    Placement::Skip => state,
+                    Placement::Gap => Scan::Gap(if predecessor < target { into_basis(state) } else { None }),
+                    Placement::Exact(anchor, before_publish) => Scan::Exact(Image { anchor, before_publish, root }),
+                    Placement::Later(anchor, before_publish) =>
+                        Scan::Later(Image { anchor, before_publish, root }, into_basis(state)),
                 };
             }
-            Ok(_) => {}
+            Ok(None) => {}
         }
         i += 1;
     }
@@ -193,6 +229,14 @@ mod tests {
         assert!(matches!(scan(&rows, 27), Ok(Scan::Exact(
             Image { anchor: 27, before_publish: false, root: 3 },
         ))));
+    }
+
+    #[test]
+    fn placement_separates_a_stale_cut_from_a_future_publication() {
+        assert!(matches!(placement(24, 27, 23, 26), Placement::Gap));
+        assert!(matches!(placement(24, 27, 28, 29), Placement::Skip));
+        assert!(matches!(placement(24, 27, 24, 28), Placement::Exact(24, true)));
+        assert!(matches!(placement(24, 27, 25, 27), Placement::Later(27, false)));
     }
 
     #[test]
