@@ -605,16 +605,17 @@ impl Section {
             if !self.data.blocks[index].may_contribute(read.cut, selection) { continue; }
             let start = index * SUMMARY_BLOCK_ENTRIES;
             let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.data.entries.len());
-            if range.start <= start && end <= range.end {
-                let block = self.data.blocks[index].summary.get_or_init(|| SummaryBlock::new(&self.data.entries[start..end]));
-                if read.mask.erased.is_disjoint(&block.versions)
-                    && read.admitted.is_none_or(|admitted| block.versions.is_subset(admitted)) {
-                    block.add_at(read.cut, window, total);
-                    continue;
-                }
+            let entries = &self.data.entries[start.max(range.start)..end.min(range.end)];
+            let selected = |entry: &SignedEntry| entry.at <= read.cut && selection.weight(entry) > 0;
+            // Only occurrences in this prefix can disqualify it. Never cache a reader's admission.
+            if entries.len() == end - start && ((read.mask.is_empty() && read.admitted.is_none())
+                || entries.iter().all(|entry| !selected(entry) || read.admits_version(entry))) {
+                let block = self.data.blocks[index].summary.get_or_init(|| SummaryBlock::new(entries));
+                block.add_at(read.cut, window, total);
+                continue;
             }
-            for entry in &self.data.entries[start.max(range.start)..end.min(range.end)] {
-                if read.counted(entry) && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
+            for entry in entries {
+                if selected(entry) && read.admits_version(entry) {
                     *total = total.add(&SectionSummary::signed(entry));
                 }
             }
@@ -749,18 +750,15 @@ impl EntryBlock {
 /// select summaries using the same overlap test for assertions and their retractions.
 #[derive(Clone, Debug)]
 struct SummaryBlock {
-    versions: BTreeSet<VersionId>,
     all: CutSummary,
     temporal: Vec<(ValidSlice, i64, CutSummary)>,
 }
 
 impl SummaryBlock {
     fn new(entries: &[SignedEntry]) -> Self {
-        let mut versions = BTreeSet::new();
         let mut all = Vec::with_capacity(entries.len());
         let mut temporal: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for entry in entries {
-            versions.insert(entry.version);
             let summary = SectionSummary::signed(entry);
             if let Some(bounds) = temporal_bounds(entry) {
                 temporal.entry(bounds).or_default().push((entry.at, summary.clone()));
@@ -768,7 +766,6 @@ impl SummaryBlock {
             all.push((entry.at, summary));
         }
         Self {
-            versions,
             all: CutSummary::from_deltas(all),
             temporal: temporal.into_iter().map(|((slice, expiry), deltas)| (slice, expiry, CutSummary::from_deltas(deltas))).collect(),
         }
@@ -1199,8 +1196,11 @@ impl<'a> IndexRead<'a> {
     }
 
     fn counted(&self, entry: &SignedEntry) -> bool {
-        entry.at <= self.cut
-            && !self.mask.hides(&entry.version)
+        entry.at <= self.cut && self.admits_version(entry)
+    }
+
+    fn admits_version(&self, entry: &SignedEntry) -> bool {
+        !self.mask.hides(&entry.version)
             && self.admitted.is_none_or(|admitted| admitted.contains(&entry.version))
     }
 
@@ -1657,6 +1657,45 @@ mod tests {
         let all = (Vec::new(), Vec::new());
         assert_eq!(read(&sections, 1, &mask).summary(&all, 1).sums, [i256::from_i128(large) + i256::from_i128(large)]);
         assert_eq!(read(&sections, 2, &mask).summary(&all, 1).sums, [i256::from_i128(large)]);
+    }
+
+    #[test]
+    fn only_selected_occurrences_gate_prefix_reuse_and_each_reader_rechecks_them() {
+        let window = ValidSlice { from: 4, to: 5 };
+        let piece = |id, birth, at, sign, expiry: i64| {
+            let mut item = entry(&[id], id, at, sign, -7);
+            item.version.system_from = birth;
+            item.version.encode(&mut item.key);
+            window.append(&mut item.key);
+            item.payload = expiry.to_be_bytes().to_vec();
+            item
+        };
+        let old = piece(1, 10, 1, Sign::Plus, 40);
+        let peer = piece(2, 10, 1, Sign::Plus, 40);
+        let replacement = piece(1, 20, 2, Sign::Plus, 40);
+        let expired = piece(4, 10, 1, Sign::Plus, 30);
+        let allowed = BTreeSet::from([old.version, peer.version]);
+        let mask = EraseMask::new([expired.version]);
+        let sections = [Section::new(vec![
+            old.clone(), peer.clone(), piece(1, 10, 2, Sign::Minus, 40), replacement.clone(), expired,
+        ])];
+        let cached = &sections[0].data.blocks[0].summary;
+        let range = (Vec::new(), Vec::new());
+        let evidence = |cut, admission| read(&sections, cut, &mask).with_admitted_versions(admission)
+            .summary_evidence(&range, Some((window, 30)), 1);
+        let single = (peer.signed_summary(), ContributorDigest::signed(&peer));
+        assert_eq!(evidence(2, Some(&allowed)), single);
+        assert!(cached.get().is_none());
+        let before = evidence(1, Some(&allowed));
+        assert!(cached.get().is_some());
+        assert_eq!(before, (single.0.add(&old.signed_summary()), single.1.combine(ContributorDigest::signed(&old))));
+        let after = evidence(2, None);
+        assert_eq!(after.0, before.0);
+        assert_eq!(after.1, single.1.combine(ContributorDigest::signed(&replacement)));
+        assert_ne!(before.1, after.1);
+        assert_eq!(evidence(2, Some(&allowed)), single);
+        let empty = BTreeSet::new();
+        assert_eq!(evidence(2, Some(&empty)), (WideSummary::zero(1), ContributorDigest::default()));
     }
 
     #[test]

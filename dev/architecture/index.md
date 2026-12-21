@@ -237,7 +237,11 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   Each sum takes its scale from the column that `IndexDef.Total.sums` names in the definition at the selected cut.
   Complete key blocks use signed commit prefixes grouped by exact valid slice and expiry.
   The section derives each block summary from its entries on first use.
-  Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
+  For a restricted read, Section::summarize checks only versions selected at this cut, slice and clock against the current erase mask and admission.
+  A partial block or any selected exclusion uses the direct signed fold for both values and contributor evidence.
+  This costs at most 128 occurrence checks per full block before fallback and retains no second version set.
+  Equal totals can hide a replacement, so a new reader repeats admission even on a warm block.
+  A prefix belongs to one immutable section and supplies no evidence of catalog continuity or definition identity.
   Covered typed aggregates use the same block summaries over ranges and prefixes of ordered row projections.
   A scoped aggregate intersects the query's prefixes with the admitted stored labels before any signed entries or summaries contribute.
   A scoped named total applies the same admission directly when its group tuple includes the stored label.

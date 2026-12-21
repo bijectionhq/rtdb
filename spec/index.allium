@@ -198,7 +198,11 @@ rule ReadAtCut {
     -- A scoped ranked, ordered row, spatial or seek read holds one window per selected place it admits, enclosing only that place's sought ranges.
     -- A scoped aggregate, minimum or total read holds one window per sought range, each pinning admitted labels.
     -- A place or label prefix outside those windows is never opened, charged or merged, so it changes neither the read's admission nor its work.
-    -- Each section maintains signed summary blocks as its entries are written, so a range's live entry count at a cut adds block summaries and reads only the entries of its partial blocks.
+    -- Each immutable section derives signed summary blocks lazily from its own ordered entries.
+    -- A full block may use its prefix when every occurrence selected by the cut, slice and expiry passes this read's erase and version admission.
+    -- Future, expired and disjoint occurrences cannot disqualify that prefix.
+    -- A partial block or a selected exclusion folds the admitted entries directly, preserving duplicate contributions and the signed contributor digest.
+    -- Neither a zero net count nor an earlier reader's admission establishes permission to reuse a prefix.
     -- An unrestricted scalar seek with multiple eligible ordered indexes checks for a logically empty window before opening sections.
     -- Otherwise it ranks the longest pinned prefix first, then a bounded next column, then declaration order.
     -- Up to 1024 ranges on that first index allow comparison with up to 1024 additional ranges across complete alternatives in static order.
@@ -219,6 +223,17 @@ rule ReadAtCut {
             h.at <= cut and h.plus and not state.erased.contains(h.version)
         summary_rows = sum(e in state.entries where e.at <= cut and not state.erased.contains(e.version):
             if e.plus then e.rows else 0 - e.rows)
+}
+
+-- Selected is the ordered block slice after the range, cut, valid and expiry tests.
+-- Admitted contains all selected versions for an unrestricted reader.
+rule ReadSummaryBlock {
+    when: SummaryBlockRead(state, selected, admitted, complete_block, used_prefix, contributors)
+    requires: state.active_identity = state.projection.identity
+
+    ensures:
+        contributors = selected.filter(e => admitted.contains(e.version) and not state.erased.contains(e.version))
+        used_prefix = (complete_block and contributors = selected)
 }
 
 rule ReadTotal {
@@ -243,7 +258,7 @@ rule ReadTotal {
     -- A grouped stored visibility label can admit or exclude the whole range for a scoped total.
     -- Erase masks remove both signs of an erased version, so no counter increment or decrement enters the log.
     -- Complete key blocks contribute signed prefixes through the requested commit, grouped by valid slice and expiry.
-    -- A boundary or erase-masked block applies the same cut, slice and expiry tests to its entries.
+    -- The direct fold applies the same cut, slice and expiry tests to both signs.
     when: TotalRead(state, candidate_entries, count)
     requires: state.active_identity = state.projection.identity
 

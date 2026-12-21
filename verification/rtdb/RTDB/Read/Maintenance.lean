@@ -53,6 +53,50 @@ theorem patch_exact (weight : Row → Key → Int) (before after : List Row)
   simp only [patch, derive, List.map_append, List.sum_append] at a b ⊢
   omega
 
+/-- Section::summarize tests both signs in the selected commit and temporal prefix.
+A full block passing that test retains even the order and multiplicity of the
+freshly admitted stream. A partial block or a failed test uses the direct fold. -/
+theorem selected_prefix_exact (entries : List Row) (selected admitted : Row → Bool)
+    (observe : List Row → Answer)
+    (gate : entries.all (fun e => !selected e || admitted e) = true) :
+    observe (entries.filter selected) =
+      observe ((entries.filter selected).filter admitted) := by
+  have same : (entries.filter selected).filter admitted = entries.filter selected := by
+    apply List.filter_eq_self.mpr
+    intro e mem
+    obtain ⟨inside, hit⟩ := List.mem_filter.mp mem
+    have allowed := List.all_eq_true.mp gate e inside
+    simpa [hit] using allowed
+  rw [same]
+
+/-- On one complete immutable section, compare each occurrence's old and
+new selection (cut, window and authority). The difference includes both
+newly visible and newly hidden signs, even without physical writes.
+The observation can sort by full keys, test emptiness and retain evidence. -/
+theorem selected_patch_exact (weight : Row → Key → Int) (read : Bag Key → Answer)
+    (old new : Row → Bool) (entries : List Row) :
+    read (patch weight (derive weight (entries.filter old))
+      ⟨entries.filter (fun e => old e && !new e),
+       entries.filter (fun e => new e && !old e)⟩) =
+    read (derive weight (entries.filter new)) := by
+  apply congrArg read
+  funext k
+  simp only [patch, derive]
+  induction entries with
+  | nil => simp
+  | cons e rest ih =>
+    cases ho : old e <;> cases hn : new e <;>
+      simp [List.filter_cons, ho, hn] at ih ⊢ <;> omega
+
+/-- Equal signed counts do not license carrying the old admission across
+replacement. The newly hidden assertion cannot cancel the admitted exit. -/
+theorem hidden_replacement :
+    let edits : List (Bool × Int) := [(true, -1), (false, 1)]
+    let rows := fun (xs : List (Bool × Int)) => (xs.map Prod.snd).sum
+    rows edits = 0 ∧ rows (edits.filter Prod.fst) = -1 ∧
+      edits.all (fun e => !true || e.1) = false := by
+  decide
+
 /-- After an accepted quiet update, the next edit uses the new dependencies.
 The intermediate query result need not distinguish the two seeds. -/
 theorem continue_exact (weight : Row → Key → Int) (a b c : List Row)
