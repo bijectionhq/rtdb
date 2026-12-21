@@ -115,6 +115,16 @@ private theorem nomination_order (ids : List Nat) :
     (fun a b => by simpa only [iidLE, Bool.or_eq_true, decide_eq_true_eq] using Nat.le_total a b)
     ids).imp of_decide_eq_true
 
+theorem nominations_perm {left right : List Nat} (layout : left.Perm right) :
+    nominations left = nominations right := by
+  unfold nominations
+  apply congrArg (distinctRuns none)
+  apply List.Perm.eq_of_pairwise (le := fun a b : Nat => a ≤ b)
+  · exact fun _ _ _ _ => Nat.le_antisymm
+  · exact nomination_order left
+  · exact nomination_order right
+  · exact (List.mergeSort_perm _ _).trans (layout.trans (List.mergeSort_perm _ _).symm)
+
 theorem nominations_mem (ids : List Nat) (id : Nat) :
     id ∈ nominations ids ↔ id ∈ ids := by
   unfold nominations
@@ -564,5 +574,7 @@ theorem compact_primary_preserves_index_inputs {File : Type} (after through comp
     by_cases covered : input.block ≤ compacted <;>
       by_cases inside : after < input.block ∧ input.block ≤ through <;>
       simp [coverPrimary, covered, inside, tail]
+
+#print axioms nominations_perm
 
 end RTDB.Recovery.OrderedIndex

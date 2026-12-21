@@ -1,4 +1,6 @@
 import RTDB.Query.TypedRange
+import RTDB.Read.AlignedFrame
+import RTDB.Repr.Layout.MemoryTrie
 import RTDB.Writer.SessionClaim
 
 set_option autoImplicit false
@@ -316,6 +318,161 @@ theorem disjoint_pages :
     RTDB.Writer.SessionClaim.touchesRange, RTDB.Writer.SessionClaim.keyInRange,
     later, RTDB.Writer.SessionClaim.boundary, RTDB.Writer.SessionClaim.crosses]
 
+open RTDB.Repr.Layout.MemoryTrie (Bucket inBucket contents rebuild rebuild_preserves_rows)
+open RTDB.Recovery.OrderedIndex (Event eventsFor nominations nominations_perm postings)
+
+abbrev IndexEntry := Nat × Event Int
+
+private theorem bucket_history (hash : Nat → Nat → Bucket) (depth id : Nat)
+    (bucket : Bucket) (rows : List IndexEntry) :
+    eventsFor (inBucket (fun row => hash row.1) depth bucket rows) id =
+      if hash id depth = bucket then eventsFor rows id else [] := by
+  induction rows with
+  | nil => simp [inBucket, eventsFor]
+  | cons row rest ih =>
+    unfold inBucket eventsFor at ih ⊢
+    by_cases same : row.1 = id
+    · by_cases here : hash id depth = bucket <;> simp [same, here, ih]
+    · by_cases here : hash row.1 depth = bucket <;> simp [same, here, ih]
+
+/-- Traversal can permute entries, but a permutation alone would allow
+two operations of the same IID at the same system time to trade places. -/
+theorem rebuild_history (hash : Nat → Nat → Bucket) (split : Nat → List IndexEntry → Bool)
+    (depth fuel : Nat) (rows : List IndexEntry) (id : Nat) :
+    eventsFor (contents (rebuild (fun row => hash row.1) split depth fuel rows)) id =
+      eventsFor rows id := by
+  have append (a b : List IndexEntry) :
+      eventsFor (a ++ b) id = eventsFor a id ++ eventsFor b id := by
+    simp only [eventsFor, List.filterMap_append]
+  induction fuel generalizing depth rows with
+  | zero => rfl
+  | succ n ih =>
+    by_cases branch : split depth rows
+    · simp only [rebuild, branch, ↓reduceIte, contents, append, ih, bucket_history]
+      cases h : hash id depth <;> simp [h]
+    · simp [rebuild, branch, contents]
+
+/-- Only the physical enumeration changes. The caller supplies one
+admitted place and allocation, including its scope and visibility clock. -/
+def rebuildCut (hash : Nat → Nat → Bucket) (split : Nat → List IndexEntry → Bool)
+    (fuel : Nat) (c : GuardCut) : GuardCut :=
+  { c with log := contents (rebuild (fun row => hash row.1) split 0 fuel c.log) }
+
+/-- Apply a common later batch in commit order. The metadata in c is
+for the requested endpoint, which may still be pinned before the batch. -/
+theorem rebuild_inputs (hash : Nat → Nat → Bucket) (split : Nat → List IndexEntry → Bool)
+    (fuel : Nat) (c : GuardCut) (batch : List IndexEntry) :
+    let rows := (rebuildCut hash split fuel c).log ++ batch
+    nominations (rows.map Prod.fst) = nominations ((c.log ++ batch).map Prod.fst) ∧
+      eventsFor rows = eventsFor (c.log ++ batch) := by
+  constructor
+  · have perm := rebuild_preserves_rows (fun row : IndexEntry => hash row.1) split 0 fuel c.log
+    exact nominations_perm ((perm.append_right batch).map Prod.fst)
+  · funext id
+    have same := rebuild_history hash split 0 fuel c.log id
+    unfold eventsFor at same
+    simp only [rebuildCut, eventsFor, List.filterMap_append, same]
+
+/-- Keep every version, including keyless changes to former members.
+The history decoder supplies the writer's stamps and interval convention. -/
+def claimHistories (decode : Nat → List (Event Int) → List Version) (rows : List IndexEntry) :=
+  (nominations (rows.map Prod.fst)).map fun id => decode id (eventsFor rows id)
+
+theorem rebuild_claim (hash : Nat → Nat → Bucket) (split : Nat → List IndexEntry → Bool)
+    (fuel : Nat) (c : GuardCut) (batch : List IndexEntry)
+    (decode : Nat → List (Event Int) → List Version) (q : OrderedGuard) (old : GuardCut) :
+    validRange (some q.lower) (some q.upper) old.systemAt old.clock c.clock
+      (claimHistories decode ((rebuildCut hash split fuel c).log ++ batch)) ↔
+    validRange (some q.lower) (some q.upper) old.systemAt old.clock c.clock
+      (claimHistories decode (c.log ++ batch)) := by
+  obtain ⟨ids, histories⟩ := rebuild_inputs hash split fuel c batch
+  simp only [claimHistories, ids, histories]
+
+theorem rebuild_observations (hash : Nat → Nat → Bucket) (split : Nat → List IndexEntry → Bool)
+    (fuel : Nat) (c : GuardCut) (batch : List IndexEntry) (q : OrderedGuard)
+    (future : List GuardCut) (n : Nat) (endpoint : GuardCut) (left right : List GuardCut) :
+    let a := { c with log := (rebuildCut hash split fuel c).log ++ batch }
+    let b := { c with log := c.log ++ batch }
+    admittedPages q (a :: future) = admittedPages q (b :: future) ∧
+      heldPages q a n = heldPages q b n ∧
+      validatePath q a endpoint left = validatePath q b endpoint right ∧
+      validatePath q endpoint a left = validatePath q endpoint b right := by
+  intro a b
+  obtain ⟨ids, histories⟩ := rebuild_inputs hash split fuel c batch
+  have routes (r : OrderedGuard) : route r a = route r b := by
+    simp only [route, indexedRows, postings, a, b, visible, ids, histories]
+  have answers (r : OrderedGuard) : retainedAnswer r a = retainedAnswer r b := by
+    unfold retainedAnswer
+    rw [routes] <;> rfl
+  refine ⟨fresh_pages q a b future (answers q), ?_,
+    (retainedAnswer_iff q a b).mp (answers q) endpoint left right, ?_⟩
+  · apply (heldPages_validate_iff q a b [] n).mpr
+    induction n generalizing q with
+    | zero => exact True.intro
+    | succ n ih => exact ⟨(validatePath_answer_iff q a b []).mpr (answers q), fun r _ => ih r⟩
+  · rw [validatePath_replay, validatePath_replay]
+    unfold replayAnswer
+    rw [routes] <;> rfl
+
+open RTDB.Read.AlignedFrame
+
+/-- Project one reached held page into a successful frame allocation.
+The rebuilt page still needs a live share of that particular allocation
+and current admission. A new allocation cannot inherit the old handle. -/
+theorem rebuild_visit {Result : Type} (hash : Nat → Nat → Bucket)
+    (split : Nat → List IndexEntry → Bool) (fuel : Nat) (c : GuardCut)
+    (q : OrderedGuard) (n i : Nat) (project : List (Hit × Nat) → List Row)
+    (answer : Nat × List (Hit × Nat) × Bool) (issued : (heldPages q c n)[i]? = some answer)
+    (allocation admission base : Nat) (aligned : base % 8 = 0) (fits : Fits (project answer.2.1))
+    (events : List (Nat × RTDB.Read.AlignedFrame.Lease.Event)) (handle : Nat × Nat)
+    (permit : Option Nat) (visit : List Row → Option Result) :
+    (heldPages q (rebuildCut hash split fuel c) n)[i]?.bind (fun page =>
+      (Lease.access ⟨allocation, admission, base, encode (project page.2.1)⟩ events handle permit).bind visit) =
+    if handle.1 = allocation ∧ handle.2 ∈ (Lease.run allocation Lease.initial events).live ∧
+        permit = some admission then visit (project answer.2.1) else none := by
+  have same : heldPages q (rebuildCut hash split fuel c) n = heldPages q c n := by
+    simpa only [List.append_nil, rebuildCut] using
+      (rebuild_observations hash split fuel c [] q [] n c [] []).2.1
+  rw [same, issued, Option.bind_some]
+  exact RTDB.Read.AlignedFrame.Lease.access_project _ _ _ _ _ _ _ _ aligned fits
+
+/-- Equal multisets of raw operations are insufficient even at a fixed
+cut, with the same IID, system position, valid interval and scope. -/
+theorem same_stamp_swap :
+    let put : IndexEntry := (1, ⟨2, ⟨0, 1⟩, .put 10⟩)
+    let del : IndexEntry := (1, ⟨2, ⟨0, 1⟩, .delete⟩)
+    let a := { inserted with log := [put, del] }
+    let b := { inserted with log := [del, put] }
+    a.log.Perm b.log ∧ validate (threshold 10) a b = some false := by
+  dsimp only
+  exact ⟨List.Perm.swap _ _ _, by decide_cbv⟩
+
+/-- Traversal changes from 1,3 to 3,1. Appending IID 2 to both layouts
+preserves the new held answer, while substituting the old cut fails. -/
+theorem split_tie :
+    let q := { threshold 10 with limit := 1 }
+    let old := appendTie inserted 3
+    let now := appendTie old 2
+    let hash := fun (id _ : Nat) => if id = 3 then Bucket.zero else Bucket.one
+    let swapped := rebuildCut hash (fun _ _ => true) 1 old
+    (swapped.log.map Prod.fst = [3, 1] ∧ old.log.map Prod.fst = [1, 3]) ∧
+      heldPages q (appendTie swapped 2) 2 = heldPages q now 2 ∧
+      validate q old now = some true ∧ heldPages q old 2 ≠ heldPages q now 2 ∧
+      ¬ validRange (some q.lower) (some q.upper) old.systemAt old.clock now.clock
+        (singlePutHistories now) := by
+  intro q old now hash swapped
+  refine ⟨⟨rfl, rfl⟩, ?_, conservative_tie_conflict.1, (tied_pages []).2.2.1,
+    conservative_tie_conflict.2.2⟩
+  exact (rebuild_observations hash (fun _ _ => true) 1 { now with log := old.log }
+    [(2, ⟨old.systemAt + 1, ⟨0, 1⟩, .put 10⟩)] q [] 2 now [] []).2.1
+
+#print axioms rebuild_history
+#print axioms rebuild_inputs
+#print axioms rebuild_claim
+#print axioms rebuild_observations
+#print axioms rebuild_visit
+#print axioms same_stamp_swap
+#print axioms split_tie
 #print axioms disjoint_pages
 #print axioms fresh_pages
 #print axioms validatePath_answer_iff

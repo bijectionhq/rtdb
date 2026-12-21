@@ -39,6 +39,9 @@
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- A replacement publishes one complete slot sequence under the full place and id in both indexes.
 -- Splitting a bucket changes no retained cut, and a hash match alone never identifies a row.
+-- Within one admitted place and allocation a rebuild may reorder different ids while preserving the ordered events of each id.
+-- Reapply visibility and expiry at each admitted cut and resume by the complete key and id.
+-- Exact agreement on the opening page permits a common fresh continuation but cannot replace the remaining held pages or discharge a historical range claim.
 -- Purging a put preserves its valid interval and position so a covered older put cannot reappear.
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.
