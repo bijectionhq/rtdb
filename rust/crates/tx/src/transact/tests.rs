@@ -1841,7 +1841,7 @@ async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Res
     Ok(())
 }
 
-async fn prepare_typed(
+pub(super) async fn prepare_typed(
     state: &TransactState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, request: &GuardedWrite, position: u64,
     authority: Option<WriteAuthority<'_>>,
 ) -> Result<(PreparedAppend, Arc<rtdb_fold_persisted::live::StagedWrite>)> {

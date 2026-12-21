@@ -904,3 +904,182 @@ fn committed_routers_masks_fork_router_whose_training_unit_is_closed_in_family_l
     let kept_head = head.with_lineage_erasures(Arc::new(unrelated));
     assert_eq!(committed_routers(&lifecycle, &models, kept_head.snapshot()).unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders() -> Result<()> {
+    use crate::publication::{self, Part};
+    use adapter::{Alternative, AssertionGroup, Branch, Condition, Guard, Instant, Mutation, PutRow};
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_typed::filter::ValidSelect;
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::coord::{DatabaseId, SpaceId};
+
+    const DATABASE: DatabaseId = DatabaseId([7; 16]);
+    const PRINCIPAL: [u8; 32] = [8; 32];
+
+    async fn commit(state: &mut TransactState, buffers: &Arc<BufferPool>, at: u64, ops: Vec<Mutation>) -> Result<()> {
+        let request = GuardedWrite::adapter_admitted(PRINCIPAL, adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, fence_lineage: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let (append, staged) = crate::transact::tests::prepare_typed(state, buffers, &request, at, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let receipt = state.adopt_staged(tx, staged, Arc::clone(append.meta()), append.cut())?;
+        assert_eq!(receipt.outcome, Outcome::Then);
+        Ok(())
+    }
+
+    fn put(place: &[u8], id: u8, from: i64, to: i64) -> Mutation {
+        Mutation::Put { table: table(), row: PutRow {
+            id: vec![id], place: place.to_vec(), units: Default::default(), columns: Default::default(),
+            valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
+            bound_debits: Default::default(),
+        } }
+    }
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, memory);
+    let mut def = TableDef {
+        table: table(), columns: vec![], indexes: vec![], valid_mode: true.into(),
+        expires: false, place_by: None, domain: None,
+    };
+    commit(&mut state, &buffers, 1, vec![Mutation::Define(def.clone())]).await?;
+    commit(&mut state, &buffers, 2, vec![put(b"here", 1, 10, 40), put(b"away", 2, 70, 90)]).await?;
+
+    let predicate = Predicate { places: [b"here".to_vec()].into(), valid: ValidSelect::Present(40), ..every_place(None) };
+    let part = |since, reverse, observe_change| {
+        let absent = Guard::Absent { predicate: predicate.clone() };
+        let unchanged = Guard::Unchanged { predicate: predicate.clone(), since };
+        let mut guards = vec![absent.clone(), unchanged.clone()];
+        if reverse { guards.reverse(); }
+        Part::new(vec![], vec![Mutation::Observe(unchanged.clone())], Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(guards).unwrap()),
+            on_false: vec![Mutation::Observe(if observe_change { unchanged } else { absent })],
+        })).unwrap()
+    };
+    let stage = async |state: &TransactState, part: &Part| -> Result<GuardedWrite> {
+        let (prefix, _) = read_until(state.head(), &buffers, &mut read_admission(4 << 20)?,
+            TransactState::staged_guard_reads(), |reads| state.check_staged_guards(reads, part)).await?;
+        let prefix = prefix.expect("at least one certified guard");
+        let submit = publication::join(LogId::of(DATABASE), RetryIdentity::perpetual([9; 16]).unwrap(), None, [part]).unwrap();
+        GuardedWrite::publication_admitted(PRINCIPAL, submit, [2; 32], None, DecisionVisibility::unrestricted())
+            .reuse_staged_guards([(part, &prefix)])
+    };
+    let judge = async |head: &HeadState, request: &GuardedWrite, time: i64, since: u64| {
+        let adapter = request.adapter.as_ref().unwrap();
+        let mut first = BTreeSet::new();
+        read_keys(head.snapshot().lineage_keys(), &|_| rtdb_value::id::PlacementClass::Home, adapter, &head.meta, &mut first);
+        let seek = predecessor::sought_keys(&predicate, None).pop().unwrap();
+        let mut retried = false;
+        let (result, reads) = read_until(head, &buffers, &mut read_admission(4 << 20)?, first, |reads| {
+            let lookup = receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
+                let assigned = Timestamp(time);
+                let mut pred = ViewPredecessor::read(view, request.key.clone(), adapter, Some(assigned),
+                    crate::typed::placer::declared_place, None, None)?;
+                let decide = |pred: &ViewPredecessor<'_, '_>| SubmitJudge::judge_at(
+                    pred, &adapter.visibility, PRINCIPAL, &adapter.submit, assigned,
+                    |submit| crate::adapter::ordered_fingerprint(adapter, submit, None), |_| Ok(assigned),
+                );
+                let Err(Refusal::ArmObservationsUnread(branch)) = decide(&pred) else { panic!("expected arm read") };
+                pred.read_arm(adapter, branch, Some(assigned), None)?;
+                let rows = pred.visible(&predicate.table, &predicate).unwrap();
+                let ids = rows.iter().filter(|row| predicate.matches(row)).map(|row| row.id[0]).collect::<BTreeSet<_>>();
+                if retried {
+                    assert!(rows.iter().any(|row| row.id == [1]));
+                }
+                let changes = pred.changes(&predicate, Version(since)).unwrap();
+                let images = changes.images.iter().filter(|(_, row)| predicate.matches(row))
+                    .map(|(at, row)| (at.0, row.id[0])).collect::<Vec<_>>();
+                let verdict = decide(&pred).map(|result| {
+                    let Resolution::Validated { branch: selected, .. } = result else { panic!("guard-only decision") };
+                    assert_eq!(selected, branch);
+                    selected
+                });
+                Ok((ids, images, changes.wholesale, verdict))
+            })?;
+            if let Lookup::NeedReads(missing) = &lookup { retried |= missing.contains(&seek); }
+            Ok(lookup)
+        }).await?;
+        let table = predicate.table.table_ref();
+        let iid = crate::typed::placer::row_iid(head.snapshot().lineage_keys(), &rtdb_value::id::PlacementClass::Home,
+            &table, &rtdb_value::place::row_key(b"here", &[1]))?;
+        let subject = rtdb_fold_core::erasure::dependency::subject_digest(&table, iid);
+        let covered = reads.dependencies().iter().any(|entry| rtdb_value::unit_digest::UnitDigest::of(entry).0 == subject);
+        assert_eq!(covered, reads.contains(&seek));
+        let mixed = adapter.submit.selection_guards().any(|guard| matches!(guard, Guard::Unchanged { .. }));
+        assert_eq!(covered, mixed || retried, "the ended row contributes only when its place was read");
+        Ok::<_, Anomaly>((result, retried))
+    };
+
+    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+    masks.close_units([rtdb_value::unit_digest::UnitDigest::of(b"other").0], Timestamp(50));
+    let masked = state.head().with_lineage_erasures(Arc::new(masks));
+    let restored = state.head().meta.restored(rtdb_fold_persisted::history::RestoreRecord {
+        position: 2, cap: Timestamp(40), at: 4, through: 3, marker_commit: Some(Timestamp(70)),
+        root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+    })?;
+    let restored = state.head().clone().with_meta(Arc::new(restored)).with_applied_version(Version(4));
+
+    // Only Absent participates in selection. An invalid prefix must fetch the place
+    // before the chosen arm can reuse it, even with no change postings at all.
+    let split = Part::new(vec![Guard::Absent { predicate: predicate.clone() }],
+        vec![Mutation::Observe(Guard::Unchanged { predicate: predicate.clone(), since: 2 })], None).unwrap();
+    let split = stage(&state, &split).await?;
+    assert_eq!(judge(state.head(), &split, 80, 2).await?,
+        ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
+    assert_eq!(judge(&masked, &split, 80, 2).await?,
+        ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), true));
+    assert_eq!(judge(&restored, &split, 80, 2).await?,
+        ((BTreeSet::new(), vec![], Some(Version(4)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(4) })), true));
+
+    let mut staged = Vec::new();
+    for reverse in [false, true] {
+        let request = stage(&state, &part(1, reverse, false)).await?;
+        let adapter = request.adapter.as_ref().unwrap();
+        assert_eq!(adapter.staged_absent[&predicate].0, 2);
+        assert_eq!(adapter.staged_unchanged[&(predicate.clone(), 1)].0, 2);
+        assert_eq!(judge(state.head(), &request, 80, 1).await?,
+            ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
+
+        assert_eq!(judge(&masked, &request, 80, 1).await?,
+            ((BTreeSet::new(), vec![], None, Ok(Branch::Primary)), false));
+        staged.push(request);
+    }
+
+    commit(&mut state, &buffers, 3, vec![put(b"here", 3, 70, 80)]).await?;
+    for request in &staged {
+        assert_eq!(judge(state.head(), request, 80, 1).await?,
+            (([3].into(), vec![(3, 3)], None, Ok(Branch::Alternative)), false));
+    }
+    for reverse in [false, true] {
+        let future = stage(&state, &part(3, reverse, true)).await?;
+        assert!(future.adapter.as_ref().unwrap().staged_absent.is_empty());
+        assert_eq!(judge(state.head(), &future, 70, 3).await?,
+            (([3].into(), vec![], None, Err(Refusal::AssertFailed { guard: 3, competitor: Some(3) })), false));
+    }
+
+    commit(&mut state, &buffers, 4, vec![Mutation::Retract {
+        table: table(), place: b"here".to_vec(), id: vec![3], from: Some(Instant::At(70)),
+        to: Some(Instant::At(80)), units: Default::default(),
+    }]).await?;
+    for reverse in [false, true] {
+        let deleted = stage(&state, &part(3, reverse, false)).await?;
+        assert!(deleted.adapter.as_ref().unwrap().staged_unchanged.is_empty());
+        assert_eq!(judge(state.head(), &deleted, 100, 3).await?,
+            ((BTreeSet::new(), vec![(4, 3)], None, Ok(Branch::Alternative)), false));
+    }
+
+    def.columns.push(typed::ColumnDef { name: "note".into(), ty: typed::ColumnType::Int64, nullable: true, backfill: None });
+    commit(&mut state, &buffers, 5, vec![Mutation::Define(def)]).await?;
+    assert_eq!(judge(state.head(), &split, 120, 2).await?,
+        ((BTreeSet::new(), vec![(3, 3)], Some(Version(5)), Err(Refusal::AssertFailed { guard: 1, competitor: Some(3) })), true));
+    for request in &staged {
+        assert_eq!(judge(state.head(), request, 120, 1).await?,
+            ((BTreeSet::new(), vec![(3, 3)], Some(Version(5)), Ok(Branch::Alternative)), false));
+    }
+    Ok(())
+}
