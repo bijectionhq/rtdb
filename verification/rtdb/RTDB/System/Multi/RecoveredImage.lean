@@ -5,6 +5,7 @@ import Logkeeper.SealPlan
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Record
 import RTDB.Repr.Catalog
+import RTDB.Query.TypedRange
 
 set_option autoImplicit false
 
@@ -2590,7 +2591,8 @@ theorem Placement.serial_extension {other : Store A D}
     exact newMat
   · rw [newRows, delta, Retained.checkpoint, oldRows]
   · intro tx member request same duration available caughtUp
-    simp only [right.observe bindRight, newRows]
+    simp only [right.observe bindRight]
+    rw [newRows]
     apply absorbed_retry _ newRun.journal.ordered _ _ _ _ tx _ same
     rw [delta]
     exact List.mem_append_left _ member
@@ -2639,7 +2641,8 @@ theorem Placement.serial_decision (placed : Placement line src store i n xs s)
   · simpa [prior, events, Retained.project] using pred
   · simpa [prior, events, Retained.project] using made
   · intro request same duration available caughtUp
-    simp only [placed.observe binding, rows]
+    simp only [placed.observe binding]
+    rw [rows]
     exact absorbed_retry _ (placed.sound binding).1.journal.ordered _ _ _ _ tx member same
 
 /-- Start with a verified send, before choosing a recovery candidate.
@@ -2689,6 +2692,104 @@ theorem serial_packet {M C : Type}
     intro q duration available caughtUp
     rw [placed.observe binding, rows]
   · exact Or.inl ⟨loss, lost, below, terminal, frontier⟩
+
+section Reserve
+
+open Execution.Concurrent (Action serial)
+open RTDB.Query.TypedRange (OrderedGuard GuardCut validate indexed_guard_iff)
+
+/-- Two recorded reserve turns on the same cell, in either caller order.
+Controls can precede the first turn and any number of turns can intervene.
+The index question is a companion observation of the reference cell at
+each cut, not an extra guard accepted by the registered procedure. -/
+theorem Placement.serial_reserve
+    {source : Source B V (Option Int64)} {base : Store (Option Int64) D}
+    {old : Image (Option Int64)} {chunks : List (Chunk V (Option Int64))}
+    (placed : Placement line source base i n chunks old)
+    (binding : Binding base) {cell : CounterCell} {encode : Int64 → V}
+    (route : Multi.Record.ReserveInputs source.producer (Retained.project []) 2 cell encode chunks.flatten)
+    {trace : List (Action (Option Int64))} (valid : Execution.Concurrent.Valid trace)
+    (matchesRun : Execution.Concurrent.events trace = events chunks)
+    {front middle tail : List (Retained.Event (Option Int64))}
+    {first second : Retained.Tx (Option Int64)}
+    (split : events chunks = front ++ (.tx first :: (middle ++ (.tx second :: tail))))
+    (initial : ∀ tx, Retained.Event.tx tx ∉ front) :
+    let machine := Retained.stockMachine (Retained.project []) 2
+    let question : OrderedGuard := ⟨1, 2, none, 1, fun _ _ _ => true⟩
+    let snapshot := fun stock : Int64 =>
+      (⟨[(0, ⟨0, ⟨0, 1⟩, .put stock.toInt⟩)], 0, 0, 0, 0, fun _ => none, fun _ => 0⟩ : GuardCut)
+    let prior := snapshot (machine.run front).2
+    let current := snapshot (machine.run (front ++ [.tx first])).2
+    first.decision = .applied (some 1) ∧ second.decision = .applied none ∧
+    RTDB.Query.TypedRange.route question prior = [] ∧
+    RTDB.Query.TypedRange.route question current = [(1, 0)] ∧
+    validate question prior current = some false ∧
+    validate question prior { current with scope := 1 } = none ∧
+    (∃ pre post, trace = pre ++ post ∧ Execution.Concurrent.events pre = front ++ [.tx first] ∧
+      Execution.Concurrent.events post = middle ++ (.tx second :: tail) ∧
+      ∀ a b, Action.receive a ∈ pre → Action.invoke b ∈ post → b ∈ serial trace →
+        a ∈ serial pre ∧ b ∈ serial post) ∧
+    (∀ duration, Retained.observe (machine.run (front ++ [.tx first])).1
+      (.status first.request.slot) duration true true = .original first.pos (.applied (some 1))) ∧
+    ∀ {next : Store (Option Int64) D} {restored : Image (Option Int64)}
+      {more : List (Chunk V (Option Int64))} {j k t seg : Nat},
+      Placement line source next j k more restored → Binding next → ChainInjective H →
+      (states t).head = .hot seg → i ≤ t → j ≤ t → n ≤ k →
+      ∀ tx ∈ [first, second], ∀ request : Retained.Request, request.slot = tx.request.slot →
+      ∀ duration available caughtUp,
+        let answer := (directory restored.receipts).observe (.retry request) duration available caughtUp
+        answer ≠ .miss ∧ ∀ pos decision, answer = .original pos decision →
+          request = tx.request ∧ pos = tx.pos ∧ decision = tx.decision := by
+  intro machine question snapshot prior current
+  have legal : Retained.ReserveHistory source.producer.orders (Retained.project []) 2 (events chunks) :=
+    (placed.sound binding).1.valid.reserve_history route
+  have before := (Retained.last_unit_prefix legal split).1 initial
+  have after := Retained.last_unit_after_tx legal split
+  obtain ⟨turn, _, _, made⟩ := legal.at_tx split
+  have won := (Retained.reserve_append _ _ _ turn first made).1
+  rw [before] at won
+  have win : first.decision = .applied (some 1) :=
+    won.trans (by decide)
+  have empty := (Retained.last_unit_unique legal split win).2
+  have boundary : events chunks = (front ++ [.tx first]) ++ (middle ++ (.tx second :: tail)) := by
+    simp only [split, List.append_assoc, List.cons_append, List.nil_append]
+  obtain ⟨pre, post, actions, left, right, _, _, order, _⟩ :=
+    placed.concurrent_cut binding valid matchesRun boundary (.status first.request.slot) 0
+  have oldValue : prior = snapshot 2 := congrArg snapshot before
+  have newValue : current = snapshot 1 := congrArg snapshot after
+  refine ⟨win, empty, ?_, ?_, ?_, ?_, ⟨pre, post, actions, left, right, order⟩, ?_, ?_⟩
+  · rw [oldValue] <;> rfl
+  · rw [newValue] <;> rfl
+  · have changed : validate question prior current ≠ some true := by
+      intro quiet
+      have pages := ((indexed_guard_iff _ _ _).mp quiet).2
+      rw [oldValue, newValue] at pages
+      have impossible : ([] : List ((Int × Nat) × Nat)) = [((1, 0), 0)] := congrArg Prod.fst pages
+      cases impossible
+    cases result : validate question prior current with
+    | none =>
+      unfold validate at result
+      have same : prior.scope = current.scope := rfl
+      rw [if_neg (show ¬ prior.scope ≠ current.scope from fun ne => ne same)] at result
+      split at result <;> contradiction
+    | some flag =>
+      cases flag with
+      | false => rfl
+      | true => exact False.elim (changed result)
+  · rfl
+  · intro duration
+    have answer := (legal.at_cut split duration).1
+    rw [before] at answer
+    exact answer
+  · intro next restored more j k t seg replacement rebound inj hot seen later covers tx member
+    obtain ⟨_, _, _, _, _, retry⟩ :=
+      placed.serial_extension replacement binding rebound inj hot seen later covers
+    refine retry tx ?_
+    rw [split]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> simp
+
+end Reserve
 
 /-- Independent openings at any two Hot frontiers along a finite history.
 The endpoints may coincide and the intervening installs need no reader.
@@ -3756,6 +3857,13 @@ end Witnesses
 #print axioms Suffix.miss
 #print axioms Run.physical
 #print axioms Run.extension
+#print axioms Placement.serial_history
+#print axioms Placement.serial_decision
+#print axioms Placement.serial_extension
+#print axioms serial_packet
+#print axioms serial_after_trim
+#print axioms Placement.concurrent_cut
+#print axioms Placement.serial_reserve
 #print axioms Directory.selected_iff
 #print axioms Directory.selected_split
 #print axioms restored_pair
