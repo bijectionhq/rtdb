@@ -12,7 +12,6 @@ open RewriteDrain (successorSession)
 open RewriteDrain.OrdinarySlot
 
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
 
 def successor : Native.Ledger := { registered with revision := 8, epoch := some 4 }
 
@@ -75,8 +74,8 @@ theorem expiry_iff (observed : Nat) (after : Native.Ledger) :
       Native.guard ok "session expiry compares an old renewal"
       return some .expired
     let current ← edit
-    return { renewed with revision := 10, sessions :=
-      current.elim [] (fun state => [(successorSession, state)]) }
+    let updated := current.elim [] (fun state => [(successorSession, state)])
+    return { renewed with revision := 10, sessions := updated }
   change outcome (9 == observed) = .ok after ↔ _
   constructor
   · intro accepted
@@ -136,7 +135,7 @@ theorem authorization :
   refine ⟨reach, rfl, ?_, .release _ 2, .authorize _ 28 (by decide) (Nat.le_refl _) ?_, rfl⟩
   · intro k
     exact ⟨fun h => h 2 24 rfl,
-      fun h i n active => h.trans ((reachable_admission_is_safe reach).2.2 i n active)⟩
+      fun h i n active => Nat.le_trans h ((reachable_admission_is_safe reach).2.2 i n active)⟩
   · intro i n active
     rw [empty] at active
     cases active
