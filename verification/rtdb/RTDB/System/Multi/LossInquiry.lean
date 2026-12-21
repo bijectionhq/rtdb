@@ -202,5 +202,60 @@ theorem stoppedRead (first data : R) {db : Core.Incarnation}
     rw [tip] at page
     exact page.trans ⟨fun h => after.mp ⟨before.1, h⟩, fun h => (after.mpr h).2⟩
 
+open RepeatedFaults (RepairFork survivor interrupted reported24)
+
+/-- Even a page with the very same verification evidence can describe
+the interrupted branch. Only the completed copy supplies a direct reader. -/
+theorem repairedPage {s t : Keeper R} {n floor : Nat} {batch : BatchSeal (List R)}
+    (fork : RepairFork s t n) (hot : t.head = .hot 3)
+    (anchor : (Evidence.committed 3 batch).Installed HistoryA.hash [] t n batch.chain)
+    (lo : 22 ≤ floor) (hi : floor < n) :
+    DirectPage (survivor t n) 3 floor n ∧ ¬ DirectPage (interrupted t) 3 floor n ∧
+    ∃ a : Log.Logkeeper.VerifiedPage HistoryA.hash [] (survivor t n),
+    ∃ b : Log.Logkeeper.VerifiedPage HistoryA.hash [] (interrupted t),
+      a.checkpoint = b.checkpoint ∧ a.checkpoint.through = n ∧
+      a.after = floor ∧ b.after = floor ∧ a.records = b.records ∧
+      a.records = (List.range' (floor+1) (n-floor)).map (history t) := by
+  obtain ⟨root, verified⟩ := anchor.witness
+  let cp : Checkpoint (List R) R := ⟨n, batch.chain, root, .committed 3 batch⟩
+  have good : cp.Verified HistoryA.hash [] (survivor t n) := verified
+  have bad : cp.Verified HistoryA.hash [] (interrupted t) := verified
+  have read : ∀ p, floor < p → p ≤ n → SegmentOpenable (survivor t n) 3 p :=
+    fun p left right => fork.read p (Nat.lt_of_le_of_lt lo left) right
+  have same : (survivor t n).log 3 = history (survivor t n) := by
+    change t.log 3 = history t
+    simp [history, hot]
+  obtain ⟨a, named, offset, bytes, faithful⟩ :=
+    readablePage fork.good.reached good (Nat.le_refl n) (Nat.le_of_lt hi)
+      read (fun p _ _ _ => congrFun same p)
+  have tip : a.checkpoint.through = n := congrArg Checkpoint.through named
+  have valid : a.checkpoint.Verified HistoryA.hash [] (interrupted t) := named.symm ▸ bad
+  let b : Log.Logkeeper.VerifiedPage HistoryA.hash [] (interrupted t) :=
+    ⟨a.checkpoint, valid, a.after, a.records, a.available, a.proofAt⟩
+  exact ⟨⟨read, a, tip, offset, bytes, faithful⟩,
+    fun direct => fork.missing n fork.nonempty (direct.1 n hi (Nat.le_refl _)),
+    a, b, rfl, tip, offset, offset, rfl, faithful⟩
+
+/-- The anchor is the actual writer re-attestation after the second
+successor report. No page, chain equality or repaired state is supplied. -/
+theorem repaired24 {s : Keeper R} (h : ThirdTenure.Input s 22) (first data : R) :
+    let t := reported24 s first data
+    RepairFork s t 24 ∧ DirectPage (survivor t 24) 3 22 24 ∧
+      ¬ DirectPage (interrupted t) 3 22 24 ∧
+      ∃ a : Log.Logkeeper.VerifiedPage HistoryA.hash [] (survivor t 24),
+      ∃ b : Log.Logkeeper.VerifiedPage HistoryA.hash [] (interrupted t),
+        a.checkpoint = b.checkpoint ∧ a.after = 22 ∧ b.after = 22 ∧
+        a.records = [first, data] ∧ b.records = [first, data] := by
+  intro t
+  have fork := RepeatedFaults.freshRepair h first data
+  obtain ⟨one, ⟨_, ready⟩, _⟩ := ThirdTenure.packet (ThirdTenure.initial h) first (by decide)
+  have reach := one.reachable ((ThirdTenure.path h).reachable h.reached)
+  have anchor := (_root_.Logkeeper.RecurringPublication.attest HistoryA.inj reach
+    ready data (by decide)).2.2.2.2.2
+  obtain ⟨yes, no, a, b, eq, _, left, right, same, bytes⟩ :=
+    repairedPage fork ready.hot anchor (Nat.le_refl 22) (by decide)
+  have pair : a.records = [first, data] := bytes.trans (by rfl)
+  exact ⟨fork, yes, no, a, b, eq, left, right, pair, same.symm.trans pair⟩
+
 end
 end RTDB.System.Multi.LossInquiry

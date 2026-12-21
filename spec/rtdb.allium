@@ -537,6 +537,8 @@ invariant EncoderIdentity {
 -- LossInquiry.stoppedRead keeps the acknowledgment and member-three report at 22 through both old voter losses.
 -- A direct verified page from 18 or 20 through 22 requires exactly the fourth delayed accept in this family, even though no old majority remains.
 -- The logical chain witness supplies neither a delivered page nor native signature verification.
+-- LossInquiry.repaired24 derives the writer anchor from the actual second successor report and reuses the same verified records on both sides of the repair interruption.
+-- Only copying before the last source disappears leaves a direct page for 23 and 24.
 -- A register observation and private proposal delivery are still required before projecting the new claim.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
