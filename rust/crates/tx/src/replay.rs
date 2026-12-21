@@ -139,17 +139,13 @@ pub struct Committed {
     pub root_publishes: Option<(Option<RootPublished>, RootPublished)>,
     /// The flush cut whose `FlushCut` is applied and whose `RootPublish` is not.
     pub cut: Option<PendingCut>,
-    /// The catalog the newest root names: the base the next cut writes its page delta against.
-    delta_base: Option<Arc<BoundedCatalog>>,
     /// Opened from a flush root object at its cut's tip, whose `RootPublish` has not been applied: the cut's `FlushCut`
     /// and the publications before that `RootPublish` are already in the root. Cleared by a later `FlushCut` or the
     /// `RootPublish`.
     opened_before_publish: bool,
     /// Whether a catalog publication was applied that neither the opened root nor a later `RootPublish` names.
     unrooted_publication: bool,
-    /// What applied since the newest root, folded from the records themselves (the root's one record,
-    /// `RTDB.Writer.RootLife`): never an image comparison, so a floor the root's own publication or a
-    /// `HistoryFloorRaised` moved is not a change.
+    /// The checkpoint basis and metadata still outside it.
     since_root: SinceRoot,
     /// The newest already-widened durable time fact an applied entry's header folded, from which a writer seated on
     /// this state resumes its offline floor (`WitnessedTime::resume`).
@@ -438,7 +434,6 @@ struct PreparedFold {
     forked: Option<(Uuid, ForkPin)>,
     pending_fork: Option<(ForkedBirth, ForkCatalog)>,
     root_publishes: Option<(Option<RootPublished>, RootPublished)>,
-    delta_base: Option<Arc<BoundedCatalog>>,
     cut: Option<PendingCut>,
     opened_before_publish: bool,
     unrooted_publication: bool,
@@ -452,9 +447,9 @@ impl<'a> ApplyCandidate<'a> {
             transactions: prefix.transactions.clone(), prepared_census: prefix.prepared_census.clone(),
             stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
             pending_fork: prefix.pending_fork,
-            root_publishes: prefix.root_publishes.clone(), delta_base: prefix.delta_base.clone(),
+            root_publishes: prefix.root_publishes.clone(),
             cut: prefix.cut.clone(), opened_before_publish: prefix.opened_before_publish,
-            unrooted_publication: prefix.unrooted_publication, since_root: prefix.since_root,
+            unrooted_publication: prefix.unrooted_publication, since_root: prefix.since_root.clone(),
             witnessed: prefix.witnessed,
         };
         Self { prefix, previous: Some(previous) }
@@ -472,7 +467,6 @@ impl Drop for ApplyCandidate<'_> {
         prefix.forked = previous.forked;
         prefix.pending_fork = previous.pending_fork;
         prefix.root_publishes = previous.root_publishes;
-        prefix.delta_base = previous.delta_base;
         prefix.cut = previous.cut;
         prefix.opened_before_publish = previous.opened_before_publish;
         prefix.unrooted_publication = previous.unrooted_publication;
@@ -519,13 +513,11 @@ impl RootPublished {
     }
 }
 
-/// What the records applied since the newest root did to it, folded from the records themselves: the root's one record
-/// (`RTDB.Writer.RootLife`) observed, never an image compared. A re-publication and a `HistoryFloorRaised` move neither:
-/// the first observes the record again, the second moves only the live CutView floor.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone)]
 struct SinceRoot {
-    /// A catalog event was stepped: the applied catalog is no longer the root's, so it cannot be re-published.
-    catalog: bool,
+    /// The last stored page set, including an inherited fork basis before the first local root.
+    /// This same allocation identifies the catalog installed by opening or publishing the root.
+    delta_base: Option<Arc<BoundedCatalog>>,
     /// Last metadata change still outside the checkpoint, including writes served while a cut uploads.
     metadata: Option<Version>,
 }
@@ -648,13 +640,19 @@ impl Committed {
     }
 
     /// The last stored page set, including an inherited fork basis before the first local root.
-    pub fn delta_base(&self) -> Option<&Arc<BoundedCatalog>> { self.delta_base.as_ref() }
+    pub fn delta_base(&self) -> Option<&Arc<BoundedCatalog>> { self.since_root.delta_base.as_ref() }
 
-    /// The cut already has an image exactly when we opened it and no catalog event has superseded it.
+    /// A root can be reused only while its installed catalog is still the head's catalog.
+    /// Compare after publication has folded its own floor, without rebuilding the checkpoint image.
+    fn catalog_dirty_since_root(&self) -> bool {
+        self.delta_base().is_none_or(|base| !Arc::ptr_eq(base, self.transactions.head().catalog()))
+    }
+
+    /// The cut already has an image exactly when the installed catalog still names it.
     /// Both the writer and replay reuse its bytes and all of its publication facts.
     pub fn publication_at(&self, through: Lsn) -> Option<&RootPublish> {
         self.newest_root().map(|root| &root.root_publish)
-            .filter(|publish| publish.through.0 == through.0 && !self.since_root.catalog)
+            .filter(|publish| publish.through.0 == through.0 && !self.catalog_dirty_since_root())
     }
 
     fn apply_publication(&mut self, lsn: Lsn, publish: RootPublish) -> Result<()> {
@@ -674,7 +672,7 @@ impl Committed {
         if existing.is_some_and(|previous| previous != &publish) {
             return Err(invalid("The publication changes the facts of an existing root"));
         }
-        if self.since_root.catalog && self.newest_root().is_some_and(|root| root.names_root_of(&publish)) {
+        if self.catalog_dirty_since_root() && self.newest_root().is_some_and(|root| root.names_root_of(&publish)) {
             return Err(invalid("The re-published root is not the applied catalog"));
         }
         let mut image = match existing {
@@ -700,12 +698,13 @@ impl Committed {
             Arc::make_mut(&mut image).release_stored_bodies();
             let catalog = image.with_published(publish.t_through, window, root_reader_pin(head, &publish));
             self.transactions.rebase(head.clone().with_catalog(Arc::new(catalog)))?;
-            self.delta_base = Some(Arc::clone(self.transactions.head().catalog()));
         }
         self.cut = None;
         self.unrooted_publication = false;
-        self.since_root.catalog = false;
-        self.since_root.metadata = self.since_root.metadata.filter(|at| *at > publish.frontier);
+        self.since_root = SinceRoot {
+            delta_base: Some(Arc::clone(self.transactions.head().catalog())),
+            metadata: self.since_root.metadata.filter(|at| *at > publish.frontier),
+        };
         let newest = RootPublished { at: lsn, root, root_publish: publish };
         let previous = self.root_publishes.take().and_then(|(older, current)| {
             if current.names_root_of(&newest.root_publish) { older } else { Some(current) }
@@ -714,11 +713,10 @@ impl Committed {
         Ok(())
     }
 
-    /// Whether the head is still the newest root's: a root was applied or opened and nothing since moved the head past
-    /// it. Writer policy (`catalog_due`, `park_as`) reads it; it folds the applied records ([`SinceRoot`]), so a floor
-    /// the root's own publication or a raise moved is not a change (`RTDB.Writer.RootLife.image_floor_free`).
+    /// Whether the newest root still covers both the catalog and the head metadata.
     pub fn names_newest_root(&self) -> bool {
-        self.root_publishes.is_some() && self.cut.is_none() && self.since_root == SinceRoot::default()
+        self.root_publishes.is_some() && self.cut.is_none()
+            && !self.catalog_dirty_since_root() && self.since_root.metadata.is_none()
     }
 
     /// Certify an unchanged complete prefix without moving it into replay.
@@ -825,10 +823,9 @@ impl Committed {
             root_publishes,
             root_history: Default::default(),
             cut: None,
-            delta_base,
             opened_before_publish: false,
             unrooted_publication: false,
-            since_root: SinceRoot::default(),
+            since_root: SinceRoot { delta_base, metadata: None },
             witnessed: None,
             tail: None,
             archived_frames: BTreeMap::new(),
@@ -894,7 +891,7 @@ impl Committed {
                 }));
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
-                state.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
+                state.since_root.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
                 state.require_depth(cold)?;
                 Ok(state)
             }
@@ -1177,7 +1174,7 @@ impl Committed {
         state.pending_fork = pending_fork;
         if state.root.is_none() && forked.is_some() {
             // The child's first cut writes its pages as a delta over the inherited catalog.
-            state.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
+            state.since_root.delta_base = Some(Arc::clone(state.transactions.head().catalog()));
         }
         let scope = db_log.seat().map(|seat| seat.log.scope());
         let cell = scope.as_ref().map(|scope| scope.cell.as_str());
@@ -1412,7 +1409,10 @@ impl Committed {
     async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>, batch: Option<&EntryBatch>) -> Result<()> {
         self.prepared_census = None;
         self.prepared_census = self.prepare_census(lsn, entry).await?;
-        if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)? {
+        // A covered event needs no preparation. Loading its leaves would replace the opened catalog.
+        if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.sections)?
+            && !self.rooted_catalog(lsn)
+        {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
@@ -1506,16 +1506,12 @@ impl Committed {
     async fn install_restore_census(&mut self, version: Version, restored: HeadState) -> Result<()> {
         let census = self.take_prepared_census(version)?;
         let restored = restored.with_census(census);
-        self.transactions.rebase(restored)?;
-        self.since_root.catalog = true;
-        Ok(())
+        self.transactions.rebase(restored)
     }
 
     fn install_edited_census(&mut self, version: Version) -> Result<()> {
         let census = self.take_prepared_census(version)?;
-        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))?;
-        self.since_root.catalog = true;
-        Ok(())
+        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
     }
 
     fn install_lineage_mask(
@@ -1533,9 +1529,7 @@ impl Committed {
             head.with_folded_lineage_mask(version, erases, census)
         };
         let meta = head.meta.with_instant_series(series);
-        self.transactions.rebase(head.with_meta(Arc::new(meta)))?;
-        self.since_root.catalog = true;
-        Ok(())
+        self.transactions.rebase(head.with_meta(Arc::new(meta)))
     }
 
     fn take_prepared_census(&mut self, version: Version) -> Result<rtdb_fold_persisted::census::CensusFold> {
@@ -1553,9 +1547,7 @@ impl Committed {
     /// Steps the catalog, whose touched tables `make_resident` already loaded.
     fn step_catalog(&mut self, version: Version, event: CatalogEvent) -> Result<()> {
         let stepped = self.transactions.head().step(version, &event)?;
-        self.transactions.rebase(stepped)?;
-        self.since_root.catalog = true;
-        Ok(())
+        self.transactions.rebase(stepped)
     }
 
     /// The first frame applied over no root fixes the offset.

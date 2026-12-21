@@ -1092,6 +1092,87 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
 
 
 
+#[tokio::test]
+async fn catalog_replacement_invalidates_an_empty_boundary_publication() -> Result<()> {
+    use crate::replay::{Committed, StagedBatch, StagedFrame};
+    use logkeeper_contract::{Lsn, Replication};
+    use rtdb_catalog::publish::RootPublish;
+    use rtdb_fold_persisted::{catalog::roots, sections::{FlushCut, RootPublish as Publication}};
+    use rtdb_format::log_record::ContinuingRecord;
+    use rtdb_log::segment_log::{Entry, SegmentLog};
+    use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
+
+    let catalogs = crate::follower::tests::test_catalogs();
+    let db = uuid::Uuid::from_bytes([7; 16]);
+    let empty = roots::empty(db, &catalogs);
+    let before = Cut { basis: Basis::new(db.into_bytes(), 1), system_time: Timestamp(10) };
+    let meta = empty.meta.advance(before)?;
+    let window = meta.readable_window();
+    let image = catalogs.checkpoint(empty.catalog(), &meta)?;
+    let through = RootLsn(1);
+    let (root, sealed) = roots::write_root(&image, empty.catalog(), through, &catalogs.store).await?;
+    let publish = RootPublish {
+        through, frontier: Version(1), root: root.digest, fold: sealed.fold_digest(through)?,
+        codec: 1, chain: [1; 32], t_through: before.system_time,
+        reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+    };
+    let beacon = |sections| Entry {
+        epoch: WriterEpoch(1), witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+        record: ContinuingRecord::Beacon, sections,
+    };
+    let boundary = |end| rtdb_history::Entry::single(&FlushCut::Boundary { end: RootLsn(end), through_tx: None });
+    let open = || Committed::from_root_object(db, &catalogs, window, publish.clone());
+    let mut restored = open().await?;
+    assert!(restored.names_newest_root());
+    let original = restored.transactions.head().clone();
+    restored.transactions.rebase(original.localize_fork_pages().await?)?;
+    assert!(!restored.names_newest_root());
+    assert!(restored.publication_at(Lsn(1)).is_none());
+    restored.transactions.rebase(original)?;
+    assert!(restored.names_newest_root());
+    restored.apply(Lsn(2), beacon(boundary(1)?), 0).await?;
+    assert_eq!(restored.publication_at(Lsn(1)), Some(&publish));
+    restored.apply(Lsn(3), beacon(boundary(2)?), 0).await?;
+    assert!(restored.publication_at(Lsn(1)).is_none());
+
+    let mut staged = Committed::over(empty.with_meta(Arc::new(meta)), &catalogs, window, Lsn(2), None).await?;
+    assert!(staged.publication_at(Lsn(1)).is_none());
+    let publication = || rtdb_history::Entry::single(&Publication(publish.clone()));
+    staged.apply(Lsn(2), beacon(publication()?), 0).await?;
+    assert!(staged.names_newest_root());
+
+    let table = TableRef::new("public", "docs");
+    let mut erase = request(b"boundary-erase").decode()?;
+    erase.then = Effects::rows(vec![RowEffect::Erase {
+        table: table.clone(), ids: vec![EntityId::Integer(1)], permit_digest: None,
+    }]);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(
+        Arc::clone(&catalogs.store), 4 << 20, Arc::clone(&catalogs.monotonic),
+    ));
+    let (append, write) = prepare_typed(&staged.transactions, &buffers, &erase, 3, None).await?;
+    let cut = append.cut();
+    let meta = Arc::clone(append.meta());
+    let (batch, sections) = StagedBatch::from_decision(append)?;
+    let mut entry = beacon(sections.clone());
+    let log = SegmentLog::aligned(db, Replication::Standard);
+    let frame = StagedFrame { at: Lsn(3), entry: &mut entry, charge: 0, batch: &batch, write: &write, meta: &meta, cut };
+    assert!(staged.apply_staged_group(&log, &mut [frame])?.is_some());
+
+    let mut replayed = open().await?;
+    replayed.apply(Lsn(2), beacon(boundary(1)?), 0).await?;
+    assert!(replayed.apply(Lsn(3), beacon(sections), 0).await?.is_some());
+    for state in [&staged, &replayed] {
+        assert_eq!(state.transactions.head().catalog().last_erase(&table), Some(Version(3)));
+        assert!(state.publication_at(Lsn(1)).is_none());
+    }
+    let error = replayed.apply(Lsn(4), beacon(publication()?), 0).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+    assert_eq!(error.message.as_deref(), Some("The re-published root is not the applied catalog"));
+    assert_eq!(replayed.head, Lsn(3));
+    assert!(replayed.publication_at(Lsn(1)).is_none());
+    Ok(())
+}
+
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
