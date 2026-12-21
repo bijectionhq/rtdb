@@ -30,6 +30,11 @@ Rejections: a crash before the barrier can be installed by no register and
 reads nothing; an earlier winner keeps the slot; the first image's root
 selects no three-table catalog; a missing or torn table withholds the whole
 image; the writer's claim reused by another boot reads nothing.
+
+A cold boot does not know the cut either. `coldRead` selects the latest
+published cut with a winner from the durable register family; once a
+later publication exists the image through 13 is never selected
+(`superseded`). Root-page custody is the named premise `PageCustody`.
 -/
 
 namespace RTDB.System.Multi.WinnerReopen
@@ -90,6 +95,42 @@ theorem staleWinner (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S
       none := by
   rw [reopen_winner hash enc c boot _ won, ← read_current hash enc c boot]
   exact SecondImage.staleRoot hash enc c boot boot db through table f s.disk
+
+/-! Durable selection among cuts. -/
+
+/-- The register family of one database and the cuts it published, in
+publication order. Both are durable; the boot supplies neither. -/
+structure Family where
+  disk : Disk
+  roots : Nat → Register Nat
+  cuts : List Nat
+
+/-- The latest published cut whose register holds a winner. -/
+def latest (roots : Nat → Register Nat) : List Nat → Option Nat
+  | [] => none
+  | n :: rest => (latest roots rest).orElse fun _ =>
+      if (roots n).winner.isSome then some n else none
+
+def Family.slot (f : Family) (n : Nat) : Survivor := ⟨f.disk, f.roots n⟩
+
+/-- The cold read of a boot: the cut comes from the durable family, the
+pages from the store for that cut, and only then is the root reopened. -/
+def coldRead (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R) (boot : Nat)
+    (f : Family) (pages : Nat → CheckpointPages Nat) : Option (Contents M S R) :=
+  (latest f.roots f.cuts).bind fun n => reopen hash enc c boot (f.slot n) (pages n)
+
+theorem latest_last (roots : Nat → Register Nat) (xs : List Nat) {m d : Nat}
+    (won : (roots m).winner = some d) : latest roots (xs ++ [m]) = some m := by
+  induction xs with
+  | nil => simp [latest, won]
+  | cons n rest ih => simp [latest, ih, Option.orElse]
+
+theorem coldRead_last (hash : Bytes → Nat) (enc : Encoding) (c : TableCodecs M S R) (boot : Nat)
+    (f : Family) (pages : Nat → CheckpointPages Nat) {xs : List Nat} {m d : Nat}
+    (cuts : f.cuts = xs ++ [m]) (won : (f.roots m).winner = some d) :
+    coldRead hash enc c boot f pages = reopen hash enc c boot (f.slot m) (pages m) := by
+  unfold coldRead
+  rw [cuts, latest_last f.roots xs won, Option.bind_some]
 
 section Customer
 
@@ -288,6 +329,39 @@ theorem reusedBoot (k : Customer hash enc c) (d : Disk) (later : Nat)
     checkedRead hash enc c later k.checked d = none :=
   SecondImage.staleBoot hash enc c later k.checked d (fun same => fresh same.symm)
 
+/-! Root-page custody and the cold selection. -/
+
+/-- Environment premise, by name: for the winner root the store returns
+the pages the flush wrote. Safety (`Installed.safe`) does not need it. -/
+abbrev PageCustody (k : Customer hash enc c) (pages : CheckpointPages Nat) : Prop :=
+  pages = checkpointPages hash enc k.catalog
+
+theorem Installed.readableUnder {k : Customer hash enc c} {s : Survivor} (h : Installed k s)
+    (boot : Nat) {pages : CheckpointPages Nat} (custody : PageCustody k pages) :
+    Readable k boot s pages := by
+  subst custody
+  exact h.readable boot
+
+/-- While the image's cut is the latest published one, every later boot
+selects it from the durable family and reopens exactly its contents. -/
+theorem coldReopened (k : Customer hash enc c) (f : Family) (pages : Nat → CheckpointPages Nat)
+    {xs : List Nat} (cuts : f.cuts = xs ++ [k.through]) (h : Installed k (f.slot k.through))
+    (custody : PageCustody k (pages k.through)) (boot : Nat) :
+    coldRead hash enc c boot f pages = some k.contents := by
+  rw [coldRead_last hash enc c boot f pages cuts h.winner]
+  exact h.readableUnder boot custody
+
+/-- No fallback. Once a later publication `m` holds a winner, the durable
+selection is `m`, and a boot reads that cut, never the image through 13. -/
+theorem superseded (k : Customer hash enc c) (f : Family) (pages : Nat → CheckpointPages Nat)
+    {xs : List Nat} {m d : Nat} (cuts : f.cuts = xs ++ [k.through, m])
+    (won : (f.roots m).winner = some d) (boot : Nat) :
+    latest f.roots f.cuts = some m ∧
+      coldRead hash enc c boot f pages = reopen hash enc c boot (f.slot m) (pages m) := by
+  have shape : f.cuts = (xs ++ [k.through]) ++ [m] := by simp [cuts]
+  exact ⟨by rw [shape]; exact latest_last f.roots _ won,
+    coldRead_last hash enc c boot f pages shape won⟩
+
 /-! Publication at 17 and coverage at 18. -/
 
 open RootPublication (covered_iff)
@@ -329,5 +403,10 @@ end Customer
 #print axioms tornTable
 #print axioms reusedBoot
 #print axioms covered
+#print axioms latest_last
+#print axioms coldRead_last
+#print axioms Installed.readableUnder
+#print axioms coldReopened
+#print axioms superseded
 
 end RTDB.System.Multi.WinnerReopen
