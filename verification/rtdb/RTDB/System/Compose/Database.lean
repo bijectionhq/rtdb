@@ -2,6 +2,7 @@ import RTDB.Core.Fold
 import RTDB.Log.Port
 import RTDB.System.Compose.Resources
 import RTDB.System.Multi.RecoveredImage
+import RTDB.System.Multi.RootPublication
 import RTDB.Writer.Session
 
 set_option autoImplicit false
@@ -76,6 +77,56 @@ structure Journal (Value : Type) where
   recoveryDb : Option Nat := none
 
 open Multi.RecoveredImage in
+/-- A quiet flush can incorporate one later catalog publication into
+the object for the covered cut. Only the exact four control positions
+are eligible. The writer's two section decoders authenticate the table
+group and the positioned root pair. The table reader additionally gives
+the catalog operation itself. No transaction, pin or erase step can be
+silently incorporated. The stored page is still opened independently. -/
+structure Incorporated {V A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+    {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
+    (journal : Journal V) (line : Log.Logkeeper.Timeline H d0 key states)
+    (src : Source (Slot V) V A) (store : Multi.RecoveredImage.Store A D)
+    (i through : Nat) (xs : List (Chunk V A)) (m : Material)
+    (ref : _root_.Logkeeper.Composition.RootRef Nat D) where
+  plan : Multi.RootPublication.Plan
+  publication : Multi.RootPublication.Publication line src store i plan
+    ⟨m, Core.Resolve.Retained.project (events xs)⟩ ref
+  tip : plan.id.through = through
+  start : plan.start = through + 1
+  group : plan.tables = [src.table]
+  suffix : (journal.view.history.drop through).take 4 =
+    (historySlots (states publication.j) through (through + 4)).map Prod.fst
+  own : Slot V → Option (Nat × _root_.Logkeeper.Ideal.BatchSeal D)
+  transaction : Nat
+  seal : _root_.Logkeeper.Ideal.BatchSeal D
+  cut : own (_root_.Logkeeper.Ideal.history (states publication.j) (through + 1)) =
+    some (transaction, seal)
+  endAt : seal.last = through
+  chain : seal.chain = ref.chain
+  attested : publication.evidence = .committed publication.segment seal
+  readTable : Slot V → Option (Nat × Repr.Catalog.Publication)
+  table : publication.table = fun r => (readTable r).map Prod.fst
+  output : Repr.Catalog.Publication
+  file : readTable (_root_.Logkeeper.Ideal.history (states publication.j) (through + 2)) =
+    some (src.table, output)
+  version : Nat
+  logical : src.basis.version (through + 2) = some version
+  before : Material
+  prior : materialize src xs = some before
+  clear : before.owed = []
+  unpinned : before.pins = []
+  replacement : Repr.Catalog.File
+  single : output.outputs = [replacement]
+  base : output.base = publication.frontier
+  high : replacement.last = transaction
+  adjacent : output.tail = some ⟨before.catalog.hot.flushed, transaction⟩
+  markers : output.dropMarkersBelow = none
+  erase : output.absorbsErase = none
+  admitted : change src.db src.table before ⟨version, .catalog (.publication output)⟩ = some m
+
+
+open Multi.RecoveredImage in
 /-- Evidence for the cursor projection of an opened checkpoint.
 The history equality is a correspondence obligation, never a request to
 fetch trimmed slots. The serving path retains the particular decoded image. -/
@@ -94,11 +145,25 @@ inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop whe
       (binding : Binding store) (read : Opened store ref)
       (same : journal.view.history.take through =
         (historySlots (states i) 0 through).map Prod.fst) : Checkpoint journal through
+  | incorporated {A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+      {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
+      {line : Log.Logkeeper.Timeline H d0 key states}
+      {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
+      {i : Nat} {xs : List (Chunk V A)} {m : Material}
+      {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+      (injective : _root_.Logkeeper.Ideal.ChainInjective H)
+      (scope : journal.recoveryDb = some src.db)
+      (prior : Multi.RecoveredImage.Run line src i through xs)
+      (flush : Incorporated journal line src store i through xs m ref)
+      (binding : Binding store) (read : Opened store ref)
+      (same : journal.view.history.take through =
+        (historySlots (states i) 0 through).map Prod.fst) : Checkpoint journal through
 
 theorem Checkpoint.named {V : Type} {journal : Journal V} {through : Nat}
     (cert : Checkpoint journal through) : journal.recoveryDb ≠ none := by
   cases cert with
   | opened _ scope _ _ _ _ _ _ => simp [scope]
+  | incorporated _ scope _ _ _ _ _ => simp [scope]
 
 inductive Command where
   | claim (guard : Writer.Guard) (expect : Option Nat)

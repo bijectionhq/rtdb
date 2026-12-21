@@ -17,6 +17,9 @@
 -- Directory answers at that historical cut include unavailable and behind outcomes.
 -- A retry at a placed directory compares its target journal slot with the installed end.
 -- A fresh follower may install an opened winning checkpoint for that exact journal prefix.
+-- An own flush may include one catalog file admission after its covered prefix.
+-- The sealed tip, single table publication, RootPublish and RootCovered must be the four committed successor controls in that order.
+-- The reader consumes these controls without admitting the same file twice and cannot skip a transaction or mask change.
 -- Its recovery database must be the one named by the target incarnation's journal.
 -- Even an identical list of packets cannot supply a missing database binding.
 -- Ordinary replay cannot cross a trimmed gap from genesis.
