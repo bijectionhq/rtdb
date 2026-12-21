@@ -1079,6 +1079,8 @@ With only a claim and a transaction at 32 and 33, the unpublished boundary still
 `SuccessorFlush.native` derives the same schedule at any opened predecessor end n with k decisions after the claim, not only 30 with one.
 Settlement publishes through n at n+k+5 and covers at n+k+6, Own occupies n+k+7, and its root is published at n+k+10 and covered at n+k+11.
 The Own frontier n+k+6 differs from the frozen newest decision n+k+2 (`SuccessorFlush.frontier`).
+`SuccessorCapacity` charges that schedule k+11 keeper slots, one stream version per slot, no head version and no slot for packet frames (`charged`, `batched`, `versioned`, `carried`).
+A cutoff at n+k+10 lands the Own publication but never its cover (`oneShort`), and the capacity-two rotation lands only boundary and claim (`shortRotation`).
 Successful publication requires its own records, and interrupted publication leaves work pending.
 A matching head or report count supplies no discharge.
 

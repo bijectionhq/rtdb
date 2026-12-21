@@ -122,5 +122,6 @@ import RTDB.System.Multi.OrdinaryReplay
 import RTDB.System.Multi.SecondImage
 import RTDB.System.Multi.SeatRecovery
 import RTDB.System.Multi.SuccessorFlush
+import RTDB.System.Multi.SuccessorCapacity
 import RTDB.System.Multi.ReaderCensus
 import RTDB.System.Multi.DurableRegister
