@@ -1,3 +1,4 @@
+import RTDB.Reclaim.Native
 import RTDB.System.Multi.ReaderEnrollment
 import RTDB.System.Multi.RetirementRead
 import RTDB.System.Multi.NativeCustody
@@ -100,18 +101,15 @@ theorem interleaving (db other : Core.Incarnation) :
         .error .notInstalled) ∧
       ReaderDuty.Due (ReaderDuty.seat after 3) 3 other 0 ∧
       ¬ Eligible run.input (ReaderDuty.seat after 3) 11 := by
-  obtain ⟨both, after, enter, leave, due, blocked⟩ := ReaderEnrollment.concurrent run db other
-  have epoch : after.epoch = some 2 := by
-    classical
-    have entered : both.epoch = some 2 := by
-      have step := (apply_sound enter).2.2
-      rw [LiveProtection.observed db] at step
-      simp only [draft] at step
-      all_goals repeat (first | contradiction | split at step)
-      all_goals cases step <;> rfl
-    have step := (apply_sound leave).2.2
-    simp only [draft] at step
-    split at step <;> cases step <;> exact entered
+  let both := ReaderEnrollment.together db other 0
+  let after := ReaderEnrollment.remaining db other 0
+  obtain ⟨enter, leave, _, due⟩ := ReaderEnrollment.overlap db other 0
+  have epoch : after.epoch = some 2 := rfl
+  have first : ReaderDuty.Due both 1 db 0 := ⟨rfl, rfl, rfl⟩
+  have second : ReaderDuty.Due both 3 other 0 := ⟨rfl, rfl, rfl⟩
+  have blocked := competing run (s := both) (first := 1)
+    (root := ⟨.session other, replayTarget 0⟩) rfl first leave
+    (by decide : (3 : Nat) ≠ 1) second rfl (by decide) (by decide)
   obtain ⟨install, fenced, kept, bound⟩ :=
     ReaderDuty.install (next := 3) (apply_sound leave).1 epoch (by decide)
   refine ⟨eligible run db, stale_reacquire (s := afterRelease db) (after := 0)
@@ -137,6 +135,32 @@ theorem projection (db : Core.Incarnation) :
   obtain ⟨_, _, _, floor, obj, tail, _⟩ := LawfulReclamation.floor_projection auth.permission
   exact ⟨auth.eligible, rfl, floor, (floor_iff run head auth.held auth.release).mp auth.eligible,
     (residual_iff run head auth.held auth.release).mp auth.eligible, obj, tail⟩
+
+/-- The selected replay cancellation leaves the native registration
+covering zero. Even closing its independently indexed local slot and
+draining once can leave a second operation outstanding. Slot zero is
+the local index for a singleton observation stream, not a root ID. -/
+theorem cessation_gap :
+    let db := run.gates.db
+    let events : List Reclaim.Native.LocalEdit :=
+      [.admitSlot, .beginIO, .beginIO, .close, .drain]
+    let localRun := fun edits : List Reclaim.Native.LocalEdit =>
+      Reclaim.Exec.Observations.replay (edits.map (Reclaim.Native.LocalEdit.event 0))
+    Compose.Ledger.Next (some ⟨6, LiveProtection.census db⟩)
+      (.update 6 none (.release 1 .released)) (some ⟨7, releasedGraph db⟩) ∧
+    ¬ ReaderDuty.Due (releasedGraph db) 1 db 0 ∧
+    Eligible run.input (releasedGraph db) 11 ∧
+    Reclaim.apply (afterRelease db) none (.retain (.session db) 3 (replayTarget 0)) =
+      .error .belowFloor ∧
+    (LiveProtection.current db).sessions = [(db, .active ⟨2, [⟨0, none⟩]⟩)] ∧
+    localRun events = some { slots := [⟨0, 1, true⟩], usedSlots := [0] } ∧
+    localRun (events ++ [.drop]) = none ∧
+    localRun (events ++ [.drain, .drop]) = some { usedSlots := [0] } ∧
+    localRun (events ++ [.drain, .drop, .admitSlot]) = none := by
+  intro db events localRun
+  obtain ⟨cancel, gone, active⟩ := LiveProtection.active_after_release db
+  exact ⟨cancel, gone, eligible run db, (interleaving run db db).2.1, active,
+    rfl, rfl, rfl, rfl⟩
 
 /-- In the ordinary L0 branch even an already decoded pair needs direct
 access to the old file. This tree is separate from the packed run. -/

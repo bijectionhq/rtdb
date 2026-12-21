@@ -40,6 +40,9 @@ Neither a logical floor nor a journal decision establishes physical cleanup.
 [Retirement authority](../../verification/rtdb/RTDB/System/Multi/RetirementAuthority.lean) binds the selected replay census to the writer database at the final edit.
 For a matched release at fifteen, the floor-eleven invariant tests the dependencies remaining after removing only that reader.
 A second session admitted before cancellation survives a writer change, while the same request after completion falls below the floor.
+The unchanged native registration still covers zero.
+With two local operations in flight, closing and draining once leaves the slot occupied.
+A second drain permits dropping it, and its index remains unavailable for reuse.
 The [ordinary L0 tree](../../verification/rtdb/RTDB/System/Multi/MultiCatalog.lean) still requires the predecessor file for a direct read.
 The separate packed example uses Logkeeper `docs/endgame/CONTRACT.md` §§1 and 4 (rulings 2, 4 and 5) and a received checkpoint.
 Voter two can still serve seven through eleven after voter one trims and the sealed predecessor drops.
