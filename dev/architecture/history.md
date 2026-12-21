@@ -20,6 +20,14 @@ The nonempty put at physical position two has version 42 on the imported basis.
 The comparison covers its receipt after the last grant at 46, even when standalone collection has retired historical reads at 42.
 It does not reconstruct the application table from the receipt, identify a native adapter call with an embedded submission, or simulate a linked export.
 
+## Replay of a decoded suffix
+
+[NonemptySuffix](../../verification/rtdb/RTDB/System/Multi/NonemptySuffix.lean) factors guarded installation at the actual intermediate material and receipt directory.
+The version interval counts controls, and the application fold takes the operations of each transaction in order, even when two decisions agree.
+The [transaction owner](transaction.md) supplies the direct outcome opening used with an intact entry and its installed stamp.
+The [history rules](../../spec/history.allium) still require the authenticated stream and legal packet endpoints.
+The six-member example uses an untrimmed delivery from birth and gives no right to reopen a trimmed prefix.
+
 ## Scope and invariants
 
 The whole-packet recovery model in [CheckpointCuts](../../verification/rtdb/RTDB/System/Multi/CheckpointCuts.lean) separates the writer partition from page boundaries.

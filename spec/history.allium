@@ -17,6 +17,7 @@
 -- A fold boundary alone does not authorize publication inside an atomic packet.
 -- For a contiguous logical suffix, every control consumes a version and every transaction requires a vacant live slot at its own predecessor.
 -- A missing version or repeated slot defeats this guarded reconstruction even when a total receipt fold could still return rows.
+-- At an occupied slot the original stamp survives a later mask, while comparison requires an intact body and the corresponding owner opening.
 
 -- A reader retaining the verified delivery through three before trim can replay from birth to six.
 -- With no intervening trim the birth reader can instead open positions one through six at the later sample.

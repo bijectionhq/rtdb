@@ -1,3 +1,4 @@
+import RTDB.System.Multi.DurableOutcome
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.ReceiptReplay
 import RTDB.System.Multi.RecoveredRetry
@@ -49,8 +50,7 @@ def arms (items : Chunk V A) : List (Retained.Tx A × List (Core.Op V)) :=
 theorem arms_split (left right : Chunk V A) (tx : Retained.Tx A) (ops : List (Core.Op V)) :
     arms (left ++ .tx tx ops :: right) = arms left ++ (tx, ops) :: arms right := by
   unfold arms
-  rw [List.filterMap_append]
-  rfl
+  rw [List.filterMap_append] <;> rfl
 
 /-- Logical versions, including every control. The caller separately authenticates
 the stream basis and the physical packet endpoints. -/
@@ -216,5 +216,135 @@ theorem resume_installed {physical target : Nat} {bytes : List B}
 #print axioms hole
 #print axioms install_of_valid
 #print axioms resume_installed
+
+/-- Neither a hidden birth state nor a producer lookup can affect this run. -/
+theorem independent (birth : Material) (producer : Multi.Record.Producer V A) :
+    install { src with birth, producer } base after through items =
+      install src base after through items := rfl
+
+theorem empty (src : Source B V A) (base : Material × Directory A) (after through : Nat) :
+    install src base after through [] = if after = through then some base else none := by
+  by_cases same : after = through
+  · subst through
+    simp [install, spans] <;> rfl
+  · simp [install, spans, same]
+
+/-- Apply the operations actually recorded, with the original transaction as
+context. A decision alone need not determine these writes. -/
+def applyArms {S : Type} (step : S → Retained.Tx A → Core.Op V → S)
+    (start : S) (xs : Chunk V A) : S :=
+  (arms xs).foldl (fun s arm => arm.2.foldl (fun acc op => step acc arm.1 op) s) start
+
+theorem installed_effects {S : Type} (step : S → Retained.Tx A → Core.Op V → S) (start : S)
+    (ran : install src base after through (left ++ .tx tx ops :: right) = some out) :
+    applyArms step start (left ++ .tx tx ops :: right) =
+      applyArms step (ops.foldl (fun acc op => step acc tx op) (applyArms step start left)) right ∧
+    out.2.lookup tx.request.slot = some ⟨tx.pos, tx.time,
+      if (events [right]).any (masks tx) then none else
+        some ⟨tx.request, tx.decision, tx.units⟩⟩ := by
+  refine ⟨?_, installed_row ran⟩
+  unfold applyArms
+  rw [arms_split, List.foldl_append, List.foldl_cons]
+
+
+open Multi.DurableOutcome
+
+/-- Only use the stamp of the installed, still comparable occurrence.
+The owner opening must come from the same authenticated record. -/
+def readOutcome (d : Directory A) (slot : Retained.Slot) (fields : RecordFields A) :=
+  (d.lookup slot).bind fun entry =>
+    entry.body.bind fun _ => recover aligned slot entry.pos entry.time fields
+
+theorem installed_outcome
+    (ran : install src base after through (left ++ .tx tx ops :: right) = some out)
+    (fp : Core.Digest) (ordered : tx.admittedAt ≤ tx.time) :
+    readOutcome out.2 tx.request.slot (encodeRecord tx fp none) =
+      if (events [right]).any (masks tx) then none else some (Body.ofTx tx fp none none) := by
+  unfold readOutcome
+  rw [installed_row ran]
+  cases (events [right]).any (masks tx) with
+  | true => rfl
+  | false => exact recover_record tx fp none aligned rfl rfl ordered
+
+noncomputable section
+
+open Multi.Record.ExampleA
+
+private def itemsA : Chunk Nat Nat := front Command ++ back Command
+private def baseA : Material × Directory Nat := (emptyMaterial, directory (Retained.project []))
+private def resultA : Material × Directory Nat :=
+  (emptyMaterial, directory (Retained.project (events [itemsA])))
+
+private theorem installedA :
+    install (sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer)
+      baseA 40 46 itemsA = some resultA := by
+  have valid := (Multi.Record.valid_append Multi.Record.ExampleA.producer
+    (Retained.project []) (front Command) (back Command)).mpr ⟨first Command, second Command⟩
+  exact install_of_valid (src := sourceA (Multi.Record.ExampleA.codec Command)
+    Multi.Record.ExampleA.producer) (m := emptyMaterial) (next := emptyMaterial)
+    (after := 40) (through := 46) (coherent []) valid rfl rfl
+
+/-- The selected untrimmed page supplies all six frames, including the claim.
+The direct owner opening is a typed correspondence, independent of the page codec.
+No request is reconstructed from a batch key. -/
+theorem birth_install (fp : Core.Digest) :
+    let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
+    let bytes := (HistoryA.birthPage Multi.Record.ExampleA.row).records
+    let tx := issued 2 42 100 90
+    ∃ items : Chunk Nat Nat, ∃ out : Material × Directory Nat,
+      (pageFrames source.basis source.openFrame 0 bytes).bind
+        (fun fs => fs.mapM (source.codec.read source.basis)) = some items ∧
+      resumePage source.basis source.openFrame source.codec (advance source) linkedA 0 6
+        (emptyMaterial, directory (Retained.project [])) bytes = some out ∧
+      install source (emptyMaterial, directory (Retained.project [])) 40 46 items = some out ∧
+      arms items = [(tx, [effect 10]), (issued 3 43 120 90, []), (issued 4 44 160 150, []),
+        (issued 5 45 200 190, [effect 11]), (issued 6 46 220 190, [])] ∧
+      applyArms (fun acc t op => (t.pos, op) :: acc) [] items =
+        [(45, effect 11), (42, effect 10)] ∧
+      readOutcome out.2 tx.request.slot (encodeRecord tx fp none) =
+        some (Body.ofTx tx fp none none) ∧
+      ∀ input : Multi.Record.Input Nat Nat, input.turn.request.slot = tx.request.slot →
+        input.append? out.2.resumeState = none := by
+  intro source bytes tx
+  have opened : pageFrames source.basis source.openFrame 0 bytes =
+      some (beforeFrames ++ afterFrames) := by rfl
+  have decoded : (beforeFrames ++ afterFrames).mapM (source.codec.read source.basis) =
+      some itemsA := by rfl
+  let pre : Chunk Nat Nat := [.control 41 .noop]
+  let post : Chunk Nat Nat := .tx (issued 3 43 120 90) [] :: back Command
+  have ran : install source baseA 40 46 (pre ++ .tx tx [effect 10] :: post) =
+      some resultA := installedA
+  refine ⟨itemsA, resultA, ?_, ?_, installedA, rfl, rfl, ?_, ?_⟩
+  · rw [opened]
+    exact decoded
+  · exact resume_installed (src := source) (linked := linkedA) (target := 6)
+      rfl opened rfl decoded installedA
+  · exact installed_outcome (left := pre) (right := post) (tx := tx) (ops := [effect 10])
+      ran fp (by change (90 : Core.Time) ≤ 100; decide)
+  · exact no_second_append (left := pre) (right := post) (tx := tx) (ops := [effect 10]) ran
+
+/-- Replacing the empty keyed application at 43 by a control preserves the
+flattened operations and the version interval, but changes the installed slot. -/
+theorem empty_turn :
+    let control : Chunk Nat Nat := [.control 41 .noop, .tx (issued 2 42 100 90) [effect 10],
+      .control 43 .noop] ++ back Command
+    let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
+    let slot := (req 3).slot
+    (arms itemsA).flatMap Prod.snd = (arms control).flatMap Prod.snd ∧
+      ∃ keyed silent, install source baseA 40 46 itemsA = some keyed ∧
+        install source baseA 40 46 control = some silent ∧
+        keyed.2.lookup slot ≠ none ∧ silent.2.lookup slot = none := by
+  intro control source slot
+  refine ⟨rfl, resultA, (emptyMaterial, (events [control]).foldl Directory.step baseA.2),
+    installedA, ?_, ?_, rfl⟩
+  · rfl
+  · change some (α := Entry Nat) ⟨43, 120, some ⟨req 3, .applied 43, []⟩⟩ ≠ none
+    exact nofun
+
+end
+
+#print axioms installed_outcome
+#print axioms birth_install
+#print axioms empty_turn
 
 end RTDB.System.Multi.RecoveredImage.NonemptySuffix
