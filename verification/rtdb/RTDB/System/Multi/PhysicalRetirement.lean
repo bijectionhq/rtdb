@@ -318,6 +318,45 @@ theorem repair_steps :
       (repair18 row boundary b suffix) :=
   (repair_prefix row boundary b suffix 12 (Nat.le_refl _)).1
 
+/-- The projections consulted by delayed delivery and restart. None
+requires replaying the contents of the preceding publication packets. -/
+structure TrimFrame (s : Sys Nat Nat R Nat) : Prop where
+  loss : s.lost 2 = none
+  closed : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩
+  firstBase : s.trimBase 1 2 = 7
+  thirdBase : s.trimBase 3 2 = 7
+  live : s.keys 2 = .live 2
+  kept : s.dropped 2 = false
+
+private theorem packetFrame (n : Nat) :
+    TrimFrame (controlState row boundary b suffix n) := by
+  unfold controlState
+  induction n - 8 with
+  | zero => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | succ _ h => exact ⟨h.loss, h.closed, h.firstBase, h.thirdBase, h.live, h.kept⟩
+
+private theorem repairFrame (n : Nat) :
+    let t := repair row boundary b suffix n
+    TrimFrame t ∧ t.Present 1 2 ∧ t.acc 1 2 = 22 := by
+  induction n with
+  | zero =>
+    have h := packetFrame row boundary b suffix 22
+    have ready := SuccessorRun.readyAt row boundary b suffix 22 (by decide)
+    exact ⟨⟨h.loss, h.closed, h.firstBase, h.thirdBase, h.live, h.kept⟩,
+      ⟨ready.present₁.1, ready.present₁.2⟩, ready.first⟩
+  | succ _ ih =>
+    obtain ⟨h, present, accepted⟩ := ih
+    exact ⟨⟨h.loss, h.closed, h.firstBase, h.thirdBase, h.live, h.kept⟩,
+      ⟨present.1, present.2⟩, accepted⟩
+
+theorem repaired_slots :
+    let t := repair18 row boundary b suffix
+    TrimFrame t ∧ t.gen 2 = some liveGen ∧ t.Present 1 2 ∧ t.acc 1 2 = 22 ∧
+      t.Present 3 2 ∧ t.acc 3 2 = 18 := by
+  obtain ⟨h, first, tip⟩ := repairFrame row boundary b suffix 12
+  obtain ⟨_, gen, third, _, prefixLen, _⟩ := repair_prefix row boundary b suffix 12 (Nat.le_refl _)
+  exact ⟨h, gen, first, tip, third, prefixLen⟩
+
 /-- Only the last full sample may be used. Even an earlier full bound
 is discarded if the injected extra query gets an incomplete quorum.
 A reply on the trim RPC itself is a different observation. -/
