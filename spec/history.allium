@@ -1043,6 +1043,8 @@ rule RecordInPlaceRestore {
     -- Only the first restore omits its predecessor, and each later marker and commit instant strictly advances.
     -- Feed eviction preserves the original predecessor alongside the compact link.
     -- Snapshot opening checks the compact and whole records as one chain from birth and rejects a cap inside any earlier undone interval.
+    -- A compact link's optional data instant must survive projection through its feed marker unchanged.
+    -- Version zero carries no instant and an untimed cap encodes absence, never an explicit lower timestamp endpoint.
     -- RestoreChain admits a typed database and an optional positive starting marker.
     -- A page's signed entries, continuation and end are checked against that admitted chain start.
     -- An in-place restore records a RestoreLink chaining to the previous restore head so cuts strictly inside (cap, marker) are refused Undone.

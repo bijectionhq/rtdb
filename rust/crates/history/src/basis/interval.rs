@@ -63,8 +63,13 @@ pub open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> UndoneSpan>(
 }
 
 impl RestoreLink {
+    pub open spec fn canonical(self) -> bool {
+        self.cap_time matches Some(cap) ==> self.cap.0 > 0 && cap.0 != i64::MIN
+    }
+
     pub open spec fn successor(prior: Option<RestoreLink>, named: Option<u64>, next: RestoreLink) -> bool {
         &&& next.cap.0 < next.marker.0
+        &&& next.canonical()
         &&& next.marker_commit is Some
         &&& next.cap_time matches Some(cap) ==> cap.0 < next.marker_commit.unwrap().0
         &&& match prior {
@@ -190,6 +195,9 @@ impl RestoreLink {
         let Some(time) = self.marker_commit else { return false };
         if self.cap.0 >= self.marker.0 { return false; }
         if let Some(cap) = self.cap_time {
+            // The compact record must round-trip through the same mark
+            // as its full record. Neither sentinel carries a data instant.
+            if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }
             if cap.0 >= time.0 { return false; }
         }
         match (prior, named) {

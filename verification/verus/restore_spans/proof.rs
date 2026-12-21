@@ -283,6 +283,34 @@ fn install(
     reopened
 }
 
+/// A compact record cannot contain a time that the live restore loses
+/// when it forms a feed marker. This law applies even to malformed input.
+fn cap_round_trip(prior: Option<RestoreLink>, named: Option<u64>, stored: RestoreLink) {
+    let opened = stored.mark();
+    let live = opened.link(stored.marker_commit);
+    let allowed = stored.follows(prior, named);
+    let inserted = live.follows(prior, named);
+    assert(live.canonical());
+    assert(stored.canonical() <==> live == stored);
+    assert(allowed <==> inserted && live == stored);
+    let reported = opened.cap_time_micros();
+    assert(allowed ==> stored.cap_time == match reported { Some(t) => Some(Timestamp(t)), None => None });
+}
+
+/// A compact record with a timed genesis could move a time query past
+/// the first restore while a feed would report no cap time at all.
+fn impossible_genesis() {
+    let mark = RestoreMark { position: 0, cap: Timestamp(10), at: 4 };
+    let saved = mark.link(Some(Timestamp(20)));
+    let altered = RestoreLink { cap_time: Some(Timestamp(10)), ..saved };
+    let writer = saved.follows(None, None);
+    let reopened = altered.follows(None, None);
+    let reported = altered.mark().cap_time_micros();
+    assert(writer && !reopened);
+    assert(reported is None && altered.cap_time is Some);
+    assert(5 <= altered.cap_time.unwrap().0 && saved.cap_time is None);
+}
+
 }
 
 fn main() {}

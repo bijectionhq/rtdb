@@ -1234,6 +1234,12 @@ mod tests {
         let mut detached = original.clone();
         detached.restores[0].previous_marker = None;
         assert!(Lineage::try_decode(&detached.encode_to_vec()).is_err());
+        let mut timed_genesis = original.clone();
+        timed_genesis.evicted_restore[0].position = Some(0);
+        assert!(Lineage::try_decode(&timed_genesis.encode_to_vec()).is_err());
+        let mut explicit_sentinel = original.clone();
+        explicit_sentinel.evicted_restore[0].cap = Some(i64::MIN);
+        assert!(Lineage::try_decode(&explicit_sentinel.encode_to_vec()).is_err());
         let mut partial = original;
         partial.restores[0].position = Some(5);
         assert!(Lineage::try_decode(&partial.encode_to_vec()).is_err());

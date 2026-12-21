@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly.",
   "flags": [
     "--edition",
     "2024",
@@ -44,7 +44,9 @@
     "proof::chain::advance": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::visit": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-    "proof::install": "verification/verus/restore_spans/proof.rs"
+    "proof::install": "verification/verus/restore_spans/proof.rs",
+    "proof::cap_round_trip": "verification/verus/restore_spans/proof.rs",
+    "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs"
   },
   "controls": {
     "hide_cap": {
@@ -383,6 +385,40 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timed_genesis": {
+      "defect": "A compact restore makes a time claim for genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }",
+          "replace": "if cap.0 == i64::MIN { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "explicit_min": {
+      "defect": "A compact restore accepts two encodings for an absent instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "find": "if self.cap.0 == 0 || cap.0 == i64::MIN { return false; }",
+          "replace": "if self.cap.0 == 0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/interval.rs",
+          "function": "follows",
           "category": "postcondition not satisfied"
         }
       ]
