@@ -306,13 +306,13 @@ pub fn initial_position_from_lookup(
                 range_ref.range_id
             ));
         }
-        if intersects_selection(&range_ref.range_id.interval, selection)
-            && !cursors.iter().any(|c: &RangeCursor| c.range_id == range_ref.range_id)
-        {
+        if intersects_selection(&range_ref.range_id.interval, selection) {
             cursors.push(range_ref.start_cursor.clone());
         }
     }
+    // Stable ordering keeps the first lookup cursor even if a later copy differs.
     cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
+    cursors.dedup_by(|a, b| a.range_id == b.range_id);
     Ok(FeedPosition::new(cursors))
 }
 
@@ -786,13 +786,14 @@ impl PoolFeed {
         // A stationary live range is sampled once per page, even without a watermark.
         let mut sampled = FeedHorizons::new();
         let mut advanced = false;
-
+        // Every slot before index is sampled. A moving More keeps its turn.
+        let mut index = 0;
         while remaining > 0 {
-            let Some((index, cursor)) = pos.cursors.iter().enumerate()
-                .find(|(_, cursor)| !sampled.contains_key(&cursor.range_id))
-            else {
-                break;
-            };
+            let Some(cursor) = pos.cursors.get(index) else { break };
+            if sampled.contains_key(&cursor.range_id) {
+                index += 1;
+                continue;
+            }
 
             let read_limit = if rtdb_effects::buggify!("pool_feed::short_range_read") { 1 } else { remaining };
             let read_result = self.source.read(cursor, read_limit).await;
@@ -875,6 +876,7 @@ impl PoolFeed {
                             });
                         }
                         sampled.insert(cursor.range_id.clone(), page.complete_through_us);
+                        index += 1;
                     } else {
                         validate_more_range(&cursor.range_id, &next_cursor)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
@@ -883,9 +885,13 @@ impl PoolFeed {
                     }
                 }
                 RangePageEnd::Successors { ranges, start_cursors } => {
-                    let (next_pos, _activated) =
+                    let (next_pos, activated) =
                         expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
+                    // Surviving keys below the drain were sampled. An activated merge
+                    // can sort earlier, even when it came from pending_merges.
+                    let first = activated.iter().fold(&cursor.range_id, std::cmp::min);
+                    index = next_pos.cursors.partition_point(|c| &c.range_id < first);
                     advanced |= next_pos != pos;
                     pos = next_pos;
                 }
@@ -1665,6 +1671,37 @@ mod tests {
         assert_eq!(futures::poll!(&mut run), std::task::Poll::Ready(FeedEnd::Cancelled));
     }
 
+    #[tokio::test]
+    async fn cancellation_waits_for_an_in_flight_delivery_before_reading_again() {
+        let id = range_id(b"", None, 1);
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&id, 1)],
+            BTreeMap::from([(id.clone(), MockRange::new(1, vec![advance(b"a", 1, 1, 1)]))]),
+        ));
+        let subscription = FeedSubscription::new(
+            Arc::new(PoolFeed::new(source.clone())), vec![interval(b"", None)], None,
+            SubscriptionConfig { page_limit: 1, ..SubscriptionConfig::default() },
+        );
+        let cancellation = CancellationToken::new();
+        let release = tokio::sync::Notify::new();
+        let gate = &release;
+        let run = subscription.run(cancellation.clone(), |page| {
+            assert_eq!(page.position.cursors, vec![cursor(&id, 2)]);
+            async move {
+                gate.notified().await;
+                true
+            }
+        });
+        tokio::pin!(run);
+
+        assert!(futures::poll!(&mut run).is_pending());
+        cancellation.cancel();
+        assert!(futures::poll!(&mut run).is_pending());
+        release.notify_one();
+        assert_eq!(futures::poll!(&mut run), std::task::Poll::Ready(FeedEnd::Cancelled));
+        assert_eq!(*source.read_log.lock(), vec![(id.clone(), 1)]);
+    }
+
     #[test]
     fn feed_position_v2_is_compact_and_preserves_live_and_pending_cursors() {
         let position = FeedPosition {
@@ -1805,6 +1842,55 @@ mod tests {
             Err(FeedPollError::MalformedFrame { .. })
         ));
         assert!(changes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn idle_ranges_keep_first_lookup_cursors_and_resample_on_the_next_page() {
+        let ids: Vec<_> = (0..256_u16).map(|key| {
+            range_id(&key.to_be_bytes(), Some(&(key + 1).to_be_bytes()), 1)
+        }).collect();
+        let mut refs: Vec<_> = ids.iter().rev().map(|id| range_ref(id, 7)).collect();
+        refs.push(range_ref(&ids[0], 99));
+        let ranges = ids.iter().map(|id| (id.clone(), MockRange::new(7, Vec::new()))).collect();
+        let source = Arc::new(MockSource::new(refs, ranges));
+        let feed = PoolFeed::new(source.clone());
+        let selection = [interval(b"", None)];
+        let page = feed.read_page(&selection, None, 1).await.unwrap();
+        assert_eq!(page.end, FeedPageEnd::CaughtUp);
+        assert_eq!(*source.read_log.lock(), ids.iter().map(|id| (id.clone(), 7)).collect::<Vec<_>>());
+        assert_eq!(page.horizons, ids.iter().cloned().map(|id| (id, None)).collect::<FeedHorizons>());
+
+        source.append(&ids[0], advance(&0_u16.to_be_bytes(), 1, 1, 1));
+        let next = feed.read_page(&selection, Some(&page.position), 1).await.unwrap();
+        assert_eq!(next.end, FeedPageEnd::More);
+        assert_eq!(next.position.cursors[0], cursor(&ids[0], 8));
+        assert_eq!(next.changes.len(), 1);
+        assert_eq!(source.read_log.lock().len(), ids.len() + 1);
+    }
+
+    #[tokio::test]
+    async fn earlier_activation_rewinds_without_rereading_an_idle_range() {
+        let early = range_id(b"a", Some(b"b"), 2);
+        let idle = range_id(b"b", Some(b"c"), 1);
+        let drained = range_id(b"c", Some(b"d"), 1);
+        let tail = range_id(b"d", None, 1);
+        let mut terminal = MockRange::new(1, Vec::new());
+        terminal.successors = Some(vec![range_ref(&early, 9)]);
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&idle, 1), range_ref(&drained, 1), range_ref(&tail, 1)],
+            BTreeMap::from([
+                (idle.clone(), MockRange::new(1, Vec::new())),
+                (drained.clone(), terminal),
+                (early.clone(), MockRange::new(9, vec![advance(b"a", 1, 1, 1)])),
+                (tail.clone(), MockRange::new(1, vec![advance(b"d", 2, 2, 1)])),
+            ]),
+        ));
+        let page = PoolFeed::new(source.clone()).read_page(&[interval(b"", None)], None, 2).await.unwrap();
+        assert_eq!(*source.read_log.lock(), vec![
+            (idle.clone(), 1), (drained, 1), (early.clone(), 9), (early.clone(), 10), (tail.clone(), 1),
+        ]);
+        assert_eq!(page.position.cursors, vec![cursor(&early, 10), cursor(&idle, 1), cursor(&tail, 2)]);
+        assert_eq!(page.end, FeedPageEnd::More);
     }
 
     #[tokio::test]

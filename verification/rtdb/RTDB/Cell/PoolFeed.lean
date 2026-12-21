@@ -43,10 +43,10 @@ delivered as Continuity::Reset { Gap } and never advanced past silently`.
 
 Modelling choices: a range is a natural (`RangeId` names `(interval, birth_view)`); a cursor's opaque `at` is a
 natural; the client interval enters only through the three oracles of `Client`, which the code computes from
-`FeedInterval`. The code sorts the cursors by range after an expansion; every law here is about membership, so the
-order is not modelled. `expand_drained`'s refusal of a terminal page whose `ranges` and `start_cursors` disagree is a
-precondition: the model takes the start cursors. The idle set of `read_page` (a stalled live read is not asked again in
-the page) and the page limit are loop scheduling, not modelled; the stalled replay is (`readStep`). The duplicate-seal
+`FeedInterval`. The traversal laws use natural order for range order and a permutation for the final sort.
+The expansion laws themselves need only membership. `expand_drained`'s refusal of a terminal page whose `ranges` and `start_cursors` disagree is a
+precondition: the model takes the start cursors. The traversal uses page-local sample membership, independent of timestamp availability.
+The limit controls when the schedule stops and does not bound zero-examination replies. The duplicate-seal
 step (`seal_step`) is `shells/seal-evidence.json`'s.
 -/
 
@@ -359,6 +359,136 @@ theorem a_pending_merge_waits_on_a_live_predecessor {overlap : RangeId → Range
   simp only [expanded] at hc ⊢
   obtain ⟨l, hl, ho⟩ := List.any_eq_true.mp (List.mem_filter.mp hc).2
   exact ⟨l, List.mem_append_left _ hl, ho⟩
+
+/-! ## Live page traversal
+
+The prefix is the part of the actual sorted cursor vector before the index.
+Only membership in the page's horizon map licenses a skip.
+-/
+
+def SampledPrefix (sampled : RangeId → Bool) (pre : List Cursor) : Prop :=
+  ∀ c ∈ pre, sampled c.range = true
+
+theorem skip_sampled_prefix {sampled : RangeId → Bool} {pre : List Cursor}
+    (seen : SampledPrefix sampled pre) (rest : List Cursor) :
+    (pre ++ rest).find? (fun c => !sampled c.range) = rest.find? (fun c => !sampled c.range) := by
+  induction pre with
+  | nil => rfl
+  | cons c cs ih =>
+    have head := seen c (by simp)
+    have tail : SampledPrefix sampled cs := fun d hd => seen d (List.mem_cons_of_mem _ hd)
+    rw [List.cons_append, List.find?_cons, ih tail]
+    simp [head]
+
+theorem skip_for_every_suffix_iff (sampled : RangeId → Bool) (pre : List Cursor) :
+    (∀ rest : List Cursor, (pre ++ rest).find? (fun c => !sampled c.range) =
+      rest.find? (fun c => !sampled c.range)) ↔ SampledPrefix sampled pre := by
+  refine ⟨fun skip => ?_, fun seen => skip_sampled_prefix seen⟩
+  have empty : pre.find? (fun c => !sampled c.range) = none := by simpa using skip []
+  intro c hc
+  have noHit := List.find?_eq_none.mp empty c hc
+  cases h : sampled c.range <;> simp [h] at noHit ⊢
+
+theorem stationary_extends_prefix {sampled : RangeId → Bool} {pre : List Cursor}
+    (seen : SampledPrefix sampled pre) (current : Cursor) :
+    SampledPrefix (fun r => decide (r = current.range) || sampled r) (pre ++ [current]) := by
+  intro c hc
+  rcases List.mem_append.mp hc with h | h
+  · simp [seen c h]
+  · have eq : c = current := by simpa using h
+    simp [eq]
+
+theorem moving_more_keeps_turn {sampled : RangeId → Bool} {pre : List Cursor}
+    (seen : SampledPrefix sampled pre) {current next : Cursor} (fresh : sampled current.range = false)
+    (same : next.range = current.range) (rest : List Cursor) :
+    (pre ++ next :: rest).find? (fun c => !sampled c.range) = some next := by
+  rw [skip_sampled_prefix seen]
+  simp [List.find?_cons, same, fresh]
+
+/-- Fold the drained identity together with exactly the starts activated by expansion. -/
+private theorem first_bounds (drained : RangeId) (ready : List Cursor) :
+    let first := ready.foldl (fun r c => min r c.range) drained
+    first ≤ drained ∧ ∀ c ∈ ready, first ≤ c.range := by
+  induction ready generalizing drained with
+  | nil => simp
+  | cons c cs ih =>
+    obtain ⟨le, tail⟩ := ih (min drained c.range)
+    refine ⟨Nat.le_trans le (Nat.min_le_left _ _), ?_⟩
+    intro d hd
+    rcases List.mem_cons.mp hd with rfl | h
+    · exact Nat.le_trans le (Nat.min_le_right _ _)
+    · exact tail d h
+
+private theorem partition_member (first : RangeId) (xs : List Cursor) (c : Cursor)
+    (h : c ∈ xs.takeWhile (fun d => decide (d.range < first))) :
+    c ∈ xs ∧ c.range < first := by
+  induction xs with
+  | nil => simp at h
+  | cons d ds ih =>
+    by_cases earlier : d.range < first
+    · simp only [List.takeWhile_cons, earlier, decide_true, ite_true] at h
+      rcases List.mem_cons.mp h with rfl | tail
+      · exact ⟨by simp, earlier⟩
+      · obtain ⟨mem, lt⟩ := ih tail
+        exact ⟨List.mem_cons_of_mem _ mem, lt⟩
+    · simp [List.takeWhile_cons, earlier] at h
+
+/-- The partition point splits the sorted expansion just before the first key
+at least as large as the minimum drain or activation.
+Even an activation from the old pending list can move that boundary left. -/
+theorem expansion_preserves_sampled_prefix {sampled : RangeId → Bool} {pre rest : List Cursor}
+    {current : Cursor} (seen : SampledPrefix sampled pre)
+    (ordered : ∀ c ∈ rest, current.range ≤ c.range)
+    (cl : Client) (pending starts sorted : List Cursor)
+    (perm : sorted.Perm
+      (expanded cl.overlap cl.inClient ⟨pre ++ current :: rest, pending⟩ current.range starts).cursors) :
+    let live := liveAfter ⟨pre ++ current :: rest, pending⟩ current.range
+    let ready := (addPending cl.inClient live pending starts).filter
+      (fun c => !blockedBy cl.overlap live c)
+    let first := ready.foldl (fun r d => min r d.range) current.range
+    SampledPrefix sampled (sorted.takeWhile (fun c => decide (c.range < first))) := by
+  intro live ready first c hc
+  obtain ⟨drainBound, readyBound⟩ := first_bounds current.range ready
+  obtain ⟨mem, lt⟩ := partition_member first sorted c hc
+  have member : c ∈ live ++ ready := perm.mem_iff.mp mem
+  rcases List.mem_append.mp member with old | new
+  · have earlier := Nat.lt_of_lt_of_le lt drainBound
+    have oldMem : c ∈ pre ++ current :: rest := (List.mem_filter.mp old).1
+    rcases List.mem_append.mp oldMem with h | h
+    · exact seen c h
+    rcases List.mem_cons.mp h with eq | tail
+    · exact False.elim ((Nat.ne_of_lt earlier) (congrArg Cursor.range eq))
+    · exact False.elim ((Nat.not_lt_of_ge (ordered c tail)) earlier)
+  · exact False.elim ((Nat.not_lt_of_ge (readyBound c new)) lt)
+
+/-- Index accounting for a finite page prefix.
+Each ordinary slot advances once, a moving reply stays, and a terminal reply
+repositions by binary search. Charge only actual backwards distance to rescans. -/
+inductive TraversalCost : Nat → Nat → Nat → Nat → Prop where
+  | start : TraversalCost 0 0 0 0
+  | advance {i visits replies rewind} : TraversalCost i visits replies rewind →
+      TraversalCost (i + 1) (visits + 1) replies rewind
+  | moving {i visits replies rewind} : TraversalCost i visits replies rewind →
+      TraversalCost i (visits + 1) (replies + 1) rewind
+  | terminal {i visits replies rewind} (next : Nat) : TraversalCost i visits replies rewind →
+      TraversalCost next (visits + 1) (replies + 1) (rewind + (i - next))
+
+theorem traversal_visit_bound {i visits replies rewind : Nat}
+    (trace : TraversalCost i visits replies rewind) :
+    visits ≤ i + replies + rewind := by
+  induction trace <;> omega
+
+theorem idle_traversal (live : List Cursor) :
+    TraversalCost live.length live.length 0 0 := by
+  induction live with
+  | nil => exact .start
+  | cons _ _ ih => exact .advance ih
+
+theorem an_earlier_activation_cannot_be_skipped :
+    let live : List Cursor := [⟨1, 9⟩, ⟨2, 1⟩, ⟨4, 1⟩]
+    let fresh := fun c : Cursor => decide (c.range ≠ 2)
+    live.find? fresh = some ⟨1, 9⟩ ∧ (live.drop 1).find? fresh = some ⟨4, 1⟩ := by
+  decide
 
 /-! ## The initial position -/
 

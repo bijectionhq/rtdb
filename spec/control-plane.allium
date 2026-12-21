@@ -1048,6 +1048,11 @@ entity PoolEnvelopeReader {
 }
 
 entity PoolFeed {
+    -- A live page reads the first unsampled live range in range order while its examination budget remains.
+    -- A moving More retains its turn, and a stationary live More samples the range even without a timestamp.
+    -- Only a sampled prefix may be skipped, and activation reopens the search at any earlier successor.
+    -- Pending merges do not take turns, and each new page starts without samples.
+    -- Exhausting the budget reports More even on the last range.
     -- The feed classifies ended heads for lifecycle notifications and carries the keeper's head details, including split child digests.
     -- Terminal replay verifies the selected terminal evidence.
     -- A selected advance with malformed standing data fails the feed read.
