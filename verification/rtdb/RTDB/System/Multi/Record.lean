@@ -782,6 +782,71 @@ theorem empty_arm_control :
     change forged = [] at wrong
     cases wrong
 
+/-- The two original turns used by last_unit_orders, with the actual
+    selected lists. The protected point opens at two successive heads.
+    Neither a guessed turn result nor a Serialized hypothesis is needed. -/
+theorem reserve_race (cell : CounterCell) :
+    ∃ (producer : Producer Int64 (Option Int64)) (items : List (Item Int64 (Option Int64) Nat)),
+      producer.orders = Retained.raceOrders 3 4 none ∧
+      (items.map Item.events).flatten = Retained.raceEvents 3 4 none ∧
+      Valid producer (Retained.project []) items ∧
+      Nonempty (ReserveInputs producer (Retained.project []) 2 cell id items) := by
+  let put : Core.Op Int64 := .put cell.table cell.iid cell.valid 1
+  let a : Retained.Tx (Option Int64) := ⟨Retained.raceRequest 3, 3, 3, .applied (some 1), [], 3⟩
+  let b : Retained.Tx (Option Int64) := ⟨Retained.raceRequest 4, 4, 4, .applied none, [], 4⟩
+  let first : Input Int64 (Option Int64) :=
+    ⟨Retained.raceTurn 3 ⟨1, 2, 2⟩ 3 3 (some 1), [put], 2⟩
+  let second : Input Int64 (Option Int64) :=
+    ⟨Retained.raceTurn 4 ⟨1, 3, 3⟩ 4 4 none, [], 3⟩
+  let producer : Producer Int64 (Option Int64) :=
+    ⟨(2, 2), fun p => if p = 3 then some first else if p = 4 then some second else none⟩
+  let items : List (Item Int64 (Option Int64) Nat) := [.tx a [put], .tx b []]
+  refine ⟨producer, items, ?_, rfl, ⟨⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩, ?_⟩
+  · funext pos
+    by_cases three : pos = 3
+    · simp [Producer.orders, producer, Retained.raceOrders, three, first]
+    · by_cases four : pos = 4 <;>
+        simp [Producer.orders, producer, Retained.raceOrders, three, four, second]
+  · refine ⟨⟨1, 2, (fun k => if k = 1 then some (.inl ()) else
+        if k = 2 then some (.inr (cell.table, cell.iid)) else none),
+        rfl, rfl, fun _ cut _ _ => .ok (some (if cut.pos = 2 then 2 else 1)), ?_⟩⟩
+    intro left t effects right i split found
+    cases left with
+    | nil =>
+      change [Item.tx a [put], .tx b []] = Item.tx t effects :: right at split
+      cases split
+      change some first = some i at found
+      cases found
+      refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
+      · intro key value _ opened
+        change (Except.ok (some (2 : Int64)) : Except ProgramRefusal (Option Int64)) = .ok value at opened
+        cases opened
+        rfl
+      · intro r used _ _
+        cases used
+        rw [select_opening]
+        exact ⟨rfl, rfl⟩
+    | cons prev rest =>
+      cases rest with
+      | nil =>
+        change [Item.tx a [put], .tx b []] = prev :: Item.tx t effects :: right at split
+        cases split
+        change some second = some i at found
+        cases found
+        refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
+        · intro key value _ opened
+          change (Except.ok (some (1 : Int64)) : Except ProgramRefusal (Option Int64)) = .ok value at opened
+          cases opened
+          rfl
+        · intro r used _ _
+          cases used
+          rw [select_opening]
+          exact ⟨rfl, rfl⟩
+      | cons next rest =>
+        have size := congrArg List.length split
+        simp only [items, List.length_cons, List.length_nil, List.length_append] at size
+        omega
+
 end Reserve
 
 #print axioms Valid.reserve_step
