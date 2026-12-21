@@ -3,12 +3,42 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_fold_persisted::live::Boundary;
-use rtdb_fold_persisted::sections::FlushCut;
+use rtdb_fold_persisted::sections::{BATCH_SEAL_BYTES, FlushCut};
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::position::TransactionKey;
 use super::replay_order;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// The required position of an own cut and the logical version it
+/// freezes. Both are sampled before requesting the committed batch seal.
+pub struct OwnTip {
+    base: Lsn,
+    at: Lsn,
+    through_tx: Version,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl OwnTip {
+        pub closed spec fn sample(&self) -> (Lsn, Version, Lsn) { (self.at, self.through_tx, self.base) }
+    }
+}
+
+impl OwnTip {
+    /// An own cut can use only a seal committing the sampled tip itself.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if last.0 + 1 == self.sample().0.0 && previous.0 < last.0 <= commit.0
+                && self.sample().2.0 <= previous.0 + 1 {
+            Some(FlushCut::Own { through_tx: self.sample().1, seal })
+        } else { None },
+    ))]
+    pub fn section(self, previous: Lsn, last: Lsn, commit: Lsn, seal: [u8; BATCH_SEAL_BYTES]) -> Option<FlushCut> {
+        let interior = FrameSegment::Interior { base: self.base };
+        if interior.sealed(self.at, previous, last, commit).is_err() { return None; }
+        Some(FlushCut::Own { through_tx: self.through_tx, seal })
+    }
+}
 
 /// The two genesis facts that determine what can open a segment.
 /// Both the writer and a seated replay derive them from the active segment.
@@ -79,10 +109,25 @@ impl SegmentStart {
         Ok(live.section(owed))
     }
 
+    /// An own cut comes after a record in this writer's segment. Refuse
+    /// exhaustion and a tip below the base before asking for a seal.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        if applied.0 < self.genesis().0 { out == Err(BoundaryError::Misplaced) }
+        else if applied.0 == u64::MAX { out == Err(BoundaryError::Exhausted) }
+        else { out matches Ok(tip) && tip.sample() == (Lsn((applied.0 + 1) as u64), through_tx, Lsn(self.genesis().0)) },
+    ))]
+    pub fn own_tip(self, applied: Lsn, through_tx: Version) -> Result<OwnTip, BoundaryError> {
+        if !matches!(self.opening(applied), Some(SegmentOpening::Written)) {
+            return Err(BoundaryError::Misplaced);
+        }
+        let Some(next) = replay_order::following(applied.0) else { return Err(BoundaryError::Exhausted); };
+        Ok(OwnTip { base: self.base, at: Lsn(next), through_tx })
+    }
+
     /// Position a record using the same physical base as the writer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if at.0 < self.genesis().0 { FrameSegment::Unknown }
-            else if at.0 > self.genesis().0 { FrameSegment::Interior }
+            else if at.0 > self.genesis().0 { FrameSegment::Interior { base: Lsn(self.genesis().0) } }
             else { FrameSegment::First {
                 boundary: if self.genesis().1 && self.genesis().0 > 0 {
                     Some(Lsn((self.genesis().0 - 1) as u64))
@@ -91,7 +136,7 @@ impl SegmentStart {
     ))]
     pub(super) fn locate(self, at: Lsn) -> FrameSegment {
         if at.0 < self.base.0 { return FrameSegment::Unknown; }
-        if at.0 > self.base.0 { return FrameSegment::Interior; }
+        if at.0 > self.base.0 { return FrameSegment::Interior { base: self.base }; }
         let boundary = if self.continues && self.base.0 > 0 {
             Some(Lsn(self.base.0 - 1))
         } else {
@@ -107,8 +152,8 @@ impl SegmentStart {
 pub(super) enum FrameSegment {
     #[cfg_attr(not(verus_keep_ghost), default)]
     Unknown,
-    /// The frame is not its segment's first.
-    Interior,
+    /// The frame is not its segment's first. Keep the base to check the start of an own batch.
+    Interior { base: Lsn },
     /// The frame is its segment's first; `boundary` is the end of the sealed segment it continues, when it continues one.
     First { boundary: Option<Lsn> },
 }
@@ -190,18 +235,47 @@ pub(super) fn covered(position: Version, frontier: Option<Version>) -> bool {
     matches!(frontier, Some(root) if position.0 <= root.0)
 }
 
+impl FrameSegment {
+    /// An own batch must be nonempty, committed and end at the physical
+    /// predecessor. A seated reader also knows where the batch may start.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if last.0 == u64::MAX { Err(BoundaryError::Exhausted) }
+            else if last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0 && (
+                self is Unknown || (self matches Self::Interior { base } && base.0 <= previous.0 + 1)
+            ) { Ok(()) }
+            else { Err(BoundaryError::Misplaced) },
+    ))]
+    pub(super) fn sealed(self, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn) -> Result<(), BoundaryError> {
+        let Some(next) = replay_order::following(last.0) else { return Err(BoundaryError::Exhausted); };
+        if next != at.0 || previous.0 >= last.0 || commit.0 < last.0 { return Err(BoundaryError::Misplaced); }
+        match self {
+            Self::Unknown => Ok(()),
+            Self::Interior { base } if base.0 <= previous.0 + 1 => Ok(()),
+            _ => Err(BoundaryError::Misplaced),
+        }
+    }
+}
+
+pub(super) enum OwnError {
+    WrongHead,
+    Pending,
+}
+
 /// An own cut freezes the exact completed version. Preserve the local time
 /// of the matching key, even when other transactions share that time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match latest {
-        Some(k) if k.tx_id.0 >= 0 && k.tx_id.0 == through.0 => Some(k),
-        _ => None,
+        Some(k) if k.tx_id.0 >= 0 && k.tx_id.0 == through.0 =>
+            if pending { Err(OwnError::Pending) } else { Ok(k) },
+        _ => Err(OwnError::WrongHead),
     },
 ))]
-pub(super) fn own(latest: Option<TransactionKey>, through: Version) -> Option<TransactionKey> {
-    let key = latest?;
-    let version = key.version()?;
-    if version.0 == through.0 { Some(key) } else { None }
+pub(super) fn own(latest: Option<TransactionKey>, through: Version, pending: bool) -> Result<TransactionKey, OwnError> {
+    let Some(key) = latest else { return Err(OwnError::WrongHead); };
+    let Some(version) = key.version() else { return Err(OwnError::WrongHead); };
+    if version.0 != through.0 { return Err(OwnError::WrongHead); }
+    if pending { return Err(OwnError::Pending); }
+    Ok(key)
 }
 
 pub(super) enum CutReplay {

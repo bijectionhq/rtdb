@@ -48,8 +48,8 @@ mod checkpoint;
 mod charges;
 mod cut;
 mod frame_index;
-pub use cut::{BoundaryError, SegmentOpening, SegmentStart};
-use cut::{CutReplay, FrameSegment, Misplaced};
+pub use cut::{BoundaryError, OwnTip, SegmentOpening, SegmentStart};
+use cut::{CutReplay, FrameSegment, Misplaced, OwnError};
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
@@ -1932,15 +1932,20 @@ impl Committed {
                     if matches!(action, CutReplay::Pending) {
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
-                                let hi = cut::own(self.transactions.head().live().latest_completed_tx(), through_tx)
-                                    .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
-                                if self.cut.is_some() {
-                                    return Err(invalid("A flush cut begins while another is unpublished"));
-                                }
+                                let hi = cut::own(self.transactions.head().live().latest_completed_tx(), through_tx, self.cut.is_some())
+                                    .map_err(|why| match why {
+                                        OwnError::WrongHead => invalid("A flush cut must freeze the live head"),
+                                        OwnError::Pending => invalid("A flush cut begins while another is unpublished"),
+                                    })?;
                                 let seal = logkeeper_contract::BatchSeal::decode(&seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
-                                if next(seal.last)? != lsn {
-                                    return Err(invalid("A flush cut's seal is not over the tip it follows"));
-                                }
+                                segment.sealed(
+                                    physical, rtdb_value::coord::Lsn(seal.previous_last.0),
+                                    rtdb_value::coord::Lsn(seal.last.0), rtdb_value::coord::Lsn(seal.commit.0),
+                                )
+                                    .map_err(|why| match why {
+                                        BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
+                                        BoundaryError::Misplaced => invalid("A flush cut's seal does not commit the tip it follows"),
+                                    })?;
                                 (self.transactions.head().seal_live(), CutTip::Own(seal), Some(hi))
                             }
                             // A boundary cut supersedes any unpublished cut and freezes every row not yet in files.
@@ -2110,6 +2115,37 @@ mod schema_admission_tests {
     use rtdb_value::error::Result;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
+
+    #[test]
+    fn own_cut_binds_a_nonempty_committed_batch_to_the_frozen_head() {
+        use super::{BoundaryError, FrameSegment, OwnError, cut};
+        use rtdb_fold_persisted::sections::{BATCH_SEAL_BYTES, FlushCut};
+        use rtdb_value::{coord::{Lsn, Version}, position::{TransactionKey, TxId}, timestamp::Timestamp};
+
+        let segment = cut::segment_start(Lsn(10), true);
+        let through_tx = Version(53);
+        let head = TransactionKey { tx_id: TxId(53), system_time: Timestamp(77) };
+        let seal = [9; BATCH_SEAL_BYTES];
+        assert!(matches!(segment.own_tip(Lsn(9), through_tx), Err(BoundaryError::Misplaced)));
+        assert!(matches!(segment.own_tip(Lsn(u64::MAX), through_tx), Err(BoundaryError::Exhausted)));
+        let place = segment.locate(Lsn(13));
+        for (previous, last, commit, expected) in [
+            (9, 12, 12, true), (11, 12, 14, true), (8, 12, 12, false),
+            (12, 12, 12, false), (13, 12, 13, false), (9, 11, 12, false), (9, 12, 11, false),
+        ] {
+            let Ok(tip) = segment.own_tip(Lsn(12), through_tx) else { panic!("missing own tip"); };
+            let section = tip.section(Lsn(previous), Lsn(last), Lsn(commit), seal);
+            assert_eq!(section, expected.then_some(FlushCut::Own { through_tx, seal }));
+            assert_eq!(place.sealed(Lsn(13), Lsn(previous), Lsn(last), Lsn(commit)).is_ok(), expected);
+        }
+        let unseated = FrameSegment::Unknown;
+        assert!(unseated.sealed(Lsn(13), Lsn(8), Lsn(12), Lsn(12)).is_ok());
+        assert!(unseated.sealed(Lsn(13), Lsn(12), Lsn(12), Lsn(12)).is_err());
+        assert!(unseated.sealed(Lsn(13), Lsn(8), Lsn(12), Lsn(11)).is_err());
+        assert_eq!(cut::own(Some(head), through_tx, false).ok(), Some(head));
+        assert!(matches!(cut::own(Some(head), through_tx, true), Err(OwnError::Pending)));
+        assert!(matches!(cut::own(Some(head), Version(12), true), Err(OwnError::WrongHead)));
+    }
 
     #[test]
     fn takeover_binds_only_the_requested_part_of_each_packet() {

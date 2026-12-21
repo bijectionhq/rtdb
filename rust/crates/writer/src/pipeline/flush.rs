@@ -1224,15 +1224,22 @@ impl FlushWriter<'_> {
             .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "A live batch precedes the log"))?;
         let head = state.head;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        if head < seat.segment().genesis.base {
-            return Err(Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"));
-        }
+        let segment = SegmentStart::of(&seat.segment().genesis);
+        let tip = segment.own_tip(rtdb_value::coord::Lsn(head.0), through_tx).map_err(|why| match why {
+            BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted(),
+            BoundaryError::Misplaced => Anomaly::from_code(crate::errors::FLUSH, "A writer's own cut lies below its segment's first record"),
+        })?;
         let seal = seat.writer.committed_seal(head).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
         let mut bytes = Vec::with_capacity(rtdb_fold_persisted::sections::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
-        let seal = bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))?;
-        Ok(Some(rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal }))
+        let bytes = bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))?;
+        let cut = tip.section(
+            rtdb_value::coord::Lsn(seal.previous_last.0), rtdb_value::coord::Lsn(seal.last.0),
+            rtdb_value::coord::Lsn(seal.commit.0), bytes,
+        )
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The batch seal does not commit the sampled tip"))?;
+        Ok(Some(cut))
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the

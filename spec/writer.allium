@@ -229,7 +229,9 @@
 -- A retry freezes through that cut's transaction even if a newer transaction now supplies the live tip.
 -- A pending empty boundary still excludes Own and contributes no table publication on retry.
 -- An own cut uses one seat and committed head for both the segment base comparison and the requested batch seal.
--- Below that base the writer refuses the own cut before asking for a seal.
+-- Before asking for a seal the writer refuses a tip below that base or one with no remaining cut position.
+-- The returned seal must have a nonempty batch starting in this segment, ending exactly at the sampled tip and committed through that tip.
+-- A malformed reply cannot supply the bytes of an own cut.
 -- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
 -- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.
 -- A required SketchesDropped group consumes a further position before the root.

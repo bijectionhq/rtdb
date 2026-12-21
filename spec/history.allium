@@ -120,6 +120,9 @@
 -- Replay requires the exact optional version and retains the selected key's local system time.
 -- An own cut records the nonnegative version of the completed live head.
 -- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.
+-- A wrong head takes precedence over an already pending cut, and either refusal precedes seal decoding.
+-- Pending own replay requires a nonempty batch ending at the physical predecessor and committed through that end.
+-- A seated reader also checks that the first batch record belongs to the same segment as the cut.
 -- In the single-table projection the continuing claim freezes completed batches 42 through 46, including keyed decisions with no application writes.
 -- The timed batch at 48 advances the live head while the pending boundary still selects 46 for the file at physical nine (RTDB.System.Multi.FrozenPredecessor.pending, partition).
 -- This projection supplies neither a serving grant nor a count of native files.

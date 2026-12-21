@@ -1121,7 +1121,14 @@ Its constructor uses `TransactionKey::advances` to require strictly increasing p
 `TransactionKey::at_or_before` allows equality only at the same position and time.
 `TransactionKey::version` maps every nonnegative signed transaction position to the same unsigned version and rejects negative positions.
 The writer uses it when sampling an own cut, uploading files and comparing their version with the frozen batch.
-`cut::own` returns the complete local key exactly when the sampled version matches its position.
+`cut::own` returns the complete local key exactly when the sampled version matches its position and no prior cut awaits publication.
+The wrong-head refusal precedes the pending-cut refusal.
+`SegmentStart::own_tip` checks the segment already has a record and the applied head leaves room for its cut.
+`OwnTip::section` and pending replay both call `FrameSegment::sealed`.
+The seal must name a nonempty batch ending at the physical predecessor, carry a commitment at least that high and start at or above the segment base when known.
+`emitted_own` carries a writer's sampled logical version, physical end and seal bytes through emission, placement, classification and restoration of the reader's matching clock.
+`own_evidence` excludes an empty beacon, an uncommitted end and any different end even without the segment map.
+The projection of positions from the actual seal, its encoding, decoding and authentication remain separate obligations.
 `LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
 `BatchClock::advance` checks the complete staged predecessor, including its time, and returns the position used by the batch tables.
 It rejects a negative transaction before changing the completed clock.

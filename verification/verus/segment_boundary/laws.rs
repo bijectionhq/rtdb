@@ -626,6 +626,67 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
     }
 }
 
+// The sampled physical tip, seal and transaction version remain separate.
+// Every emitted own cut is interior, preserves all bytes, and on pending
+// replay returns the reader's own clock only at the sampled version.
+pub fn emitted_own(
+    base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
+    previous: Lsn, last: Lsn, commit: Lsn, seal: [u8; crate::sections::BATCH_SEAL_BYTES],
+    frame: Version, root: Option<Version>, before: bool, reader: Option<TransactionKey>, pending: bool,
+) {
+    let Some(through) = writer.version() else {
+        assert(writer.tx_id.0 < 0);
+        return;
+    };
+    assert(through.0 == writer.tx_id.0);
+    let segment = crate::cut::segment_start(base, continues);
+    let sample = segment.own_tip(applied, through);
+    assert((sample is Ok) == (base.0 <= applied.0 < u64::MAX));
+    let Ok(tip) = sample else { return; };
+    let section = tip.section(previous, last, commit, seal);
+    assert((section is Some) == (base.0 <= previous.0 + 1 && previous.0 < last.0 <= commit.0 && last == applied));
+    let Some(cut) = section else { return; };
+    assert(cut == (FlushCut::Own { through_tx: through, seal }));
+    let at = Lsn(following(applied.0).unwrap());
+    let place = segment.locate(at);
+    assert(place == (FrameSegment::Interior { base }));
+    let debt = place.required(at, false);
+    assert(debt == None);
+    let action = place.replay(&cut, at, frame, root, before);
+    let expected = classify(&cut, frame, root, before);
+    assert(action == Ok(expected));
+    let valid = place.sealed(at, previous, last, commit);
+    assert(valid == Ok(()));
+    let key = crate::cut::own(reader, cut.through_tx().unwrap(), pending);
+    match reader {
+        Some(local) if local.tx_id.0 == writer.tx_id.0 => {
+            if pending { assert(key == Err(crate::cut::OwnError::Pending)); }
+            else {
+                assert(key == Ok(local));
+                assert((key == Ok(writer)) == (local.system_time == writer.system_time));
+            }
+        }
+        _ => { assert(key == Err(crate::cut::OwnError::WrongHead)); }
+    }
+}
+
+// For a fresh own cut, changing a physical seal coordinate can never
+// substitute an adjacent logical version for the committed end.
+fn own_evidence(base: Lsn, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, other: Lsn) {
+    let unknown = FrameSegment::Unknown;
+    let place = FrameSegment::Interior { base };
+    let original = unknown.sealed(at, previous, last, commit);
+    let seated = place.sealed(at, previous, last, commit);
+    let changed = unknown.sealed(at, previous, other, commit);
+    assert((original is Ok) == (last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0));
+    assert((seated is Ok) == (original is Ok && base.0 <= previous.0 + 1));
+    assert(original is Ok && changed is Ok ==> last == other);
+    let empty = unknown.sealed(at, last, last, commit);
+    assert(empty is Err);
+    let missing = unknown.sealed(at, previous, last, Lsn(0));
+    assert(missing is Err);
+}
+
 // A seated opening demands the exact physical predecessor before consulting
 // the database frontier. An unseated read still requires adjacency.
 pub fn continuation(
@@ -641,7 +702,7 @@ pub fn continuation(
     let names = opens(end, Some(cut));
     let seated = first.replay(&cut, at, frame, root, before);
     let unknown = FrameSegment::Unknown.replay(&cut, at, frame, root, before);
-    let interior = FrameSegment::Interior.replay(&cut, at, frame, root, before);
+    let interior = FrameSegment::Interior { base: Lsn(1) }.replay(&cut, at, frame, root, before);
     let initial = FrameSegment::First { boundary: None }.replay(&cut, at, frame, root, before);
     let decision = classify(&cut, frame, root, before);
     assert((names && (seated is Ok)) == (
