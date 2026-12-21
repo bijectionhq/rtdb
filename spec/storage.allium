@@ -31,6 +31,8 @@
 -- The physical collection frontier comes only from the retained segment journal and the witnessed time.
 -- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
 -- A journal without an authenticated beginning leaves the first unproved position at one.
+-- Every identity is unique and the index accepts at most one beginning and one successor per parent.
+-- Rows with no beginning or predecessor still count toward the all-copy bound.
 -- Each linked position must be observed in the journal and match the requested predecessor identity and expected span boundary.
 -- Settlement is required before dropping a successor and lease expiry is additionally required before certifying physical collection.
 -- A whole-log tile ends at the exact terminal identity and position and accounts for every settled row even when several empty segments have equal spans.

@@ -1,7 +1,7 @@
 use crate::frontier::{
-    Link, SegmentCopy, after_chain, blocks, clear_through, copies, ends_at, exact, expected_at,
-    fetched, first_in, follows, from_journal, last_end, malformed, matched, max_deadline,
-    observed_barrier, parent_at, predecessor_settled, sound_index, stopped, supported,
+    Link, SegmentCopy, after_chain, blocks, clear_through, copies, distinct, ends_at, exact, expected_at,
+    first_in, follows, from_journal, indexed_link, last_end, malformed, matched, max_deadline,
+    observed_barrier, parent_at, predecessor_settled, proposed, sound_index, stopped, supported,
     terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
@@ -154,8 +154,8 @@ spec fn selected_rows(rows: Seq<SegmentCopy>, order: Seq<usize>) -> Seq<SegmentC
     Seq::new(order.len(), |i: int| rows[order[i] as int])
 }
 
-/// Geometry is a consequence of the checked link walk, including when a
-/// missing successor truncates the order or the index is untrustworthy.
+/// Geometry is a consequence of the checked link walk, even when a
+/// missing successor truncates the order.
 proof fn linked_rows_tile(
     links: Seq<Link>, unsettled: Seq<bool>, order: Seq<usize>, expected: Option<u64>, start: u64,
 )
@@ -192,15 +192,12 @@ proof fn linked_rows_tile(
 /// Compose the two production crates. The archive bound is a physical
 /// exclusive frontier, so equality suffices. The resulting receipt remains
 /// a logical version.
-fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: &[Link], unsettled: &[bool], index: I,
+fn collection_receipt_matches_journal(
+    links: &[Link], unsettled: &[bool],
     candidate: u64, previous: u64, archive_bound: u64, stop: usize, position: u64,
 )
     requires
         links@.len() == unsettled@.len(),
-        call_requires(index, ()),
-        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
-            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
 {
     let link_at = |i: usize| -> (answer: Link)
         requires i < links@.len(),
@@ -215,7 +212,7 @@ fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u12
         unsettled[i]
     };
     let frontier = from_journal(
-        links.len(), link_at, held, index, Ghost(links@), Ghost(unsettled@),
+        links.len(), link_at, held, Ghost(links@), Ghost(unsettled@),
     );
     let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
     proof {
@@ -227,7 +224,7 @@ fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u12
             let (base, order) = choose|base: u64, order: Seq<usize>| {
                 &&& first_in(links@, links@.len() as int, Some(base))
                 &&& #[trigger] follows(links@, Some(base), order)
-                &&& walked(links@, base, index, order)
+                &&& walked(links@, base, order)
                 &&& tight(rows, rows.len() as int, base, after_chain(base, last_end(links@, order)), frontier)
             };
             let last = last_end(links@, order);
@@ -252,17 +249,20 @@ fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u12
     }
 }
 
-/// The production index rejects any repeated segment identity.
-spec fn unique_ids(links: Seq<Link>) -> bool {
-    forall|i: int, j: int| 0 <= i < links.len() && 0 <= j < links.len()
-        && #[trigger] links[i].id == #[trigger] links[j].id ==> i == j
+/// The checked index rules out two positions with the same identity.
+proof fn same_id(links: Seq<Link>, i: int, j: int)
+    requires
+        distinct(links, links.len() as int), 0 <= i < links.len(), 0 <= j < links.len(),
+        links[i].id == links[j].id,
+    ensures i == j,
+{
 }
 
 /// A repeated position would have equal parents all the way back to
 /// the first occurrence, where only one link could name a predecessor.
 proof fn distinct_links(links: Seq<Link>, order: Seq<usize>, a: int, b: int)
     requires
-        unique_ids(links), follows(links, None, order),
+        distinct(links, links.len() as int), follows(links, None, order),
         0 <= a < b < order.len(),
     ensures order[a] != order[b],
     decreases a,
@@ -271,7 +271,7 @@ proof fn distinct_links(links: Seq<Link>, order: Seq<usize>, a: int, b: int)
         assert(parent_at(links, order, a) == parent_at(links, order, b));
         if a > 0 {
             distinct_links(links, order, a - 1, b - 1);
-            assert(links[order[a - 1] as int].id == links[order[b - 1] as int].id);
+            same_id(links, order[a - 1] as int, order[b - 1] as int);
         }
     }
 }
@@ -309,7 +309,7 @@ proof fn full_listing_contains(order: Seq<usize>, target: usize)
 
 proof fn full_order_covers_journal(links: Seq<Link>, order: Seq<usize>)
     requires
-        links.len() <= usize::MAX, unique_ids(links),
+        links.len() <= usize::MAX, distinct(links, links.len() as int),
         follows(links, None, order), order.len() == links.len(),
     ensures
         order.no_duplicates(),
@@ -324,22 +324,20 @@ proof fn full_order_covers_journal(links: Seq<Link>, order: Seq<usize>)
     }
 }
 
-/// Correctness is needed only for requests on this trace. The index may
-/// answer off-trace requests arbitrarily, including with malformed rows.
-spec fn resolves<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, expected: Seq<usize>, successor: S,
-) -> bool {
-    forall|i: int, reply: Option<usize>| 0 <= i < expected.len()
-        && #[trigger] call_ensures(successor, (parent_at(links, expected, i),), reply)
-        ==> reply == Some(expected[i])
+/// Two observations which both extend a given parent must name the same
+/// journal ordinal, including the first link whose parent is absent.
+proof fn same_successor(links: Seq<Link>, parent: Option<u128>, i: usize, j: usize)
+    requires
+        distinct(links, links.len() as int),
+        proposed(links, parent, i), proposed(links, parent, j),
+    ensures i == j,
+{
 }
 
-proof fn same_request<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, expected: Seq<usize>, order: Seq<usize>, successor: S, n: int,
-)
+proof fn same_request(links: Seq<Link>, expected: Seq<usize>, order: Seq<usize>, n: int)
     requires
         0 <= n <= order.len() <= expected.len(),
-        resolves(links, expected, successor), fetched(links, successor, order),
+        distinct(links, links.len() as int), follows(links, None, expected), follows(links, None, order),
     ensures
         n > 0 ==> order[n - 1] == expected[n - 1],
         parent_at(links, order, n) == parent_at(links, expected, n),
@@ -347,81 +345,74 @@ proof fn same_request<S: Fn(Option<u128>) -> Option<usize>>(
     decreases n,
 {
     if n > 0 {
-        same_request(links, expected, order, successor, n - 1);
-        assert(call_ensures(successor, (parent_at(links, expected, n - 1),), Some(order[n - 1])));
+        same_request(links, expected, order, n - 1);
+        same_successor(links, parent_at(links, expected, n - 1), order[n - 1], expected[n - 1]);
     }
 }
 
-/// A complete trace with faithful answers is never truncated, even by
-/// a lookup error at a parent that the walk never reaches.
-proof fn complete_trace_recovered<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, expected: Seq<usize>, successor: S,
-)
+/// Completeness follows from the observed rows. No external lookup
+/// contract or oracle supplies the successor answers.
+proof fn complete_trace_recovered(links: Seq<Link>, expected: Seq<usize>)
     requires
         follows(links, None, expected), expected.len() == links.len(),
-        resolves(links, expected, successor),
+        distinct(links, links.len() as int),
     ensures
-        !malformed(links, None, successor),
-        forall|order: Seq<usize>| #[trigger] follows(links, None, order) && fetched(links, successor, order)
-            && stopped(links, None, successor, order) ==> order == expected,
+        !malformed(links, None),
+        forall|order: Seq<usize>| #[trigger] follows(links, None, order)
+            && stopped(links, None, order) ==> order == expected,
 {
-    if malformed(links, None, successor) {
+    if malformed(links, None) {
         let (prefix, index) = choose|o: Seq<usize>, i: usize| {
             &&& o.len() < links.len()
             &&& #[trigger] follows(links, None, o)
-            &&& fetched(links, successor, o)
-            &&& #[trigger] call_ensures(successor, (parent_at(links, o, o.len() as int),), Some(i))
+            &&& #[trigger] proposed(links, parent_at(links, o, o.len() as int), i)
             &&& !sound_index(links, parent_at(links, o, o.len() as int), i)
         };
         let n = prefix.len() as int;
-        same_request(links, expected, prefix, successor, n);
-        assert(index == expected[n]);
+        same_request(links, expected, prefix, n);
+        same_successor(links, parent_at(links, expected, n), index, expected[n]);
     }
-    assert forall|o: Seq<usize>| #[trigger] follows(links, None, o) && fetched(links, successor, o)
-        && stopped(links, None, successor, o) implies o == expected by {
+    assert forall|o: Seq<usize>| #[trigger] follows(links, None, o)
+        && stopped(links, None, o) implies o == expected by {
         let n = o.len() as int;
-        same_request(links, expected, o, successor, n);
+        same_request(links, expected, o, n);
         if n < expected.len() {
-            assert(!call_ensures(successor, (parent_at(links, expected, n),), None));
-            let index = choose|i: usize| {
-                &&& #[trigger] call_ensures(successor, (parent_at(links, o, n),), Some(i))
-                &&& i < links.len()
-                &&& expected_at(links, None, o, n) matches Some(b) && b != links[i as int].base
-            };
-            assert(index == expected[n]);
+            let parent = parent_at(links, expected, n);
+            assert(proposed(links, parent, expected[n]));
+            let index = choose|i: usize| #[trigger] proposed(links, parent, i)
+                && (expected_at(links, None, o, n) matches Some(b) && b != links[i as int].base);
+            same_successor(links, parent, index, expected[n]);
         }
         assert(o =~= expected) by {
             assert forall|i: int| 0 <= i < n implies o[i] == expected[i] by {
-                same_request(links, expected, o, successor, i + 1);
+                same_request(links, expected, o, i + 1);
             }
         }
     }
 }
 
 /// A successful decision binds the named final identity and actual end,
-/// covers all journal rows when identities are unique, and gives exactly
-/// the latest observed lease without assuming a faithful lookup. Conversely
-/// every complete trace whose reachable lookups are correct is decided.
-fn checked_terminal_deadline<S: Fn(Option<u128>) -> Option<usize>>(
-    links: &[Link], deadlines: &[Option<i64>], successor: S, terminal: u128, end: u64,
+/// covers every journal row exactly once and gives the latest observed
+/// lease. Conversely every unambiguous complete trace is decided.
+fn checked_terminal_deadline(
+    links: &[Link], deadlines: &[Option<i64>], terminal: u128, end: u64,
 ) -> (result: Option<i64>)
-    requires
-        links@.len() == deadlines@.len(),
-        forall|p: Option<u128>| #[trigger] call_requires(successor, (p,)),
+    requires links@.len() == deadlines@.len(),
     ensures
         result matches Some(t) ==> {
+            &&& distinct(links@, links@.len() as int)
             &&& forall|i: int| 0 <= i < deadlines@.len() ==>
                 (#[trigger] deadlines@[i] matches Some(d) && d <= t)
             &&& deadlines@.contains(Some(t))
             &&& exists|o: Seq<usize>| {
                 &&& #[trigger] follows(links@, None, o)
                 &&& ends_at(links@, o, terminal, end)
-                &&& unique_ids(links@) ==> o.no_duplicates()
-                    && (forall|i: usize| i < links@.len() ==> #[trigger] o.contains(i))
+                &&& o.no_duplicates()
+                &&& forall|i: usize| i < links@.len() ==> #[trigger] o.contains(i)
             }
         },
         forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
-            && resolves(links@, o, successor) ==> if ends_at(links@, o, terminal, end) {
+            && distinct(links@, links@.len() as int) ==> if ends_at(links@, o, terminal, end) {
                 max_deadline(deadlines@, deadlines@.len() as int, result)
             } else {
                 result is None
@@ -440,32 +431,30 @@ fn checked_terminal_deadline<S: Fn(Option<u128>) -> Option<usize>>(
         deadlines[i]
     };
     let result = tiled_deadline(
-        terminal, end, links.len(), link_at, deadline_at, successor, Ghost(links@), Ghost(deadlines@),
+        terminal, end, links.len(), link_at, deadline_at, Ghost(links@), Ghost(deadlines@),
     );
     proof {
-        assert(terminal_result(links@, deadlines@, successor, terminal, end, result));
-        if result is Some || !malformed(links@, None, successor) {
+        assert(terminal_result(links@, deadlines@, terminal, end, result));
+        if result is Some {
             let walked = choose|o: Seq<usize>| {
                 &&& #[trigger] follows(links@, None, o)
-                &&& fetched(links@, successor, o)
-                &&& stopped(links@, None, successor, o)
+                &&& distinct(links@, links@.len() as int)
+                &&& stopped(links@, None, o)
                 &&& if ends_at(links@, o, terminal, end) {
                     max_deadline(deadlines@, deadlines@.len() as int, result)
                 } else {
                     result is None
                 }
             };
-            if result is Some && unique_ids(links@) {
-                full_order_covers_journal(links@, walked);
-            }
+            full_order_covers_journal(links@, walked);
         }
         assert forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
-            && resolves(links@, o, successor) implies if ends_at(links@, o, terminal, end) {
+            && distinct(links@, links@.len() as int) implies if ends_at(links@, o, terminal, end) {
                 max_deadline(deadlines@, deadlines@.len() as int, result)
             } else {
                 result is None
             } by {
-            complete_trace_recovered(links@, o, successor);
+            complete_trace_recovered(links@, o);
         }
     }
     result
@@ -480,11 +469,6 @@ fn empty_terminal_requires_its_own_identity() {
     let lost = Link { id: 2, predecessor: Some(1), begins_log: false, base: 11, end: 10 };
     let links = [lost, sealed];
     let deadlines = [Some(9i64), Some(5i64)];
-    let successor = |p: Option<u128>| -> (answer: Option<usize>)
-        ensures answer == match p { None => Some(1usize), Some(1) => Some(0usize), _ => None },
-    {
-        match p { None => Some(1usize), Some(1) => Some(0usize), _ => None }
-    };
     let ghost order = seq![1usize, 0usize];
     assert(!ends_at(links@, order, 1, 10));
     assert(ends_at(links@, order, 2, 10));
@@ -497,15 +481,17 @@ fn empty_terminal_requires_its_own_identity() {
             assert(i == 0 || i == 1);
         }
     }
-    assert(resolves(links@, order, successor)) by {
-        assert forall|i: int, reply: Option<usize>| 0 <= i < order.len()
-            && #[trigger] call_ensures(successor, (parent_at(links@, order, i),), reply)
-            implies reply == Some(order[i]) by {
-            assert(i == 0 || i == 1);
+    assert(distinct(links@, 2)) by {
+        assert forall|i: int, j: int| 0 <= i < j < 2 implies {
+            &&& (#[trigger] links@[i]).id != (#[trigger] links@[j]).id
+            &&& indexed_link(links@[i]) && indexed_link(links@[j])
+                ==> links@[i].predecessor != links@[j].predecessor
+        } by {
+            assert(i == 0 && j == 1);
         }
     }
-    let wrong = checked_terminal_deadline(&links, &deadlines, successor, 1, 10);
-    let exact = checked_terminal_deadline(&links, &deadlines, successor, 2, 10);
+    let wrong = checked_terminal_deadline(&links, &deadlines, 1, 10);
+    let exact = checked_terminal_deadline(&links, &deadlines, 2, 10);
     assert(wrong is None);
     proof {
         assert(max_deadline(deadlines@, 2, exact));
@@ -520,7 +506,7 @@ fn empty_terminal_requires_its_own_identity() {
         assert(exact == Some(9i64));
     }
     let held = [None, Some(5i64)];
-    let pending = checked_terminal_deadline(&links, &held, successor, 2, 10);
+    let pending = checked_terminal_deadline(&links, &held, 2, 10);
     assert(pending is None);
 }
 
@@ -570,23 +556,14 @@ proof fn prefix_settlements_implied(
     }
 }
 
-spec fn index_resolves<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, order: Seq<usize>, index: I,
-) -> bool {
-    &&& !call_ensures(index, (), None)
-    &&& forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==> resolves(links, order, next)
-}
-
-fn checked_predecessor<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: &[Link], settled: &[bool], index: I, id: u128, base: u64, end: u64,
+fn checked_predecessor(
+    links: &[Link], settled: &[bool], id: u128, base: u64, end: u64,
 ) -> (admitted: bool)
     requires
         links@.len() == settled@.len(),
-        call_requires(index, ()),
-        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
-            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
     ensures
         admitted ==> {
+            &&& distinct(links@, links@.len() as int)
             &&& 1 <= base <= end + 1
             &&& clear_through(links@, settled@, links@.len() as int, id, base, end)
             &&& exists|order: Seq<usize>, hit: int| {
@@ -599,7 +576,7 @@ fn checked_predecessor<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<u
             }
         },
         forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
-            && unique_ids(links@) && index_resolves(links@, o, index) ==> admitted == (
+            && distinct(links@, links@.len() as int) ==> admitted == (
                 1 <= base <= end + 1
                 && clear_through(links@, settled@, links@.len() as int, id, base, end)
                 && observed_barrier(links@, links@.len() as int, id, base, end)
@@ -618,37 +595,23 @@ fn checked_predecessor<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<u
         settled[i]
     };
     let admitted = predecessor_settled(
-        id, base, end, links.len(), link_at, is_settled, index, Ghost(links@), Ghost(settled@),
+        id, base, end, links.len(), link_at, is_settled, Ghost(links@), Ghost(settled@),
     );
     proof {
         assert forall|o: Seq<usize>| #[trigger] follows(links@, None, o) && o.len() == links@.len()
-            && unique_ids(links@) && index_resolves(links@, o, index) implies admitted == (
+            && distinct(links@, links@.len() as int) implies admitted == (
                 1 <= base <= end + 1
                 && clear_through(links@, settled@, links@.len() as int, id, base, end)
                 && observed_barrier(links@, links@.len() as int, id, base, end)
             ) by {
             full_order_covers_journal(links@, o);
-            assert forall|next: S| #[trigger] call_ensures(index, (), Some(next)) implies {
-                &&& !malformed(links@, None, next)
-                &&& forall|order: Seq<usize>| #[trigger] follows(links@, None, order)
-                    && fetched(links@, next, order) && stopped(links@, None, next, order) ==> order == o
-            } by {
-                complete_trace_recovered(links@, o, next);
-            }
+            complete_trace_recovered(links@, o);
         }
         if admitted {
-            let next = choose|next: S| #[trigger] call_ensures(index, (), Some(next)) && (
-                exists|o: Seq<usize>| {
-                    &&& #[trigger] follows(links@, None, o)
-                    &&& fetched(links@, next, o)
-                    &&& stopped(links@, None, next, o)
-                    &&& matched(links@, o, id, base, end, true)
-                }
-            );
             let order = choose|o: Seq<usize>| {
                 &&& #[trigger] follows(links@, None, o)
-                &&& fetched(links@, next, o)
-                &&& stopped(links@, None, next, o)
+                &&& distinct(links@, links@.len() as int)
+                &&& stopped(links@, None, o)
                 &&& matched(links@, o, id, base, end, true)
             };
             let position = choose|i: usize| i < links@.len()
@@ -669,16 +632,6 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
         Link { id: 2, predecessor: Some(1), begins_log: false, base: 1, end: 0 },
         Link { id: 3, predecessor: Some(2), begins_log: false, base: 1, end: 5 },
     ];
-    let next = |p: Option<u128>| -> (answer: Option<usize>)
-        ensures answer == match p { None => Some(0usize), Some(1) => Some(1usize), Some(2) => Some(2usize), _ => None },
-    {
-        match p { None => Some(0usize), Some(1) => Some(1usize), Some(2) => Some(2usize), _ => None }
-    };
-    let index = || -> (answer: Option<_>)
-        ensures answer == Some(next),
-    {
-        Some(next)
-    };
     let ghost order = seq![0usize, 1usize, 2usize];
     assert(follows(links@, None, order)) by {
         assert forall|i: int| 0 <= i < order.len() implies {
@@ -689,28 +642,23 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
             assert(i == 0 || i == 1 || i == 2);
         }
     }
-    assert(unique_ids(links@)) by {
-        assert forall|i: int, j: int| 0 <= i < 3 && 0 <= j < 3
-            && #[trigger] links@[i].id == #[trigger] links@[j].id implies i == j by {
-            assert(i == 0 || i == 1 || i == 2);
-            assert(j == 0 || j == 1 || j == 2);
+    assert(distinct(links@, 3)) by {
+        assert forall|i: int, j: int| 0 <= i < j < 3 implies {
+            &&& (#[trigger] links@[i]).id != (#[trigger] links@[j]).id
+            &&& indexed_link(links@[i]) && indexed_link(links@[j])
+                ==> links@[i].predecessor != links@[j].predecessor
+        } by {
+            assert(i == 0 || i == 1);
+            assert(j == 1 || j == 2);
         }
     }
-    assert(resolves(links@, order, next)) by {
-        assert forall|i: int, reply: Option<usize>| 0 <= i < order.len()
-            && #[trigger] call_ensures(next, (parent_at(links@, order, i),), reply)
-            implies reply == Some(order[i]) by {
-            assert(i == 0 || i == 1 || i == 2);
-        }
-    }
-    assert(index_resolves(links@, order, index));
     let before = [false, true, true];
     let after = [true, true, false];
     assert(!clear_through(links@, before@, 3, 2, 1, 0));
     assert(clear_through(links@, after@, 3, 2, 1, 0));
     assert(observed_barrier(links@, 3, 2, 1, 0)) by { assert(exact(links@[1], 2, 1, 0)); }
-    let held = checked_predecessor(&links, &before, index, 2, 1, 0);
-    let allowed = checked_predecessor(&links, &after, index, 2, 1, 0);
+    let held = checked_predecessor(&links, &before, 2, 1, 0);
+    let allowed = checked_predecessor(&links, &after, 2, 1, 0);
     assert(!held && allowed);
 }
 

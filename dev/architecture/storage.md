@@ -199,7 +199,8 @@ Ordinary commits can advance during replication lag, while effects with causes a
 ### Erasure across regions
 
 The [segment journal](../../rust/crates/reclaim-ledger/src/collection.rs) reports the first physical location whose key retirement remains unproved.
-The index maps parent identities to journal positions and the walk rechecks the observed headers before following a link.
+The index rejects duplicate identities and competing links, including competing beginnings.
+It maps each observed parent to a journal position and the walk checks the observed header before following a link.
 A live drop requires settlement of the linked predecessor prefix, even when several empty segments share a position.
 A whole-log journal decision uses one walk to bind the final segment to both its identity and its recorded end.
 Every observed key contributes its own settlement deadline.

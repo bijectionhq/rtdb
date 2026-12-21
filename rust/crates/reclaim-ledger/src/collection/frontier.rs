@@ -2,6 +2,8 @@
 //! authenticates segment links and judges key leases at one keeper witness.
 #![allow(unexpected_cfgs)]
 
+use std::collections::{BTreeMap, BTreeSet};
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -150,6 +152,105 @@ pub(super) fn capped_frontier<B: Fn(usize) -> Link, R: Fn(usize) -> bool>(
 #[cfg(verus_keep_ghost)]
 verus! {
 
+use vstd::std_specs::btree::{btree_map_inv, btree_set_inv};
+use vstd::laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq};
+
+proof fn key_order()
+    ensures obeys_cmp::<Option<u128>>(), obeys_cmp_concrete_eq::<Option<u128>>(),
+{
+    broadcast use vstd::laws_cmp::group_laws_cmp;
+}
+
+pub(super) open spec fn indexed_link(row: Link) -> bool {
+    row.begins_log || row.predecessor is Some
+}
+
+pub(super) open spec fn distinct(links: Seq<Link>, n: int) -> bool {
+    forall|i: int, j: int| 0 <= i < j < n ==> {
+        &&& (#[trigger] links[i]).id != (#[trigger] links[j]).id
+        &&& indexed_link(links[i]) && indexed_link(links[j])
+            ==> links[i].predecessor != links[j].predecessor
+    }
+}
+
+pub(super) open spec fn accurate_index(
+    links: Seq<Link>, n: int, next: Map<Option<u128>, usize>,
+) -> bool {
+    &&& forall|i: int| 0 <= i < n && indexed_link(#[trigger] links[i]) ==> {
+        &&& next.contains_key(links[i].predecessor)
+        &&& next[links[i].predecessor] == i
+    }
+    &&& forall|p: Option<u128>| #[trigger] next.contains_key(p) ==> {
+        let i = next[p] as int;
+        &&& i < n
+        &&& indexed_link(links[i])
+        &&& links[i].predecessor == p
+    }
+}
+
+spec fn indexed_ids(links: Seq<Link>, n: int, ids: Set<u128>) -> bool {
+    &&& forall|i: int| 0 <= i < n ==> ids.contains(#[trigger] links[i].id)
+    &&& forall|k: u128| #[trigger] ids.contains(k) ==> (exists|i: int| 0 <= i < n && #[trigger] links[i].id == k)
+}
+
+}
+
+/// Only an authenticated beginning or a named parent supplies a lookup.
+/// Reject duplicate identities and competing successors even off the walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count == links@.len(), observes(link_at, links@),
+    ensures
+        (out is Some) == distinct(links@, count as int),
+        out matches Some(m) ==> accurate_index(links@, count as int, m@) && btree_map_inv(&m),
+))]
+fn successor_index<R: Fn(usize) -> Link>(
+    count: usize, link_at: R, #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+) -> Option<BTreeMap<Option<u128>, usize>> {
+    let mut next = BTreeMap::new();
+    let mut ids = BTreeSet::new();
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= count == links@.len(), observes(link_at, links@),
+            distinct(links@, i as int), indexed_ids(links@, i as int, ids@),
+            accurate_index(links@, i as int, next@),
+            btree_map_inv(&next), btree_set_inv(&ids),
+        decreases count - i,
+    ))]
+    while i < count {
+        #[cfg(verus_keep_ghost)]
+        proof! { key_order(); }
+        let row = link_at(i);
+        if !ids.insert(row.id) { return None; }
+        if (row.begins_log || row.predecessor.is_some()) && next.insert(row.predecessor, i).is_some() {
+            return None;
+        }
+        i += 1;
+    }
+    Some(next)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires btree_map_inv(next),
+    ensures
+        (out is Some) == next@.contains_key(parent),
+        out matches Some(i) ==> i == next@[parent],
+))]
+fn lookup(next: &BTreeMap<Option<u128>, usize>, parent: Option<u128>) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof! { key_order(); }
+    next.get(&parent).copied()
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn proposed(links: Seq<Link>, parent: Option<u128>, i: usize) -> bool {
+    &&& i < links.len()
+    &&& indexed_link(links[i as int])
+    &&& links[i as int].predecessor == parent
+}
+
 pub(super) open spec fn parent_at(links: Seq<Link>, order: Seq<usize>, n: int) -> Option<u128> {
     if n == 0 { None } else { Some(links[order[n - 1] as int].id) }
 }
@@ -182,88 +283,83 @@ pub(super) open spec fn follows(
     }
 }
 
-pub(super) open spec fn fetched<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, successor: S, order: Seq<usize>,
-) -> bool {
-    forall|i: int| 0 <= i < order.len() ==>
-        call_ensures(successor, (parent_at(links, order, i),), Some(#[trigger] order[i]))
-}
-
-pub(super) open spec fn stopped<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, start: Option<u64>, successor: S, order: Seq<usize>,
-) -> bool {
+pub(super) open spec fn stopped(links: Seq<Link>, start: Option<u64>, order: Seq<usize>) -> bool {
     let parent = parent_at(links, order, order.len() as int);
     let expected = expected_at(links, start, order, order.len() as int);
     ||| order.len() == links.len()
-    ||| call_ensures(successor, (parent,), None)
-    ||| exists|index: usize| {
-        &&& #[trigger] call_ensures(successor, (parent,), Some(index))
-        &&& index < links.len()
-        &&& expected matches Some(b) && b != links[index as int].base
-    }
+    ||| forall|i: usize| !(#[trigger] proposed(links, parent, i))
+    ||| exists|i: usize| #[trigger] proposed(links, parent, i)
+        && (expected matches Some(b) && b != links[i as int].base)
 }
 
-pub(super) open spec fn malformed<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, start: Option<u64>, successor: S,
-) -> bool {
-    exists|order: Seq<usize>, index: usize| {
+pub(super) open spec fn malformed(links: Seq<Link>, start: Option<u64>) -> bool {
+    ||| !distinct(links, links.len() as int)
+    ||| exists|order: Seq<usize>, index: usize| {
         let parent = parent_at(links, order, order.len() as int);
         &&& order.len() < links.len()
         &&& #[trigger] follows(links, start, order)
-        &&& fetched(links, successor, order)
-        &&& #[trigger] call_ensures(successor, (parent_at(links, order, order.len() as int),), Some(index))
+        &&& #[trigger] proposed(links, parent_at(links, order, order.len() as int), index)
         &&& !sound_index(links, parent, index)
     }
 }
 
 }
 
-/// Verify every proposed ordinal against the immutable journal. The search
-/// index can shorten this walk, but cannot splice a gap or substitute an
-/// unrelated segment. The length bound also terminates a corrupt index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        count == links@.len(), observes(link_at, links@),
-        forall|parent: Option<u128>| #[trigger] call_requires(successor, (parent,)),
+    ensures out == (expected matches Some(b) && b != base),
+))]
+fn gap(expected: Option<u64>, base: u64) -> bool {
+    matches!(expected, Some(b) if b != base)
+}
+
+/// Every returned ordinal names the requested predecessor in the same
+/// immutable journal. Check the origin and span before extending the chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count == links@.len(), observes(link_at, links@),
     ensures
-        out is None ==> malformed(links@, start, successor),
+        out is None ==> malformed(links@, start),
         out matches Some(order) ==> {
+            &&& distinct(links@, count as int)
             &&& follows(links@, start, order@)
-            &&& fetched(links@, successor, order@)
-            &&& stopped(links@, start, successor, order@)
+            &&& stopped(links@, start, order@)
         },
 ))]
-pub(super) fn linked_indices<R, S>(
-    count: usize, start: Option<u64>, link_at: R, successor: S,
+pub(super) fn linked_indices<R: Fn(usize) -> Link + Copy>(
+    count: usize, start: Option<u64>, link_at: R,
     #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
-) -> Option<Vec<usize>>
-where
-    R: Fn(usize) -> Link,
-    S: Fn(Option<u128>) -> Option<usize>,
-{
+) -> Option<Vec<usize>> {
+    let next = successor_index(count, link_at, #[cfg(verus_keep_ghost)] links)?;
     let mut order = Vec::new();
     let mut parent = None;
     let mut expected = start;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             count == links@.len(), observes(link_at, links@),
-            forall|p: Option<u128>| #[trigger] call_requires(successor, (p,)),
-            follows(links@, start, order@), fetched(links@, successor, order@),
+            distinct(links@, count as int), accurate_index(links@, count as int, next@),
+            btree_map_inv(&next), follows(links@, start, order@),
             parent == parent_at(links@, order@, order@.len() as int),
             expected == expected_at(links@, start, order@, order@.len() as int),
         decreases count - order@.len(),
     ))]
     while order.len() < count {
-        let Some(index) = successor(parent) else { return Some(order) };
-        if index >= count { return None; }
-        let row = link_at(index);
-        let matches_parent = match (parent, row.predecessor) {
-            (None, None) => row.begins_log,
-            (Some(id), Some(prior)) => !row.begins_log && id == prior,
-            _ => false,
+        let Some(index) = lookup(&next, parent) else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|i: usize| !(#[trigger] proposed(links@, parent, i)) by {
+                    if proposed(links@, parent, i) {
+                        assert(next@.contains_key(links@[i as int].predecessor));
+                    }
+                }
+            }
+            return Some(order);
         };
-        if !matches_parent || row.base == 0 || row.end < row.base - 1 { return None; }
-        if matches!(expected, Some(base) if base != row.base) { return Some(order); }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(proposed(links@, parent, index)); }
+        let row = link_at(index);
+        if row.begins_log != parent.is_none() || row.base == 0 || row.end < row.base - 1 {
+            return None;
+        }
+        if gap(expected, row.base) { return Some(order); }
         expected = Some(row.end.checked_add(1)?);
         parent = Some(row.id);
         order.push(index);
@@ -278,24 +374,19 @@ pub(super) open spec fn last_end(links: Seq<Link>, order: Seq<usize>) -> Option<
     if order.len() == 0 { None } else { Some(links[order.last() as int].end) }
 }
 
-pub(super) open spec fn walked<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, start: u64, index: I, order: Seq<usize>,
-) -> bool {
-    ||| order.len() == 0 && call_ensures(index, (), None)
-    ||| exists|next: S| #[trigger] call_ensures(index, (), Some(next)) && (
-        (order.len() == 0 && malformed(links, Some(start), next))
-        || (fetched(links, next, order) && stopped(links, Some(start), next, order))
-    )
+pub(super) open spec fn walked(links: Seq<Link>, start: u64, order: Seq<usize>) -> bool {
+    ||| order.len() == 0 && malformed(links, Some(start))
+    ||| distinct(links, links.len() as int) && stopped(links, Some(start), order)
 }
 
-pub(super) open spec fn observed_frontier<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, rows: Seq<SegmentCopy>, index: I, cut: u64,
+pub(super) open spec fn observed_frontier(
+    links: Seq<Link>, rows: Seq<SegmentCopy>, cut: u64,
 ) -> bool {
     ||| first_in(links, links.len() as int, None) && cut == 1
     ||| exists|start: u64, order: Seq<usize>| {
         &&& first_in(links, links.len() as int, Some(start))
         &&& #[trigger] follows(links, Some(start), order)
-        &&& walked(links, start, index, order)
+        &&& walked(links, start, order)
         &&& tight(rows, rows.len() as int, start, after_chain(start, last_end(links, order)), cut)
     }
 }
@@ -309,34 +400,26 @@ pub(super) open spec fn observed_frontier<I: FnOnce() -> Option<S>, S: Fn(Option
     requires
         count == links@.len() == unsettled@.len(),
         observes(link_at, links@), observes(held, unsettled@),
-        call_requires(index, ()),
-        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
-            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
-    ensures observed_frontier(links@, copies(links@, unsettled@), index, out),
+    ensures observed_frontier(links@, copies(links@, unsettled@), out),
 ))]
-pub(super) fn from_journal<B, R, I, S>(
-    count: usize, link_at: B, held: R, index: I,
+pub(super) fn from_journal<B, R>(
+    count: usize, link_at: B, held: R,
     #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
     #[cfg(verus_keep_ghost)] unsettled: Ghost<Seq<bool>>,
 ) -> u64
 where
     B: Fn(usize) -> Link + Copy,
     R: Fn(usize) -> bool,
-    I: FnOnce() -> Option<S>,
-    S: Fn(Option<u128>) -> Option<usize>,
 {
     match first_base(count, link_at, #[cfg(verus_keep_ghost)] links) {
         None => 1,
         Some(base) => {
-            let chain = match index() {
-                None => None,
-                Some(next) => linked_indices(count, Some(base), link_at, next, #[cfg(verus_keep_ghost)] links),
-            };
+            let chain = linked_indices(count, Some(base), link_at, #[cfg(verus_keep_ghost)] links);
             let order = match chain { Some(o) => o, None => Vec::new() };
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(follows(links@, Some(base), order@));
-                assert(walked(links@, base, index, order@));
+                assert(walked(links@, base, order@));
             }
             let last = if order.is_empty() { None } else { Some(link_at(order[order.len() - 1]).end) };
             capped_frontier(
@@ -364,23 +447,25 @@ pub(super) open spec fn max_deadline(
     }
 }
 
+pub(super) open spec fn terminal_tail(n: int, count: int, last: Link, terminal: u128, end: u64) -> bool {
+    n == count && last.id == terminal && last.end == end
+}
+
 pub(super) open spec fn ends_at(
     links: Seq<Link>, order: Seq<usize>, terminal: u128, end: u64,
 ) -> bool {
-    &&& order.len() == links.len()
     &&& order.len() > 0
-    &&& links[order.last() as int].id == terminal
-    &&& links[order.last() as int].end == end
+    &&& terminal_tail(order.len() as int, links.len() as int, links[order.last() as int], terminal, end)
 }
 
-pub(super) open spec fn terminal_result<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, deadlines: Seq<Option<i64>>, successor: S, terminal: u128, end: u64, result: Option<i64>,
+pub(super) open spec fn terminal_result(
+    links: Seq<Link>, deadlines: Seq<Option<i64>>, terminal: u128, end: u64, result: Option<i64>,
 ) -> bool {
-    ||| result is None && malformed(links, None, successor)
+    ||| result is None && malformed(links, None)
     ||| exists|order: Seq<usize>| {
         &&& #[trigger] follows(links, None, order)
-        &&& fetched(links, successor, order)
-        &&& stopped(links, None, successor, order)
+        &&& distinct(links, links.len() as int)
+        &&& stopped(links, None, order)
         &&& if ends_at(links, order, terminal, end) {
             max_deadline(deadlines, deadlines.len() as int, result)
         } else {
@@ -416,31 +501,34 @@ fn settled_deadline<D: Fn(usize) -> Option<i64>>(
     Some(latest)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == terminal_tail(n as int, count as int, last, terminal, end),
+))]
+fn complete_tail(n: usize, count: usize, last: Link, terminal: u128, end: u64) -> bool {
+    n == count && last.end == end && last.id == terminal
+}
+
 /// A numeric end can occur on successive empty segments. The terminal
 /// identity comes from the checked head and must match the final link.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         count == links@.len() == deadlines@.len(),
         observes(link_at, links@), observes(settlement, deadlines@),
-        forall|p: Option<u128>| #[trigger] call_requires(successor, (p,)),
-    ensures terminal_result(links@, deadlines@, successor, terminal, end, out),
+    ensures terminal_result(links@, deadlines@, terminal, end, out),
 ))]
-pub(super) fn tiled_deadline<B, D, S>(
-    terminal: u128, end: u64, count: usize, link_at: B, settlement: D, successor: S,
+pub(super) fn tiled_deadline<B, D>(
+    terminal: u128, end: u64, count: usize, link_at: B, settlement: D,
     #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
     #[cfg(verus_keep_ghost)] deadlines: Ghost<Seq<Option<i64>>>,
 ) -> Option<i64>
 where
     B: Fn(usize) -> Link + Copy,
     D: Fn(usize) -> Option<i64>,
-    S: Fn(Option<u128>) -> Option<usize>,
 {
-    let order = linked_indices(count, None, link_at, successor, #[cfg(verus_keep_ghost)] links)?;
-    if order.is_empty() || order.len() != count { return None; }
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(order@.len() == links@.len()); }
+    let order = linked_indices(count, None, link_at, #[cfg(verus_keep_ghost)] links)?;
+    if order.is_empty() { return None; }
     let last = link_at(order[order.len() - 1]);
-    if last.id != terminal || last.end != end { return None; }
+    if !complete_tail(order.len(), count, last, terminal, end) { return None; }
     settled_deadline(count, settlement, #[cfg(verus_keep_ghost)] deadlines)
 }
 
@@ -483,22 +571,19 @@ pub(super) open spec fn matched(
         && admitted == order.contains(i)
 }
 
-pub(super) open spec fn admission<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, settled: Seq<bool>, index: I, id: u128, base: u64, end: u64, admitted: bool,
+pub(super) open spec fn admission(
+    links: Seq<Link>, settled: Seq<bool>, id: u128, base: u64, end: u64, admitted: bool,
 ) -> bool {
     if !(1 <= base <= end + 1) || !clear_through(links, settled, links.len() as int, id, base, end)
         || !observed_barrier(links, links.len() as int, id, base, end) {
         !admitted
     } else {
-        ||| !admitted && call_ensures(index, (), None)
-        ||| exists|next: S| #[trigger] call_ensures(index, (), Some(next)) && {
-            ||| !admitted && malformed(links, None, next)
-            ||| exists|order: Seq<usize>| {
-                &&& #[trigger] follows(links, None, order)
-                &&& fetched(links, next, order)
-                &&& stopped(links, None, next, order)
-                &&& matched(links, order, id, base, end, admitted)
-            }
+        ||| !admitted && malformed(links, None)
+        ||| exists|order: Seq<usize>| {
+            &&& #[trigger] follows(links, None, order)
+            &&& distinct(links, links.len() as int)
+            &&& stopped(links, None, order)
+            &&& matched(links, order, id, base, end, admitted)
         }
     }
 }
@@ -556,29 +641,23 @@ fn clear_barrier<B: Fn(usize) -> Link, R: Fn(usize) -> bool>(
     requires
         count == links@.len() == settled@.len(),
         observes(link_at, links@), observes(is_settled, settled@),
-        call_requires(index, ()),
-        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
-            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
-    ensures admission(links@, settled@, index, id, base, end, out),
+    ensures admission(links@, settled@, id, base, end, out),
 ))]
-pub(super) fn predecessor_settled<B, R, I, S>(
-    id: u128, base: u64, end: u64, count: usize, link_at: B, is_settled: R, index: I,
+pub(super) fn predecessor_settled<B, R>(
+    id: u128, base: u64, end: u64, count: usize, link_at: B, is_settled: R,
     #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
     #[cfg(verus_keep_ghost)] settled: Ghost<Seq<bool>>,
 ) -> bool
 where
     B: Fn(usize) -> Link + Copy,
     R: Fn(usize) -> bool,
-    I: FnOnce() -> Option<S>,
-    S: Fn(Option<u128>) -> Option<usize>,
 {
     if base == 0 || end < base - 1 { return false; }
     let Some(position) = clear_barrier(
         id, base, end, count, link_at, is_settled,
         #[cfg(verus_keep_ghost)] links, #[cfg(verus_keep_ghost)] settled,
     ) else { return false };
-    let Some(next) = index() else { return false };
-    let Some(order) = linked_indices(count, None, link_at, next, #[cfg(verus_keep_ghost)] links) else {
+    let Some(order) = linked_indices(count, None, link_at, #[cfg(verus_keep_ghost)] links) else {
         return false;
     };
     order.contains(&position)

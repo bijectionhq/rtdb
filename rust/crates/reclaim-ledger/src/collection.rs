@@ -1064,7 +1064,6 @@ pub fn segment_collection_frontier(
             SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
             SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
         },
-        || successor_index(retirements),
     ))
 }
 
@@ -1096,7 +1095,6 @@ fn ended_log_deadline(
             SegmentRetirementState::Settled(until) => Some(until.as_micros()),
             SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => None,
         },
-        successor_index(retirements)?,
     ).map(rtdb_log::WitnessedDeadline::from_micros)
 }
 
@@ -1179,7 +1177,6 @@ pub fn journal_tiles_predecessor_prefix(
         barrier.as_u128(), barrier_base, barrier_end, retirements.len(),
         |i| journal_link(&retirements[i]),
         |i| matches!(retirements[i].1.state, SegmentRetirementState::Settled(_)),
-        || successor_index(retirements),
     )
 }
 
@@ -1192,22 +1189,6 @@ fn journal_link((id, row): &(Uuid, SegmentRetirement)) -> frontier::Link {
         base: extent.base,
         end: extent.end,
     }
-}
-
-/// Reject duplicate identities and ambiguous successors, even outside the prefix.
-/// A record without authenticated ancestry can block collection but supplies no link.
-fn successor_index(
-    rows: &[(Uuid, SegmentRetirement)],
-) -> Option<impl Fn(Option<u128>) -> Option<usize>> {
-    let mut next = BTreeMap::new();
-    let mut ids = BTreeSet::new();
-    for (i, (id, row)) in rows.iter().enumerate() {
-        if !ids.insert(*id) { return None; }
-        if !row.extent.begins_log && row.extent.predecessor.is_none() { continue; }
-        let parent = row.extent.predecessor.map(|prior| prior.as_u128());
-        if next.insert(parent, i).is_some() { return None; }
-    }
-    Some(move |parent| next.get(&parent).copied())
 }
 
 fn segment_retirement_prefix(database: Uuid) -> String {
@@ -3098,15 +3079,15 @@ mod tests {
         let empty = row(2, 1, 0, false, SegmentRetirementState::Settled(until(20)));
         let barrier = row(3, 1, 5, false, SegmentRetirementState::Settled(until(12)));
         let linked_prefix = |rows: &[(Uuid, SegmentRetirement)]| {
-            frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]), successor_index(rows)?)
+            frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]))
         };
         let shuffled = [empty, initial, barrier];
         assert_eq!(linked_prefix(&shuffled), Some(vec![1, 0, 2]));
         let link = |i: usize| journal_link(&shuffled[i]);
-        assert_eq!(frontier::linked_indices(3, None, link, |_| Some(3)), None);
-        assert_eq!(frontier::linked_indices(3, None, link, |_| Some(0)), None);
-        assert_eq!(frontier::linked_indices(3, None, link, |p| Some(if p.is_none() { 1 } else { 2 })), None);
-        assert_eq!(frontier::linked_indices(3, Some(2), link, |_| Some(1)), Some(vec![]));
+        assert_eq!(frontier::linked_indices(3, Some(2), link), Some(vec![]));
+        assert_eq!(linked_prefix(&[initial, empty, empty]), None);
+        assert_eq!(linked_prefix(&[initial, empty, (barrier.0, empty.1)]), None);
+        assert_eq!(linked_prefix(&[initial, (barrier.0, initial.1)]), None);
         let gapped = row(3, 2, 5, false, SegmentRetirementState::Settled(until(12)));
         assert_eq!(linked_prefix(&[empty, initial, gapped]), Some(vec![1, 0]));
         let overflow = row(3, 1, u64::MAX, false, SegmentRetirementState::Settled(until(12)));
