@@ -24,6 +24,11 @@
 -- Logical coverage grants no permission to fetch trimmed bytes and does not attest to a caller receiving a response.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.
 -- A declared loss below the position reports the certified frontier and cannot serve as a terminal seal.
+-- A possible writer advance becomes recorded evidence only at a cut containing its original segment, end, voter set and step time.
+-- Each packet position keeps its original sync quorum under the sending genesis, even after a roster change.
+-- A later completed head covers the recorded end, but its logical history identifies bytes only through the surviving cut.
+-- Neither a missing settlement read nor a loss verdict releases the retained packet.
+-- A split loss blocks release of the whole verified packet, including when its first position survives.
 
 -- Only clones of one seat share a long poll.
 -- Reseating detaches all earlier notifications and uses the new verifier for replication, while a cold log uses its installed profile.

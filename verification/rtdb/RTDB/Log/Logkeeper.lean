@@ -1082,6 +1082,172 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
   · exact .inl ⟨kept.trans bytes, bound⟩
   · exact .inr lost
 
+/-- The WAL producer gives a possible writer step, not a received reply.
+At any sampled continuation, including one skipping that step, the
+original fact is necessary and sufficient for its packet evidence.
+The log at the sending prefix already fixes the entire encrypted span. -/
+theorem Timeline.recorded (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
+    (next : Prefix H d0 key (recordBatch (states i) expected acks))
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+      (recordBatch (states i) expected acks) next.tenure next.sync clock expected inputs batch
+      links acks (writerFact (states i) expected acks)) :
+    Nonempty (VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+      (states j) (line.prefixAt j).tenure (line.prefixAt j).sync clock
+      expected inputs batch links acks (writerFact (states i) expected acks)) ↔
+      writerFact (states i) expected acks ∈ (states j).facts := by
+  constructor
+  · rintro ⟨observed⟩
+    exact observed.factRecorded
+  intro recorded
+  have run := (line.interval le).steps
+  have named : (states i).gen expected.segment = some ev.gen := ev.hasGen
+  have span := ev.lastEq
+  have size := ev.nonempty
+  have ordered : expected.atPos ≤ expected.lastPos := by omega
+  have written : expected.lastPos ≤ (states i).wlen expected.segment :=
+    (reachable_inv inj ev.trace.reachable).effective_written
+      ((ev.toOperationAckBinding expected.lastPos ordered (Nat.le_refl _)).committed inj)
+  have kept (p : Nat) (inside : p ≤ expected.lastPos) :
+      (states j).log expected.segment p = (states i).log expected.segment p :=
+    (run.keeps_written named (Nat.le_trans inside written)).1
+  refine ⟨{
+    toVerifiedBatch := { ev.toVerifiedBatch with hasGen := run.keeps_genesis named }
+    prevChainMatches := ev.prevChainMatches.trans (chainTo_congr H d0 ?_)
+    logMatchesEncrypted := fun n hn => ?_
+    trace := (line.prefixAt j).rooted.syncTrace
+    stepTimeMono := ev.stepTimeMono
+    factRecorded := recorded
+    factWriter := rfl
+    factSeg := rfl
+    factEnd := rfl
+    factMatchesAcceptances := fun _ _ => rfl }⟩
+  · intro p _ upper
+    exact (kept p (by omega)).symm
+  · have small : n < inputs.length := by
+      rw [← ev.stored_length]
+      exact hn
+    exact (kept (expected.atPos + n) (by omega)).trans (ev.logMatchesEncrypted n hn)
+
+/-- At every continuation the original roster still defines durability.
+The writer acknowledges only the packet end. Every interior has its own
+sync quorum, even if a subsequent declaration cuts the packet in two.
+Physical access additionally requires the live failure bound. -/
+theorem Prefix.storage {a b : Sys Nat W R X} (origin : Prefix H d0 key a)
+    (later : Prefix H d0 key b) (path : origin.Extends later)
+    (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a
+      origin.tenure origin.sync clock expected inputs batch links acks fact) :
+    b.gen expected.segment = some ev.gen ∧
+    Quorum ev.gen.members (acceptingSet acks) ∧
+    AckedAt b expected.segment expected.lastPos fact.time ∧
+    ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+      ∃ h : p - expected.atPos < inputs.length,
+        _root_.Logkeeper.DurableTime.DurableAt ev.gen.members
+          (fun k => (later.sync (ev.opAt p) k).map clock)
+          (ev.gen.members.length / 2 + 1) (clock fact.time) ∧
+        (b.lost expected.segment = none →
+          (b.erased expected.segment = false →
+            ¬ Quorum ev.gen.members (fun k => b.gone k expected.segment)) →
+          (SegmentOpenable b expected.segment p ∧
+            _root_.Logkeeper.Ideal.Export.OpenableReadable b expected.segment p) ∨
+            CheckpointCovers H d0 b p) ∧
+        ((history b p = sealPayload p (inputs[p - expected.atPos]'h).message ∧
+            ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
+          ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
+            b.head = .done ∧ b.frontier = loss.through) := by
+  have run : HistoryRunSteps H d0 a origin.tenure origin.sync b later.tenure later.sync := path
+  have recorded := (run.syncExtends inj ev.trace).keepsFacts fact ev.factRecorded
+  refine ⟨run.steps.keeps_genesis ev.hasGen, ev.acceptances_quorum,
+    ⟨fact, recorded, ev.factWriter, ev.factSeg, ev.factEnd.symm, rfl⟩, ?_⟩
+  intro p lo hi
+  let ack := ev.toOperationAckBinding p lo hi
+  obtain ⟨committed, digest, ⟨h, bytes⟩, _⟩ :=
+    ev.interior_record_and_commitment inj collisionFree lo hi
+  refine ⟨h, ((ack.liftContinuation inj run).acknowledged inj).durable, ?_, ?_⟩
+  · intro kept few
+    exact (acknowledged_range_readable inj ack (sent := a.log expected.segment)
+      digest.symm run.steps kept few (p := p) ack.inRange (Nat.le_refl p)).2
+  obtain ⟨_, installed⟩ := ack.installed inj
+  rcases replacement_outcome inj ev.trace.reachable installed committed ack.pos_pos run.steps with
+    ⟨same, bound⟩ | lost
+  · exact .inl ⟨same.trans bytes, bound⟩
+  · exact .inr lost
+
+/-- Use a recorded advance at its actual observation, without assuming
+that the request returned or that a subsequent read succeeds. A later
+completed head covers the writer fact, but even its logical view can only
+be used for the surviving part of the packet. -/
+theorem Timeline.storage (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
+    {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links acks fact) :
+    (states j).gen expected.segment = some ev.gen ∧
+    Quorum ev.gen.members (acceptingSet acks) ∧
+    AckedAt (states j) expected.segment expected.lastPos fact.time ∧
+    (∀ current end_ installed through,
+      Settle.retainedRelease true installed ((line.prefixAt i).tenure.epochOf expected.segment)
+        current end_ expected.atPos expected.lastPos (Settle.readVerdict none) through = false ∧
+      Settle.retainedRelease true installed ((line.prefixAt i).tenure.epochOf expected.segment)
+        current end_ expected.atPos expected.lastPos (Settle.readVerdict (some .lost)) through = false) ∧
+    ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+      ∃ h : p - expected.atPos < inputs.length,
+        _root_.Logkeeper.DurableTime.DurableAt ev.gen.members
+          (fun k => ((line.prefixAt j).sync (ev.opAt p) k).map clock)
+          (ev.gen.members.length / 2 + 1) (clock fact.time) ∧
+        ((∀ loss, (states j).lost expected.segment = some loss → p ≤ loss.through) ∧
+          history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message ∧
+          (∀ {last} (reads : Reads (states j) last) (n : Fin (last + 1)),
+            fact.time < reads.invoked n →
+            let seen := (port inj (line.prefixAt j).rooted.syncTrace.reachable reads).view n.val
+            expected.lastPos ≤ seen.head ∧
+            seen.history[p-1]? = some (sealPayload p (inputs[p - expected.atPos]'h).message)) ∨
+         ∃ loss, (states j).lost expected.segment = some loss ∧ loss.through < p ∧
+           (states j).head = .done ∧ (states j).frontier = loss.through ∧
+           ∀ current installed verdict through,
+             Settle.retainedRelease true installed ((line.prefixAt i).tenure.epochOf expected.segment)
+               current loss.through expected.atPos expected.lastPos verdict through = false) := by
+  obtain ⟨gen, quorum, acked, slots⟩ := (line.prefixAt i).storage (line.prefixAt j)
+    (line.interval le) inj collisionFree ev
+  refine ⟨gen, quorum, acked, ?_, ?_⟩
+  · intro current end_ installed through
+    simp [Settle.retainedRelease, Settle.readVerdict, Settle.releases,
+      _root_.Logkeeper.Settlement.Append.Settled.verdict]
+  intro p lo hi
+  obtain ⟨h, durable, _, outcome⟩ := slots p lo hi
+  refine ⟨h, durable, ?_⟩
+  rcases outcome with ⟨bytes, bound⟩ | ⟨loss, lost, short, doneHead, cut⟩
+  · refine .inl ⟨bound, bytes, ?_⟩
+    intro last reads n before
+    have reach := (line.prefixAt j).rooted.syncTrace.reachable
+    have covers : expected.lastPos ≤ reads.cut n :=
+      t2i_fresh_read_covers_acks inj reach (reads.answers n) (reads.starts n) acked before
+    have positive : 0 < p := (ev.toOperationAckBinding p lo hi).pos_pos
+    have index : observation last n.val = n := Fin.ext (Nat.min_eq_right (Nat.le_of_lt_succ n.isLt))
+    change expected.lastPos ≤ (view (states j) (reads.cut (observation last n.val))
+      (reads.floor (observation last n.val)) (reads.retained (observation last n.val))).head ∧
+      (view (states j) (reads.cut (observation last n.val))
+        (reads.floor (observation last n.val)) (reads.retained (observation last n.val))).history[p-1]? = _
+    rw [index, view_head]
+    refine ⟨covers, ?_⟩
+    have inside : p - 1 < reads.cut n := by omega
+    have inView : p - 1 < (view (states j) (reads.cut n) (reads.floor n)
+        (reads.retained n)).history.length := by simpa [view] using inside
+    rw [List.getElem?_eq_getElem inView]
+    simp [view, Nat.sub_add_cancel positive, bytes]
+  · refine .inr ⟨loss, lost, short, doneHead, cut, ?_⟩
+    intro current installed verdict through
+    apply Bool.eq_false_iff.mpr
+    intro ok
+    have cover := (Settle.retained_verified_admitted ok).2.2
+    omega
+
 /-- The selected writer occurrence lies above the installed predecessor.
 Its physical partition therefore has a last send, even if a signed vote
 also reaches a later packet. Delivery itself remains an external event. -/
@@ -1183,10 +1349,13 @@ theorem Timeline.observedPosition (line : Timeline H d0 key states)
     ev.gen.base ≤ p ∧ expected.lastPos = expected.atPos + inputs.length - 1 ∧
     ∃ h : p - expected.atPos < inputs.length,
       history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message := by
-  obtain ⟨_, _, ⟨h, bytes⟩, survives, _⟩ :=
-    ev.interior_record_and_commitment inj collisionFree lo hi
-  exact ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h,
-    (survives _ (line.interval le).steps kept).trans bytes⟩
+  obtain ⟨_, _, _, _, slots⟩ := line.storage inj le collisionFree ev
+  obtain ⟨h, _, outcome⟩ := slots p lo hi
+  refine ⟨Nat.le_trans ev.atInRange lo, ev.lastEq, h, ?_⟩
+  rcases outcome with ⟨_, same, _⟩ | ⟨_, loss, _⟩
+  · exact same
+  · rw [kept] at loss
+    contradiction
 
 /-- Two adjacent groups in one segment. At the second reply the first
 group still has its original binding. Recovery classifies every position

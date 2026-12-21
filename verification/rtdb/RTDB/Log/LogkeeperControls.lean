@@ -33,6 +33,21 @@ theorem one_member_cannot_supply_the_read_quorum :
   unfold Quorum
   decide
 
+theorem roster_swap_loses_quorum :
+    Quorum genesis.members quorum ∧
+    ¬ Quorum [0, 3, 2] quorum := by
+  refine ⟨two_of_three, ?_⟩
+  unfold Quorum
+  decide
+
+theorem split_or_unobserved_packet_blocks_release :
+    Settle.retainedRelease true true 1 1 2 2 3 (.decided .admitted) none = false ∧
+    Settle.retainedRelease true true 1 1 3 2 3 (Settle.readVerdict none) none = false ∧
+    Settle.retainedRelease true true 1 1 3 2 3 (Settle.readVerdict (some .lost)) none = false ∧
+    Settle.retainedRelease true true 1 1 3 2 3 (.decided .admitted) none = true ∧
+    Settle.retainedRelease true true 1 2 3 2 3 (.decided .admitted) none = false := by
+  decide
+
 /-- The two groups agree at the first and last position. Substituting
 the middle record still changes the end digest used for readback. -/
 theorem matching_end_record_cannot_hide_a_changed_interior :
