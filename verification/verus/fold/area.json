@@ -31,6 +31,7 @@
     "proof::checkpoint::extent": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::placement": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::checkpoint::prepare": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::resumable": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::frame_index::Index::backfill": "rust/crates/tx/src/replay/frame_index.rs",
@@ -257,6 +258,57 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "birth_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lookahead_clips_before_selection": {
+      "defect": "Discard delayed announcements and any late decoder failure before selecting the image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "#[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(project) }\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;\n    let replay = clip(frames, predecessor, target, extension);",
+          "replace": "let replay = clip(frames, predecessor, target, extension);\n    #[cfg(verus_keep_ghost)]\n    proof_with! { Ghost(project) }\n    let scan = select(frames.as_slice(), predecessor, target, decode)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "prepare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_forgets_extension": {
+      "defect": "Pass a truncated decoded prefix as if the unsupported position had never arrived.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "let replay = clip(frames, predecessor, target, extension);",
+          "replace": "let replay = clip(frames, predecessor, target, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "prepare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookahead_contract_drops_selection": {
+      "defect": "Allow any image and admission basis when the replay vector has the expected length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "&& agrees(old(frames)@, project, old(frames)@.len() as int, predecessor, target, scan)",
+          "replace": "&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "independent_admission_basis",
           "category": "assertion failed"
         }
       ]

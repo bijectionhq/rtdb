@@ -3226,8 +3226,8 @@ class WriterShellTests(ShellCase):
         release = "replay refuses until the applied position reaches the selected end"
         for law, original, mutant in (
             (lookahead, "RetainedEnd::Extension { at, .. } => Some(at.0)", "RetainedEnd::Extension { .. } => None"),
-            (lookahead, "checkpoint::clip(&mut decoded, predecessor.0, end.0, extension)",
-             "checkpoint::clip(&mut decoded, 0, end.0, extension)"),
+            (lookahead, "checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame|",
+             "checkpoint::prepare(&mut decoded, predecessor.0, end.0, None, |frame|"),
             (lookahead, "checkpoint::Extent::Interrupted => retained_end", "checkpoint::Extent::Interrupted => RetainedEnd::Complete"),
             (release, "return state.finish_read(end, verify.is_some());", "return state.finish_read(end, false);"),
             (release, "let anchor = checkpoint.as_ref().map(|(_, _, _, publication)| publication.0);",

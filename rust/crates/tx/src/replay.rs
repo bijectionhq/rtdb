@@ -1091,7 +1091,11 @@ impl Committed {
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
-        let scan = checkpoint::select(&decoded, predecessor.0, end.0, |frame| {
+        let extension = match &retained_end {
+            RetainedEnd::Complete => None,
+            RetainedEnd::Extension { at, .. } => Some(at.0),
+        };
+        let (scan, extent) = checkpoint::prepare(&mut decoded, predecessor.0, end.0, extension, |frame| {
             let entry = &frame.entry.0;
             let Some(published) = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
                 else { return Ok(None); };
@@ -1115,13 +1119,7 @@ impl Committed {
             root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
             root_publish: image.root,
         });
-        // Selection needs every retained announcement, including those past the read.
-        // The ordered scan's adjacent positions then let us drop lookahead by length.
-        let extension = match &retained_end {
-            RetainedEnd::Complete => None,
-            RetainedEnd::Extension { at, .. } => Some(at.0),
-        };
-        let retained_end = match checkpoint::clip(&mut decoded, predecessor.0, end.0, extension) {
+        let retained_end = match extent {
             checkpoint::Extent::Gap => return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), None)),
             checkpoint::Extent::Complete(_) => RetainedEnd::Complete,
             checkpoint::Extent::Interrupted => retained_end,

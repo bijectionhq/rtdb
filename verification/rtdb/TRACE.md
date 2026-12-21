@@ -1317,8 +1317,14 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 
 ## Recovery after a retained checkpoint
 
-`checkpoint::select` sees every decoded announcement, including those past the requested cut.
-After selection, `checkpoint::clip` truncates the original vector at the requested length.
+`checkpoint::prepare` runs `select` over the entire input vector, including announcements past the requested cut.
+Its checked postcondition fixes both the image and the exact admission basis using the original input, then `clip` truncates the same vector.
+A decoder error at any position takes precedence and leaves the vector untouched.
+`independent_admission_basis` exercises a later image selected through a gap while preserving an earlier exact basis.
+`CheckpointReadback.lookahead_necessary` constructs two histories for each proposed lookahead length.
+They agree on the reported head, every delivered ordinal, the retained prefix and the anchor, while a final delayed publication changes both the selected image and its publication status.
+The construction ranges over natural positions with no bound on publication delay.
+A configured bound on the unpublished suffix would supply additional information.
 Verus checks the actual truncation and `clipped_deliveries` shows it preserves exactly the records at or below the cut in their original order on an admitted range.
 An unsupported frame ends lookahead when it lies beyond the target.
 Handing off an interrupted replay requires adjacency to the applied state, a stop within the target and a reached anchor.

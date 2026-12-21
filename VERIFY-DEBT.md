@@ -1215,3 +1215,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(history): bind point reads, signed packets and seal packs to one placement law.
   Run `cargo test --locked -p rtdb-log --lib signed_birth_has_the_same_placement_in_a_point_packet_and_archive` and `cd verification/rtdb && python3 -B -m unittest shell_tests.history.HistoryShellTests.test_frame_reads_check_the_signed_opening_and_do_not_reseal shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires shell_tests.log.LogShellTests.test_log_evidence_checks_take_the_replication_policy_of_their_verifier`.
   The scalar proofs cover membership and identity on supplied coordinates. Header decoding, field projection, policy selection, signed evidence and the loop over paths still require separate correspondence proofs.
+- refactor(replay): check retained selection and clipping in one production call.
+  The combined native cases await `cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests`.
+  The updated caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_lookahead_and_exact_replay_release shell_tests.native_decisions.NativeDecisions.test_native_callers`.
+  The checkpoint projection supplied by the asynchronous caller still requires refinement.

@@ -691,6 +691,8 @@ rule DurablePrefixCuts {
     -- Then require through >= floor - 1 at a positive floor, without falling back to an older announcement across a gap.
     -- A later announcement can supply the image at its cut without applying the announcement before its position.
     -- Select over the complete decoded range before truncating to target - (floor - 1) adjacent frames.
+    -- The first decoder error, even past the target, leaves that vector unchanged.
+    -- Without a delay bound, equal heads and any fixed number of frames past the requested cut cannot determine the required image (RTDB.Recovery.CheckpointReadback.lookahead_necessary).
     -- Refuse a short range without an extension and any extension outside the next position.
     -- An extension beyond the target ends lookahead without interrupting replay.
     -- At or below the target, return a prefix only at the extension's predecessor with the selected anchor already reached and no comparison pending (RTDB.Recovery.Tail.interrupted_handoff).

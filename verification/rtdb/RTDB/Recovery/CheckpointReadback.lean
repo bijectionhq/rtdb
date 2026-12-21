@@ -221,6 +221,52 @@ the delivered frame, including a frame beyond the requested target. -/
 def announcements {E : Type} (decode : E → Option (Published D)) (rows : List (Tail.Read E)) :=
   rows.filterMap fun row => (decode row.entry).map (fun p => Announced.mk row.position p)
 
+/-- No fixed amount of lookahead suffices to select the required image
+in the absence of a publication delay bound. Even the announced head,
+all ordinals, and the anchor agree. The final beacon alone changes the
+chosen cut and whether replay precedes its publication. -/
+theorem lookahead_necessary (delay : Nat) :
+    let head := 26 + delay
+    let first : Tail.Read (Option (Published Nat)) := ⟨25, head, 25, some ⟨24, 24, 0, 24, 24⟩⟩
+    let middle : List (Tail.Read (Option (Published Nat))) :=
+      (List.range' 26 delay).map fun n => ⟨25, head, n, none⟩
+    let rows := fun late : Bool =>
+      (first :: middle) ++ [⟨25, head, head, if late then some ⟨25, 25, 0, 25, 25⟩ else none⟩]
+    let chosen := fun late => (native 24 25 (announcements id (rows late))).answer
+    let basis : Edges (Published Nat) Unit := ⟨⟨24, 24, 0, 24, 24⟩, 24, 25, []⟩
+    (∀ late, (rows late).map Tail.Read.position = List.range' 25 (delay + 2)) ∧
+      chosen false = .image 25 false basis (some basis) ∧
+      chosen true = .image 25 true ⟨⟨25, 25, 0, 25, 25⟩, 25, 25, []⟩ (some basis) ∧
+      ¬ ∃ choose : List (Tail.Read (Option (Published Nat))) → Opening.Answer (Published Nat) Unit,
+        ∀ late, choose ((rows late).take (delay + 1)) = chosen late := by
+  intro head first middle rows chosen basis
+  have size : (first :: middle).length = delay + 1 := by simp [middle]
+  have scanned (late : Bool) : announcements id (rows late) =
+      (⟨25, ⟨24, 24, 0, 24, 24⟩⟩ : Announced Nat) ::
+      (if late then [⟨head, ⟨25, 25, 0, 25, 25⟩⟩] else []) := by
+    cases late <;> simp [announcements, rows, first, middle, List.filterMap_append, List.filterMap_map]
+  have ordinary : chosen false = .image 25 false basis (some basis) := by
+    unfold chosen
+    rw [scanned]
+    rfl
+  have delayed : chosen true = .image 25 true ⟨⟨25, 25, 0, 25, 25⟩, 25, 25, []⟩ (some basis) := by
+    unfold chosen
+    rw [scanned]
+    have future : 25 < head := by omega
+    simp [native, nativeStep, Opening.place, Opening.Placement.apply, Opening.Scan.basis,
+      Opening.Scan.answer, future, basis]
+  refine ⟨?_, ordinary, delayed, ?_⟩
+  · intro late
+    have span : List.range' 26 delay ++ [head] = List.range' 26 (delay + 1) :=
+      List.range'_append_1 (s := 26) (m := delay) (n := 1)
+    rw [List.range'_succ (n := delay + 1)]
+    simp [rows, first, middle, span, Function.comp_def]
+  · rintro ⟨choose, correct⟩
+    have same := (correct false).symm.trans (by
+      simpa only [rows, List.take_left' size] using correct true)
+    rw [ordinary, delayed] at same
+    cases same
+
 /-- Compose the retained pass schedule, the final attempt's page ranges,
 selection over the full lookahead, and replay at the requested cut.
 The object interpretation is required only at publication cuts. Every

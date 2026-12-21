@@ -74,24 +74,33 @@ pub(super) fn extent(predecessor: u64, target: u64, count: u64, extension: Optio
     Extent::Complete(needed)
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Gap) <==> (
-        target < predecessor || predecessor + old(frames)@.len() > u64::MAX
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn clipped<T>(
+    original: Seq<T>, retained: Seq<T>, predecessor: u64, target: u64, extension: Option<u64>, out: Extent,
+) -> bool {
+    &&& (out is Gap) <==> (
+        target < predecessor || predecessor + original.len() > u64::MAX
         || match extension {
-            Some(at) => at != predecessor + old(frames)@.len() + 1,
-            None => predecessor + old(frames)@.len() < target,
+            Some(at) => at != predecessor + original.len() + 1,
+            None => predecessor + original.len() < target,
         }
-    ),
-    out matches Extent::Complete(n) ==> (
-        n <= old(frames)@.len() && predecessor + n == target
-        && final(frames)@ == old(frames)@.take(n as int)
+    )
+    &&& out matches Extent::Complete(n) ==> (
+        n <= original.len() && predecessor + n == target
+        && retained == original.take(n as int)
         && (extension matches Some(at) ==> at > target)
-    ),
-    !(out is Complete) ==> final(frames)@ == old(frames)@,
-    out is Interrupted ==> (
+    )
+    &&& !(out is Complete) ==> retained == original
+    &&& out is Interrupted ==> (
         extension is Some && extension.unwrap() <= target
-        && extension.unwrap() == predecessor + old(frames)@.len() + 1
-    ),
+        && extension.unwrap() == predecessor + original.len() + 1
+    )
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    clipped(old(frames)@, final(frames)@, predecessor, target, extension, out),
 ))]
 pub(super) fn clip<T>(frames: &mut Vec<T>, predecessor: u64, target: u64, extension: Option<u64>) -> Extent {
     let result = extent(predecessor, target, frames.len() as u64, extension);
@@ -281,6 +290,38 @@ where
     Ok(state)
 }
 
+/// Open the full retained range before discarding lookahead. Both the
+/// last eligible image and its independent admission basis are selected
+/// from the original frames. A decoder error leaves the vector intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(project): Ghost<Projection<F, T, E>>
+    requires
+        forall |frame: &F| #[trigger] decode.requires((frame,)),
+        forall |frame: &F, found: Result<Option<Announcement<T>>, E>|
+            #[trigger] decode.ensures((frame,), found) ==> found == project(*frame),
+    ensures match out {
+        Ok((scan, extent)) =>
+            read_prefix(old(frames)@, project, old(frames)@.len() as int)
+            && agrees(old(frames)@, project, old(frames)@.len() as int, predecessor, target, scan)
+            && clipped(old(frames)@, final(frames)@, predecessor, target, extension, extent),
+        Err(error) => final(frames)@ == old(frames)@
+            && exists |i: int| 0 <= i < old(frames)@.len() && read_prefix(old(frames)@, project, i)
+                && #[trigger] project(old(frames)@[i]) == Err(error),
+    },
+))]
+pub(super) fn prepare<F, T, E, D>(
+    frames: &mut Vec<F>, predecessor: u64, target: u64, extension: Option<u64>, decode: D,
+) -> Result<(Scan<T>, Extent), E>
+where
+    D: Fn(&F) -> Result<Option<Announcement<T>>, E>,
+{
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(project) }
+    let scan = select(frames.as_slice(), predecessor, target, decode)?;
+    let replay = clip(frames, predecessor, target, extension);
+    Ok((scan, replay))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -328,13 +369,26 @@ mod tests {
     fn select_before_clipping_keeps_a_future_publication_out_of_replay() {
         let mut frames: Vec<Result<(u64, u64, u8), u8>> =
             vec![Ok((2, 4, 1)), Ok((4, 5, 2)), Ok((5, 6, 3))];
-        let selected = select(&frames, 3, 4, |row| {
+        let selected = prepare(&mut frames, 3, 4, Some(7), |row| {
             let (through, at, root) = (*row)?;
             Ok::<_, u8>(Some(Announcement { through, at, root }))
         });
-        assert!(matches!(selected, Ok(Scan::Later(Image { anchor: 4, before_publish: true, root: 2 }, None))));
-        assert!(matches!(clip(&mut frames, 3, 4, Some(7)), Extent::Complete(1)));
+        assert!(matches!(selected, Ok((
+            Scan::Later(Image { anchor: 4, before_publish: true, root: 2 }, None),
+            Extent::Complete(1),
+        ))));
         assert_eq!(frames, [Ok((2, 4, 1))]);
+    }
+
+    #[test]
+    fn a_decoder_error_past_the_cut_precedes_clipping_and_preserves_input() {
+        let mut frames: Vec<Result<(u64, u64), u8>> = vec![Ok((2, 4)), Err(7), Err(8)];
+        let selected = prepare(&mut frames, 3, 4, None, |row| {
+            let (through, at) = (*row)?;
+            Ok::<_, u8>(Some(Announcement { through, at, root: () }))
+        });
+        assert!(matches!(selected, Err(7)));
+        assert_eq!(frames, [Ok((2, 4)), Err(7), Err(8)]);
     }
 
     #[test]

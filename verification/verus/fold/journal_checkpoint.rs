@@ -1,4 +1,4 @@
-use crate::checkpoint::{Announcement, Image, Scan, last};
+use crate::checkpoint::{Announcement, Extent, Image, Scan, last};
 use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::resident::{Step, frames};
@@ -316,7 +316,13 @@ spec fn projected(row: (u64, u64, u64)) -> Result<Option<Announcement<u64>>, u8>
 // The intermediate gap hides the earlier basis. A later historical image
 // shares the basis announcement's position, then a post-target image arrives.
 fn independent_admission_basis(basis: u64, selected: u64, stale: u64, future: u64) {
-    let rows = [(24u64, 25u64, basis), (23, 26, stale), (25, 28, selected), (28, 29, future)];
+    let mut rows = Vec::new();
+    rows.push((24u64, 25u64, basis));
+    rows.push((23, 26, stale));
+    rows.push((23, 27, stale));
+    rows.push((25, 28, selected));
+    rows.push((28, 29, future));
+    let ghost original = rows@;
     let decode = |row: &(u64, u64, u64)| -> (out: Result<Option<Announcement<u64>>, u8>)
         ensures out == projected(*row),
     {
@@ -324,15 +330,16 @@ fn independent_admission_basis(basis: u64, selected: u64, stale: u64, future: u6
     };
     let ghost project = |row: (u64, u64, u64)| projected(row);
     let found = #[verus_spec(with Ghost(project))]
-        crate::checkpoint::select(rows.as_slice(), 24, 27, decode);
+        crate::checkpoint::prepare(&mut rows, 24, 27, None, decode);
     proof {
-        reveal_with_fuel(last, 5);
-        assert forall |i: int| 0 <= i < rows@.len() implies
-            (#[trigger] projected(rows@[i])) is Ok by {}
+        reveal_with_fuel(last, 6);
+        assert forall |i: int| 0 <= i < original.len() implies
+            (#[trigger] projected(original[i])) is Ok by {}
     }
-    assert(found == Ok(Scan::Later(
+    assert(found == Ok((Scan::Later(
         Image { anchor: 25, before_publish: true, root: selected }, Some(basis),
-    )));
+    ), Extent::Complete(3))));
+    assert(rows@ =~= seq![(24u64, 25u64, basis), (23, 26, stale), (23, 27, stale)]);
 }
 
 }
