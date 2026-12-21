@@ -1,0 +1,209 @@
+import Logkeeper.ControlPackets
+import RTDB.System.Multi.NativeGrant
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.WriterActivation
+
+open Compose
+open _root_.Logkeeper
+open _root_.Logkeeper.Ideal (Sys Steps Reachable ChainInjective Committed Acked history)
+open WriterOpening (writable advance postOpen Reporter)
+open RecoveredImage (Closure Material outstanding)
+
+variable {V : Type} {backend : Backend V} {s : State backend} {db : DatabaseId}
+  {id : SessionId} {apps : DatabaseId → Database.Replica} {epoch cover proposal : Nat}
+
+/-- The reply at the replayed cover requests installation.
+Only the two following turns make the boundary transport ready. -/
+theorem activate {before : Ledger}
+    (live : s.nodes id.node = .running id.boot apps)
+    (writer : (apps db).writer = ⟨.install epoch cover, epoch, cover⟩)
+    (ballot : (apps db).ballot = some ⟨epoch, proposal⟩)
+    (head : (backend.journal s.log db).view.head = cover)
+    (stored : s.store.ledgers db = some before) (inv : before.image.inv)
+    (fresh : ∀ old, before.image.epoch = some old → old ≤ epoch) :
+    ∃ b c : State backend, ∃ ready : DatabaseId → Database.Replica,
+      Next s (.ledger db id.node (.update before.version none (.install epoch))) b ∧
+      Next b (.replica db id.node (.installed epoch)) c ∧
+      ControlEmission.Ready c db id ready epoch cover proposal ∧
+      c.store.ledgers db = some (advance before epoch) ∧ c.log = s.log ∧
+      c.pending = s.pending ∧ c.nextProposal = s.nextProposal := by
+  have cas : Ledger.Next (s.store.ledgers db) (.update before.version none (.install epoch))
+      (some (advance before epoch)) := by
+    rw [stored]
+    exact WriterOpening.installLedger before epoch inv fresh
+  let b := { s with store := s.store.updateLedger db cas }
+  let c := b.applyCommand db id apps (.installed epoch)
+  let ready := update apps db (writable (apps db) epoch cover)
+  have current : b.store.ledgers db = some (advance before epoch) := by
+    simp [b, Store.updateLedger]
+  obtain ⟨_, done⟩ := WriterOpening.atCover (apps db) epoch cover b.nextProposal
+    (by rw [writer]) (by rw [writer])
+  have same : ready db = writable (apps db) epoch cover := update_at _ _ _
+  refine ⟨b, c, ready, .ledger live ⟨cover, by rw [writer]⟩ cas (by trivial),
+    .replica (s := b) live ⟨_, current, rfl⟩ (by simp [done]),
+    ⟨?_, ?_, ?_, ?_, ⟨_, current, rfl⟩⟩, current, rfl, ?_, ?_⟩
+  · simp [c, State.applyCommand, done, ready]
+  · rw [same] <;> rfl
+  · rw [same]
+    exact head.symm
+  · rw [same]
+    exact ballot
+  · change c.pending = b.pending
+    simp [c, State.applyCommand, done]
+  · change c.nextProposal = b.nextProposal
+    simp [c, State.applyCommand, done]
+
+variable {W X D : Type} {H : D → Option (Core.Framed V) → D} {d0 : D}
+  {u : Sys Nat W (Option (Core.Framed V)) X}
+  {S T key time : Nat} {writer : W} {turn : SuccessorClaim.Turn}
+  {delivery : SuccessorClaim.Delivery} {calls : List Request}
+
+/-- The opening and the emitted control use the same issuer, ballot and cover.
+Counting the writer fact follows the two admissions. -/
+theorem boundary [DecidableEq W] {g : Ideal.Genesis Nat W} {votes : Nat → Bool}
+    (won : SuccessorClaim.Won u turn delivery calls T key writer db id .none epoch cover proposal)
+    (opened : HotPublication.Opened H d0 u S T cover epoch writer)
+    (inj : ChainInjective H) (reach : Reachable H d0 u)
+    (ready : ControlEmission.Ready s db id apps epoch cover proposal)
+    (head : (backend.journal s.log db).view.head = cover)
+    (pair : ControlPackets.Ready u T epoch time cover g votes)
+    (f : Core.Framed V) (pos : f.pos = cover + 1)
+    (room : cover + 1 ≤ g.lastAllowed) (fits : cover < 2 ^ 64 - 1) :
+    let cmd := Database.Command.submit cover f.stored.digest
+    let q := ControlPackets.quorum u T cover (some f)
+    let t := ControlPackets.report u T cover (some f) votes
+    turn.seat T writer (SuccessorClaim.recipient delivery turn.nonce key calls T) =
+      some ((T, writer), epoch) ∧
+    g.writer = writer ∧ g.base = f.pos ∧
+    Next s (.replica db id.node cmd) (s.applyCommand db id apps cmd) ∧
+    emitted s (.replica db id.node cmd) = [⟨db, id, .append epoch f.pos proposal f.stored.digest⟩] ∧
+    Steps H d0 u q ∧ Committed q T f.pos ∧ ¬ Acked q T f.pos ∧
+    Ideal.Step H d0 q t ∧ Acked t T f.pos ∧ history t f.pos = some f ∧
+    ControlPackets.Ready t T epoch time f.pos g votes := by
+  intro cmd q t
+  obtain ⟨header, gen, own, base⟩ := opened.genesis
+  have eq := Option.some.inj (gen.symm.trans pair.gen)
+  subst header
+  obtain ⟨submit, send⟩ := ready.emit f (by rw [head]; exact fits)
+  rw [head] at submit send
+  obtain ⟨w, a, b, committed, _, count, _, ack⟩ := pair.packet H d0 (some f) room
+  rw [pos]
+  refine ⟨won.leased, own, base, submit, send, .tail (.tail (.tail .refl w) a) b,
+    committed, pair.unreported inj reach (some f), count, ⟨_, ack⟩, ?_, pair.advance (some f)⟩
+  have hot : t.head = .hot T := opened.hot
+  unfold history
+  rw [hot]
+  exact pair.slot (some f)
+
+/-- After replay of the counted boundary, use a fresh seat sample.
+On this schedule closure adds no records. Payment is bounded by the local
+mark, so a separate per-entry bound at the opened version is unnecessary. -/
+theorem serve {E : Type} {g : Ideal.Genesis Nat W} {votes : Nat → Bool}
+    (ready : ControlEmission.Ready s db id apps epoch cover proposal)
+    (head : (backend.journal s.log db).view.head = cover + 1)
+    (pair : ControlPackets.Ready u T epoch time (cover + 1) g votes)
+    (counted : Acked u T (cover + 1))
+    (pool : DatabaseId → Nat) (scope : pool db = u.pool)
+    (read : NativeGrant.ReadSeat) (retired : Nat) (fresh : retired < epoch)
+    (found : read db id.node = some ⟨id.boot, u.pool, epoch, .serving retired⟩)
+    (member : Nat) (database : Nat → DatabaseId) (same : database member = db)
+    (basis : StreamBasis) (reserved : Nat)
+    (within : reserved ≤ cover + 1 + basis.offset)
+    (room : cover + 1 + basis.offset < 18446744073709551615)
+    (m : Material) (family : List Closure) (ledger : RecoveredImage.Ledger)
+    (current : ∀ mark, ledger.marked member = some mark → mark ≤ cover + 1 + basis.offset)
+    (paid : ∀ d ∈ m.owed ++ family, ∃ e ∈ ledger.entries, e.member = member ∧
+      (∃ mark, ledger.marked member = some mark ∧ e.version ≤ mark) ∧
+      (d.issuer, d.position) ∈ e.resolves)
+    (hold : Except E RecoveredImage.Ledger) (held : hold = .ok ledger)
+    (send : Reporter E) (sample : RecoveredImage.Ledger → Except E Due.Report.Input)
+    (input : Due.Report.Input) (sampled : sample ledger = .ok input)
+    (reported : send ⟨epoch, .sealed (cover + 1)⟩ (Due.Report.derive input .serving) = .ok ()) :
+    let tip := cover + 1
+    let version := tip + basis.offset
+    u.head = .hot T ∧ Acked u T tip ∧ (apps db).writer.applied = tip ∧
+    outstanding member version ledger (m.owed ++ family) = [] ∧
+    ServingAuthority.permits basis epoch tip reserved version (tip + 1) hold (some send) sample
+      (NativeGrant.current s pool read (database member) id epoch) ∧
+    ∀ err : E, ¬ ServingAuthority.permits basis epoch tip reserved version (tip + 1)
+      (.error err) (some send) sample (NativeGrant.current s pool read db id epoch) := by
+  intro tip version
+  have clear : outstanding member version ledger (m.owed ++ family) = [] := by
+    apply WriterOpening.closed
+    intro d owed
+    obtain ⟨e, mem, localEntry, ⟨mark, marked, bound⟩, resolves⟩ := paid d owed
+    exact ⟨e, mem, localEntry, Nat.le_trans bound (current mark marked),
+      ⟨mark, marked, bound⟩, resolves⟩
+  refine ⟨pair.hot, counted, ready.cursor.trans head, clear, ?_, ?_⟩
+  · rw [same, ServingAuthority.permits_iff]
+    refine ⟨(basis.contiguous_grant tip reserved).mpr ⟨within, room⟩, ?_, ?_⟩
+    · simp [postOpen, held, sampled, tip, reported]
+    · apply (NativeGrant.exact_scope pool read ready.running).mpr
+      exact ⟨retired, by rw [scope]; exact found, fresh⟩
+  · intro err
+    rw [ServingAuthority.permits_iff]
+    simp [postOpen]
+
+/-- Serving alone cannot settle another key. A failed configured report
+prevents even this permission at the same replay and ledger cut. -/
+theorem settle {E K B : Type} [DecidableEq K] {basis : StreamBasis}
+    {tip reserved version : Nat} {ledger : RecoveredImage.Ledger}
+    {send : Reporter E} {sample : RecoveredImage.Ledger → Except E Due.Report.Input}
+    {current : ServingAuthority.Current}
+    (permission : ServingAuthority.permits basis epoch tip reserved version (tip + 1)
+      (.ok ledger) (some send) sample (current db id epoch))
+    (w : Schedule.W) (window : Writer.Window.State K B)
+    (k : K) (receipt : Writer.Window.Receipt B)
+    (same : w.seatPhase epoch = postOpen epoch tip (.ok ledger) (some send) sample)
+    (applied : w.rs.lsn = tip) (cursor : window.position = tip + 1)
+    (pending : window.staged k = some receipt) :
+    ¬ Schedule.HeldPrefix w window epoch epoch epoch tip (some epoch) ∧
+    (Schedule.HeldPrefix w (Writer.Window.acknowledge window k) epoch epoch epoch tip
+      (some epoch) ↔ ∀ j, j ≠ k → window.staged j = none) ∧
+    ∀ input, sample ledger = .ok input → ∀ err : E,
+      send ⟨epoch, .sealed tip⟩ (Due.Report.derive input .serving) ≠ .error err := by
+  have phase := (ServingAuthority.permits_iff.mp permission).2.1
+  have cleared := Schedule.settled_decision_prefix w window epoch k receipt
+    (Schedule.seatPhase_serving (same.trans phase)) (by rw [applied, cursor]) pending
+  rw [applied] at cleared
+  refine ⟨cleared.1, cleared.2, ?_⟩
+  intro input sampled err failed
+  exact ServingAuthority.failedReport ledger send input err sampled failed permission
+
+/-- Redeem exactly the routed ballot, preserving unrelated pending calls.
+The backend adapter supplies its transition and observation for this winner.
+The reply cut still precedes both ledger installation and the control. -/
+theorem respond [DecidableEq W] {old : List Request} {action : backend.Action}
+    {log : backend.State} {before : Ledger}
+    (won : SuccessorClaim.Won u turn delivery calls T key writer db id .none epoch cover proposal)
+    (live : s.nodes id.node = .running id.boot apps)
+    (waiting : (apps db).writer = ⟨.claiming epoch none cover, epoch, cover⟩)
+    (ballot : (apps db).ballot = some ⟨epoch, proposal⟩)
+    (pending : s.pending = old ++ calls)
+    (unused : Request.mk db id (.claim epoch .none proposal) ∉ old)
+    (step : backend.machine.next s.log action log)
+    (demand : backend.requires s.log action log = calls)
+    (observed : (backend.journal log db).observed id (.claimed epoch cover proposal))
+    (head : (backend.journal log db).view.head = cover)
+    (stored : s.store.ledgers db = some before) (inv : before.image.inv)
+    (fresh : ∀ prior, before.image.epoch = some prior → prior ≤ epoch) :
+    ∃ a b c d : State backend, ∃ ready : DatabaseId → Database.Replica,
+      Next s (.log action) a ∧
+      Next a (.replica db id.node (.reply (.claimed epoch cover proposal))) b ∧
+      Next b (.ledger db id.node (.update before.version none (.install epoch))) c ∧
+      Next c (.replica db id.node (.installed epoch)) d ∧
+      ControlEmission.Ready d db id ready epoch cover proposal ∧
+      d.store.ledgers db = some (advance before epoch) ∧ d.log = log ∧
+      d.pending = old ∧ d.nextProposal = s.nextProposal := by
+  rw [won.issued] at pending demand
+  obtain ⟨route, reply, queue, allocator, _, journal, rs, running, install, ticket⟩ :=
+    SuccessorClaim.respondKeeping live waiting ballot pending unused step demand
+      (Nat.le_refl cover) observed
+  obtain ⟨c, d, ready, cas, localStep, active, updated, kept, rest, next⟩ :=
+    activate running install ticket head stored inv fresh
+  exact ⟨_, _, c, d, ready, route, reply, cas, localStep, active, updated,
+    kept.trans journal, rest.trans queue, next.trans allocator⟩
+
+end RTDB.System.Multi.WriterActivation

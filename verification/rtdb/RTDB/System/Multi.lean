@@ -29,6 +29,7 @@ import RTDB.System.Multi.MultiCatalog
 import RTDB.System.Multi.MultiRoot
 import RTDB.System.Multi.NativeCustody
 import RTDB.System.Multi.NativeGrant
+import RTDB.System.Multi.WriterActivation
 import RTDB.System.Multi.NativeHistory
 import RTDB.System.Multi.NonemptySuffix
 import RTDB.System.Multi.OrderedOutcome
