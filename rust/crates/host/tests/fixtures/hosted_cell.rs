@@ -298,6 +298,28 @@ impl HostedCell {
         }
     }
 
+    /// Reads the raw sealed bytes of `unit` directly from the underlying provider leaf.
+    pub async fn read_unit_leaf_bytes(&self, unit: &rtdb_blob::ObjectKey) -> bytes::Bytes {
+        use rtdb_blob::BlobStore as _;
+        let key = rtdb_blob::ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(unit).unwrap();
+        let ctx = rtdb_blob::ReadContext::foreground();
+        self.leaf.read(&key, None, &ctx).await.unwrap()
+    }
+
+    /// Overwrites the raw sealed bytes of `unit` directly in the underlying provider leaf and
+    /// invalidates any cached decoded views for `unit` so subsequent reads observe the mutated bytes.
+    pub async fn overwrite_unit_leaf_bytes(&self, unit: &rtdb_blob::ObjectKey, bytes: bytes::Bytes) {
+        use rtdb_blob::{BlobStore as _, ReplaceOutcome};
+        let key = rtdb_blob::ObjectKey::new(rtdb_blob::UNIT_SPACE_PREFIX).unwrap().join(unit).unwrap();
+        let ctx = rtdb_blob::ReadContext::foreground();
+        let meta = self.leaf.head(&key, &ctx).await.unwrap();
+        assert!(
+            matches!(self.leaf.replace(&key, &meta.tag, bytes).await.unwrap(), ReplaceOutcome::Replaced(_)),
+            "failed to overwrite leaf bytes for {unit}"
+        );
+        self.buffers.invalidate(unit).await.unwrap();
+    }
+
     /// Sets the keepers' clocks so their witnessed interval is `[lower, upper]`, neither bound before the one last set.
     pub fn set_keeper_interval(&self, lower: i64, upper: i64) {
         self.logs.set_keeper_interval(lower, upper);

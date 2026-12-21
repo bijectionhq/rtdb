@@ -1226,6 +1226,191 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
     judge(world.seed, &guard, &history, phase);
 }
 
+/// Deterministic negative control over closed cold Parquet objects referenced by `table`'s
+/// offloaded `ColdManifest`s:
+/// 1. Directly verifies that bit-flipping the Thrift footer or trailing `PAR1` magic and
+///    truncating the footer on the plaintext Parquet bytes are rejected by `ParquetEventFile::from_bytes`.
+/// 2. Injects a bit-flip into the sealed cold Parquet object bytes in the provider leaf and
+///    asserts the SQL cold read fails closed (zero silent corrupt rows ever returned).
+/// 3. Truncates the sealed cold Parquet object's footer/tail in the provider leaf and asserts
+///    the SQL cold read fails closed.
+/// 4. Restores the exact original sealed bytes in the provider leaf, invalidates caches, and
+///    asserts the SQL cold read recovers exact clean rows.
+/// Returns the number of closed cold Parquet objects verified.
+async fn verify_cold_parquet_corruption_controls(
+    world: &World,
+    table: &str,
+    valid_time_sql: &str,
+) -> usize {
+    let clean_rows = world.rows(valid_time_sql, None).await.unwrap_or_else(|err| {
+        panic!(
+            "seed {}: clean cold Parquet read failed before corruption control: {err:?}",
+            world.seed
+        )
+    });
+    assert!(
+        !clean_rows.is_empty(),
+        "seed {}: expected non-empty clean cold Parquet read before corruption control",
+        world.seed
+    );
+
+    let head = world.placed.head(DB).await;
+    let table_ref = rtdb_value::id::TableRef::new("public", table);
+    let archive = head.meta.cold_archive(&table_ref).unwrap_or_else(|| {
+        panic!(
+            "seed {}: expected ColdArchiveRoot for public.{table} before corruption control",
+            world.seed
+        )
+    });
+
+    let mut seen: BTreeSet<rtdb_blob::ObjectKey> = BTreeSet::new();
+    let mut parquet_units: Vec<(rtdb_blob::ObjectKey, bytes::Bytes, bytes::Bytes)> = Vec::new();
+    for summary in &archive.manifests {
+        let manifest = rtdb_catalog::load_cold_manifest(
+            world.placed.cell.buffers.as_ref(),
+            &summary.manifest_key,
+            &world.placed.cell.memory,
+        )
+        .await
+        .unwrap_or_else(|err| {
+            panic!(
+                "seed {}: failed to load ColdManifest {}: {err:?}",
+                world.seed, summary.manifest_key
+            )
+        });
+        for entry in &manifest.entries {
+            if !seen.insert(entry.data_key.clone()) {
+                continue;
+            }
+            let plaintext = world
+                .placed
+                .cell
+                .store()
+                .read_source(rtdb_unit_store::page_view::UnitSource::Unit(&entry.data_key), None)
+                .await
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "seed {}: failed to read cold unit {}: {err:?}",
+                        world.seed, entry.data_key
+                    )
+                });
+            if plaintext.len() >= 12 && &plaintext[..4] == b"PAR1" {
+                let sealed = world.placed.cell.read_unit_leaf_bytes(&entry.data_key).await;
+                parquet_units.push((entry.data_key.clone(), sealed, plaintext));
+            }
+        }
+    }
+    assert!(
+        !parquet_units.is_empty(),
+        "seed {}: expected at least one closed cold Parquet object in public.{table}'s ColdManifest",
+        world.seed
+    );
+
+    // Control 1: Plaintext Parquet decoder rejects Thrift-footer corruption, trailing magic
+    // bit-flip, and truncated footers independent of storage AEAD sealing.
+    for (key, _, plaintext) in &parquet_units {
+        let n = plaintext.len();
+        assert_eq!(
+            &plaintext[n - 4..],
+            b"PAR1",
+            "seed {}: cold Parquet object {key} missing trailing PAR1 magic",
+            world.seed
+        );
+        let footer_len = u32::from_le_bytes(plaintext[n - 8..n - 4].try_into().unwrap()) as usize;
+        assert!(
+            footer_len > 0 && n >= 8 + footer_len + 4,
+            "seed {}: cold Parquet object {key} has invalid footer length {footer_len} (len={n})",
+            world.seed
+        );
+
+        let mut bad_footer = plaintext.to_vec();
+        bad_footer[n - 8 - footer_len..n - 8].fill(0xFF);
+        assert!(
+            rtdb_format::parquet::ParquetEventFile::from_bytes(bytes::Bytes::from(bad_footer)).is_err(),
+            "seed {}: Parquet decoder accepted corrupted Thrift footer for {key}",
+            world.seed
+        );
+
+        let mut bad_magic = plaintext.to_vec();
+        bad_magic[n - 1] ^= 0x5A;
+        assert!(
+            rtdb_format::parquet::ParquetEventFile::from_bytes(bytes::Bytes::from(bad_magic)).is_err(),
+            "seed {}: Parquet decoder accepted bit-flipped trailing PAR1 magic for {key}",
+            world.seed
+        );
+
+        assert!(
+            rtdb_format::parquet::ParquetEventFile::from_bytes(plaintext.slice(..n - 8)).is_err(),
+            "seed {}: Parquet decoder accepted 8-byte truncated footer for {key}",
+            world.seed
+        );
+        assert!(
+            rtdb_format::parquet::ParquetEventFile::from_bytes(plaintext.slice(..n - 1)).is_err(),
+            "seed {}: Parquet decoder accepted 1-byte truncated trailing magic for {key}",
+            world.seed
+        );
+    }
+
+    // Control 2: Inject a bit-flip into the sealed cold Parquet object bytes in object storage
+    // and assert the cold SQL query fails closed (zero silent corrupt rows ever returned).
+    for (key, sealed, _) in &parquet_units {
+        let mut flipped = sealed.to_vec();
+        assert!(
+            !flipped.is_empty(),
+            "seed {}: sealed cold Parquet object {key} is empty",
+            world.seed
+        );
+        let mid = flipped.len() / 2;
+        flipped[mid] ^= 0x5A;
+        world
+            .placed
+            .cell
+            .overwrite_unit_leaf_bytes(key, bytes::Bytes::from(flipped))
+            .await;
+    }
+    let bitflip_res = world.rows(valid_time_sql, None).await;
+    assert!(
+        bitflip_res.is_err(),
+        "seed {}: cold Parquet read MUST fail closed on bit-flipped sealed object bytes, got {bitflip_res:?}",
+        world.seed
+    );
+
+    // Control 3: Truncate the sealed cold Parquet object's footer/tail bytes in object storage
+    // and assert the cold SQL query fails closed.
+    for (key, sealed, _) in &parquet_units {
+        let trunc_len = sealed.len().saturating_sub(8);
+        world
+            .placed
+            .cell
+            .overwrite_unit_leaf_bytes(key, sealed.slice(..trunc_len))
+            .await;
+    }
+    let truncated_res = world.rows(valid_time_sql, None).await;
+    assert!(
+        truncated_res.is_err(),
+        "seed {}: cold Parquet read MUST fail closed on truncated cold Parquet object/footer, got {truncated_res:?}",
+        world.seed
+    );
+
+    // Control 4: Restore exact original sealed bytes and assert the clean cold read recovers.
+    for (key, sealed, _) in &parquet_units {
+        world.placed.cell.overwrite_unit_leaf_bytes(key, sealed.clone()).await;
+    }
+    let restored_rows = world.rows(valid_time_sql, None).await.unwrap_or_else(|err| {
+        panic!(
+            "seed {}: cold Parquet read failed after restoring clean bytes: {err:?}",
+            world.seed
+        )
+    });
+    assert_eq!(
+        restored_rows, clean_rows,
+        "seed {}: restored cold Parquet read disagreed with clean baseline",
+        world.seed
+    );
+
+    parquet_units.len()
+}
+
 /// Outcome of one `sim_model` seed, including `Sometimes` coverage hits and `BUGGIFY` telemetry.
 #[derive(Debug, PartialEq, Eq)]
 struct SeedOutcome {
@@ -1502,9 +1687,8 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
                 offloads1 + offloads2 > 0 || archive.is_some_and(|a| !a.manifests.is_empty()),
                 "seed {seed}: cold_probe failed to graduate/offload to ColdManifest (archive={archive:?})"
             );
-            let rows = world
-                .read("SELECT _id, val FROM cold_probe FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' ORDER BY _id")
-                .await;
+            let cold_sql = "SELECT _id, val FROM cold_probe FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' ORDER BY _id";
+            let rows = world.read(cold_sql, None).await;
             let decoded: Vec<(i64, String)> = rows.iter().map(|r| (int(&r[0]), text(&r[1]))).collect();
             assert_eq!(
                 decoded,
@@ -1515,6 +1699,9 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
                 "seed {seed}: cold Parquet valid-time read disagreed"
             );
             world.reached("cold_parquet_read_served");
+            if verify_cold_parquet_corruption_controls(&world, "cold_probe", cold_sql).await > 0 {
+                world.reached("cold_parquet_bitflip_rejected");
+            }
         }
 
         clock_stop.cancel();
@@ -1977,6 +2164,7 @@ fn sim_model_seed_replays_bit_for_bit_identically() {
     if std::env::var_os("RTDB_SIM_CALM_DISK").is_none() {
         assert!(first.sometimes_hits.contains("simdisk_bitflip_rejected"));
     }
+    assert!(first.sometimes_hits.contains("cold_parquet_bitflip_rejected"));
     assert!(
         first.journal.attempts.iter().any(|a| matches!(a.outcome, Outcome::Committed(_))),
         "seed 7: expected at least one committed attempt"
@@ -2096,6 +2284,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         "in_doubt_observed",
         "bitemporal_fork_isolated",
         "cold_parquet_read_served",
+        "cold_parquet_bitflip_rejected",
         "erasure_swap_floor_retried",
     ];
     // The boundary ledger's edges (18-ledger.md): each names the unproved integration edge a severe bug sat in, and
@@ -2783,6 +2972,16 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
             let cold_v0 = read_valid("1970-01-01T00:00:00.500000Z").await;
             assert_eq!(cold_v0.len(), 4, "seed {seed}: expected 4 bounded-valid-time cold rows at t=0.5s, got {cold_v0:?}");
             judge_split("docs valid-time", VALID_CUT, "cold-manifest", cold_v0);
+            let checked_parquet = verify_cold_parquet_corruption_controls(
+                &world,
+                "docs",
+                "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' ORDER BY _id",
+            )
+            .await;
+            assert!(
+                checked_parquet > 0,
+                "seed {seed}: expected cold Parquet corruption control to verify at least one closed object"
+            );
             let cold_point = read_bitemporal(
                 "SELECT _id, val, n FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-01T00:00:00.500000Z' WHERE _id = 1".to_owned(),
             ).await;
