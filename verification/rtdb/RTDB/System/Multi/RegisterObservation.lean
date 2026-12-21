@@ -237,6 +237,57 @@ theorem refetch (h : Decoded x) (sample : Scope Nat) (pin : Option (List R))
   · rintro ⟨rfl, allowed, delivered⟩
     exact ⟨⟨rfl, rfl, (transition x h).2.2.2.1.symm, resolved.mpr allowed⟩, delivered⟩
 
+/-- Index the put-time sample by the pending edit, before publication.
+The through coordinate names the requested cut, not the latest winner.
+The native source is fresh_head().committed() on this held segment
+(writer/src/pipeline/flush.rs, last_masking and put_root_object_leased).
+Fenced and uncommitted reads supply no sample. This is separate from
+the erase-ledger comparison in Checks. -/
+def putScope : Scope Nat :=
+  let s := SuccessorRun.through11 x.row x.first x.data x.suffix
+  ⟨x.db, s.pool, 2, s.ver, (stagedBook x).value.epoch, (stagedBook x).tag, 11⟩
+
+/-- Resolver for UploadedSuccessor.transfer_iff. The pending sample and
+the later register read have different generation coordinates. -/
+def resolveAt (sample : Scope Nat) (pin : Option (List R)) (catalog : List R) :=
+  observe (scope x) sample (some catalog) (fun _ => carried x.object pin) x.candidate.ref
+
+theorem sampled (h : Decoded x) (freshHead : Scope Nat → Option Nat)
+    (held : freshHead (putScope x) = some x.mark)
+    (sample : Scope Nat) (same : sample = scope x)
+    (pin : Option (List R)) (allowed : pin = none ∨ pin = some x.candidate.ref.root) :
+    (putScope x).generation = 3 ∧ sample.generation = 4 ∧
+    (freshHead (putScope x)).map (fun n => min n 11) = some x.object.bytes.mask ∧
+    x.object.bytes.mask = x.candidate.ref.lastMasking ∧
+    resolveAt x sample pin x.written.catalog = some x.candidate.ref := by
+  refine ⟨(sends x h).2.1, ?_, ?_, rfl, ?_⟩
+  · rw [same]
+    exact (transition x h).2.2.1
+  · rw [held] <;> rfl
+  · unfold resolveAt
+    apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
+    rw [same]
+    refine ⟨rfl, rfl, (transition x h).2.2.2.1.symm, ?_⟩
+    change carried x.object pin x.written.catalog = some x.candidate.ref
+    unfold carried
+    exact if_pos ⟨rfl, allowed⟩
+
+/-- Neither the catalog projection nor the committed chain determines
+the marker. Even a digest collision would leave different references.
+Native standalone Entry framing and equality of all RootPublish fields
+(including reader_lease_floor) at tx/src/replay.rs are external. -/
+theorem mask_pair :
+    let a := { x with mark := 7, maskingBase := 0 }
+    let b := { x with mark := 8, maskingBase := 0 }
+    a.written.catalog = b.written.catalog ∧ a.written.frontier = b.written.frontier ∧
+    a.candidate.ref.chain = b.candidate.ref.chain ∧
+    a.candidate.ref.lastMasking = 7 ∧ b.candidate.ref.lastMasking = 8 ∧
+    a.candidate.ref ≠ b.candidate.ref := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, ?_⟩
+  intro same
+  exact (by decide : (7 : Nat) ≠ 8)
+    (congrArg (fun ref : RootRef Nat (List R) => ref.lastMasking) same)
+
 end
 
 end RTDB.System.Multi.RegisterObservation

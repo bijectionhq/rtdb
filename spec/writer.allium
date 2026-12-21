@@ -964,6 +964,7 @@ rule FlushOnBytesOrAge {
     -- A lost reply to that edit does not remove a durable winner, and a pending object cannot replace the incumbent.
     -- A tag conflict requires recomputing the projection against the newly read register, preserving a competing winner at the same required cut.
     -- A delayed success cannot replace the current publication check against the carried catalog and any sealed object identity in that register.
+    -- The upload clamps the held head’s last masking position to the physical cut independently of the erase-ledger mark.
     -- After projection a worker scans checkpoint coverage and reconciles past segment sends without permission to send a new drop.
     -- The actor checks the current segment and publication before forgetting settled segments.
     -- Each new drop also requires a protected predecessor and respects the current suspension limit.
