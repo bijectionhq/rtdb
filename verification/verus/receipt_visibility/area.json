@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity. A position-indexed lookup supplies the undo decision after origin validation. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs.",
   "flags": [
     "--edition",
     "2024",
@@ -23,7 +23,9 @@
     "rust/crates/tx/src/transact/receipts.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
-    "rust/crates/value/src/coord.rs"
+    "rust/crates/value/src/coord.rs",
+    "rust/crates/fold-core/src/temporal/time_map.rs",
+    "rust/crates/value/src/id.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -61,7 +63,13 @@
     "proof::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
     "proof::prepend": "verification/verus/receipt_visibility/proof.rs",
     "proof::issuer_state": "verification/verus/receipt_visibility/proof.rs",
-    "proof::intervening_fork": "verification/verus/receipt_visibility/proof.rs"
+    "proof::intervening_fork": "verification/verus/receipt_visibility/proof.rs",
+    "proof::place::Place::is_home": "rust/crates/value/src/id/place.rs",
+    "proof::address::encode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+    "proof::address::decode": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+    "proof::retained::same_row": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::address_bijection": "verification/verus/receipt_visibility/proof.rs",
+    "proof::check_row": "verification/verus/receipt_visibility/proof.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -712,6 +720,108 @@
           "file": "verification/verus/receipt_visibility/delivery.rs",
           "function": "deliver",
           "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "placed_home": {
+      "defect": "A non-Home placement is reported as Home.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/place.rs",
+          "find": "matches!(self, Self::Home)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/place.rs",
+          "function": "is_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_anchor": {
+      "defect": "The placed writer drops the entire suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "id.extend_from_slice(&place);",
+          "replace": "let _ = place;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_placement": {
+      "defect": "The reader loses the fourth place byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "suffix[2], suffix[3]",
+          "replace": "suffix[2], suffix[2]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ignore_prefix": {
+      "defect": "A foreign digest is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "find": "if prefix != digest.as_slice()",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/time_map/address.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "same_row_anchor": {
+      "defect": "The read ignores the requested place.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "anchor == place && same_slot(key, namespace, recorded, owner)",
+          "replace": "same_slot(key, namespace, recorded, owner)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_key_column": {
+      "defect": "The body key masks a corrupt key column.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "place, body.column_key.as_slice(), body.column_namespace)",
+          "replace": "place, key, body.column_namespace)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
         }
       ]
     }

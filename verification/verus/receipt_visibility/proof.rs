@@ -5,6 +5,16 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 
+#[path = "../../../rust/crates/value/src/id/place.rs"]
+mod place;
+
+mod id {
+    pub use crate::place::Place;
+}
+
+#[path = "../../../rust/crates/fold-core/src/temporal/time_map/address.rs"]
+mod address;
+
 #[path = "../../../rust/crates/fold-core/src/ancestry.rs"]
 mod ancestry;
 
@@ -344,6 +354,46 @@ fn intervening_fork(local: [u8; 16], parent: [u8; 16], issuer: [u8; 16])
         assert(ancestry::path(direct@, issuer, 5, 0));
     }
     assert(shared && !beyond && lost);
+}
+
+
+/// The address recovers its anchor and all 16 bytes of the receipt
+/// digest. Every successful parse has a unique canonical re-encoding.
+fn address_bijection(
+    digest: [u8; 16], other: [u8; 16], anchor: place::Place, id: &[u8],
+) {
+    let encoded = address::encode(digest, anchor);
+    let parsed = address::decode(other, encoded.as_slice());
+    if let Some(p) = parsed {
+        assert(encoded@ == address::wire(other, p));
+        assert forall|i: int| 0 <= i < 16 implies digest@[i] == other@[i] by {
+            assert(encoded@[i] == digest@[i]);
+            assert(encoded@[i] == other@[i]);
+        }
+        assert(digest =~= other);
+    }
+    assert(parsed == if digest == other { Some(anchor) } else { None });
+    assert(encoded@.len() == if anchor is Home { 16int } else { 20int });
+    if let Some(p) = address::decode(digest, id) {
+        let canonical = address::encode(digest, p);
+        assert(canonical@ == id@);
+    } else {
+        assert(forall|p: place::Place| id@ != #[trigger] address::wire(digest, p));
+    }
+}
+
+/// Sharing a physical digest cannot make two column identities equal.
+/// This checks the same read predicate even on noncanonical column keys.
+fn check_row(
+    digest: [u8; 16], anchor: place::Place, namespace: Option<[u8; 32]>, key: &[u8],
+    stored: place::Place, owner: Option<[u8; 32]>, recorded: &[u8],
+) {
+    let id = address::encode(digest, stored);
+    let parsed = address::decode(digest, id.as_slice());
+    assert(parsed == Some(stored));
+    let accepted = retained::same_row(anchor, key, namespace, parsed.unwrap(), recorded, owner);
+    assert(accepted <==> anchor == stored && namespace == owner && key@ == recorded@);
+    assert(stored is Home && anchor == place::Place::At([0u8, 0, 0, 0]) ==> !accepted);
 }
 
 }

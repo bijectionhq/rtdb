@@ -42,9 +42,9 @@
         "rust/crates/fold-core/src/temporal/time_map.rs"
       ],
       "require": {
-        "the home receipt id is a 16-byte digest": "EntityId::Binary\\(hash\\.finalize\\(\\)\\[\\.\\.16\\]\\.to_vec\\(\\)\\)",
-        "a placed receipt appends its recorded anchor to the unchanged Home digest": "match \\(anchor, home\\) \\{\\s*\\(Place::At\\(place\\), EntityId::Binary\\(mut digest\\)\\) => \\{\\s*digest\\.extend_from_slice\\(&place\\);\\s*EntityId::Binary\\(digest\\)\\s*\\}\\s*\\(_, home\\) => home,",
-        "receipt_anchor requires the exact digest and reads its suffix as the recorded anchor": "match bytes\\.strip_prefix\\(digest\\.as_slice\\(\\)\\)\\? \\{\\s*\\[\\] => Some\\(Place::Home\\),\\s*place => <\\[u8; 4\\]>::try_from\\(place\\)\\.ok\\(\\)\\.map\\(Place::At\\),"
+        "the home receipt id is a 16-byte digest": "let mut digest = \\[0; 16\\];\\s*digest\\.copy_from_slice\\(&hash\\.finalize\\(\\)\\[\\.\\.16\\]\\);\\s*digest\\s*\\}[\\s\\S]*?pub fn receipt_id\\([^\\n]*\\{\\s*anchored_receipt_id\\(Place::Home, namespace, key\\)\\s*\\}",
+        "a placed receipt appends its recorded anchor to the unchanged Home digest": "pub fn anchored_receipt_id\\([^\\n]*\\{\\s*EntityId::Binary\\(address::encode\\(receipt_digest\\(namespace, key\\), anchor\\)\\)\\s*\\}",
+        "receipt_anchor requires the exact digest and reads its suffix as the recorded anchor": "pub fn receipt_anchor\\([^\\n]*\\{\\s*address::decode\\(receipt_digest\\(namespace, key\\), id\\)\\s*\\}"
       }
     },
     {
@@ -61,10 +61,10 @@
       ],
       "require": {
         "a receipt row's _id is its anchored id": "pub\\(crate\\)\\s+fn\\s+id\\(&self\\)\\s+->\\s+EntityId\\s+\\{\\s+anchored_receipt_id\\(self\\.anchor,\\s+self\\.namespace,\\s+self\\.key\\.as_bytes\\(\\)\\)\\s+\\}",
-        "columns recovers the anchor from _id alone": "let\\s+anchor\\s+=\\s+match\\s+cells\\.get\\(\"_id\"\\)\\s+\\{\\s+Some\\(Value::Binary\\(id\\)\\)\\s+=>\\s+receipt_anchor\\(&EntityId::Binary\\(id\\.clone\\(\\)\\),\\s+namespace,\\s+key\\.as_bytes\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\.ok_or_else\\(invalid\\)\\?;",
+        "columns recovers the anchor from _id alone": "let key = binary\\(RECEIPT_KEY\\)\\?;\\s*let anchor = receipt_anchor\\(binary\\(\"_id\"\\)\\?, namespace, key\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(anchor, namespace, key, binary\\(RECEIPT_BODY\\)\\?\\)\\)",
         "a receipt row is staged at its anchor's iid of its id": "let\\s+iid\\s+=\\s+buffer\\.iids\\(\\&table\\)\\.at\\(self\\.anchor,\\s+\\&self\\.id\\(\\)\\);",
         "staging routes every receipt-table put through the receipt row": "Effect::Put\\s+\\{\\s+table,\\s+cells,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+receipts_table\\(\\)\\s+=>\\s+ReceiptRow::from_cells\\(cells\\)\\?\\.append\\(cut,\\s+\\&mut\\s+buffer\\)\\?,",
-        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.as_bytes\\(\\)\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s+let row = self\\.set\\.receipt\\(anchor, namespace\\.as_ref\\(\\), key\\.as_bytes\\(\\)\\)\\?;\\s*super::receipts::from_read\\(row, \\|cells\\| \\{\\s*let \\(place, scope, identity, body\\) = ReceiptRow::columns\\(cells\\)\\?;\\s*if\\s+\\(place,\\s+scope,\\s+&identity\\)\\s+!=\\s+\\(anchor,\\s+namespace,\\s+key\\)\\s+\\{"
+        "the decision holds the receipt read at the anchor it reads": "self\\.held\\(ReadKey::Receipt\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.as_bytes\\(\\)\\.to_vec\\(\\)\\s+\\}\\)\\?;\\s+let row = self\\.set\\.receipt\\(anchor, namespace\\.as_ref\\(\\), key\\.as_bytes\\(\\)\\)\\?;\\s*super::receipts::from_read\\(row, \\|cells\\| \\{\\s*let \\(place, scope, identity, body\\) = ReceiptRow::columns\\(cells\\)\\?;\\s*if !super::receipts::same_row\\(anchor, key\\.as_bytes\\(\\), namespace, place, identity, scope\\) \\{"
       }
     },
     {

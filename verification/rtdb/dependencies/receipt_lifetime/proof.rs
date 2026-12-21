@@ -56,6 +56,16 @@ mod chain;
 #[path = "../../../../verification/verus/restore_spans/lookup.rs"]
 mod lookup;
 
+#[path = "../../../../rust/crates/value/src/id/place.rs"]
+mod place;
+
+mod id {
+    pub use crate::place::Place;
+}
+
+#[path = "../../../../rust/crates/fold-core/src/temporal/time_map/address.rs"]
+mod address;
+
 #[path = "../../../../rust/crates/fold-core/src/ancestry.rs"]
 mod ancestry;
 
@@ -310,6 +320,7 @@ fn reclaimed_floor(
 fn one_decision<R>(
     scope: Scope<'_>, key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
     position: u64, time: Timestamp, answer: R, restores: Restores<'_>,
+    digest: [u8; 16], place: place::Place, column_key: Vec<u8>, column_namespace: Option<[u8; 32]>,
     recorded: &ledger::RetryIdentity, owner: Option<[u8; 32]>, issuer: [u8; 16],
     claimed: (u64, Timestamp), frameless: bool, intent: Option<[u8; 32]>, requested: [u8; 32],
 )
@@ -318,9 +329,14 @@ fn one_decision<R>(
     let mut encoded = Vec::new();
     encoded.extend_from_slice(recorded.as_bytes());
     assert(encoded@ =~= recorded.wire());
+    let id = address::encode(digest, place);
+    let recovered = address::decode(digest, id.as_slice());
+    assert(recovered == Some(place));
+    assert(id@ == address::wire(digest, scope.anchor) <==> scope.anchor == place);
     let rows: [Event<Recorded<R>, ()>; 1] = [
         Event {
             op: Operation::Put(Recorded {
+                id, digest, column_key, column_namespace,
                 key: encoded, issuer, namespace: owner,
                 position: claimed.0, time: claimed.1, frameless, intent, answer,
             }),
@@ -343,6 +359,9 @@ fn one_decision<R>(
         else { Ok(ReceiptStep::RetryUnverifiable { position }) });
     let ghost shared = issuer == scope.local || ancestry::inherited(scope.ancestors@, issuer, claimed.0);
     assert(first == if ledger::reached(ledger::deadline(key.wire()), floor) { Ok(ReceiptStep::KeyExpired) }
+        else if scope.anchor != place || column_key@ != key.wire() || column_namespace != scope.namespace {
+            Err(Invalid::Identity)
+        }
         else if recorded.wire() != key.wire() || owner != scope.namespace || !shared { Err(Invalid::Identity) }
         else if claimed != (position, time) { Err(Invalid::Origin) }
         else if late || restores.undone(position) { masked }

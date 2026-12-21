@@ -265,7 +265,9 @@ fn a_receipt_row_fills_every_declared_receipts_column_under_its_lookup_id() {
     assert_eq!(crate::erased_units::row_units(cells.get(RECEIPT_UNITS)), units.iter().cloned().collect::<Vec<_>>(),
         "the receipt row attaches the units it depends on, so the family mask redacts it");
     let (anchor, namespace, key, body) = ReceiptRow::columns(&cells).unwrap();
-    assert_eq!((anchor, namespace, key), (Place::Home, Some([1; 32]), test_key(&[4; 16])));
+    assert_eq!((anchor, namespace, key), (Place::Home, Some([1; 32]), test_key(&[4; 16]).as_bytes()));
+    let Some(Value::Binary(stored_key)) = cells.get(RECEIPT_KEY) else { panic!("missing key") };
+    assert!(std::ptr::eq(key, stored_key.as_slice()));
     let Some(Value::Binary(encoded)) = cells.get(RECEIPT_BODY) else { panic!("missing body") };
     assert!(std::ptr::eq(body, encoded.as_slice()));
     assert_eq!(ReceiptRow::from_cells(&cells).unwrap().units, units);
@@ -328,7 +330,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
         let mut malformed = prefix.clone();
         malformed.extend(vec![0; width]);
         assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(
-            &EntityId::Binary(malformed), Some([1; 32]), b"attempt",
+            &malformed, Some([1; 32]), b"attempt",
         ), None);
     }
 
@@ -343,10 +345,10 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
         let anchor = row.anchor;
         let cells = row.cells();
         let Some(Value::Binary(id)) = cells.get("_id") else { panic!("a binary _id") };
-        assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&EntityId::Binary(id.clone()), Some([1; 32]), key.as_bytes()),
+        assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(id, Some([1; 32]), key.as_bytes()),
             Some(anchor), "staging reads the anchor back from the row's _id");
     }
-    assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&EntityId::Binary(vec![0; 16]), Some([1; 32]), key.as_bytes()), None);
+    assert_eq!(rtdb_fold_core::temporal::time_map::receipt_anchor(&[0; 16], Some([1; 32]), key.as_bytes()), None);
 }
 
 /// The canonical request of an ordinary transaction under `key`, which an admitted record must carry.

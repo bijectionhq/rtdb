@@ -1,0 +1,27 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The unit of ownership a row's iid names (SHARD-v1 §1, §7): `Home`, the place of every row of a table declared with
+/// no placement, or a placed table's four-byte iid prefix.
+/// Every row of a database that never placed a table is at `Home`, and its iid is the whole 16-byte keyed digest.
+///
+/// **Ownership is decided by a cell, not by a place** (SHARD-v2 R57 §1): a place is the unit of locality, and the unit of
+/// ownership is the 64-bit [`Cell`](crate::cell::Cell) a row's iid starts with (`iid[0..4] ‖ iid[4..8]`). A place with one
+/// owner at a cut is read by asking that owner (`sole_owner_at`); a place several shards own is read by asking each of
+/// `owners_at`. `Home` has no cells and cannot be split.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+pub enum Place {
+    #[cfg_attr(not(verus_keep_ghost), default)]
+    Home,
+    At([u8; 4]),
+}
+
+impl Place {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self is Home)))]
+    pub fn is_home(&self) -> bool { matches!(self, Self::Home) }
+}

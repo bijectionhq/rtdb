@@ -84,6 +84,11 @@ pub(super) fn read<B, U>(
 }
 
 pub(super) struct Recorded<R> {
+    pub(super) id: Vec<u8>,
+    /// Opaque output of receipt_digest(column_namespace, column_key).
+    pub(super) digest: [u8; 16],
+    pub(super) column_key: Vec<u8>,
+    pub(super) column_namespace: Option<[u8; 32]>,
     pub(super) key: Vec<u8>,
     pub(super) issuer: [u8; 16],
     pub(super) namespace: Option<[u8; 32]>,
@@ -98,6 +103,7 @@ pub(super) struct Recorded<R> {
 /// of parent cuts. The stored body supplies its own issuer and key.
 #[derive(Clone, Copy)]
 pub(super) struct Scope<'a> {
+    pub(super) anchor: place::Place,
     pub(super) local: [u8; 16],
     pub(super) ancestors: &'a [ancestry::Ancestor],
     pub(super) namespace: Option<[u8; 32]>,
@@ -105,6 +111,9 @@ pub(super) struct Scope<'a> {
 
 impl<'a> Scope<'a> {
     pub(super) open spec fn identifies<R>(self, key: Seq<u8>, body: Recorded<R>) -> bool {
+        &&& body.id@ == address::wire(body.digest, self.anchor)
+        &&& body.column_key@ == key
+        &&& body.column_namespace == self.namespace
         &&& body.key@ == key
         &&& body.namespace == self.namespace
         &&& self.local == body.issuer || ancestry::inherited(self.ancestors@, body.issuer, body.position)
@@ -113,7 +122,9 @@ impl<'a> Scope<'a> {
     fn accepts<R>(self, key: &[u8], body: &Recorded<R>) -> (ok: bool)
         ensures ok == self.identifies(key@, *body),
     {
-        retained::same_slot(key, self.namespace, body.key.as_slice(), body.namespace)
+        let Some(place) = address::decode(body.digest, body.id.as_slice()) else { return false; };
+        retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace)
+            && retained::same_slot(key, self.namespace, body.key.as_slice(), body.namespace)
             && ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position)
     }
 }

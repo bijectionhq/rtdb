@@ -5,6 +5,7 @@
 
 use rtdb_fold_persisted::persisted::ReceiptVersion;
 use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
+use rtdb_value::id::Place;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
@@ -121,6 +122,18 @@ pub(super) fn same_slot(
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(key@ =~= recorded@); } }
     same && namespace == owner
+}
+
+/// The physical row must be at the requested anchor and reproduce
+/// the complete retry slot in its own columns, even for equal digests.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (anchor == place && key@ == recorded@ && namespace == owner),
+))]
+pub(super) fn same_row(
+    anchor: Place, key: &[u8], namespace: Option<[u8; 32]>,
+    place: Place, recorded: &[u8], owner: Option<[u8; 32]>,
+) -> bool {
+    anchor == place && same_slot(key, namespace, recorded, owner)
 }
 
 /// Direct adapter evidence, including a frameless refusal, must have

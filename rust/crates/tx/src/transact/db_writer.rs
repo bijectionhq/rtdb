@@ -401,7 +401,7 @@ impl<'a> Reads<'a> {
         let row = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes())?;
         super::receipts::from_read(row, |cells| {
             let (place, scope, identity, body) = ReceiptRow::columns(cells)?;
-            if (place, scope, &identity) != (anchor, namespace, key) {
+            if !super::receipts::same_row(anchor, key.as_bytes(), namespace, place, identity, scope) {
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
             }
             Ok(body)
@@ -1231,8 +1231,9 @@ impl ReceiptRow {
 
     pub(crate) fn id(&self) -> EntityId { anchored_receipt_id(self.anchor, self.namespace, self.key.as_bytes()) }
 
-    /// The read set owns the selected body. Only a writer rebuilding the row needs its attachment set.
-    pub(super) fn columns(cells: &StructFields<Value>) -> Result<(Place, Option<[u8; 32]>, rtdb_value::retry_identity::RetryIdentity, &[u8])> {
+    /// Borrow both binary columns. The reader compares the key against
+    /// a canonical request. Only the writer needs to decode an owned key.
+    pub(super) fn columns(cells: &StructFields<Value>) -> Result<(Place, Option<[u8; 32]>, &[u8], &[u8])> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect lacks its namespace, key or body");
         let namespace = match cells.get(RECEIPT_NAMESPACE) {
             Some(Value::FixedSizeBinary(bytes)) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| invalid())?),
@@ -1243,17 +1244,15 @@ impl ReceiptRow {
             Some(Value::Binary(bytes)) => Ok(bytes.as_slice()),
             _ => Err(invalid()),
         };
-        let key_bytes = binary(RECEIPT_KEY)?;
-        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key_bytes).map_err(|_| invalid())?;
-        let anchor = match cells.get("_id") {
-            Some(Value::Binary(id)) => receipt_anchor(&EntityId::Binary(id.clone()), namespace, key.as_bytes()),
-            _ => None,
-        }.ok_or_else(invalid)?;
+        let key = binary(RECEIPT_KEY)?;
+        let anchor = receipt_anchor(binary("_id")?, namespace, key).ok_or_else(invalid)?;
         Ok((anchor, namespace, key, binary(RECEIPT_BODY)?))
     }
 
     pub(super) fn from_cells(cells: &StructFields<Value>) -> Result<Self> {
         let (anchor, namespace, key, body) = Self::columns(cells)?;
+        let key = rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(key)
+            .map_err(|_| Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt-row effect has an invalid retry key"))?;
         let units = crate::erased_units::row_units(cells.get(RECEIPT_UNITS)).into_iter().collect();
         Ok(Self { namespace, key, encoded: body.to_vec(), anchor, units })
     }

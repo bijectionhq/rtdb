@@ -62,8 +62,9 @@ pub fn batch_pos(iid: Iid) -> Option<u64> {
     rest.iter().all(|&byte| byte == 0).then(|| u64::from_be_bytes(*pos))
 }
 
-/// The `_id` of a receipt's row in `rtdb$receipts`, whose IID is derived from it like any entity's.
-pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
+mod address;
+
+fn receipt_digest(namespace: Option<[u8; 32]>, key: &[u8]) -> [u8; 16] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.receipts.iid.v1");
     match namespace {
@@ -75,35 +76,31 @@ pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
     }
     hash.update((key.len() as u64).to_be_bytes());
     hash.update(key);
-    EntityId::Binary(hash.finalize()[..16].to_vec())
+    let mut digest = [0; 16];
+    digest.copy_from_slice(&hash.finalize()[..16]);
+    digest
 }
 
-/// Home keeps its original retry identity. A placed identity appends its recorded
-/// anchor to that same digest so every possible anchor is covered by one key seek.
+/// The `_id` of a receipt at Home.
+pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
+    anchored_receipt_id(Place::Home, namespace, key)
+}
+
+/// A placed receipt appends its recorded anchor to the Home digest.
+/// A single prefix seek therefore covers every possible anchor.
 pub fn anchored_receipt_id(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
-    let home = receipt_id(namespace, key);
-    match (anchor, home) {
-        (Place::At(place), EntityId::Binary(mut digest)) => {
-            digest.extend_from_slice(&place);
-            EntityId::Binary(digest)
-        }
-        (_, home) => home,
-    }
+    EntityId::Binary(address::encode(receipt_digest(namespace, key), anchor))
 }
 
 /// The retry key's non-empty prefix range over the ordered receipt identities.
 pub fn receipt_key_range(namespace: Option<[u8; 32]>, key: &[u8]) -> rtdb_value::index_key::KeyRange {
-    let EntityId::Binary(digest) = receipt_id(namespace, key) else { unreachable!() };
-    rtdb_value::index_key::prefix_range(digest)
+    rtdb_value::index_key::prefix_range(receipt_digest(namespace, key).to_vec())
 }
 
-/// The anchor recorded in the receipt identity for exactly this namespace and retry key.
-pub fn receipt_anchor(id: &EntityId, namespace: Option<[u8; 32]>, key: &[u8]) -> Option<Place> {
-    let (EntityId::Binary(bytes), EntityId::Binary(digest)) = (id, receipt_id(namespace, key)) else { return None; };
-    match bytes.strip_prefix(digest.as_slice())? {
-        [] => Some(Place::Home),
-        place => <[u8; 4]>::try_from(place).ok().map(Place::At),
-    }
+/// The anchor recorded in the binary receipt identity. The caller also
+/// compares the namespace and key columns against the complete request.
+pub fn receipt_anchor(id: &[u8], namespace: Option<[u8; 32]>, key: &[u8]) -> Option<Place> {
+    address::decode(receipt_digest(namespace, key), id)
 }
 
 /// Where the system time of a cut comes from.

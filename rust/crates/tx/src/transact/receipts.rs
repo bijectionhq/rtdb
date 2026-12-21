@@ -13,7 +13,7 @@ use rtdb_typed::judge::judge_step::ReceiptStep;
 mod retained;
 mod status;
 pub(crate) use retained::Retained;
-pub(super) use retained::from_read;
+pub(super) use retained::{from_read, same_row};
 
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;
