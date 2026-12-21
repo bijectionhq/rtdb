@@ -443,7 +443,7 @@ async fn late_half_float_comparison_filters_the_visible_version() {
     state.apply(&write.stage().unwrap()).unwrap();
 
     let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
-    let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
+    let (mut scan, execution, memory) = descriptor_scan(state.value().snapshot(), table, Arc::clone(&storage));
     scan.columns.push(Field { id: ColumnId(1), name: "_id".into(), qualifier: None, qualified_only: false,
         unnamed: false, data_type: scan.table.scan_column_type("_id") });
     let schema = Schema::new(scan.columns.clone()).unwrap();
@@ -464,8 +464,17 @@ async fn late_half_float_comparison_filters_the_visible_version() {
         let late: BoxBatchCursor = Box::new(BatchFilter::admitted(
             Box::new(open().await.unwrap()), &predicates, execution.expressions(),
         ));
+        let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(Timestamp(at)).unwrap() };
+        let read = bind_partition(state.value().snapshot(), storage.clone(), scan.clone(), execution.clone(), bounds).unwrap();
+        let offer = rtdb_query_scan::CandidateIids::from_set(
+            [events[0].iid, events[1].iid, events[0].iid].into(), &memory,
+        ).unwrap();
+        let projected = PartitionScan::projected(read, execution.scan_observation(), Some(offer), None);
+        let narrowed: BoxBatchCursor = Box::new(BatchFilter::admitted(
+            Box::new(projected), &predicates, execution.expressions(),
+        ));
         let mut first = None;
-        for mut cursor in [early, late] {
+        for mut cursor in [early, late, narrowed] {
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
                 for row in 0..page.len {

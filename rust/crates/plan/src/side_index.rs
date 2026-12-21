@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::derived::{IndexDeclaration, KindId};
 use rtdb_value::error::Result;
@@ -63,7 +63,15 @@ pub trait ClaimProvider: Send + Sync {
 /// Selects at most one lowest-cost claim across all registered providers, breaking ties deterministically.
 pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>) -> Option<AccessClaim> {
     providers.iter()
-        .flat_map(|provider| provider.propose(context))
+        .flat_map(|provider| {
+            let kind = provider.kind();
+            provider.propose(context).into_iter().filter(move |claim| {
+                claim.kind == kind && context.declarations.iter().any(|decl| {
+                    decl.table == context.table.name.table && decl.kind == kind
+                        && decl.name == claim.declaration_name && decl.generation == claim.declaration_generation
+                })
+            })
+        })
         .min_by(|left, right| {
             left.cost.cmp(&right.cost)
                 .then_with(|| left.kind.cmp(&right.kind))
@@ -81,11 +89,8 @@ pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>
 pub fn attach_claims(
     relation: Arc<Relation>,
     providers: &[&dyn ClaimProvider],
-    declarations: &[IndexDeclaration],
+    declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
 ) -> Result<Arc<Relation>> {
-    if providers.is_empty() || declarations.is_empty() {
-        return Ok(relation);
-    }
     attach_claims_inner(relation, providers, declarations, None, None)
 }
 
@@ -101,7 +106,7 @@ fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
 fn attach_claims_inner(
     relation: Arc<Relation>,
     providers: &[&dyn ClaimProvider],
-    declarations: &[IndexDeclaration],
+    declarations: &BTreeMap<crate::QualifiedTable, Vec<IndexDeclaration>>,
     enclosing_order: Option<&[SortExpr]>,
     top_k: Option<usize>,
 ) -> Result<Arc<Relation>> {
@@ -221,9 +226,9 @@ fn attach_claims_inner(
                 predicates: &scan.predicates,
                 order_by: enclosing_order,
                 top_k: top_k.filter(|_| scan.predicates.is_empty() && scan.access.points().is_none()),
-                declarations,
+                declarations: declarations.get(&scan.table.name).map(Vec::as_slice).unwrap_or_default(),
             };
-            let next_claim = select_claim(providers, &context);
+            let next_claim = if context.declarations.is_empty() { None } else { select_claim(providers, &context) };
             if scan.access.claim() == next_claim.as_ref() {
                 return Ok(relation);
             }
@@ -366,15 +371,29 @@ mod tests {
         };
         let a = StaticProvider { kind: KindId::literal("ordered"), claim: Some(pricey) };
         let b = StaticProvider { kind: KindId::literal("search"), claim: Some(cheap.clone()) };
+        let declarations = [&cheap, a.claim.as_ref().unwrap()].map(|claim| IndexDeclaration {
+            table: table.name.table.clone(),
+            name: claim.declaration_name.clone(),
+            kind: claim.kind.clone(),
+            columns: vec!["body".into()],
+            partition_columns: vec![],
+            generation: claim.declaration_generation,
+            spec: vec![],
+        });
         let context = ClaimContext {
             table: &table,
             columns: &[],
             predicates: &[],
             order_by: None,
             top_k: None,
-            declarations: &[],
+            declarations: &declarations,
         };
-        assert_eq!(select_claim(&[&a, &b], &context), Some(cheap));
+        assert_eq!(select_claim(&[&a, &b], &context), Some(cheap.clone()));
+        let foreign = StaticProvider { kind: a.kind(), claim: Some(cheap.clone()) };
+        let stale = StaticProvider {
+            kind: b.kind(), claim: Some(AccessClaim { declaration_generation: 2, ..cheap }),
+        };
+        assert_eq!(select_claim(&[&foreign, &stale, &a], &context), a.claim);
     }
 
     #[test]
@@ -449,7 +468,19 @@ mod tests {
             spec: vec![1],
         };
         let provider = OrderAwareProvider;
-        let attached = attach_claims(top_k, &[&provider], std::slice::from_ref(&declaration)).unwrap();
+        let mut table = QualifiedTable { database: "other".into(), table: declaration.table.clone() };
+        let foreign = BTreeMap::from([(table.clone(), vec![declaration.clone()])]);
+        let untouched = attach_claims(Arc::clone(&top_k), &[&provider], &foreign).unwrap();
+        assert!(Arc::ptr_eq(&untouched, &top_k));
+        table.database = "xtdb".into();
+        let declarations = BTreeMap::from([(table, vec![declaration])]);
+        let attached = attach_claims(top_k, &[&provider], &declarations).unwrap();
+        let replaced = StaticProvider { kind: KindId::literal("search"), claim: None };
+        let cleared = attach_claims(Arc::clone(&attached), &[&replaced], &declarations).unwrap();
+        let RelationNode::SortLimit { input, .. } = cleared.node() else { panic!("expected SortLimit"); };
+        let RelationNode::Project { input, .. } = input.node() else { panic!("expected Project"); };
+        let RelationNode::Scan(scan) = input.node() else { panic!("expected Scan"); };
+        assert!(scan.access.claim().is_none());
         let RelationNode::SortLimit { input, .. } = attached.node() else { panic!("expected SortLimit"); };
         let RelationNode::Project { input, .. } = input.node() else { panic!("expected Project"); };
         let RelationNode::Scan(attached_scan) = input.node() else { panic!("expected Scan"); };

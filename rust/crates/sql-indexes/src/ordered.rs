@@ -341,6 +341,15 @@ mod tests {
         };
         assert_eq!(scan(ClaimOp::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
         assert_eq!(scan(ClaimOp::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(u64::MAX)))]);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let all = section_range(b"", None);
+        let equal = section_range(b"", Some(&(ClaimOp::Eq, Atom::Integer(21))));
+        let entries = |range| read.entries_bitemporal(range, ScanDirection::Forward, TemporalBounds::default(), 10);
+        let union = entries(&equal).chain(entries(&all));
+        let answer = Candidates::from_entries(union, &memory, || Ok(())).unwrap();
+        let IndexAnswer::Candidates(keys) = answer else { panic!("expected nominations") };
+        assert_eq!(keys.iter().collect::<Vec<_>>(), [1, 2, 3, 4].map(|i| Iid([i; 16])));
+        assert!(Candidates::from_entries(entries(&all), &memory, || Err(invalid_claim())).is_err());
     }
 
     #[test]

@@ -354,6 +354,62 @@ theorem projected_fold_iff [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [St
     filtered_fold_exact_iff basis window (fun k => scope k && offer k) scope visible predicate
       (slotsReady load (List.range count)) ordered
 
+/-- The first partition enumerates definitions. A name lookup on every other
+    captured partition must return the entire definition, including its spec. -/
+theorem common_declaration {Decl Partition : Type} [DecidableEq Decl]
+    (first : List Decl) (rest : List Partition) (lookup : Partition → Decl → Option Decl)
+    (d : Decl) :
+    d ∈ first.filter (fun x => rest.all fun p => decide (lookup p x = some x)) ↔
+      d ∈ first ∧ ∀ p ∈ rest, lookup p d = some d := by
+  simp [List.mem_filter, List.all_eq_true]
+
+/-- Membership after place/range union and IID insertion.
+    Without a usable bound every posting in the selected family participates. -/
+def postingOffer {Atom : Type} [DecidableEq Key] (entries : List (Key × Atom))
+    (bound : Option (Atom → Bool)) (k : Key) : Bool :=
+  decide (k ∈ (entries.filter fun entry => (bound.getD (fun _ => true)) entry.2).map Prod.fst)
+
+/-- Signed-section fidelity is stated before SQL evaluation, on indexable
+    source rectangles meeting the window. Range soundness is a scalar law.
+    Neither premise mentions the final candidate set or its multiplicity. -/
+theorem posting_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {Atom : Type} {events : List (Event Key Value)}
+    (basis : Basis) (window : Window) (scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (encode : Value → Option Atom)
+    (entries : List (Key × Atom)) (bound : Option (Atom → Bool))
+    (count : Nat) (load : Nat → Option (Except ReadFailure Unit))
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (stored : ∀ source ∈ admittedRows events basis, project window source ≠ none →
+      ∀ atom, encode source.value = some atom → (source.iid, atom) ∈ entries)
+    (scalar : ∀ r, accepts (predicate r) = true →
+      ∃ atom, encode r.value = some atom ∧ (bound.getD (fun _ => true)) atom = true) :
+    let keep := selected scope visible predicate
+    (completeRead (slotsReady load (List.range count))
+      (fold (events.filter fun e => scope e.iid && postingOffer entries bound e.iid) basis window)).map
+        (fun rows => rows.filter keep) = .ok ((capturedAnswer events basis window).filter keep) ↔
+      ∀ i < count, load i = some (.ok ()) := by
+  refine (projected_fold_iff basis window scope (postingOffer entries bound)
+    visible predicate count load ordered).trans ?_
+  refine ⟨fun h => h.1, fun ready => ⟨ready, ?_⟩⟩
+  intro r member pass
+  unfold capturedAnswer at member
+  obtain ⟨source, raw, projected⟩ := List.mem_filterMap.mp member
+  obtain ⟨_, key, value⟩ := Row.ordinal_sound projected
+  obtain ⟨atom, encoded, inside⟩ := scalar r (Bool.and_eq_true_iff.mp pass).2
+  rw [value] at encoded
+  have found := stored source raw (by simp [projected]) atom encoded
+  unfold postingOffer
+  exact decide_eq_true (List.mem_map.mpr
+    ⟨(source.iid, atom), List.mem_filter.mpr ⟨found, inside⟩, key.symm⟩)
+
+theorem posting_union_needs_residual :
+    let entries : List (Nat × Nat) := [(1, 7), (2, 8)] ++ [(1, 7)]
+    let winners : List (Nat × Nat) := [(1, 9), (2, 8), (2, 8)]
+    let nominated := winners.filter fun row => postingOffer entries none row.1
+    nominated = winners ∧
+      nominated.filter (fun row => row.2 == 8) = [(2, 8), (2, 8)] ∧
+      nominated.filter (fun row => row.2 == 7) = [] := by decide
+
 /-- The selected_ids producer needs only the forward keying law on admitted rows.
     The accepted SQL conjunct binds the ID, independently of any index offer. -/
 theorem identity_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
@@ -452,6 +508,9 @@ theorem omitted_hit_and_repeated_slots :
     byPage id [0, 1] [1, 0, 1] = [0, 1, 1] ∧
     byPage id [0, 1, 1] [1, 0, 1] = [0, 1, 1, 1, 1] := by decide
 
+#print axioms common_declaration
+#print axioms posting_fold
+#print axioms posting_union_needs_residual
 #print axioms slotsReady_iff
 #print axioms projected_fold_iff
 #print axioms interrupted_slots

@@ -288,7 +288,18 @@ Stateless `QueryContinuation` tokens reopen the exact same basis, statement inst
 ## Query boundary and side-index narrowing
 
 `RTDB.Read` defines `Snapshot`, `visible`, and `names` and imports no `RTDB.Query` item; `RTDB.Query` (owned by Pass I in `proof/RTDB/Query/`) imports `RTDB.Read` to evaluate bound plans, CTEs, aggregates, `ORDER BY`, `LEFT JOIN`, `RANK_ADMITTED_COUNT`, and `ENTITY_SORT_KEY`.
-Side indexes satisfy `CandidatesNarrowResolution`: candidate IIDs are a superset of visible matching rows at the cut, visibility is decided solely by cut resolution, and uncovered or damaged partitions fall back to exact scan.
+`PreparedQuery::open_bound` selects claims using the execution's immutable `SideIndexes`, which pairs one provider and reader per kind.
+`collect_index_declarations` groups by database and table and keeps only first-partition declarations equal in full on every other captured partition at its own index basis.
+Equal names and generations can describe different columns or analyzer bytes in two databases.
+`select_claim` discards proposals outside their provider kind or captured declaration before comparing costs.
+Missing agreement or a disabled reader leaves the scoped primary path available.
+`ScanCursor::open` checks the partition identity again and propagates a failed read.
+For `CandidatesNarrowResolution`, ordered narrow scans and document fallback share `Candidates::from_entries`.
+An absent ordered bound scans the whole place prefix, while repeated postings consume one key grant.
+`RTDB.Query.SearchVisibility.posting_fold` separates physical posting fidelity from the scalar implication and derives coverage after projection.
+This requires complete relevant signed sections, faithful encoding and successful required loads.
+A stale nomination can select a key whose current winner fails the residual.
+Only the resolved, visible occurrences passing the full predicate reach the result.
 The adapter reads typed tables: at most 64 queries answered at one cut (none reads the cut alone), each over the rows its seeks at its places read, resolved against the table's definition there.
 A query naming no place and no family selects every place and seeks its table whole as one key range.
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.

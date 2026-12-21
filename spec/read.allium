@@ -1957,16 +1957,25 @@ rule CandidatesNarrowResolution {
     -- A compatible index may replace the first choice if it preserves every omitted prefix field and adds only singleton or empty pins.
     -- Selection depends on the admitted definition and predicate alone, independent of observed counts and the resume position.
     -- An incompatible section identity refuses continuation before scanning.
+    -- SQL proposals use only the qualified table and full definitions common to its captured partitions at their index bases.
+    -- The proposing kind must own the claim and its reader in the same execution registry.
+    -- A replacement registry reselects claims before reading, even for an unchanged prepared statement.
+    -- Missing agreement leaves primary resolution available.
+    -- A failed selected read cannot certify absence.
+    -- An absent ordered bound visits the entire place prefix.
+    -- Document fallback visits its document family.
+    -- Duplicate postings nominate a key once.
+    -- Each delivered group retains the sequence of visible true occurrences in its unrestricted reference group.
     -- Successful exact resolution covers every visible match of the unrestricted reference within the admitted scope.
     -- A point restriction and an index offer intersect before page planning, including each ordered window.
     -- An identity disjunction can narrow by union only when every arm contributes its possible keys.
     -- Unknown arms and unavailable readers leave the complete scoped path available.
     -- A required page failure or exhausted grant cannot certify empty, even under a false residual.
     -- A recall-only offer cannot justify exact resolution.
-    when: ScanResolvedWithCandidates(snapshot, candidate_iids, visible_matching_iids, erased_filtered)
+    when: ScanResolvedWithCandidates(snapshot, candidate_iids, reference_occurrences, delivered_occurrences, erased_filtered)
     ensures:
-        erased_filtered and (for iid in visible_matching_iids:
-            candidate_iids.contains(iid) and not snapshot.erased_iids.contains(iid))
+        erased_filtered and delivered_occurrences = reference_occurrences and (for row in reference_occurrences:
+            candidate_iids.contains(row.iid) and not snapshot.erased_iids.contains(row.iid))
 }
 
 rule RegisterInterest {

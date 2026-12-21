@@ -1014,15 +1014,21 @@ impl Drop for QueryCursor { fn drop(&mut self) { self.context.cancellation.cance
 
 fn collect_index_declarations(
     catalog: &crate::CatalogSnapshot,
-) -> Vec<rtdb_format::derived::IndexDeclaration> {
-    let mut seen = std::collections::BTreeMap::new();
+) -> std::collections::BTreeMap<rtdb_plan::QualifiedTable, Vec<rtdb_format::derived::IndexDeclaration>> {
+    let mut scoped = std::collections::BTreeMap::new();
     for (db, database) in catalog.database_snapshots() {
-        for declaration in database.index_declarations() {
-            seen.entry((db.as_str(), declaration.table.clone(), declaration.name.clone()))
-                .or_insert(declaration);
+        let Some((first, rest)) = database.partitions().split_first() else { continue };
+        // One payload serves every partition. Equal local generations can encode different definitions.
+        for declaration in first.index_declarations() {
+            if rest.iter().all(|partition| {
+                partition.declaration(&declaration.table, &declaration.name).as_ref() == Some(&declaration)
+            }) {
+                let table = rtdb_plan::QualifiedTable { database: db.clone(), table: declaration.table.clone() };
+                scoped.entry(table).or_insert_with(Vec::new).push(declaration);
+            }
         }
     }
-    seen.into_values().collect()
+    scoped
 }
 
 #[cfg(test)]
