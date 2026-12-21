@@ -368,6 +368,95 @@ theorem missing (ends : List (Nat × Nat)) (mask : r.material.maskingBase ≤ ma
   intro h
   exact List.not_mem_nil ((rule [] policy noRoot (by decide) mask admits named).mp h)
 
+/-- One successful sampled branch, from the two actual clock objects to
+the new receiver. The upload times are local ticks. The survey, grants,
+allocator, access snapshots and media observations still come from outside.
+The clock observation says nothing about a document or its retry identity. -/
+theorem guarded
+    (priorKeys : List (RootRef Nat (List R)))
+    (priorAdmits : policy.admits r.material.db (MultiRoot.candidate r).evidence 11
+      (MultiRoot.«seal» r).chain)
+    (priorNamed : r.material.digest (MultiRoot.written r) ≠ noRoot)
+    (priorReceived : (MultiRoot.candidate r).ref ∈ priorKeys)
+    (lineage : Nat) (trees : Nat → Option (CheckpointPages Nat))
+    (objects : Nat → Nat → Option Bytes) (access : Nat → Repr.Catalog.Cold.Storage)
+    (pages : trees lineage = some (checkpointPages r.material.hash r.material.enc (MultiRoot.catalog r)))
+    (old : r.material.oldDigest = r.material.hash (codec.encode FrozenClock.first))
+    (tail : r.material.fileDigest = r.material.hash (codec.encode FrozenClock.second))
+    (first : objects lineage 1 = some (codec.encode FrozenClock.first))
+    (second : objects lineage 2 = some (codec.encode FrozenClock.second))
+    (direct : ∀ f ∈ required (MultiRoot.catalog r),
+      Repr.Catalog.Cold.follow (access lineage) r.material.db 0 f = .opened f)
+    (captured : TableCommit.Basis) (ends : List (Nat × Nat))
+    (stable : ∀ e ∈ ends, ExplicitCompaction.markFor ⟨r.gates.db, captured, 14⟩ e.1 = some e.2)
+    (ordered : r.gates.late.append ≤ 14)
+    (grants : ServingAuthority.Current)
+    (grant : ServingAuthority.Eligible grants r.gates.db ⟨0, 2⟩ 2)
+    (ledger : Reclaim.State) (active : ledger.ended (.session r.gates.db) = none)
+    (born : ledger.born (.obj ⟨r.gates.db, 3⟩))
+    (held : ¬ ledger.dropped (.obj ⟨r.gates.db, 3⟩))
+    (allocated : ledger.allocations (.obj ⟨r.gates.db, 3⟩) = some r.gates.db)
+    (safe : ledger.safe)
+    (mask : r.material.maskingBase ≤ mark)
+    (admits : policy.admits r.material.db (candidate r codec control mark).evidence 18
+      (candidate r codec control mark).ref.chain)
+    (named : r.material.digest (written r codec mark) ≠ noRoot)
+    (received : (candidate r codec control mark).ref ∈ keys)
+    (delivered : List (Nat × Nat)) (copied : (r.material.db, 3) ∈ delivered)
+    (afterAccess : Repr.Catalog.Cold.Storage)
+    (allowed : Repr.Catalog.Cold.follow afterAccess r.material.db 0
+      (GuardedClock.output r.material.hash codec) = .opened (GuardedClock.output r.material.hash codec)) :
+    let s : TableCommit.Scope := ⟨r.gates.db, captured, 14⟩
+    let before := RootOpening.selected (MultiRoot.disk r [] priorKeys) (MultiRoot.candidate r).ref
+      (RootOpening.directRead (access lineage) r.material.db
+        (RootOpening.fromRegister r.material.project r.material.hash r.material.enc codec.decode
+          r.material.db 11 (MultiRoot.base r).mask 11 (MultiRoot.winner r)
+          (trees lineage) (objects lineage)))
+    let built := ExplicitCompaction.build Prod.fst r.material.hash codec before
+      (GuardedClock.resident r.material.oldDigest r.material.fileDigest) s 15
+      (ExplicitCompaction.receipts s (digest r codec)) ends
+    let log := rows r codec control
+    let now := disk r codec control mark (quiet ends) 14 15 keys
+    let read := RootOpening.directRead afterAccess r.material.db
+      (reader r codec control mark (quiet ends) 14 15 18
+        (checkpointPages r.material.hash r.material.enc (tree r codec)) delivered)
+    let after := RootOpening.ready (RootOpening.selected now (candidate r codec control mark).ref read)
+    r.gates.late.append ≤ s.issued ∧ 15 ≤ (quiet ends).issued ∧
+    Reclaim.Compaction.WriterAdmits ledger r.gates.db (fun n => .obj ⟨r.gates.db, n⟩)
+      (rewrite r codec) ∧
+    built.map (fun p => r.codec.putTable 18 (log 17) 1 p.1) = some (log 18) ∧
+    built.map Prod.snd = files r codec delivered 3 ∧
+    TwoFile.openFiles Prod.fst before = after ∧
+    after = some GuardedClock.payload ∧
+    ThirdTenure.Input (PublicationReentry.survivor r.row r.first r.data (suffix r codec control)) 22 := by
+  intro s before built log now read after
+  have previous := MultiRoot.opened r [] priorKeys policy noRoot codec FrozenClock.first
+    FrozenClock.second priorAdmits priorNamed priorReceived lineage 11 (Nat.le_refl 11)
+    trees objects access pages old tail first second direct
+  obtain ⟨_, authorized, _, _, _, made, _, _, _⟩ :=
+    GuardedClock.install r codec previous s rfl grants grant ledger active born held allocated
+      safe 15 ends stable (by decide : 14 ≤ 15) (by decide : 14 + 900000000 < 2 ^ 63)
+      (by decide : 15 + 300000000 < 14 + 900000000) (objects lineage)
+  have builtEq : built = some (rewrite r codec, codec.encode GuardedClock.payload) := made
+  have plain := (opened r codec control mark (quiet ends) 14 15 keys policy noRoot
+    (by decide) mask admits named received 18 (Nat.le_refl 18) delivered).1 copied
+  have result : Opens now policy r.material.digest noRoot (candidate r codec control mark)
+      read (tree r codec, [GuardedClock.payload]) := by
+    obtain ⟨o, found, complete, decoded⟩ := plain
+    refine ⟨o, found, complete, ?_⟩
+    have one : required (tree r codec) = [GuardedClock.output r.material.hash codec] := rfl
+    simp [read, RootOpening.directRead, decoded, one, allowed]
+  have same := GuardedClock.selected_clock r codec previous result
+  have next := handoff r codec control mark (quiet ends) 14 15 keys policy noRoot
+    (by decide) mask admits named received
+  refine ⟨ordered, (by decide : 15 ≤ 16), authorized, ?_, ?_, same.1, same.2, next.1⟩
+  · rw [builtEq] <;> rfl
+  · have copy : files r codec delivered 3 =
+        if (r.material.db, 3) ∈ delivered then some (codec.encode GuardedClock.payload) else none :=
+      delivered_barrier (fun _ => none) (r.material.db, 3) (codec.encode GuardedClock.payload)
+        [] [] [] (by simp) delivered
+    rw [builtEq, copy, if_pos copied] <;> rfl
+
 end
 
 end RTDB.System.Multi.MultiRoot.Advance
