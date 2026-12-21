@@ -14,6 +14,8 @@ This leaves the native normalization, authenticated codecs, identity and disclos
 It does not identify a history floor with a retry deadline or confer a current grant.
 
 In `acknowledged_retry`, the retained claim and a reporting keeper’s pair supply the prefix through three before trim.
+The packet carries the outcome sections for both members.
+The comparison uses their checked decoding and the same ordered frames, without inferring the outcome from a bare batch or equating the two modes’ fingerprints.
 The replacement receives only the selected catalog pages, opened header and suffix four through six.
 The catalog write barrier, keeper synchronization and register publication remain separate.
 The nonempty put at physical position two has version 42 on the imported basis.

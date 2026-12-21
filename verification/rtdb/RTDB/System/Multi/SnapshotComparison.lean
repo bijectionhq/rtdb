@@ -1,5 +1,5 @@
 import Logkeeper.Composition
-import RTDB.System.Multi.ReceiptReplay
+import RTDB.System.Multi.PacketReceipt
 import RTDB.System.Multi.RecoveredRetry
 import RTDB.Core.EmbeddedSnapshot
 import RTDB.Read.FrozenHistory
@@ -234,30 +234,56 @@ theorem collected_history (w : Survivor) (fingerprint : Retained.Request → Cor
 
 open _root_.Logkeeper.Ideal.WalRestart _root_.Logkeeper.Keeper.DoubleBuffer
 
+open ReceiptReplay (checkedOwner checked_sent)
+open ReceiptReplay.FirstPacket (sent owners staged staged_sent)
+
+/-- The joint packet has a different alphabet and chain from the frame
+projection. Compare decoded pages, never the two chains. Both owner
+sections are consumed before the claim and packet can produce a base. -/
+theorem joint_base (w : Survivor) (fp : Retained.Request → Core.Digest)
+    {ticket : Option (ReceiptReplay.Pair Nat Nat)}
+    (read : ticket = some ((2, sent fp 2), (3, sent fp 3))) :
+    ReceiptReplay.FirstPacket.install (Multi.Record.ExampleA.row 1) fp ticket =
+      some (decodePages w.cold.pages w.cold.owed) := by
+  have left : checkedOwner fp (sent fp 2).2 = some (issued 2 42 100 90) :=
+    checked_sent fp (issued 2 42 100 90) (by decide) rfl
+  have right : checkedOwner fp (sent fp 3).2 = some (issued 3 43 120 90) :=
+    checked_sent fp (issued 3 43 120 90) (by decide) rfl
+  rw [read]
+  change ((checkedOwner fp (sent fp 2).2).bind fun a =>
+    (checkedOwner fp (sent fp 3).2).bind fun b =>
+      resumePage HistoryA.basis HistoryA.openFrame (owners a b)
+        (applyChunk 1 1 ⟨fun _ => none, []⟩) linkedA 0 3
+        (emptyMaterial, directory (Retained.project []))
+        [Multi.Record.ExampleA.row 1, Multi.Record.ExampleA.row 2, Multi.Record.ExampleA.row 3]) = _
+  rw [left, right]
+  exact (Surviving.birth_and_three (codec := Multi.Record.ExampleA.codec Command)
+    (producer := Multi.Record.ExampleA.producer) w).1
+
 /-- Pre-trim agreement only. Claim one is supplied separately. The surviving
 reporter's pair supplies both remaining records of the early delivery.
 No post-trim request for the old packet occurs in the installation. -/
-theorem acknowledged_retry (fingerprint : Retained.Request → Core.Digest)
-    (input : HistoryA.PacketInput Multi.Record.ExampleA.row)
+theorem acknowledged_retry (fingerprint replica : Retained.Request → Core.Digest)
+    (input : HistoryA.PacketInput (sent replica))
     (limit : (input.packet.body input.codec).length ≤ 268435456)
     (lost : Nat → Bool) (budget : HistoryA.genesis.members.countP lost ≤ 1) :
-    ∃ w : Survivor, ∃ a ∈ HistoryA.reports (HistoryA.batch3 Multi.Record.ExampleA.row),
+    ∃ w : Survivor, ∃ a ∈ HistoryA.reports (HistoryA.batch3 (sent replica)),
       lost a.keeper = false ∧
-      let sent := input.packet.body input.codec
-      let b := HistoryA.batch3 Multi.Record.ExampleA.row
+      let bytes := input.packet.body input.codec
+      let b := HistoryA.batch3 (sent replica)
       let g := _root_.Logkeeper.Composition.Receipt.pairFlight
-        (HistoryA.stamp b 1) (HistoryA.stamp b 2) (fun _ _ => sent) a.keeper
-      ∃ old, Positioned input.codec.writePacked g 24 (36 + sent.length)
+        (HistoryA.stamp b 1) (HistoryA.stamp b 2) (fun _ _ => bytes) a.keeper
+      ∃ old, Positioned input.codec.writePacked g 24 (36 + bytes.length)
           (g.image input.codec 24) old ∧
         ∀ disk, PowerLoss old disk g.protectedEnd →
-          let early := (input.payload.reader.ticket input.codec disk 24).bind fun pair =>
-            resumePage source.basis source.openFrame source.codec (advance source) linkedA 0 3
-              (source.birth, directory (Retained.project []))
-              [Multi.Record.ExampleA.row 1, pair.1.2, pair.2.2]
+          let ticket := input.payload.reader.ticket input.codec disk 24
+          let early := ReceiptReplay.FirstPacket.install (Multi.Record.ExampleA.row 1) replica ticket
           let recovered := early.bind fun base =>
             resumePage source.basis source.openFrame source.codec (advance source) linkedA
               3 6 base w.cold.suffix
           early = some (decodePages w.cold.pages w.cold.owed) ∧
+          (staged ticket).map (fun body => body.retry (replica (req 2))) =
+            (embedded (.standalone []) fingerprint).map (retry [] (fingerprint (req 2))) ∧
           recovered = install w w.cold.suffix ∧
           recovered.map (fun p => Retained.judge p.2.resumeState nextInput.turn) =
             (embedded (.standalone []) fingerprint).map (fun r => .answer (retry [] (fingerprint (req 2)) r)) ∧
@@ -266,21 +292,20 @@ theorem acknowledged_retry (fingerprint : Retained.Request → Core.Digest)
   obtain ⟨_, _, w, complete, _, answer, _, verdict, _⟩ := common_retry fingerprint
   obtain ⟨a, voted, live, _, _, _, old, placed, survives⟩ := input.surviving_pair limit lost budget
   refine ⟨w, a, voted, live, old, placed, ?_⟩
-  intro disk crash early recovered
-  have ticket := (survives disk crash).2.1
-  have base : early = some (decodePages w.cold.pages w.cold.owed) := by
-    unfold early
-    rw [ticket]
-    exact (Surviving.birth_and_three (codec := Multi.Record.ExampleA.codec Command)
-      (producer := Multi.Record.ExampleA.producer) w).1
+  intro disk crash ticket early recovered
+  have read : ticket = some ((2, sent replica 2), (3, sent replica 3)) := (survives disk crash).2.1
+  have base : early = some (decodePages w.cold.pages w.cold.owed) := joint_base w replica read
   have eq : recovered = install w w.cold.suffix := by
     unfold recovered
     rw [base, complete]
     exact w.cold_resume
-  refine ⟨base, eq, ?_, answer⟩
-  rw [eq]
-  exact verdict
+  refine ⟨base, ?_, eq, ?_, answer⟩
+  · rw [read, staged_sent, answer]
+    simp [DurableOutcome.Body.retry, DurableOutcome.Body.compare, DurableOutcome.Body.ofTx, issued]
+  · rw [eq]
+    exact verdict
 
+#print axioms joint_base
 #print axioms acknowledged_retry
 #print axioms comparison_limits
 #print axioms collected_history
