@@ -1378,7 +1378,7 @@ async fn an_exact_read_at_an_old_cut_is_served_from_the_mirror_while_the_log_run
     }
 
     let mirrored = writer.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("row writes leave the mirror serving");
-    assert!(mirrored.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
+    assert_eq!(mirrored.cut().basis.order(successor.applied_head().await.unwrap().cut().basis), Some(std::cmp::Ordering::Less), "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -1396,7 +1396,7 @@ async fn an_old_exact_cut_is_served_from_the_mirror_past_flushes_and_a_history_w
 
     let at = ReadSelector::exact(written);
     let reply = writer.placed().handle().mirrored_head(at).await.unwrap().expect("floor raises past the mirror leave it serving");
-    assert!(reply.cut().basis < successor.applied_head().await.unwrap().cut().basis, "the log ran ahead of the mirror");
+    assert_eq!(reply.cut().basis.order(successor.applied_head().await.unwrap().cut().basis), Some(std::cmp::Ordering::Less), "the log ran ahead of the mirror");
     let view = admit_from(&writer, Arc::new(reply), at).await.unwrap();
     assert_eq!(view.cut().basis, written);
     assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -5099,7 +5099,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let current = restored.hold_answer(&tokens, &record).await.unwrap();
         restored.confirm_answers(&tokens).await.unwrap();
         let current_head = driver.adapter_witness_head().await.unwrap();
-        let opened = tokens.open_held_answer_witness(
+        let (opened, _) = tokens.open_held_answer_witness(
             &current.sealed, Some(&current.recipe), &current_head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(opened.cut(), restored.recorded_answers[0].as_ref().unwrap().witness().cut());
@@ -5179,7 +5179,7 @@ fn a_reader_delayed_between_capture_and_hold_cannot_recreate_a_purged_answer() {
         let (accepted, _) = validate(6, held.clone().guard()).await.unwrap();
         assert!(matches!(accepted.adapter, Some(Evidence::Validated { .. })));
         let head = reader.adapter_witness_head().await.unwrap();
-        let reopened = replacement_tokens.open_held_answer_witness(
+        let (reopened, _) = replacement_tokens.open_held_answer_witness(
             &held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
         ).await.unwrap();
         assert_eq!(reopened.cut(), fresh.recorded_answers[0].as_ref().unwrap().witness().cut());

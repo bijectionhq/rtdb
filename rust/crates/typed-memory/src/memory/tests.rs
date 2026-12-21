@@ -9901,7 +9901,7 @@ fn aligned_page_borrows_the_selected_answer() {
         row.columns.insert("payload".into(), Term::Value(Value::Binary(vec![id, 0])));
         op
     };
-    apply(&mut db, 1, vec![Mutation::Define(def), binary(2, b"unit/b"), binary(1, b"unit/a")]);
+    apply(&mut db, 1, vec![Mutation::Define(def), binary(2, b"unit/bbb"), binary(1, b"unit/aaa")]);
     let query = Query { shape: Shape::Rows { project: Projection::All, order: vec![], limit: 2, after: None }, ..text() };
     let mut builder = AlignedFrameBuilder::default();
     let before = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(1), None)).unwrap();
@@ -9928,7 +9928,7 @@ fn aligned_page_borrows_the_selected_answer() {
             assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
         }
         let delayed = page.frame().row(0).unwrap();
-        apply(&mut db, 3, vec![put(1, "replacement", b"unit/a")]);
+        apply(&mut db, 3, vec![put(1, "replacement", b"unit/aaa")]);
         assert_eq!(delayed.value, &[1, 0]);
     }
     {

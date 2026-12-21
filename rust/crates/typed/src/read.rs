@@ -265,7 +265,7 @@ impl<'a> AlignedBinaryPage<'a> {
 /// origin can be represented by the local committed position alone.
 pub fn aligned_binary_page<'a>(
     answers: &'a [TypedAnswer], query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-) -> Result<AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+) -> std::result::Result<AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
     use rtdb_value::aligned::{FrameError, FrameRow};
     let answer = answers.get(query).ok_or(FrameError::Projection)?;
     if !answer.def.column(column).is_some_and(|field| field.ty == crate::model::ColumnType::Binary) {

@@ -159,9 +159,19 @@ async fn selecting_a_copy_cannot_hide_a_sibling_division_by_zero() {
         } else {
             let mut rows = 0;
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                for row in 0..batch.len {
-                    assert_eq!(batch.columns[0].value(row).unwrap(), Value::I64(1));
-                    assert_eq!(batch.columns[1].value(row).unwrap(), Value::I64(1));
+                let col0 = batch.columns()[0]
+                    .array()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int64Array>()
+                    .unwrap();
+                let col1 = batch.columns()[1]
+                    .array()
+                    .as_any()
+                    .downcast_ref::<arrow_array::Int64Array>()
+                    .unwrap();
+                for row in 0..batch.num_rows() {
+                    assert_eq!(col0.value(row), 1);
+                    assert_eq!(col1.value(row), 1);
                     rows += 1;
                 }
             }
