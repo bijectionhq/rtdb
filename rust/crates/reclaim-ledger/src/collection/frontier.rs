@@ -5,6 +5,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The authenticated fields needed to follow a journal link. An extent
+/// with unknown ancestry has neither a beginning nor a predecessor.
+#[derive(Clone, Copy)]
+pub(super) struct Link {
+    pub id: u128,
+    pub predecessor: Option<u128>,
+    pub begins_log: bool,
+    pub base: u64,
+    pub end: u64,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SegmentCopy {
     pub base: u64,
@@ -22,15 +33,21 @@ pub(super) open spec fn observes<T, R: Fn(usize) -> T>(read: R, entries: Seq<T>)
 }
 
 pub(super) open spec fn first_in(
-    beginnings: Seq<Option<u64>>, count: int, start: Option<u64>,
+    links: Seq<Link>, count: int, start: Option<u64>,
 ) -> bool {
     match start {
-        None => forall|i: int| 0 <= i < count ==> #[trigger] beginnings[i] is None,
+        None => forall|i: int| 0 <= i < count ==> !(#[trigger] links[i].begins_log),
         Some(base) => {
-            &&& exists|i: int| 0 <= i < count && #[trigger] beginnings[i] == Some(base)
-            &&& forall|i: int| 0 <= i < count ==> (#[trigger] beginnings[i] matches Some(b) ==> base <= b)
+            &&& exists|i: int| 0 <= i < count && #[trigger] links[i].begins_log && links[i].base == base
+            &&& forall|i: int| 0 <= i < count && #[trigger] links[i].begins_log ==> base <= links[i].base
         }
     }
+}
+
+pub(super) open spec fn copies(links: Seq<Link>, unsettled: Seq<bool>) -> Seq<SegmentCopy> {
+    Seq::new(links.len(), |i: int| SegmentCopy {
+        base: links[i].base, end: links[i].end, unsettled: unsettled[i],
+    })
 }
 
 pub(super) open spec fn blocks(row: SegmentCopy, start: u64) -> bool {
@@ -63,22 +80,24 @@ pub(super) open spec fn after_chain(start: u64, last: Option<u64>) -> u64 {
 
 /// An absent beginning remains absent even if a row has base one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count == beginnings@.len(), observes(beginning, beginnings@),
-    ensures first_in(beginnings@, count as int, out),
+    requires count == links@.len(), observes(link_at, links@),
+    ensures first_in(links@, count as int, out),
 ))]
-pub(super) fn first_base<R: Fn(usize) -> Option<u64>>(
-    count: usize, beginning: R, #[cfg(verus_keep_ghost)] beginnings: Ghost<Seq<Option<u64>>>,
+pub(super) fn first_base<R: Fn(usize) -> Link>(
+    count: usize, link_at: R, #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
 ) -> Option<u64> {
     let mut first: Option<u64> = None;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= count == beginnings@.len(), observes(beginning, beginnings@),
-            first_in(beginnings@, i as int, first),
+            i <= count == links@.len(), observes(link_at, links@),
+            first_in(links@, i as int, first),
         decreases count - i,
     ))]
     while i < count {
-        if let Some(base) = beginning(i) {
+        let link = link_at(i);
+        if link.begins_log {
+            let base = link.base;
             first = Some(match first {
                 Some(previous) => previous.min(base),
                 None => base,
@@ -93,12 +112,15 @@ pub(super) fn first_base<R: Fn(usize) -> Option<u64>>(
 /// otherwise, can lower it. An empty segment can still hold a key for
 /// a rival frame at its base, so either endpoint can put it in scope.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count == rows@.len(), observes(copy_at, rows@),
-    ensures tight(rows@, count as int, start, after_chain(start, last), out),
+    requires
+        count == links@.len() == unsettled@.len(),
+        observes(link_at, links@), observes(held, unsettled@),
+    ensures tight(copies(links@, unsettled@), count as int, start, after_chain(start, last), out),
 ))]
-pub(super) fn capped_frontier<R: Fn(usize) -> SegmentCopy>(
-    start: u64, last: Option<u64>, count: usize, copy_at: R,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<SegmentCopy>>,
+pub(super) fn capped_frontier<B: Fn(usize) -> Link, R: Fn(usize) -> bool>(
+    start: u64, last: Option<u64>, count: usize, link_at: B, held: R,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+    #[cfg(verus_keep_ghost)] unsettled: Ghost<Seq<bool>>,
 ) -> u64 {
     let mut through = match last {
         None => start,
@@ -107,12 +129,16 @@ pub(super) fn capped_frontier<R: Fn(usize) -> SegmentCopy>(
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= count == rows@.len(), observes(copy_at, rows@),
-            tight(rows@, i as int, start, after_chain(start, last), through),
+            i <= count == links@.len() == unsettled@.len(),
+            observes(link_at, links@), observes(held, unsettled@),
+            tight(copies(links@, unsettled@), i as int, start, after_chain(start, last), through),
         decreases count - i,
     ))]
     while i < count {
-        let row = copy_at(i);
+        let link = link_at(i);
+        let row = SegmentCopy { base: link.base, end: link.end, unsettled: held(i) };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(copies(links@, unsettled@)[i as int] == row); }
         if row.unsettled && (row.base >= start || row.end >= start) {
             through = through.min(row.base);
         }
@@ -121,34 +147,198 @@ pub(super) fn capped_frontier<R: Fn(usize) -> SegmentCopy>(
     through
 }
 
-/// Compute the physical frontier from the journal alone. Link construction
-/// stays lazy when the journal has no authenticated beginning.
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn parent_at(links: Seq<Link>, order: Seq<usize>, n: int) -> Option<u128> {
+    if n == 0 { None } else { Some(links[order[n - 1] as int].id) }
+}
+
+pub(super) open spec fn expected_at(
+    links: Seq<Link>, start: Option<u64>, order: Seq<usize>, n: int,
+) -> Option<u64> {
+    if n == 0 { start } else { Some((links[order[n - 1] as int].end + 1) as u64) }
+}
+
+pub(super) open spec fn sound_index(
+    links: Seq<Link>, parent: Option<u128>, index: usize,
+) -> bool {
+    let row = links[index as int];
+    &&& index < links.len()
+    &&& 1 <= row.base <= row.end + 1
+    &&& row.end < u64::MAX
+    &&& row.begins_log == (parent is None)
+    &&& row.predecessor == parent
+}
+
+pub(super) open spec fn follows(
+    links: Seq<Link>, start: Option<u64>, order: Seq<usize>,
+) -> bool {
+    &&& order.len() <= links.len()
+    &&& forall|i: int| 0 <= i < order.len() ==> {
+        let index = #[trigger] order[i];
+        &&& sound_index(links, parent_at(links, order, i), index)
+        &&& expected_at(links, start, order, i) matches Some(b) ==> b == links[index as int].base
+    }
+}
+
+pub(super) open spec fn fetched<S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, successor: S, order: Seq<usize>,
+) -> bool {
+    forall|i: int| 0 <= i < order.len() ==>
+        call_ensures(successor, (parent_at(links, order, i),), Some(#[trigger] order[i]))
+}
+
+pub(super) open spec fn stopped<S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, start: Option<u64>, successor: S, order: Seq<usize>,
+) -> bool {
+    let parent = parent_at(links, order, order.len() as int);
+    let expected = expected_at(links, start, order, order.len() as int);
+    ||| order.len() == links.len()
+    ||| call_ensures(successor, (parent,), None)
+    ||| exists|index: usize| {
+        &&& #[trigger] call_ensures(successor, (parent,), Some(index))
+        &&& index < links.len()
+        &&& expected matches Some(b) && b != links[index as int].base
+    }
+}
+
+pub(super) open spec fn malformed<S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, successor: S,
+) -> bool {
+    exists|parent: Option<u128>, index: usize| {
+        &&& #[trigger] call_ensures(successor, (parent,), Some(index))
+        &&& !sound_index(links, parent, index)
+    }
+}
+
+}
+
+/// Verify every proposed ordinal against the immutable journal. The search
+/// index can shorten this walk, but cannot splice a gap or substitute an
+/// unrelated segment. The length bound also terminates a corrupt index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        count == beginnings@.len() == rows@.len(),
-        observes(beginning, beginnings@), observes(copy_at, rows@),
-        call_requires(linked_end, ()),
-        forall|end: Option<u64>| #[trigger] call_ensures(linked_end, (), end) ==> end == last@,
+        count == links@.len(), observes(link_at, links@),
+        forall|parent: Option<u128>| #[trigger] call_requires(successor, (parent,)),
     ensures
-        exists|start: Option<u64>| #[trigger] first_in(beginnings@, count as int, start)
-            && match start {
-                None => out == 1,
-                Some(base) => tight(rows@, count as int, base, after_chain(base, last@), out),
-            },
+        out is None ==> malformed(links@, successor),
+        out matches Some(order) ==> {
+            &&& follows(links@, start, order@)
+            &&& fetched(links@, successor, order@)
+            &&& stopped(links@, start, successor, order@)
+        },
 ))]
-pub(super) fn from_journal<B, R, L>(
-    count: usize, beginning: B, copy_at: R, linked_end: L,
-    #[cfg(verus_keep_ghost)] beginnings: Ghost<Seq<Option<u64>>>,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<SegmentCopy>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Option<u64>>,
+pub(super) fn linked_indices<R, S>(
+    count: usize, start: Option<u64>, link_at: R, successor: S,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+) -> Option<Vec<usize>>
+where
+    R: Fn(usize) -> Link,
+    S: Fn(Option<u128>) -> Option<usize>,
+{
+    let mut order = Vec::new();
+    let mut parent = None;
+    let mut expected = start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            count == links@.len(), observes(link_at, links@),
+            forall|p: Option<u128>| #[trigger] call_requires(successor, (p,)),
+            follows(links@, start, order@), fetched(links@, successor, order@),
+            parent == parent_at(links@, order@, order@.len() as int),
+            expected == expected_at(links@, start, order@, order@.len() as int),
+        decreases count - order@.len(),
+    ))]
+    while order.len() < count {
+        let Some(index) = successor(parent) else { return Some(order) };
+        if index >= count { return None; }
+        let row = link_at(index);
+        let matches_parent = match (parent, row.predecessor) {
+            (None, None) => row.begins_log,
+            (Some(id), Some(prior)) => !row.begins_log && id == prior,
+            _ => false,
+        };
+        if !matches_parent || row.base == 0 || row.end < row.base - 1 { return None; }
+        if matches!(expected, Some(base) if base != row.base) { return Some(order); }
+        expected = Some(row.end.checked_add(1)?);
+        parent = Some(row.id);
+        order.push(index);
+    }
+    Some(order)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn last_end(links: Seq<Link>, order: Seq<usize>) -> Option<u64> {
+    if order.len() == 0 { None } else { Some(links[order.last() as int].end) }
+}
+
+pub(super) open spec fn walked<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, start: u64, index: I, order: Seq<usize>,
+) -> bool {
+    ||| order.len() == 0 && call_ensures(index, (), None)
+    ||| exists|next: S| #[trigger] call_ensures(index, (), Some(next)) && (
+        (order.len() == 0 && malformed(links, next))
+        || (fetched(links, next, order) && stopped(links, Some(start), next, order))
+    )
+}
+
+pub(super) open spec fn observed_frontier<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, rows: Seq<SegmentCopy>, index: I, cut: u64,
+) -> bool {
+    ||| first_in(links, links.len() as int, None) && cut == 1
+    ||| exists|start: u64, order: Seq<usize>| {
+        &&& first_in(links, links.len() as int, Some(start))
+        &&& #[trigger] follows(links, Some(start), order)
+        &&& walked(links, start, index, order)
+        &&& tight(rows, rows.len() as int, start, after_chain(start, last_end(links, order)), cut)
+    }
+}
+
+}
+
+/// Compute the physical frontier from the journal alone. Link construction
+/// stays lazy when the journal has no authenticated beginning. An ambiguous
+/// index or invalid proposal gives no coverage beyond the local beginning.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        count == links@.len() == unsettled@.len(),
+        observes(link_at, links@), observes(held, unsettled@),
+        call_requires(index, ()),
+        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
+            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
+    ensures observed_frontier(links@, copies(links@, unsettled@), index, out),
+))]
+pub(super) fn from_journal<B, R, I, S>(
+    count: usize, link_at: B, held: R, index: I,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+    #[cfg(verus_keep_ghost)] unsettled: Ghost<Seq<bool>>,
 ) -> u64
 where
-    B: Fn(usize) -> Option<u64>,
-    R: Fn(usize) -> SegmentCopy,
-    L: FnOnce() -> Option<u64>,
+    B: Fn(usize) -> Link + Copy,
+    R: Fn(usize) -> bool,
+    I: FnOnce() -> Option<S>,
+    S: Fn(Option<u128>) -> Option<usize>,
 {
-    match first_base(count, beginning, #[cfg(verus_keep_ghost)] beginnings) {
+    match first_base(count, link_at, #[cfg(verus_keep_ghost)] links) {
         None => 1,
-        Some(base) => capped_frontier(base, linked_end(), count, copy_at, #[cfg(verus_keep_ghost)] rows),
+        Some(base) => {
+            let chain = match index() {
+                None => None,
+                Some(next) => linked_indices(count, Some(base), link_at, next, #[cfg(verus_keep_ghost)] links),
+            };
+            let order = match chain { Some(o) => o, None => Vec::new() };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(follows(links@, Some(base), order@));
+                assert(walked(links@, base, index, order@));
+            }
+            let last = if order.is_empty() { None } else { Some(link_at(order[order.len() - 1]).end) };
+            capped_frontier(
+                base, last, count, link_at, held,
+                #[cfg(verus_keep_ghost)] links, #[cfg(verus_keep_ghost)] unsettled,
+            )
+        }
     }
 }

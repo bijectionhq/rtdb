@@ -595,10 +595,16 @@ Only the journal can establish the authenticated beginning.
 [Frame review](../../rust/crates/erasure/src/passes/erasure/frames.rs) computes that position once and carries it with a refusal into the held-segment lookup.
 
 The [frontier calculation](../../rust/crates/reclaim-ledger/src/collection/frontier.rs) bounds the linked end by every unsettled copy reaching the first local position, including an empty segment there.
-The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) derives maximality of that cut.
-For a contiguous linked chain of observed extents, each certified local frame has a settled, expired covering segment.
+The successor index proposes positions in the immutable journal.
+The walk checks each position, the predecessor identity, the authenticated beginning and the exact boundary between adjacent extents.
+A missing successor or a numeric gap ends the prefix.
+An invalid proposal, duplicate identity or ambiguous link supplies no coverage beyond the local beginning.
+The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) derives contiguous coverage and maximality of the cut for the observed walk.
+Each certified local frame has a settled, expired covering segment.
 Every unsettled linked segment already contributes its own base to the global bound, so a separate lease scan of the linked chain cannot change the result.
-The proof assumes authentic chain links, complete journal projections and an accurate keeper deadline judgment.
+The proof needs authentic headers, complete journal projections and an accurate keeper deadline judgment.
+Lookup completeness determines progress.
+Even incorrect lookup replies cannot splice a gap into the certified chain.
 
 The passive collection ledger keeps one scheduling position per overflowing database until journal disposal.
 A completed scan orders pending extents by the suffix after that position followed by the wrapped prefix.

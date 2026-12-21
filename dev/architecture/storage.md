@@ -199,6 +199,7 @@ Ordinary commits can advance during replication lag, while effects with causes a
 ### Erasure across regions
 
 The [segment journal](../../rust/crates/reclaim-ledger/src/collection.rs) reports the first physical location whose key retirement remains unproved.
+The index maps parent identities to journal positions and the walk rechecks the observed headers before following a link.
 The [reclamation frontier](reclamation.md#pending-segment-attempts) accounts for rival keys even when they are outside the authenticated segment chain.
 
 An erase is purged only when every copy in every region is gone (spec/erasure.allium, `PurgedOnlyOnceEveryRegionCovered`).

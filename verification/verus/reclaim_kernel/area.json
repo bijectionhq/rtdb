@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. Given the link geometry, each certified frame has settled coverage and rescanning chain leases is redundant. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The checked link walk terminates and validates ordinals, predecessor identity and geometry for arbitrary lookup replies. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. S3 version identity.",
   "flags": [
     "--edition",
     "2024",
@@ -18,6 +18,8 @@
     "frontier"
   ],
   "required_functions": {
+    "proof::frontier::linked_indices": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::laws::linked_rows_tile": "verification/verus/reclaim_kernel/laws.rs",
     "proof::frontier::first_base": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::capped_frontier": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::frontier::from_journal": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -38,6 +40,91 @@
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
   },
   "controls": {
+    "frontier_link_wrong_parent": {
+      "defect": "A numerically adjacent row with a different predecessor supplies coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "!row.begins_log && id == prior,",
+          "replace": "!row.begins_log,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "linked_indices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_link_wrong_origin": {
+      "defect": "An unauthenticated beginning supplies coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "(None, None) => row.begins_log,",
+          "replace": "(None, None) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "linked_indices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_link_numeric_gap": {
+      "defect": "Follow a genuine successor across a missing span.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if matches!(expected, Some(base) if base != row.base) { return Some(order); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "linked_indices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "frontier_link_silent_truncation": {
+      "defect": "Stop at a matching successor while the journal still has room.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if matches!(expected, Some(base) if base != row.base) { return Some(order); }",
+          "replace": "if expected.is_some() { return Some(order); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "linked_indices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frontier_link_refuse_empty": {
+      "defect": "Reject an empty journal without any malformed response.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "let mut order = Vec::new();",
+          "replace": "if count == 0 { return None; }\n    let mut order = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "linked_indices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frontier_later_beginning": {
       "defect": "Skip the earliest authenticated beginning.",
       "mutate": [

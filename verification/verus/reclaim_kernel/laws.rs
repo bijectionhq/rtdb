@@ -1,4 +1,6 @@
-use crate::frontier::{SegmentCopy, after_chain, blocks, first_in, from_journal, supported, tight};
+use crate::frontier::{
+    Link, SegmentCopy, after_chain, blocks, copies, first_in, follows, from_journal, last_end, supported, tight, walked,
+};
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
 use vstd::prelude::*;
 
@@ -145,67 +147,100 @@ proof fn settled_coverage(
     }
 }
 
+spec fn selected_rows(rows: Seq<SegmentCopy>, order: Seq<usize>) -> Seq<SegmentCopy> {
+    Seq::new(order.len(), |i: int| rows[order[i] as int])
+}
+
+/// Geometry is a consequence of the checked link walk, including when a
+/// missing successor truncates the order or the index is untrustworthy.
+proof fn linked_rows_tile(
+    links: Seq<Link>, unsettled: Seq<bool>, order: Seq<usize>, start: u64,
+)
+    requires links.len() == unsettled.len(), follows(links, Some(start), order),
+    ensures
+        tiles(copies(links, unsettled), selected_rows(copies(links, unsettled), order), start),
+        boundary(selected_rows(copies(links, unsettled), order), start, order.len() as int) == after_chain(start, last_end(links, order)),
+{
+    let rows = copies(links, unsettled);
+    let chain = selected_rows(rows, order);
+    assert forall|i: int| 0 <= i < chain.len() implies {
+        &&& rows.contains(#[trigger] chain[i])
+        &&& chain[i].base == boundary(chain, start, i)
+        &&& chain[i].base <= chain[i].end + 1
+        &&& chain[i].end < u64::MAX
+    } by {
+        let j = order[i] as int;
+        assert(rows[j] == chain[i]);
+        assert(links[j].base == rows[j].base);
+        if i > 0 {
+            let k = order[i - 1] as int;
+            assert(rows[k] == chain[i - 1]);
+            assert(links[k].base == rows[k].base);
+        }
+    }
+    if order.len() > 0 {
+        assert(links[order.last() as int].base == rows[order.last() as int].base);
+    }
+}
+
 /// Compose the two production crates. The archive bound is a physical
 /// exclusive frontier, so equality suffices. The resulting receipt remains
 /// a logical version.
-fn collection_receipt_matches_journal(
-    beginnings: &[Option<u64>], rows: &[SegmentCopy], chain: &[SegmentCopy],
+fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<usize>>(
+    links: &[Link], unsettled: &[bool], index: I,
     candidate: u64, previous: u64, archive_bound: u64, stop: usize, position: u64,
 )
-    requires beginnings@.len() == rows@.len(),
+    requires
+        links@.len() == unsettled@.len(),
+        call_requires(index, ()),
+        forall|next: S| #[trigger] call_ensures(index, (), Some(next)) ==>
+            forall|p: Option<u128>| #[trigger] call_requires(next, (p,)),
 {
-    let beginning = |i: usize| -> (answer: Option<u64>)
-        requires i < beginnings@.len(),
-        ensures answer == beginnings@[i as int],
+    let link_at = |i: usize| -> (answer: Link)
+        requires i < links@.len(),
+        ensures answer == links@[i as int],
     {
-        beginnings[i]
+        links[i]
     };
-    let copy_at = |i: usize| -> (answer: SegmentCopy)
-        requires i < rows@.len(),
-        ensures answer == rows@[i as int],
+    let held = |i: usize| -> (answer: bool)
+        requires i < unsettled@.len(),
+        ensures answer == unsettled@[i as int],
     {
-        rows[i]
-    };
-    let last = if chain.is_empty() { None } else { Some(chain[chain.len() - 1].end) };
-    let linked_end = || -> (answer: Option<u64>)
-        ensures answer == last,
-    {
-        last
+        unsettled[i]
     };
     let frontier = from_journal(
-        rows.len(), beginning, copy_at, linked_end, Ghost(beginnings@), Ghost(rows@), Ghost(last),
+        links.len(), link_at, held, index, Ghost(links@), Ghost(unsettled@),
     );
     let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
     proof {
-        let start = choose|base: Option<u64>| #[trigger] first_in(beginnings@, rows@.len() as int, base)
-            && match base {
-                None => frontier == 1,
-                Some(b) => tight(rows@, rows@.len() as int, b, after_chain(b, last), frontier),
+        let rows = copies(links@, unsettled@);
+        if first_in(links@, links@.len() as int, None) {
+            assert(forall|i: int| 0 <= i < rows.len() ==> !(#[trigger] links@[i].begins_log));
+            assert((receipt is Some) == (previous < candidate && archive_bound <= 1));
+        } else {
+            let (base, order) = choose|base: u64, order: Seq<usize>| {
+                &&& first_in(links@, links@.len() as int, Some(base))
+                &&& #[trigger] follows(links@, Some(base), order)
+                &&& walked(links@, base, index, order)
+                &&& tight(rows, rows.len() as int, base, after_chain(base, last_end(links@, order)), frontier)
             };
-        match start {
-            None => {
-                assert(forall|i: int| 0 <= i < rows@.len() ==> #[trigger] beginnings@[i] is None);
-                assert((receipt is Some) == (previous < candidate && archive_bound <= 1));
+            let last = last_end(links@, order);
+            maximal_frontier(rows, base, after_chain(base, last), frontier, archive_bound);
+            assert((receipt is Some) == (previous < candidate
+                && supported(rows, rows.len() as int, base, after_chain(base, last), archive_bound)));
+            linked_rows_tile(links@, unsettled@, order, base);
+            let chain = selected_rows(rows, order);
+            let n = chain.len() as int;
+            if (receipt is Some) && base <= position < archive_bound {
+                settled_coverage(rows, chain, base, n, archive_bound, position);
+                assert(exists|i: int| 0 <= i < n && #[trigger] chain[i].base <= position <= chain[i].end
+                    && !chain[i].unsettled);
             }
-            Some(base) => {
-                maximal_frontier(rows@, base, after_chain(base, last), frontier, archive_bound);
-                assert((receipt is Some) == (previous < candidate
-                    && supported(rows@, rows@.len() as int, base, after_chain(base, last), archive_bound)));
-                if tiles(rows@, chain@, base) {
-                    let n = chain@.len() as int;
-                    assert(after_chain(base, last) == boundary(chain@, base, n));
-                    if (receipt is Some) && base <= position < archive_bound {
-                        settled_coverage(rows@, chain@, base, n, archive_bound, position);
-                        assert(exists|i: int| 0 <= i < n && #[trigger] chain@[i].base <= position <= chain@[i].end
-                            && !chain@[i].unsettled);
-                    }
-                    if stop <= n && (stop < n ==> chain@[stop as int].unsettled) {
-                        chain_lease_rescan_is_redundant(rows@, chain@, base, stop as int, archive_bound);
-                        assert((receipt is Some) == (previous < candidate && supported(
-                            rows@, rows@.len() as int, base, boundary(chain@, base, stop as int), archive_bound,
-                        )));
-                    }
-                }
+            if stop <= n && (stop < n ==> chain[stop as int].unsettled) {
+                chain_lease_rescan_is_redundant(rows, chain, base, stop as int, archive_bound);
+                assert((receipt is Some) == (previous < candidate && supported(
+                    rows, rows.len() as int, base, boundary(chain, base, stop as int), archive_bound,
+                )));
             }
         }
     }

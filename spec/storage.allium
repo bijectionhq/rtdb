@@ -31,6 +31,7 @@
 -- The physical collection frontier comes only from the retained segment journal and the witnessed time.
 -- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
 -- A journal without an authenticated beginning leaves the first unproved position at one.
+-- Each linked position must be observed in the journal and match the requested predecessor identity and expected span boundary.
 
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.

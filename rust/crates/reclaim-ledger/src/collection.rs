@@ -1059,21 +1059,12 @@ pub fn segment_collection_frontier(
 ) -> logkeeper_contract::Lsn {
     logkeeper_contract::Lsn(frontier::from_journal(
         retirements.len(),
-        |i| {
-            let extent = retirements[i].1.extent;
-            extent.begins_log.then_some(extent.base)
+        |i| journal_link(&retirements[i]),
+        |i| match retirements[i].1.state {
+            SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
+            SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
         },
-        |i| {
-            let record = &retirements[i].1;
-            let unsettled = match record.state {
-                SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,
-                SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::DeadlineVerdict::Past,
-            };
-            frontier::SegmentCopy { base: record.extent.base, end: record.extent.end, unsettled }
-        },
-        // The global copy scan already bounds the frontier by every unsettled
-        // linked segment, including an empty one at the preceding cut.
-        || linked_prefix(retirements).and_then(|chain| chain.last().map(|(_, row)| row.extent.end)),
+        || successor_index(retirements),
     ))
 }
 
@@ -1193,41 +1184,52 @@ pub fn journal_tiles_predecessor_prefix(
         return false;
     }
     linked_prefix(retirements).is_some_and(|chain| {
-        chain.into_iter().take_while(|(_, row)| matches!(row.state, SegmentRetirementState::Settled(_)))
-            .any(|(id, _)| id == barrier)
+        chain.into_iter().take_while(|&i| matches!(retirements[i].1.state, SegmentRetirementState::Settled(_)))
+            .any(|i| retirements[i].0 == barrier)
     })
 }
 
-/// Follow only authenticated links. Equal numeric spans cannot identify an empty predecessor.
-/// Removing each successor bounds the walk by the journal size, even on corrupt input.
-fn linked_prefix(rows: &[(Uuid, SegmentRetirement)]) -> Option<Vec<(Uuid, SegmentRetirement)>> {
+fn journal_link((id, row): &(Uuid, SegmentRetirement)) -> frontier::Link {
+    let extent = row.extent;
+    frontier::Link {
+        id: id.as_u128(),
+        predecessor: extent.predecessor.map(|prior| prior.as_u128()),
+        begins_log: extent.begins_log,
+        base: extent.base,
+        end: extent.end,
+    }
+}
+
+/// Reject duplicate identities and ambiguous successors, even outside the prefix.
+/// A record without authenticated ancestry can block collection but supplies no link.
+fn successor_index(
+    rows: &[(Uuid, SegmentRetirement)],
+) -> Option<impl Fn(Option<u128>) -> Option<usize>> {
     let mut next = BTreeMap::new();
     let mut ids = BTreeSet::new();
-    for &(id, row) in rows {
-        if !ids.insert(id) { return None; }
+    for (i, (id, row)) in rows.iter().enumerate() {
+        if !ids.insert(*id) { return None; }
         if !row.extent.begins_log && row.extent.predecessor.is_none() { continue; }
-        if next.insert(row.extent.predecessor, (id, row)).is_some() { return None; }
+        let parent = row.extent.predecessor.map(|prior| prior.as_u128());
+        if next.insert(parent, i).is_some() { return None; }
     }
-    let mut chain = Vec::new();
-    let mut link = None;
-    let mut base = None;
-    while let Some((id, row)) = next.remove(&link) {
-        if base.is_some_and(|expected| row.extent.base != expected) { break; }
-        chain.push((id, row));
-        link = Some(id);
-        base = Some(row.extent.end.checked_add(1)?);
-    }
-    Some(chain)
+    Some(move |parent| next.get(&parent).copied())
+}
+
+/// Equal numeric spans cannot identify an empty predecessor. Keep ordinals
+/// into this immutable journal instead of copying records into a second chain.
+fn linked_prefix(rows: &[(Uuid, SegmentRetirement)]) -> Option<Vec<usize>> {
+    frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]), successor_index(rows)?)
 }
 
 fn tiled_log_deadline(
     end: u64, retirements: Vec<(Uuid, SegmentRetirement)>,
 ) -> Option<rtdb_log::WitnessedDeadline> {
     let chain = linked_prefix(&retirements)?;
-    if chain.len() != retirements.len() || chain.last()?.1.extent.end != end { return None; }
+    if chain.len() != retirements.len() || retirements[*chain.last()?].1.extent.end != end { return None; }
     let mut deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
-    for (_, row) in chain {
-        let SegmentRetirementState::Settled(until) = row.state else { return None };
+    for i in chain {
+        let SegmentRetirementState::Settled(until) = retirements[i].1.state else { return None };
         deadline = deadline.max(until);
     }
     Some(deadline)
@@ -2089,7 +2091,7 @@ impl<'a> CollectionRecords<'a> {
         if whole.is_none() && self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
             let rows = self.segment_retirements(log.database()).await?;
             if let Some(last) = terminal
-                && linked_prefix(&rows).and_then(|chain| chain.last().map(|row| row.0)) == Some(last)
+                && linked_prefix(&rows).and_then(|chain| chain.last().map(|&i| rows[i].0)) == Some(last)
                 && let Some(lease_deadline) = tiled_log_deadline(end, rows)
             {
                 self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
@@ -3119,6 +3121,17 @@ mod tests {
         let initial = row(1, 1, 0, true, SegmentRetirementState::Settled(until(11)));
         let empty = row(2, 1, 0, false, SegmentRetirementState::Settled(until(20)));
         let barrier = row(3, 1, 5, false, SegmentRetirementState::Settled(until(12)));
+        let shuffled = [empty, initial, barrier];
+        assert_eq!(linked_prefix(&shuffled), Some(vec![1, 0, 2]));
+        let link = |i: usize| journal_link(&shuffled[i]);
+        assert_eq!(frontier::linked_indices(3, None, link, |_| Some(3)), None);
+        assert_eq!(frontier::linked_indices(3, None, link, |_| Some(0)), None);
+        assert_eq!(frontier::linked_indices(3, None, link, |p| Some(if p.is_none() { 1 } else { 2 })), None);
+        assert_eq!(frontier::linked_indices(3, Some(2), link, |_| Some(1)), Some(vec![]));
+        let gapped = row(3, 2, 5, false, SegmentRetirementState::Settled(until(12)));
+        assert_eq!(linked_prefix(&[empty, initial, gapped]), Some(vec![1, 0]));
+        let overflow = row(3, 1, u64::MAX, false, SegmentRetirementState::Settled(until(12)));
+        assert_eq!(linked_prefix(&[empty, initial, overflow]), None);
         assert!(journal_tiles_predecessor_prefix(&[barrier, empty, initial], barrier.0, 1, 5));
         assert!(journal_tiles_predecessor_prefix(&[empty, initial], empty.0, 1, 0));
         assert_eq!(tiled_log_deadline(5, vec![empty, initial, barrier]), Some(until(20)));
