@@ -22,6 +22,9 @@ class NativeDecisions(ShellCase):
         self.check_rejected_replacements(
             "boundary-basis", "a seated reader distinguishes the first frame from later frames",
             "if segment.genesis.base != lsn {", ("if segment.genesis.base > lsn {",))
+        self.check_rejected_replacements(
+            "boundary-basis", "a boundary cut supersedes any pending cut and freezes every row not yet in files",
+            "live.boundary().replay(through_tx)", ("Some(live.latest_completed_tx())",))
         label = "the cut replay action controls both the opening and pending state"
         self.check_rejected_replacements(
             "boundary-basis", label, "segment.replay(&cut, physical, frame_version,",

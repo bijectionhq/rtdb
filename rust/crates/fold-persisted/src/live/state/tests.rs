@@ -383,31 +383,34 @@ fn a_live_table_keeps_one_page_layout_and_drops_a_closed_delete_s_units_before_a
 
 #[test]
 fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
-    use crate::live::BoundaryError;
     use rtdb_value::position::TxId;
 
     let key = |n| TransactionKey { tx_id: TxId(n), system_time: Timestamp(224) };
     let base = LiveIndex::new(Some(key(64)), TrieConfig::default());
-    let empty = base.boundary().unwrap();
+    let empty = base.boundary();
     assert_eq!(empty.section(rtdb_value::coord::Lsn(12)).through_tx(), None);
-    assert_eq!(empty.replay(Some(Version(64))), Err(BoundaryError::WrongVersion));
-    assert_eq!(base.boundary().unwrap().replay(None), Ok(None));
+    assert_eq!(empty.replay(Some(Version(64))), None);
+    assert_eq!(base.boundary().replay(None), Some(None));
 
     let applied = |tx| base.apply(&StagedWrite::new(tx, Some(key(64)), BTreeMap::new()).unwrap()).unwrap();
     let live = applied(key(70));
-    let cut = live.boundary().unwrap();
+    let cut = live.boundary();
     assert_eq!(cut.section(rtdb_value::coord::Lsn(12)).through_tx(), Some(Version(70)));
-    assert_eq!(cut.replay(Some(Version(70))), Ok(Some(key(70))));
-    assert_eq!(live.boundary().unwrap().replay(None), Err(BoundaryError::WrongVersion));
-    assert_eq!(live.boundary().unwrap().replay(Some(Version(69))), Err(BoundaryError::WrongVersion));
+    assert_eq!(cut.replay(Some(Version(70))), Some(Some(key(70))));
+    assert_eq!(live.boundary().replay(None), None);
+    assert_eq!(live.boundary().replay(Some(Version(69))), None);
 
     let local = TransactionKey { system_time: Timestamp(225), ..key(70) };
-    let written = live.boundary().unwrap().section(rtdb_value::coord::Lsn(12)).through_tx();
-    assert_eq!(applied(local).boundary().unwrap().replay(written), Ok(Some(local)));
-    assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().unwrap().replay(None), Ok(None));
+    let written = live.boundary().section(rtdb_value::coord::Lsn(12)).through_tx();
+    assert_eq!(applied(local).boundary().replay(written), Some(Some(local)));
+    assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().replay(None), Some(None));
 
-    let fresh = crate::live::boundary::opened(None).advance(None, key(-1)).unwrap();
-    assert!(matches!(fresh.select(), Err(BoundaryError::BeforeLog)));
+    let fresh = LiveIndex::new(None, TrieConfig::default());
+    let negative = StagedWrite::new(key(-1), None, BTreeMap::new()).unwrap();
+    assert!(fresh.apply(&negative).is_err());
+    assert_eq!(fresh.boundary().replay(None), Some(None));
+    let before = LiveIndex::new(Some(key(-1)), TrieConfig::default());
+    assert_eq!(before.boundary().replay(None), Some(None));
 }
 
 #[test]
@@ -425,11 +428,11 @@ fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
     assert!(sealed.apply(&stale).is_err());
     let last = stage(c, b);
     let grouped = base.apply_group(&[&first, &last]).unwrap();
-    let observed = grouped.boundary().unwrap().section(rtdb_value::coord::Lsn(12)).through_tx();
+    let observed = grouped.boundary().section(rtdb_value::coord::Lsn(12)).through_tx();
     assert_eq!(observed, Some(Version(72)));
     let pending = sealed.apply(&last).unwrap().absorb(b).unwrap();
     assert_eq!(pending.flushed(), Some(b));
     assert_eq!(pending.latest_completed_tx(), Some(c));
-    assert_eq!(pending.absorb(b).unwrap().boundary().unwrap().replay(observed), Ok(Some(c)));
-    assert_eq!(pending.seal().absorb(c).unwrap().boundary().unwrap().replay(None), Ok(None));
+    assert_eq!(pending.absorb(b).unwrap().boundary().replay(observed), Some(Some(c)));
+    assert_eq!(pending.seal().absorb(c).unwrap().boundary().replay(None), Some(None));
 }

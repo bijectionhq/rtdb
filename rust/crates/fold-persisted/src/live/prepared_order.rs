@@ -3,15 +3,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(matches => ensures matches == (
-    base == prepared_base && assigned == prepared
-)))]
-pub(super) fn same_stage_order(
-    base: Option<(i64, i64)>, prepared_base: Option<(i64, i64)>, assigned: (i64, i64), prepared: (i64, i64),
-) -> bool {
-    base == prepared_base && assigned == prepared
-}
-
 /// Application ordinals stay first. Order metadata stays in the same transaction.
 #[cfg_attr(verus_keep_ghost, verus_spec(shifted => ensures
     (shifted is Some) == (event matches Some((transaction, ordinal))

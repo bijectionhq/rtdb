@@ -5,7 +5,7 @@ mod prepared_order;
 mod rows;
 mod state;
 
-pub use boundary::{Boundary, BoundaryError};
+pub use boundary::Boundary;
 pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource, receipt_horizon};
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,

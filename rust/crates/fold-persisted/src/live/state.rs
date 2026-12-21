@@ -18,7 +18,7 @@ use {
     rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
-use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
+use crate::live::prepared_order::shift_metadata_position;
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use rtdb_catalog::TableMeta;
 use crate::erasure::{EventMask, stored_event_mask, unit_mask_columns};
@@ -33,7 +33,7 @@ mod tests;
 pub use self::{index::*, staged::*, table::*};
 
 fn position(key: TransactionKey) -> Result<u64> {
-    u64::try_from(key.tx_id.0).map_err(|_| invalid("A live batch has a negative position"))
+    key.version().map(|version| version.0).ok_or_else(|| invalid("A live batch has a negative position"))
 }
 
 /// Whether `merge_column_types(table, appended)` would give `table` back unchanged, in field and leg order too.

@@ -1,4 +1,4 @@
-use crate::boundary::{BatchClock, BoundaryError};
+use crate::boundary::{AdvanceError, BatchClock, stage};
 use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
 use crate::position::{TransactionKey, TxId};
@@ -16,71 +16,79 @@ pub fn exact_boundary(clock: BatchClock, end: Lsn, recorded: Option<Version>) {
     let cut = clock.select();
     proof {
         match latest {
-            None => assert(cut matches Ok(c) && c.frozen() == None),
+            None => assert(cut.frozen() == None),
             Some(key) => {
                 if flushed == None || (flushed is Some && flushed->Some_0.tx_id.0 < key.tx_id.0) {
-                    if key.tx_id.0 < 0 {
-                        assert(cut == Err(BoundaryError::BeforeLog));
-                    } else {
-                        assert(cut matches Ok(c) && c.frozen() == Some(key));
-                    }
+                    assert(key.tx_id.0 >= 0);
+                    assert(cut.frozen() == Some(key));
                 } else {
-                    assert(cut matches Ok(c) && c.frozen() == None);
+                    assert(cut.frozen() == None);
                 }
             },
         }
     }
-    if let Ok(c) = cut {
-        let section = c.section(end);
-        let written = section.through_tx();
-        assert(section == (FlushCut::Boundary { end, through_tx: written }));
-        let recovered = c.replay(recorded);
-        assert((recovered is Ok) == (recorded == written));
-        assert(recovered matches Ok(Some(key)) ==> latest == Some(key));
-        assert(recovered matches Ok(Some(key)) ==> key.tx_id.0 >= 0);
-        assert(recovered matches Ok(Some(key)) ==> recorded == Some(Version(key.tx_id.0 as u64)));
-        assert(recovered == Ok(None) <==> (recorded == None && written == None));
-    }
+    let section = cut.section(end);
+    let written = section.through_tx();
+    assert(section == (FlushCut::Boundary { end, through_tx: written }));
+    let recovered = cut.replay(recorded);
+    assert((recovered is Some) == (recorded == written));
+    assert(recovered matches Some(Some(key)) ==> latest == Some(key));
+    assert(recovered matches Some(Some(key)) ==> key.tx_id.0 >= 0);
+    assert(recovered matches Some(Some(key)) ==> recorded == Some(Version(key.tx_id.0 as u64)));
+    assert(recovered == Some(None) <==> (recorded == None && written == None));
 }
 
-// Compare independent reads at the same transaction position.
-// A matching section alone cannot authenticate the local time.
-pub fn transfer(position: i64, flushed: Option<TransactionKey>, written_time: Timestamp, local_time: Timestamp, end: Lsn)
-    requires position >= 0, flushed == None || (flushed is Some && flushed->Some_0.tx_id.0 < position),
-{
-    let written_key = TransactionKey { tx_id: TxId(position), system_time: written_time };
-    let local_key = TransactionKey { tx_id: TxId(position), system_time: local_time };
-    let start = crate::boundary::opened(flushed);
-    let writer = start.advance(flushed, written_key).unwrap().select();
-    let reader = start.advance(flushed, local_key).unwrap().select();
-    assert(writer is Ok && reader is Ok);
-    if let (Ok(a), Ok(b)) = (writer, reader) {
-        let version = a.section(end).through_tx();
-        let recovered = b.replay(version);
-        assert(version == Some(Version(position as u64)));
-        assert(recovered == Ok(Some(local_key)));
-        assert((recovered == Ok(Some(written_key))) == (local_time == written_time));
-    }
+// Independently opened clocks can differ in their absorbed prefix and in
+// local times. A matching version always recovers the reader's exact key.
+pub fn transfer(writer: BatchClock, reader: BatchClock, end: Lsn) {
+    let a = writer.select();
+    let b = reader.select();
+    let version = a.section(end).through_tx();
+    let recovered = b.replay(version);
+    assert((recovered == Some(a.frozen())) == (a.frozen() == b.frozen()));
+    assert(recovered is Some ==> recovered == Some(b.frozen()));
+    assert(a.frozen() matches Some(w) ==> (b.frozen() matches Some(r) ==>
+        ((recovered is Some) == (w.tx_id == r.tx_id))));
 }
 
-// Staging may race another apply at the same predecessor. The exact
-// completed key, not merely its position, must still match at application.
+// The complete predecessor must still agree after staging. An initial
+// negative position has no log version even when the predecessor is empty.
 pub fn staged(clock: BatchClock, predecessor: Option<TransactionKey>, key: TransactionKey) {
     let ordered = key.advances(predecessor);
     let actual = clock.latest();
     let prior = clock.flushed();
-    if ordered {
-        let next = clock.advance(predecessor, key);
-        assert((next is Some) == (actual == predecessor));
-        if let Some(after) = next {
+    let pending = stage(predecessor, key);
+    assert((pending is Some) == ordered);
+    if let Some(order) = pending {
+        let next = clock.advance(order);
+        assert((next == Err(AdvanceError::StalePredecessor)) == (actual != predecessor));
+        assert((next == Err(AdvanceError::BeforeLog)) == (actual == predecessor && key.tx_id.0 < 0));
+        assert((next is Ok) == (actual == predecessor && key.tx_id.0 >= 0));
+        if let Ok((after, at)) = next {
             let committed = after.latest();
             let flushed = after.flushed();
             assert(flushed == prior);
-            assert(committed == Some(key));
+            assert(committed == Some(key) && at.0 == key.tx_id.0);
             assert(actual matches Some(p) ==>
                 p.tx_id.0 < key.tx_id.0 && p.system_time.0 <= key.system_time.0);
         }
     }
+}
+
+pub fn version_not_time(position: i64, written_time: Timestamp, local_time: Timestamp, end: Lsn)
+    requires position >= 0,
+{
+    let written_key = TransactionKey { tx_id: TxId(position), system_time: written_time };
+    let local_key = TransactionKey { tx_id: TxId(position), system_time: local_time };
+    let start = crate::boundary::opened(None);
+    let (writer, at) = start.advance(stage(None, written_key).unwrap()).ok().unwrap();
+    let (reader, here) = start.advance(stage(None, local_key).unwrap()).ok().unwrap();
+    assert(at == here && at.0 == position);
+    let version = writer.select().section(end).through_tx();
+    let recovered = reader.select().replay(version);
+    assert(version == Some(at));
+    assert(recovered == Some(Some(local_key)));
+    assert((recovered == Some(Some(written_key))) == (local_time == written_time));
 }
 
 // Absorbing the earlier cut commutes with the later application. The
@@ -93,37 +101,37 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, last:
         first.system_time.0 <= last.system_time.0,
 {
     let start = crate::boundary::opened(flushed);
-    let opened = start.select().ok().unwrap().replay(None);
-    assert(opened == Ok(None));
+    let opened = start.select().replay(None);
+    assert(opened == Some(None));
     let first_ok = first.advances(flushed);
     let last_ok = last.advances(Some(first));
     assert(first_ok && last_ok);
-    let sealed = start.advance(flushed, first).unwrap();
-    let one = sealed.select().ok().unwrap();
+    let sealed = start.advance(stage(flushed, first).unwrap()).ok().unwrap().0;
+    let one = sealed.select();
     let version = one.section(end).through_tx();
     assert(version == Some(Version(first.tx_id.0 as u64)));
     let original = one.replay(version);
-    assert(original == Ok(Some(first)));
+    assert(original == Some(Some(first)));
 
-    let grouped = sealed.advance(Some(first), last).unwrap();
+    let grouped = sealed.advance(stage(Some(first), last).unwrap()).ok().unwrap().0;
     let delayed = grouped.absorb(first).unwrap();
     let early = sealed.absorb(first).unwrap();
-    let empty = early.select().ok().unwrap().replay(None);
-    assert(empty == Ok(None));
-    let resumed = early.advance(Some(first), last).unwrap();
+    let empty = early.select().replay(None);
+    assert(empty == Some(None));
+    let resumed = early.advance(stage(Some(first), last).unwrap()).ok().unwrap().0;
     assert(delayed.marks() == resumed.marks());
     let duplicate = delayed.absorb(first);
     assert(duplicate == None);
-    let recorded = grouped.select().ok().unwrap().section(end).through_tx();
-    let replayed = delayed.select().ok().unwrap().replay(recorded);
+    let recorded = grouped.select().section(end).through_tx();
+    let replayed = delayed.select().replay(recorded);
     assert(recorded == Some(Version(last.tx_id.0 as u64)));
-    assert(replayed == Ok(Some(last)));
-    let wrong = resumed.select().ok().unwrap().replay(version);
-    assert(wrong == Err(BoundaryError::WrongVersion));
+    assert(replayed == Some(Some(last)));
+    let wrong = resumed.select().replay(version);
+    assert(wrong == None);
 
     let complete = delayed.absorb(last).unwrap();
-    let done = complete.select().ok().unwrap().replay(None);
-    assert(done == Ok(None));
+    let done = complete.select().replay(None);
+    assert(done == Some(None));
 }
 
 // A seated opening demands the exact physical predecessor before consulting
@@ -171,15 +179,15 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
         flushed matches Some(p) ==> p.tx_id.0 < key.tx_id.0 && p.system_time.0 <= key.system_time.0,
 {
     let start = crate::boundary::opened(flushed);
-    let empty = start.select().ok().unwrap();
+    let empty = start.select();
     let empty_section = empty.section(end);
     let owed = classify(&empty_section, frame, Some(root), true);
     assert(owed == CutReplay::Pending);
     let empty_key = empty.replay(empty_section.through_tx());
-    assert(empty_key == Ok(None));
+    assert(empty_key == Some(None));
 
-    let applied = start.advance(flushed, key).unwrap();
-    let selected = applied.select().ok().unwrap();
+    let applied = start.advance(stage(flushed, key).unwrap()).ok().unwrap().0;
+    let selected = applied.select();
     let section = selected.section(end);
     let from_root = classify(&section, frame, Some(root), true);
     let already = classify(&section, frame, Some(frame), false);
@@ -189,6 +197,6 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
     assert(already == CutReplay::Covered);
     assert(fresh == CutReplay::Pending && no_root == CutReplay::Pending);
     let replayed = selected.replay(section.through_tx());
-    assert(replayed == Ok(Some(key)));
+    assert(replayed == Some(Some(key)));
 }
 }

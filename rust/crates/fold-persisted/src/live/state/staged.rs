@@ -1,4 +1,5 @@
 use super::*;
+use crate::live::boundary::{self, BatchOrder};
 
 #[derive(Clone, Debug)]
 pub struct TableWrite {
@@ -50,8 +51,7 @@ pub enum SqlIndexEdit {
 
 #[derive(Clone, Debug)]
 pub struct StagedWrite {
-    pub(super) tx_key: TransactionKey,
-    pub(super) predecessor: Option<TransactionKey>,
+    pub(super) order: BatchOrder,
     pub(super) tables: BTreeMap<TableRef, TableWrite>,
     pub(super) labels: Vec<Vec<u8>>,
     pub(super) renewed: std::collections::BTreeSet<TableRef>,
@@ -65,9 +65,8 @@ pub struct StagedWrite {
 }
 impl StagedWrite {
     pub fn new(tx_key: TransactionKey, predecessor: Option<TransactionKey>, tables: BTreeMap<TableRef, TableWrite>) -> Result<Self> {
-        if !tx_key.advances(predecessor) {
-            return Err(invalid("Transaction key does not advance its predecessor"));
-        }
+        let order = boundary::stage(predecessor, tx_key)
+            .ok_or_else(|| invalid("Transaction key does not advance its predecessor"))?;
         for write in tables.values() {
             if let Some(batch) = write.batch() {
                 if !batch.has_system_time(tx_key.system_time) {
@@ -79,8 +78,7 @@ impl StagedWrite {
             }
         }
         Ok(Self {
-            tx_key,
-            predecessor,
+            order,
             tables,
             labels: Vec::new(),
             renewed: Default::default(),
@@ -90,7 +88,7 @@ impl StagedWrite {
             segments: OnceLock::new(),
         })
     }
-    pub fn tx_key(&self) -> TransactionKey { self.tx_key }
+    pub fn tx_key(&self) -> TransactionKey { self.order.key() }
 
     /// Only a single-table application batch (all puts or all deletes) and its receipt have a bounded order patch.
     /// The caller checks the request, table definition and transaction sections.
@@ -113,12 +111,12 @@ impl StagedWrite {
         user.placement.is_home() && user.declared_columns.is_empty() && !user_batch.view().has_origin_column()
             && user_headers.iter().enumerate().all(|(ordinal, header)| {
                 header.op == user_op
-                    && header.position == Some(EventPosition { transaction: self.tx_key.tx_id, ordinal: ordinal as u64 })
+                    && header.position == Some(EventPosition { transaction: self.tx_key().tx_id, ordinal: ordinal as u64 })
             })
             && ledger.placement.is_home() && ledger.declared_columns.is_empty() && !receipt_batch.view().has_origin_column()
             && receipt_header.op == EventOp::Put
             && receipt_header.position == Some(EventPosition {
-                transaction: self.tx_key.tx_id,
+                transaction: self.tx_key().tx_id,
                 ordinal: user_headers.len() as u64,
             })
     }
@@ -226,11 +224,11 @@ impl StagedWrite {
         {
             return Ok(None);
         }
-        let Ok(new_position) = u64::try_from(tx_key.tx_id.0) else { return Ok(None) };
+        let Some(Version(new_position)) = tx_key.version() else { return Ok(None) };
         let from_commit = Interval::new(tx_key.system_time, Timestamp::MAX)?;
         let old_pos_bytes = old_position.to_be_bytes();
         let new_pos_bytes = new_position.to_be_bytes();
-        let old_tx_id = self.tx_key.tx_id;
+        let old_tx_id = self.tx_key().tx_id;
 
         let tables = data_tables.iter().map(|t| (t, TableRebind::Data))
             .chain(index_tables.iter().map(|t| (t, TableRebind::Index)))
@@ -539,7 +537,7 @@ impl StagedWrite {
                 || (!write.placement().is_home() && catalog.placement(table) != write.placement()))
     }
 
-    pub fn predecessor(&self) -> Option<TransactionKey> { self.predecessor }
+    pub fn predecessor(&self) -> Option<TransactionKey> { self.order.previous() }
     pub fn tables(&self) -> &BTreeMap<TableRef, TableWrite> { &self.tables }
 
     /// Whether any staged table batch carries an erase event.
@@ -571,7 +569,7 @@ impl StagedWrite {
         if let Some(segments) = self.segments.get() { return Ok(segments); }
         let segments = self.tables.iter().map(|(table, write)| {
             let segment = LiveTable::new(table.clone(), TrieConfig::default())
-                .append(write, self.tx_key.system_time)?;
+                .append(write, self.tx_key().system_time)?;
             Ok((table.clone(), Arc::new(segment)))
         }).collect::<Result<_>>()?;
         Ok(self.segments.get_or_init(|| segments))
@@ -580,12 +578,7 @@ impl StagedWrite {
     /// Attach sealed application tables to the order-assigned transaction metadata.
     /// Both stages belong to the same assigned source transaction and durable predecessor.
     pub fn install_prepared_generation(&mut self, prepared: Self, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let coordinates = |key: TransactionKey| (key.tx_id.0, key.system_time.0);
-        if !same_stage_order(
-            self.predecessor.map(coordinates), prepared.predecessor.map(coordinates),
-            coordinates(self.tx_key), coordinates(prepared.tx_key),
-        ) || prepared.tables.keys().any(|table| self.tables.contains_key(table))
-        {
+        if !self.order.same(prepared.order) || prepared.tables.keys().any(|table| self.tables.contains_key(table)) {
             return Err(invalid("Prepared generation differs from the ordered transaction"));
         }
         let effect_count = prepared.row_count()?;
@@ -600,7 +593,7 @@ impl StagedWrite {
     }
 
     pub(super) fn shift_event_ordinals(&mut self, shift: u64, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let original = self.tx_key.tx_id;
+        let original = self.tx_key().tx_id;
         for write in self.tables.values_mut() {
             let Some(batch) = &write.batch else { continue; };
             if batch.is_empty() { continue; }
@@ -621,7 +614,7 @@ impl StagedWrite {
         self.segments.take();
         let commit = rtdb_effects::entropy::random_uuid_bytes();
         // An origin's source coordinate is the batch's position now that the live index has no block numbering.
-        let block = Version(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
+        let block = self.tx_key().version().ok_or_else(|| invalid("A transaction precedes the log"))?;
         let mut first = 0u64;
         for table in self.tables.values_mut() {
             let Some(batch) = &table.batch else { continue; };

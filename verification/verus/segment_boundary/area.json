@@ -37,7 +37,13 @@
     "proof::cut::FrameSegment::required": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::FrameSegment::replay": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::opens": "rust/crates/tx/src/replay/cut.rs",
-    "proof::laws::continuation": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::continuation": "verification/verus/segment_boundary/laws.rs",
+    "proof::boundary::stage": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::same_key": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchOrder::previous": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchOrder::key": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::BatchOrder::same": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "repeat_position": {
@@ -97,7 +103,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "find": "Some(p) if p.tx_id.0 >= key.tx_id.0",
-          "replace": "Some(p) if p.tx_id.0 > key.tx_id.0"
+          "replace": "Some(p) if p.tx_id.0 > key.tx_id.0 || key.tx_id.0 < 0"
         }
       ],
       "expect": [
@@ -147,8 +153,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Ok(self.0)",
-          "replace": "Ok(None)"
+          "find": "Some(self.0)",
+          "replace": "Some(None)"
         }
       ],
       "expect": [
@@ -164,8 +170,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "if local.0 == through.0 => Ok(self.0)",
-          "replace": "=> Ok(self.0)"
+          "find": "if local.0 == through.0 => Some(self.0)",
+          "replace": "=> Some(self.0)"
         }
       ],
       "expect": [
@@ -205,7 +211,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "function": "advance",
+          "function": "same_key",
           "category": "postcondition not satisfied"
         }
       ]
@@ -215,8 +221,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Some(Self { flushed: self.flushed, latest: Some(key) })",
-          "replace": "Some(self)"
+          "find": "Ok((Self { flushed: self.flushed, latest: Some(order.key) }, at))",
+          "replace": "Ok((self, at))"
         }
       ],
       "expect": [
@@ -495,6 +501,57 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_staged_successor": {
+      "defect": "Refuse every staged write after the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "if !key.advances(previous)",
+          "replace": "if previous.is_some() || !key.advances(previous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrelated_preparation": {
+      "defect": "Install an otherwise matching preparation for a different predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "same_key(self.previous, other.previous) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_batch_position": {
+      "defect": "Report a different catalog position after the checked transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Ok((Self { flushed: self.flushed, latest: Some(order.key) }, at))",
+          "replace": "Ok((Self { flushed: self.flushed, latest: Some(order.key) }, Version(0)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "advance",
           "category": "postcondition not satisfied"
         }
       ]

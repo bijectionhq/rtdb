@@ -1091,21 +1091,27 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 `Opened.fromPackets` obtains the clock from predecessor packets at the History A offset, tracks the counted control and rules out a second boundary after a lost reply.
 `FrozenPredecessor.version_not_time` exhibits two reachable clocks that accept the same version but recover different times.
 The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
-`StagedWrite::new` uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
+`StagedWrite::new` retains one checked `BatchOrder`.
+Its constructor uses `TransactionKey::advances` to require strictly increasing positions and nondecreasing times.
+`BatchOrder::same` compares the complete predecessor and assigned key before joining prepared effects.
 `TransactionKey::at_or_before` allows equality only at the same position and time.
 `TransactionKey::version` maps every nonnegative signed transaction position to the same unsigned version and rejects negative positions.
 The writer uses it when sampling an own cut, uploading files and comparing their version with the frozen batch.
 `cut::own` returns the complete local key exactly when the sampled version matches its position.
 `LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
-`BatchClock::advance` checks the complete staged predecessor, including its time.
+`BatchClock::advance` checks the complete staged predecessor, including its time, and returns the position used by the batch tables.
+It rejects a negative transaction before changing the completed clock.
 `BatchClock::absorb` leaves the completed head unchanged and rejects a second absorption at the same position.
 `pending_cut` proves that absorbing the earlier publication commutes with applying a later write.
 Both orders select the later key, reject the earlier version and yield an empty boundary once the later key is absorbed.
 `BatchClock::select` compares the absorbed and latest transaction identifiers directly.
 `Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.
-`transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.
+`transfer` compares any two batch clocks and proves that a matching version recovers exactly the reader's selected key.
+`version_not_time` constructs both clocks at any nonnegative version and proves that replay returns the writer's key exactly when the local times agree.
 The Lean clock uses natural versions.
-The Rust selector also rejects an unabsorbed negative position.
+The Rust clock invariant permits a negative initial marker only when already absorbed.
+Opening, advancing and absorbing preserve this invariant, so selection is total and needs no error branch.
+An accepted empty boundary returns `Some(None)` and a mismatched version returns `None`.
 A type invariant on `Boundary` proves that every key it contains has a version, so projecting it cannot silently erase a selected transaction.
 The writer uses `Boundary::section` to construct the actual `FlushCut::Boundary`.
 It keeps the physical `Lsn` independent of the optional logical `Version`.

@@ -104,7 +104,10 @@
 -- An exhausted predecessor has no valid successor.
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
 -- A fresh boundary selects the latest completed batch strictly above the absorbed position, including a recorded decision with no application writes.
--- The writer refuses a selected negative position and replay requires the exact optional version, retaining the selected key's local system time.
+-- Each staged successor has a later position and a nondecreasing time, and applying it requires the exact predecessor including its time.
+-- Application rejects a negative position before it can enter the unabsorbed interval.
+-- A negative initial marker stays absorbed, so boundary selection always succeeds.
+-- Replay requires the exact optional version and retains the selected key's local system time.
 -- An own cut records the nonnegative version of the completed live head.
 -- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.
 -- In the single-table projection the continuing claim freezes completed batches 42 through 46, including keyed decisions with no application writes.

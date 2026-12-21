@@ -1933,9 +1933,8 @@ impl Committed {
                             // A boundary cut supersedes any unpublished cut and freezes every row not yet in files.
                             rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx } => {
                                 let live = self.transactions.head().live();
-                                let unflushed = live.boundary()
-                                    .and_then(|cut| cut.replay(through_tx))
-                                    .map_err(|_| invalid("A boundary cut must freeze every row not yet in files"))?;
+                                let unflushed = live.boundary().replay(through_tx)
+                                    .ok_or_else(|| invalid("A boundary cut must freeze every row not yet in files"))?;
                                 let mut head = self.transactions.head().seal_live_merged()?;
                                 // The predecessor may have written its immutable checkpoint pages before losing
                                 // the RootPublish append. Replay their allocation without advancing the published floor.

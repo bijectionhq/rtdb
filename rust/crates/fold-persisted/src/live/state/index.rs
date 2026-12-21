@@ -1,5 +1,12 @@
 use super::*;
-use crate::live::boundary::BatchClock;
+use crate::live::boundary::{AdvanceError, BatchClock};
+
+fn invalid_order(error: AdvanceError) -> Anomaly {
+    invalid(match error {
+        AdvanceError::StalePredecessor => "Staged transaction no longer follows this live index",
+        AdvanceError::BeforeLog => "A live batch has a negative position",
+    })
+}
 
 /// The rows above the last absorbed flush cut, in segments: each sealed segment ends at the cut that sealed it, and the
 /// active segment takes every later apply. A flush cut freezes one segment and absorbs it once its files are published.
@@ -216,7 +223,7 @@ impl LiveIndex {
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.clock.latest() }
 
     /// The same selection supplies the writer's cut and checks the replayed section.
-    pub fn boundary(&self) -> std::result::Result<crate::live::Boundary, crate::live::BoundaryError> {
+    pub fn boundary(&self) -> crate::live::Boundary {
         self.clock.select()
     }
 
@@ -319,11 +326,9 @@ impl LiveIndex {
     }
 
     pub fn apply(&self, staged: &StagedWrite) -> Result<Self> {
-        let clock = self.clock.advance(staged.predecessor, staged.tx_key)
-            .ok_or_else(|| invalid("Staged transaction no longer follows this live index"))?;
+        let (clock, Version(at)) = self.clock.advance(staged.order).map_err(invalid_order)?;
         let mut next = self.clone();
-        let at = position(staged.tx_key)?;
-        let system_time = staged.tx_key.system_time;
+        let system_time = staged.tx_key().system_time;
         let last_writes = Arc::make_mut(&mut next.last_writes);
         for (table, write) in &staged.tables {
             let updated = match self.active.tables.get(table) {
@@ -331,7 +336,7 @@ impl LiveIndex {
                 None => LiveTable::new(table.clone(), self.config).append(write, system_time)?,
             };
             next.active.tables.insert(table.clone(), Arc::new(updated));
-            last_writes.insert(table.clone(), staged.tx_key);
+            last_writes.insert(table.clone(), staged.tx_key());
             if write.row_count() > 0 {
                 next.active.last_rows_at.insert(table.clone(), at);
             }
@@ -350,7 +355,7 @@ impl LiveIndex {
             next.active.sections.insert(key.clone(), LiveSection { entries: entries.applied(delta), complete });
         }
         next.active.rows = next.active.rows.checked_add(staged.row_count()?).ok_or_else(|| invalid("Live row count overflow"))?;
-        next.active.span = Some((self.active.span.map_or(staged.tx_key, |(first, _)| first), staged.tx_key));
+        next.active.span = Some((self.active.span.map_or(staged.tx_key(), |(first, _)| first), staged.tx_key()));
         next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
         next.batch_times.insert(at, system_time);
         next.clock = clock;
@@ -370,9 +375,9 @@ impl LiveIndex {
         let mut clock = self.clock;
         let mut positions = Vec::with_capacity(staged_writes.len());
         for &staged in staged_writes {
-            clock = clock.advance(staged.predecessor, staged.tx_key)
-                .ok_or_else(|| invalid("Staged transaction no longer follows this live index"))?;
-            positions.push(position(staged.tx_key)?);
+            let (after, at) = clock.advance(staged.order).map_err(invalid_order)?;
+            clock = after;
+            positions.push(at.0);
         }
         let mut next = self.clone();
         let mut by_table: BTreeMap<&TableRef, Vec<(&TableWrite, Timestamp)>> = BTreeMap::new();
@@ -380,10 +385,10 @@ impl LiveIndex {
         let mut latest_row_at: BTreeMap<&TableRef, u64> = BTreeMap::new();
         let mut added_rows = 0u64;
         for (&staged, &at) in staged_writes.iter().zip(&positions) {
-            let system_time = staged.tx_key.system_time;
+            let system_time = staged.tx_key().system_time;
             for (table, write) in &staged.tables {
                 by_table.entry(table).or_default().push((write, system_time));
-                latest_write.insert(table, staged.tx_key);
+                latest_write.insert(table, staged.tx_key());
                 if write.row_count() > 0 {
                     latest_row_at.insert(table, at);
                 }
@@ -461,9 +466,9 @@ impl LiveIndex {
         }
         next.active.rows = next.active.rows.checked_add(added_rows).ok_or_else(|| invalid("Live row count overflow"))?;
         let last = *staged_writes.last().expect("nonempty group");
-        next.active.span = Some((self.active.span.map_or(first.tx_key, |(first, _)| first), last.tx_key));
+        next.active.span = Some((self.active.span.map_or(first.tx_key(), |(first, _)| first), last.tx_key()));
         for (&staged, &at) in staged_writes.iter().zip(&positions) {
-            let system_time = staged.tx_key.system_time;
+            let system_time = staged.tx_key().system_time;
             next.batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
             next.batch_times.insert(at, system_time);
         }
