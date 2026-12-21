@@ -479,6 +479,11 @@ invariant EncoderIdentity {
 -- Old quorum admission holds exactly through the tip, even if an unfenced third member can accept a delayed append locally.
 -- This does not supply a third slot, a physical read or the complete native query round required for trim.
 -- The next genesis starts one position beyond that tip, including retained controls, independently of the checkpoint floor.
+-- Multi.RecoveryLoss uses the partial delivery to member one after member three accepts through 18 at tip 22.
+-- Any one segment-two wipe leaves a direct suffix source, but the selected fence pair requires both voters.
+-- Wiping both voters leaves no direct suffix unless another member accepted it.
+-- Four further accepts before those wipes preserve direct access without restoring the selected fence pair.
+-- Packet boundaries, checkpoint transfer, release and application decoding remain separate obligations.
 -- A register observation and private proposal delivery are still required before projecting the new claim.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
