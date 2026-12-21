@@ -474,7 +474,10 @@ invariant EncoderIdentity {
 -- Multi.RepairedReentry.distinct separates this survivor from the unprepared third slot even though their logical histories agree.
 -- Multi.RepairedReentry.reopen carries that survivor’s actual tenure and the four sent packet identities through the new opening (unchecked).
 -- Multi.RepairedReentry.reentry18 binds the retained packets and transferred chain to the repaired keeper.
--- Multi.RepairedReentry.repeated models an additional checked publication through 24 and a report at 25 (unchecked).
+-- Multi.RepairedReentry.repeated models an additional keeper transfer through 24 and a report at 25 (unchecked).
+-- Multi.RepairedReentry.coverDistance and cover24 separate that schedule from ordinary RTDB publication.
+-- Even with no tables or punctures, a closed plan through 24 needs publish at 25 or later and cover at 26 or later.
+-- The keeper transfer at 25 therefore supplies no ordinary register publication under LK-16.
 -- The third slot starts absent, then the current writer supplies 23 and 24 before the full query dispatches a trim through 24.
 -- The modeled delivery advances only member one, and the checkpoint covers the whole predecessor through 22 before its key and segment are dropped.
 -- A reader floor of 20 cannot justify that drop.

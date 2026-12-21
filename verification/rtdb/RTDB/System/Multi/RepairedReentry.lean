@@ -226,6 +226,35 @@ theorem reentry18 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22
     ThirdTenure.roundInput input, Nat.le_of_eq (epoch.trans input.version.symm),
     covered, by decide, partition row boundary b suffix, floors.1, floors.2⟩
 
+/-- Even with no tables or punctures, the ordinary RTDB plan needs
+distinct positions for publication and cover. A one-packet keeper suffix
+cannot by itself witness that register protocol. -/
+theorem coverDistance (p : RootPublication.Plan) (ordered : p.id.through ≤ p.start)
+    (closed : p.closed = true) :
+    p.id.through + 2 ≤ p.endAt ∧
+    (p.endAt = p.id.through + 2 ↔
+      p.start = p.id.through ∧ p.tables = [] ∧ p.punctures = []) := by
+  have clear := (RootPublication.covered_iff p ordered).mp closed
+  unfold RootPublication.Plan.endAt RootPublication.Plan.publishAt
+  rw [clear]
+  change p.id.through + 2 ≤ p.start + p.tables.length + 1 + p.punctures.length + 1 ∧
+    (p.start + p.tables.length + 1 + p.punctures.length + 1 = p.id.through + 2 ↔ _)
+  have tables : p.tables.length = 0 ↔ p.tables = [] := by simp
+  have punctures : p.punctures.length = 0 ↔ p.punctures = [] := by simp
+  rw [← tables, ← punctures]
+  omega
+
+theorem cover24 (digest : Nat) :
+    let plan : RootPublication.Plan := ⟨⟨24, digest⟩, 3, 24, [], [], none⟩
+    plan.closed = true ∧ plan.publishAt = 25 ∧ plan.endAt = 26 ∧
+    ∀ p : RootPublication.Plan, p.id.through = 24 → p.id.through ≤ p.start →
+      p.closed = true → ¬ p.endAt ≤ 25 := by
+  intro plan
+  refine ⟨(RootPublication.covered_iff plan (Nat.le_refl 24)).mpr rfl, rfl, rfl, ?_⟩
+  intro p cut ordered closed
+  have bound := (coverDistance p ordered closed).1
+  omega
+
 /-- A longer, distinct schedule than moving the reader floor to 20 at
 head 24. Publication at 24 covers the full seal at 22. The third member
 of segment three accepts 23 and 24 before dispatch, while 25 remains
