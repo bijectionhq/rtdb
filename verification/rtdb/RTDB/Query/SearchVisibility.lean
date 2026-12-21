@@ -402,6 +402,68 @@ theorem posting_fold [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.Orie
   exact decide_eq_true (List.mem_map.mpr
     ⟨(source.iid, atom), List.mem_filter.mpr ⟨found, inside⟩, key.symm⟩)
 
+/-- A direct column copy is total and independent of the occurrence position.
+    The second component is private cursor state, not another disclosed batch. -/
+theorem positional_slice {α β : Type} (rows : List α) (pick : α → β)
+    (offset fetch consumed : Nat) :
+    let early := ((rows.map pick).drop offset).take fetch
+    let late := ((rows.drop offset).take fetch).map pick
+    (late.take consumed, late.drop consumed) = (early.take consumed, early.drop consumed) ∧
+      late.length = min fetch (rows.length - offset) := by
+  dsimp only
+  constructor
+  · simp only [List.map_take, List.map_drop]
+  · rw [List.length_map, List.length_take, List.length_drop]
+
+/-- Merge complete streams before slicing. No injectivity of disclosure or distinctness
+    of rows is required. A failed required slot cannot be hidden by an empty page. -/
+theorem posting_page [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {Atom : Type} {events : List (Event Key Value)}
+    (basis : Basis) (window : Window) (scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (encode : Value → Option Atom)
+    (entries : List (Key × Atom)) (bound : Option (Atom → Bool))
+    (count : Nat) (load : Nat → Option (Except ReadFailure Unit))
+    {Output : Type} (pick : Row Key Value → Output) (le : Row Key Value → Row Key Value → Bool)
+    (peer : List (Row Key Value)) (offset fetch consumed : Nat)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (stored : ∀ source ∈ admittedRows events basis, project window source ≠ none →
+      ∀ atom, encode source.value = some atom → (source.iid, atom) ∈ entries)
+    (scalar : ∀ r, accepts (predicate r) = true →
+      ∃ atom, encode r.value = some atom ∧ (bound.getD (fun _ => true)) atom = true) :
+    let keep := selected scope visible predicate
+    let orderedRows := fun rows => List.merge (List.mergeSort rows le) (peer.mergeSort le) le
+    let expected := (((orderedRows ((capturedAnswer events basis window).filter keep)).map pick).drop offset).take fetch
+    ((completeRead (slotsReady load (List.range count))
+      (fold (events.filter fun e => scope e.iid && postingOffer entries bound e.iid) basis window)).map
+        (fun rows => rows.filter keep)).map (fun rows =>
+          let page := (((orderedRows rows).drop offset).take fetch).map pick
+          (page.take consumed, page.drop consumed)) =
+      match slotsReady load (List.range count) with
+      | .error failure => .error (.inl failure)
+      | .ok () => .ok (expected.take consumed, expected.drop consumed) := by
+  dsimp only
+  cases ready : slotsReady load (List.range count) with
+  | error failure => rfl
+  | ok doneValue =>
+    cases doneValue
+    have loaded : ∀ i < count, load i = some (.ok ()) := by
+      simpa only [slotsReady_iff, List.mem_range] using ready
+    have exactRows := (posting_fold basis window scope visible predicate encode entries bound
+      count load ordered stored scalar).mpr loaded
+    rw [ready] at exactRows
+    rw [exactRows]
+    let winners := (capturedAnswer events basis window).filter (selected scope visible predicate)
+    exact congrArg Except.ok (positional_slice
+      (List.merge (winners.mergeSort le) (peer.mergeSort le) le) pick offset fetch consumed).1
+
+theorem slice_barriers :
+    (([0, 1] : List Nat).filter (· == 1)).take 1 ≠
+      (([0, 1] : List Nat).take 1).filter (· == 1) ∧
+    (([0, 1] : List Nat).zipIdx.drop 1).map Prod.snd ≠
+      ((([0, 1] : List Nat).drop 1).zipIdx).map Prod.snd ∧
+    (([0, 1] : List Nat).take 1).drop 1 ≠ (([0, 1] : List Nat).drop 1).take 1 ∧
+    (([1, 1, 2] : List Nat).drop 1).take 1 = [1] := by decide
+
 theorem posting_union_needs_residual :
     let entries : List (Nat × Nat) := [(1, 7), (2, 8)] ++ [(1, 7)]
     let winners : List (Nat × Nat) := [(1, 9), (2, 8), (2, 8)]
@@ -510,6 +572,9 @@ theorem omitted_hit_and_repeated_slots :
 
 #print axioms common_declaration
 #print axioms posting_fold
+#print axioms positional_slice
+#print axioms posting_page
+#print axioms slice_barriers
 #print axioms posting_union_needs_residual
 #print axioms slotsReady_iff
 #print axioms projected_fold_iff

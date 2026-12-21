@@ -374,7 +374,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => Ok(relation),
         RelationNode::Limit { input, offset, fetch } => {
             let child = prune(Arc::clone(input), required, ids)?;
-            bounds(child, offset.clone(), fetch.clone())
+            bounds(child, offset, fetch)
         }
         RelationNode::Sort { input, order_by } => {
             let mut columns = required.clone(); for order in order_by { columns.extend(order.expr.referenced_columns()); }
@@ -1160,29 +1160,31 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     Ok(Arc::new(Relation::join(left, right, kind, condition)?))
 }
 
-fn fusable(relation: &Relation, offset: &Option<Expr>) -> bool {
+// A positional BatchProject copies one output per input without running a scalar.
+// Even an immutable computation can fail on a row discarded by OFFSET.
+fn fuse_bounds(relation: &Arc<Relation>, offset: &Option<Expr>, fetch: &Option<Expr>) -> Result<Arc<Relation>> {
     match relation.node() {
-        RelationNode::SortLimit { offset: inner, fetch: None, .. } => offset.is_none() || inner.is_none(),
-        RelationNode::Project { input, expressions } => {
-            let mut numbers_rows = false;
-            for named in expressions { named.expr.visit(&mut |expr| { if let Expr::Call { dispatch, .. } = expr { numbers_rows |= matches!(dispatch.scalar_id(), crate::ScalarId::RowNumber | crate::ScalarId::LocalRowNumber); } }); }
-            !numbers_rows && fusable(input, offset)
+        RelationNode::SortLimit { input, order_by, offset: inner, fetch: None }
+            if offset.is_none() || inner.is_none() => {
+            let node = RelationNode::SortLimit {
+                input: Arc::clone(input), order_by: order_by.clone(),
+                offset: offset.as_ref().or(inner.as_ref()).cloned(), fetch: fetch.clone(),
+            };
+            Ok(Arc::new(Relation::new(relation.schema().clone(), node)?))
         }
-        RelationNode::Rename { input, .. } => fusable(input, offset),
-        _ => false,
+        RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
+            if expressions.iter().all(|named| named.expr.direct_column_id().is_some()) =>
+            with_children(relation, |child| stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || fuse_bounds(child, offset, fetch))),
+        _ => Ok(Arc::clone(relation)),
     }
 }
-fn bounds(input: Arc<Relation>, offset: Option<Expr>, fetch: Option<Expr>) -> Result<Arc<Relation>> {
-    if fusable(&input, &offset) {
-        let node = match input.node() {
-            RelationNode::SortLimit { input, order_by, offset: inner, .. } => RelationNode::SortLimit { input: Arc::clone(input), order_by: order_by.clone(), offset: offset.or_else(|| inner.clone()), fetch },
-            RelationNode::Project { input, expressions } => RelationNode::Project { input: bounds(Arc::clone(input), offset, fetch)?, expressions: expressions.clone() },
-            RelationNode::Rename { input, prefix, expressions } => RelationNode::Rename { input: bounds(Arc::clone(input), offset, fetch)?, prefix: prefix.clone(), expressions: expressions.clone() },
-            _ => unreachable!(),
-        };
-        return Ok(Arc::new(Relation::new(input.schema().clone(), node)?));
-    }
-    Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit { input, order_by: Vec::new(), offset, fetch })?))
+
+fn bounds(input: Arc<Relation>, offset: &Option<Expr>, fetch: &Option<Expr>) -> Result<Arc<Relation>> {
+    let fused = fuse_bounds(&input, offset, fetch)?;
+    if !Arc::ptr_eq(&input, &fused) { return Ok(fused); }
+    let schema = input.schema().clone();
+    let node = RelationNode::SortLimit { input, order_by: Vec::new(), offset: offset.clone(), fetch: fetch.clone() };
+    Ok(Arc::new(Relation::new(schema, node)?))
 }
 
 fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_value::logical::LogicalType)>) -> Expr {
@@ -1247,6 +1249,55 @@ mod tests {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, access: crate::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
         }).unwrap())
+    }
+
+    #[test]
+    fn only_positional_projections_commute_with_an_ordered_slice() {
+        let key = field(1);
+        let scan = base_scan(vec![key.clone()]);
+        let order_by = vec![crate::SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
+        let sorted = Arc::new(Relation::new(scan.schema().clone(), RelationNode::Sort { input: scan, order_by }).unwrap());
+        let one = Expr::Literal(Value::I64(1));
+        for rename in [false, true] {
+            for computed in [false, true] {
+                let expr = if computed { Expr::binary(BinaryOp::Divide, one.clone(), key.expression()) } else { key.expression() };
+                let expressions = vec![NamedExpr { field: field(2), expr }, NamedExpr { field: field(3), expr: key.expression() }];
+                let projected = if rename {
+                    let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect()).unwrap();
+                    Relation::new(schema, RelationNode::Rename { input: sorted.clone(), prefix: "p".into(), expressions }).unwrap()
+                } else {
+                    sorted.clone().project(expressions).unwrap()
+                };
+                let limited = Relation::new(projected.schema().clone(), RelationNode::Limit {
+                    input: Arc::new(projected), offset: Some(one.clone()), fetch: Some(one.clone()),
+                }).unwrap();
+                let plan = prepare(Arc::new(limited)).unwrap();
+                let projection = if computed {
+                    let RelationNode::SortLimit { input, order_by, offset: Some(_), fetch: Some(_) } = plan.node() else { panic!() };
+                    assert!(order_by.is_empty());
+                    input
+                } else { &plan };
+                let (RelationNode::Project { input, .. } | RelationNode::Rename { input, .. }) = projection.node() else { panic!() };
+                let RelationNode::SortLimit { order_by, offset, fetch, .. } = input.node() else { panic!() };
+                assert_eq!(order_by.len(), 1);
+                assert_eq!(offset.as_ref(), (!computed).then_some(&one));
+                assert_eq!(fetch.as_ref(), (!computed).then_some(&one));
+            }
+        }
+    }
+
+    #[test]
+    fn fusion_keeps_an_inner_offset_and_never_overwrites_a_slice() {
+        let scan = base_scan(vec![field(1)]);
+        let one = Some(Expr::Literal(Value::I64(1)));
+        let inner = bounds(scan, &one, &None).unwrap();
+        let page = bounds(inner.clone(), &None, &one).unwrap();
+        assert!(matches!(page.node(), RelationNode::SortLimit { input, offset, fetch, .. }
+            if offset == &one && fetch == &one && matches!(input.node(), RelationNode::Scan(_))));
+        for prior in [inner, page] {
+            let outer = bounds(prior.clone(), &one, &one).unwrap();
+            assert!(matches!(outer.node(), RelationNode::SortLimit { input, .. } if Arc::ptr_eq(input, &prior)));
+        }
     }
 
     #[test]

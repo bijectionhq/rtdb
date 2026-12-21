@@ -102,3 +102,30 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
         }
     }
 }
+
+#[tokio::test]
+async fn offset_cannot_hide_a_scalar_refusal_on_the_first_sorted_row() {
+    use rtdb_plan::{BinaryOp, SortExpr};
+    use rtdb_value::logical::ScalarType;
+
+    let context = execution().context;
+    let mut binder = rtdb_plan::Binder::default();
+    let key = binder.field("k", None, LogicalType::Scalar(ScalarType::I64)).unwrap();
+    let result = binder.field("q", None, LogicalType::Scalar(ScalarType::I64)).unwrap();
+    let one = Expr::Literal(Value::I64(1));
+    let input = Arc::new(Relation::new(Schema::new(vec![key.clone()]).unwrap(), RelationNode::Values {
+        rows: vec![vec![one.clone()], vec![Expr::Literal(Value::I64(0))]],
+    }).unwrap());
+    let sorted = Arc::new(Relation::new(input.schema().clone(), RelationNode::Sort {
+        input, order_by: vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }],
+    }).unwrap());
+    let projected = Arc::new(sorted.project(vec![NamedExpr {
+        field: result, expr: Expr::binary(BinaryOp::Divide, one.clone(), key.expression()),
+    }]).unwrap());
+    let limited = Relation::new(projected.schema().clone(), RelationNode::Limit {
+        input: projected, offset: Some(one.clone()), fetch: Some(one),
+    }).unwrap();
+    let query = crate::PreparedQuery::new_in(Arc::new(limited), &context.memory).unwrap();
+    let mut cursor = query.execute_columns(context, vec![]).await.unwrap();
+    assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
+}
