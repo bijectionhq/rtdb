@@ -496,6 +496,61 @@ theorem an_earlier_activation_cannot_be_skipped :
 def initialPosition (inClient : RangeId → Bool) (refs : List Cursor) : Position :=
   { cursors := addPending inClient [] [] refs, pending := [] }
 
+/-- The declared identity is independent of the embedded cursor until checked.
+The accumulator records first occurrences before the common range-order traversal. -/
+def checkedStarts (selected : RangeId → Bool) :
+    List Cursor → List (RangeId × Cursor) → Sum RangeId (List Cursor)
+  | acc, [] => .inr acc
+  | acc, (r, c) :: rest =>
+    if c.range = r then checkedStarts selected (addPending selected [] acc [c]) rest
+    else .inl r
+
+/-- Moving each winning cursor during validation gives the same first refusal or
+exact ordered input to the range sort as validating all references before projection. -/
+theorem checkedStarts_exact (selected : RangeId → Bool) (refs : List (RangeId × Cursor))
+    (acc : List Cursor) :
+    checkedStarts selected acc refs =
+      match refs.find? (fun p => decide (p.2.range ≠ p.1)) with
+      | some bad => .inl bad.1
+      | none => .inr (addPending selected [] acc (refs.map Prod.snd)) := by
+  induction refs generalizing acc with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨r, c⟩ := pair
+    by_cases valid : c.range = r
+    · have step : addPending selected [] acc (c :: rest.map Prod.snd) =
+          addPending selected [] (addPending selected [] acc [c]) (rest.map Prod.snd) := by
+        simp only [addPending]
+        split <;> rfl
+      simp [checkedStarts, valid, ih, step, List.find?_cons]
+    · simp [checkedStarts, valid, List.find?_cons]
+
+theorem duplicate_start_and_malformed_tail :
+    checkedStarts (· == 1) [] [(1, ⟨1, 7⟩), (1, ⟨1, 99⟩)] = .inr [⟨1, 7⟩] ∧
+    checkedStarts (· == 1) [] [(1, ⟨1, 7⟩), (1, ⟨2, 99⟩), (3, ⟨4, 7⟩)] = .inl 1 ∧
+    checkedStarts (· == 1) [] [(1, ⟨1, 7⟩), (3, ⟨4, 7⟩)] = .inl 3 := by
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- Copy only admitted occurrences on restart.
+Equality of lists preserves even repeated identities with distinct opaque positions. -/
+theorem selected_copies (keep : Cursor → Bool) (xs : List Cursor) :
+    xs.filterMap (fun c => if keep c then some c else none) = xs.filter keep := by
+  induction xs with
+  | nil => rfl
+  | cons c cs ih => cases h : keep c <;> simp [h, ih]
+
+theorem restart_preserves_activation_and_order (keep : Cursor → Bool) (pos : Position)
+    (activateAndSort : Position → Position) :
+    activateAndSort ⟨pos.cursors.filterMap (fun c => if keep c then some c else none),
+      pos.pending.filterMap (fun c => if keep c then some c else none)⟩ =
+    activateAndSort ⟨pos.cursors.filter keep, pos.pending.filter keep⟩ := by
+  rw [selected_copies, selected_copies]
+
+theorem reuse_equal_ceiling (complete : Bool) (page ceiling : Position) :
+    (if complete = true ∧ page ≠ ceiling then ceiling else page) =
+      (if complete then ceiling else page) := by
+  cases complete <;> by_cases same : page = ceiling <;> simp [same]
+
 theorem the_initial_position_covers_every_range_in_the_interval (inClient : RangeId → Bool) (refs : List Cursor)
     {s : Cursor} (hs : s ∈ refs) (hin : inClient s.range = true) :
     has (initialPosition inClient refs).cursors s.range = true := by

@@ -1049,6 +1049,10 @@ entity PoolEnvelopeReader {
 
 entity PoolFeed {
     -- Lookup validates every cursor identity and keeps the first start per selected range in range order.
+    -- The first identity mismatch refuses lookup even on a duplicate or an excluded range.
+    -- Restart selects live and pending occurrences separately from the borrowed position before testing merge blockers.
+    -- Ready successors join the live ranges in stable range order and blocked successors keep their pending order.
+    -- A failed or cancelled read leaves the restart position intact for the caller.
     -- A live page reads the first unsampled live range in range order while its examination budget remains.
     -- A moving More retains its turn, and a stationary live More samples the range even without a timestamp.
     -- Only a sampled prefix may be skipped, and activation reopens the search at any earlier successor.
@@ -2967,6 +2971,7 @@ rule PoolFeedLosslessRepairOrReset {
     -- Equal source positions give an empty Complete, and an inverted comparable span refuses before keeper I/O.
     -- Each retained range read uses the admitted sampled ceiling, and no live read may extend that span.
     -- Complete requires proved positions at the sampled ceiling for every selected range.
+    -- Complete returns the sampled ceiling in its original order even when the continuation listed the same cursors in another order.
     -- A range transition without an exact retained opening leaves a gap over its intersection with the replay selection.
     -- The compared range identities and birth views belong to the Logkeeper control stream.
     -- Keeper repair keeps the exact original ceiling across continuation pages and checks that ceiling before source work.

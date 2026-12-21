@@ -264,11 +264,12 @@ pub fn expand_drained(
         }
     }
 
-    let activated = activate_successors(&mut next, selection);
+    let mut activated = Vec::new();
+    activate_successors(&mut next, selection, |id| activated.push(id.clone()));
     Ok((next, activated))
 }
 
-fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval]) -> Vec<RangeId> {
+fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval], mut activated: impl FnMut(&RangeId)) {
     let mut ready = Vec::new();
     let mut still_pending = Vec::new();
     for candidate in next.pending_merges.drain(..) {
@@ -282,21 +283,20 @@ fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval]) -> V
         if blocked_by_live {
             still_pending.push(candidate);
         } else {
+            activated(&candidate.range_id);
             ready.push(candidate);
         }
     }
     next.pending_merges = still_pending;
-    let activated: Vec<RangeId> = ready.iter().map(|c| c.range_id.clone()).collect();
     next.cursors.extend(ready);
     next.cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
-    activated
 }
 
 /// Pure step: builds an initial [`FeedPosition`] from [`KeeperAdvanceSource::lookup`] results,
 /// keeping only ranges intersecting `client_interval` and using their exact `start_cursor`s.
 pub fn initial_position_from_lookup(
     selection: &[FeedInterval],
-    ranges: &[RangeRef],
+    ranges: Vec<RangeRef>,
 ) -> std::result::Result<FeedPosition, String> {
     let mut starts = std::collections::BTreeMap::new();
     for range_ref in ranges {
@@ -308,10 +308,10 @@ pub fn initial_position_from_lookup(
         }
         if intersects_selection(&range_ref.range_id.interval, selection) {
             // Validate every occurrence, but retain only the first cursor per range.
-            starts.entry(&range_ref.range_id).or_insert(&range_ref.start_cursor);
+            starts.entry(range_ref.range_id).or_insert(range_ref.start_cursor);
         }
     }
-    Ok(FeedPosition::new(starts.into_values().cloned().collect()))
+    Ok(FeedPosition::new(starts.into_values().collect()))
 }
 
 /// Pure classification of a committed head transition (Pass C §3.3, T28, T31, T32, Amendment 7).
@@ -649,7 +649,7 @@ impl PoolFeed {
         selection: &[FeedInterval],
     ) -> std::result::Result<FeedPosition, FeedPollError> {
         let ranges = self.source.lookup(selection).await.map_err(FeedPollError::KeeperRefused)?;
-        initial_position_from_lookup(selection, &ranges)
+        initial_position_from_lookup(selection, ranges)
             .map_err(|detail| FeedPollError::MalformedFrame { detail })
     }
 
@@ -751,7 +751,8 @@ impl PoolFeed {
         }
         let complete = matches!(continuity, Continuity::Continuous)
             && position.cursors.iter().all(|cursor| through.cursors.contains(cursor));
-        if complete {
+        // Equivalent coverage can arrive in a different order from the sampled ceiling.
+        if complete && position != *through {
             position = through.clone();
         }
         Ok(FeedPage {
@@ -771,10 +772,14 @@ impl PoolFeed {
     ) -> std::result::Result<FeedPage, FeedPollError> {
         let mut pos = match position {
             Some(existing) if !existing.is_empty() => {
-                let mut position = existing.clone();
-                position.cursors.retain(|cursor| intersects_selection(&cursor.range_id.interval, selection));
-                position.pending_merges.retain(|cursor| intersects_selection(&cursor.range_id.interval, selection));
-                activate_successors(&mut position, selection);
+                let selected = |cursors: &[RangeCursor]| cursors.iter()
+                    .filter(|cursor| intersects_selection(&cursor.range_id.interval, selection))
+                    .cloned().collect();
+                let mut position = FeedPosition {
+                    cursors: selected(&existing.cursors),
+                    pending_merges: selected(&existing.pending_merges),
+                };
+                activate_successors(&mut position, selection, |_| {});
                 position
             }
             _ => self.lookup(selection).await?,
@@ -1740,6 +1745,69 @@ mod tests {
         for bytes in [&unknown_version[..], &trailing_bytes[..], &encoded[..encoded.len() - 1]] {
             assert_eq!(FeedPosition::decode(bytes).unwrap_err().code, errors::MALFORMED_POSITION);
         }
+    }
+
+    #[test]
+    fn lookup_rejects_the_first_bad_identity_even_on_duplicates_and_excluded_ranges() {
+        let selection = [interval(b"a", Some(b"m"))];
+        let left = range_id(b"a", Some(b"m"), 1);
+        let right = range_id(b"m", None, 1);
+        let bad_duplicate = RangeRef { range_id: left.clone(), start_cursor: cursor(&right, 4) };
+        let bad_excluded = RangeRef { range_id: right.clone(), start_cursor: cursor(&left, 5) };
+        for (first, second) in [
+            (bad_duplicate.clone(), bad_excluded.clone()),
+            (bad_excluded, bad_duplicate),
+        ] {
+            let expected = format!("Lookup RangeRef cursor mismatch for range {:?}", first.range_id);
+            let refs = vec![range_ref(&left, 7), range_ref(&left, 99), first, second];
+            assert_eq!(initial_position_from_lookup(&selection, refs), Err(expected));
+        }
+    }
+
+    #[tokio::test]
+    async fn narrowing_a_restart_releases_only_merges_without_selected_predecessors() {
+        let outside = range_id(b"a", Some(b"b"), 1);
+        let ready = range_id(b"a", Some(b"c"), 2);
+        let live = range_id(b"c", Some(b"d"), 1);
+        let blocked = range_id(b"c", None, 2);
+        let excluded = range_id(b"d", None, 3);
+        let start = FeedPosition {
+            cursors: vec![cursor(&live, 6), cursor(&outside, 2)],
+            pending_merges: vec![cursor(&blocked, 11), cursor(&excluded, 12), cursor(&ready, 9)],
+        };
+        let saved = start.encode().unwrap();
+        let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::from([
+            (ready.clone(), MockRange::new(9, Vec::new())),
+            (live.clone(), MockRange::new(6, Vec::new())),
+        ])));
+        let feed = PoolFeed::new(source.clone());
+        let selection = [interval(b"b", Some(b"d"))];
+        let page = feed.read_page(&selection, Some(&start), 1).await.unwrap();
+        assert_eq!(start.encode().unwrap(), saved);
+        assert_eq!(page.position.cursors, [cursor(&ready, 9), cursor(&live, 6)]);
+        assert_eq!(page.position.pending_merges, [cursor(&blocked, 11)]);
+        assert_eq!(*source.read_log.lock(), [(ready, 9), (live, 6)]);
+        assert_eq!(page.end, FeedPageEnd::CaughtUp);
+    }
+
+    #[tokio::test]
+    async fn completion_restores_sample_order_but_cannot_hide_a_duplicate_original_start() {
+        let selection = [interval(b"a", None)];
+        let left = range_id(b"a", Some(b"m"), 1);
+        let right = range_id(b"m", None, 1);
+        let through = FeedPosition::new(vec![cursor(&right, 7), cursor(&left, 3)]);
+        let resume = FeedPosition::new(vec![cursor(&left, 3), cursor(&right, 7)]);
+        let duplicate = FeedPosition::new(vec![cursor(&left, 1), cursor(&left, 2)]);
+        let source = Arc::new(MockSource::new(Vec::new(), BTreeMap::new()));
+        let feed = PoolFeed::new(source.clone());
+        let replay = FeedReplay { after: None, continuation: Some(&resume), through: &through };
+        let page = feed.read_replay_page(&selection, &replay, 1).await.unwrap();
+        assert_eq!(page.position, through);
+        assert_eq!(page.end, FeedPageEnd::CaughtUp);
+        let invalid = FeedReplay { after: Some(&duplicate), ..replay };
+        assert!(matches!(feed.read_replay_page(&selection, &invalid, 1).await, Err(FeedPollError::InvalidReplaySpan)));
+        assert!(source.replay_log.lock().is_empty());
+        assert!(source.read_log.lock().is_empty());
     }
 
     #[test]
