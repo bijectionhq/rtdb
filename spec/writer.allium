@@ -938,6 +938,8 @@ rule FlushOnBytesOrAge {
     -- In the single-table projection each publication, coverage and own cut pairs one scoped declaration with its reserved frame.
     -- Restricting attention to one table does not restrict its live set to one file.
     -- A later ordinary flush of that table retains its predecessor even when a packed rewrite could represent the same rows.
+    -- Successive clock files preserve batch positions and times without supplying application or retry rows.
+    -- An additional eligible data table consumes another position before the root even when it shares the append group.
     -- The empty unkeyed carrier alone cannot recover the writer's seal.
     -- When the opened root already includes the own cut, material replay needs only the retained singleton projections.
     -- Native entry authentication and equality of the complete opened root publication remain separate obligations.
