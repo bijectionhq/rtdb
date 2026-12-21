@@ -1826,16 +1826,12 @@ impl<'a> CollectionRecords<'a> {
             TerminalSegments::Local { segments, ended } => (segments, ended),
         };
         let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
-        let journalled: BTreeMap<_, _> = self.segment_retirements(log.database()).await?.into_iter()
-            .map(|(segment, record)| (segment, record.extent)).collect();
         let mut pending = Vec::new();
         for candidate in local {
             let id = Uuid::from_u128(candidate.id().0);
-            let found = terminal_extent(&candidate);
-            // A keeper can answer for a genesis on one pass and not on another. The journal keeps its first answer, and
-            // an admitted extent outranks one known only by name.
-            let extent = journalled.get(&id).copied()
-                .filter(|_| candidate.opened().is_none()).unwrap_or(found);
+            // Even a named-only predecessor has a checked range. The
+            // tagged decision retains any earlier authenticated ancestry.
+            let extent = terminal_extent(&candidate);
             let record = self.edit_segment_drop(log.database(), id, DropEdit::End(extent)).await?
                 .ok_or_else(malformed_retirement)?;
             if record.state.deadline().is_none() {
@@ -3288,7 +3284,12 @@ mod tests {
         records.edit_segment_drop(db, segment, DropEdit::Withdraw(3)).await.unwrap().unwrap();
         let withdrawn = records.edit_segment_drop(db, segment, retry).await.unwrap().unwrap();
         assert_eq!(withdrawn.state, SegmentRetirementState::Withdrawn);
-        records.edit_segment_drop(db, segment, DropEdit::End(extent)).await.unwrap().unwrap();
+        let named = SegmentExtent { begins_log: false, ..extent };
+        let wrong = SegmentExtent { end: 2, ..named };
+        assert!(records.edit_segment_drop(db, segment, DropEdit::End(wrong)).await.is_err());
+        assert_eq!(records.segment_drop(db, segment, extent).await.unwrap(), Some(withdrawn.state));
+        let terminal = records.edit_segment_drop(db, segment, DropEdit::End(named)).await.unwrap().unwrap();
+        assert_eq!(terminal.extent, extent);
         for edit in [retry, prepare, DropEdit::Withdraw(3)] {
             let refused = records.edit_segment_drop(db, segment, edit).await.unwrap().unwrap();
             assert_eq!(refused.state, SegmentRetirementState::Terminal);

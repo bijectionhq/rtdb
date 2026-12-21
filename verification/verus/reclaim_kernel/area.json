@@ -82,7 +82,8 @@
     "proof::laws::row_preserves_evidence": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::settlement_requires_matching_span": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::row_observations_separate": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::complete_read": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::complete_read": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::named_terminal_requires_checked_span": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
     "extent_ambiguous_probe": {
@@ -136,6 +137,16 @@
           "file": "verification/verus/reclaim_kernel/laws.rs",
           "function": "row_observations_separate",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "named_terminal_requires_checked_span",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "complete_read",
+          "category": "postcondition not satisfied"
         }
       ]
     },

@@ -511,6 +511,10 @@ The observer needs no tombstone key or list of names, but `sweep_disposed` rerea
 The driver still enumerates unsettled admissions even when a primary prefix is empty.
 The projection saves retained decision state, with no bound on listing time or retries.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
+Even without an answer from a predecessor, its checked successor identifies both ends of the predecessor’s range.
+The terminal pass presents that range to the tagged decision and retains any previously authenticated link.
+It checks all local candidates before deleting their keys.
+This requires no preparatory journal listing or copy of the complete extent map.
 The [terminal check](../../rust/crates/reclaim-ledger/src/collection/frontier.rs) starts at an admitted local genesis and walks as many links as there are journal rows.
 The journal rejects repeated segment identities.
 The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) shows that the resulting order contains each observed row exactly once.

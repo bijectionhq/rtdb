@@ -543,7 +543,9 @@ rule EraseFrameDestruction {
     -- A complete key sweep for this end also suffices independently of the journal.
     -- Once the successor has its own published root or has ended, and the release is admitted, the lost segment and every sealed predecessor still live are dropped under the same journal.
     -- The lineage record of the lost database stays until that journal settles; a predecessor whose genesis no keeper answers for, silence included, is still named by its checked successor, and its key is deleted by that name.
-    -- What lies before such a predecessor has no name, whatever its base and whatever the database was born from.
+    -- If only its checked name and span survive, terminal registration compares that exact span to the tagged journal row and retains any stronger ancestry.
+    -- A stored range conflict stops the pass before any local key deletion.
+    -- Without earlier authenticated evidence the named predecessor leaves its own ancestry unknown.
     -- A checked dropped or unsealed-fork ending whose disposal is admitted (retention hold elapsed and tombstone written) blocks read entry points and retires its own dropped log segments immediately during Sweep while keeping patches and lineage links needed by live forks until Gone (F13-9).
     -- Terminal segment disposal retires local segments oldest-first so interrupted passes retire older predecessors before newer segments.
     -- The log of a released or dropped database is over, so every key left under its name may be deleted.

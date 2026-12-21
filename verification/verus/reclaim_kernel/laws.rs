@@ -1006,4 +1006,28 @@ proof fn row_observations_separate<D>(left: Row<D>, right: Row<D>)
     phase_observations_separate(span, Some(left.state), Some(right.state));
 }
 
+/// A checked successor can still name an exact span after its predecessor
+/// stopped answering. The tagged row alone retains any earlier ancestry.
+/// Substituting an older range would admit an inconsistent history.
+fn named_terminal_requires_checked_span<D: Copy>(
+    old: Option<Row<D>>, base: u64, end: u64,
+) -> (out: Option<Row<D>>)
+    ensures
+        (out is Some) == (1 <= base <= end + 1
+            && (old matches Some(row) ==> sound(row) && row.extent.base == base && row.extent.end == end)),
+        out matches Some(after) ==> {
+            &&& after.extent.base == base && after.extent.end == end
+            &&& old matches Some(before) ==> after.extent == before.extent
+            &&& old is None ==> !after.extent.begins_log && after.extent.predecessor is None
+            &&& after.state is Terminal || after.state is Settled
+            &&& lease(phase(old)) == lease(Some(after.state))
+        },
+{
+    let span = SegmentExtent { base, end, begins_log: false, predecessor: None };
+    match decide(old, Edit::End(span)) {
+        Ok(row) => row,
+        Err(_) => None,
+    }
+}
+
 }
