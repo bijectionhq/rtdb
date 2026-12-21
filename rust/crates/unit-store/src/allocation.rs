@@ -10,6 +10,15 @@ pub struct ObjectAllocator {
     next: AtomicU64,
 }
 
+/// The three positions consumed by one file, including the optional unit set.
+/// An unused position stays spent even when the upload is abandoned.
+#[non_exhaustive]
+pub struct FileNames {
+    pub data: PhysicalObjectName,
+    pub metadata: PhysicalObjectName,
+    pub unit_set: PhysicalObjectName,
+}
+
 impl crate::unit_store::UnitStore {
     /// Each producer or retry starts in a fresh namespace on this store's entropy stream.
     pub fn object_allocator(&self) -> Result<ObjectAllocator> {
@@ -23,23 +32,28 @@ impl ObjectAllocator {
         Ok(Self { database_id: Uuid::from_bytes(id), next: AtomicU64::new(0) })
     }
 
+    fn reserve(&self, count: u64) -> Result<u64> {
+        self.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |start| start.checked_add(count))
+            .map_err(|_| Anomaly::from_code(
+                crate::errors::ALLOCATION_EXHAUSTED,
+                "The object allocator exhausted its sequence numbers",
+            ))
+    }
+
+    fn name(&self, sequence: u64) -> PhysicalObjectName {
+        PhysicalObjectName { database_id: self.database_id, sequence }
+    }
+
     pub fn allocate(&self) -> Result<PhysicalObjectName> {
-        let mut sequence = self.next.load(Ordering::Relaxed);
-        loop {
-            let next = sequence.checked_add(1).ok_or_else(|| {
-                Anomaly::from_code(
-                    crate::errors::ALLOCATION_EXHAUSTED,
-                    "The object allocator exhausted its sequence numbers",
-                )
-            })?;
-            match self.next.compare_exchange_weak(sequence, next, Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(current) => sequence = current,
-            }
-        }
-        Ok(PhysicalObjectName {
-            database_id: self.database_id,
-            sequence,
+        Ok(self.name(self.reserve(1)?))
+    }
+
+    pub fn reserve_file(&self) -> Result<FileNames> {
+        let start = self.reserve(3)?;
+        Ok(FileNames {
+            data: self.name(start),
+            metadata: self.name(start + 1),
+            unit_set: self.name(start + 2),
         })
     }
 
@@ -64,6 +78,20 @@ mod tests {
         let next = first.allocate().unwrap();
         assert_eq!(allocated.database_id, next.database_id);
         assert_eq!(allocated.sequence + 1, next.sequence);
+    }
+
+    #[test]
+    fn file_reservation_is_all_or_nothing_and_abandonment_spends_the_range() {
+        let allocator = ObjectAllocator::fresh(rtdb_effects::system::entropy().as_ref()).unwrap();
+        allocator.next.store(u64::MAX - 5, Ordering::Relaxed);
+        let file = allocator.reserve_file().unwrap();
+        assert_eq!(file.data.sequence, u64::MAX - 5);
+        assert_eq!(file.metadata.sequence, u64::MAX - 4);
+        assert_eq!(file.unit_set.sequence, u64::MAX - 3);
+        assert!(allocator.reserve_file().is_err());
+        assert_eq!(allocator.allocate().unwrap().sequence, u64::MAX - 2);
+        assert_eq!(allocator.allocate().unwrap().sequence, u64::MAX - 1);
+        assert!(allocator.allocate().is_err());
     }
 
     #[test]

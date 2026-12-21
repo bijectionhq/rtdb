@@ -1,6 +1,6 @@
 
-use rtdb_unit_store::{allocation::ObjectAllocator, unit_store::UnitStore};
-use std::collections::BTreeMap;
+use rtdb_unit_store::{allocation::{FileNames, ObjectAllocator}, unit_store::UnitStore};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -123,16 +123,25 @@ pub async fn flush_cut(
     }
     // Keep at most two files in preparation. Ordered collection preserves the batch-time
     // prefix and catalog order even when a later object store finishes first.
+    let mut producers = BTreeSet::new();
     let mut pending = FuturesOrdered::new();
     let mut publications = Vec::new();
     for (table, live) in tables {
         let flushed = catalog.flushed(table).unwrap_or_default();
         if flushed == through { continue; }
+        let table_oid = catalog.table_catalog().require_entry(table)?.oid;
+        let store = stores.publication(table);
+        let names = store.object_allocator()?;
+        if !producers.insert(names.database_id()) {
+            return Err(invalid("Two flush outputs received the same producer namespace"));
+        }
+        let reserved = names.reserve_file()?;
+        // Reserve the next file before polling the first, even on the serial fault path.
+        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) {
+            publications.push(pending.next().await.expect("pending table")?);
+        }
         pending.push_back(async move {
-            let table_oid = catalog.table_catalog().require_entry(table)?.oid;
-            let store = stores.publication(table);
-            let names = store.object_allocator()?;
-            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, &names).await?;
+            let mut file = write_l0(live, Vec::new(), through, &store, memory, seed, reserved).await?;
             // The table's index sections, frozen with its rows, are written beside its file and sealed with it (wave 46 I1).
             let sections: Vec<_> = frozen.sections(table).map(|(key, head)| (key.clone(), head.section())).collect();
             file.sections = write_sections(sections, &store, &names).await?;
@@ -149,8 +158,7 @@ pub async fn flush_cut(
             };
             PublishRecord::new(&publication, vec![file])
         });
-        let max_in_flight = if rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) { 1 } else { 2 };
-        if pending.len() >= max_in_flight {
+        if pending.len() == 2 {
             publications.push(pending.next().await.expect("pending table")?);
         }
     }
@@ -220,7 +228,7 @@ pub(crate) async fn write_l0(
     store: &Arc<UnitStore>,
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
-    names: &ObjectAllocator,
+    reserved: FileNames,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0_in(part, through)?;
@@ -270,7 +278,7 @@ pub(crate) async fn write_l0(
     #[cfg(not(target_vendor = "apple"))]
     file.sync_all().map_err(io_error)?;
     drop(file);
-    let data_name = names.allocate()?;
+    let data_name = reserved.data;
     let data = store
         .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, &ARROW_FILE, temporary.path())
         .await?;
@@ -279,7 +287,7 @@ pub(crate) async fn write_l0(
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
-    let metadata_name = names.allocate()?;
+    let metadata_name = reserved.metadata;
     let metadata = store
         .put_unit(
             &UnitName::new(ObjectKey::new(metadata_name.to_string())?)?,
@@ -301,7 +309,7 @@ pub(crate) async fn write_l0(
         max_system_from: Some(last_system_from.0),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
     let evidence = units.finish()?;
-    let unit_set = rtdb_catalog::put_unit_set(store, names.allocate()?, &evidence.set).await?;
+    let unit_set = rtdb_catalog::put_unit_set(store, reserved.unit_set, &evidence.set).await?;
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
@@ -703,6 +711,16 @@ mod tests {
             .map(|record| catalog.published_table(record).unwrap().clone())
             .collect::<Vec<_>>();
         assert_eq!(names, [batches_table(), table, other]);
+        let mut producers = BTreeSet::new();
+        for record in &records {
+            let file = &record.wire().outputs[0];
+            let data = ObjectRef::try_from(file).unwrap().name;
+            let metadata: ObjectName = file.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            assert_eq!(data.seq, 0);
+            assert_eq!(metadata.seq, 1);
+            assert_eq!(data.space, metadata.space);
+            assert!(producers.insert(PhysicalObjectName::from_history_name(data).unwrap().database_id));
+        }
         let summary = records[1].wire().outputs[0].summary.as_ref().unwrap();
         assert_eq!(
             summary.positions,
