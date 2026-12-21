@@ -8,9 +8,10 @@ Production correspondence.
 `rust/crates/erasure/src/passes/collection/root_objects.rs` `retire_root_objects`.
 - `Entry` is one element of the ordered listing that `rank_root_objects` sorts by `(through, epoch, key)`:
   `point` is `RootPoint`, `published` is the `is_published` projection (registry or checked head root),
-  `holds` is `RootHolds`, and `through` with `replacement` is the `object_at` triple.
+  `holds` is `RootHolds`, and `through` with `mark` is the `object_at` triple.
 - `latestBefore` is `latest_publication`, `window` is `published_roots` (`PublishedRoots`, with the failover
-  `previous` set to the immediate predecessor index when only one publication survives), `covered` is
+  `previous` set to the immediate predecessor index when only one publication survives), `supersedingAt` is
+  `superseding_at`, `covered` is
   `below_restorable`/`covered_by`, `candidate` and `anchor` are `restore_anchor`/`latest_anchor`,
   `restoreTime` is `root_restore_time`, `replaced` is the `superseded` test, `verdict` is `rank_root` clause for clause (as `verdict`),
   `mayRetire` is the Verus `root_may_retire`, and `rank` is `rank_roots`.
@@ -32,21 +33,30 @@ Laws.
 - `restoreTime_le_lease`, `restoreTime_le_annex`, `restoreTime_mono_lease`: the restore time is a minimum; raising
   only the reader lease floor never lowers it.
 
-Campaign (`Campaign`).
-`first` is the installed first image, `second` the distinct second authenticated image through D, and `successor`
-the first publication of the rotated writer.
-Coordinates are stand-ins that preserve only the order the ranking reads (positions 3 < 9 < 12, times 30 < 90 < 120,
-folded floor 120, annex 200); lanes 10/25 bind the actual image coordinates and lane 12 the reader lease release.
-- `Campaign.rotated_keeps_first`: with only the second image published after rotation, the first image is the
-  failover predecessor (`PreviousRoot`), whatever the readers do.
-- `Campaign.lease_keeps_first`: after the successor publishes, a reader lease floor at 30 (12's unreleased reader)
-  makes the first image the maximal restore basis (`RestorableFloor`).
-- `Campaign.released_first`: after 12's release raises the lease floor to 150, the restore time is the folded floor
-  120, the successor is the anchor and the first image is `Delete`; the second stays `PreviousRoot`.
+Campaign (`Campaign`), on the physical path of `D/37-to-10-11-13-19-cut.md`.
+`image1` is the installed first image through 3, `boundary` the third writer's boundary root through 5 (published at
+12, covered at 13), `image2` the second authenticated image through D, the third writer's Own root through 13
+(published at 17), and `fourth` the rotated fourth writer's boundary root through 18.
+Physical positions and their order are taken from that path; versions and times are order-preserving stand-ins
+(version = position, time = 10 × position, folded read floor 130, annex 200, restorable version 13).
+The reader lease floors are the times of lane 12's census bounds (`D/12a.patch`, `RTDB.Reclaim.ReaderCensus`):
+`held` = prior 3 (`census_bound`, old reader live), `delayed` = mid 7 (`old_left_bound`, delayed holder of C@8 and D@9
+only), `releasedLease` = cut 13 (`vacated_bound`).
+- `Campaign.image2_keeps_first`: after image2 publishes, the failover window is [boundary, image2], so image1 is no
+  longer the predecessor; the unreleased reader lease at 30 makes it the maximal restore basis (`RestorableFloor`),
+  the real veto.
+- `Campaign.released_first`: after 12's release the restore time is the folded floor 130, image2 is the anchor and
+  image1 is `Delete` with no further rotation; the boundary root stays `PreviousRoot`.
+- `Campaign.delayed_holder_spares_first`: the delayed holder at 7 alone makes the boundary root the anchor, so it
+  already releases image1; only the live old reader at 3 vetoes it.
+- `Campaign.rotation_releases_boundary`: the fourth writer's publication moves the window to [image2, fourth] and
+  releases the boundary root as well; image2 stays the failover predecessor.
 - Separators, each changing one premise of `released_first`: `pin_keeps_first` (a live pin at 30),
-  `fork_keeps_first` (a fork edge names the first image), `no_rotation_keeps_first` (12 released, but the successor never
-  published) and `replacement_releases_first` (no successor publication, but a checked pruned basis through the second
-  image supersedes the first, the only alternative to the extra rotation).
+  `fork_keeps_first` (a fork edge names image1), `no_boundary_keeps_first` (without the boundary publication image1 is
+  the failover predecessor for every lease and pin), and `replacement_releases_window` (a checked pruned basis through
+  image2, the scan's selected newest, supersedes image1 and the boundary root, which needs no reader release in the
+  ranking itself but is admitted only under the replacement premise below); `stale_basis_supersedes_nothing` checks the
+  basis against the boundary root instead and keeps the held-lease verdicts.
 
 Premises (external, not theorems here).
 - The listing is complete and its projections are taken from one registry, lineage and claim read
@@ -85,10 +95,11 @@ structure Holds where
   claimed : Bool := false
   deriving DecidableEq, Repr
 
-/-- `Replacement`, already specialized to one entry (`materialized_birth` compares the entry's key). -/
-structure Replacement where
-  through : Nat
-  materializedBirth : Bool
+/-- `Replacement`: one entry's marks against the caller's checked replacement. `basis` holds when the entry carries
+the checked basis publication, `materializedBirth` when it is the birth key the replacement materialized. -/
+structure Mark where
+  basis : Bool := false
+  materializedBirth : Bool := false
   deriving DecidableEq, Repr
 
 /-- One element of the ordered listing. -/
@@ -97,7 +108,7 @@ structure Entry where
   published : Bool
   holds : Holds := {}
   through : Nat
-  replacement : Option Replacement := none
+  mark : Mark := {}
   deriving DecidableEq, Repr
 
 /-- `RootDecision`. -/
@@ -128,6 +139,7 @@ structure Policy where
   anchor : Option Nat
   floor : Floor
   withheld : Bool
+  superseding : Option Nat
   deriving DecidableEq, Repr
 
 abbrev Listing := List Entry
@@ -194,6 +206,14 @@ def anchor (l : Listing) (w : Window) (f : Floor) : Option Nat :=
 /-- `own_roots_withheld`. -/
 def withholds (finalRetirement checkedEnding : Bool) : Bool := finalRetirement && checkedEnding
 
+/-- `superseding_at`: the selected newest's physical position when it carries the checked basis. -/
+def supersedingAt (l : Listing) : Option Window → Option Nat
+  | none => none
+  | some w =>
+    match entryAt l w.newest with
+    | some e => if e.mark.basis then some e.through else none
+    | none => none
+
 /-- The policy `rank_roots` selects. -/
 def policyOf (l : Listing) (f : Floor) (finalRetirement checkedEnding : Bool) : Policy :=
   let published := window l
@@ -202,13 +222,14 @@ def policyOf (l : Listing) (f : Floor) (finalRetirement checkedEnding : Bool) : 
       | none => none
       | some w => anchor l w f),
     floor := f,
-    withheld := withholds finalRetirement checkedEnding }
+    withheld := withholds finalRetirement checkedEnding,
+    superseding := supersedingAt l published }
 
 /-- The `superseded` test of `rank_root`. -/
-def replaced (e : Entry) : Bool :=
-  match e.replacement with
+def replaced (pol : Policy) (e : Entry) : Bool :=
+  match pol.superseding with
   | none => false
-  | some r => if e.point.birthOrEmpty then r.materializedBirth else decide (e.through < r.through)
+  | some position => if e.point.birthOrEmpty then e.mark.materializedBirth else decide (e.through < position)
 
 def independent (h : Holds) : Bool :=
   h.registered || h.fork || h.birth || h.pinned || h.claimed
@@ -240,7 +261,7 @@ def custody (pol : Policy) (i : Nat) (e : Entry) : Decision :=
   else if e.holds.birth then .birthReference
   else if e.holds.pinned then .pinned
   else if e.holds.claimed then .liveClaim
-  else if !pol.withheld && !replaced e then
+  else if !pol.withheld && !replaced pol e then
     if isAnchor pol i then .restorableFloor
     else if !covered e.point pol.floor then
       if aboveHold e.point pol.floor then .scopedHold
@@ -257,7 +278,7 @@ def verdict (pol : Policy) (i : Nat) (e : Entry) : Decision :=
     | none => .aboveNewestRoot
     | some w =>
       if w.newest ≤ i then (if i = w.newest then .newestRoot else .aboveNewestRoot)
-      else if !replaced e && inWindow w i then .previousRoot
+      else if !replaced pol e && inWindow w i then .previousRoot
       else custody pol i e
 
 /-- The Verus `root_may_retire`. -/
@@ -267,7 +288,7 @@ def mayRetire (pol : Policy) (i : Nat) (e : Entry) : Bool :=
       match pol.published with
       | none => false
       | some w => decide (i < w.newest) &&
-          (replaced e || (!inWindow w i && !isAnchor pol i && covered e.point pol.floor)))
+          (replaced pol e || (!inWindow w i && !isAnchor pol i && covered e.point pol.floor)))
 
 /-- `rank_roots`. -/
 def rank (l : Listing) (f : Floor) (finalRetirement checkedEnding : Bool) : List Decision :=
@@ -289,11 +310,11 @@ def restoreTime (annex : Option Int) (folded published : Int) (window : Option I
 theorem custody_delete_iff (pol : Policy) (i : Nat) (e : Entry) :
     custody pol i e = .delete ↔
       (independent e.holds = false ∧
-        (pol.withheld = true ∨ replaced e = true ∨ (isAnchor pol i = false ∧ covered e.point pol.floor = true))) := by
+        (pol.withheld = true ∨ replaced pol e = true ∨ (isAnchor pol i = false ∧ covered e.point pol.floor = true))) := by
   unfold custody independent
   cases hr : e.holds.registered <;> cases hf : e.holds.fork <;> cases hb : e.holds.birth <;>
     cases hp : e.holds.pinned <;> cases hc : e.holds.claimed <;>
-    cases hw : pol.withheld <;> cases hx : replaced e <;> cases ha : isAnchor pol i <;>
+    cases hw : pol.withheld <;> cases hx : replaced pol e <;> cases ha : isAnchor pol i <;>
     cases hv : covered e.point pol.floor <;> cases hh : aboveHold e.point pol.floor <;>
     cases hq : abovePin e.point pol.floor <;> simp
 
@@ -317,7 +338,7 @@ theorem retire_iff (pol : Policy) (i : Nat) (e : Entry) :
         split <;> simp [hlt]
       · have hlt : i < w.newest := Nat.lt_of_not_le hn
         rw [if_neg hn, window_delete_iff, custody_delete_iff, hw]
-        cases hx : replaced e <;> cases hwin : inWindow w i <;> cases ha : isAnchor pol i <;>
+        cases hx : replaced pol e <;> cases hwin : inWindow w i <;> cases ha : isAnchor pol i <;>
           cases hv : covered e.point pol.floor <;> cases hi : independent e.holds <;> simp [hlt]
   · rw [if_pos (rfl : true = true), custody_delete_iff, hw]
     cases hi : independent e.holds <;> simp
@@ -330,19 +351,19 @@ theorem newest_kept (pol : Policy) (w : Window) (e : Entry)
 
 theorem previous_kept (pol : Policy) (w : Window) (i p : Nat) (e : Entry)
     (hw : pol.withheld = false) (hp : pol.published = some w) (hprev : w.previous = some p) (hle : p ≤ i)
-    (hx : replaced e = false) :
+    (hx : replaced pol e = false) :
     verdict pol i e ≠ .delete := by
   rw [Ne, retire_iff]
   simp [mayRetire, hw, hp, hx, inWindow, hprev, hle]
 
 theorem anchor_kept (pol : Policy) (i : Nat) (e : Entry)
-    (hw : pol.withheld = false) (ha : pol.anchor = some i) (hx : replaced e = false) :
+    (hw : pol.withheld = false) (ha : pol.anchor = some i) (hx : replaced pol e = false) :
     verdict pol i e ≠ .delete := by
   rw [Ne, retire_iff]
   cases hp : pol.published <;> simp [mayRetire, hw, hp, hx, isAnchor, ha]
 
 theorem uncovered_kept (pol : Policy) (i : Nat) (e : Entry)
-    (hw : pol.withheld = false) (hv : covered e.point pol.floor = false) (hx : replaced e = false) :
+    (hw : pol.withheld = false) (hv : covered e.point pol.floor = false) (hx : replaced pol e = false) :
     verdict pol i e ≠ .delete := by
   rw [Ne, retire_iff]
   cases hp : pol.published <;> simp [mayRetire, hw, hp, hx, hv]
@@ -436,57 +457,68 @@ theorem restoreTime_mono_lease (annex : Option Int) (folded published : Int) (wi
 
 namespace Campaign
 
-def first : Entry :=
-  { point := { birthOrEmpty := false, version := some 3, time := some 30 }, published := true, through := 3 }
+def root (position : Nat) : Entry :=
+  { point := { birthOrEmpty := false, version := some position, time := some (10 * position) },
+    published := true, through := position }
 
-def second : Entry :=
-  { point := { birthOrEmpty := false, version := some 9, time := some 90 }, published := true, through := 9 }
+def image1 : Entry := root 3
+def boundary : Entry := root 5
+def image2 : Entry := root 13
+def fourth : Entry := root 18
 
-def successor : Entry :=
-  { point := { birthOrEmpty := false, version := some 12, time := some 120 }, published := true, through := 12 }
-
-/-- The restore floor of one collector pass: position 12, annex 200, folded floor 120, no unpinned window. -/
+/-- The restore floor of one collector pass: restorable version 13, annex 200, folded floor 130. -/
 def floor (lease : Int) (pin : Option Int) : Floor :=
-  { version := 12, time := some (restoreTime (some 200) 120 120 none lease), pin, hold := none }
+  { version := 13, time := some (restoreTime (some 200) 130 170 none lease), pin, hold := none }
 
-/-- 12's reader before release holds the lease floor at 30; the release raises it to 150. -/
+/-- 12's census bounds as lease times: the live old reader at 3, the delayed holder at 7, the vacated cut at 13. -/
 def held : Int := 30
-def releasedLease : Int := 150
+def delayed : Int := 70
+def releasedLease : Int := 130
 
-theorem rotated_keeps_first (lease : Int) (pin : Option Int) :
-    (rank [first, second] (floor lease pin) false false).head? = some .previousRoot := by
+theorem no_boundary_keeps_first (lease : Int) (pin : Option Int) :
+    (rank [image1, image2] (floor lease pin) false false).head? = some .previousRoot := by
   rfl
 
-theorem lease_keeps_first :
-    rank [first, second, successor] (floor held none) false false =
+theorem image2_keeps_first :
+    rank [image1, boundary, image2] (floor held none) false false =
       [.restorableFloor, .previousRoot, .newestRoot] := by
   decide
 
 theorem released_first :
-    rank [first, second, successor] (floor releasedLease none) false false =
+    rank [image1, boundary, image2] (floor releasedLease none) false false =
       [.delete, .previousRoot, .newestRoot] := by
   decide
 
+theorem delayed_holder_spares_first :
+    rank [image1, boundary, image2] (floor delayed none) false false =
+      [.delete, .previousRoot, .newestRoot] := by
+  decide
+
+theorem rotation_releases_boundary :
+    rank [image1, boundary, image2, fourth] (floor releasedLease none) false false =
+      [.delete, .delete, .previousRoot, .newestRoot] := by
+  decide
+
 theorem pin_keeps_first :
-    rank [first, second, successor] (floor releasedLease (some 30)) false false =
+    rank [image1, boundary, image2] (floor releasedLease (some 30)) false false =
       [.restorableFloor, .previousRoot, .newestRoot] := by
   decide
 
 theorem fork_keeps_first :
-    rank [{ first with holds := { fork := true } }, second, successor] (floor releasedLease none) false false =
+    rank [{ image1 with holds := { fork := true } }, boundary, image2] (floor releasedLease none) false false =
       [.forkEdge, .previousRoot, .newestRoot] := by
   decide
 
-theorem no_rotation_keeps_first :
-    rank [first, second] (floor releasedLease none) false false = [.previousRoot, .newestRoot] := by
+/-- A checked pruned basis that is image2, the scan's selected newest. -/
+theorem replacement_releases_window :
+    rank [image1, boundary, { image2 with mark := { basis := true } }] (floor releasedLease none) false false =
+      [.delete, .delete, .newestRoot] := by
   decide
 
-/-- A checked pruned basis through the second image (`RetainedRootReplacement { through: 9 }`). -/
-def basis : Option Replacement := some { through := 9, materializedBirth := false }
-
-theorem replacement_releases_first :
-    rank [{ first with replacement := basis }, { second with replacement := basis }]
-      (floor releasedLease none) false false = [.delete, .newestRoot] := by
+/-- A basis checked against the boundary root, not the selected newest, supersedes nothing. -/
+theorem stale_basis_supersedes_nothing :
+    rank [image1, { boundary with mark := { basis := true } }, image2] (floor held none) false false =
+      [.restorableFloor, .previousRoot, .newestRoot] := by
   decide
 
 end Campaign

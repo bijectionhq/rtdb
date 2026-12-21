@@ -865,10 +865,11 @@ mod tests {
         assert!(!claim_collectable(&claim(0, true), &unrooted_fork, &claims, false), "unrooted fork genesis never lapses");
     }
 
-    /// The installed first image, the second image through D and the rotated writer's first publication,
-    /// ranked as `RTDB.Reclaim.RootRetention.Campaign` ranks them.
-    fn campaign_roots() -> (RootObjectInfo, RootObjectInfo, RootObjectInfo) {
-        (root(3, 1, 1, 30), root(9, 1, 2, 90), root(12, 2, 3, 120))
+    /// The installed first image through 3, the third writer's boundary root through 5, the second image through D
+    /// (Own, through 13) and the fourth writer's boundary root through 18, ranked as
+    /// `RTDB.Reclaim.RootRetention.Campaign` ranks them.
+    fn campaign_roots() -> [RootObjectInfo; 4] {
+        [root(3, 1, 1, 30), root(5, 3, 2, 50), root(13, 3, 3, 130), root(18, 4, 4, 180)]
     }
 
     fn campaign_input(listed: &[&RootObjectInfo], lease: i64) -> RootRankingInput {
@@ -879,49 +880,64 @@ mod tests {
                 published: listed.iter().filter_map(|root| root.coord()).collect(),
                 ..RootSet::default()
             },
-            restorable_version: Version(12),
-            restorable_time: Some(Timestamp(kernel_step::root_restore_time(Some(200), 120, 120, None, lease))),
+            restorable_version: Version(13),
+            restorable_time: Some(Timestamp(kernel_step::root_restore_time(Some(200), 130, 170, None, lease))),
             ..RootRankingInput::default()
         }
     }
 
-    #[test]
-    fn a_released_reader_frees_the_first_image_only_after_the_successor_publishes() {
-        let (first, second, successor) = campaign_roots();
-        let ranked = |input: &RootRankingInput| rank_root_objects(input).into_iter().map(|(_, d)| d).collect::<Vec<_>>();
-
-        let rotated = campaign_input(&[&first, &second], 150);
-        assert_eq!(ranked(&rotated), vec![RootDecision::PreviousRoot, RootDecision::NewestRoot]);
-
-        let leased = campaign_input(&[&first, &second, &successor], 30);
-        assert_eq!(
-            ranked(&leased),
-            vec![RootDecision::RestorableFloor, RootDecision::PreviousRoot, RootDecision::NewestRoot],
-        );
-
-        let released = campaign_input(&[&first, &second, &successor], 150);
-        assert_eq!(retired_keys(&released), vec![first.key.clone()]);
-        assert_eq!(ranked(&released), vec![RootDecision::Delete, RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+    fn verdicts(input: &RootRankingInput) -> Vec<RootDecision> {
+        rank_root_objects(input).into_iter().map(|(_, decision)| decision).collect()
     }
 
     #[test]
-    fn a_pin_or_fork_edge_keeps_the_released_first_image_and_a_checked_basis_replaces_the_rotation() {
-        let (first, second, successor) = campaign_roots();
-        let released = campaign_input(&[&first, &second, &successor], 150);
+    fn the_first_image_waits_for_the_reader_release_and_the_boundary_root_for_the_next_rotation() {
+        let [image1, boundary, image2, fourth] = campaign_roots();
+
+        let held = campaign_input(&[&image1, &boundary, &image2], 30);
+        assert_eq!(verdicts(&held), vec![RootDecision::RestorableFloor, RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+
+        let delayed = campaign_input(&[&image1, &boundary, &image2], 70);
+        assert_eq!(verdicts(&delayed), vec![RootDecision::Delete, RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+
+        let released = campaign_input(&[&image1, &boundary, &image2], 130);
+        assert_eq!(retired_keys(&released), vec![image1.key.clone()]);
+        assert_eq!(verdicts(&released), vec![RootDecision::Delete, RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+
+        let rotated = campaign_input(&[&image1, &boundary, &image2, &fourth], 130);
+        assert_eq!(retired_keys(&rotated), vec![image1.key, boundary.key]);
+        assert_eq!(verdicts(&rotated), vec![
+            RootDecision::Delete,
+            RootDecision::Delete,
+            RootDecision::PreviousRoot,
+            RootDecision::NewestRoot,
+        ]);
+    }
+
+    #[test]
+    fn a_pin_fork_edge_or_missing_boundary_keeps_the_first_image_and_only_the_selected_basis_releases_the_window() {
+        let [image1, boundary, image2, _] = campaign_roots();
+        let released = campaign_input(&[&image1, &boundary, &image2], 130);
 
         let pinned = RootRankingInput { pin_floor: Some(Timestamp(30)), ..released.clone() };
-        assert_eq!(rank_root_objects(&pinned)[0], (first.key.clone(), RootDecision::RestorableFloor));
+        assert_eq!(rank_root_objects(&pinned)[0], (image1.key.clone(), RootDecision::RestorableFloor));
 
-        let forked = RootRankingInput { fork_edge_roots: BTreeSet::from([first.coord().unwrap()]), ..released };
-        assert_eq!(rank_root_objects(&forked)[0], (first.key.clone(), RootDecision::ForkEdge));
+        let forked = RootRankingInput { fork_edge_roots: BTreeSet::from([image1.coord().unwrap()]), ..released.clone() };
+        assert_eq!(rank_root_objects(&forked)[0], (image1.key.clone(), RootDecision::ForkEdge));
+
+        let unbounded = campaign_input(&[&image1, &image2], 130);
+        assert_eq!(verdicts(&unbounded), vec![RootDecision::PreviousRoot, RootDecision::NewestRoot]);
 
         let replaced = RootRankingInput {
-            replacement: Some(RetainedRootReplacement { through: second.through, materialized_birth: None }),
-            ..campaign_input(&[&first, &second], 150)
+            replacement: Some(RetainedRootReplacement { basis: image2.coord().unwrap(), materialized_birth: None }),
+            ..released.clone()
         };
-        assert_eq!(rank_root_objects(&replaced), vec![
-            (first.key, RootDecision::Delete),
-            (second.key, RootDecision::NewestRoot),
-        ]);
+        assert_eq!(verdicts(&replaced), vec![RootDecision::Delete, RootDecision::Delete, RootDecision::NewestRoot]);
+
+        let stale = RootRankingInput {
+            replacement: Some(RetainedRootReplacement { basis: boundary.coord().unwrap(), materialized_birth: None }),
+            ..released.clone()
+        };
+        assert_eq!(verdicts(&stale), verdicts(&released));
     }
 }
