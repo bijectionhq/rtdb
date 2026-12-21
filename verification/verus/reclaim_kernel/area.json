@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion. A combined delivery and lease trace recovers the actual prepared write before every live send and the first installed acknowledgement for every pre-seal deadline.",
   "flags": [
     "--edition",
     "2024",
@@ -97,9 +97,65 @@
     "proof::laws::generations_require_distinct_states": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::replay_ignores_later_edits": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::delivery_refines_replay": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::duplicate_delivery_is_inert": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::duplicate_delivery_is_inert": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::committed_source": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::before_sweep": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::prepared_delivery_before_send": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::settlement_from_delivery": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::registration_survives_lost_reply_but_not_sweep": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "sweep_before_seal": {
+      "defect": "Erase a journal row on an unsealed sweep attempt.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "else if swept(leases, n - 1) { None }",
+          "replace": "else if leases[n - 1] is Sweep { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "before_sweep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "registration_without_delivery": {
+      "defect": "Start a live RPC on an uninstalled compare result.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "else { delivery == Some(Proposal { expected: prior, edit: Edit::Send(span, live), proposed: row }) }",
+          "replace": "else { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "prepared_delivery_before_send",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sweep_forgets_effect": {
+      "defect": "Ignore the seal-authorized journal sweep at physical delivery.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "else if swept(leases, n - 1) { None }",
+          "replace": "else if false { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "registration_survives_lost_reply_but_not_sweep",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "generation_reused_and_contract": {
       "defect": "Both code and contract reuse a withdrawn generation.",
       "mutate": [
@@ -228,6 +284,11 @@
         {
           "file": "verification/verus/reclaim_kernel/laws.rs",
           "function": "delivery_refines_replay",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "committed_source",
           "category": "postcondition not satisfied"
         }
       ]

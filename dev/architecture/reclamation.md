@@ -665,8 +665,16 @@ A withdrawal naming generation g distinguishes its sole sender from every other 
 Any representation supporting this many attempts and those probes needs at least 2^128 distinguishable states on that range.
 This counts logical information. It gives no bound on serialized row length or RPC delivery time.
 
+The delivery and lease arguments use the same physical positions.
+A journal slot can hold a conditional write or a stutter, and the lease stream can seal the database and sweep its journal.
+The proof of `prepared_delivery_before_send` reconstructs the delivered preparation from either a changed registration or an unchanged Shared row.
+The initial sender can have lost its reply.
+A later registration still has continuous authority back to the original preparation.
+The checked witness in `registration_survives_lost_reply_but_not_sweep` also delivers a late creation after cleanup.
+Its apparent First state cannot supply a new live permit.
+Before the permanent seal, `settlement_from_delivery` identifies the first actually installed acknowledgment on the exact range and proves its deadline persists.
+
 The delivery proof assumes well-issued proposals, faithful serialization and comparisons whose matching tags identify the expected decoded bytes.
-It covers one row lifetime, with the separate lease argument placing authorized registrations before journal sweep.
 The asynchronous implementation, lease register, authenticated extents, sender preparation, regional acknowledgments and keeper time still need refinement.
 
 The retirement journal and keeper witness determine the first physical position whose destruction remains unproved.

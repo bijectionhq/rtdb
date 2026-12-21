@@ -1250,6 +1250,13 @@ spec fn issued_history<D>(deliveries: Seq<Option<Proposal<D>>>) -> bool {
         #[trigger] deliveries[i] matches Some(request) ==> issued(request))
 }
 
+spec fn install<D>(prior: Option<Row<D>>, delivery: Option<Proposal<D>>) -> Option<Row<D>> {
+    match delivery {
+        Some(request) if request.expected == prior => Some(request.proposed),
+        _ => prior,
+    }
+}
+
 /// None covers a crash, an unexecuted request, or an extra conflict due
 /// to a stronger provider comparison. A committed request is included
 /// regardless of whether its reply survived cancellation or timeout.
@@ -1258,11 +1265,7 @@ spec fn stored<D>(deliveries: Seq<Option<Proposal<D>>>, n: int) -> Option<Row<D>
     decreases n,
 {
     if n <= 0 { None } else {
-        let prior = stored(deliveries, n - 1);
-        match deliveries[n - 1] {
-            Some(request) if request.expected == prior => Some(request.proposed),
-            _ => prior,
-        }
+        install(stored(deliveries, n - 1), deliveries[n - 1])
     }
 }
 
@@ -1318,6 +1321,32 @@ proof fn delivery_refines_replay<D>(deliveries: Seq<Option<Proposal<D>>>, i: int
                 }
             }
         }
+    }
+}
+
+/// Recover the actual delivered proposal at a logical ordinal. Conflicts,
+/// dropped requests and other stutters occupy physical slots only.
+proof fn committed_source<D>(deliveries: Seq<Option<Proposal<D>>>, n: int, ordinal: int) -> (i: int)
+    requires 0 <= n <= deliveries.len(), 0 <= ordinal < committed(deliveries, n).len(),
+    ensures
+        0 <= i < n,
+        deliveries[i] matches Some(request)
+            && request.expected == stored(deliveries, i)
+            && request.edit == committed(deliveries, n)[ordinal],
+        committed(deliveries, i).len() == ordinal,
+        committed(deliveries, i + 1).len() == ordinal + 1,
+    decreases n,
+{
+    assert(n > 0);
+    let prefix = committed(deliveries, n - 1);
+    if ordinal < prefix.len() {
+        let i = committed_source(deliveries, n - 1, ordinal);
+        if let Some(request) = deliveries[n - 1] {
+            assert(prefix.push(request.edit)[ordinal] == prefix[ordinal]);
+        }
+        i
+    } else {
+        n - 1
     }
 }
 
@@ -1439,6 +1468,186 @@ proof fn early_open_cannot_guard_a_late_registration() {
     assert(!proves_open(lease_before(events, 5), events[5]));
     assert(!proves_open(lease_before(events, 6), events[6]));
     assert(!proves_open(lease_before(events, 7), events[7]));
+}
+
+
+/// Both streams share physical delivery positions. A journal sweep
+/// can remove a row. A late creation can then put a row back.
+spec fn journal<D>(leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>, n: int) -> Option<Row<D>>
+    recommends 0 <= n <= deliveries.len() == leases.len(),
+    decreases n,
+{
+    if n <= 0 { None }
+    else if swept(leases, n - 1) { None }
+    else { install(journal(leases, deliveries, n - 1), deliveries[n - 1]) }
+}
+
+proof fn before_sweep<D>(leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>, n: int)
+    requires
+        0 <= n <= deliveries.len() == leases.len(),
+        forall|i: int| 0 <= i < n ==> !#[trigger] swept(leases, i),
+    ensures journal(leases, deliveries, n) == stored(deliveries, n),
+    decreases n,
+{
+    if n > 0 { before_sweep(leases, deliveries, n - 1); }
+}
+
+/// The async caller can avoid a write when the exact row is unchanged.
+/// Otherwise a matching delivery must have installed its proposal.
+spec fn registration<D>(
+    prior: Option<Row<D>>, delivery: Option<Proposal<D>>, span: SegmentExtent, live: Live, row: Row<D>,
+) -> bool {
+    &&& result(prior, Edit::Send(span, live)) == Ok(Some(row))
+    &&& authorized(Some(row.state))
+    &&& if prior == Some(row) { delivery is None }
+        else { delivery == Some(Proposal { expected: prior, edit: Edit::Send(span, live), proposed: row }) }
+}
+
+/// An authorized live RPC traces back to an effective prepared proposal
+/// on this very range, continuously live since that physical delivery.
+/// The sweep and subsequent late creations may occur anywhere else.
+proof fn prepared_delivery_before_send<D>(
+    leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>, send: int, witness: int,
+    span: SegmentExtent, live: Live, row: Row<D>,
+) -> (source: int)
+    requires
+        0 <= send < witness < leases.len() == deliveries.len(),
+        issued_history(deliveries),
+        registration(journal(leases, deliveries, send), deliveries[send], span, live, row),
+        proves_open(lease_before(leases, witness), leases[witness]),
+    ensures
+        0 <= source <= send,
+        live is Retry ==> source < send,
+        row.extent == span,
+        journal(leases, deliveries, send + 1) == Some(row),
+        forall|i: int| 0 <= i <= send ==> !#[trigger] swept(leases, i),
+        deliveries[source] matches Some(request)
+            && request.expected == journal(leases, deliveries, source)
+            && (request.edit matches Edit::Send(prepared, Live::Prepared) && refines(span, prepared))
+            && (request.proposed.state is First)
+            && journal(leases, deliveries, source + 1) == Some(request.proposed),
+        !authorized(phase(journal(leases, deliveries, source))),
+        forall|k: int| source < k <= send + 1 ==> authorized(phase(#[trigger] journal(leases, deliveries, k))),
+{
+    let n = send + 1;
+    registration_before_sweep(leases, send, witness);
+    before_sweep(leases, deliveries, send);
+    before_sweep(leases, deliveries, n);
+    row_preserves_evidence(stored(deliveries, send), Edit::Send(span, live), row);
+    assert(stored(deliveries, n) == Some(row));
+    let edits = committed(deliveries, n);
+    delivery_refines_replay(deliveries, n, n);
+    let ordinal = preparation_source(edits, edits.len() as int, row);
+    let i = committed_source(deliveries, n, ordinal);
+    before_sweep(leases, deliveries, i);
+    before_sweep(leases, deliveries, i + 1);
+    delivery_refines_replay(deliveries, i, n);
+    delivery_refines_replay(deliveries, i + 1, n);
+    if let Some(request) = deliveries[i] {
+        assert(stored(deliveries, i + 1) == Some(request.proposed));
+    }
+    assert forall|k: int| i < k <= n implies authorized(phase(#[trigger] journal(leases, deliveries, k))) by {
+        before_sweep(leases, deliveries, k);
+        delivery_refines_replay(deliveries, i + 1, k);
+        delivery_refines_replay(deliveries, k, n);
+    }
+    i
+}
+
+
+/// Before the permanent seal, every deadline read from the journal
+/// comes from the first actually installed settlement for that span.
+/// No later observation, delayed write or failed request changes it.
+proof fn settlement_from_delivery<D>(
+    leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>, n: int, row: Row<D>, deadline: D,
+) -> (source: int)
+    requires
+        0 <= n <= deliveries.len() == leases.len(),
+        issued_history(deliveries),
+        !(lease_before(leases, n) is Sealed),
+        journal(leases, deliveries, n) == Some(row),
+        row.state == Settled(deadline),
+    ensures
+        0 <= source < n,
+        deliveries[source] matches Some(request)
+            && request.expected == journal(leases, deliveries, source)
+            && (request.edit matches Edit::Settle(span, until)
+                && until == deadline && valid(span) && refines(row.extent, span))
+            && request.proposed.state == Settled(deadline)
+            && journal(leases, deliveries, source + 1) == Some(request.proposed),
+        journal(leases, deliveries, source) matches Some(before) && !(before.state is Withdrawn),
+        forall|k: int| 0 <= k <= source ==>
+            !(phase(#[trigger] journal(leases, deliveries, k)) matches Some(Settled(_))),
+        forall|k: int| source < k <= n ==>
+            phase(#[trigger] journal(leases, deliveries, k)) == Some(Settled(deadline)),
+{
+    assert forall|i: int| 0 <= i < n implies !#[trigger] swept(leases, i) by {
+        if swept(leases, i) { sealed_lease_cannot_reopen(leases, i, n); }
+    }
+    before_sweep(leases, deliveries, n);
+    delivery_refines_replay(deliveries, n, n);
+    let edits = committed(deliveries, n);
+    let ordinal = settlement_source(edits, edits.len() as int, row, deadline);
+    let i = committed_source(deliveries, n, ordinal);
+    before_sweep(leases, deliveries, i);
+    before_sweep(leases, deliveries, i + 1);
+    delivery_refines_replay(deliveries, i, n);
+    delivery_refines_replay(deliveries, i + 1, n);
+    if let Some(request) = deliveries[i] {
+        assert(stored(deliveries, i + 1) == Some(request.proposed));
+    }
+    assert forall|k: int| 0 <= k <= i implies
+        !(phase(#[trigger] journal(leases, deliveries, k)) matches Some(Settled(_))) by {
+        before_sweep(leases, deliveries, k);
+        delivery_refines_replay(deliveries, k, i);
+        delivery_refines_replay(deliveries, k, n);
+    }
+    assert forall|k: int| i < k <= n implies
+        phase(#[trigger] journal(leases, deliveries, k)) == Some(Settled(deadline)) by {
+        before_sweep(leases, deliveries, k);
+        delivery_refines_replay(deliveries, i + 1, k);
+        delivery_refines_replay(deliveries, k, n);
+    }
+    i
+}
+
+
+/// The source theorem applies both to a retry that changes the row and
+/// to the next retry that reuses it. The same schedule can recreate a
+/// superficially prepared row after disposal without a live permit.
+#[verifier::spinoff_prover]
+proof fn registration_survives_lost_reply_but_not_sweep(span: SegmentExtent)
+    requires valid(span),
+{
+    let first = fixed_span(span, First(0));
+    let shared = fixed_span(span, Shared);
+    let create = Proposal { expected: None, edit: Edit::Send(span, Live::Prepared), proposed: first };
+    let compete = Proposal { expected: Some(first), edit: Edit::Send(span, Live::Retry), proposed: shared };
+    let deliveries = seq![
+        Some(create), None, Some(compete), None, None, None, None, None, Some(create), None,
+    ];
+    let leases = seq![
+        LeaseEvent::Other, LeaseEvent::CreateOpen, LeaseEvent::Other, LeaseEvent::Read, LeaseEvent::Other,
+        LeaseEvent::Read, LeaseEvent::Seal, LeaseEvent::Sweep, LeaseEvent::Other, LeaseEvent::Read,
+    ];
+    assert(issued(create) && issued(compete));
+    assert forall|i: int| 0 <= i < deliveries.len() implies (
+        #[trigger] deliveries[i] matches Some(request) ==> issued(request)) by {
+        assert(deliveries[i] == Some(create) || deliveries[i] == Some(compete) || deliveries[i] is None);
+    }
+    reveal_with_fuel(lease_before, 11);
+    reveal_with_fuel(journal, 11);
+    assert(registration(journal(leases, deliveries, 2), deliveries[2], span, Live::Retry, shared));
+    assert(proves_open(lease_before(leases, 3), leases[3]));
+    let i = prepared_delivery_before_send(leases, deliveries, 2, 3, span, Live::Retry, shared);
+    assert(i == 0);
+    assert(registration(journal(leases, deliveries, 4), deliveries[4], span, Live::Retry, shared));
+    assert(proves_open(lease_before(leases, 5), leases[5]));
+    let j = prepared_delivery_before_send(leases, deliveries, 4, 5, span, Live::Retry, shared);
+    assert(j == 0);
+    assert(journal(leases, deliveries, 8) is None);
+    assert(journal(leases, deliveries, 9) == Some(first));
+    assert(!proves_open(lease_before(leases, 9), leases[9]));
 }
 
 }
