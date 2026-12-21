@@ -464,7 +464,9 @@ impl Authority {
                 LogAppend::Control
             }
         };
-        let budget = self.budget.admit(record_charges(&records), reserve, append).map_err(AttemptError::Local)?;
+        // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
+        // reset locally instead of re-fencing.
+        let budget = self.budget.admit(record_charges(&records), reserve, append).map_err(AttemptError::BeforeAppend)?;
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
             for write in &writes {
@@ -1238,7 +1240,8 @@ mod tests {
     }
 
     /// Prepares one control on a fresh writer whose retained stock is `held(total, reserve)`. On a refusal the cursor and
-    /// the charge are unchanged; on admission it answers the charged stock.
+    /// the charge are unchanged and the writer, failing the attempt, stays serving; on admission it answers the charged
+    /// stock.
     async fn prepare_control_at(
         held: impl FnOnce(u64, u64) -> u64, record: Record, sections: Option<rtdb_history::Entry>,
     ) -> (u64, std::result::Result<u64, Anomaly>) {
@@ -1257,12 +1260,15 @@ mod tests {
         }
         match authority.prepare(vec![write], 0).await {
             Ok(_) => (held, Ok(authority.budget.retained_bytes)),
-            Err(AttemptError::Local(refusal)) => {
+            Err(AttemptError::BeforeAppend(refusal)) => {
                 assert_eq!(authority.next, first);
                 assert_eq!(authority.budget.retained_bytes, held);
-                (held, Err(refusal))
+                let failed = writer.writes().append_failed(AttemptError::BeforeAppend(refusal)).await;
+                assert!(!writer.seat.phase.recovering(), "a refusal that sends nothing costs no recovery");
+                assert!(writer.seat.phase.serving().is_some());
+                (held, Err(failed))
             }
-            Err(_) => panic!("a log budget refusal is local"),
+            Err(_) => panic!("a log budget refusal is definite and unsent"),
         }
     }
 
@@ -1303,7 +1309,8 @@ mod tests {
 
     #[tokio::test]
     async fn owed_controls_keep_the_headroom_above_the_client_ceiling() {
-        for (record, sections) in [(Record::Beacon, None), (ended(), None)] {
+        let released = rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "cursor".into() }).unwrap();
+        for (record, sections) in [(Record::Beacon, None), (ended(), None), (Record::Beacon, Some(released))] {
             let (held, prepared) = prepare_control_at(above_client_ceiling, record, sections).await;
             assert!(prepared.expect("owed control work is admitted above the client ceiling") > held);
         }

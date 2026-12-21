@@ -20,7 +20,10 @@ that the owed bytes and the flush cycle fit `T / 4 - r`.
 namespace RTDB.Writer.LogHeadroom
 
 /-- `LogAppend`, lowest ceiling first.
-`client` holds application batches, history pin placements and renewals, and turn reservations and redemptions. -/
+`client` holds application batches, history pin placements and renewals (a cursor pin's acknowledgement advance
+included), and turn reservations and redemptions.
+A refusal (`run` answering `none`) is definite and unsent: it takes no position and leaves the stock, so a writer
+serving at its prefix resets locally rather than re-fencing; nothing here models recovery. -/
 inductive Class where
   | client
   | control
