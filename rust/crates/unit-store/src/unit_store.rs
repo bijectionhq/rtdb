@@ -2304,6 +2304,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_torn_source_or_stored_unit_never_adopts_the_original_output() {
+        use std::io::Write;
+
+        let (raw, store, _) = store().await;
+        let key = ObjectKey::new("~objects/a/torn-retry").unwrap();
+        let name = name(&key);
+        let mut source = tempfile::NamedTempFile::new().unwrap();
+        source.write_all(&vec![6; (1 << 20) + 32]).unwrap();
+        store.untagged_publication(LINEAGE)
+            .put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await.unwrap();
+        let retry = store.untagged_publication(LINEAGE);
+
+        source.reopen().unwrap().set_len(1 << 20).unwrap();
+        assert!(matches!(
+            retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
+            Err(Error::ConflictingObject(_))
+        ));
+
+        std::fs::write(source.path(), vec![6; (1 << 20) + 32]).unwrap();
+        let mut sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
+        sealed.truncate(sealed.len() - 1);
+        raw.delete(&key).await.unwrap();
+        raw.put(&key, Bytes::from(sealed)).await.unwrap();
+        assert!(matches!(
+            retry.put_unit_file(&name, &rtdb_layout::FIXED, source.path()).await,
+            Err(Error::CorruptUnit { .. })
+        ));
+        assert!(store.read_object(&key, ObjectRead::Whole).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn swapped_sealed_outputs_with_equal_layouts_authenticate_under_neither_name() {
+        let (raw, store, _) = store().await;
+        let data = ObjectKey::new("~objects/a/0").unwrap();
+        let metadata = ObjectKey::new("~objects/a/1").unwrap();
+        let data_bytes = Bytes::from_static(b"material rows");
+        let metadata_bytes = Bytes::from_static(b"receipt index");
+        let publication = store.untagged_publication(LINEAGE);
+        publication.put_unit(&name(&data), &rtdb_layout::FIXED, data_bytes.clone()).await.unwrap();
+        publication.put_unit(&name(&metadata), &rtdb_layout::FIXED, metadata_bytes.clone()).await.unwrap();
+
+        let sealed_data = raw.read_object(&data, ObjectRead::Whole).await.unwrap();
+        let sealed_metadata = raw.read_object(&metadata, ObjectRead::Whole).await.unwrap();
+        assert_eq!(sealed_data.len(), sealed_metadata.len());
+        raw.delete(&data).await.unwrap();
+        raw.delete(&metadata).await.unwrap();
+        raw.put(&data, sealed_metadata).await.unwrap();
+        raw.put(&metadata, sealed_data).await.unwrap();
+
+        assert!(store.read_object(&data, ObjectRead::Whole).await.is_err());
+        assert!(store.read_object(&metadata, ObjectRead::Whole).await.is_err());
+        let retry = store.untagged_publication(LINEAGE);
+        assert!(retry.put_unit(&name(&data), &rtdb_layout::FIXED, data_bytes).await.is_err());
+        assert!(retry.put_unit(&name(&metadata), &rtdb_layout::FIXED, metadata_bytes).await.is_err());
+    }
+
+    #[tokio::test]
     async fn a_provider_opened_store_keeps_units_immutable_objects_and_registers_in_their_own_spaces() {
         let (blob, store, spaces, _) = provider_store().await;
         let ctx = ReadContext::foreground();
