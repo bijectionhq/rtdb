@@ -68,7 +68,10 @@
 -- Catching up through eighteen permits a full dispatch, while an incomplete extra query discards an earlier bound.
 -- A lost reply can hide a synced advance before the change is published.
 -- After member one trims and reopens and member two loses its slot, member three can still open eighteen until its delayed trim takes effect.
--- That last advance preserves nineteen through twenty-two on member one and does not attest physical unlink.
+-- At the covered rewrite the register read uses the same pool, database, segment, version, epoch, generation six and checkpoint eighteen.
+-- A stale sample fails despite delivery of the full key, and a current read alone supplies no key.
+-- The repaired one-member trim admits a distinct session at eighteen and a third tenure on the surviving pair before any wipe.
+-- Delayed trim on member three preserves nineteen through twenty-two on member one and does not attest physical unlink.
 -- The ordinary L0 catalog still requires direct access to both file descriptors for a direct read.
 -- Custody groups leave RTDB per cross-pass X13.
 

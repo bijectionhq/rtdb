@@ -78,6 +78,9 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
   [TrimCompletion](../../verification/rtdb/RTDB/System/Multi/TrimCompletion.lean) links the projected WAL base to the one-member advance in `silent_sync`.
   In `ordinary_round` the same full query allows a delayed advance on three after two is lost and one restarts.
   The last direct source for eighteen disappears, while one retains nineteen through twenty-two.
+  [RegisteredTrim](../../verification/rtdb/RTDB/System/Multi/RegisteredTrim.lean) uses the generation-six winner, its exact receiver key, and the fresh session at revision nine.
+  The repaired pair supports the next opening before any wipe.
+  The incarnation-to-numeric database mapping, sampled authority, scope authentication and actual storage outcomes remain external.
   Native recovery still needs faithful WAL replay and separate evidence for the sealed predecessor and its archive gates.
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.
 * **Disposal and reopen.** RTDB `writer/src/pipeline/flush.rs` (`drop_prepared_segments`) rechecks the seat, root and protected predecessor boundary for rolled segments.
