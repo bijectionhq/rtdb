@@ -275,9 +275,10 @@ actual delivered pages. -/
 theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : Nat → E → Option R)
     (decode : E → Option (Published D)) (interpret : D → M)
     (log : List E) (pages : List (Tail.Reply log)) (limit epoch : Nat)
-    {target floor last anchor : Nat} {passes : List (Tail.PassReply log)} {future : Bool}
+    {target floor last anchor : Nat} {passes : List (Tail.PassReply log)} {future : Bool} {stop : Option Nat}
     {e : Edges (Published D) Unit} {basis : Option (Edges (Published D) Unit)} (image : Installed D)
-    (loaded : Tail.readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages))
+    (loaded : Tail.readRetained target limit 1 0 (.target target) [] passes = some (floor, last, pages, stop))
+    (futureOnly : ∀ position, stop = some position → target < position)
     (representable : last < 2 ^ 64)
     (published : ∀ row ∈ pages.flatMap Tail.Reply.reads, ∀ p, decode row.entry = some p →
       p.through < row.position ∧ interpret p.fold = F.run (log.take p.through))
@@ -291,7 +292,7 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     let out := suffix.map (fun x => (x.position, x.entry))
     let reader : Reader M := ⟨through, epoch, interpret image.fold⟩
     let recovered := replay F reader (out.map (Tail.deliver epoch))
-    Tail.extent (floor - 1) target rows.length none = .complete clipped.length ∧
+    Tail.extent (floor - 1) target rows.length stop = .complete clipped.length ∧
       rows.length = last - (floor - 1) ∧ clipped.length = target - (floor - 1) ∧
       out.length = target - through ∧ passes.length ≤ last + 2 ∧
       Tail.decoded passes + (passes.filterMap Tail.PassReply.trimmed).length ≤ last ∧
@@ -305,8 +306,10 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
       Tail.receipts answer out = (inOrder log epoch (through + 1) (target - through)).filterMap
         (fun d => answer d.position d.entry) := by
   intro rows clipped through suffix out reader recovered
-  obtain ⟨lo, hi, reached, covered, bounded, cost, decoded, low, high, discarded⟩ :=
+  obtain ⟨lo, hi, _, covered, bounded, cost, decoded, low, high, discarded⟩ :=
     Tail.retained_range loaded
+  obtain ⟨cut, release, _⟩ := Tail.retained_extent loaded representable
+  have reached := cut.mpr futureOnly
   obtain ⟨_, positions, least, most⟩ := Tail.covered_range _ _ _ pages covered bounded
   have size : rows.length = last - (floor - 1) := by
     simpa only [List.length_map, List.length_range'] using congrArg List.length positions
@@ -322,9 +325,8 @@ theorem selected_replay {E M R : Type} [DecidableEq D] (F : Fold E M) (answer : 
     omega
   refine ⟨?_, size, trimmed, by rw [show out = _ from rfl, List.length_map, length], cost,
     decoded, low, high, by rwa [size], by omega, by omega, ?_⟩
-  · rw [size, trimmed]
-    simp only [Tail.extent, show floor - 1 + (last - (floor - 1)) = last by omega,
-      show floor - 1 ≤ target by omega, representable, reached, and_self, ↓reduceIte]
+  · rw [trimmed]
+    simpa only [ite_eq_left reached] using release
   have backed : ∀ r ∈ rows, Tail.Backed log r := by
     intro r mem
     obtain ⟨p, _, read⟩ := List.mem_flatMap.mp mem
@@ -371,16 +373,18 @@ theorem selected_sharp {M : Type} [DecidableEq D]
     (F : Fold (Option (Published D)) M) (priorLog : List (Option (Published D)))
     (root : D) (encode : M → D) (interpret : D → M)
     (roundtrip : ∀ m, interpret (encode m) = m)
-    (frontier losses epoch : Nat) (time : Int) (fits : priorLog.length < 2 ^ 62) :
+    (frontier losses epoch : Nat) (time : Int) (fits : priorLog.length < 2 ^ 62)
+    (hidden : List (Option (Published D))) :
     let target := priorLog.length
     let pub : Published D := ⟨target, frontier, time, root, encode (F.run priorLog)⟩
-    let history := priorLog ++ [some pub]
+    let history := (priorLog ++ [some pub]) ++ hidden
+    let stop := if hidden.isEmpty then none else some (target + 2)
     let image : Installed D := ⟨topPage + target, root, root, pub.fold, frontier, time⟩
     let edge : Edges (Published D) Unit := ⟨pub, target, target, []⟩
     ∃ (passes : List (Tail.PassReply history)) (last : Tail.Reply history)
       (attempts : List (Option (Tail.Response history))),
       Tail.readRetained target 1 1 0 (.target target) [] passes =
-        some (target + 1, target + 1, [last]) ∧
+        some (target + 1, target + 1, [last], stop) ∧
       (native target target (announcements id last.reads)).answer =
         .image target true edge (some edge) ∧
       image.seq < 2 ^ 64 ∧ accepts image pub = true ∧
@@ -389,9 +393,9 @@ theorem selected_sharp {M : Type} [DecidableEq D]
       passes.length = (target + 1) + 2 ∧ attempts.filterMap id = Tail.responses passes ∧
       (attempts.filter Option.isNone).length = losses ∧
       attempts.length = (target + 1) + 1 + losses := by
-  intro target pub history image edge
+  intro target pub history stop image edge
   obtain ⟨passes, last, attempts, loaded, row, work⟩ :=
-    Tail.retained_sharp priorLog (some pub) losses
+    Tail.retained_sharp priorLog (some pub) losses hidden
   have found : (native target target (announcements id last.reads)).answer =
       .image target true edge (some edge) := by
     rw [row]
@@ -412,13 +416,13 @@ theorem selected_sharp {M : Type} [DecidableEq D]
     change some pub = some p at named
     have := Option.some.inj named
     subst p
-    simp [history, pub, target, roundtrip]
+    simp [history, pub, target, roundtrip, List.append_assoc]
   have selected : (native (target + 1 - 1) target
       (announcements id ([last].flatMap Tail.Reply.reads))).answer =
       .image target true edge (some edge) := by simpa using found
   have fitsLast : target + 1 < 2 ^ 64 := by unfold target; omega
   have result := selected_replay F (fun _ _ => (none : Option Unit)) id interpret
-    history [last] 1 epoch image loaded fitsLast published selected accepted
+    history [last] 1 epoch image loaded (by split <;> simp) fitsLast published selected accepted
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, held, _⟩ := result
   refine ⟨passes, last, attempts, loaded, found, real, accepted, ?_, work⟩
   simpa [edge, pub, target, replay] using held

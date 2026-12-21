@@ -1457,7 +1457,7 @@ Handing off an interrupted replay requires adjacency to the applied state, a sto
 The links for `extent` and `resumable` connect those decisions to `Tail.interrupted_handoff`.
 `Tail.release_iff` characterizes success for both warm and cold readers.
 
-`Tail.readRetained` consumes the nonempty page replies and the end, trim or empty reply of each pass, computing the next obligation and the retained vector.
+`Tail.readRetained` consumes the nonempty page replies and the end, trim, extension or empty reply of each pass, computing the next obligation and the retained vector.
 `Tail.empty_pass_iff` requires a positive request, a valid empty header and permission from both the captured and serving stands.
 `Tail.serving_stand_necessary` separates the decisions under weak quorum evidence, including the missing-reply case.
 This separator does not establish that a quorum can supply such a reply after an authentic seal.
@@ -1471,23 +1471,27 @@ The provider must respect the request limit and supply authentic contiguous posi
 Logkeeper `verification/verus/read_page/laws.rs` at `0215f506173edcae015be34a714e9bd4d72e2169` proves the response shape for the supplied cut.
 These upstream results are references only.
 The asynchronous cut, quorum provenance and record projection still require a cross-repository proof.
-`Tail.retained_range` derives a completed drain and its final page cover from the same successful run.
+`Tail.retained_range` derives the final page cover for both completed and interrupted drains.
+`Tail.retained_extent` derives the exact clipping or interruption decision from that run.
+`Tail.extension_boundary` captures head six, discards a partial read on trim, then encounters the unsupported fourth frame.
+It distinguishes requests for three and four, reached and unreached anchors, and refuses repeated or skipped extension positions.
 All delivered pages split into discarded attempts followed by exactly the returned pages.
 For final cut `c`, the total decoded frame count including discarded attempts plus the number of trim restarts is at most `c`.
 With a per-page limit `k`, every `p` nonempty replies from these attempts contribute at least `p` and at most `p * k` decoded frames.
 `Tail.decoded_once` proves that every decoded position, including discarded ones, occurs at most once in the original order.
 The same positions name the same entries across any writer change that extends the shared history.
 `Tail.trimmed_restart` witnesses a partial read whose evidence must survive a genuine trim and a stale floor that cannot restart it.
-`Tail.work_under_loss` counts nonempty page responses, trim reports and the optional terminal empty probe.
+`Tail.work_under_loss` counts nonempty page responses, trim reports and the optional terminal empty probe or extension.
+An extension is charged separately even when a local decoder discovered it within a nonempty page.
 If the transport retries a lost reply without advancing the reader, the request count equals the visible response count plus losses and is at most `c + 1 + losses`.
 Inserting arbitrarily many losses preserves the response sequence, so no finite bound on attempts follows without a loss bound.
 `Tail.retained_sharp` reaches all three upper bounds at once for every positive final cut and every loss count.
-The reader skips one trimmed position per attempt, obtains a single record from a sealed segment and ends on the empty active segment.
+The reader skips one trimmed position per attempt, obtains a single record from a sealed segment and ends on the empty active segment or the unsupported first record of an arbitrary suffix.
 `CheckpointReadback.selected_sharp` instantiates that record as a delayed publication of the requested prefix.
 It constructs the exact image and admission basis, checks that the top-page address fits and proves the reader holds the requested fold.
 The construction assumes an encoding that round-trips the summary and a prefix length below the two reserved tag bits.
 The model does not bound physical reads, internal replication or retries that abandon the entire invocation.
-`CheckpointReadback.selected_replay` composes this computation with publication selection, physical readback, clipping and suffix replay.
+`CheckpointReadback.selected_replay` composes this computation with publication selection, physical readback, clipping and suffix replay when all reported extensions lie beyond the target.
 It gives the exact final position and fold, every ordered suffix receipt with its original ordinal, the lengths decoded and replayed and the page and pass bounds.
 Its publication premise concerns each published cut, even when the announcement is delivered after the target.
 The decoder, correspondence of the stored digest with the published fold, identity of the log and page evidence remain trusted inputs.

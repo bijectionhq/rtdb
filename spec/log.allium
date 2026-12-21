@@ -748,12 +748,16 @@ rule DurablePrefixCuts {
     -- A bare end of iteration supplies no evidence of an empty segment (RTDB.Recovery.Tail.empty_pass_iff, serving_stand_necessary).
     -- A zero-length target at a floor predecessor therefore requires a probe before completion.
     -- On any completed drain, the final cut covers the requested target and every captured obligation.
+    -- An unsupported record may stop only at the first unread position of the current request.
+    -- Only a stop beyond the target permits clipping to the requested prefix.
+    -- A stop within the target requires interruption, and handoff requires reaching the selected anchor (RTDB.Recovery.Tail.retained_extent, extension_boundary).
     -- Including discarded attempts, at most final cut + 2 passes run (RTDB.Log.Retained.completed).
     -- The returned pages are the exact suffix after discarded reads, and decoded frames plus successful trim restarts never exceed the final cut (RTDB.Recovery.Tail.retained_range).
     -- All decoded positions strictly increase and keep the same entries under any extension of the log, including a change of writer (RTDB.Recovery.Tail.decoded_once).
-    -- Count one response for each nonempty delivered page, each trim and the optional terminal empty probe.
+    -- Count one response for each nonempty delivered page, each trim and the optional terminal empty probe or extension.
+    -- Count an extension separately even when decoding failed within the last nonempty response.
     -- With L lost replies retried without advancing the reader, at most final cut + 1 + L requests suffice and no bound independent of losses exists (RTDB.Recovery.Tail.work_under_loss).
-    -- At every positive final cut, one trace attains the pass, decode-plus-trim and request bounds simultaneously for every L (RTDB.Recovery.Tail.retained_sharp).
+    -- At every positive final cut, a trace attains all three bounds for every L with either terminal outcome (RTDB.Recovery.Tail.retained_sharp).
     -- That trace can open a delayed publication of the entire requested prefix at every representable top-page address (RTDB.Recovery.CheckpointReadback.selected_sharp).
     -- The model excludes physical provider work and waiting for the storage service.
     -- Follower applied: a follower applies only records its Logkeeper reads served, so at most the commit evidence, and it may run ahead of the writer's applied cut while the writer has not yet observed that group's quorum (P10.3).
