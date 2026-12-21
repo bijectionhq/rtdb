@@ -57,18 +57,37 @@ private structure Point (R : Type) where
   sync : AppendOp (List R) → Nat → Option Nat
   run : HistoryRun hash [] id s wf sync
 
+private def Point.Next (a b : Point R) : Prop :=
+  HistoryStep hash [] a.s a.wf a.sync b.s b.wf b.sync
+
 private structure Path (a : Point R) where
   b : Point R
   steps : HistoryRunSteps hash [] a.s a.wf a.sync b.s b.wf b.sync
+  cut : Nat → Point R
+  doneAt : ∀ i, b.s.now ≤ i → cut i = b
+  edge : ∀ i, a.s.now ≤ i → i < b.s.now → (cut i).Next (cut (i+1))
 
-private def start (a : Point R) : Path a := ⟨a, .refl _ _⟩
+private def start (a : Point R) : Path a :=
+  ⟨a, .refl _ _, fun _ => a, fun _ _ => rfl, fun _ lo hi => False.elim (Nat.not_lt.mpr lo hi)⟩
 
 variable {a : Point R}
 
 private def push (x : Path a) {s : State R} {wf : WriterFaithfulTenure s}
     {sync : AppendOp (List R) → Nat → Option Nat}
     (h : HistoryStep hash [] x.b.s x.b.wf x.b.sync s wf sync) : Path a :=
-  ⟨⟨s, wf, sync, x.b.run.extend ((HistoryRunSteps.refl _ _).tail h)⟩, x.steps.tail h⟩
+  let b : Point R := ⟨s, wf, sync, x.b.run.extend ((HistoryRunSteps.refl _ _).tail h)⟩
+  let cut := fun i => if i ≤ x.b.s.now then x.cut i else b
+  have tick : b.s.now = x.b.s.now + 1 := h.tick
+  ⟨b, x.steps.tail h, cut,
+    fun i hi => if_neg (show ¬ i ≤ x.b.s.now by omega), by
+      intro i lo hi
+      unfold cut
+      rw [if_pos (show i ≤ x.b.s.now by omega)]
+      by_cases earlier : i < x.b.s.now
+      · rw [if_pos (show i + 1 ≤ x.b.s.now from earlier)]
+        exact x.edge i lo earlier
+      rw [if_neg (show ¬ i + 1 ≤ x.b.s.now by omega), x.doneAt i (Nat.le_of_not_lt earlier)]
+      exact h⟩
 
 private def initial (row : Nat → R) : Point R :=
   ⟨Sys.init (fun _ => row 0) (fun _ _ => row 0),
@@ -275,8 +294,10 @@ private def votes3 : Path (initial row) :=
   let u := accept y 2 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
   accept u 2 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
 
-private def before : Point R :=
-  (commit (votes3 row) 3 rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl _) (Nat.le_refl _)).b
+private def throughThree : Path (initial row) :=
+  commit (votes3 row) 3 rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl _) (Nat.le_refl _)
+
+private def before : Point R := (throughThree row).b
 
 def fact1 : Fact Nat := ⟨1, 1, votes, 8, .writer⟩
 def fact3 : Fact Nat := ⟨1, 3, votes, 15, .writer⟩
@@ -381,6 +402,99 @@ def line : Log.Logkeeper.Timeline hash [] id (states row) where
 
 theorem ack3 : fact3 ∈ (states row 0).facts := List.mem_cons_self
 theorem ack6 : fact6 ∈ (states row 15).facts := List.mem_cons_self
+
+/-- Cuts count completed keeper transitions, including creation.
+The second path starts at the *same* point that closed the first. -/
+private def nativePoint (n : Nat) : Point R :=
+  if n < 16 then (throughThree row).cut n else (later row).cut n
+
+private theorem nextPoint {n : Nat} (h : n < 33) :
+    (nativePoint row n).Next (nativePoint row (n+1)) := by
+  unfold nativePoint
+  by_cases early : n + 1 < 16
+  · rw [if_pos (show n < 16 by omega), if_pos early]
+    exact (throughThree row).edge n (Nat.zero_le _) early
+  rw [if_neg early]
+  by_cases last : n < 16
+  · rw [if_pos last]
+    have eq : n = 15 := by omega
+    subst n
+    exact (throughThree row).edge 15 (Nat.zero_le _) (show 15 < 16 by decide)
+  rw [if_neg last]
+  exact (later row).edge n (Nat.le_of_not_lt last) h
+
+private theorem finished {n : Nat} (h : 33 ≤ n) : nativePoint row n = (later row).b := by
+  unfold nativePoint
+  rw [if_neg (show ¬ n < 16 by omega)]
+  exact (later row).doneAt n h
+
+def native (n : Nat) : Sys Nat Nat R Nat := (nativePoint row n).s
+
+/-- Only the terminal extension stutters.
+Projection onto another participant can insert further reflexive intervals. -/
+def nativeLine : Log.Logkeeper.Timeline hash [] id (native row) where
+  prefixAt n := ⟨(nativePoint row n).wf, (nativePoint row n).sync, (nativePoint row n).run⟩
+  adjacent n := by
+    change HistoryRunSteps hash [] (nativePoint row n).s (nativePoint row n).wf
+      (nativePoint row n).sync (nativePoint row (n+1)).s (nativePoint row (n+1)).wf
+      (nativePoint row (n+1)).sync
+    by_cases h : n < 33
+    · exact (HistoryRunSteps.refl _ _).tail (nextPoint row h)
+    rw [finished row (Nat.le_of_not_lt h), finished row (show 33 ≤ n + 1 by omega)]
+    exact .refl _ _
+
+theorem native_step {n : Nat} (h : n < 33) :
+    HistoryStep hash [] (native row n) ((nativeLine row).prefixAt n).tenure
+      ((nativeLine row).prefixAt n).sync (native row (n+1))
+      ((nativeLine row).prefixAt (n+1)).tenure ((nativeLine row).prefixAt (n+1)).sync :=
+  nextPoint row h
+
+theorem native_now {n : Nat} (h : n ≤ 33) : (native row n).now = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact (native_step row h).tick.trans (congrArg Nat.succ (ih (by omega)))
+
+theorem native_ticket {n k p : Nat} (h : n < 33)
+    (hg : (native row (n+1)).gen 1 = some genesis) (lo : 1 ≤ p)
+    (old : (native row n).aacc k 1 < p) (held : p ≤ (native row (n+1)).aacc k 1) :
+    (∀ d, ((nativeLine row).prefixAt n).sync ⟨1, p, d⟩ k = none) ∧
+    ((nativeLine row).prefixAt (n+1)).sync
+      ⟨1, p, chainTo hash [] ((native row (n+1)).log 1) p⟩ k = some n := by
+  obtain ⟨absent, ticket⟩ := (native_step row h).sync_crossing inj
+    ((nativeLine row).prefixAt n).rooted.syncTrace hg lo old held
+  exact ⟨absent, ticket.trans (congrArg some (native_now row (Nat.le_of_lt h)))⟩
+
+theorem native_empty : (native row 0).facts = [] ∧ (native row 0).wlen 1 = 0 := ⟨rfl, rfl⟩
+
+theorem native_writes :
+    (native row 6).log 1 1 = row 1 ∧ (native row 10).log 1 2 = row 2 ∧
+    (native row 11).log 1 3 = row 3 ∧ (native row 24).log 1 4 = row 4 ∧
+    (native row 25).log 1 5 = row 5 ∧ (native row 26).log 1 6 = row 6 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem native_three : native row 16 = states row 0 := rfl
+theorem native_six : native row 33 = states row 15 := rfl
+
+theorem native_before_three : fact3 ∉ (native row 15).facts := by
+  change fact3 ∉ [fact1]
+  simp [fact3, fact1]
+
+theorem native_before_six : fact6 ∉ (native row 32).facts := by
+  change fact6 ∉ [fact3, fact1]
+  simp [fact6, fact3, fact1]
+
+/-- Every sample has already passed a cut at which both holders have
+accepted through three but the writer has yet to record the fact. -/
+theorem sample_not_start (t : Nat) : states row t ≠ native row 0 ∧ states row t ≠ native row 15 := by
+  have seen := (((line row).interval (Nat.zero_le t)).syncExtends inj
+    ((line row).prefixAt 0).rooted.syncTrace).keepsFacts fact3 (ack3 row)
+  constructor
+  · intro eq
+    rw [eq, (native_empty row).1] at seen
+    cases seen
+  · intro eq
+    rw [eq] at seen
+    exact native_before_three row seen
 
 section Packets
 
