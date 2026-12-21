@@ -1,6 +1,7 @@
 import RTDB.Core.ChangePosting
 import RTDB.Query.TypedRange
 import RTDB.Read.EpochView
+import RTDB.Query.RangeObservation
 
 set_option autoImplicit false
 
@@ -352,6 +353,38 @@ theorem two_ids :
     validate q initialCut rival = some false ∧
     route q both = [(10, 1), (10, 2)] := by decide_cbv
 
+/-- Compare the opening with and without the ordered suffix at the
+same predecessor coordinates. The opening can contain tied rows.
+The checked turn supplies the absence of writes, even for later pages.
+It supplies neither an earlier clock nor an authenticated opening. -/
+theorem epoch_append_pages (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int)
+    (made : judge (project (suffix.map Event.tx)) (checkedTurn suffix t) = .append tx)
+    (q : OrderedGuard) (seed : GuardCut) (cuts : List GuardCut) (n : Nat) :
+    let base := { seed with systemAt := t.predecessor.pos, clock := t.predecessor.time }
+    let now := { base with log := base.log ++ (snapshot suffix t.predecessor base.scope).log }
+    protectedPages q base now cuts n := by
+  intro base now
+  apply (heldPages_validate_iff q base now cuts n).mp
+  have quiet := ((epoch_append_iff suffix t tx).mp made).2
+  simp [now, snapshot, quiet]
+
+/-- The same successful checked turn can span an expiry without a put.
+Only the second tied row expires, and another still follows it. -/
+theorem epoch_clock_separates :
+    let q := { threshold 10 with limit := 1 }
+    let old := { initialCut with
+      log := [1, 2, 3].map fun id => (id, ⟨1, ⟨0, 1⟩, .put 10⟩)
+      expires := fun id => if id = 2 then some 2 else none }
+    let turn := order 10 ⟨1, 1, 2⟩ 10
+    let now := { old with clock := turn.predecessor.time }
+    judge (project []) (checkedTurn [] turn) = .append ⟨turn.request, 2, 3, .applied 10, [], 2⟩ ∧
+    validate q old now = some true ∧
+    heldPages q old 2 ≠ heldPages q now 2 := by
+  dsimp only
+  exact ⟨rfl, by decide_cbv, by decide_cbv⟩
+
+#print axioms epoch_append_pages
+#print axioms epoch_clock_separates
 #print axioms epoch_append_iff
 #print axioms epoch_append_sound
 #print axioms empty_submit_pair

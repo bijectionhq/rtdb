@@ -88,6 +88,101 @@ theorem continuation_eq (q : OrderedGuard) (a b next : GuardCut)
       (nextGuard q b).map (fun r => retainedAnswer r next) := by
   simp only [nextGuard, same]
 
+/-- Each cut is supplied only after admission. Unused offers are ignored
+as soon as the last answer has no successor. -/
+def admittedPages (q : OrderedGuard) : List GuardCut → List (Nat × List (Hit × Nat) × Bool)
+  | [] => []
+  | c :: cs => retainedAnswer q c :: match nextGuard q c with
+    | none => []
+    | some r => admittedPages r cs
+
+/-- Substitution before any common sequence of fresh requests, including
+immediate stop. The future need not agree with either opening. -/
+theorem fresh_pages (q : OrderedGuard) (a b : GuardCut) (future : List GuardCut)
+    (same : retainedAnswer q a = retainedAnswer q b) :
+    admittedPages q (a :: future) = admittedPages q (b :: future) := by
+  simp only [admittedPages, nextGuard, same]
+
+def heldPages (q : OrderedGuard) (c : GuardCut) (requests : Nat) :=
+  admittedPages q (List.replicate requests c)
+
+/-- Check precisely the requests issued at the original cut. No validation
+of a successor is owed after exhaustion or cancellation. -/
+def protectedPages (q : OrderedGuard) (old now : GuardCut) (cuts : List GuardCut) : Nat → Prop
+  | 0 => True
+  | n + 1 => validatePath q old now cuts = some true ∧
+      ∀ r, nextGuard q old = some r → protectedPages r old now cuts n
+
+theorem validatePath_answer_iff (q : OrderedGuard) (old now : GuardCut) (cuts : List GuardCut) :
+    validatePath q old now cuts = some true ↔ retainedAnswer q old = retainedAnswer q now := by
+  rw [indexed_path_iff]
+  simp only [retainedAnswer, Prod.mk.injEq, route, RTDB.Recovery.OrderedIndex.indexed_eq_scan, literal]
+
+/-- Endpoints may have different lookaheads and different alarm paths.
+For a held enumeration each reached page needs its own protection. -/
+theorem heldPages_validate_iff (q : OrderedGuard) (old now : GuardCut) (cuts : List GuardCut)
+    (n : Nat) : heldPages q old n = heldPages q now n ↔ protectedPages q old now cuts n := by
+  induction n generalizing q with
+  | zero => simp [heldPages, admittedPages, protectedPages]
+  | succ n ih =>
+    simp only [heldPages, List.replicate_succ, admittedPages, List.cons.injEq, protectedPages,
+      validatePath_answer_iff]
+    by_cases same : retainedAnswer q old = retainedAnswer q now
+    · have step : nextGuard q old = nextGuard q now := by simp only [nextGuard, same]
+      rw [← step]
+      cases next : nextGuard q old with
+      | none => simp [same]
+      | some r => simpa [same, heldPages] using ih r
+    · simp [same]
+
+/-- The conservative writer reads histories. The correspondence needed
+here is local to a changed visible image in either direction. A single
+history containing its key must explain the change by a later write or
+a crossed boundary, possibly on a different version of that IID. -/
+theorem protected_history_pages (q : OrderedGuard) (old now : GuardCut)
+    (histories : List (List Version)) (n : Nat)
+    (scope : old.scope = now.scope)
+    (valid : validRange (some q.lower) (some q.upper) old.systemAt old.clock now.clock histories)
+    (explain : ∀ a b, (a = old ∧ b = now) ∨ (a = now ∧ b = old) →
+      ∀ h ∈ images q a, insideRun q h.1 = true →
+        (h ∉ images q b ∨ a.payload h.2 ≠ b.payload h.2) →
+        ∃ history ∈ histories, h.1 ∈ history.filterMap Version.key ∧
+          ∃ v ∈ history, later old.systemAt old.clock v ∨
+            RTDB.Writer.SessionClaim.boundary old.clock now.clock v) :
+    heldPages q old n = heldPages q now n := by
+  apply (heldPages_validate_iff q old now [] n).mpr
+  suffices all : ∀ cursor, protectedPages { q with cursor := cursor } old now [] n from
+    all q.cursor
+  induction n with
+  | zero => intro cursor; exact True.intro
+  | succ n ih =>
+    intro cursor
+    let r := { q with cursor := cursor }
+    have quiet (a b : GuardCut) (ends : (a = old ∧ b = now) ∨ (a = now ∧ b = old)) :
+        touches r (route r old)[r.limit]? a b = false := by
+      cases alarm : touches r (route r old)[r.limit]? a b with
+      | false => rfl
+      | true =>
+        simp only [touches, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq,
+          captured] at alarm
+        obtain ⟨h, image, ⟨⟨inside, _⟩, _⟩, changed⟩ := alarm
+        obtain ⟨history, mem, key, v, seen, cause⟩ := explain a b ends h image inside changed
+        have within : q.lower ≤ h.1 ∧ h.1 < q.upper := of_decide_eq_true inside
+        have stable := valid history mem ⟨h.1, key, within⟩ v seen
+        exact False.elim (cause.elim stable.1 stable.2)
+    constructor
+    · change validatePath r old now [] = some true
+      simp [validatePath, scope, fired, quiet old now (.inl ⟨rfl, rfl⟩),
+        quiet now old (.inr ⟨rfl, rfl⟩)]
+    · intro s step
+      change nextGuard r old = some s at step
+      simp only [nextGuard] at step
+      split at step
+      · obtain ⟨row, _, eq⟩ := Option.map_eq_some_iff.mp step
+        subst s
+        exact ih (some row.1)
+      · contradiction
+
 /-- At fixed valid time a pending conservative claim needs just historical
 range membership per edited IID and the incoming keys, including keyless
 edits to former members. Advancing time still needs boundary evidence. -/
@@ -166,6 +261,68 @@ theorem conservative_tie_conflict :
     RTDB.Writer.SessionClaim.touchesRange, RTDB.Writer.SessionClaim.keyInRange,
     later, RTDB.Writer.SessionClaim.boundary, RTDB.Writer.SessionClaim.crosses]
 
+/-- A common fresh suffix is interchangeable. Switching the held cut
+instead separates on request two, even with no change to the more bit
+of the opening answer. Reopening the old system and clock on the
+extended log still enumerates the original two rows. -/
+theorem tied_pages (future : List GuardCut) :
+    let q := { threshold 10 with limit := 1 }
+    let old := appendTie inserted 3
+    let now := appendTie old 2
+    let pinned := { now with systemAt := old.systemAt, clock := old.clock }
+    admittedPages q (old :: future) = admittedPages q (now :: future) ∧
+    heldPages q old 3 = heldPages q pinned 3 ∧
+    heldPages q old 2 ≠ heldPages q now 2 ∧
+    ¬ protectedPages q old now [] 2 := by
+  dsimp only
+  have different : heldPages { threshold 10 with limit := 1 } (appendTie inserted 3) 2 ≠
+      heldPages { threshold 10 with limit := 1 } (appendTie (appendTie inserted 3) 2) 2 := by
+    decide_cbv
+  refine ⟨fresh_pages _ _ _ future tied_insertion.1, by decide_cbv, different, ?_⟩
+  rw [← heldPages_validate_iff]
+  exact different
+
+/-- Even retaining the first extra hit and observing a quiet first
+frontier misses an insertion strictly after that hit. The second page
+also agrees, including its more bit. -/
+theorem quiet_first_frontier :
+    let q := { threshold 10 with limit := 1 }
+    let old := appendTie (appendTie inserted 2) 4
+    let now := appendTie old 3
+    (route q old)[q.limit]? = some (10, 2) ∧
+    (route q now)[q.limit]? = some (10, 2) ∧
+    fired q (route q old)[q.limit]? now old [] = false ∧
+    heldPages q old 2 = heldPages q now 2 ∧
+    heldPages q old 3 ≠ heldPages q now 3 := by
+  dsimp only
+  exact ⟨by decide_cbv, by decide_cbv, by decide_cbv, by decide_cbv, by decide_cbv⟩
+
+/-- The excluded upper endpoint can acquire a new IID while both
+the writer claim and the complete two-page observation survive. -/
+theorem disjoint_pages :
+    let q := { threshold 10 with limit := 1 }
+    let old := appendTie inserted 3
+    let now := { old with
+      log := old.log ++ [(2, ⟨4, ⟨0, 1⟩, .put 12⟩)]
+      systemAt := 4
+      clock := 4 }
+    validRange (some q.lower) (some q.upper) old.systemAt old.clock now.clock
+      (singlePutHistories now) ∧
+    heldPages q old 3 = heldPages q now 3 := by
+  dsimp only
+  refine ⟨?_, by decide_cbv⟩
+  simp [singlePutHistories, appendTie, inserted, initialCut, threshold, validRange,
+    RTDB.Writer.SessionClaim.validHistory, RTDB.Writer.SessionClaim.touches,
+    RTDB.Writer.SessionClaim.touchesRange, RTDB.Writer.SessionClaim.keyInRange,
+    later, RTDB.Writer.SessionClaim.boundary, RTDB.Writer.SessionClaim.crosses]
+
+#print axioms disjoint_pages
+#print axioms fresh_pages
+#print axioms validatePath_answer_iff
+#print axioms heldPages_validate_iff
+#print axioms protected_history_pages
+#print axioms tied_pages
+#print axioms quiet_first_frontier
 #print axioms validatePath_replay
 #print axioms retainedAnswer_iff
 #print axioms suffix_route
