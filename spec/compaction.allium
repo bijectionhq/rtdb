@@ -140,6 +140,9 @@ rule ExecuteAndPublishCompaction {
     -- The worker publishes the uploaded keys before the writer claims the successor tail, checks lease margin and rereads the issuer ledgers.
     -- A newer ledger end blocks append even when both input descriptors still match.
     -- Closing the two input lifetimes neither disposes of their objects nor establishes a new covered root.
+    -- In the ordinary clock projection, controls alone leave the last data write unchanged through installation.
+    -- Opening the replacement requires its own registered header, table index and accessible output.
+    -- Keeping that output cannot satisfy a held predecessor root after loss of its tail.
     -- Merge outputs preserve answers at every admitted basis (CompactionPreservesAnswers).
     -- A merge reads a catalog page view through its authenticated base and patch pages.
     -- For a lossless two-file merge, preserve the order of tied operations, receipt occupancy and withdrawal dependencies.
