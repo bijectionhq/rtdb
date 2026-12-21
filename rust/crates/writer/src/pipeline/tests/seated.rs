@@ -3769,23 +3769,33 @@ async fn a_fenced_empty_segment_cannot_establish_a_current_receipt_answer() {
     assert_eq!(database.head().cut(), before);
 }
 
-#[test]
-fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
+#[tokio::test]
+async fn a_fenced_refresh_probes_only_at_the_exact_predecessor() {
     use crate::pipeline::refresh::{AfterFailure, Refresh};
+    use rtdb_tx::replay::SegmentStart;
 
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut database = wake(&cell, &handle, cold).await;
+    database.apply_transaction(&put(1, 1, "before")).await.unwrap();
+    let won = reseal(&cell, &mut database).await;
+    let segment = won.segment();
+    let at = segment.genesis.predecessor_end().0;
+    assert!(at > 0);
     let write = Refresh::Write.start(true, false).unwrap();
-    let active = Some((10, SegmentId(7)));
+    let active = Some((SegmentStart::of(&segment.genesis), segment.id));
     let failed = |head| write.failed("fenced", true, Some(head), active);
-    assert!(matches!(failed(9), AfterFailure::Probe(SegmentId(7))));
-    for head in [0, 8, 10, u64::MAX] {
+    assert!(matches!(failed(at), AfterFailure::Probe(id) if id == segment.id));
+    for head in [0, at - 1, segment.genesis.base.0, u64::MAX] {
         assert!(matches!(failed(head), AfterFailure::Withdraw(Ok(()))));
     }
     let idle = Refresh::Write.start(false, false).unwrap();
-    assert!(matches!(idle.failed("fenced", true, Some(9), active), AfterFailure::Withdraw(Ok(()))));
-    assert!(matches!(write.failed("fenced", true, Some(9), None::<(u64, SegmentId)>),
+    assert!(matches!(idle.failed("fenced", true, Some(at), active), AfterFailure::Withdraw(Ok(()))));
+    assert!(matches!(write.failed("fenced", true, Some(at), None::<(SegmentStart, SegmentId)>),
         AfterFailure::Withdraw(Ok(()))));
     assert!(matches!(write.failed("fenced", true, None, active), AfterFailure::Stop("fenced")));
-    assert!(matches!(write.failed("other", false, Some(9), active), AfterFailure::Stop("other")));
+    assert!(matches!(write.failed("other", false, Some(at), active), AfterFailure::Stop("other")));
 }
 
 #[tokio::test]

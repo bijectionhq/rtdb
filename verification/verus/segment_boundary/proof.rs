@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_tx;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;
@@ -13,6 +14,9 @@ mod replay_order;
 mod selection;
 #[path = "../../../rust/crates/tx/src/replay/cut.rs"]
 mod cut;
+pub mod replay {
+    pub use crate::cut::{SegmentOpening, SegmentStart};
+}
 #[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
 mod refresh;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]

@@ -3,7 +3,7 @@ use crate::coord::{Lsn, Version};
 use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Misplaced, SegmentOpening};
 use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
-use crate::refresh::{empty_at, AfterFailure, Refresh};
+use crate::refresh::{AfterFailure, Refresh};
 use crate::replay_order::{Pass, following, page_limit, page_start, retained_retry};
 use crate::sections::FlushCut;
 use crate::standing::{Standing, Attempt};
@@ -74,8 +74,9 @@ pub fn opening_at_prefix(
     applied: Lsn, base: Lsn, through_tx: Option<Version>,
     position: Version, root: Option<Version>, before: bool,
 ) {
-    let empty = empty_at(applied.0, base.0);
-    let first = FrameSegment::First { boundary: Some(applied) };
+    let start = crate::cut::segment_start(base, true);
+    let empty = matches!(start.opening(applied), Some(SegmentOpening::Boundary(_)));
+    let first = start.locate(base);
     let cut = FlushCut::Boundary { end: applied, through_tx };
     let opened = first.replay(&cut, base, position, root, before);
     assert(empty == (opened is Ok));
@@ -91,7 +92,7 @@ pub fn emitted_boundary(
     position: Version, root: Option<Version>, before: bool,
 ) {
     let start = crate::cut::segment_start(base, continues);
-    let adjacent = empty_at(applied.0, base.0);
+    let ghost adjacent = applied.0 + 1 == base.0;
     let opening = start.opening(applied);
     assert((opening matches Some(SegmentOpening::Boundary(_))) == (adjacent && continues));
     assert((opening == Some(SegmentOpening::Beacon)) == (adjacent && !continues));
@@ -137,13 +138,17 @@ pub fn admission(serving: bool, recovering: bool) {
 // writer could append there would itself pass the reader's cut check.
 pub fn failed_refresh<E, S: Copy>(
     request: Refresh, serving: bool, recovering: bool, error: E, fenced: bool,
-    applied: Option<u64>, active: Option<(u64, S)>, position: Version,
+    applied: Option<u64>, active: Option<(u64, S)>, continues: bool, position: Version,
 ) {
     let Some(purpose) = request.start(serving, recovering) else {
         assert(request is Current && recovering);
         return;
     };
-    let result = purpose.failed(error, fenced, applied, active);
+    let observed = match active {
+        Some((base, seat)) => Some((crate::cut::segment_start(Lsn(base), continues), seat)),
+        None => None,
+    };
+    let result = purpose.failed(error, fenced, applied, observed);
     assert((result is Stop) == (!fenced || applied is None));
     if !fenced || applied.is_none() {
         assert(result == AfterFailure::Stop(error));
@@ -152,10 +157,15 @@ pub fn failed_refresh<E, S: Copy>(
     let end = Lsn(applied.unwrap());
     let probe = match active {
         Some((base, seat)) => {
-            let first = FrameSegment::First { boundary: Some(end) };
-            let cut = FlushCut::Boundary { end, through_tx: None };
-            let trial = first.replay(&cut, Lsn(base), position, None, false);
-            if trial.is_ok() { Some(seat) } else { None }
+            let start = crate::cut::segment_start(Lsn(base), continues);
+            if continues {
+                let first = start.locate(Lsn(base));
+                let cut = FlushCut::Boundary { end, through_tx: None };
+                let trial = first.replay(&cut, Lsn(base), position, None, false);
+                if trial.is_ok() { Some(seat) } else { None }
+            } else if matches!(start.opening(end), Some(SegmentOpening::Beacon)) {
+                Some(seat)
+            } else { None }
         }
         None => None,
     };
@@ -196,7 +206,7 @@ fn selected_status<T, E>(
 // neither the cause, the retry delay nor the original Busy code.
 pub fn failed_lookup<T, E, S>(
     serving: bool, recovering: bool, error: E, diagnostics: Diagnostics, missing: bool,
-    fenced: bool, applied: Option<u64>, active: Option<(u64, S)>,
+    fenced: bool, applied: Option<u64>, active: Option<(crate::cut::SegmentStart, S)>,
 ) {
     let refusal = (error, diagnostics);
     let refreshed = match Refresh::Current.start(serving, recovering) {

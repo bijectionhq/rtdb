@@ -2265,7 +2265,7 @@ rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Phy
 rust/crates/fold-persisted/src/catalog/readback.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/writer/src/flush_cut.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the frozen transaction against the file publication version	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller rechecks the active segment and live prefix against the promised boundary end before appending	design	active
-rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Checked predecessor adjacency, refresh admission, exact error transfer, withdrawal and expiry probe (opening_at_prefix, admission, failed_refresh)	design	active
+rust/crates/writer/src/pipeline/refresh.rs	segment_boundary	verus	keep	r-w2-fold	Shared segment opening for expiry probe, refresh admission, exact error transfer and withdrawal (opening_at_prefix, admission, failed_refresh)	design	active
 rust/crates/writer/src/pipeline/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the applied prefix and current segment genesis to choose a boundary or beacon	design	active
 rust/crates/writer/src/pipeline/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller supplies occupancy and recovery before replay and the applied position, serving seat and segment for a failed refresh	design	active
 rust/crates/value/src/error/diagnostics.rs	segment_boundary	verus	keep	r-w2-fold	Prior uncertainty is set without changing the retry delay or carried Busy code (failed_lookup)	design	active

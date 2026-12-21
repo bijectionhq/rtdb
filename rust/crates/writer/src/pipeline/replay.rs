@@ -10,7 +10,7 @@ use std::sync::Arc;
 use logkeeper_contract::{Head, Lsn};
 use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
-use rtdb_tx::replay::{Committed, ReplayError};
+use rtdb_tx::replay::{Committed, ReplayError, SegmentStart};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
 
 use super::{WriterCore, refresh::{AfterFailure, Refresh}, seat::{Health, WriterMode}};
@@ -48,7 +48,7 @@ impl WriterCore {
             let applied = self.seat.phase.prefix().map(|state| state.head.0);
             let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
                 let stand = seat.stand();
-                (stand.segment.genesis.base.0, (seat, stand.segment.id))
+                (SegmentStart::of(&stand.segment.genesis), (seat, stand.segment.id))
             });
             let withdrawal = match purpose.failed(error, fenced, applied, active) {
                 AfterFailure::Stop(error) => return Err(error),

@@ -57,6 +57,7 @@ class NativeDecisions(ShellCase):
         for before, after in (
             ("let applied = self.seat.phase.prefix().map(|state| state.head.0);", "let applied = Some(0);"),
             ("self.seat.phase.serving().and(self.db_log.seat())", "self.db_log.seat()"),
+            ("SegmentStart::of(&stand.segment.genesis)", "SegmentStart::of(&another.genesis)"),
             ("purpose.failed(error, fenced, applied, active)", "purpose.failed(error, true, applied, active)"),
             ("AfterFailure::Withdraw(result) => Some(result)", "AfterFailure::Withdraw(_) => Some(Ok(()))"),
             ("if segment == expected", "if segment != expected"),

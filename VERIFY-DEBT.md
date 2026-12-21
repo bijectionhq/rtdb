@@ -1249,3 +1249,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(changes): read a feed place at its pinned rows when every interest of it pins row ids.
   Not compiled or run: `cargo test --locked -p rtdb-adapter-server --lib a_place_pins_its_rows_only_while_every_interest_of_it_pins_one` and `cargo test --locked -p rtdb-host --test session_serving adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_table_feed`.
   The page still walks the place's in-memory postings in the window; only the opened histories shrink to the pinned rows.
+- refactor(writer): decide fenced probes from the segment opening.
+  Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
+  The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.

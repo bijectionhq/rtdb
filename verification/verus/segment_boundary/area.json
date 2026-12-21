@@ -37,7 +37,6 @@
     "proof::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
     "proof::laws::selected_status": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
-    "proof::refresh::empty_at": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
     "proof::laws::failed_refresh": "verification/verus/segment_boundary/laws.rs",
@@ -374,8 +373,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "if empty_at(head, base) => AfterFailure::Probe(seat)",
-          "replace": "if head < base => AfterFailure::Probe(seat)"
+          "find": "matches!(start.opening(Lsn(head)), Some(SegmentOpening::Boundary(_) | SegmentOpening::Beacon))",
+          "replace": "!matches!(start.opening(Lsn(head)), Some(SegmentOpening::Written))"
         }
       ],
       "expect": [
@@ -391,13 +390,13 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "if empty_at(head, base) => AfterFailure::Probe(seat)",
-          "replace": "if head < base => AfterFailure::Probe(seat)"
+          "find": "matches!(start.opening(Lsn(head)), Some(SegmentOpening::Boundary(_) | SegmentOpening::Beacon))",
+          "replace": "!matches!(start.opening(Lsn(head)), Some(SegmentOpening::Written))"
         },
         {
           "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "applied->Some_0 + 1 == base",
-          "replace": "applied->Some_0 < base"
+          "find": "applied->Some_0 + 1 == start.genesis().0",
+          "replace": "applied->Some_0 < start.genesis().0"
         }
       ],
       "expect": [
@@ -490,15 +489,15 @@
       "defect": "Treat every earlier prefix as the end of the sealed segment.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "Some(next) if next == base",
-          "replace": "Some(next) if next <= base"
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if replay_order::following(applied.0) != Some(self.base.0) { return None; }",
+          "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "function": "empty_at",
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "opening",
           "category": "postcondition not satisfied"
         }
       ]
@@ -507,14 +506,14 @@
       "defect": "Change both writer code and contract to admit a gap that would fail replay.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "Some(next) if next == base",
-          "replace": "Some(next) if next <= base"
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if replay_order::following(applied.0) != Some(self.base.0) { return None; }",
+          "replace": ""
         },
         {
-          "file": "rust/crates/writer/src/pipeline/refresh.rs",
-          "find": "out == (applied + 1 == base),",
-          "replace": "out == (applied + 1 <= base),"
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "else if applied.0 + 1 != self.genesis().0 { None }",
+          "replace": ""
         }
       ],
       "expect": [
@@ -524,9 +523,19 @@
           "category": "assertion failed"
         },
         {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "boundary",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "rust/crates/writer/src/pipeline/refresh.rs",
           "function": "failed",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_refresh",
+          "category": "assertion failed"
         },
         {
           "file": "verification/verus/segment_boundary/laws.rs",
