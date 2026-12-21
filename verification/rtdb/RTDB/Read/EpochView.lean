@@ -1,5 +1,6 @@
 import Logkeeper.Catalog
 import RTDB.Read.CutView
+import RTDB.Core.Resolve
 
 set_option autoImplicit false
 
@@ -207,5 +208,104 @@ theorem changed_unique (entries : List (Nat × Nat)) (mask : Fin entries.length 
     mask = fun i => (entries.get i).2 ≠ (entries.get i).1 := by
   funext i
   exact propext ((exactMask i).trans (changed_iff entries i))
+
+section Submit
+open RTDB.Core.Resolve.Retained
+
+variable {A K : Type}
+
+/-- Checked coordinates only. The lookup is partial at the selected predecessor.
+A missing domain, unsupported shape, exhausted coordinate or ancestor-dependent
+erasure cannot furnish an equality. Observe-only payloads remain outside this
+projection, which concerns permission to record, not refusal diagnostics. -/
+def commitHit (atHead : K → Option Nat) (expected : List (K × Nat)) : Bool :=
+  expected.all fun p => match atHead p.1 with
+    | none => false
+    | some n => Logkeeper.Catalog.CutView.admitted ⟨n, p.2, p.2⟩
+
+theorem commitHit_iff (atHead : K → Option Nat) (expected : List (K × Nat)) :
+    commitHit atHead expected = true ↔ ∀ p ∈ expected, atHead p.1 = some p.2 := by
+  unfold commitHit
+  rw [List.all_eq_true]
+  constructor
+  · intro pwise p mem
+    have h := pwise p mem
+    cases obs : atHead p.1 with
+    | none => simp [obs] at h
+    | some n =>
+      rw [obs] at h
+      exact congrArg some ((epoch_view_iff n p.2).mp h)
+  · intro eq p mem
+    rw [eq p mem]
+    exact (epoch_view_iff p.2 p.2).mpr rfl
+
+/-- Specialize the existing ordered turn's fresh result, leaving the slot,
+pending set, receipt read, clock and window untouched. This is the recording
+projection of retry_transaction / require_fresh_premises and
+submit_ordered_with_epochs. A refusal here contributes no transaction. -/
+def withEpochs (t : Turn A) (lookup : Predecessor → K → Option Nat)
+    (expected : List (K × Nat)) : Turn A :=
+  { t with result := if commitHit (lookup t.predecessor) expected then t.result else none }
+
+theorem commit_append_iff (s : State A) (t : Turn A) (tx : Tx A)
+    (lookup : Predecessor → K → Option Nat) (expected : List (K × Nat)) :
+    judge s (withEpochs t lookup expected) = .append tx ↔
+      judge s t = .append tx ∧ ∀ p ∈ expected, lookup t.predecessor p.1 = some p.2 := by
+  rw [← commitHit_iff]
+  cases hit : commitHit (lookup t.predecessor) expected with
+  | true => simp [withEpochs, hit]
+  | false =>
+    constructor
+    · intro made
+      have result := (judge_append _ _ _ made).2.2.2.2.2.1
+      simp [withEpochs, hit] at result
+    · simp
+
+/-- Recover both the bounded fresh slot and the exact prefetch cut from
+an append. No client-supplied claim of absence or freshness is needed. -/
+theorem commit_predecessor (s : State A) (t : Turn A) (tx : Tx A)
+    (lookup : Predecessor → K → Option Nat) (expected : List (K × Nat))
+    (made : judge s (withEpochs t lookup expected) = .append tx) :
+    freshAt s tx.request.slot tx.admittedAt t.window ∧
+    ∃ r, t.reads = some r ∧ r.slot = tx.request.slot ∧ r.cut = t.predecessor ∧
+      ∀ p ∈ expected, lookup r.cut p.1 = some p.2 := by
+  obtain ⟨issued, hit⟩ := (commit_append_iff s t tx lookup expected).mp made
+  obtain ⟨r, reads, cut, slot, _⟩ := ordered_read s t tx issued
+  refine ⟨(judge_append s t tx issued).2.2.2.2.2.2.2.2, r, reads, slot, cut, ?_⟩
+  rw [cut]
+  exact hit
+
+theorem commit_join (s : State A) (t : Turn A) (lookup : Predecessor → K → Option Nat)
+    (expected : List (K × Nat)) (pending : t.request.slot ∈ t.pending) :
+    judge s (withEpochs t lookup expected) = .join := by
+  have wait : t.pending.any (joins t.request.slot) = true :=
+    List.any_eq_true.mpr ⟨t.request.slot, pending, by simp [joins]⟩
+  simp [judge, withEpochs, wait]
+
+/-- After settlement even unavailable epoch coordinates leave an exact
+live retry's original answer unchanged. Disclosure remains a later check. -/
+theorem commit_replay (s : State A) (first retry : Turn A) (tx : Tx A)
+    (lookup : Predecessor → K → Option Nat) (expected : List (K × Nat))
+    (made : judge s first = .append tx) (same : retry.request = tx.request)
+    (clear : retry.pending.any (joins retry.request.slot) = false)
+    (ready : retry.ready (step s (.tx tx)) = true)
+    (live : lapsed s.floor tx.request.slot tx.time retry.retention = false) :
+    judge (step s (.tx tx)) (withEpochs retry lookup expected) = .answer (.original tx.pos tx.decision) := by
+  have freshSlot := (judge_append s first tx made).2.2.2.2.2.2.2.2
+  have prior := «exact» s tx retry.retention freshSlot.1 live
+  rw [← same] at prior
+  have usable : (withEpochs retry lookup expected).ready (step s (.tx tx)) = true := ready
+  unfold judge
+  rw [usable]
+  simp [withEpochs, clear, prior]
+
+theorem staged_and_partial_distinguish :
+    commitHit (fun _ : Nat => some 1) [(0, 1)] = true ∧
+    commitHit (fun _ : Nat => some 2) [(0, 1)] = false ∧
+    commitHit (fun k : Nat => if k = 0 then some 1 else none) [(0, 1), (1, 0)] = false ∧
+    commitHit (fun k : Nat => if k = 0 then some 1 else none) [(0, 1)] = true := by
+  decide
+
+end Submit
 
 end RTDB.Read.EpochView

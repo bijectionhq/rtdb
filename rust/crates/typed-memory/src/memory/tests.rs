@@ -1034,7 +1034,10 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
     let mut child = parent.fork([2; 16], parent.head, [8; 32], None).unwrap();
     apply(&mut child, 3, vec![census_put(b"p3", 3, b"unit/child")]);
     let since = child.head;
+    let local = child.structural_epochs().erasure;
     apply(&mut parent, 4, vec![erase_unit(b"unit/ada")]);
+    assert_eq!(child.structural_epochs().erasure, local);
+    assert_eq!(child.head, since);
     child.purge(Timestamp(5)).unwrap();
     assert!(matches!(unchanged_guard(&mut child, 6, &filtered_at(b"p2", "occupied"), since), Ok(Evidence::Validated { .. })));
     assert_eq!(unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
@@ -1048,6 +1051,12 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
         ops: Vec::new(), alternative: None, within: None,
     };
     let scope = DecisionVisibility::unrestricted();
+    let expected = rtdb_value::epochs::EpochExpectation::new(None, Some(local), vec![]).unwrap();
+    let attempt = request(8, vec![affected.clone()]);
+    assert!(matches!(child.submit_ordered_with_epochs(
+        &attempt, [4; 32], &scope, Timestamp(8), &reservation::Order::default(), None, None, Some(&expected),
+    ), Err(rtdb_value::epochs::EpochRefusal::Refused(_))));
+    assert_eq!(child.retry_route([4; 32], &attempt.retry_key, None), RetryRoute::Fresh);
     assert_eq!(child.submit(&request(8, vec![clear.clone(), future.clone(), affected.clone()]), [4; 32], &scope, Timestamp(8)),
         Err(Refusal::BasisAfterPredecessor { guard: 1, predecessor }));
     assert_eq!(child.submit(&request(9, vec![clear, affected, future]), [4; 32], &scope, Timestamp(9)),
@@ -5265,6 +5274,12 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let later_yield = reservation::Order { attempt: Some(&first.ticket) };
     let neither = reservation::Order::default();
     let predecessor = db.cut();
+    let stale = rtdb_value::epochs::EpochExpectation::new(Some(0), None, vec![]).unwrap();
+    assert!(matches!(db.submit_ordered_with_epochs(
+        &write(7), writer, &visibility, Timestamp(5), &later_yield, None, None, Some(&stale),
+    ), Err(rtdb_value::epochs::EpochRefusal::Mismatch(_))));
+    assert_eq!(db.cut(), predecessor);
+    assert_eq!(db.retry_route(writer, &write(7).retry_key, None), RetryRoute::Fresh);
     assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
         SubmitOrder::Deferred { until: Timestamp(9) }));
     assert_eq!(db.cut(), predecessor);
@@ -5286,7 +5301,9 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
         SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
     assert_eq!(db.cut(), predecessor);
-    let SubmitOrder::Settled(replay) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield)
+    let Ok(SubmitOrder::Settled(replay)) = db.submit_ordered_with_epochs(
+        &write(5), writer, &visibility, Timestamp(15), &early_yield, None, None, Some(&stale),
+    )
     else { panic!("the settled submission replays after its turn lapses"); };
     assert_eq!(replay, original);
     let different_stamp = cover(1);
@@ -8415,6 +8432,16 @@ mod structural_epochs {
 
         let replanned = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &expect(&[("control", None, Some(2))])).unwrap();
         assert!(matches!(replanned, SubmitOrder::Settled(Evidence::Applied { .. })), "the refusal recorded no receipt");
+    }
+
+    #[test]
+    fn a_closed_family_cannot_supply_a_fresh_mismatch() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![define("notes", None)]);
+        db.seal().unwrap();
+        let stale = EpochExpectation::new(Some(0), None, vec![]).unwrap();
+        assert!(matches!(submit_expecting(&mut db, 2, 2, vec![put_in("notes", 1, "late")], &stale),
+            Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable))));
     }
 
     #[test]

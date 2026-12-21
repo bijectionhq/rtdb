@@ -217,7 +217,7 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
-    if frame.client_admission_tag.is_some() || frame.generation_lease.is_some() {
+    if frame.client_admission_tag.is_some() || frame.generation_lease.is_some() || request.expect_epochs.is_some() {
         return Err(DataSubmitError::RequiresOrderedControl);
     }
     if frame.database != writer.database {
@@ -232,6 +232,9 @@ pub fn lower_data_submit(
 
 /// Decode a part under a publication target that admission has already decoded.
 pub fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
+    if request.expect_epochs.is_some() {
+        return Err(DataSubmitError::RequiresOrderedControl);
+    }
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
@@ -1036,6 +1039,15 @@ mod tests {
             assert_eq!(wire.rows.len(), 2);
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len()).unwrap(), submit);
+            let guarded = proto::SubmitRequest {
+                expect_epochs: Some(proto::EpochExpectation { catalog: Some(7), ..Default::default() }),
+                ..wire
+            };
+            let bytes = guarded.encoded_len();
+            let order = DecodedSubmit::decode(&guarded, bytes).unwrap().order.unwrap();
+            assert_eq!(order.epochs.unwrap().catalog, Some(7));
+            assert!(matches!(lower_data_submit(&binding, &guarded, bytes), Err(DataSubmitError::RequiresOrderedControl)));
+            assert!(matches!(lower_publication_part(&guarded, bytes), Err(DataSubmitError::RequiresOrderedControl)));
         }
     }
 

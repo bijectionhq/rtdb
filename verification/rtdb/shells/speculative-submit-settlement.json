@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for mut work in queued \\{\\s*work\\.observe_queue\\(deciding\\);\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\), &mut deferred\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.seat\\.phase\\.writer\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\)\\) \\{\\s*drop\\(work\\.prefetched\\.take\\(\\)\\);\\s*joined\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
+        "the queued retry joins a deciding key before any fresh basis check": "(?s)async fn stage_batch\\(.*?for mut work in queued \\{\\s*work\\.observe_queue\\(deciding\\);\\s*let key = work\\.key\\(\\);\\s*if keys\\.contains\\(&key\\) \\{\\s*Box::pin\\(stage_distinct_batch\\(database, staged, joined, std::mem::take\\(&mut distinct\\), &mut deferred\\)\\)\\.await;\\s*keys\\.clear\\(\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if database\\.seat\\.phase\\.writer\\(\\)\\.is_some_and\\(\\|writer\\| writer\\.pipeline\\.is_deciding\\(&key\\)\\) \\{\\s*drop\\(work\\.prefetched\\.take\\(\\)\\);\\s*joined\\.0\\.entry\\(key\\)\\.or_default\\(\\)\\.push\\(work\\);"
       }
     },
     {
@@ -14,7 +14,8 @@
       ],
       "require": {
         "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal": "async fn resolve_serial_transaction\\([^)]*\\) -> Result<SerialReceipt> \\{\\s*let refreshed = if request\\.validates_only\\(\\) \\{ self\\.refresh\\(\\)\\.await \\} else \\{ self\\.refresh_for_write\\(\\)\\.await \\};\\s*refreshed\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if let Some\\(receipt\\) = self\\.retry_transaction\\(request, order, premises, None\\)\\.await\\? \\{\\s*return self\\.finish_transaction_replay\\(receipt\\)\\.await;",
-        "the fresh typed order checks its serving scope": "TransactionOrder::Typed \\{ epoch, grant, scope, require_dedicated_turn \\} => \\{\\s*if let Some\\(scope\\) = scope \\{\\s*self\\.require_scope_in_pool\\(scope\\.epoch, scope\\.pool\\.as_deref\\(\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
+        "later epoch checks cannot share the wave predecessor": "if index != 0 && input\\.premises\\.epochs\\.is_some\\(\\) \\{ break; \\}",
+        "the fresh typed order checks its serving scope": "TransactionOrder::Typed \\{ epoch, grant, scope, require_dedicated_turn \\} => \\{\\s*if let Some\\(scope\\) = scope \\{\\s*Box::pin\\(self\\.require_scope_in_pool\\(scope\\.epoch, scope\\.pool\\.as_deref\\(\\)\\)\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;"
       }
     },
     {
@@ -22,6 +23,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
+        "fresh epochs require the serving pipeline predecessor": "if let Some\\(expected\\) = premises\\.epochs \\{\\s*(?://[^\\n]*\\n\\s*)*let writer = self\\.seat\\.phase\\.serving\\(\\)\\.ok_or_else\\(\\|\\| no_writer\\(\\)\\.with_prior_use_unknown\\(\\)\\)\\?;\\s*writer\\.pipeline\\.meta\\(\\)\\.index\\(\\)\\.check_structural_epochs\\(expected\\)\\s*\\.map_err\\(rtdb_fold_persisted::history::EpochRefusal::into_anomaly\\)\\?;",
         "an ended basis preserves the typed reason with an indeterminate key effect": "(?s)fn require_fresh_premises\\(.*?return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),\\s*\"The speculative basis generation ended\"\\)\\.with_prior_use_unknown\\(\\)\\);"
       }
     },

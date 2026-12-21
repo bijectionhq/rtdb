@@ -808,13 +808,13 @@ impl Writes<'_> {
             {
                 break;
             }
-            if !matches!(self.database.check_local_turn(request, reservation_now), Ok(None)) {
-                break;
-            }
             if !matches!(
                 self.database.retry_transaction(request, input.order, input.premises, Some(prepared)).await,
                 Ok(None)
             ) {
+                break;
+            }
+            if !matches!(self.database.check_local_turn(request, reservation_now), Ok(None)) {
                 break;
             }
             let Ok((mut admission, request_matched)) = self.database.write_view().admit_prepared(request, Some(prepared)) else {
@@ -1314,8 +1314,8 @@ impl WriterCore {
             Some(RetryVerdict::KeyConflict(receipt)) => Err(Box::pin(view.retry_conflict(receipt, order.authority(), request)).await),
             None => {
                 self.require_unfenced(request)?;
-                self.require_fresh_premises(premises)?;
                 self.require_fresh_transaction_order(request, order).await?;
+                self.require_fresh_premises(premises)?;
                 Ok(None)
             }
         }

@@ -2452,6 +2452,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_concurrent_retry_with_stale_epochs_joins_the_original_and_a_distinct_key_refuses() {
+        use rtdb_tx::adapter::{EpochExpectation, EpochMismatch};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let generation = database.seat.phase.serving().unwrap().pipeline.generation();
+        let writer = WriterHandle::new(database);
+        let request = put(1, 1, "same");
+        let (first, original) = work(request.clone(), epoch, generation);
+        let (mut retry, joined) = work(request.clone(), epoch, generation);
+        let (mut fresh, refused) = work(put(2, 2, "other"), epoch, generation);
+        for pending in [&mut retry, &mut fresh] {
+            let Origin::Typed { options, .. } = &mut pending.origin else { unreachable!() };
+            options.epochs = EpochExpectation::new(Some(u64::MAX - 1), None, vec![]);
+        }
+        writer.enqueue_ready_writes([
+            (first.request, first.origin), (retry.request, retry.origin), (fresh.request, fresh.origin),
+        ]).await;
+        let receipt = original.await.unwrap().unwrap().0;
+        let replay = joined.await.unwrap().unwrap().0;
+        assert!(replay.replayed);
+        assert_eq!(replay.basis, receipt.basis);
+        assert!(EpochMismatch::of_anomaly(&refused.await.unwrap().err().unwrap()).unwrap().changed.catalog);
+        writer.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn structural_epoch_refusal_leaves_the_key_fresh() {
         use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, FreshPremises};
         let cell = Cell::new();

@@ -123,8 +123,13 @@ impl MemoryDatabase {
             RetryRoute::Fresh => {}
         }
         if let Some(expected) = epochs {
-            let independent = self.erasures.lock().expect("memory erase ledger").independent(DatabaseId(self.id));
-            self.state.epochs.require(expected, independent)?;
+            if let Err(reason) = self.require_submit_scope(request, visibility) {
+                return Ok(SubmitOrder::Refused(reason));
+            }
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let id = DatabaseId(self.id);
+            if !family.open(id) { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
+            self.state.epochs.require(expected, family.independent(id))?;
         }
         let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
             Ok(turn) => turn,

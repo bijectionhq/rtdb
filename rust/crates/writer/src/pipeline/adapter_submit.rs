@@ -32,9 +32,9 @@ impl super::WriterCore {
                 "The speculative basis generation ended").with_prior_use_unknown());
         }
         if let Some(expected) = premises.epochs {
-            let head = self.seat.phase.writer().map(|writer| writer.pipeline.meta())
-                .unwrap_or_else(|| self.durable_transactions().head().meta.as_ref());
-            head.index().check_structural_epochs(expected)
+            // Only the serving pipeline has a deciding predecessor, including the staged suffix.
+            let writer = self.seat.phase.serving().ok_or_else(|| no_writer().with_prior_use_unknown())?;
+            writer.pipeline.meta().index().check_structural_epochs(expected)
                 .map_err(rtdb_fold_persisted::history::EpochRefusal::into_anomaly)?;
         }
         Ok(())

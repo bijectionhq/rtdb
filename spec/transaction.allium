@@ -1208,27 +1208,54 @@ entity TypedSubmitSession {
 
 -- Clients require `typed.submit-epochs` before replacing guards with a structural epoch expectation.
 -- A Submit may carry `expect_epochs` (spec/writer.allium `StructuralEpochs`), which travels in the request body through every relay to the serving writer.
--- The writer compares the authenticated retry key with its retained receipt first, so an exact retry of an applied submit replays its committed receipt even after unrelated or related epochs advanced.
--- With no retained receipt, a fresh decision checks the expectation against the epochs of the head it is decided over, after every earlier decision of its group is staged.
--- A domain the decision head does not declare is refused Unsupported with effect NOT_APPLIED.
--- A mismatch is refused EpochMismatch with effect NOT_APPLIED, carrying the expectation, the observed epochs and exactly the entries that differ.
--- Neither takes a position or records a receipt, so a retry under the same key after a refresh decides fresh.
--- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once.
+-- Only ordered Submit carries this premise.
+-- Lowering to a bare transaction or a publication part refuses it rather than silently dropping it.
+-- The authenticated slot is resolved before any fresh check, including after a same-key join.
+-- A live identical receipt replays subject to current disclosure, while changed, expired or redacted bodies cannot become fresh.
+-- An absent row alone proves neither route authority nor a live key window.
+-- A fresh hosted decision needs the bound serving writer and its staged predecessor, never a departed writer's durable prefix.
+-- A parallel wave stops before a later conditional member so earlier staged changes reach its comparison.
+-- Embedded admission needs the open family and the local head under exclusive order.
+-- Checked coordinates need complete support, including independent erasure when named.
+-- Observe-only entries do not test equality, but a declared domain must have the requested shape.
+-- An expectation names at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once.
+-- Unsupported and EpochMismatch take no transaction position, record no receipt and spend no dedicated turn.
+-- Independent pin settlement can still fence an armed key.
+-- A mismatch reports exactly the differing checked entries and the observations at that predecessor.
 
 entity AppendWithEpoch {
-    -- One Submit that carried an epoch expectation.
+    -- One ordering attempt, before any subsequent disclosure failure.
+    joined_pending: Boolean
     retained_receipt: Boolean
+    exact_live_retry: Boolean
+    fresh_authorized: Boolean
+    supported: Boolean
     epochs_match_decision_head: Boolean
     replayed: Boolean
+    refused_unsupported_epoch: Boolean
     refused_epoch_mismatch: Boolean
+    spent_turn: Boolean
     took_position: Boolean
+    recorded_receipt: Boolean
+
+    invariant APendingOrOccupiedSlotCannotEnterFreshAdmission {
+        (joined_pending or retained_receipt) implies not fresh_authorized
+    }
 
     invariant ARetainedReceiptReplaysBeforeAnyEpochCheck {
-        retained_receipt implies (replayed and not refused_epoch_mismatch)
+        exact_live_retry implies (retained_receipt and replayed)
+    }
+
+    invariant OnlyFreshSupportedComparisonsReportMismatch {
+        refused_epoch_mismatch == (fresh_authorized and supported and not epochs_match_decision_head)
+    }
+
+    invariant PartialSupportCannotSupplyAnEpoch {
+        refused_unsupported_epoch == (fresh_authorized and not supported)
     }
 
     invariant AFreshMismatchTakesNoPosition {
-        (not retained_receipt and not epochs_match_decision_head) implies (refused_epoch_mismatch and not took_position)
+        (took_position or recorded_receipt or spent_turn) implies (fresh_authorized and supported and epochs_match_decision_head)
     }
 }
 

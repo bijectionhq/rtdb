@@ -1426,6 +1426,35 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 }
 
 #[tokio::test]
+async fn fresh_epochs_use_the_staged_catalog_and_never_a_departed_writers_prefix() {
+    use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, FreshPremises};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let catalog = writer.head().meta.index().structural_epochs().catalog;
+    let expected = EpochExpectation::new(Some(catalog), None, vec![]).unwrap();
+    let premises = FreshPremises { generation: None, epochs: Some(&expected) };
+    let declaration = submission(&cell, &writer, 1, vec![], vec![define()]);
+    let next = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"v")]));
+    let first = stage_local(&mut writer, GuardedWrite::adapter(PRINCIPAL, declaration)).await;
+    assert_eq!(writer.head().meta.index().structural_epochs().catalog, catalog);
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let error = writer.writes().decide_one(&next, TransactionOrder::Bound { epoch }, &claims, None, premises)
+        .await.err().unwrap();
+    assert_eq!(EpochMismatch::of_anomaly(&error).unwrap().observed.catalog, catalog + 1);
+    let authority = writer.authority().unwrap();
+    writer.writes().commit_one(authority, first).await.unwrap();
+    let error = writer.writes().decide_one(&next, TransactionOrder::Bound { epoch: epoch + 1 }, &claims, None, premises)
+        .await.err().unwrap();
+    assert!(error.prior_use_unknown());
+    assert!(EpochMismatch::of_anomaly(&error).is_none());
+    writer.writes().withdraw_writer();
+    assert!(writer.require_fresh_premises(premises).unwrap_err().prior_use_unknown());
+}
+
+#[tokio::test]
 async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_clock_regression() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

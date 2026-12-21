@@ -194,6 +194,20 @@ The mutation columns stay in their original order when the resolver projects off
 `rtdb-adapter-api` publishes both message families.
 `rtdb.data.v1` serves typed tables (`rtdb_tx::typed`): declared columns over the system columns `_id`, `_place` and `_units`, native valid time, and an optional `_expires`.
 Submit and publication ingress admit exact put attachments in `Put.generation_units` and refuse the retired `Put.generation_unit` field before Protobuf decoding discards it.
+
+**Structural epochs at ordered Submit**
+
+`DecodedSubmit::decode` carries the expectation outside the retry fingerprint through `submit_decided` and every ordered attempt.
+`stage_batch` joins an in-flight key and `retry_transaction` compares the retained row before authorizing a fresh order.
+`require_fresh_premises` compares the serving pipeline's last staged metadata, or its durable metadata when the suffix is empty.
+A second epoch-bearing member cannot share a parallel wave's initial predecessor.
+`MemoryDatabase::submit_ordered_with_epochs` checks the open family and the requested coordinates before admitting a ticket.
+A failed check leaves the transaction slot unrecorded, subject to independent pin fences and key expiry.
+A staged change may cause a conservative refusal even if its append later fails.
+Only durable settlement supplies a replayable decision.
+`RTDB.Read.EpochView.commit_predecessor` specializes `Retained.judge` for checked coordinates at that predecessor.
+The correspondence assumes authenticated lookup and correct epoch production, including absent support for erasure on descendants.
+
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `sys._tables`, and a replacing definition drops the table to a new generation.
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 `typed.arm-observations` adds `Mutation.observe` to the primary operations or `Alternative.on_false`, including in staged parts.

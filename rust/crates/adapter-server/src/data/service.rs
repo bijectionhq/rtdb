@@ -3193,6 +3193,15 @@ mod tests {
         let mismatch = mismatch_of(refusal);
         assert_eq!(mismatch.observed, Some(after));
         assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed.domains, vec![0]);
+        let mut partial = guarded(3);
+        partial.expect_epochs = Some(expect(Some(base.catalog), &[(alice, Some(1)), (bob, None)]));
+        let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, partial).await else {
+            panic!("a partial expectation cannot omit a checked mismatch");
+        };
+        let mismatch = mismatch_of(refusal);
+        assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed,
+            rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] });
+        assert_eq!(mismatch.observed.unwrap().domains[1].epoch, Some(1));
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.witnessed_hi_micros, None);
         assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
