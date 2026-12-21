@@ -201,12 +201,8 @@ fn document_entries<'read, 'section>(
 fn document_candidates(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
 ) -> Result<IndexAnswer> {
-    let mut candidates = Candidates::new(partition.memory)?;
-    for entry in document_entries(read, places, partition.bounds, now) {
-        check_cancellation(partition)?;
-        candidates.insert(Iid(entry.version.iid))?;
-    }
-    candidates.finish()
+    let entries = document_entries(read, places, partition.bounds, now);
+    Candidates::from_entries(entries, partition.memory, || check_cancellation(partition))
 }
 
 /// SQL projections store raw token counts. The scalar uses the BM25 length grid.

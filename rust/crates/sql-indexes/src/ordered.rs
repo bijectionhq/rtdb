@@ -255,14 +255,7 @@ impl IndexReader for OrderedReader {
         let read = held.read();
         let entries = place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]);
         match &claim.shape {
-            ClaimShape::Narrow => {
-                let mut candidates = Candidates::new(partition.memory)?;
-                for entry in entries {
-                    check_cancellation(partition)?;
-                    candidates.insert(Iid(entry.version.iid))?;
-                }
-                candidates.finish()
-            }
+            ClaimShape::Narrow => Candidates::from_entries(entries, partition.memory, || check_cancellation(partition)),
             ClaimShape::Ordered { descending, nulls_first, .. } => {
                 let direction = Direction::new(*descending, *nulls_first);
                 ordered_answer(entries, direction, partition.memory, || check_cancellation(partition))

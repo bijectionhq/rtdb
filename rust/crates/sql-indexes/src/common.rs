@@ -167,6 +167,17 @@ pub(crate) struct Candidates {
 }
 
 impl Candidates {
+    pub(crate) fn from_entries<'a>(
+        entries: impl Iterator<Item = &'a SignedEntry>, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+    ) -> Result<IndexAnswer> {
+        let mut candidates = Self::new(memory)?;
+        for entry in entries {
+            check()?;
+            candidates.insert(Iid(entry.version.iid))?;
+        }
+        candidates.finish()
+    }
+
     pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
         Ok(Self { admission: Admission::read(memory)?, iids: BTreeSet::new() })
     }
