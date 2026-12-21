@@ -576,6 +576,31 @@ def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except Progra
   | .reject => .error .assertionFailed
   | .empty => .ok []
 
+/-- The selected byte controls the write to the very cell opened by the plan.
+The empty list is a successful alternative, distinct from a failed lookup. -/
+theorem run_inventory_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (table : List Bool) (capacity : Int64) (current : Option Int64)
+    (read : port.counter s cell = .ok current) :
+    runProgram port s (.inventory cell table capacity) =
+      (inventorySelection cell table capacity (current.getD 0)).map (fun choice =>
+        (choice.map fun next =>
+          Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)).toList) := by
+  rw [runProgram, selectedWrite, read]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+  cases inventorySelection cell table capacity (current.getD 0) <;> rfl
+
+/-- An ordinary Add has no alternative to record on a failed bound. -/
+theorem run_refusing_read (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (spec : BoundedAdd) (current : Option Int64) (read : port.counter s cell = .ok current)
+    (bounds : spec.min.toInt ≤ spec.max.toInt) :
+    runProgram port s (.boundedAdd cell spec) =
+      match spec.apply (current.getD 0) with
+      | none => .error (.counterOutOfBounds cell)
+      | some next => .ok [Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)] := by
+  rw [runProgram, boundedWrite, selectedWrite, read]
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, if_neg (not_lt.mpr bounds)]
+  cases spec.apply (current.getD 0) <;> rfl
+
 /-- The singleton condition of a live registered add, with neither arm
     carrying extra mutations. A failed opening is never a false condition. -/
 theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
