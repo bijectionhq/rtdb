@@ -845,13 +845,27 @@ async fn a_sealed_replacement_that_never_flushed_holds_its_birth_owed_erases() {
         matches!(&head.value, logkeeper_contract::Head::End { root: Some(_), .. }),
         "the replacement ends retaining its imported birth root",
     );
-    let mut sealed = cell.storage.reader_state(REPLACEMENT).await.unwrap();
-    sealed.seat_lifecycle().open_sealed_reader(cell.logs.observer(REPLACEMENT), head).await.unwrap();
-    let held = sealed.erasure_reader.current();
-    assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
-    assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
+    use crate::pipeline::seat::TerminalRead;
     let ColdRoot::Imported(imported) = cold.decode().unwrap() else { panic!("an imported birth root") };
-    assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()).unwrap(), imported.owed, "a root recovered from this history carries the debt");
+    for read in [TerminalRead::RetainedOnly, TerminalRead::EndedMember] {
+        let mut sealed = cell.storage.reader_state(REPLACEMENT).await.unwrap();
+        sealed.seat_lifecycle().open_terminal_reader(cell.logs.observer(REPLACEMENT), head.clone(), read).await.unwrap();
+        let held = sealed.erasure_reader.current();
+        assert!(held.closes(&unit), "a sealed reader admits the owed erase under the family mask");
+        assert!(!held.unresolved().is_empty(), "no writer of its own ever resolved it");
+        assert_eq!(sealed.unresolved_birth_erases(sealed.head().cut().basis.version()).unwrap(), imported.owed, "a root recovered from this history carries the debt");
+    }
+
+    let mut broken = head;
+    let logkeeper_contract::Head::End { root: Some(bytes), .. } = &mut broken.value else { unreachable!() };
+    *bytes = Default::default();
+    let mut reader = cell.storage.reader_state(REPLACEMENT).await.unwrap();
+    let error = reader.seat_lifecycle().open_terminal_reader(
+        cell.logs.observer(REPLACEMENT), broken, TerminalRead::EndedMember,
+    ).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::ROOT_MALFORMED);
+    assert!(reader.seat.opening_root.is_none());
+    assert!(reader.seat.register.is_none());
 }
 
 /// F01-2. The replacement's first writer stops before it resolves the family erase it was born owing, and the segment

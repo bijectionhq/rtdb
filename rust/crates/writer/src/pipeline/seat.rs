@@ -26,6 +26,11 @@ pub(crate) enum ReadHead {
     Recorded,
 }
 
+pub(crate) enum TerminalRead {
+    RetainedOnly,
+    EndedMember,
+}
+
 /// What [`SeatLifecycle::roll`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Roll {
@@ -693,6 +698,16 @@ impl WriterCore {
     }
 }
 
+impl WriterCore {
+    async fn hydrate_reader(&mut self, database: Uuid, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
+        let opening = OpeningRoot { root: image.decode()?, last_masking: image.last_masking };
+        let state = Committed::from_cold(
+            database, &self.catalogs, self.options.adapter_receipt_retention, &opening.root,
+        ).await?;
+        Ok((opening, state))
+    }
+}
+
 impl SeatLifecycle<'_> {
     /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk.
     pub(crate) async fn open_reader(
@@ -729,12 +744,7 @@ impl SeatLifecycle<'_> {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => return Err(Anomaly::ended()),
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
-        let last_masking = root.last_masking;
-        // Hydrate the same image that supplied the masking frontier.
-        // A Cold seat has no segment with which to repair a different cut.
-        let root = root.decode()?;
-        // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
-        let mut state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        let (opening, mut state) = database.hydrate_reader(log.database(), root).await?;
         state.set_recorded_cut(recorded_cut);
         let seated = database.db_log.seat().map(|_| &database.db_log);
         let through = match (read_head, seated) {
@@ -745,8 +755,8 @@ impl SeatLifecycle<'_> {
             },
             _ => recorded,
         };
-        database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(OpeningRoot { root, last_masking });
+        database.hold_birth_erases(&opening.root)?;
+        database.seat.opening_root = Some(opening);
         database.install_committed(state).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
@@ -768,64 +778,48 @@ impl SeatLifecycle<'_> {
         Ok(())
     }
 
-    /// Opens a read-only seat at a checked terminal `Head::End` that retains its closing root, refreshing all
-    /// lineage erase and custody revocation masks afresh. A regional replacement that ended before its first root of its
-    /// own retains its imported birth root, whose owed family erases the reader holds as its live seats do.
-    pub(crate) async fn open_sealed_reader(
-        &mut self, log: DatabaseLog, head: Versioned<Head>,
+    /// A retained closing image is authoritative, including its owed birth erases.
+    /// Only an ended member without one can replay a fenced suffix instead.
+    pub(crate) async fn open_terminal_reader(
+        &mut self, log: DatabaseLog, head: Versioned<Head>, read: TerminalRead,
     ) -> Result<()> {
         let database = &mut *self.database;
-        let image = ColdImage::of_end_head(&head.value)
-            .ok_or_else(|| Anomaly::gone("The database has no retained sealed root"))?;
-        let root = image.decode()?;
-        let state = Committed::from_cold(
-            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
-        ).await?;
-        database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
-        database.seat.register = Some(log);
-        database.install_committed(state).await?;
-        database.erasure_work().refresh_ledgers_now().await?;
-        Ok(())
-    }
-
-    /// Opens an ended member whose checked final cut names a fenced suffix instead of a root. The suffix replays over
-    /// the root its segment opened from, so a regional replacement that never flushed replays over its imported birth
-    /// root and holds that root's owed family erases.
-    pub(crate) async fn open_ended_member_reader(
-        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
-    ) -> Result<()> {
-        let Head::End { end, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
-        if ColdImage::of_end_head(&head.value).is_some() {
-            return self.open_sealed_reader(log, head).await;
-        }
-        let through = *end;
         let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
-        let (segment, _) = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
-            .into_segment_or_loss()?
-            .ok_or_else(incomplete)?;
-        let (image, tail) = walk_through_for_read(&log, store, &segment, Some(through)).await?;
-        let database = &mut *self.database;
-        let root = image.decode()?;
-        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
-        let monotonic = Arc::clone(&database.options.monotonic);
-        let reader = database.db_log.clone().seated(SeatedLog {
-            log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
-            epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
-        });
-        use rtdb_tx::replay::ReplayError;
-        let retention = database.options.adapter_receipt_retention;
-        let state = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state))
-            .await.map_err(ReplayError::into_anomaly)?;
-        if state.head != through { return Err(incomplete()); }
-        database.hold_birth_erases(&root)?;
-        database.seat.opening_root = Some(OpeningRoot { root, last_masking: image.last_masking });
+        let (image, suffix) = match ColdImage::of_end_head(&head.value) {
+            Some(image) => (image, None),
+            None => {
+                let TerminalRead::EndedMember = read else {
+                    return Err(Anomaly::gone("The database has no retained sealed root"));
+                };
+                let Head::End { end, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
+                let (segment, _) = log.segment_holding_from(&head.value, *end).await.map_err(rtdb_log::log_error)?
+                    .into_segment_or_loss()?
+                    .ok_or_else(incomplete)?;
+                let store = database.options.domain_objects.as_ref();
+                let (image, tail) = walk_through_for_read(&log, store, &segment, Some(*end)).await?;
+                (image, Some((*end, segment, tail)))
+            }
+        };
+        let (opening, mut state) = database.hydrate_reader(log.database(), image).await?;
+        let reader;
+        if let Some((through, segment, tail)) = suffix {
+            let monotonic = Arc::clone(&database.options.monotonic);
+            reader = database.db_log.clone().seated(SeatedLog {
+                log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
+                epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
+            });
+            let retention = database.options.adapter_receipt_retention;
+            state = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state))
+                .await.map_err(rtdb_tx::replay::ReplayError::into_anomaly)?;
+            if state.head != through { return Err(incomplete()); }
+        }
+        database.hold_birth_erases(&opening.root)?;
+        database.seat.opening_root = Some(opening);
         database.seat.register = Some(log);
         database.install_committed(state).await?;
         database.erasure_work().refresh_ledgers_now().await?;
         Ok(())
     }
-
 
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
 
@@ -944,8 +938,8 @@ impl SeatLifecycle<'_> {
         self.database.hold_birth_erases(&cold)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
-        let mut cold_put_done = false;
-        let (through, ledgers_preloaded, has_ancestors) = if clean_cold {
+        let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+        let (state, through, ledgers_preloaded) = if clean_cold {
             let db_id = self.database.options.database;
             let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
             let db_reg = rtdb_store::register::Db(db_id);
@@ -962,7 +956,6 @@ impl SeatLifecycle<'_> {
                 Predecessor::Checkpoint(checkpoint) => Some(checkpoint.clone()),
                 _ => None,
             };
-            let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
 
             let state_fut = Committed::from_cold(
                 db_id, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold,
@@ -999,28 +992,21 @@ impl SeatLifecycle<'_> {
                         store.as_ref(), db_id, writer_epoch.epoch.0, &root,
                     ).await?;
                 }
-                Ok::<bool, Anomaly>(needs_cold_put)
+                Ok::<(), Anomaly>(())
             };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, through, limits), (ledgers_preloaded, parked, did_put)) = logkeeper_contract::effects::join2(
+            let ((state, through, limits), (ledgers_preloaded, parked, cold_put)) = logkeeper_contract::effects::join2(
                 logkeeper_contract::effects::join3(state_fut, head_fut, reservation_fut),
                 logkeeper_contract::effects::join3(ledger_fut, parked_fut, cold_put_fut),
             ).await;
             let (state, through, limits) = (state?, through?, limits?);
-            let (ledgers_preloaded, parked, did_put) = (ledgers_preloaded?, parked?, did_put?);
+            let (ledgers_preloaded, parked, ()) = (ledgers_preloaded?, parked?, cold_put?);
             if let Some(limits) = limits {
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
             parked_checked = Some(parked);
-            cold_put_done = did_put;
-            let has_ancestors = !state.transactions.head().meta.ancestors().is_empty();
-            let state = state.with_frame_facts(self.database.db_log.facts());
-            self.database.install_committed(state).await?;
-            if let Some(basis) = &named {
-                self.check_root_basis(&cold, basis).await?;
-            }
-            (through, ledgers_preloaded, has_ancestors)
+            (state, through, ledgers_preloaded)
         } else {
             if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
                 let cell = rtdb_store::register::Cell::new(log.db.cell.as_str());
@@ -1049,13 +1035,14 @@ impl SeatLifecycle<'_> {
                 }
                 None => Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?,
             };
-            let state = state.with_frame_facts(self.database.db_log.facts());
-            self.database.install_committed(state).await?;
-            if let Some(basis) = &named {
-                self.check_root_basis(&cold, basis).await?;
-            }
-            (through, false, true)
+            (state, through, false)
         };
+        let masks_current = ledgers_preloaded && through == opened && state.transactions.head().meta.ancestors().is_empty();
+        let state = state.with_frame_facts(self.database.db_log.facts());
+        self.database.install_committed(state).await?;
+        if let Some(basis) = &named {
+            self.check_root_basis(&cold, basis).await?;
+        }
         if opening.is_none() && let ColdRoot::Root(root) = &cold {
             opening = Some(WriterOpening::Checkpoint {
                 through: self.database.state().head,
@@ -1070,7 +1057,7 @@ impl SeatLifecycle<'_> {
         if !clean_cold || through != opened {
             self.database.catch_up(through).await?;
         }
-        if clean_cold && ledgers_preloaded && !has_ancestors && through == opened {
+        if masks_current {
             self.database.publish_exact_mirror();
         } else {
             self.database.erasure_work().refresh_ledgers().await?;
@@ -1088,7 +1075,7 @@ impl SeatLifecycle<'_> {
             // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
         }
-        if !cold_put_done && matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
+        if !clean_cold && needs_cold_put {
             rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
