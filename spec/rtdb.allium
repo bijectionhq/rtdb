@@ -525,6 +525,10 @@ invariant EncoderIdentity {
 -- Multi.RepairedReentry.thirdRestart excludes every present majority of this genesis after both selected voters disappear, even on the readable branch.
 -- LossInquiry.ordinary uses the four-report partition from RepairedReentry and discharges retirement with the selected transfer and permission.
 -- LossInquiry.direct still requires an observed delivery and its application evidence at a compatible reclamation floor.
+-- LossInquiry.sealedPage uses the installed seal and reachable history to construct ideal proof walks for an openable suffix ending at the seal.
+-- LossInquiry.stoppedRead keeps the acknowledgment and member-three report at 22 through both old voter losses.
+-- A direct verified page from 18 or 20 through 22 requires exactly the fourth delayed accept in this family, even though no old majority remains.
+-- The logical chain witness supplies neither a delivered page nor native signature verification.
 -- A register observation and private proposal delivery are still required before projecting the new claim.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.

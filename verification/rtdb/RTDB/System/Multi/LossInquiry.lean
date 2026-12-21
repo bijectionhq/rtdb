@@ -1,5 +1,6 @@
 import RTDB.System.Multi.CutReplacement
 import RTDB.System.Multi.RepairedReentry
+import RTDB.System.Multi.RepeatedFaults
 
 set_option autoImplicit false
 
@@ -18,6 +19,67 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+
+/-- Construct the ideal proof walks for the actual segment slice.
+The checkpoint supplies the authentication anchor, independently of access.
+Neither the ghost extension nor the existence of this page is network delivery. -/
+theorem readablePage {s : Keeper R} {cp : Checkpoint (List R) R}
+    {floor target segment : Nat} (reach : Reachable HistoryA.hash [] s)
+    (verified : cp.Verified HistoryA.hash [] s) (covers : target ≤ cp.through)
+    (bounds : floor ≤ target)
+    (read : ∀ p, floor < p → p ≤ target → SegmentOpenable s segment p)
+    (matchesLog : ∀ p, floor < p → p ≤ target → SegmentOpenable s segment p →
+      s.log segment p = history s p) :
+    ∃ page : Log.Logkeeper.VerifiedPage HistoryA.hash [] s,
+      page.checkpoint = cp ∧ page.after = floor ∧
+      page.records = (List.range' (floor+1) (target-floor)).map (s.log segment) ∧
+      page.records = (List.range' (floor+1) (target-floor)).map (history s) := by
+  let slots := List.range' (floor+1) (target-floor)
+  have same : slots.map (s.log segment) = slots.map (history s) := by
+    apply List.ext_getElem
+    · simp
+    intro i left right
+    have inside : i < target - floor := by simpa [slots] using left
+    unfold slots
+    simp only [List.getElem_map, List.getElem_range', Nat.mul_one, Nat.one_mul]
+    exact matchesLog (floor+1+i) (by omega) (by omega)
+      (read _ (by omega) (by omega))
+  refine ⟨⟨cp, verified, floor, slots.map (history s), ?_, ?_⟩, rfl, rfl, same.symm, rfl⟩
+  · simp only [slots, List.length_map, List.length_range']
+    omega
+  · intro i hi
+    have inside : i < target - floor := by simpa [slots] using hi
+    refine ⟨chainTo HistoryA.hash [] (history s) (floor+i), history s, ?_⟩
+    unfold slots
+    simp only [List.getElem_map, List.getElem_range', Nat.mul_one, Nat.one_mul,
+      show floor + 1 + i = floor + i + 1 by omega]
+    have walk := chainTo_eq_extend HistoryA.hash [] (history s) (floor+i+1)
+      (cp.through - (floor+i+1))
+    rw [Nat.add_sub_of_le (by omega : floor+i+1 ≤ cp.through)] at walk
+    exact walk.symm.trans ((reachable_inv HistoryA.inj reach).verified_history verified).1
+
+/-- A direct page requires current custody even when the ideal checkpoint
+alone could authenticate an earlier response. -/
+def DirectPage (s : Keeper R) (segment floor target : Nat) : Prop :=
+  (∀ p, floor < p → p ≤ target → SegmentOpenable s segment p) ∧
+  ∃ page : Log.Logkeeper.VerifiedPage HistoryA.hash [] s,
+    page.checkpoint.through = target ∧ page.after = floor ∧
+    page.records = (List.range' (floor+1) (target-floor)).map (s.log segment) ∧
+    page.records = (List.range' (floor+1) (target-floor)).map (history s)
+
+theorem sealedPage {s : Keeper R} {segment floor : Nat} {sr : SealRec Nat}
+    (reach : Reachable HistoryA.hash [] s) (installed : s.sealed segment = some sr)
+    (bounds : floor ≤ sr.E) :
+    DirectPage s segment floor sr.E ↔
+      ∀ p, floor < p → p ≤ sr.E → SegmentOpenable s segment p := by
+  refine ⟨And.left, fun read => ⟨read, ?_⟩⟩
+  let cp : Checkpoint (List R) R :=
+    ⟨sr.E, chainTo HistoryA.hash [] (s.log segment) sr.E, s.log segment, .sealed segment⟩
+  have verified : cp.Verified HistoryA.hash [] s := ⟨rfl, sr, installed, rfl, rfl⟩
+  have agree := ((reachable_inv HistoryA.inj reach).history_agree installed).1
+  obtain ⟨page, anchor, after, bytes⟩ := readablePage reach verified (Nat.le_refl sr.E)
+    bounds read (fun p lo hi _ => (agree p (by omega) hi).symm)
+  exact ⟨page, congrArg Checkpoint.through anchor, after, bytes⟩
 
 /-- Separate the external frame and delivery evidence from the keeper
 obligations of a direct read. Even a prior delivery cannot certify that
@@ -91,6 +153,54 @@ theorem ordinary (scope : Nat → Core.Incarnation)
     · exact (refuses sameVoter h).elim
   · rintro rfl
     exact ready
+
+open RepeatedFaults (repair)
+open RegisteredTrim (tip24)
+
+set_option maxRecDepth 32768 in
+/-- The delayed accept changes direct authenticated access, even though
+the old member's report and the entire logical history agree.
+Both observations are after loss of the same two old voters. -/
+theorem stoppedRead (first data : R) {db : Core.Incarnation}
+    (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
+    (received : Transfer disk policy hash noRoot
+      (PublicationReentry.candidate row boundary b suffix numeric root mask base) obj) :
+    let t := tip24 row boundary b suffix first data
+    let stop := fun i => wipe (repair t i) 2
+    history (stop 3) = history (stop 4) ∧ (stop 3).cseen 3 2 = (stop 4).cseen 3 2 ∧
+    SegmentOpenable (stop 3) 2 21 ∧ ¬ SegmentOpenable (stop 3) 2 22 ∧
+    ∀ i, i ≤ 4 → Steps HistoryA.hash [] t (stop i) ∧ Acked (stop i) 2 22 ∧
+      (stop i).cseen 3 2 = 22 ∧
+      (∀ A, Quorum liveGen.members A →
+        ¬ ∀ j ∈ liveGen.members, A j = true → (stop i).Present j 2) ∧
+      ∀ f, f = 18 ∨ f = 20 → (DirectPage (stop i) 2 f 22 ↔ i = 4) := by
+  intro t stop
+  obtain ⟨_, _, _, _, same, seen, penultimate, missing, _⟩ :=
+    RepeatedFaults.separation row boundary b suffix first data permission received
+  obtain ⟨_, input, installed, reports, _, loss, stops⟩ :=
+    RepeatedFaults.ordinary row boundary b suffix first data permission received
+  refine ⟨same, seen, penultimate, missing, ?_⟩
+  intro i bound
+  obtain ⟨path, _, last, _, _, retained, _, cuts⟩ := stops i bound
+  have run : Steps HistoryA.hash [] t (stop i) :=
+    ((Steps.tail .refl loss).trans path).tail last
+  have reach := ((installed.trans reports).trans run).reachable input.reached
+  obtain ⟨_, _, ack, _, _, ⟨sr, seal, tip, _⟩, _, reported, gone, _⟩ := retained
+  refine ⟨run, ack, reported, ?_, ?_⟩
+  · intro A majority
+    refine _root_.Logkeeper.Ideal.Membership.no_present_quorum
+      (g := liveGen) (s := stop i) (S := 2) ?_ majority
+    have pair : Quorum liveGen.members HistoryA.votes := by unfold Quorum; decide
+    refine pair.mono fun j _ yes => ?_
+    unfold HistoryA.votes at yes
+    rcases of_decide_eq_true yes with rfl | rfl
+    · exact gone
+    · rfl
+  · intro f choice
+    obtain ⟨before, after, _⟩ := cuts f choice
+    have page := sealedPage reach seal (by omega : f ≤ sr.E)
+    rw [tip] at page
+    exact page.trans ⟨fun h => after.mp ⟨before.1, h⟩, fun h => (after.mpr h).2⟩
 
 end
 end RTDB.System.Multi.LossInquiry
