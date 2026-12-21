@@ -1030,8 +1030,9 @@ async fn client(world: Arc<World>, journal: Arc<Mutex<Journal>>, plan: Arc<Plan>
         }
         if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} start {op:?}", world.seed); }
         shrink::observe("client", id, (seq, &op));
-        for outcome in world.settle(&op).await {
-            shrink::observe("outcome", id, (seq, &outcome));
+        let outcomes = world.settle(&op).await;
+        shrink::observe("outcome", id, (seq, &outcomes));
+        for outcome in outcomes {
             if verbose { eprintln!("[sim_model seed={}] {actor} seq={seq} outcome={outcome:?}", world.seed); }
             journal.lock().unwrap().attempts.push(Attempt { actor: actor.clone(), op: op.clone(), outcome });
         }
@@ -1149,6 +1150,7 @@ fn judge(seed: u64, journal: &Journal, history: &[Version], phase: &str) {
         opening_total: ACCOUNTS * OPENING_BALANCE,
     };
     if let Err(violation) = law.judge() {
+        shrink::observe("history", 0, (journal, history));
         panic!("seed {seed} [{phase}]: {violation}\n(replay: RTDB_SIM_MODEL_SEED={seed})");
     }
 }

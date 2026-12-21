@@ -87,14 +87,15 @@ enum Capture {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Failure {
-    panic: String,
+    site: String,
+    payload: Option<String>,
     observations: BTreeMap<(&'static str, u64), String>,
 }
 
 thread_local! {
     static OBSERVED: RefCell<BTreeMap<(&'static str, u64), String>> = const { RefCell::new(BTreeMap::new()) };
     static CAPTURE: Cell<Option<Capture>> = const { Cell::new(None) };
-    static FAILURE: Cell<Option<Failure>> = const { Cell::new(None) };
+    static PANICS: RefCell<Vec<Failure>> = const { RefCell::new(Vec::new()) };
 }
 
 // Only reached actors contribute. Keep their latest actual target or outcome,
@@ -112,15 +113,15 @@ fn install_hook() {
     INSTALL.call_once(|| {
         let previous = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
-            // Capture the source location and payload before Tokio can wrap a panic in a
-            // JoinError whose task ID changes across replays.
+            // A caught panic can precede an unrelated terminal panic. Keep
+            // their order, even if an unstable wrapper prevents reduction.
             let capture = CAPTURE.get();
             if capture.is_some() {
-                let first = FAILURE.take();
-                FAILURE.set(first.or_else(|| info.payload_as_str().map(|_| Failure {
-                    panic: info.to_string(),
+                PANICS.with_borrow_mut(|panics| panics.push(Failure {
+                    site: info.location().map_or_else(String::new, ToString::to_string),
+                    payload: info.payload_as_str().map(str::to_owned),
                     observations: OBSERVED.with_borrow(Clone::clone),
-                })));
+                }));
             }
             if capture != Some(Capture::Trial) {
                 previous(info);
@@ -129,14 +130,22 @@ fn install_hook() {
     });
 }
 
-fn minimize<T>(count: u64, original: Failure, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
+fn failure(payload: &(dyn std::any::Any + Send)) -> Option<Vec<Failure>> {
+    let escaped = payload.downcast_ref::<String>().map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())?;
+    let panics = PANICS.take();
+    (panics.last()?.payload.as_deref() == Some(escaped)
+        && panics.iter().all(|panic| panic.payload.is_some())).then_some(panics)
+}
+
+fn minimize<T>(count: u64, original: Vec<Failure>, scenario: impl Fn(Mask) -> T) -> Option<Vec<u64>> {
     let trial = |ids: &[u64]| {
-        FAILURE.take();
+        PANICS.with_borrow_mut(Vec::clear);
         OBSERVED.with_borrow_mut(BTreeMap::clear);
         CAPTURE.set(Some(Capture::Trial));
         let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::Only(ids.into()))));
         CAPTURE.set(None);
-        result.err().and_then(|_| FAILURE.take())
+        result.err().and_then(|payload| failure(payload.as_ref()))
     };
     let all: Vec<_> = (0..count).collect();
     if trial(&all).as_ref() != Some(&original) {
@@ -160,7 +169,7 @@ pub fn run<T>(
     let shrink = mask.is_none() && env::var("RTDB_DST_NO_SHRINK").as_deref() != Ok("1");
     if shrink {
         install_hook();
-        FAILURE.take();
+        PANICS.with_borrow_mut(Vec::clear);
         OBSERVED.with_borrow_mut(BTreeMap::clear);
         CAPTURE.set(Some(Capture::Initial));
     }
@@ -175,7 +184,7 @@ pub fn run<T>(
         if let Some(ids) = encoded {
             reproducer.push_str(&format!(" RTDB_DST_MASK={ids}"));
         } else if shrink
-            && let Some(original) = FAILURE.take()
+            && let Some(original) = failure(payload.as_ref())
             && let Some(ids) = minimize(count, original, scenario)
         {
             reproducer.push_str(&format!(" RTDB_DST_MASK={}", encode(&ids)));
@@ -194,29 +203,32 @@ fn retained_ids_round_trip_including_empty() {
     }
 }
 
+#[cfg(test)]
+fn original_failure(scenario: &impl Fn(Mask)) -> Vec<Failure> {
+    install_hook();
+    PANICS.with_borrow_mut(Vec::clear);
+    OBSERVED.with_borrow_mut(BTreeMap::clear);
+    CAPTURE.set(Some(Capture::Trial));
+    let result = panic::catch_unwind(AssertUnwindSafe(|| scenario(Mask::All)));
+    CAPTURE.set(None);
+    failure(result.unwrap_err().as_ref()).unwrap()
+}
+
 #[test]
 fn shrink_requires_the_same_panic_and_rechecks_the_reproducer() {
-    install_hook();
     let scenario = |mask: Mask| {
         if mask.keeps(1) && mask.keeps(6) {
             panic!("original");
         }
         panic!("different");
     };
-    FAILURE.take();
-    OBSERVED.with_borrow_mut(BTreeMap::clear);
-    CAPTURE.set(Some(Capture::Trial));
-    let result = panic::catch_unwind(|| scenario(Mask::All));
-    CAPTURE.set(None);
-    assert!(result.is_err());
-    let original = FAILURE.take().unwrap();
+    let original = original_failure(&scenario);
     assert_eq!(minimize(8, original.clone(), scenario), Some(vec![1, 6]));
     assert_eq!(minimize(8, original, |_| ()), None);
 }
 
 #[test]
 fn same_panic_needs_both_clients_and_the_original_update_target() {
-    install_hook();
     let scenario = |mask: Mask| {
         if mask.keeps(1) {
             observe("insert", 0, 7);
@@ -226,11 +238,19 @@ fn same_panic_needs_both_clients_and_the_original_update_target() {
         }
         panic!("same assertion");
     };
-    FAILURE.take();
-    OBSERVED.with_borrow_mut(BTreeMap::clear);
-    CAPTURE.set(Some(Capture::Trial));
-    let result = panic::catch_unwind(|| scenario(Mask::All));
-    CAPTURE.set(None);
-    assert!(result.is_err());
-    assert_eq!(minimize(5, FAILURE.take().unwrap(), scenario), Some(vec![1, 2, 3]));
+    let original = original_failure(&scenario);
+    assert_eq!(minimize(5, original, scenario), Some(vec![1, 2, 3]));
+}
+
+#[test]
+fn caught_panic_cannot_replace_the_terminal_observation() {
+    let scenario = |mask: Mask| {
+        let _ = panic::catch_unwind(|| panic!("caught"));
+        if mask.keeps(1) {
+            panic!("lost receipt");
+        }
+        panic!("setup refused");
+    };
+    let original = original_failure(&scenario);
+    assert_eq!(minimize(3, original, scenario), Some(vec![1]));
 }
