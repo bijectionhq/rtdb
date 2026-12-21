@@ -13,6 +13,7 @@ import RTDB.System.Multi.DurableOutcome
 import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.CheckpointMaterial
 import RTDB.System.Multi.CheckpointAdmission
+import RTDB.System.Multi.OnlineAdmission
 import RTDB.System.Multi.Incorporation
 import RTDB.System.Multi.ClaimOrigin
 import RTDB.System.Multi.CutReplacement
