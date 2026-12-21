@@ -370,7 +370,7 @@ impl TableCat {
                 let held = live.descriptor.sections.iter().any(|section| {
                     section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(*generation)
                 }) || live.descriptor.index_backfills.iter().any(|other| {
-                    other.key().ok() == Some((*identity, *generation))
+                    other.same_section(backfill)
                         && (matches!(other.outcome, Some(Outcome::Runs(_))) || matches!(backfill.outcome, Some(Outcome::Failure(_))))
                 });
                 if !held { names.extend(derivation.object_names()); }
@@ -729,9 +729,8 @@ impl TableCat {
             next.leaves.edit(&derivation.trie(), |leaf| {
                 let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
                 let descriptor = Arc::make_mut(&mut live.descriptor);
-                if let Some((key, backfill)) = derivation.backfill() {
-                    descriptor.index_backfills.retain(|held| held.key().ok().as_ref() != Some(key));
-                    descriptor.index_backfills.push(backfill.clone());
+                if let Some((_, backfill)) = derivation.backfill() {
+                    descriptor.record_backfill(backfill);
                 }
                 for (name, artefact) in derivation.artefacts() {
                     let slot = derived_slot(artefact);
@@ -1216,6 +1215,28 @@ mod tests {
         assert_eq!(ready.decide(Version(9), PRODUCER, &runs, MergeFence::NONE), Decision::AlreadyApplied);
         assert_eq!(ready.decide(Version(9), PRODUCER, &marker, MergeFence::NONE), Decision::AlreadyApplied);
         assert_eq!(ready.life_of(&name(1)), initial.life_of(&name(1)));
+    }
+
+    #[test]
+    fn backfill_replacement_keeps_other_generations_and_projections_in_order() {
+        use publication::index_backfill::Outcome;
+        let build = |identity, generation, seq| {
+            let object = derived(1, seq, 1).object.unwrap();
+            let outcome = if seq == 50 {
+                Outcome::Failure(publication::IndexBuildFailure {
+                    marker: Some(object), error_code: Some(crate::errors::ADMISSION.name.into()),
+                })
+            } else {
+                Outcome::Runs(publication::IndexRuns { objects: vec![object] })
+            };
+            crate::index_backfill(TABLE, Version(6), name(1), [identity; 32], generation, outcome).unwrap()
+        };
+        let mut catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
+        for (at, record) in [(7, build(1, 2, 50)), (8, build(1, 3, 51)), (9, build(2, 2, 52)), (10, build(1, 2, 53))] {
+            catalog = catalog.publish(Version(at), PRODUCER, PRODUCER, &record, MergeFence::NONE).unwrap();
+        }
+        let file = catalog.live_entry(&name(1)).unwrap().descriptor();
+        assert_eq!(file.index_objects().collect::<Vec<_>>(), [([1; 32], name(51)), ([2; 32], name(52)), ([1; 32], name(53))]);
     }
 
     #[test]

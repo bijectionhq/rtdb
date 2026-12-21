@@ -58,6 +58,12 @@ impl publication::File {
         Sha256::digest(self.descriptor_body()).into()
     }
 
+    /// Replace the outcome for this checked projection and generation at the end of the descriptor.
+    pub(crate) fn record_backfill(&mut self, backfill: &publication::IndexBackfill) {
+        self.index_backfills.retain(|held| !held.same_section(backfill));
+        self.index_backfills.push(backfill.clone());
+    }
+
     /// Inline and backfilled index objects, including failed-build markers.
     pub fn index_objects(&self) -> impl Iterator<Item = ([u8; 32], ObjectName)> + '_ {
         let inline = self.sections.iter().filter_map(|section| {
@@ -407,6 +413,10 @@ pub fn index_backfill(
 }
 
 impl publication::IndexBackfill {
+    pub(super) fn same_section(&self, other: &Self) -> bool {
+        self.identity == other.identity && self.generation == other.generation
+    }
+
     pub(crate) fn key(&self) -> Result<([u8; 32], u64)> {
         Ok((digest(self.identity.clone(), "backfill projection identity")?,
             self.generation.ok_or_else(|| missing("backfill table generation"))?))
@@ -726,7 +736,6 @@ impl ColdSuccessor {
     ) -> Result<(crate::ColdManifest, ColdSuccession)> {
         let mut key = None;
         let mut runs = Vec::with_capacity(cold.runs.len());
-        let mut backfills = Vec::with_capacity(cold.runs.len());
         let mut names = std::collections::BTreeSet::new();
         for run in &cold.runs {
             let trie_key: rtdb_format::table_keys::TrieKey =
@@ -756,11 +765,11 @@ impl ColdSuccessor {
             {
                 return Err(invalid_publication("A cold manifest's sections name an object twice"));
             }
-            runs.push((trie_key, backfill.clone(), view));
-            backfills.push(backfill);
+            runs.push((trie_key, backfill, view));
         }
         let key = key.expect("at least one run");
         let successor = manifest.with_index_backfills(runs.iter().map(|(trie_key, backfill, view)| (trie_key, backfill, view)))?;
+        let backfills = runs.into_iter().map(|(_, backfill, _)| backfill).collect();
         Ok((successor, ColdSuccession::Sections { key, backfills }))
     }
 }

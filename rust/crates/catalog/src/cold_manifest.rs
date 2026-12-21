@@ -223,9 +223,8 @@ impl ColdRunEntry {
     fn with_index_backfill(mut self, backfill: &crate::proto::publication::IndexBackfill, view: &ObjectKey) -> Result<Self> {
         let source = self.source.as_mut().ok_or_else(|| corrupt("a run without its source descriptor holds no section"))?;
         let mut file = source.file()?;
-        let key = backfill.key()?;
-        file.index_backfills.retain(|held| held.key().ok() != Some(key));
-        file.index_backfills.push(backfill.clone());
+        backfill.key()?;
+        file.record_backfill(backfill);
         source.descriptor = file.descriptor_body();
         source.sections_view = Some(view.clone());
         self.validate()?;
