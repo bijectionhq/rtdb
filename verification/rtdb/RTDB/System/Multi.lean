@@ -28,6 +28,7 @@ import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
 import RTDB.System.Multi.SuccessorTenure
 import RTDB.System.Multi.SurvivingCheckpoint
+import RTDB.System.Multi.ServingAuthority
 import RTDB.System.Multi.SnapshotComparison
 import RTDB.System.Multi.SuccessorRun
 import RTDB.System.Multi.StaleWriter

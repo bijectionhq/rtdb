@@ -26,6 +26,9 @@
 -- The erase ledger instead bounds local resolutions at the logical version of that position.
 -- A moved segment refuses the lease and a failed family hold or configured report vacates the local seat.
 -- The same successful opening under an erasure-only grant gives no ordinary write permission.
+-- ServingAuthority reads the current seat for the database, running session and epoch after any narrowing.
+-- Even a live Serving standing can supply a transient erasure seat.
+-- A reservation beyond the boundary displaces the next ordinary decision from its contiguous slot.
 -- An installed fence bounds older effective appends even if the successor stops before installing its ledger or answering the handoff.
 -- An ordinary handoff advances the writer epoch within one database identity.
 -- A replacement cannot complete that handoff under the source identity even at the same epoch and position.
