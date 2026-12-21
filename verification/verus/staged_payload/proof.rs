@@ -12,9 +12,64 @@ mod cow_page;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/pages.rs"]
 mod pages;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/staging/extensions.rs"]
+mod extensions;
+
 use vstd::prelude::*;
 
 verus! {
+
+spec fn radix(k: int) -> int
+    decreases k,
+{
+    if k <= 0 { 1 } else { 128 * radix(k - 1) }
+}
+
+/// A present length occupies exactly the least positive number of
+/// seven-bit groups that can represent it, including length zero.
+proof fn smallest_width(n: int)
+    requires n >= 0,
+    ensures
+        1 <= extensions::width(n),
+        n < radix(extensions::width(n)),
+        extensions::width(n) > 1 ==> n >= radix(extensions::width(n) - 1),
+    decreases n,
+{
+    if n >= 128 {
+        smallest_width(n / 128);
+        assert(radix(extensions::width(n)) == 128 * radix(extensions::width(n / 128)));
+        assert(radix(extensions::width(n / 128)) == 128 * radix(extensions::width(n / 128) - 1));
+    } else {
+        assert(radix(0) == 1);
+        assert(radix(1) == 128);
+    }
+}
+
+/// Growth applied to a previous charge agrees exactly with recomputing
+/// the descriptor after installing a lease, including overflow.
+fn renew_extension(
+    body: u64, protected: bool, prefix: Option<u64>, fold: Option<u64>, leased: bool,
+) {
+    let before = extensions::charge(body, protected, prefix, fold, leased);
+    let after = extensions::charge(body, protected, prefix, fold, true);
+    let extra = extensions::renewal_growth(leased);
+    if let Some(charge) = before {
+        let next = charge.checked_add(extra);
+        assert(next == after);
+    } else {
+        assert(after is None);
+    }
+}
+
+fn extension_presence() {
+    let absent = extensions::charge(0, false, None, None, false);
+    let empty = extensions::charge(0, false, None, Some(0), false);
+    let short = extensions::charge(0, false, Some(127), None, false);
+    let longer = extensions::charge(0, false, Some(128), None, false);
+    assert(absent == Some(0) && empty == Some(2));
+    assert(extensions::width(1) == 1);
+    assert(short == Some(129) && longer == Some(131));
+}
 
 proof fn projected(root: cow_page::Reference)
     ensures

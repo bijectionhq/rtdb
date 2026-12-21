@@ -295,6 +295,10 @@ entity PublicationStock {
 rule AdmitPublicationGrowth {
     -- One database's open publications share the staging stock.
     -- A replacement charges only the bytes above its replaced part's charge.
+    -- Each protected page costs 75 reference bytes. Every present guard prefix
+    -- or fold set includes the one-byte tag, unsigned length and payload.
+    -- A first lease adds nine bytes and renewing an existing lease adds zero.
+    -- A charge outside the unsigned 64-bit stock domain cannot be admitted.
     when: StageSubmitted(stock, stage)
     requires: stage.named_cell_covers_rows
     requires: stage.replacement_bytes - stage.prior_part_bytes <= max(0, stock.limit_bytes - stock.charged_bytes)

@@ -766,6 +766,10 @@ The [allocated reference codec](../../rust/crates/format/src/cow_page/reference.
 `reference_round_trip` proves that encoding then reopening recovers all six fields exactly for a valid descriptor and a nil or version-4 database identifier.
 `unique_reference` derives equality of every field from equality of encoded bytes. `canonical_reference` recovers the exact input bytes after every successful decode and proves a 73-byte image for an empty summary.
 Field 5 in [the staging schema](../../rust/crates/fold-persisted/proto/staging_part.proto) contributes one protobuf tag byte and one length byte for this image.
+The [extension charge](../../rust/crates/fold-persisted/src/history/staging/extensions.rs) combines these references with the presence and lengths of fields 6 and 7 and the fixed width of field 8.
+`smallest_width` proves that every unsigned length uses the least positive number of seven-bit groups. A present empty message therefore adds two bytes.
+`renew_extension` equates the incremental charge with recomputation for every representable prior descriptor, including overflow on the first lease.
+The production sum refuses exactly those totals greater than `u64::MAX`. The two nested payload lengths are supplied by Prost.
 The UUID wrapper, caller projections, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.

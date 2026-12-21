@@ -10,6 +10,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/staging.rs",
     "rust/crates/fold-persisted/src/history/staging/body.rs",
+    "rust/crates/fold-persisted/src/history/staging/fold_set.rs",
     "rust/crates/format/src/cow_page.rs",
     "rust/crates/writer/src/publication/directory.rs"
   ],
@@ -38,7 +39,13 @@
     "proof::unique_reference": "verification/verus/staged_payload/proof.rs",
     "proof::reference_round_trip": "verification/verus/staged_payload/proof.rs",
     "proof::canonical_reference": "verification/verus/staged_payload/proof.rs",
-    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs"
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::extensions::message_bytes": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+    "proof::extensions::charge": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+    "proof::extensions::renewal_growth": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+    "proof::smallest_width": "verification/verus/staged_payload/proof.rs",
+    "proof::renew_extension": "verification/verus/staged_payload/proof.rs",
+    "proof::extension_presence": "verification/verus/staged_payload/proof.rs"
   },
   "controls": {
     "partial_reference_free": {
@@ -275,6 +282,125 @@
         {
           "file": "rust/crates/format/src/cow_page/reference.rs",
           "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_empty_message": {
+      "defect": "A present empty message is made indistinguishable from an absent message.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "let mut left = n;",
+          "replace": "if n == 0 { return 0; }\n    let mut left = n;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "message_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_length_group": {
+      "defect": "A two-byte length at the first varint boundary is undercharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "while left >= 128 {",
+          "replace": "while left > 128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "message_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_protected_pages": {
+      "defect": "The protected part omits every direct reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "if protected { reference_bytes(body) } else { 0 }",
+          "replace": "if protected { 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_substitutes_for_prefix": {
+      "defect": "The same embedded field is charged twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "message_bytes(prefix) + message_bytes(fold)",
+          "replace": "message_bytes(fold) + message_bytes(fold)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_lease_tag": {
+      "defect": "A lease is charged for its value alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "if leased { LEASE_BYTES } else { 0 }",
+          "replace": "if leased { LEASE_BYTES - 1 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "double_renewal": {
+      "defect": "Renewing a lease charges its bytes again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "if leased { 0 } else { LEASE_BYTES }",
+          "replace": "if leased { LEASE_BYTES } else { LEASE_BYTES }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "renewal_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extension_wraps": {
+      "defect": "A charge exceeding the largest staging balance silently wraps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "find": "if charge > u64::MAX as u128",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/extensions.rs",
+          "function": "charge",
           "category": "postcondition not satisfied"
         }
       ]

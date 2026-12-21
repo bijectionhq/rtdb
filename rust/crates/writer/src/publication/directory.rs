@@ -116,7 +116,7 @@ impl<'a> Directory<'a> {
             if expected != Some(digest) { return Err(moved(PublicationMoveCause::Manifest)); }
             let mut part = previous.clone();
             part.lease_until = Some(until);
-            let growth = part.extension_bytes() - previous.extension_bytes();
+            let growth = previous.renewal_growth();
             let next_charge = root.charged_bytes().checked_add(growth).filter(|used| growth == 0 || *used <= limit)
                 .ok_or_else(exhausted)?;
             let put = Edit::Put(Row { key: entry_key(id, &address), value: part.encode() });
@@ -129,15 +129,14 @@ impl<'a> Directory<'a> {
         let key = entry_key(id, &address);
         let units = body.units();
         let old_charge = match previous {
-            Some(part) => part_charge(&address, &key, part.body_bytes, part.units().len(), part.extension_bytes()).ok_or_else(exhausted)?,
+            Some(part) => stored_charge(&address, &key, part).ok_or_else(exhausted)?,
             None => 0,
         };
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
         let body_bytes = encoded.len() as u64;
-        let references = if units.is_empty() { 0 } else { StagingPartRef::charge_protected_references(body_bytes) };
-        let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)
-            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes)
-            + lease.map_or(0, |_| StagingPartRef::LEASE_BYTES);
+        let extensions = StagingPartRef::charge_extensions(
+            body_bytes, !units.is_empty(), unchanged_prefix.as_ref(), decision_fold_set.as_ref(), lease.is_some(),
+        ).ok_or_else(exhausted)?;
         let next_charge = part_charge(&address, &key, body_bytes, units.len(), extensions)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
@@ -275,7 +274,7 @@ impl<'a> Directory<'a> {
         let mut keys = BTreeSet::new();
         let mut custody = BTreeSet::new();
         for (key, address, part) in parts {
-            let charge = part_charge(address, &key, part.body_bytes, part.units().len(), part.extension_bytes())
+            let charge = stored_charge(address, &key, part)
                 .ok_or_else(|| invalid("The staged part charge overflowed"))?;
             remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
             custody.extend(part.units().iter().map(|unit| custody_key(*unit, &key)));
@@ -485,10 +484,14 @@ fn release_fact(
     Ok(StagingRelease { manifest, released_bytes, position, decided_at, disposition })
 }
 
+fn stored_charge(address: &PartKey, key: &[u8], part: &StagingPartRef) -> Option<u64> {
+    part_charge(address, key, part.body_bytes, part.units().len(), part.extension_bytes()?)
+}
+
 fn accumulate_release(
     affected: &mut BTreeMap<Vec<u8>, u64>, receipt_key: &[u8], key: &[u8], address: &PartKey, part: &StagingPartRef,
 ) -> Result<()> {
-    let charge = part_charge(address, key, part.body_bytes, part.units().len(), part.extension_bytes()).ok_or_else(exhausted)?;
+    let charge = stored_charge(address, key, part).ok_or_else(exhausted)?;
     let total = affected.entry(receipt_key.to_vec()).or_default();
     *total = total.checked_add(charge).ok_or_else(exhausted)?;
     Ok(())
@@ -728,7 +731,7 @@ mod tests {
             let body_bytes = body(b"old-unit").encode().len() as u64;
             let address = key.cell.encode().len() + key.name.len();
             let charge = body_bytes + (address + old.0.len() + custody_key(old, &entry).len()) as u64
-                + StagingPartRef::charge_protected_references(body_bytes);
+                + 75 * body_bytes.div_ceil(65536);
             let short = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge - 1).await.unwrap_err();
             assert_eq!(short.code, crate::errors::STAGING_EXHAUSTED);
             let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge).await.unwrap();

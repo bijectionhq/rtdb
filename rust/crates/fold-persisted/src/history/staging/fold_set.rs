@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 
-use prost::Message as _;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_value::error::Result;
 
@@ -55,11 +54,6 @@ impl StagedFoldSet {
         }).collect::<Result<_>>()?;
         if lineage.windows(2).any(|pair| pair[0].0 >= pair[1].0) { return Err(invalid()); }
         Ok(Self { database_mark: wire.database_mark, copies: wire.copies.into_iter().collect(), lineage: LedgerMark(lineage) })
-    }
-
-    pub fn charged_bytes(&self) -> u64 {
-        let length = self.wire().encoded_len() as u64;
-        length + 1 + u64::from(length.checked_ilog2().unwrap_or(0) / 7 + 1)
     }
 }
 

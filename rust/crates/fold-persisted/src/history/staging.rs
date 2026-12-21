@@ -10,6 +10,7 @@ use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGI
 
 mod body;
 mod custody;
+mod extensions;
 mod fold_set;
 mod objects;
 mod pages;
@@ -33,7 +34,28 @@ pub struct StagingPartRef {
 }
 
 impl StagingPartRef {
-    pub const LEASE_BYTES: u64 = 9;
+    /// The same charge is computed before allocation and on every opened
+    /// part. Presence of an empty nested message still requires framing.
+    pub fn charge_extensions(
+        body_bytes: u64, protected: bool, prefix: Option<&StagedUnchangedPrefix>,
+        fold: Option<&StagedFoldSet>, leased: bool,
+    ) -> Option<u64> {
+        extensions::charge(
+            body_bytes, protected, prefix.map(|p| p.wire().encoded_len() as u64),
+            fold.map(|f| f.wire().encoded_len() as u64), leased,
+        )
+    }
+
+    pub fn extension_bytes(&self) -> Option<u64> {
+        Self::charge_extensions(
+            self.body_bytes, matches!(self.body, PartBody::Protected { .. }), self.unchanged_prefix.as_ref(),
+            self.decision_fold_set.as_ref(), self.lease_until.is_some(),
+        )
+    }
+
+    pub fn renewal_growth(&self) -> u64 {
+        extensions::renewal_growth(self.lease_until.is_some())
+    }
 
     /// A clear tree never carries protected units.
     pub fn units(&self) -> &BTreeSet<UnitDigest> {
@@ -78,12 +100,6 @@ impl StagedUnchangedPrefix {
             guards: wire.guards.into_iter().collect(),
             absent_guards: wire.absent_guards.into_iter().collect(),
         })
-    }
-
-    pub fn charged_bytes(&self) -> u64 {
-        // The enclosing protobuf tag and length plus the prefix body.
-        let length = self.wire().encoded_len() as u64;
-        length + 1 + u64::from(length.ilog2() / 7 + 1)
     }
 }
 
@@ -461,9 +477,9 @@ mod tests {
             digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into(), absent_guards: [2, 6].into() };
-        let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
+        let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix), ..part.clone() };
         let encoded = with_prefix.encode();
-        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, prefix.charged_bytes());
+        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, with_prefix.extension_bytes().unwrap());
         assert_eq!(StagingPartRef::decode(&encoded).unwrap(), with_prefix);
         let mut wire = part_proto::PublicationPartRef::decode(encoded.as_slice()).unwrap();
         wire.unchanged_prefix.as_mut().unwrap().guards.push(0);
@@ -483,11 +499,18 @@ mod tests {
             digest: [5; 32], body_bytes: 19, unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
         let fold_set = StagedFoldSet::capture([12], Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
-        let recorded = StagingPartRef { decision_fold_set: Some(fold_set.clone()), ..part.clone() };
+        let recorded = StagingPartRef { decision_fold_set: Some(fold_set), ..part.clone() };
         let encoded = recorded.encode();
-        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, fold_set.charged_bytes());
+        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, recorded.extension_bytes().unwrap());
         assert_eq!(StagingPartRef::decode(&encoded).unwrap(), recorded);
         assert_eq!(StagingPartRef::decode(&part.encode()).unwrap(), part);
+        let empty_fold = StagedFoldSet::capture([], None, rtdb_fold_core::erasure::LedgerMark(vec![])).unwrap();
+        let held = StagingPartRef { decision_fold_set: Some(empty_fold), ..part.clone() };
+        assert_eq!(held.extension_bytes(), Some(2));
+        let leased = StagingPartRef { lease_until: Some(Timestamp(i64::MAX)), ..held.clone() };
+        assert_eq!(held.renewal_growth(), 9);
+        assert_eq!(leased.renewal_growth(), 0);
+        assert_eq!(leased.extension_bytes(), Some((leased.encode().len() - part.encode().len()) as u64));
     }
 
     #[test]

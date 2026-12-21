@@ -8,28 +8,11 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 
-use super::{PartBody, StagingPartRef, pages::{BODY_PAGE_BYTES, begin, reference_bytes}};
+use super::{PartBody, StagingPartRef, pages::{BODY_PAGE_BYTES, begin}};
 
 impl StagingPartRef {
     pub fn digest_body(bytes: &[u8]) -> Digest {
         Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part/v2\0").chain_update(bytes).finalize().into()
-    }
-
-    pub fn protected_reference_bytes(&self) -> u64 {
-        match self.body {
-            PartBody::Tree(_) => 0,
-            PartBody::Protected { .. } => Self::charge_protected_references(self.body_bytes),
-        }
-    }
-
-    pub fn extension_bytes(&self) -> u64 {
-        self.protected_reference_bytes() + self.unchanged_prefix.as_ref().map_or(0, super::StagedUnchangedPrefix::charged_bytes)
-            + self.decision_fold_set.as_ref().map_or(0, super::StagedFoldSet::charged_bytes)
-            + self.lease_until.map_or(0, |_| Self::LEASE_BYTES)
-    }
-
-    pub fn charge_protected_references(body_bytes: u64) -> u64 {
-        reference_bytes(body_bytes)
     }
 
     /// Writes one canonical body under the digest its Stage compared to the directory.
