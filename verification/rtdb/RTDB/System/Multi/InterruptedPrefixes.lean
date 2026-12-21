@@ -1,0 +1,173 @@
+import Logkeeper.Ideal.RepeatedFence
+import RTDB.System.Multi.InterruptedDurability
+import RTDB.System.Multi.PhysicalRetirement
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.InterruptedPrefixes
+
+open _root_.Logkeeper.Ideal
+open _root_.Logkeeper.Composition _root_.Logkeeper.Composition.Published
+
+noncomputable section
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+variable {W R X D : Type} {H : D → R → D} {d0 : D}
+  {s t : Sys Nat W R X} {S E q T : Nat}
+
+/-- Logical evidence surviving an interruption. This says nothing about
+the availability of a live key, physical bytes or a reply channel. -/
+structure Cut (s t : Sys Nat W R X) : Prop where
+  fact : ∀ f ∈ s.facts, f ∈ t.facts
+  committed : ∀ i p, Committed s i p → Committed t i p
+  written : ∀ i g, s.gen i = some g → ∀ p, p ≤ s.wlen i → t.log i p = s.log i p
+
+theorem preserve (inj : ChainInjective H) (reach : Reachable H d0 s)
+    (run : Steps H d0 s t) : Cut s t :=
+  ⟨fun _ h => RepeatedFence.retained run h,
+   fun _ _ h => run.keeps_commit inj reach h,
+   fun _ _ gen _ le => (run.keeps_written gen le).1⟩
+
+/-- After collection, even a failed CAS leaves the old writer bounded.
+Neither the orphan marker nor the live key decides whether to reissue.
+Read the installation before treating the candidate as uninstalled. -/
+theorem election (inj : ChainInjective H) (h : RepeatedFence.Input H d0 s S q E)
+    (capacity : Nat) (writer : W) (key : X)
+    (fresh : s.gen T = none) (absent : s.keys T = .absent) (draw : key ∉ s.drawn) :
+    ∃ a b, Steps H d0 s a ∧ Steps H d0 s b ∧ Cut s a ∧ Cut s b ∧
+      a.orphan T = b.orphan T ∧ a.keys T = b.keys T ∧ a.resp = b.resp ∧
+      a.installed T = none ∧ b.installed T ≠ none ∧
+      ∀ u, (Steps H d0 a u ∨ Steps H d0 b u) → ∀ p, Committed u S p → p ≤ E := by
+  have col := RepeatedFence.collect h
+  obtain ⟨cert, copies⟩ := RepeatedFence.guards inj h
+  obtain ⟨prep, install, a, b, failed, lost, oa, ob, ka, kb, replies, _, _, no, yes⟩ :=
+    Successor.ambiguous capacity writer key inj (col.reachable h.reached)
+      h.hot cert copies (T := T) fresh absent draw
+  have left := prep.tail failed
+  have right := (prep.tail install).tail lost
+  refine ⟨a, b, col.trans left, col.trans right, preserve inj h.reached (col.trans left),
+    preserve inj h.reached (col.trans right), oa.trans ob.symm, ka.trans kb.symm,
+    replies, no, ?_, ?_⟩
+  · rw [yes]
+    simp
+  · intro u later p held
+    exact RepeatedFence.excluded inj h
+      (later.elim (fun l => left.trans l) (fun r => right.trans r)) held
+
+open HistoryA
+
+/-- One acceptance separates two indistinguishable writer journals.
+The first row of the pair already has quorum at the earlier cut.
+The later cut needs no writer step to protect the second row. -/
+def PacketCuts (row : Nat → R) : Prop :=
+  let a := native row 14
+  let b := native row 15
+  Reachable HistoryA.hash [] a ∧ Step HistoryA.hash [] a b ∧
+    a.facts = b.facts ∧ a.wcommit 1 = b.wcommit 1 ∧ fact3 ∉ b.facts ∧
+    Committed a 1 2 ∧ ¬ Committed a 1 3 ∧ Committed b 1 3 ∧
+    ∀ u, Steps HistoryA.hash [] b u →
+      Committed u 1 2 ∧ Committed u 1 3 ∧ u.log 1 2 = row 2 ∧ u.log 1 3 = row 3
+
+theorem transfer (row : Nat → R) : PacketCuts row := by
+  let a := native row 14
+  let b := native row 15
+  have reached := ((nativeLine row).prefixAt 14).rooted.syncTrace.reachable
+  have edge := (native_step row (show 14 < 33 by decide)).step
+  have two : Committed a 1 2 := by
+    refine ⟨genesis, rfl, votes, by unfold Quorum; decide, ?_⟩
+    intro k _ hk
+    unfold votes at hk
+    rcases of_decide_eq_true hk with rfl | rfl
+    · exact (by decide : 2 ≤ 3)
+    · exact Nat.le_refl 2
+  have three : Committed b 1 3 := by
+    refine ⟨genesis, rfl, votes, by unfold Quorum; decide, ?_⟩
+    intro k _ hk
+    unfold votes at hk
+    rcases of_decide_eq_true hk with rfl | rfl <;> exact Nat.le_refl 3
+  refine ⟨reached, edge, rfl, rfl, native_before_three row, two, ?_, three, ?_⟩
+  · rintro ⟨g, gen, A, majority, admitted⟩
+    change some genesis = some g at gen
+    have same := Option.some.inj gen
+    subst g
+    obtain ⟨k, hk, yes, other⟩ := quorum_intersect majority
+      (show Quorum genesis.members survivors by unfold Quorum; decide)
+    have bound := admitted k hk yes
+    unfold survivors at other
+    rcases of_decide_eq_true other with rfl | rfl
+    · exact (by decide : ¬ 3 ≤ 2) bound
+    · exact (by decide : ¬ 3 ≤ 0) bound
+  · intro u run
+    have past := preserve inj reached ((Steps.tail .refl edge).trans run)
+    have kept := preserve inj (reached.step edge) run
+    exact ⟨past.committed 1 2 two, kept.committed 1 3 three,
+      kept.written 1 genesis rfl 2 (by decide : 2 ≤ 3),
+      kept.written 1 genesis rfl 3 (Nat.le_refl 3)⟩
+
+/-- No classifier of the surviving writer journal and cursor can
+decide commitment, even restricted to adjacent cuts of this packet. -/
+theorem journal_insufficient (row : Nat → R) :
+    ¬ ∃ classify : List (Fact Nat) → Nat → Prop,
+      ∀ n, 14 ≤ n → n ≤ 15 →
+        (classify (native row n).facts ((native row n).wcommit 1) ↔
+          Committed (native row n) 1 3) := by
+  rintro ⟨classify, correct⟩
+  obtain ⟨_, _, facts, cursor, _, _, missing, present, _⟩ := transfer row
+  have earlier := correct 14 (by decide) (by decide)
+  rw [facts, cursor] at earlier
+  exact missing (earlier.mp ((correct 15 (by decide) (by decide)).mpr present))
+
+/-- After an applied promotion with a lost response, even changing
+the edit or epoch cannot make the cached tag usable again. -/
+theorem publication (x : PublishedSuccessor.Input R) (decoded : PublishedSuccessor.Decoded x) :
+    let prior := RegisterObservation.stagedBook x
+    let edit := RegisterObservation.promote x.written.catalog
+    let current := (NativePublication.cas prior prior.tag 2 edit).2
+    (prior.value.roots 11).winner = none ∧
+      (current.value.roots 11).winner = some x.written.catalog ∧
+      ∀ epoch op, NativePublication.cas current prior.tag epoch op = (.conflict, current) := by
+  intro prior edit current
+  obtain ⟨old, empty, _, next, _, _, _, _, won⟩ := InterruptedDurability.register x decoded
+  refine ⟨empty, won, fun epoch op => NativePublication.conflict _ _ _ _ ?_⟩
+  have a : prior.tag = 3 := old
+  have b : current.tag = 4 := next
+  rw [a, b]
+  decide
+
+open SuccessorRun PhysicalRetirement
+open Reclaim.Replacement (Handoff)
+
+/-- Follow the same unreported cover through the writer observation,
+trim and key erasure. Even a restart before the final drop retains the
+logical cover. The predecessor is already unreadable at that cut. -/
+theorem retirement [DecidableEq R] (x : PublishedSuccessor.Input R)
+    (decoded : PublishedSuccessor.Decoded x) {db : Core.Incarnation}
+    {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
+    {policy : RootPolicy Nat (List R)} {noRoot : List R}
+    (permission : Handoff ⟨db, 11⟩ 0 11 15)
+    (received : Transfer disk policy x.digest noRoot x.candidate x.object) :
+    let done := through15 x.row x.first x.data x.suffix
+    let erased := eraseSegment (trimmed x) 1
+    ∃ before, Reachable HistoryA.hash [] before ∧ Committed before 2 15 ∧
+      ¬ Acked before 2 15 ∧ Step HistoryA.hash [] before done ∧
+      Step HistoryA.hash [] done (trimmed x) ∧ Step HistoryA.hash [] (trimmed x) erased ∧
+      erased.dropped 1 = false ∧ (∀ p, ¬ SegmentOpenable erased 1 p) ∧
+      Step HistoryA.hash [] erased (survivor x) ∧
+      ∀ u, Steps HistoryA.hash [] erased u → Committed u 2 15 ∧ Acked u 2 15 := by
+  intro done erased
+  obtain ⟨w, v, before, write, first, second, held, silent, ack, _, seen, _⟩ :=
+    InterruptedDurability.coverage x decoded
+  have start := (control_prefix x.row x.first x.data x.suffix 14 (by decide)).reachable
+    (SuccessorRun.reachable x.row x.first x.data)
+  have reach := ((start.step write).step first).step second
+  obtain ⟨trim, erase, drop, closed, _⟩ := ordered x permission received (by decide : 6 ≤ 11)
+  refine ⟨before, reach, held, silent, ack, trim, erase, (material x).1, closed, drop, ?_⟩
+  intro u run
+  have later := ((Steps.tail .refl trim).tail erase).trans run
+  obtain ⟨time, f, hf, src, seg, pos, stamp⟩ := seen
+  exact ⟨(preserve inj reach ((Steps.tail .refl ack).trans later)).committed 2 15 held,
+    time, f, (preserve inj (reach.step ack) later).fact f hf, src, seg, pos, stamp⟩
+
+end
+end RTDB.System.Multi.InterruptedPrefixes

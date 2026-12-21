@@ -537,6 +537,9 @@ invariant EncoderIdentity {
 -- SuccessorRun.actor_origin uses the actual opening emission and fresh proposal for that attribution.
 -- In the single-table projection, the predecessor coverage at eleven precedes the own cut at twelve.
 -- SuccessorRun.control_edges separates write, first admission, quorum and the writer report on each supplied singleton (Logkeeper SPEC §9.3 A3–A4).
+-- InterruptedPrefixes keeps quorum commitment across interruption even without a writer report.
+-- Read installation after an ambiguous election and refetch after promotion conflicts.
+-- Key erasure can precede physical drop while the logical cover survives.
 -- SuccessorRun.control_durability binds the exact pre-send chain to both sync tickets by the writer report tick in the ideal schedule.
 -- ProducedPackets.durable uses the serving reservations and owner emissions for both groups, with the prior keeper record as predecessor.
 -- Replaying coverage from eleven at fifteen can commit but cannot match the intended operation digest (ProducedPackets.crossed_report).
