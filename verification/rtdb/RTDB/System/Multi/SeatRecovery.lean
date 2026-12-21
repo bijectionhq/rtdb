@@ -220,6 +220,38 @@ theorem restart {r : Recovery} (ok : r.admits = true) {coordinates : StreamBasis
   refine ⟨ackHead, installedHead, epoch, fun p above _ => by omega, ?_⟩
   exact (coordinates.resume_iff.mp resumed).2.2.symm
 
+open Writer.Sequencer in
+/-- Exact recovery, resume and first batch for any positive count. The selected
+    frontier, slot demand and recoverable positions suffice. No successful
+    reservation, successful clock assignment or spare successor is assumed. -/
+theorem batch_grant_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
+    {previous : Option Int} {floor : Int} {grants : List Grant} :
+    (r.admits = true ∧
+      (basis.resume r.head through).bind (fun pair =>
+        (grant pair.1 basis ⟨pair.2, previous⟩ .owner
+          (List.replicate (n + 1) (.observed floor false))).toOption)
+        = some grants) ↔
+    ((r.acknowledged ≤ r.head ∧ ∀ last, r.installed = some last → last ≤ r.head) ∧
+     r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1) ∧
+    max through (r.head + basis.offset) + (n + 1) < wordLimit ∧
+    grants = witnessed floor (max through (r.head + basis.offset) + 1) previous (n + 1) := by
+  rw [admits_iff]
+  apply and_congr_right
+  intro _
+  cases resumed : basis.resume r.head through with
+  | none =>
+    have bound := basis.resume_none_iff.mp resumed
+    simp [show ¬ max through (r.head + basis.offset) + (n + 1) < wordLimit by unfold wordLimit; omega]
+  | some pair =>
+    obtain ⟨last, next⟩ := pair
+    obtain ⟨stamp, _, aligned⟩ := basis.resume_iff.mp resumed
+    change (grant last basis ⟨next, previous⟩ .owner
+      (List.replicate (n + 1) (.observed floor false))).toOption = some grants ↔ _
+    rw [witnessed_batch (basis.resume_exact resumed).2.2 (by omega), ← stamp]
+    by_cases room : last + (n + 1) < wordLimit
+    · simp [room, show last + 1 + (n + 1) ≤ wordLimit by omega, Except.toOption, eq_comm]
+    · simp [room, show ¬last + 1 + (n + 1) ≤ wordLimit by omega, Except.toOption]
+
 open Writer.Sequencer Core.History.Time in
 /-- Characterize the first ordinary grant after checking recovery and
     resuming. The assigned time may itself be a refusal. -/
@@ -233,19 +265,10 @@ theorem first_grant_iff {r : Recovery} {basis : StreamBasis} {through : Nat}
      r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1) ∧
     max through (r.head + basis.offset) < 18446744073709551615 ∧
     grants = [⟨max through (r.head + basis.offset) + 1, none, assign none previous (.observed floor)⟩] := by
-  rw [admits_iff]
-  apply and_congr_right
-  intro _
-  cases resumed : basis.resume r.head through with
-  | none =>
-    have bound := basis.resume_none_iff.mp resumed
-    simp [show ¬ max through (r.head + basis.offset) < 18446744073709551615 by omega]
-  | some pair =>
-    obtain ⟨last, next⟩ := pair
-    obtain ⟨stamp, room, aligned⟩ := basis.resume_iff.mp resumed
-    change (grant last basis ⟨next, previous⟩ .owner [.observed floor false]).toOption = some grants ↔ _
-    rw [resumed_reservation resumed]
-    simp [reservation, aligned, ← stamp, room, eq_comm, Except.toOption]
+  simpa only [List.replicate_succ, List.replicate_zero, witnessed, wordLimit,
+    show ∀ v : Nat, v + 1 < 2 ^ 64 ↔ v < 18446744073709551615 from fun _ => by omega]
+    using (batch_grant_iff (r := r) (basis := basis) (through := through) (n := 0)
+      (previous := previous) (floor := floor) (grants := grants))
 
 /-! ## Correspondence -/
 

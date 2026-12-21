@@ -280,6 +280,106 @@ theorem a_grant_above_the_next_log_position_is_refused {last : Nat} {coordinates
   simp only [found, above, atNext, start, grantLoop]
   simp [grantOne, differ]
 
+/-- Single-slot decisions at one witnessed floor. A failed time assignment
+    still returns a grant, without changing the next predecessor. -/
+def witnessed (floor : Int) : Nat → Option Int → Nat → List Grant
+  | _, _, 0 => []
+  | first, previous, n + 1 =>
+    let t := assign none previous (.observed floor)
+    ⟨first, none, t⟩ :: witnessed floor (first + 1) (advance previous t) n
+
+private theorem floor_replicate (floor : Int) (n : Nat) :
+    maxFloor (List.replicate (n + 1) (.observed floor false)) = some floor := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, maxFloor, ih]
+    simp [Request.observed]
+
+private theorem loop_replicate {b : StreamBasis} {floor : Int} {previous : Option Int}
+    {p v : Nat} (mapped : b.version p = some v) (n : Nat) :
+    grantLoop .aligned b .owner floor v p previous
+      (List.replicate (n + 1) (.observed floor false)) =
+    if v + n < wordLimit then .ok (witnessed floor v previous (n + 1))
+    else .error .exhausted := by
+  induction n generalizing p v previous with
+  | zero =>
+    have fits : v < wordLimit := (StreamBasis.version_iff.mp mapped).2
+    simp [grantLoop, grantOne, mapped, Request.observed, Slots.ofTerminal, terminalOf,
+      Gate.passes, Gate.ceiling, observedAt, fits, witnessed]
+  | succ n ih =>
+    obtain ⟨aligned, _⟩ := StreamBasis.version_iff.mp mapped
+    have single : grantOne .aligned b .owner floor v p previous (.observed floor false) =
+        .ok ⟨v, none, assign none previous (.observed floor)⟩ := by
+      simp [grantOne, mapped, Request.observed, Slots.ofTerminal, terminalOf,
+        Gate.passes, Gate.ceiling, observedAt]
+    rw [List.replicate_succ, grantLoop, single]
+    have more : (List.replicate (n + 1) (Request.observed floor false)).isEmpty = false := by
+      rw [List.replicate_succ]
+      rfl
+    by_cases room : v + 1 < wordLimit
+    · have step := checkedAdd_some room
+      have move : checkedAdd p 1 = some (p + 1) := checkedAdd_some (by omega)
+      have next : b.version (p+1) = some (v+1) := StreamBasis.version_iff.mpr ⟨by omega, room⟩
+      simp only [more, Bool.false_eq_true, ite_false, Grant.last, Option.getD_none, step,
+        Nat.add_sub_cancel_left, move, ih next]
+      rw [show v + 1 + n = v + (n + 1) by omega]
+      by_cases fits : v + (n + 1) < wordLimit <;> simp only [fits, ite_true, ite_false] <;> rfl
+    · have exhausted : checkedAdd v 1 = none := by simp [checkedAdd, room]
+      simp [more, Grant.last, exhausted, show ¬v + (n + 1) < wordLimit by omega]
+
+/-- The production specialization of the general aligned grant for one sampled
+    floor. The interval ends at the *last* record. No extra slot is required. -/
+theorem witnessed_batch {b : StreamBasis} {after : Predecessor} {last first : Nat}
+    (mapped : b.version after.nextLsn = some first) (ahead : last < first)
+    (floor : Int) (count : Nat) :
+    grant last b after .owner (List.replicate count (.observed floor false)) =
+      if first + count ≤ wordLimit then .ok (witnessed floor first after.time count)
+      else .error .exhausted := by
+  have fits : first < wordLimit := (StreamBasis.version_iff.mp mapped).2
+  cases count with
+  | zero =>
+    rw [ite_eq_left (by omega)]
+    rfl
+  | succ n =>
+    have above : checkedAdd last 1 = some (last + 1) := checkedAdd_some (by omega)
+    simp only [grant, grantOn, floor_replicate, above, mapped, Nat.max_eq_right ahead,
+      loop_replicate mapped, show first + (n+1) ≤ wordLimit ↔ first + n < wordLimit by omega]
+
+/-- Admission at the Home writer includes the caller's check against earlier
+    reservations. An empty batch answers without observing the frontier. -/
+theorem witnessed_iff {b : StreamBasis} {after : Predecessor} {last count : Nat}
+    {floor : Int} {grants : List Grant} :
+    grant last b after .owner (List.replicate count (.observed floor false)) = .ok grants ↔
+    (count = 0 ∨ (last < after.nextLsn + b.offset ∧
+      after.nextLsn + b.offset + count ≤ wordLimit)) ∧
+      grants = witnessed floor (after.nextLsn + b.offset) after.time count := by
+  cases count with
+  | zero => simp [grant, grantOn, maxFloor, witnessed, eq_comm]
+  | succ n =>
+    by_cases ahead : last < after.nextLsn + b.offset
+    · by_cases fits : after.nextLsn + b.offset < wordLimit
+      · rw [witnessed_batch (StreamBasis.version_some fits) ahead]
+        split <;> simp_all [eq_comm] <;> omega
+      · have tooMany : ¬after.nextLsn + b.offset + (n+1) ≤ wordLimit := by omega
+        have missing : b.version after.nextLsn = none := by
+          unfold StreamBasis.version
+          unfold wordLimit at fits
+          rw [ite_eq_right (by omega)]
+        simp only [grant, grantOn, floor_replicate, missing]
+        cases checkedAdd last 1 <;> simp [tooMany]
+    · by_cases room : last + 1 < wordLimit
+      · rw [List.replicate_succ, a_grant_above_the_next_log_position_is_refused (by omega) room]
+        simp [ahead]
+      · have exhausted : checkedAdd last 1 = none := by simp [checkedAdd, room]
+        simp [grant, grantOn, floor_replicate, exhausted, ahead]
+
+theorem witnessed_versions (floor : Int) (first : Nat) (previous : Option Int) (count : Nat) :
+    (witnessed floor first previous count).map Grant.version = List.range' first count := by
+  induction count generalizing first previous with
+  | zero => rfl
+  | succ n ih => simp [witnessed, ih, List.range']
+
 /-- One request's grant on the aligned line checks its version against its log position and names its terminal and
 its time. -/
 theorem grantOne_ok {coordinates : StreamBasis} {gate : Gate} {floor : Int} {version lsn : Nat}
