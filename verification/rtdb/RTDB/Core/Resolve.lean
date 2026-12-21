@@ -2806,6 +2806,86 @@ theorem serialized_vacancy {orders : Orders A} {s u : State A} {xs : List (Tx A)
   exact and_congr_left (fun _ => forall_congr' fun x =>
     forall_congr' fun h => same x h)
 
+/-- The accepted turn's time window already excludes every expired horizon.
+This check depends on the floor, never on a row or its retention status. -/
+theorem orderTerms.live {orders : Orders A} {lo : Option Time}
+    {last : Option (Pos × Time)} {x : Tx A} (valid : orderTerms orders lo last x) :
+    reached lo x.request.slot.horizon = false := by
+  obtain ⟨t, _, _, _, window, _, record⟩ := valid
+  rw [show x.request = t.request from congrArg Tx.request record]
+  exact (miss_vacant _ _ t.retention ((miss_iff_vacant_of_window _ _ window _).mpr rfl)).1
+
+def transactionSlots (es : List (Event A)) : List Slot :=
+  es.filterMap fun e => match e with
+    | .tx x => some x.request.slot
+    | _ => none
+
+/-- Only the floor and preceding transaction stamp participate in the
+ordered pass. An erasure or restoration can hide a body but never free a slot. -/
+def advanceClock (c : Option Time × Option (Pos × Time)) :
+    Event A → Option Time × Option (Pos × Time)
+  | .tx x => (c.1, some (x.pos, x.time))
+  | .floor t => (some (max t (c.1.getD t)), c.2)
+  | .erase _ | .restore .. => c
+
+def scheduleTerms (orders : Orders A) (c : Option Time × Option (Pos × Time)) :
+    Event A → Prop
+  | .tx x => orderTerms orders c.1 c.2 x
+  | .floor _ | .erase _ | .restore .. => True
+
+/-- Exact admission for an arbitrary mixed history. Read the initial
+directory once per distinct offered slot. The ordered part then uses
+only the running clock, and duplicate slots always fail. -/
+theorem serialized_schedule_iff (orders : Orders A) (s : State A) (es : List (Event A)) :
+    Serialized orders s es ↔
+      (∀ k ∈ transactionSlots es, s.rows k = none) ∧
+      (transactionSlots es).Nodup ∧
+      Logkeeper.Fold.guarded (scheduleTerms orders) advanceClock (s.floor, s.lastTx) es := by
+  induction es generalizing s with
+  | nil => exact iff_of_true trivial ⟨by simp [transactionSlots], by simp [transactionSlots], trivial⟩
+  | cons e es ih =>
+    change serializedOk orders s e ∧ Serialized orders (step s e) es ↔ _
+    rw [ih]
+    cases e with
+    | tx x =>
+      rw [serialized_tx_iff]
+      change _ ↔ (∀ k ∈ x.request.slot :: transactionSlots es, s.rows k = none) ∧
+        (x.request.slot :: transactionSlots es).Nodup ∧ orderTerms orders s.floor s.lastTx x ∧
+        Logkeeper.Fold.guarded (scheduleTerms orders) advanceClock
+          (s.floor, some (x.pos, x.time)) es
+      rw [List.nodup_cons]
+      constructor
+      · rintro ⟨⟨free, valid⟩, vacant, fresh, later⟩
+        rw [step, ite_eq_left free] at vacant later
+        have apart : x.request.slot ∉ transactionSlots es := by
+          intro dup
+          simpa using vacant x.request.slot dup
+        refine ⟨?_, ⟨apart, fresh⟩, valid, later⟩
+        intro k mem
+        rcases List.mem_cons.mp mem with rfl | rest
+        · exact Option.isNone_iff_eq_none.mp free.2
+        · have ne : k ≠ x.request.slot := fun eq => apart (eq ▸ rest)
+          simpa only [ite_eq_right ne] using vacant k rest
+      · rintro ⟨vacant, ⟨apart, fresh⟩, valid, later⟩
+        have free : admissible s x.request.slot :=
+          ⟨valid.live, Option.isNone_iff_eq_none.mpr (vacant _ (.head _))⟩
+        refine ⟨⟨free, valid⟩, ?_, fresh, ?_⟩
+        · intro k mem
+          have ne : k ≠ x.request.slot := fun eq => apart (eq ▸ mem)
+          rw [step, ite_eq_left free]
+          exact (ite_eq_right ne).trans (vacant k (.tail _ mem))
+        · rw [step, ite_eq_left free]
+          exact later
+    | floor t =>
+      simp [serializedOk, transactionSlots, step, Logkeeper.Fold.guarded,
+        scheduleTerms, advanceClock]
+    | erase u =>
+      simp [serializedOk, transactionSlots, step, redact, Logkeeper.Fold.guarded,
+        scheduleTerms, advanceClock]
+    | restore a b =>
+      simp [serializedOk, transactionSlots, step, redact, Logkeeper.Fold.guarded,
+        scheduleTerms, advanceClock]
+
 theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
     (run : Serialized orders s (.tx tx :: es)) :
     ∃ t, orders tx.pos = some t ∧ judge s t = .append tx ∧
