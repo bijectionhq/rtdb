@@ -419,26 +419,33 @@ impl RecordedAnswer {
             return self.minimum_data_rows(source, defined, index, budget).await;
         }
         let predicate = &self.query.predicate;
-        let destinations = self.witness.footprint().membership_destinations();
         if let Some(unit) = crate::read::query_unit(&self.query) {
+            let destinations = self.witness.footprint().membership_destinations();
             return Ok(crate::read::unit_rows(source, defined, predicate, &unit, destinations.as_ref(), budget).await?
                 .into_iter().filter(|(_, (row, _))| crate::erase::row_units(&predicate.table, row).contains(&unit)).collect());
         }
-        let places = match destinations {
-            Some(places) => places,
-            None => {
-                let mut places = predicate.places.clone();
-                if !predicate.families.is_empty() {
-                    let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
-                    let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
-                    places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(&key)
-                        .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
-                }
-                places
-            }
-        };
+        let places = self.selected_places(source, budget).await?;
         let ranges = places.iter().map(|place| seek::place_rows(place)).collect();
         Ok(source.rows(defined, ranges, None, budget).await?.into_iter().flatten().collect())
+    }
+
+    /// The places a held place selection reads: its membership destinations, or its explicit
+    /// places and the places its families held at the cut. A unit selection has none.
+    pub(crate) async fn selected_places<S: SectionSource>(
+        &self, source: &S, budget: &mut S::Budget,
+    ) -> Result<BTreeSet<Vec<u8>>> {
+        let predicate = &self.query.predicate;
+        if let Some(places) = self.witness.footprint().membership_destinations() {
+            return Ok(places);
+        }
+        let mut places = predicate.places.clone();
+        if !predicate.families.is_empty() {
+            let ranges = predicate.families.iter().map(|family| seek::family_entries(family)).collect();
+            let keys = source.keys(KeyIndex::Places, &predicate.table, ranges, None, budget).await?;
+            places.extend(keys.into_iter().filter_map(|key| rtdb_value::index_key::split_ordered_place(&key)
+                .map(|(place, _)| place)).filter(|place| predicate.admits_place(place)));
+        }
+        Ok(places)
     }
 
     pub(crate) fn same_count_selection(&self, replay: &Self) -> bool {

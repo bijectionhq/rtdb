@@ -610,7 +610,7 @@ pub struct PrimaryWalk<'a> {
 }
 
 impl<'a> PrimaryWalk<'a> {
-    fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
+    pub(crate) fn new(ranges: &'a [RowRange], limit: NonZeroUsize) -> Result<Self> {
         for pair in ranges.windows(2) {
             let (lo, hi) = if pair[0].reverse { (&pair[1], &pair[0]) } else { (&pair[0], &pair[1]) };
             if lo.reverse != hi.reverse || lo.keys.1.is_empty() || lo.keys.1 > hi.keys.0 {
@@ -647,7 +647,7 @@ impl<'a> PrimaryWalk<'a> {
         Ok(())
     }
 
-    fn unresolved(&self) -> Result<bool> {
+    pub(crate) fn unresolved(&self) -> Result<bool> {
         if self.current().is_some() {
             return Err(unbounded("Primary seek stopped before filling or draining its window"));
         }
