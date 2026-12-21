@@ -30,6 +30,22 @@ fn probed_rows<'a>(
     })
 }
 
+/// Keep projected slices alive alongside borrowed events for repeated registry
+/// and answer scans. Replay only needs references to their read shapes.
+pub(super) struct ReplayRows<'a>(Vec<Cow<'a, Row>>);
+
+impl<'a> FromIterator<Cow<'a, Row>> for ReplayRows<'a> {
+    fn from_iter<I: IntoIterator<Item = Cow<'a, Row>>>(rows: I) -> Self {
+        Self(rows.into_iter().collect())
+    }
+}
+
+impl ReplayRows<'_> {
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Row> {
+        self.0.iter().map(Cow::as_ref)
+    }
+}
+
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
@@ -91,9 +107,9 @@ impl<'a> PredecessorView<'a> {
             let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
                 let (lo, hi) = rtdb_typed::seek::place_rows(&registry.place);
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
-                    .map(|(row, _)| row).collect::<Vec<_>>()
+                    .map(|(row, _)| row).collect::<ReplayRows<'_>>()
             });
-            let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter().map(Cow::as_ref), access, label)?;
+            let members = replay.take_members(&table.def.def, table.generation, &dependency, rows.iter(), access, label)?;
             Ok((members, dependency))
         }).map_err(|_| IndexedGuardError::InvalidPredicate)?;
         let registry_changed = if since.is_some() {
@@ -140,7 +156,7 @@ impl<'a> PredecessorView<'a> {
                         let carried = event.units().filter(|carried| !carried.is_disjoint(&requested))?;
                         Some(UnitVersion {
                             table: table.clone(), key: key.clone(), version: version_at(event.version), units: carried.clone(),
-                            row: event.stored_row(&data.def).map(Cow::into_owned), origin: event.at,
+                            row: event.stored_row(&data.def), origin: event.at,
                         })
                     }));
                 }
@@ -621,9 +637,9 @@ impl Predecessor for PredecessorView<'_> {
                     let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
                     registry.rows.range::<Vec<u8>, _>(lo..hi)
                         .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
-                        .map(|(row, _)| row).collect::<Vec<_>>()
+                        .map(|(row, _)| row).collect::<ReplayRows<'_>>()
                 });
-                let Ok(places) = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter().map(Cow::as_ref), self.scope.for_table(label.is_some()), label)
+                let Ok(places) = registry_replay.take_members(&registry.def.def, registry.generation, membership, rows.iter(), self.scope.for_table(label.is_some()), label)
                     else { return Ok(conflict()); };
                 members.extend(places);
             }
@@ -668,12 +684,12 @@ impl Predecessor for PredecessorView<'_> {
         } else {
             table.selected_events(&selection)
         };
-        let rows: Vec<_> = selected.into_iter()
+        let rows: ReplayRows<'_> = selected.into_iter()
             .flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
             .map(|(row, _)| row)
             .collect();
         let agrees = if is_total {
-            answer.agrees_total(&table.def, table.generation, rows.iter().map(Cow::as_ref), time, access, label, |section, until| {
+            answer.agrees_total(&table.def, table.generation, rows.iter(), time, access, label, |section, until| {
                 let through = self.db.cut().system_time;
                 let carries = self.reflected.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
@@ -698,7 +714,7 @@ impl Predecessor for PredecessorView<'_> {
                 )
             })
         } else {
-            answer.agrees(&table.def.def, rows.iter().map(Cow::as_ref), time, access, label)
+            answer.agrees(&table.def.def, rows.iter(), time, access, label)
         }.map_err(invalid)?;
         Ok(if agrees { None } else { conflict() })
     }

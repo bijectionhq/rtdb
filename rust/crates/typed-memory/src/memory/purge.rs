@@ -313,7 +313,7 @@ impl Family {
                         copies.push(FamilyHoldVersion {
                             source: UnitVersion {
                                 table: name.clone(), key: row.key(), version: version_at(event.version), units: row.units.clone(),
-                                row: Some(row.into_owned()), origin: event.at,
+                                row: Some(row), origin: event.at,
                             },
                             database: DatabaseId(event.owner),
                             label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),

@@ -36,7 +36,7 @@ fn visible_rows_borrow_the_event_until_the_read_shape_changes() {
         name: "extra".into(), ty: ColumnType::Utf8, nullable: true, backfill: Some(Value::Utf8("default".into())),
     });
     def.added.insert("extra".into(), event.at);
-    assert!(matches!(event.stored_row(&def), Some(Cow::Borrowed(_))));
+    assert!(matches!(event.read_row(&def), Some(Cow::Borrowed(_))));
     def.added.insert("extra".into(), event.at + 1);
     def.def.indexes.push(IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into()] } });
     let slice = ValidTime { from: 4, to: Some(7) };
@@ -1752,7 +1752,7 @@ fn generation_floor_joins_exact_purges_and_spares_held_images() {
     })]);
     assert_eq!(held_count(&db), Answer::Count(1));
     let held = &db.state.tables[&legal_hold_definition().table];
-    let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap().into_owned();
+    let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
     let explicit = Mutation::Put { table: legal_hold_definition().table, row: PutRow {
         bound_debits: Default::default(),
         id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
@@ -1825,7 +1825,7 @@ fn a_generation_erase_keeps_the_exact_source_images_only_for_the_receiving_hold(
     apply_with_generations(&mut db, 4, vec![version(1, "second", b"unit/subject")], [closed_generation, open_generation]);
     let source = &db.state.tables[&table()];
     let images = source.rows[&rtdb_value::place::row_key(b"one", &[1])].iter()
-        .filter_map(|event| event.stored_row(&source.def))
+        .filter_map(|event| event.read_row(&source.def))
         .map(|row| Value::Binary(rtdb_typed::erase::held_image(&row))).collect::<BTreeSet<_>>();
 
     let hold_unit = rtdb_typed::erase::hold_unit(b"legal");
@@ -7300,10 +7300,10 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     let dependencies: Vec<_> = watch.0.evidence.footprint().memberships().collect();
     let mut union = BTreeSet::new();
     let rows = grants.rows.values().flat_map(|events| grants.visible(events, |_| false))
-        .map(|(row, _)| row).collect::<Vec<_>>();
+        .map(|(row, _)| row).collect::<predecessor::ReplayRows<'_>>();
     for dependency in dependencies.iter().chain(&dependencies) {
         let places = replay.take_members(&grants.def.def, grants.generation, dependency,
-            rows.iter().map(Cow::as_ref).inspect(|_| scans += 1), RowAccess::All, None).unwrap();
+            rows.iter().inspect(|_| scans += 1), RowAccess::All, None).unwrap();
         union.extend(places);
     }
     assert_eq!(scans, 3);
@@ -7312,7 +7312,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     for &dependency in &dependencies {
         let mut single = read::RegistryReplay::for_ranges(std::iter::once(dependency));
         direct_union.extend(single.take_members(&grants.def.def, grants.generation, dependency,
-            rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap());
+            rows.iter(), RowAccess::All, None).unwrap());
     }
     assert_eq!(direct_union, union);
     let mut team: Vec<_> = dependencies.iter().copied().filter(|d| d.family == b"team").collect();
@@ -7321,9 +7321,9 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
     both.range.1.clone_from(&team[1].range.1);
     let mut overlap = read::RegistryReplay::for_ranges([&both, team[1]].into_iter());
     assert_eq!(overlap.take_members(&grants.def.def, grants.generation, &both,
-        rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap(), BTreeSet::from([a.to_vec()]));
+        rows.iter(), RowAccess::All, None).unwrap(), BTreeSet::from([a.to_vec()]));
     assert!(overlap.take_members(&grants.def.def, grants.generation, team[1],
-        rows.iter().map(Cow::as_ref), RowAccess::All, None).unwrap().is_empty());
+        rows.iter(), RowAccess::All, None).unwrap().is_empty());
     let mut stale = (*dependencies[0]).clone();
     stale.section.generation += 1;
     assert!(replay.take_members(&grants.def.def, grants.generation, &stale,

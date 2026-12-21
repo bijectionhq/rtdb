@@ -47,7 +47,7 @@ impl<'a> MemorySections<'a> {
         let visibility = table.visibility.as_ref();
         let access = self.scope.for_table(visibility.is_some());
         if access == RowAccess::Hidden { return Ok(None); }
-        let row = event.stored_row(&table.def).expect("a put has a row");
+        let row = event.read_row(&table.def).expect("a put has a row");
         if !access.admits(visibility.and_then(|label| row.visibility_label(&label.column))) {
             return Ok(None);
         }

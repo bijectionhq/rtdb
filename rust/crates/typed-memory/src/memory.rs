@@ -573,7 +573,7 @@ impl KeyedHistory {
                     prior = before.tables.get(&change.table).and_then(|table| {
                         let key = rtdb_value::place::row_key(&change.place, &change.id);
                         let history = table.rows.get(&key)?;
-                        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.stored_row(&table.def))
+                        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.read_row(&table.def))
                     });
                     prior.as_deref()
                 }
@@ -1485,20 +1485,32 @@ impl Event {
     }
 
     fn image(&self, def: &Defined) -> Option<Image> {
-        let mut row = self.stored_row(def)?.into_owned();
+        let mut row = self.stored_row(def)?;
         if let Ok(written) = i64::try_from(self.at) {
             row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
         Some(Image { row, version: self.version })
     }
 
+    fn stored_row(&self, def: &Defined) -> Option<Row> {
+        let mut row = self.backfilled_row(def)?.into_owned();
+        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
+            row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+        }
+        Some(row)
+    }
+
     /// The event is already shared across snapshots. Borrow its payload until the
     /// definition or the surviving interval actually changes what the reader sees.
-    fn stored_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
-        let mut row = Cow::Borrowed(self.row()?);
-        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
-            row.to_mut().columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+    fn read_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
+        if def.def.reads_written() {
+            return self.stored_row(def).map(Cow::Owned);
         }
+        self.backfilled_row(def)
+    }
+
+    fn backfilled_row(&self, def: &Defined) -> Option<Cow<'_, Row>> {
+        let mut row = Cow::Borrowed(self.row()?);
         if !def.added.is_empty() {
             for column in &def.def.columns {
                 if let Some(backfill) = &column.backfill
@@ -1513,7 +1525,7 @@ impl Event {
     }
 
     fn stored_slice(&self, def: &Defined, valid: ValidTime) -> Option<Cow<'_, Row>> {
-        let mut row = self.stored_row(def)?;
+        let mut row = self.read_row(def)?;
         if row.valid != valid { row.to_mut().valid = valid; }
         Some(row)
     }
@@ -1773,7 +1785,7 @@ impl Table {
                     for (old_row, _) in &visible_previous {
                         self.stats.remove_row(&self.def.def, old_row);
                     }
-                    if let Some(new_row) = event.stored_row(&self.def) {
+                    if let Some(new_row) = event.read_row(&self.def) {
                         self.stats.insert_row(&self.def.def, &new_row);
                     }
                 }
