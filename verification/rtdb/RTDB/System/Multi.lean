@@ -64,6 +64,7 @@ import RTDB.System.Multi.CustodyRun
 import RTDB.System.Multi.RootOpening
 import RTDB.System.Multi.PublishedSuccessor
 import RTDB.System.Multi.RegisterObservation
+import RTDB.System.Multi.RegisterWinner
 import RTDB.System.Multi.UploadedSuccessor
 import RTDB.System.Multi.RetirementRead
 import RTDB.System.Multi.RetirementAuthority
@@ -116,3 +117,5 @@ import RTDB.System.Multi.NativeIncorporation
 import RTDB.System.Multi.TrimCompletion
 import RTDB.System.Multi.TwoFile
 import RTDB.System.Multi.OrdinaryReplay
+import RTDB.System.Multi.SecondImage
+import RTDB.System.Multi.SeatRecovery
