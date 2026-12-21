@@ -312,6 +312,8 @@ use "./history.allium" as history
 -- Equality or expiry at that sample refuses before capacity and leaves occupancy unchanged.
 -- A configured gate charges one permit until open fails or the cursor drops.
 -- Bulk and background together cannot consume a configured interactive reserve.
+-- Default totals of at least two reserve floor(60% of total), at least one, with bulk and background caps of floor(30%) and floor(15%), at least one each.
+-- A single slot is shared without a reserve and a zero total normalizes to one.
 -- No waiter is queued and another opener can repeatedly win the released slot.
 -- Indexed and primary paths share this decision but their later reservations and measured work may differ.
 -- An Arrow candidate allocation charges 256 plus 16 bytes per capacity slot, with one charge across clones until last drop.

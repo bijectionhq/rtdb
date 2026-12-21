@@ -105,10 +105,12 @@ impl LaneConcurrencyLimits {
         if total == 1 {
             return Self::new(1, 0, 1, 1);
         }
-        let interactive_reserve = ((total * 60) / 100).max(1).min(total - 1);
+        // Divide whole hundreds first so even usize::MAX has exact floor percentages.
+        let percent = |rate: usize| (total / 100) * rate + (total % 100) * rate / 100;
+        let interactive_reserve = percent(60).max(1).min(total - 1);
         let non_interactive_max = total - interactive_reserve;
-        let bulk_max = ((total * 30) / 100).max(1).min(non_interactive_max);
-        let background_max = ((total * 15) / 100).max(1).min(non_interactive_max);
+        let bulk_max = percent(30).max(1).min(non_interactive_max);
+        let background_max = percent(15).max(1).min(non_interactive_max);
         Self::new(total, interactive_reserve, bulk_max, background_max)
     }
 
@@ -281,6 +283,17 @@ mod tests {
         assert_eq!(TrafficLane::parse(""), None);
         assert_eq!(TrafficLane::parse(" bulk "), None);
         assert_eq!(TrafficLane::parse("urgent"), None);
+    }
+
+    #[test]
+    fn default_lane_limits_round_only_after_scaling() {
+        for total in [2, 3, 64, 99, 100, 101, usize::MAX / 60 + 1, usize::MAX] {
+            let limits = LaneConcurrencyLimits::from_total(total);
+            let floor = |rate: u128| ((total as u128 * rate / 100) as usize).max(1);
+            assert_eq!(limits.interactive_reserve(), floor(60));
+            assert_eq!(limits.bulk_max(), floor(30));
+            assert_eq!(limits.background_max(), floor(15));
+        }
     }
 
     #[test]

@@ -95,6 +95,13 @@ theorem admitted_charge_stays_within_its_limits (limits : Limits) (prior : Usage
     · simp [attempt, childFits, grantFits] at admitted
   · simp [attempt, childFits] at admitted
 
+/-- The rates installed by LaneConcurrencyLimits::from_total, before small-host clamps. -/
+theorem lane_percentages (n : Nat) :
+    n / 100 * 60 + n % 100 * 60 / 100 = n * 60 / 100 ∧
+    n / 100 * 30 + n % 100 * 30 / 100 = n * 30 / 100 ∧
+    n / 100 * 15 + n % 100 * 15 / 100 = n * 15 / 100 := by
+  omega
+
 /-- Slices of a single measured CPU window. Each entry is charged AFTER its poll.
     No window reset, meter failure or competing charge in this slice. -/
 def pollsFit (allowance used : Nat) : List Nat → Bool
@@ -174,6 +181,7 @@ theorem repeated_overtaking (attempts : Nat) :
     openScan attempts none (some 1) = .proceed :=
   ⟨fun _ _ => rfl, rfl⟩
 
+#print axioms lane_percentages
 #print axioms cheaper_polls_fit
 #print axioms residual_polls
 #print axioms residual_gap
