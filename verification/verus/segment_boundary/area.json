@@ -277,8 +277,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Some(version) => Some(Version(version)),",
-          "replace": "Some(_) => Some(Version(end.0)),"
+          "find": "let through_tx = self.through_tx();",
+          "replace": "let through_tx = if self.through_tx().is_some() { Some(Version(end.0)) } else { None };"
         }
       ],
       "expect": [
