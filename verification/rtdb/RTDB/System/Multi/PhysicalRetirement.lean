@@ -46,7 +46,7 @@ theorem ordered (permission : Handoff ⟨db, 11⟩ 0 11 15)
   have keep : x.candidate.evidence.Retained (through15 x.row x.first x.data x.suffix) 11 := by
     intro loss lost
     change none = some loss at lost
-    contradiction
+    cases lost
   have bound : (finished 0 11).floor ≤ x.candidate.ref.through := Nat.le_of_eq permission.floor
   have one : Step HistoryA.hash [] (through15 x.row x.first x.data x.suffix) (trimmed x) :=
     (received.trim (k := 1) (S := 2) (g := liveGen) (q := (finished 0 11).floor)
@@ -55,7 +55,7 @@ theorem ordered (permission : Handoff ⟨db, 11⟩ 0 11 15)
   have kept : x.candidate.evidence.Retained (trimmed x) 11 := by
     intro loss lost
     change none = some loss at lost
-    contradiction
+    cases lost
   have «seal» : (trimmed x).sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
   obtain ⟨erase, drop, _, closed, found, cover, agree⟩ :=
     received.retire HistoryA.inj reach basis (run.tail one) kept «seal» covered
@@ -68,6 +68,10 @@ theorem path (permission : Handoff ⟨db, 11⟩ 0 11 15)
   exact ((Steps.tail Steps.refl one).tail erase).tail drop
 
 omit [DecidableEq R] in
+private theorem history_retained (tip : Sys Nat Nat R Nat) :
+    history (removeSegment (trimMember tip 1 2 11) 1) = history tip := rfl
+
+omit [DecidableEq R] in
 /-- Neither the key-only cut nor the final state changes the other
 voter's base. The old prefix is still physically readable there. -/
 theorem material :
@@ -78,7 +82,7 @@ theorem material :
       MemberHolds (survivor x) 2 2 p ∧ SegmentOpenable (survivor x) 2 p) ∧
     ∀ p, 12 ≤ p → p ≤ 15 → MemberHolds (survivor x) 1 2 p ∧
       MemberHolds (survivor x) 2 2 p := by
-  refine ⟨rfl, rfl, rfl, rfl, ?_, ?_⟩
+  refine ⟨rfl, rfl, rfl, history_retained (through15 x.row x.first x.data x.suffix), ?_, ?_⟩
   · intro p lo hi
     have held : MemberHolds (survivor x) 2 2 p :=
       ⟨rfl, rfl, lo, Nat.le_trans hi (by decide : 11 ≤ 15)⟩
@@ -216,13 +220,13 @@ theorem caught_up (permission : Handoff ⟨db, 11⟩ 0 11 15)
   have one := (received.trim (k := 1) (S := 2) (g := liveGen) (q := (finished 0 11).floor)
     HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
     (SuccessorRun.installed11 x.row x.first x.data x.suffix) run
-    (by intro loss lost; change none = some loss at lost; contradiction)
+    (by intro loss lost; change none = some loss at lost; cases lost)
     rfl (by decide) ⟨rfl, rfl⟩ (Nat.le_of_eq permission.floor) (by decide : 11 ≤ 15)
     (by decide : 7 ≤ 12)).2.2
   obtain ⟨erase, drop, _⟩ := received.retire (S := 1) (sr := ⟨6, HistoryA.votes, 39⟩)
     HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
     (SuccessorRun.installed11 x.row x.first x.data x.suffix) (run.tail one)
-    (by intro loss lost; change none = some loss at lost; contradiction)
+    (by intro loss lost; change none = some loss at lost; cases lost)
     rfl (by decide : 6 ≤ 11)
   have old := (one_loss x permission received 2 (by decide)).2.2.1
   refine ⟨created, _, _, create, rfl, by decide, eleven, rfl, rfl, one, erase, drop,
@@ -265,6 +269,35 @@ private theorem repair_prefix (n : Nat) (bound : n ≤ 12) :
     exact ⟨path.tail step, gen, present, free, rfl, len⟩
 
 def repair18 := repair row boundary b suffix 12
+
+/-- Creating and filling member three changes neither the journal nor
+the writer partition. The statement covers every prefix of the repair. -/
+private theorem repair_fixed (n : Nat) :
+    let s := controlState row boundary b suffix 22
+    let t := repair row boundary b suffix n
+    history t = history s ∧ t.installed = s.installed ∧ t.gen = s.gen := by
+  induction n with
+  | zero =>
+    have create (s : Sys Nat Nat R Nat) :
+        let t := { s with
+          created := fun j i => if j = 3 ∧ i = 2 then true else s.created j i
+          now := s.now + 1 }
+        history t = history s ∧ t.installed = s.installed ∧ t.gen = s.gen :=
+      ⟨rfl, rfl, rfl⟩
+    exact create _
+  | succ n ih =>
+    have accept (s : Sys Nat Nat R Nat) (p : Nat) :
+        let t := _root_.Logkeeper.ControlPackets.accept s 2 3 p
+        history t = history s ∧ t.installed = s.installed ∧ t.gen = s.gen :=
+      ⟨rfl, rfl, rfl⟩
+    have same := accept (repair row boundary b suffix n) (6+n+1)
+    exact ⟨same.1.trans ih.1, same.2.1.trans ih.2.1, same.2.2.trans ih.2.2⟩
+
+theorem repair_frame :
+    let s := controlState row boundary b suffix 22
+    let t := repair18 row boundary b suffix
+    history t = history s ∧ t.installed = s.installed ∧ t.gen = s.gen :=
+  repair_fixed row boundary b suffix 12
 
 theorem repair_steps :
     Steps HistoryA.hash [] (controlState row boundary b suffix 22)

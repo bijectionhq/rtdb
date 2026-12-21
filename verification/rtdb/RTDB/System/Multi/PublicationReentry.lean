@@ -173,6 +173,23 @@ private theorem prior (n : Nat) :
     ((kept.keepsEpoch 1 4 rfl).trans rfl) ((kept.keepsEpoch 2 39 rfl).trans rfl)
     (now.times.trans old.times.symm) (now.gens.trans old.gens.symm)
 
+/-- A repair, voter trim or predecessor removal with the same installation
+and generation arrays preserves the actual epochs from the timeline. -/
+theorem tenureAt (n : Nat) {t : ThirdTenure.Keeper R}
+    (times : t.installed = (controlState row boundary b suffix n).installed)
+    (gens : t.gen = (controlState row boundary b suffix n).gen) :
+    ∃ wf : WriterFaithfulTenure t, wf.writerKey = id ∧
+      ∀ i time, t.installed i = some time → wf.epochOf i < 3 := by
+  obtain ⟨prior, key, one, two⟩ := prior row boundary b suffix n
+  obtain ⟨wf, same, first, second⟩ := retainEpochs prior key one two times gens
+  refine ⟨wf, same, ?_⟩
+  intro i time active
+  by_cases right : i = 2
+  · rw [right, second]; decide
+  by_cases left : i = 1
+  · rw [left, first]; decide
+  simp [times, (fixed row boundary b suffix n).times, upd, right, left] at active
+
 private theorem unchanged (tip : ThirdTenure.Keeper R) :
     history (removeSegment (trimMember tip 1 2 18) 1) = history tip := rfl
 
