@@ -1,3 +1,5 @@
+import RTDB.System.Multi.AdvanceRoot
+import RTDB.System.Multi.RewriteDrain
 import RTDB.System.Multi.RecoveryLoss
 import RTDB.System.Multi.TrimCompletion
 
@@ -100,4 +102,75 @@ theorem reopen (scope : Nat → Core.Incarnation)
     start, kept⟩
 
 end
+
+open Compose
+open Compose.SuccessorClaim.RegisterHistory (secondTurn thirdTurn lineage)
+open MultiRoot.Advance (suffix state written rows transfer_iff)
+
+set_option maxRecDepth 16384 in
+set_option maxHeartbeats 8000000 in
+/-- The selected Head publication at 19/20, with external control slots
+at 16/17 and 21/22. Scope binds the numeric root to the serving incarnation.
+The follower and the exact recovered journal are still recovery premises.
+The claim result precedes ledger activation and delivery to the replica. -/
+theorem selected {A : Type} [DecidableEq (Database.Slot A)]
+    (r : ProducedSuffix.L0 (Database.Slot A)) (codec : Repr.Catalog.Pages.Codec FrozenClock.Clock)
+    (control : Nat → Database.Slot A → Database.Slot A) (mark : Nat)
+    (upload : ProducedSuffix.Upload) (issued checked : Nat)
+    (keys : List (RootRef Nat (List (Database.Slot A))))
+    (policy : RootPolicy Nat (List (Database.Slot A))) (noRoot : List (Database.Slot A))
+    (room : RootPublication.margin issued checked = true) (mask : r.material.maskingBase ≤ mark)
+    (admits : policy.admits r.material.db (MultiRoot.Advance.candidate r codec control mark).evidence
+      18 (MultiRoot.Advance.candidate r codec control mark).ref.chain)
+    (named : r.material.digest (written r codec mark) ≠ noRoot)
+    (received : (MultiRoot.Advance.candidate r codec control mark).ref ∈ keys)
+    (scope : Nat → DatabaseId) (bound : scope r.material.db = r.gates.db)
+    (before : _root_.Logkeeper.HeadAnnex.Observation Nat)
+    (head : before.record.head = 1) (version : before.record.version = 1)
+    {backend : Backend A} {d : Compose.State backend} {apps : DatabaseId → Database.Replica}
+    (journal : (backend.journal d.log r.gates.db).view.history =
+      (List.range 22).map (fun i => rows r codec control (i+1)))
+    (live : d.nodes 0 = .running 3 apps)
+    (follower : (apps r.gates.db).writer = ⟨.follower, 2, 22⟩)
+    (ticket : d.nextProposal ≤ maxProposal) (delivery : SuccessorClaim.Delivery)
+    (delivered : delivery r.gates.db 3 3 (thirdTurn before).nonce = some d.nextProposal) :
+    let tail := suffix r codec control
+    let u := partialState r.row r.first r.data tail
+    let v := ThirdTenure.installed u 22
+    Steps HistoryA.hash [] (state r codec control 22) u ∧
+    ThirdTenure.Input u 22 ∧ CheckpointCovers HistoryA.hash [] u 18 ∧
+    Steps HistoryA.hash [] (state r codec control 22) v ∧
+    ThirdTenure.Synchronized v 22 22 ∧
+    (List.range 22).map (fun i => history v (i+1)) =
+      (backend.journal d.log r.gates.db).view.history ∧
+    (thirdTurn before).prior.record = (secondTurn before).seen ∧
+    Next d (.replica r.gates.db 0 (.claim .none none))
+      (d.applyCommand r.gates.db ⟨0,3⟩ apps (.claim .none none)) ∧
+    SuccessorClaim.Won v (thirdTurn before) delivery
+      (emitted d (.replica r.gates.db 0 (.claim .none none))) 3 3 3 r.gates.db
+      ⟨0,3⟩ .none 3 22 d.nextProposal := by
+  intro tail u v
+  have transfer := (transfer_iff r codec control mark upload issued checked keys policy noRoot
+    room mask admits named).mpr received
+  have permission := (RewriteDrain.survivors r codec).1
+  obtain ⟨path, input, _, covers, _⟩ :=
+    handoff r.row r.first r.data tail (numeric := r.material.db)
+      (root := r.material.digest (written r codec mark)) (mask := min mark 18)
+      (base := r.material.maskingBase) permission transfer
+  have scoped : Reclaim.Replacement.Handoff ⟨scope r.material.db,18⟩ 11 18 22 := by
+    rw [bound]
+    exact permission
+  obtain ⟨opened, _, ready, _⟩ :=
+    reopen r.row r.first r.data tail (numeric := r.material.db)
+      (root := r.material.digest (written r codec mark)) (mask := min mark 18)
+      (base := r.material.maskingBase) scope scoped transfer
+  have turn := (lineage before head version).2.1
+  refine ⟨path, input, covers, opened, ready, ?_, rfl,
+    ThirdTenure.claim (db := r.gates.db) input live follower ticket
+      (thirdTurn before) delivery turn.observed delivered⟩
+  refine Eq.trans ?_ journal.symm
+  apply List.map_congr_left
+  intro i mem
+  exact (ThirdTenure.anchor input (by decide : 18 < 22)).2.2.2 (i+1) (List.mem_range.mp mem)
+
 end RTDB.System.Multi.RepairedReentry

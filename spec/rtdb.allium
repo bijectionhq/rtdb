@@ -471,6 +471,7 @@ invariant EncoderIdentity {
 -- Multi.RepairedReentry.handoff uses the all-member sample after voter three accepts through 18 and the trim reaches voter one.
 -- Multi.RepairedReentry.distinct separates this survivor from the unprepared third slot even though their logical histories agree.
 -- Multi.RepairedReentry.reopen carries that survivor’s actual tenure and the four sent packet identities through the new opening (unchecked).
+-- Multi.RepairedReentry.selected derives transfer from the delivered Head reference and uses the same serving incarnation for release, recovered journal and claim.
 -- The numeric database and incarnation must be bound in the same deployment, and native predecessor retirement still requires LK-16.
 -- Multi.PublicationReentry.handoff consumes the exact transferred writer attestation at 18 and reports 19 through 22 on the same segment (unchecked).
 -- The ideal trim leaves both voters holding 19 through 22, while only voter two of the pair still holds 18.
