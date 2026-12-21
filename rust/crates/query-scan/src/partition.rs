@@ -360,9 +360,9 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 } else {
                     let input = gather(&rows, &task.batches, filter.schema().fields(), memory, |_| Ok(None))?;
                     let selection = scan.read.evaluator.select_filter(filter, &input).await?;
+                    selection.validate_len(rows.len())?;
                     (selection, Some(input))
                 };
-                selection.validate_len(rows.len())?;
                 scan.read.evaluator.check_cancelled()?;
                 if selection.is_empty() { continue; }
                 let predicate_page = if selection.is_all() {
@@ -506,7 +506,10 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             iid }
     }
     fn path_matches(&self, lower: Iid, upper: Iid) -> bool {
-        if self.read.confined.is_some_and(|(first, last)| upper < first || last < lower) { return false; }
+        // An invalid source bound cannot certify absence. Leave it for source validation.
+        if lower > upper { return true; }
+        let PageRange { lower, upper } = PageRange { lower, upper }.confined(self.read.confined);
+        if lower > upper { return false; }
         match self.iid_scope() {
             Some(scope) => scope.intersects(lower, upper),
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
@@ -1026,11 +1029,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             ..ScanCounts::default()
         });
         selected.sort_by_key(|index| (matches!(self.pages.entries[*index].source,PageSource::Live { .. }),self.pages.entries[*index].priority,*index));
-        // The task's rows the scan is confined to; `path_matches` admitted the task, so the two ranges share an IID.
-        let (range_lower, range_upper) = match self.read.confined {
-            Some((first, last)) => (task.range.lower.max(first), task.range.upper.min(last)),
-            None => (task.range.lower, task.range.upper),
-        };
+        let PageRange { lower: range_lower, upper: range_upper } = task.range.confined(self.read.confined);
         let mut groups = Vec::with_capacity(selected.len());
         let mut group_reservations = Vec::with_capacity(selected.len());
         let mut heads = BinaryHeap::with_capacity(selected.len());

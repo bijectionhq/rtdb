@@ -16,18 +16,18 @@ pub struct PredicateSelection {
 impl PredicateSelection {
     pub fn bitmap_bound(len: usize) -> usize { len.div_ceil(8) + 256 }
 
-    pub fn settled(mask: BooleanArray, count: usize, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn settled(values: BooleanBuffer, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
+        let mask = BooleanArray::new(values, None);
         let lease = Arc::get_mut(&mut reservation).expect("The filter bitmap owns its reservation");
         let bytes = mask.get_array_memory_size();
         if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
-        Ok(Self { mask, count, _reservation: reservation })
+        Ok(Self { count: mask.true_count(), mask, _reservation: reservation })
     }
 
     pub fn from_bits(bits: impl ExactSizeIterator<Item = bool>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(Self::bitmap_bound(bits.len()))?;
         let values = bits.collect::<BooleanBuffer>();
-        let count = values.count_set_bits();
-        Self::settled(BooleanArray::new(values, None), count, reservation)
+        Self::settled(values, reservation)
     }
 
     pub fn build(
@@ -36,10 +36,9 @@ impl PredicateSelection {
         let reservation = memory.reserve(Self::bitmap_bound(len))?;
         let mut bits = BooleanBufferBuilder::new(len);
         fill(&mut bits)?;
-        let values = bits.finish();
-        debug_assert_eq!(values.len(), len);
-        let count = values.count_set_bits();
-        Self::settled(BooleanArray::new(values, None), count, reservation)
+        let selection = Self::settled(bits.finish(), reservation)?;
+        selection.validate_len(len)?;
+        Ok(selection)
     }
 
     pub fn is_empty(&self) -> bool { self.count == 0 }
@@ -54,10 +53,9 @@ impl PredicateSelection {
     }
 
     pub fn from_arrow(mask: BooleanArray, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        let count = mask.true_count();
-        if mask.null_count() == 0 || count == mask.values().count_set_bits() {
+        if mask.null_count() == 0 || mask.true_count() == mask.values().count_set_bits() {
             // Search's builder leaves the value bits clear in null slots.
-            return Self::settled(BooleanArray::new(mask.into_parts().0, None), count, reservation);
+            return Self::settled(mask.into_parts().0, reservation);
         }
         let budget = Arc::clone(reservation.budget());
         let prepared = crate::kernel::prep_null_mask_filter_from_array(&mask, &budget)?;
@@ -69,7 +67,7 @@ impl PredicateSelection {
             .clone();
         drop(mask);
         // The custom Buffer inside `values` keeps its FundedAllocation alive until `PredicateSelection` drops.
-        Ok(Self { mask: values, count, _reservation: budget.reserve(0)? })
+        Ok(Self { count: values.true_count(), mask: values, _reservation: budget.reserve(0)? })
     }
 
     pub fn mask(&self) -> &BooleanArray { &self.mask }
@@ -81,5 +79,28 @@ impl PredicateSelection {
     pub fn contiguous_span(&self) -> Option<Range<usize>> {
         let (start, end) = self.mask.values().set_slices().next()?;
         (end - start == self.count).then_some(start..end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_logical_bits_count_and_incomplete_masks_refuse() {
+        let memory = MemoryBudget::new(4096);
+        let bits = BooleanBuffer::from(vec![true, false, true, true, false, true]);
+        let selection = PredicateSelection::settled(bits.slice(1, 4), memory.reserve(512).unwrap()).unwrap();
+        assert_eq!(selection.count(), 2);
+        assert_eq!(selection.contiguous_span(), Some(1..3));
+        drop(selection);
+        for emitted in [0, 1, 3] {
+            let result = PredicateSelection::build(2, &memory, |bits| {
+                bits.append_n(emitted, true);
+                Ok(())
+            });
+            assert_eq!(result.err().unwrap().code, crate::errors::COLUMN_FILTER);
+            assert_eq!(memory.used_bytes(), 0);
+        }
     }
 }

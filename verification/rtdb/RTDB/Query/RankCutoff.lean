@@ -1579,20 +1579,50 @@ theorem current_probe_frontier (first : Nat × List α) (rest : List (Nat × Lis
   · exact Nat.le_refl _
   · exact (List.pairwise_cons.mp sorted).1 cell later
 
+/-- OrderedCandidates may improve a key later. Only the first insertion
+can feed FirstPageRecall, even when an earlier place already owns the IID. -/
+def firstStrict (iid distance : α → Nat) (bound : Nat) (seen : List Nat) : List α → List Nat
+  | [] => []
+  | x :: xs =>
+    let tail := firstStrict iid distance bound (iid x :: seen) xs
+    if iid x ∉ seen ∧ distance x < bound then iid x :: tail else tail
+
+theorem first_strict_source (iid distance : α → Nat) (bound : Nat) (seen : List Nat) (xs : List α) :
+    let wins := firstStrict iid distance bound seen xs
+    wins.Nodup ∧ ∀ i ∈ wins, i ∉ seen ∧ ∃ x ∈ xs, iid x = i ∧ distance x < bound := by
+  induction xs generalizing seen with
+  | nil => simp [firstStrict]
+  | cons x xs ih =>
+    obtain ⟨unique, source⟩ := ih (iid x :: seen)
+    have fresh : iid x ∉ firstStrict iid distance bound (iid x :: seen) xs :=
+      fun h => (source _ h).1 (by simp)
+    have later : ∀ i ∈ firstStrict iid distance bound (iid x :: seen) xs,
+        i ∉ seen ∧ ∃ y ∈ x :: xs, iid y = i ∧ distance y < bound := by
+      intro i member
+      obtain ⟨absent, y, hy, hit⟩ := source i member
+      exact ⟨fun old => absent (List.mem_cons_of_mem _ old), y, List.mem_cons_of_mem _ hy, hit⟩
+    dsimp only [firstStrict]
+    split
+    · rename_i win
+      refine ⟨List.nodup_cons.mpr ⟨fresh, unique⟩, ?_⟩
+      intro i member
+      rcases List.mem_cons.mp member with rfl | rest
+      · exact ⟨win.1, x, by simp, rfl, win.2⟩
+      · exact later i rest
+    · exact ⟨unique, later⟩
+
 /-- A changed schedule may use any lower bound common to its current
 pending cells. Count distinct witnessed IIDs only inside the scan slice.
 Resolution returns every occurrence of each nominated IID. -/
 theorem scoped_probe_page {β : Type} (iid distance : α → Nat) (scope : Nat → Bool)
     (project : α → β) (offset fetch bound : Nat) (ordered : List α)
-    (cells visited pending : List (Nat × List α)) (witnesses : List Nat)
+    (cells visited pending : List (Nat × List α)) (prior : List Nat)
     (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
     (walk : ProbeLeaves distance ordered 0 cells)
     (schedule : cells.Perm (visited ++ pending))
     (frontier : ∀ cell ∈ pending, bound ≤ cell.1)
-    (distinct : witnesses.Nodup)
-    (observed : ∀ i ∈ witnesses, ∃ cell ∈ visited, ∃ x ∈ cell.2,
-      iid x = i ∧ distance x < bound)
-    (enough : offset + fetch ≤ (witnesses.filter scope).length) :
+    (enough : offset + fetch ≤
+      ((firstStrict iid distance bound prior (visited.flatMap Prod.snd)).filter scope).length) :
     let selected := ordered.filter fun x => scope (iid x)
     let opened := fun x => (visited.flatMap fun cell => cell.2.map iid).contains (iid x)
     (((selected.filter opened).take (offset + fetch)).drop offset).map project =
@@ -1611,10 +1641,13 @@ theorem scoped_probe_page {β : Type} (iid distance : α → Nat) (scope : Nat �
       simp [miss] at this
     · exact Nat.le_trans (frontier cell later) (bounds cell hc x entry)
   let hits := selected.filter fun x => opened x && decide (distance x < bound)
+  let witnesses := firstStrict iid distance bound prior (visited.flatMap Prod.snd)
+  obtain ⟨distinct, observed⟩ := first_strict_source iid distance bound prior (visited.flatMap Prod.snd)
   have subset : witnesses.filter scope ⊆ hits.map iid := by
     intro i member
     obtain ⟨witness, inside⟩ := List.mem_filter.mp member
-    obtain ⟨cell, hc, x, hx, key, wins⟩ := observed i witness
+    obtain ⟨_, x, entry, key, wins⟩ := observed i witness
+    obtain ⟨cell, hc, hx⟩ := List.mem_flatMap.mp entry
     have source := walk.source cell (schedule.mem_iff.mpr (List.mem_append.mpr (.inl hc))) x hx
     exact List.mem_map.mpr ⟨x, List.mem_filter.mpr
       ⟨List.mem_filter.mpr ⟨source, by rw [key]; exact inside⟩,
@@ -1624,15 +1657,36 @@ theorem scoped_probe_page {β : Type} (iid distance : α → Nat) (scope : Nat �
   rw [List.length_map] at count
   rw [sql_vector_prefix distance opened bound (offset + fetch) selected (sorted.filter _) lower count]
 
+/-- The cover test runs only on a fresh in-scope IID. A miss leaves
+the next posting eligible. This models successful reads and grants. -/
+def spatialInsert (scope : Nat → Bool) (seen : List Nat) (entry : Nat × Bool) :=
+  if scope entry.1 = true ∧ entry.1 ∉ seen ∧ entry.2 = true then entry.1 :: seen else seen
+
+theorem spatial_insert_iff (scope : Nat → Bool) (entries : List (Nat × Bool))
+    (seen : List Nat) (i : Nat) :
+    i ∈ entries.foldl (spatialInsert scope) seen ↔
+      i ∈ seen ∨ (scope i = true ∧ (i, true) ∈ entries) := by
+  induction entries generalizing seen with
+  | nil => simp
+  | cons entry rest ih =>
+    obtain ⟨j, hit⟩ := entry
+    rw [List.foldl_cons, ih]
+    by_cases same : i = j
+    · subst j
+      cases hit <;> cases h : scope i <;> by_cases prior : i ∈ seen <;>
+        simp [spatialInsert, h, prior]
+    · cases hit <;> cases h : scope j <;> by_cases prior : j ∈ seen <;>
+        simp [spatialInsert, h, prior, same]
+
 /-- A cover can nominate one IID many times in either traversal order.
 The residual still runs over the original occurrences, including aliases. -/
 theorem scoped_posting_projection {β : Type} (iid : α → Nat) (scope : Nat → Bool)
-    (keep : α → Bool) (project : α → β) (rows : List α) (postings reordered : List Nat)
+    (keep : α → Bool) (project : α → β) (rows : List α) (postings reordered : List (Nat × Bool))
     (slots : List Nat) (load : Nat → Option (Except RTDB.Core.Temporal.ReadFailure Unit))
     (schedule : postings.Perm reordered)
-    (coverage : ∀ x ∈ rows, scope (iid x) = true → keep x = true → iid x ∈ postings) :
+    (coverage : ∀ x ∈ rows, scope (iid x) = true → keep x = true → (iid x, true) ∈ postings) :
     let accepted := fun x => scope (iid x) && keep x
-    let candidates := (reordered.filter scope).eraseDups
+    let candidates := reordered.foldl (spatialInsert scope) []
     (SearchVisibility.slotsReady load slots).map (fun _ =>
       ((rows.filter fun x => candidates.contains (iid x)).filter accepted).map project) =
       .ok ((rows.filter accepted).map project) ↔ ∀ i ∈ slots, load i = some (.ok ()) := by
@@ -1642,14 +1696,18 @@ theorem scoped_posting_projection {β : Type} (iid : α → Nat) (scope : Nat �
     apply (SearchVisibility.filter_exact_iff _ _ _).mpr
     intro x hx pass
     obtain ⟨inside, hit⟩ := Bool.and_eq_true_iff.mp pass
-    exact List.contains_iff_mem.mpr (List.mem_eraseDups.mpr (List.mem_filter.mpr
-      ⟨schedule.mem_iff.mp (coverage x hx inside hit), inside⟩))
+    exact List.contains_iff_mem.mpr ((spatial_insert_iff scope reordered [] (iid x)).mpr
+      (.inr ⟨inside, schedule.mem_iff.mp (coverage x hx inside hit)⟩))
   rw [same, ← SearchVisibility.slotsReady_iff load slots]
   cases SearchVisibility.slotsReady load slots <;> simp [Except.map]
 
 theorem scoped_probe_controls :
     let inside := fun i : Nat => decide (2 ≤ i ∧ i ≤ 4)
     let rows := [1, 2, 2, 4]
+    [(2, false), (2, true), (2, true), (1, true)].foldl (spatialInsert inside) [] = [2] ∧
+    firstStrict Prod.fst Prod.snd 4 [3] [(2, 4), (2, 1), (3, 0), (4, 3)] = [4] ∧
+    firstStrict Prod.fst Prod.snd 4 [3] [(2, 1), (2, 4), (3, 0), (4, 3)] = [2, 4] ∧
+    firstStrict Prod.fst Prod.snd 0 [] [(2, 0)] = [] ∧
     ((rows.take 1).filter inside) = [] ∧
     (rows.filter inside).take 1 = [2] ∧
     ([1, 2, 2].filter inside).eraseDups.length = 1 ∧

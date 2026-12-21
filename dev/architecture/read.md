@@ -77,6 +77,10 @@ A late response can fail despite a timely open, and transport loss leaves caller
 `ScanCursor::open` intersects a partition share with the requested IID range.
 `plan::access::selected_ids` uses an identity disjunction only when it can bind every arm within the selection limit.
 The key union can include collisions and repeated literals, so the SQL residual still checks identity.
+A page spanning 1 through 8 and a worker spanning 2 through 9 each meet candidates {1, 9}, yet share no candidate.
+`PageRange::confined` clips the path before either a point seek or a join probe and supplies the same bounds to resolution.
+`SearchVisibility.confined_history` retains all events of every selected IID, including invisible replacements and erases.
+An inverted source bound alone never permits a skip.
 `PartitionScan::projected` intersects an exact index offer with the scan's own point set before selecting pages, including each `OrderedPartitionHead` window.
 It retains points in the existing scan copy with one binary search per point and drops the Arrow grant, or keeps the funded Arrow offer when there are no point constraints.
 For P points and C candidates this costs P binary searches over C keys plus at most P tree deletions, with no second intersection buffer.
@@ -110,6 +114,16 @@ For non-null signed keys, `ordered_stock_selection` takes the IID enumeration fr
 It uses `OrderedIndex.indexed_mem` to identify authorized payloads and `indexed_eq_scan` to compare with the literal fold.
 The physical premise is that each authorized live Int64 lane decodes to the value at that cut.
 The SQL predicate does not register a typed transaction guard.
+
+`PredicateSelection::settled` derives cardinality from the logical Arrow bits, including the slice offset and short final word.
+The scalar evaluator maps unknown to a clear bit and compressed selection checks the emitted length at construction.
+An external evaluator still has to return a mask of the requested length.
+`run_morsels_ordered` needs one result per range unless an error stops the workers.
+A soft miss occupies its slot while the other ranges finish, so a later hard failure can still refuse the pull.
+Only complete success releases ordered output to the cursor, including successful empty groups.
+Otherwise the caller discards the speculative results before retrying the original input or returning the error.
+For M ranges this can finish all M attempts before fallback and retain O(M) descriptors plus their funded buffers until the join.
+`SearchVisibility.morsel_resume` preserves the ordered prefix and suffix with an independently fallible fallback.
 
 For a single UTF-8 equality or case-sensitive literal prefix, `TextPredicate::select` uses each resolved operation’s dense put offset.
 A later delete can leave the same physical text in the batch while removing its handle from the group.

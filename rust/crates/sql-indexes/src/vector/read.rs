@@ -202,6 +202,7 @@ fn observe_candidate(
 fn sql_lower_bound(router_bound: f64) -> f64 {
     // Both normalized float32 operands are rounded before routing. This covers the sum of their
     // unit-vector error bounds and the float64 accumulations for at most 4096 components.
+    if !(0.0..=2.0).contains(&router_bound) { return 0.0; }
     (router_bound - 1e-6).max(0.0)
 }
 
@@ -225,6 +226,9 @@ mod tests {
         observe_candidate(population, &mut candidates, &mut page, iid(4), 0.25).unwrap();
         assert!(!page.certifies(0.3));
         assert!(page.certifies(0.31));
+        for invalid in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN, -1.0, 2.1] {
+            assert!(!page.certifies(sql_lower_bound(invalid)));
+        }
         let IndexAnswer::Ordered(stream) = candidates.finish() else { panic!("expected ordered bounds") };
         use futures::{TryStreamExt, executor::block_on};
         let rows = block_on(stream.try_collect::<Vec<_>>()).unwrap();

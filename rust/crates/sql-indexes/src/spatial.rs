@@ -341,8 +341,8 @@ fn nominate(
     cover: Option<&[rtdb_geometry::KeyRange]>, candidates: &mut Candidates,
 ) -> Result<()> {
     let iid = Iid(entry.version.iid);
-    if population.may_contain(iid) && !candidates.contains(iid) && meets_cover(entry, partitions, cover)? {
-        candidates.insert(iid)?;
+    if population.may_contain(iid) {
+        candidates.insert_if(iid, || meets_cover(entry, partitions, cover))?;
     }
     Ok(())
 }
@@ -450,6 +450,9 @@ mod tests {
         assert!(!candidates.contains(iid));
         nominate(&posting(&covering_key(west)), inside, 1, Some(&seam), &mut candidates).unwrap();
         assert!(candidates.contains(iid));
+        let charged = memory.used_bytes();
+        nominate(&posting(&[2]), inside, 1, Some(&seam), &mut candidates).unwrap();
+        assert_eq!(memory.used_bytes(), charged);
         nominate(&posting(&[GEOMETRY_RESIDUAL]), inside, 1, Some(&seam), &mut candidates).unwrap();
         let IndexAnswer::Candidates(ids) = candidates.finish().unwrap() else { panic!("expected spatial candidates") };
         assert_eq!(ids.len(), 1);

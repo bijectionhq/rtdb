@@ -185,7 +185,11 @@ impl Candidates {
     pub(crate) fn contains(&self, iid: Iid) -> bool { self.iids.contains(&iid) }
 
     pub(crate) fn insert(&mut self, iid: Iid) -> Result<()> {
-        if !self.contains(iid) {
+        self.insert_if(iid, || Ok(true))
+    }
+
+    pub(crate) fn insert_if(&mut self, iid: Iid, matches: impl FnOnce() -> Result<bool>) -> Result<()> {
+        if !self.contains(iid) && matches()? {
             self.admission.charge(64)?;
             self.iids.insert(iid);
         }

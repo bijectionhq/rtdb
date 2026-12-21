@@ -179,6 +179,101 @@ theorem filter_exact_iff {α : Type} (rows : List α) (keep nominate : α → Bo
   · intro covered row member
     exact covered row (List.mem_filter.mp member).1 (List.mem_filter.mp member).2
 
+/-- The first candidate reaching the clipped lower endpoint decides the
+whole closed interval. Equal candidates do not change the answer. -/
+theorem confined_seek (keys : List Nat) (lo hi first last : Nat)
+    (sorted : keys.Pairwise (· ≤ ·)) :
+    ((keys.dropWhile (fun i => decide (i < max lo first))).head?.any
+      (fun i => decide (i ≤ min hi last))) = true ↔
+      ∃ i ∈ keys, lo ≤ i ∧ i ≤ hi ∧ first ≤ i ∧ i ≤ last := by
+  induction keys with
+  | nil => simp
+  | cons i rest ih =>
+    obtain ⟨later, tail⟩ := List.pairwise_cons.mp sorted
+    by_cases small : i < max lo first
+    · simp only [List.dropWhile, decide_eq_true small, ↓reduceIte, ih tail]
+      constructor
+      · rintro ⟨j, hj, inside⟩
+        exact ⟨j, List.mem_cons_of_mem _ hj, inside⟩
+      · rintro ⟨j, hj, inside⟩
+        rcases List.mem_cons.mp hj with rfl | member
+        · omega
+        · exact ⟨j, member, inside⟩
+    · simp only [List.dropWhile, decide_eq_false small, Bool.false_eq_true, ↓reduceIte,
+        List.head?_cons, Option.any_some, decide_eq_true_eq]
+      constructor
+      · intro reaches
+        exact ⟨i, by simp, by omega⟩
+      · rintro ⟨j, hj, inside⟩
+        rcases List.mem_cons.mp hj with rfl | member
+        · omega
+        · have := later j member
+          omega
+
+/-- Decide before resolving any row. Even a hidden delete or a later erase
+of a selected IID is in a retained path. No assumption on label stability. -/
+theorem confined_history (events : List (Event Nat Value)) (keys : List Nat)
+    (first last : Nat) (path : Event Nat Value → Nat × Nat)
+    (sorted : keys.Pairwise (· ≤ ·))
+    (bounds : ∀ e ∈ events, (path e).1 ≤ e.iid ∧ e.iid ≤ (path e).2) :
+    let keep := fun e : Event Nat Value =>
+      keys.contains e.iid && decide (first ≤ e.iid ∧ e.iid ≤ last)
+    let seek := fun e : Event Nat Value =>
+      (keys.dropWhile (fun i => decide (i < max (path e).1 first))).head?.any
+        (fun i => decide (i ≤ min (path e).2 last))
+    (events.filter seek).filter keep = events.filter keep := by
+  intro keep seek
+  apply (filter_exact_iff _ _ _).mpr
+  intro e member chosen
+  obtain ⟨key, inside⟩ := Bool.and_eq_true_iff.mp chosen
+  exact (confined_seek keys (path e).1 (path e).2 first last sorted).mpr
+    ⟨e.iid, List.contains_iff_mem.mp key, (bounds e member).1, (bounds e member).2,
+      of_decide_eq_true inside⟩
+
+/-- A soft miss loses the whole speculative batch, including successful
+earlier slots. An empty successful group still occupies its position. -/
+def morselSelection {α : Type} (keep : α → Bool) : List (Bool × List α) → Option (List α)
+  | [] => some []
+  | (false, _) :: _ => none
+  | (true, rows) :: rest => (morselSelection keep rest).map (rows.filter keep ++ ·)
+
+theorem morsel_selection {α : Type} (keep : α → Bool) (groups : List (Bool × List α)) :
+    morselSelection keep groups =
+      if groups.all Prod.fst then some ((groups.flatMap Prod.snd).filter keep) else none := by
+  induction groups with
+  | nil => rfl
+  | cons group rest ih =>
+    obtain ⟨ready, rows⟩ := group
+    cases ready <;> cases h : rest.all Prod.fst <;>
+      simp [morselSelection, ih, h, List.filter_append]
+
+/-- The caller may fail on the original input. Only a soft miss uses
+that result. A hard error in a worker takes precedence over fallback. -/
+theorem morsel_resume {α : Type} (keep : α → Bool) (groups : List (Bool × List α))
+    (consumed : Nat) (status : Except ReadFailure Unit)
+    (fallback : Except ReadFailure (List α)) :
+    let splitAt := fun rows : List α => (rows.take consumed, rows.drop consumed)
+    let attempt : Option (Except ReadFailure (List α)) := (morselSelection keep groups).map (fun xs => Except.ok xs)
+    (status.bind (fun _ => attempt.getD fallback)).map splitAt =
+      (status.bind (fun _ => if groups.all Prod.fst then
+        .ok ((groups.flatMap Prod.snd).filter keep) else fallback)).map splitAt := by
+  dsimp only
+  rw [morsel_selection]
+  cases groups.all Prod.fst <;> rfl
+
+theorem confined_morsel_controls :
+    let keys := [1, 9]
+    (keys.dropWhile (· < 2)).head?.any (· ≤ 8) = false ∧
+    morselSelection (· == 1) [(true, [1]), (false, [1]), (true, [1])] = none ∧
+    morselSelection (· == 1) [(true, [1, 1]), (true, [9]), (true, [1])] = some [1, 1, 1] ∧
+    morselSelection (· == 1) [(true, [9])] = some [] := by decide
+
+#print axioms confined_seek
+#print axioms confined_history
+#print axioms morsel_selection
+#print axioms morsel_resume
+#print axioms confined_morsel_controls
+
 /-- Points.retain intersects two necessary conditions without multiplying their witnesses. -/
 theorem covers_intersection {α : Type} {rows : List α} {keep left right : α → Bool}
     (l : Covers rows keep left) (r : Covers rows keep right) :

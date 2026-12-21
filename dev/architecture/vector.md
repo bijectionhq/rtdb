@@ -23,6 +23,10 @@ A late point restriction, scan predicate or join pushdown selects the flat path 
 For a worker owning IIDs 2 through 4, a closer IID 1 cannot pay for skipping the cell containing IID 2.
 `OrderedCandidates::insert` reports a new IID only after admission succeeds.
 Repeated nominations can improve the key without increasing the count.
+`firstStrict` walks visited postings in insertion order from the previously nominated IIDs.
+`first_strict_source` derives uniqueness and provenance before applying the slice and counting witnesses.
+For distances 0.4 then 0.1 at bound 0.4 the later improvement cannot pay for stopping, while the reverse order supplies one witness.
+An invalid next cosine bound yields zero strict witnesses.
 Keeping the entire visited nomination stream preserves the 64-IID resolution windows and the input ordinal of tied occurrences.
 The small-population floor still measures the visited population.
 `RTDB.Query.scoped_probe_page` uses both directions of leaf membership and counts distinct in-scope witnesses against residual occurrences before projecting the page.

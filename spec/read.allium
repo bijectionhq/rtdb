@@ -1100,6 +1100,12 @@ entity SealedSnapshotRead {
 -- If concurrent range resolution exhausts memory, the admitted ranges are retried sequentially before any result from that window is delivered.
 -- A scan delivers resolved ranges in its plan's IID order and drops outstanding range work when either cancellation scope closes.
 -- An exact scan nominates whole IIDs covering every in-scope, visible, true resolved occurrence.
+-- A path with trusted inclusive bounds needs a common IID in the path, the confined scan interval and the candidate set.
+-- An inverted source range cannot certify absence.
+-- A predicate selection counts true bits only inside its logical extent and a builder must fill every position exactly once.
+-- Every ordered filter slot records success including zero survivors, or a soft miss that discards the entire attempt before delivery.
+-- A hard worker failure refuses the pull even if a different slot requests fallback.
+-- Fallback evaluates the original batch and may itself refuse.
 -- A missing candidate source requires a complete fallback or refusal, while a complete source can nominate zero keys.
 -- Content pruning retains newer dependencies that can erase, shadow or split any possible match.
 -- Leaf extrema rounded to doubles admit equality even for strict comparisons.

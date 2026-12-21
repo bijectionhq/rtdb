@@ -22,6 +22,9 @@ The merged intervals are sorted and disjoint, so `meets_cover` can binary search
 SQL predicate equality does not constrain the partition prefix used by this reader.
 The SQL reader takes signed posting keys from the active declaration at the admitted capture.
 Each posting is identified by its version, partition values and cover key.
+`Candidates::insert_if` checks membership once before deciding whether to decode the cover.
+`RTDB.Query.spatial_insert_iff` characterizes the successful set by existence of an in-scope hit, so a miss followed by a hit differs from two misses.
+A hit followed by a repeat pays once and still resolves every occurrence of the IID.
 A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.
 The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.

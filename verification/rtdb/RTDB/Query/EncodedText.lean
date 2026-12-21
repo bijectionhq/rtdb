@@ -152,6 +152,41 @@ theorem selection_loaded (table : Table) (column : List Bytes)
         cases tail : rest.mapM (fun j => (column[j]?).bind (decode table)) <;>
         simp [compare_decoded, opened]
 
+/-- The mask determines its own count. Every selected occurrence contributes
+one logical bit, independent of word padding, repeated offsets and disclosure. -/
+theorem selection_cardinality (table : Table) (column : List Bytes)
+    (literal : Bytes) (isPrefix : Bool) (offsets : List Nat) (bits : List Bool)
+    (selected : selectionBits table column literal isPrefix offsets = some bits) :
+    bits.length = offsets.length ∧ ∃ cells,
+      offsets.mapM (fun i => (column[i]?).bind (decode table)) = some cells ∧
+      bits.countP id = (cells.filter fun bytes =>
+        if isPrefix then literal.isPrefixOf bytes else bytes == literal).length := by
+  constructor
+  · unfold selectionBits at selected
+    induction offsets generalizing bits with
+    | nil => simp at selected; subst bits; rfl
+    | cons i rest ih =>
+      let read := fun j : Nat => (column[j]?).bind fun stream =>
+        compareStream table stream literal isPrefix
+      change (i :: rest).mapM read = some bits at selected
+      cases h : read i with
+      | none => simp [List.mapM_cons, h] at selected
+      | some b =>
+        cases more : rest.mapM read with
+        | none => simp [List.mapM_cons, h, more] at selected
+        | some bs =>
+          simp [List.mapM_cons, h, more] at selected
+          subst bits
+          simp only [List.length_cons, ih more]
+  · rw [selection_loaded] at selected
+    cases opened : offsets.mapM (fun i => (column[i]?).bind (decode table)) with
+    | none => simp [opened] at selected
+    | some cells =>
+      simp only [opened, Option.map_some, Option.some.injEq] at selected
+      subst bits
+      refine ⟨cells, rfl, ?_⟩
+      simp [List.countP_eq_length_filter, List.filter_map]
+
 theorem selection_controls :
     let table := fun _ : UInt8 => (none : Option Bytes)
     selectionBits table [[]] [] false [0, 0] = some [true, true] ∧
@@ -161,6 +196,7 @@ theorem selection_controls :
     selectionBits table [] [] false [] = some [] := by
   decide
 
+#print axioms selection_cardinality
 #print axioms selection_loaded
 #print axioms selection_controls
 

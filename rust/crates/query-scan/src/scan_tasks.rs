@@ -9,6 +9,13 @@ const READY_TASK_BYTES: usize = SCAN_LOOK_AHEAD_TASKS * std::mem::size_of::<Scan
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct PageRange { pub lower: Iid, pub upper: Iid }
 impl PageRange {
+    pub(crate) fn confined(self, scope: Option<(Iid, Iid)>) -> Self {
+        let Some((first, last)) = scope else { return self };
+        let lower = self.lower.max(first);
+        let upper = self.upper.min(last);
+        Self { lower, upper }
+    }
+
     fn intersects(self,other: Self) -> bool { self.lower <= other.upper && other.lower <= self.upper }
     fn contains(self,other: Self) -> bool { self.lower <= other.lower && self.upper >= other.upper }
     fn child(self,depth: u8,bucket: u8) -> Self {

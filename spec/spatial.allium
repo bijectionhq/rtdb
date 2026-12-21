@@ -53,6 +53,8 @@ rule SpatialCandidatesNarrowExactResolution {
     -- Only the first merged interval ending at or beyond the key can contain it.
     -- Intersect nominations including residuals with the inclusive partition and worker IID interval.
     -- A missed cell cannot suppress a later hit for the same IID.
+    -- Only a fresh in-scope IID requires a cover test and only its first successful nomination pays the set charge.
+    -- A failed required cover test or admission refuses the read before the candidate set is returned.
     -- Deduplicate successful nominations only, retaining every resolved occurrence for the exact predicate.
     -- A non-null location without a derivable cover enters the candidate set for exact evaluation.
     -- An operation without a usable cover tests every indexed non-null location.

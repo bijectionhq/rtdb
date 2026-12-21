@@ -89,6 +89,8 @@ rule StreamCoveredVectorPartition {
     -- A nonnormal squared direction norm contributes no additional pruning.
     -- Stop only after that budget and the small-population floor, with offset plus fetch distinct live IIDs strictly below the next conservative float32-adjusted bound, or exhaust the cells.
     -- Equality can still win on a secondary sort key.
+    -- A nonfinite or out-of-domain next cosine bound contributes zero and cannot justify a strict SQL stop.
+    -- Only the first successful insertion across already visited places can contribute that IID's score to the probe heap.
     -- Count only witnesses inside the intersection of partition ownership and the worker's inclusive IID interval.
     -- Keep out-of-range nominations in ordered resolution windows so the grouping of tied occurrences stays fixed.
     -- A repeated IID may improve its ordered key but supplies no further witness.

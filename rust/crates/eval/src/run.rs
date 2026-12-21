@@ -9,7 +9,6 @@
 
 use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
 
-use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
 use rtdb_columnar::{ArrowCell, ChargedColumn};
@@ -171,13 +170,10 @@ impl<'a> ProgramRun<'a> {
         let _scratch = ctx.budget.reserve(PredicateSelection::bitmap_bound(batch.len) * 2)?;
         let truths = self.evaluate_truth_page(batch, ctx)?;
         let mut mask = BooleanBufferBuilder::new(batch.len);
-        let mut count = 0usize;
         for truth in truths.iter() {
-            let keep = truth == Some(true);
-            mask.append(keep);
-            count += usize::from(keep);
+            mask.append(truth == Some(true));
         }
-        PredicateSelection::settled(BooleanArray::new(mask.finish(), None), count, reservation)
+        PredicateSelection::settled(mask.finish(), reservation)
     }
 
     /// Evaluates the bound program over `batch` and returns the row values directly.

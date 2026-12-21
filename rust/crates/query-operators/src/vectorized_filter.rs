@@ -6,11 +6,12 @@
 //! word-parallel Kleene three-valued logic bitmasks, with zero per-row `Value`
 //! boxing. Any unsupported expression, coercion, or column layout returns
 //! `Ok(None)` so the caller falls back cleanly to `rtdb_eval::ProgramRun`.
+//! A soft miss fills its ordered slot. Only errors may stop the ordered driver
+//! before every slot is filled. Collect the entire attempt before publishing.
 
 use std::collections::HashSet;
 use std::mem::size_of;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use arrow_array::{
     Array, BinaryArray, BooleanArray, Float64Array, Int64Array, StringArray,
@@ -81,13 +82,11 @@ pub fn try_eval_predicate_selection_with_config(
         config,
         &ranges,
         || execution.context.check_cancelled(),
-        |_, range, aborted| {
+        |_, range, _| {
             let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                aborted.store(true, Ordering::Release);
                 return Ok(None);
             };
             let Some(mut truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
-                aborted.store(true, Ordering::Release);
                 return Ok(None);
             };
             mask_trailing_bits(&mut truth.values, truth.len);
@@ -95,22 +94,20 @@ pub fn try_eval_predicate_selection_with_config(
         },
     )?;
 
-    if morsels.iter().any(Option::is_none) {
+    let Some(morsels) = morsels.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(None);
-    }
+    };
     let Some(reservation) = memory.try_reserve(PredicateSelection::bitmap_bound(batch.len)) else {
         return Ok(None);
     };
     let mut words = vec![0u64; TruthBits::words(batch.len)];
     for (range, morsel) in ranges.iter().zip(morsels) {
-        let (m_words, m_len, _res) = morsel.expect("verified all morsels succeeded");
+        let (m_words, m_len, _res) = morsel;
         copy_bits_at(&mut words, range.start, &m_words, m_len);
     }
     mask_trailing_bits(&mut words, batch.len);
-    let count: usize = words.iter().map(|w| w.count_ones() as usize).sum();
-    let buffer = Buffer::from_vec(words);
-    let booleans = BooleanArray::new(BooleanBuffer::new(buffer, 0, batch.len), None);
-    PredicateSelection::settled(booleans, count, reservation).map(Some)
+    let bits = BooleanBuffer::new(Buffer::from_vec(words), 0, batch.len);
+    PredicateSelection::settled(bits, reservation).map(Some)
 }
 
 fn try_eval_predicate_selection_serial(
@@ -135,10 +132,8 @@ fn try_eval_predicate_selection_serial(
         return Err(error);
     }
     mask_trailing_bits(&mut words, len);
-    let count: usize = words.iter().map(|w| w.count_ones() as usize).sum();
-    let buffer = Buffer::from_vec(words);
-    let booleans = BooleanArray::new(BooleanBuffer::new(buffer, 0, len), None);
-    PredicateSelection::settled(booleans, count, reservation).map(Some)
+    let bits = BooleanBuffer::new(Buffer::from_vec(words), 0, len);
+    PredicateSelection::settled(bits, reservation).map(Some)
 }
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
@@ -175,25 +170,23 @@ pub fn try_eval_truth_with_config(
         config,
         &ranges,
         || execution.context.check_cancelled(),
-        |_, range, aborted| {
+        |_, range, _| {
             let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                aborted.store(true, Ordering::Release);
                 return Ok(None);
             };
             let Some(truth) = try_eval_truth_bits(program.root(), &view, execution)? else {
-                aborted.store(true, Ordering::Release);
                 return Ok(None);
             };
             Ok(Some(truth_bits_to_vec(&truth)))
         },
     )?;
 
-    if morsels.iter().any(Option::is_none) {
+    let Some(morsels) = morsels.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(None);
-    }
+    };
     let mut out = Vec::with_capacity(batch.len);
     for morsel in morsels {
-        out.extend(morsel.expect("verified all morsels succeeded"));
+        out.extend(morsel);
     }
     Ok(Some(out))
 }
@@ -251,7 +244,7 @@ fn supports_parallel_vectorized_filter(
 /// Returns:
 /// - `Ok(None)` if `batch` is below `config.min_parallel_rows`, `max_threads <= 1`,
 ///   contains non-Arrow columns, or any stage requires `ProgramRun` fallback (no
-///   worker threads are spawned in those cases).
+///   worker threads are spawned for a failed preflight).
 /// - `Ok(Some((batches, stage_rows)))` where `batches` are the non-empty filtered
 ///   morsels in **exact ascending morsel order**, and `stage_rows[i]` is the total
 ///   number of rows surviving stage `i`.
@@ -280,16 +273,14 @@ pub(crate) fn try_filter_batch_parallel(
         config,
         &ranges,
         || execution.context.check_cancelled(),
-        |_, range, aborted| -> Result<Option<(Option<ColumnBatch>, Vec<usize>)>> {
+        |_, range, _| -> Result<Option<(Option<ColumnBatch>, Vec<usize>)>> {
             let Some(mut current) = slice_arrow_batch_for_filter(batch, range.clone(), memory)? else {
-                aborted.store(true, Ordering::Release);
                 return Ok(None);
             };
             let mut stage_counts = vec![0usize; stage_count];
             let mut pass_through = true;
             for (stage_idx, program) in programs.iter().enumerate() {
                 let Some(selection) = try_eval_predicate_selection_serial(program, &current, execution)? else {
-                    aborted.store(true, Ordering::Release);
                     return Ok(None);
                 };
                 let kept = selection.count();
@@ -326,14 +317,13 @@ pub(crate) fn try_filter_batch_parallel(
         },
     )?;
 
-    if morsel_results.iter().any(Option::is_none) {
+    let Some(morsel_results) = morsel_results.into_iter().collect::<Option<Vec<_>>>() else {
         return Ok(None);
-    }
+    };
 
     let mut out_batches = Vec::new();
     let mut totals = vec![0usize; stage_count];
-    for result in morsel_results {
-        let (maybe_batch, counts) = result.expect("verified all morsels succeeded");
+    for (maybe_batch, counts) in morsel_results {
         for (dst, src) in totals.iter_mut().zip(counts) {
             *dst += src;
         }

@@ -1503,6 +1503,41 @@ async fn run_primitive_join_with_config(
     drain_cursor(join).await
 }
 
+#[test]
+fn ordered_filter_soft_miss_with_unclaimed_ranges_discards_the_attempt() {
+    let step = 8_192;
+    let n = 8 * step;
+    let limit = 8 << 20;
+    let exec = TestExecution::new(TestOptions::default(), limit);
+    let memory = &exec.context.memory;
+    let field = plan_field(0, "i", LogicalType::Scalar(ScalarType::I64));
+    let schema = Schema::new(vec![field.clone()]).unwrap();
+    let pred = Expr::binary(BinaryOp::Gt, field.expression(), Expr::Literal(Value::I64(0)));
+    let program = Program::bind_builtin(&pred, &schema).unwrap();
+    let batch = make_batch(vec![
+        arrow_col("i", Arc::new(Int64Array::from(vec![1_i64; n])), field.data_type.clone()),
+    ], n, memory);
+    let config = MorselConfig::with_threads(2).with_morsel_rows(step).with_min_parallel_rows(step);
+    let views = 2 * (std::mem::size_of::<Column>() + 256);
+    let hold = memory.reserve(limit - memory.used_bytes() - views).unwrap();
+    let before = memory.used_bytes();
+    assert!(try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, config).unwrap().is_none());
+    assert!(try_eval_truth_with_config(&program, &batch, &exec.expressions, config).unwrap().is_none());
+    assert_eq!(memory.used_bytes(), before);
+    let no_views = memory.reserve(views).unwrap();
+    assert!(try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, config).is_err());
+    drop((no_views, hold));
+    let empty = Expr::binary(BinaryOp::Lt, field.expression(), Expr::Literal(Value::I64(0)));
+    let stages = [Program::bind_builtin(&empty, &schema).unwrap()];
+    let (batches, counts) = crate::vectorized_filter::try_filter_batch_parallel(
+        &batch, &stages, &exec.expressions, config,
+    ).unwrap().unwrap();
+    assert!(batches.is_empty());
+    assert_eq!(counts, [0]);
+    let all = try_eval_predicate_selection_with_config(&program, &batch, &exec.expressions, config).unwrap().unwrap();
+    assert_eq!(all.count(), n);
+}
+
 #[tokio::test]
 async fn morsel_filter_1t_vs_4t_bit_exact_and_fallback() {
     let exec = TestExecution::new(TestOptions::default(), 256 << 20);
