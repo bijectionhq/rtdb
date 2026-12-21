@@ -112,6 +112,33 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
 }
 
 #[test]
+fn out_of_order_receipts_resolve_overwrites_at_each_cut() {
+    use history_law::{Clause, CutObservation, Linearized, Receipt};
+    let receipts = [
+        Receipt { key: 1, version: 3, time: 30, value: "new".into() },
+        Receipt { key: 2, version: 2, time: 20, value: "other".into() },
+        Receipt { key: 1, version: 1, time: 10, value: "old".into() },
+    ];
+    let early = BTreeMap::from([(1, "old".into())]);
+    let latest = BTreeMap::from([(1, "new".into()), (2, "other".into())]);
+    let mut law = Linearized {
+        receipts: &receipts,
+        in_doubt: &BTreeMap::new(),
+        reads: vec![CutObservation {
+            reader: "early", floor_version: 0, floor_time: 0, cut_version: 1, cut_time: 10, rows: &early,
+        }],
+        final_read: CutObservation {
+            reader: "last", floor_version: 1, floor_time: 10, cut_version: 3, cut_time: 30, rows: &latest,
+        },
+    };
+    law.judge().unwrap();
+    law.reads[0].cut_version = 2;
+    assert_eq!(law.judge().unwrap_err().clause, Clause::ReadsAtCut);
+    law.reads[0].rows = &latest;
+    assert_eq!(law.judge().unwrap_err().clause, Clause::ReadsAtCut);
+}
+
+#[test]
 fn retry_backoff_doubles_then_stays_bounded() {
     assert_eq!([0, 1, 2, 5, 6, u64::MAX].map(|n| backoff::delay(30, n).as_millis()), [30, 60, 120, 960, 1000, 1000]);
 }

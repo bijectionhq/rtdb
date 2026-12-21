@@ -1218,22 +1218,15 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
         shrink::observe("open", 0, (&history, &current));
         panic!("seed {} [{phase}]: {violation}", world.seed);
     }
-    let open: Vec<Row> = {
-        let mut rows: Vec<Row> = history.iter().filter(|v| v.to.is_none()).map(|v| v.row.clone()).collect();
-        rows.sort();
-        rows
-    };
     let by_index = world.indexed_order().await;
-    let mut expected: Vec<(i64, i64)> = open.iter().map(|row| (row.n, row.id)).collect();
-    expected.sort();
-    let expected: Vec<(i64, i64)> = expected.into_iter().map(|(n, id)| (id, n)).collect();
+    let mut expected: Vec<_> = current.iter().map(|row| (row.id, row.n)).collect();
+    expected.sort_unstable_by_key(|&(id, n)| (n, id));
     assert_eq!(by_index, expected, "seed {} [{phase}]: the ordered index read disagrees with the base rows", world.seed);
 
     // Search index agreement: every live key matches its token, and no deleted/erased key matches.
-    let live_ids: BTreeSet<i64> = open.iter().map(|row| row.id).collect();
     for (key, sql) in (1..=KEYS).zip(&model_sql().search) {
         let hits = world.search_hits(sql).await;
-        let expected_hits: Vec<i64> = if live_ids.contains(&key) { vec![key] } else { Vec::new() };
+        let expected_hits: Vec<i64> = if current.binary_search_by_key(&key, |row| row.id).is_ok() { vec![key] } else { Vec::new() };
         assert_eq!(
             hits, expected_hits,
             "seed {} [{phase}]: search index disagrees with base table for _id {key}",
@@ -1251,19 +1244,14 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
             cuts.insert(to - 1);
         }
     }
-    let (acct_setup_at, committed): (Option<i64>, Vec<i64>) = {
+    let acct_setup_at = {
         let guard = journal.lock().unwrap();
-        let committed = guard
-            .attempts
-            .iter()
-            .filter_map(|a| match a.outcome {
-                Outcome::Committed(at) => Some(at.0),
-                _ => None,
-            })
-            .collect();
-        (guard.acct_setup_at, committed)
+        cuts.extend(guard.attempts.iter().filter_map(|a| match a.outcome {
+            Outcome::Committed(at) => Some(at.0),
+            _ => None,
+        }));
+        guard.acct_setup_at
     };
-    cuts.extend(committed.iter().copied());
     for at in cuts.into_iter().filter(|at| *at > 0) {
         let rows = world.rows_at(Some(at)).await;
         let balance = if acct_setup_at.is_some_and(|setup| at >= setup) {

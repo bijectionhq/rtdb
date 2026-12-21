@@ -433,10 +433,10 @@ pub fn versions_tile(versions: &[Version]) -> Verdict {
 
 /// `HostHistory.currentIsOpen`: the current answer is the history's open versions.
 pub fn current_is_open(versions: &[Version], current: &[Row]) -> Verdict {
-    let mut open: Vec<Row> = versions.iter().filter(|v| v.to.is_none()).map(|v| v.row.clone()).collect();
-    open.sort();
-    let mut current = current.to_vec();
-    current.sort();
+    let mut open: Vec<&Row> = versions.iter().filter(|v| v.to.is_none()).map(|v| &v.row).collect();
+    open.sort_unstable();
+    let mut current: Vec<&Row> = current.iter().collect();
+    current.sort_unstable();
     if current != open {
         return violated(
             Clause::CurrentIsOpen,
@@ -472,6 +472,11 @@ pub struct Linearized<'a> {
     pub final_read: CutObservation<'a>,
 }
 
+/// `Linearized.valueAt`: the value of the receipt with the greatest version at or below `cut`.
+fn value_at<'a>(index: &BTreeMap<(i64, u64), &'a str>, key: i64, cut: u64) -> Option<&'a str> {
+    index.range((key, 0)..=(key, cut)).next_back().map(|(_, value)| *value)
+}
+
 impl Linearized<'_> {
     /// `Linearized.Holds`, clause by clause.
     pub fn judge(&self) -> Verdict {
@@ -480,21 +485,18 @@ impl Linearized<'_> {
         }
         self.receipts_strictly_increase()?;
         self.reads_above_floor()?;
-        self.reads_at_cut()?;
-        self.final_read_complete()
+        let index = self.receipt_index();
+        self.check_reads_at_cut(&index)?;
+        self.final_read_complete(&index)
     }
 
     fn all_reads(&self) -> impl Iterator<Item = &CutObservation<'_>> {
         std::iter::once(&self.final_read).chain(self.reads.iter())
     }
 
-    /// `Linearized.valueAt`: the value of the receipt with the greatest version at or below `cut`.
-    fn value_at(&self, key: i64, cut: u64) -> Option<&str> {
-        self.receipts
-            .iter()
-            .filter(|r| r.key == key && r.version <= cut)
-            .max_by_key(|r| r.version)
-            .map(|r| r.value.as_str())
+    /// Index this audit's receipts once. Every observation still checks both missing and phantom values.
+    fn receipt_index(&self) -> BTreeMap<(i64, u64), &str> {
+        self.receipts.iter().map(|r| ((r.key, r.version), r.value.as_str())).collect()
     }
 
     fn doubted(&self, key: i64, value: &str) -> bool {
@@ -538,9 +540,13 @@ impl Linearized<'_> {
 
     /// `Linearized.readsAtCut`.
     pub fn reads_at_cut(&self) -> Verdict {
+        self.check_reads_at_cut(&self.receipt_index())
+    }
+
+    fn check_reads_at_cut(&self, index: &BTreeMap<(i64, u64), &str>) -> Verdict {
         for read in self.all_reads() {
             for receipt in self.receipts.iter().filter(|r| r.version <= read.cut_version) {
-                let expected = self.value_at(receipt.key, read.cut_version);
+                let expected = value_at(index, receipt.key, read.cut_version);
                 let observed = read.rows.get(&receipt.key).map(String::as_str);
                 if observed != expected && !observed.is_some_and(|v| self.doubted(receipt.key, v)) {
                     return violated(
@@ -553,7 +559,7 @@ impl Linearized<'_> {
                 }
             }
             for (key, value) in read.rows {
-                if self.value_at(*key, read.cut_version) != Some(value.as_str()) && !self.doubted(*key, value) {
+                if value_at(index, *key, read.cut_version) != Some(value.as_str()) && !self.doubted(*key, value) {
                     return violated(
                         Clause::ReadsAtCut,
                         format!("read '{}' at v{} observed phantom value ({key} -> {value:?})", read.reader, read.cut_version),
@@ -565,7 +571,7 @@ impl Linearized<'_> {
     }
 
     /// `Linearized.finalReadComplete`.
-    pub fn final_read_complete(&self) -> Verdict {
+    fn final_read_complete(&self, index: &BTreeMap<(i64, u64), &str>) -> Verdict {
         let last = &self.final_read;
         for receipt in self.receipts {
             if last.cut_version < receipt.version || last.cut_time < receipt.time {
@@ -574,7 +580,7 @@ impl Linearized<'_> {
                     format!("final read v{} at {} is below receipt v{} at {}", last.cut_version, last.cut_time, receipt.version, receipt.time),
                 );
             }
-            let expected = self.value_at(receipt.key, last.cut_version);
+            let expected = value_at(index, receipt.key, last.cut_version);
             let observed = last.rows.get(&receipt.key).map(String::as_str);
             if observed != expected {
                 return violated(
