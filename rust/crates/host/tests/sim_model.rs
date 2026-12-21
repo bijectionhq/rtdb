@@ -38,7 +38,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex, atomic::{AtomicI64, Ordering}},
+    sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicI64, Ordering}},
     time::Duration,
 };
 
@@ -65,7 +65,7 @@ mod placed;
 #[path = "support/shrink.rs"]
 mod shrink;
 use history_law::{Row, Version};
-use placed::{Placed, WRITER_RETRIES, transient_writer_error, writer_backoff};
+use placed::{Placed, WRITER_RETRIES, backoff, transient_writer_error, writer_backoff};
 
 const DB: &str = "rtdb";
 /// The erasure incidents that report a keeper-witnessed deadline missed, by `PhysicalErasure`'s deadline verdict.
@@ -99,6 +99,25 @@ fn sim_effects(seed: u64) -> DeterministicEffects {
         FaultPlan::empty(),
     )
     .unwrap()
+}
+
+/// Sample virtual time when the executor runs out of work. The hook installs no deadline
+/// of its own and cannot keep the world alive past the seed. Tests that hold the keeper
+/// clock fixed use `sim_effects` without this hook.
+fn ticking_effects(seed: u64) -> (DeterministicEffects, Arc<OnceLock<Weak<World>>>) {
+    let owner = Arc::new(OnceLock::<Weak<World>>::new());
+    let clock = Arc::clone(&owner);
+    let runtime = DeterministicEffects::with_on_park(
+        Seed(seed),
+        WallTime::from_secs(1_700_000_000).unwrap(),
+        FaultPlan::empty(),
+        move || {
+            if let Some(world) = clock.get().and_then(Weak::upgrade) {
+                world.sync_keeper_clock();
+            }
+        },
+    ).unwrap();
+    (runtime, owner)
 }
 
 /// SplitMix64, seeded per actor so each actor's schedule depends on the seed alone.
@@ -268,6 +287,8 @@ struct World {
     principal: Arc<rtdb_auth::Principal>,
     started: Instant,
     keeper_clock_us: AtomicI64,
+    /// Coalesced client failures. The drain supervisor rechecks the current seat on every wake.
+    check_writer: tokio::sync::Notify,
     seed: u64,
     /// Prepared reads belong to this node. Every execution opens a fresh snapshot, including after failover.
     reads: Mutex<BTreeMap<String, rtdb_session::PreparedSql>>,
@@ -283,7 +304,7 @@ struct World {
 }
 
 impl World {
-    /// Advances `KeeperCell`'s manual wall clock in lockstep with real elapsed time so Logkeeper's X-7
+    /// Advances `KeeperCell`'s manual wall clock with elapsed virtual time so Logkeeper's X-7
     /// `MonotonicDiverged` guard never fires during long stress seeds.
     fn sync_keeper_clock(&self) {
         let elapsed = i64::try_from(self.started.elapsed().as_micros()).unwrap_or(i64::MAX);
@@ -292,24 +313,6 @@ impl World {
         if target > prev {
             self.placed.cell.set_keeper_interval(target, target + 1);
         }
-    }
-
-    fn start_clock_ticker(self: &Arc<Self>) -> (tokio_util::sync::CancellationToken, tokio::task::JoinHandle<()>) {
-        let stop = tokio_util::sync::CancellationToken::new();
-        let token = stop.clone();
-        let world = Arc::clone(self);
-        let handle = tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = token.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(50)) => {
-                        world.sync_keeper_clock();
-                    }
-                }
-            }
-        });
-        (stop, handle)
     }
 
     async fn session(&self) -> std::result::Result<rtdb_session::session::Session, Anomaly> {
@@ -362,12 +365,20 @@ impl World {
     /// Reads `sql`, retrying only while the database is between writers.
     async fn read(&self, sql: &str, at: Option<i64>) -> Vec<Vec<Value>> {
         let mut last = None;
-        for attempt in 0..200u64 {
+        // Preserve the roughly 19s recovery window as retries spread out.
+        const ATTEMPTS: u64 = 27;
+        for attempt in 0..ATTEMPTS {
             match self.rows(sql, at).await {
                 Ok(rows) => return rows,
-                Err(error) => last = Some(error),
+                Err(error) => {
+                    self.check_writer.notify_one();
+                    last = Some(error);
+                }
             }
-            tokio::time::sleep(Duration::from_millis(5 * (attempt + 1).min(20))).await;
+            if attempt + 1 < ATTEMPTS {
+                tokio::time::sleep(backoff::delay(5, attempt)).await;
+                self.sync_keeper_clock();
+            }
         }
         panic!("seed {}: read never completed: {sql} at {at:?}: {last:?}", self.seed)
     }
@@ -451,18 +462,19 @@ impl World {
 
     /// Executes `op` until it commits or is in doubt, retrying definite refusals only.
     async fn settle(&self, op: &Op) -> Vec<Outcome> {
-        if matches!(op, Op::RollbackInsert { .. }) {
-            return vec![self.execute(op).await];
-        }
+        let attempts = if matches!(op, Op::RollbackInsert { .. }) { 1 } else { 8 };
         let mut outcomes = Vec::new();
-        for attempt in 0..8u64 {
+        for attempt in 0..attempts {
             let outcome = self.execute(op).await;
             let done = !matches!(outcome, Outcome::Refused(_));
+            if !matches!(outcome, Outcome::Committed(_)) {
+                self.check_writer.notify_one();
+            }
             outcomes.push(outcome);
-            if done {
+            if done || attempt + 1 == attempts {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(3 * (attempt + 1).min(10))).await;
+            tokio::time::sleep(backoff::delay(3, attempt)).await;
         }
         outcomes
     }
@@ -1469,7 +1481,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
     if verbose {
         eprintln!("sim_model: seed {seed} profile={} steps={steps:?}", plan.profile);
     }
-    let deterministic = sim_effects(seed);
+    let (deterministic, clock) = ticking_effects(seed);
     let effects = deterministic.effects();
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
     run_model(seed, &deterministic, async move {
@@ -1489,6 +1501,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed,
             keyrings: Default::default(),
             time: Default::default(),
@@ -1497,22 +1510,7 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
             reads: Default::default(),
         });
         let journal = Arc::new(Mutex::new(Journal::default()));
-        let clock_stop = tokio_util::sync::CancellationToken::new();
-        let clock_ticker = {
-            let world = Arc::clone(&world);
-            let stop = clock_stop.clone();
-            tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        biased;
-                        _ = stop.cancelled() => break,
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                            world.sync_keeper_clock();
-                        }
-                    }
-                }
-            })
-        };
+        clock.set(Arc::downgrade(&world)).unwrap();
         setup(&world, &journal).await;
 
         // The pinned SimDisk samples its *_ppm fields per thousand. Fault only one segment replica.
@@ -1549,29 +1547,23 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
             clients.spawn(client(Arc::clone(&world), Arc::clone(&journal), Arc::clone(&plan), id, mask.clone()));
         }
         let steps = maintenance(Arc::clone(&world), Arc::clone(&plan)).await;
-        let drained = tokio_util::sync::CancellationToken::new();
-        let drain = async {
-            while let Some(joined) = clients.join_next().await {
-                joined.unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
-            }
-            drained.cancel();
-        };
-        // Maintenance has handed off sole ownership of restarts. Finish any in-flight
-        // reattachment even if the last client exits between detach and attach.
-        let supervise = async {
-            if !fault_disk { return; }
-            loop {
-                tokio::select! {
-                    biased;
-                    _ = drained.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(10)) => world.reattach_if_stepped_down().await,
+        // Maintenance hands off sole ownership of restarts here. A notification from
+        // before handoff stays pending. Finish each restart before draining another client.
+        if fault_disk && !clients.is_empty() {
+            world.reattach_if_stepped_down().await;
+        }
+        while !clients.is_empty() {
+            tokio::select! {
+                biased;
+                joined = clients.join_next() => {
+                    joined.unwrap().unwrap_or_else(|error| panic!("seed {seed}: a client panicked: {error:?}"));
                 }
+                _ = world.check_writer.notified(), if fault_disk => world.reattach_if_stepped_down().await,
             }
-        };
-        tokio::join!(biased; drain, supervise);
+        }
         if fault_disk {
             keepers.set_disk_faults_enabled(false);
-            // The final client may have triggered a step-down just before cancellation.
+            // The final client may have triggered a step-down just before drain completed.
             world.reattach_if_stepped_down().await;
             let stats = keepers.disk_stats();
             if stats.misdirected_reads + stats.misdirected_writes > 0 {
@@ -1756,8 +1748,6 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
             }
         }
 
-        clock_stop.cancel();
-        let _ = clock_ticker.await;
         let edges = std::mem::take(&mut *world.edges.lock().unwrap());
         let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: the world is still shared"));
         world.placed.stop().await;
@@ -1826,6 +1816,39 @@ fn configured_seeds() -> Vec<u64> {
 }
 
 #[test]
+fn failed_client_wakes_a_late_supervisor_without_a_timer() {
+    let (runtime, clock) = ticking_effects(7);
+    let effects = runtime.effects();
+    runtime.block_on(async move {
+        let world = Arc::new(World {
+            principal: placed::eraser().await,
+            started: Instant::now(),
+            placed: Placed::start_simulated(local_for(&effects), &effects, None).await,
+            keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
+            seed: 7,
+            keyrings: Default::default(),
+            time: Default::default(),
+            lease: Default::default(),
+            edges: Default::default(),
+            reads: Default::default(),
+        });
+        clock.set(Arc::downgrade(&world)).unwrap();
+        let before = world.started.elapsed();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(world.keeper_clock_us.load(Ordering::SeqCst) >= before.as_micros() as i64 + 1_000_000);
+
+        world.placed.node.detach_local(DB.into()).await.unwrap();
+        let outcomes = world.settle(&Op::Insert { key: 1, tag: "detached".into() }).await;
+        assert!(matches!(outcomes.as_slice(), [Outcome::Refused(_), ..]));
+        tokio::time::timeout(Duration::ZERO, world.check_writer.notified()).await.unwrap();
+        let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("clock retained the world"));
+        world.placed.stop().await;
+    });
+}
+
+#[test]
 fn timestamp_literals_render_rfc3339_micros() {
     assert_eq!(timestamp_literal(1_000_000), "TIMESTAMP '1970-01-01T00:00:01.000000Z'");
     assert_eq!(timestamp_literal(1_700_000_000_123_456), "TIMESTAMP '2023-11-14T22:13:20.123456Z'");
@@ -1843,6 +1866,7 @@ fn lost_coverage_checkpoint_is_rebuilt_from_retained_publications() {
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 70,
             keyrings: Default::default(),
             time: Default::default(),
@@ -1893,6 +1917,7 @@ fn a_stale_pending_projection_cannot_revoke_a_covered_cold_root() {
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 56,
             keyrings: Default::default(),
             time: Default::default(),
@@ -1942,6 +1967,7 @@ fn rebuilding_coverage_preserves_outstanding_retirement() {
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 24,
             keyrings: Default::default(),
             time: Default::default(),
@@ -2003,6 +2029,7 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 24,
             keyrings: Default::default(),
             time: Default::default(),
@@ -2063,6 +2090,7 @@ fn consecutive_erases_on_same_keyring_at_unchanged_keeper_clock_advance_swap_gen
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 1818,
             keyrings: Default::default(),
             time: Default::default(),
@@ -2172,6 +2200,7 @@ fn idle_restart_publishes_covering_root_and_prunes_obsolete_segment_base_for_rec
             principal,
             started,
             keeper_clock_us: AtomicI64::new(0),
+            check_writer: Default::default(),
             seed: 1,
             keyrings: Default::default(),
             time: Default::default(),
@@ -2430,7 +2459,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
     use rtdb_value::labels::DecisionVisibility;
 
     for seed in 1..=6u64 {
-        let deterministic = sim_effects(seed ^ 0xCA55_0000);
+        let (deterministic, clock) = ticking_effects(seed ^ 0xCA55_0000);
         let effects = deterministic.effects();
         deterministic.block_on(async move {
             let table = TableName::new("app", "cas_items").unwrap();
@@ -2457,6 +2486,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
+                check_writer: Default::default(),
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
@@ -2464,7 +2494,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
                 edges: Default::default(),
                 reads: Default::default(),
             });
-            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            clock.set(Arc::downgrade(&world)).unwrap();
             let db_id = world.placed.database_id(DB);
             let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(db_id)).bytes();
             let mut retry_seq = 1u64;
@@ -2611,8 +2641,6 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
             }
             assert!(conflicts_checked >= 8, "seed {seed}: expected at least 8 verified AssertFailed conflicts, got {conflicts_checked}");
             assert!(multi_guard_checked >= 1, "seed {seed}: expected multi-guard earliest-competitor tie-breaking coverage");
-            clock_stop.cancel();
-            let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
         });
@@ -2622,7 +2650,7 @@ fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts
 #[test]
 fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
     for seed in 1..=8u64 {
-        let deterministic = sim_effects(seed ^ 0xB008_0000);
+        let (deterministic, clock) = ticking_effects(seed ^ 0xB008_0000);
         let effects = deterministic.effects();
         deterministic.block_on(async move {
             let mut rng = Rng::new(seed, 0xB008);
@@ -2633,6 +2661,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 principal,
                 started,
                 keeper_clock_us: AtomicI64::new(0),
+                check_writer: Default::default(),
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
@@ -2640,7 +2669,7 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
                 edges: Default::default(),
                 reads: Default::default(),
             });
-            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            clock.set(Arc::downgrade(&world)).unwrap();
             let journal = Mutex::new(Journal::default());
             setup(&world, &journal).await;
 
@@ -2679,8 +2708,6 @@ fn boundary_cut_empty_wake_failover_and_park_wake_stress() {
             }
 
             final_checks(&world, &journal, "boundary-park-wake").await;
-            clock_stop.cancel();
-            let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
         });
@@ -2694,7 +2721,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
     use uuid::Uuid;
 
     for seed in 1..=6u64 {
-        let deterministic = sim_effects(seed ^ 0xF02B_0000);
+        let (deterministic, clock) = ticking_effects(seed ^ 0xF02B_0000);
         let effects = deterministic.effects();
         deterministic.block_on(async move {
             let principal = placed::eraser().await;
@@ -2704,6 +2731,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),
+                check_writer: Default::default(),
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
@@ -2711,7 +2739,7 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 edges: Default::default(),
                 reads: Default::default(),
             });
-            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            clock.set(Arc::downgrade(&world)).unwrap();
             let query_db = |db_name: &str, sql: &str| {
                 let node = &world.placed.node;
                 let principal = Arc::clone(&principal);
@@ -2870,8 +2898,6 @@ fn bitemporal_fork_branch_isolation_erasure_and_reclaim_dst() {
                 "seed {seed}: child_exact failed isolation or parent erase propagation",
             );
 
-            clock_stop.cancel();
-            let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
         });
@@ -2883,7 +2909,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
     use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy};
 
     for seed in 1..=4u64 {
-        let deterministic = sim_effects(seed ^ 0xC01D_0000);
+        let (deterministic, clock) = ticking_effects(seed ^ 0xC01D_0000);
         let effects = deterministic.effects();
         run_model(seed, &deterministic, async move {
             let principal = placed::eraser().await;
@@ -2900,6 +2926,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 principal: Arc::clone(&principal),
                 started,
                 keeper_clock_us: AtomicI64::new(0),
+                check_writer: Default::default(),
                 seed,
                 keyrings: Default::default(),
                 time: Default::default(),
@@ -2907,7 +2934,7 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 edges: Default::default(),
                 reads: Default::default(),
             });
-            let (clock_stop, clock_ticker) = world.start_clock_ticker();
+            clock.set(Arc::downgrade(&world)).unwrap();
 
             // Write finite valid-time historical rows (1970-01-01T00:00:00Z..00:00:10Z) PLUS live current rows across
             // multiple flushes so compaction routes bounded historical versions into `r19700101` (FileClass::Historical),
@@ -3098,8 +3125,6 @@ fn cold_manifest_graduation_offload_erasure_and_restart_dst() {
                 judge_split("docs erased {2}", *cut_ts, "after offload, reclaim and restart", actual);
             }
 
-            clock_stop.cancel();
-            let _ = clock_ticker.await;
             let world = Arc::try_unwrap(world).unwrap_or_else(|_| panic!("seed {seed}: world still shared"));
             world.placed.stop().await;
         });

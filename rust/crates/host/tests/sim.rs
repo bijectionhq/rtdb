@@ -11,6 +11,8 @@
 #[path = "support/history_law.rs"]
 mod history_law;
 mod support;
+#[path = "support/backoff.rs"]
+mod backoff;
 #[path = "support/shrink.rs"]
 mod shrink;
 
@@ -80,6 +82,11 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             follower_read_target: None,
         }),
     }
+}
+
+#[test]
+fn retry_backoff_doubles_then_stays_bounded() {
+    assert_eq!([0, 1, 2, 5, 6, u64::MAX].map(|n| backoff::delay(30, n).as_millis()), [30, 60, 120, 960, 1000, 1000]);
 }
 
 #[test]
@@ -706,10 +713,8 @@ async fn execute_keyed_ops_with_attempts(
                 Ok(pair) => pair,
                 Err(err) => {
                     last_err = Some(err);
-                    effects
-                        .monotonic()
-                        .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
-                        .await;
+                    if attempt + 1 == max_attempts { break; }
+                    effects.monotonic().sleep(backoff::delay(30, attempt)).await;
                     continue;
                 }
             };
@@ -733,10 +738,8 @@ async fn execute_keyed_ops_with_attempts(
             let needs_reattach = matches!(err.kind, Kind::Route(_) | Kind::Unavailable(UnavailableKind::LogUnavailable))
                 || err.code == rtdb_auth::errors::DATABASE_NOT_GRANTED;
             last_err = Some(err);
-            effects
-                .monotonic()
-                .sleep(Duration::from_millis(25 * (attempt + 1).min(8)))
-                .await;
+            if attempt + 1 == max_attempts { break; }
+            effects.monotonic().sleep(backoff::delay(25, attempt)).await;
             if needs_reattach {
                 if let Ok(att) = Box::pin(handle.attach("simdb")).await {
                     held_attachment = Some(att);
@@ -776,10 +779,9 @@ async fn execute_keyed_ops_with_attempts(
                 last_err = Some(err);
             }
         }
-        effects
-            .monotonic()
-            .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
-            .await;
+        if attempt + 1 < max_attempts {
+            effects.monotonic().sleep(backoff::delay(30, attempt)).await;
+        }
     }
     Err(ever_in_doubt.or(last_err).expect("write failed without error"))
 }
@@ -795,17 +797,20 @@ async fn linearizable_read_docs(
 ) -> ObservedRead {
     let mut last_err: Option<String> = None;
     let mut held_attachment: Option<rtdb_host::handle::Attachment> = None;
-    for attempt in 0..144u64 {
+    // About 34s of backoff without server hints, within the keeper clock budget.
+    const ATTEMPTS: u64 = 40;
+    for attempt in 0..ATTEMPTS {
         let current_catalog = held_attachment.as_ref().map_or(catalog, |a| a.catalog());
         let (mut session, newly_attached) =
             match try_open_session(handle, "simdb", current_catalog, effects).await {
                 Ok(pair) => pair,
                 Err(err) => {
                     last_err = Some(format!("open_session: {err:?}"));
+                    if attempt + 1 == ATTEMPTS { break; }
                     let delay = err
                         .retry_after()
                         .map(|d| d.min(Duration::from_millis(500)))
-                        .unwrap_or_else(|| Duration::from_millis(30 * (attempt + 1).min(8)));
+                        .unwrap_or_else(|| backoff::delay(30, attempt));
                     effects.monotonic().sleep(delay).await;
                     continue;
                 }
@@ -892,10 +897,9 @@ async fn linearizable_read_docs(
                 }
             }
         }
-        effects
-            .monotonic()
-            .sleep(Duration::from_millis(30 * (attempt + 1).min(8)))
-            .await;
+        if attempt + 1 < ATTEMPTS {
+            effects.monotonic().sleep(backoff::delay(30, attempt)).await;
+        }
     }
     let trace = consultation.trace();
     let tail: Vec<_> = trace.iter().rev().take(30).collect();
@@ -926,7 +930,7 @@ async fn attach_with_retry(
                 let wait = err
                     .retry_after()
                     .map(|d| d.min(Duration::from_millis(1_200)))
-                    .unwrap_or(Duration::from_millis(200));
+                    .unwrap_or_else(|| backoff::delay(200, attempt));
                 effects.monotonic().sleep(wait).await;
             }
         }
@@ -1083,7 +1087,7 @@ where
     Fut: std::future::Future<Output = rtdb_value::error::Result<Providers>>,
 {
     let mut last_err = None;
-    for attempt in 1..=20u32 {
+    for attempt in 1..=20u64 {
         match assemble(make_spec(), make_providers().await.unwrap()).await {
             Ok(assembled) => return assembled,
             Err(error)
@@ -1091,7 +1095,7 @@ where
                     && error.is(&Kind::Unavailable(UnavailableKind::Unavailable)) =>
             {
                 last_err = Some(error);
-                effects.monotonic().sleep(Duration::from_millis(500)).await;
+                effects.monotonic().sleep(backoff::delay(500, attempt - 1)).await;
             }
             Err(error) => panic!("assemble({label}) failed on attempt {attempt}: {error:?}"),
         }
@@ -1473,8 +1477,8 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         }
 
         // Advance virtual time past member_ttl (6s) + 2q (2s) + keeper silence guard (`quiet_ms = 1000ms`),
-        // instantaneously on the paused single-threaded runtime so node-2 observes node-1 expired with
-        // keepers already silent.
+        // with one harness deadline. Keep the surviving members' renewals and the decorated
+        // port calls between now and expiry in the raw replay trace.
         log_phase("before 10s sleep");
         effects.monotonic().sleep(Duration::from_secs(10)).await;
         log_phase("after 10s sleep");

@@ -32,6 +32,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[path = "backoff.rs"]
+pub mod backoff;
+
 pub const WRITER_RETRIES: u64 = 16;
 
 pub fn transient_writer_error(error: &Anomaly) -> bool {
@@ -40,7 +43,7 @@ pub fn transient_writer_error(error: &Anomaly) -> bool {
 }
 
 pub async fn writer_backoff(attempt: u64) {
-    tokio::time::sleep(Duration::from_millis(10 * (attempt + 1).min(10))).await;
+    tokio::time::sleep(backoff::delay(10, attempt)).await;
 }
 
 /// A configured local `rtdb` principal with default read-write policy for node integration tests.
