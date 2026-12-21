@@ -246,6 +246,49 @@ theorem held_boundary {P : Type} (codec : Codec P) (a : P) (floor : Nat)
   apply transfer.opened
   simp [RootOpening.directRead, read, one, direct]
 
+/-- Fix the receiver, winning slot and catalog pages. Only the current
+lineage supplies the base. Another lineage may still hold both objects. -/
+theorem refused {P : Type} (decode : Bytes → Option P)
+    (transfer : Transfer (disk r pending keys) policy r.material.digest noRoot
+      (candidate r) (object r))
+    (lineage mask floor : Nat) (objects : Nat → Nat → Option Bytes)
+    (access : Nat → Repr.Catalog.Cold.Storage)
+    (lost : (base r).mask ≠ mask ∨ objects lineage 1 = none ∨
+      ∃ bytes, objects lineage 1 = some bytes ∧ r.material.hash bytes ≠ r.material.oldDigest) :
+    RootOpening.selected (disk r pending keys) (candidate r).ref
+      (RootOpening.directRead (access lineage) r.material.db
+        (RootOpening.fromRegister r.material.project r.material.hash r.material.enc decode
+          r.material.db 11 mask floor (winner r)
+          (some (checkpointPages r.material.hash r.material.enc (catalog r)))
+          (objects lineage))) = none := by
+  have restored := pages_roundtrip r.material.hash r.material.enc (catalog r)
+  unfold rootDigest at restored
+  have required : CheckpointMaterial.required (catalog r) =
+      [CheckpointMaterial.predecessor r.material.oldDigest, TableCommit.tailFile r.material.fileDigest] :=
+    MultiCatalog.required_eq _ _ _
+  have bad : RootOpening.openRegistered r.material.hash r.material.enc decode r.material.db
+      11 mask floor ((winner r).map r.material.project)
+      (checkpointPages r.material.hash r.material.enc (catalog r)) (objects lineage)
+      ⟨11, 51, (base r).mask, r.material.project (written r).catalog, []⟩ = none := by
+    rcases lost with stale | missing | ⟨bytes, found, wrong⟩
+    · exact RootOpening.stale_mask (tag := id) (h := (⟨11, 51, (base r).mask,
+        r.material.project (written r).catalog, []⟩ : Header Nat)) stale
+    · simp [RootOpening.openRegistered, RootOpening.openAt, restored, required,
+        RootOpening.readFile, CheckpointMaterial.predecessor, missing]
+    · simp [RootOpening.openRegistered, RootOpening.openAt, restored, required,
+        RootOpening.readFile, CheckpointMaterial.predecessor, found, wrong]
+  have result : RootOpening.fromRegister r.material.project r.material.hash r.material.enc decode
+      r.material.db 11 mask floor (winner r)
+      (some (checkpointPages r.material.hash r.material.enc (catalog r)))
+      (objects lineage) (written r) = none := by
+    unfold RootOpening.fromRegister
+    rw [if_pos (winners r).2]
+    exact bad
+  unfold RootOpening.selected
+  rw [transfer.selected]
+  simp only [Option.bind_some, RootOpening.directRead, object, result, Option.bind_none]
+
+#print axioms refused
 #print axioms frozen_group
 #print axioms guarded
 #print axioms held_boundary

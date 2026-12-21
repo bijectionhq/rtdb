@@ -26,6 +26,7 @@ import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.RecoveredRetry
 import RTDB.System.Multi.NativeControl
 import RTDB.System.Multi.MultiCatalog
+import RTDB.System.Multi.MultiClock
 import RTDB.System.Multi.MultiRoot
 import RTDB.System.Multi.NativeCustody
 import RTDB.System.Multi.NativeGrant

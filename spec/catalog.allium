@@ -31,6 +31,7 @@
 -- Missing optional sketch bytes do not excuse a missing or substituted boundary object.
 -- The held earlier generation retains its own page references and the shared boundary object.
 -- The guarded singleton addition publishes the two-file root after the table entry and covers that exact publication after settlement.
+-- The two clock files recover the frozen sequence in order only under the current mask and with both objects present in the selected lineage.
 -- A receiver needs the selected full reference and delivered evidence even when both catalog slots remain promoted.
 -- In the single-table projection the packed output names its last data version separately from the covered control tip.
 -- Its replacement consumes the boundary file and adjacent tail, retaining the removed lifetime and allocating distinct catalog pages for the new cut.
