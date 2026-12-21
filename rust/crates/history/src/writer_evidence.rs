@@ -5,8 +5,8 @@ use logkeeper_contract::{
 };
 
 use crate::{
-    certificate::{Invalid, OpenedFrame},
-    frame_header::{FrameHeader, FrameOpening},
+    certificate::Invalid,
+    frame_header::FrameOpening,
 };
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
@@ -223,55 +223,6 @@ impl WriterSegment {
         batch.seal.segment == self.0.id()
             && batch.previous_end() == self.before_first_batch()
             && batch.seal.seal.previous == self.genesis_chain()
-    }
-
-    /// Opens the canonical header at its authenticated position in this batch.
-    pub fn open_frame(
-        &self,
-        batch: &VerifiedBatch,
-        header: &[u8],
-        record_leaf: [u8; 32],
-        index: u64,
-        siblings: &[[u8; 32]],
-    ) -> Result<OpenedFrame, Invalid> {
-        let at = batch
-            .previous_end()
-            .checked_add(1)
-            .and_then(|first| first.checked_add(index))
-            .ok_or(Invalid::Seal)?;
-        if batch.seal.segment != self.0.id()
-            || !batch.holds(at)
-            || siblings.len() > u64::BITS as usize
-        {
-            return Err(Invalid::Seal);
-        }
-        let decoded = FrameHeader::decode(header).map_err(|_| Invalid::Malformed)?;
-        if decoded.encode().map_err(|_| Invalid::Malformed)? != header {
-            return Err(Invalid::Malformed);
-        }
-        let opening = FrameOpening {
-            header: decoded,
-            record_leaf,
-        };
-        let path = PlainCommitmentPath {
-            index,
-            siblings: siblings.to_vec(),
-        };
-        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at), self.1)?;
-        let version = opening
-            .header
-            .coordinates()
-            .and_then(|coordinates| coordinates.version(Lsn(at)))
-            .map_err(|_| Invalid::Malformed)?
-            .0;
-        Ok(OpenedFrame {
-            at,
-            version,
-            header: opening.header,
-            database: batch.database(),
-            segment: batch.segment(),
-            genesis_digest: segment_genesis_digest(&self.0.bytes()),
-        })
     }
 }
 
