@@ -952,6 +952,23 @@ private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
         rw [message, head]
       exact ⟨seed, by rw [eq, rest]⟩
 
+private theorem Prefix.voteSync {a : Sys Nat W R X} (prior : Prefix H d0 key a)
+    (inj : ChainInjective H) {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
+    (x : SignedAcceptance D) (hx : x ∈ acks)
+    (bound : x.accepted ≤ a.aacc x.keeper expected.segment)
+    (chain : x.chain = chainTo H d0 (a.log expected.segment) x.accepted) :
+    ∃ t, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some t := by
+  have base := v.atInRange
+  have span := v.lastEq
+  have size := v.nonempty
+  have last := v.sealLast
+  have lower : v.gen.base ≤ x.accepted := by
+    rcases v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1 with ⟨eq, _⟩ | ⟨lt, _⟩ <;> omega
+  obtain ⟨t, sync, _⟩ := (prior.rooted.syncTrace.invariant inj).aacc_has_sync
+    expected.segment v.gen x.keeper x.accepted v.hasGen lower bound
+  exact ⟨t, by rw [chain]; exact sync⟩
+
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
@@ -1037,15 +1054,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
       intro x hx
       obtain ⟨store, bars, body, _⟩ := report x hx
       obtain ⟨bound, chain⟩ := physical x hx store bars body
-      have base := v.atInRange
-      have span := v.lastEq
-      have size := v.nonempty
-      have last := v.sealLast
-      have lower : v.gen.base ≤ x.accepted := by
-        rcases v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1 with ⟨eq, _⟩ | ⟨lt, _⟩ <;> omega
-      obtain ⟨t, sync, _⟩ := (prior.rooted.syncTrace.invariant inj).aacc_has_sync
-        expected.segment v.gen x.keeper x.accepted v.hasGen lower bound
-      exact ⟨t, by rw [chain]; exact sync⟩)
+      exact prior.voteSync inj v x hx bound chain)
   have nonempty := ev.nonempty
   have last := ev.lastEq
   obtain ⟨ti, origin⟩ := (ev.toOperationAckBinding expected.lastPos (by omega) (Nat.le_refl _)).installed inj
