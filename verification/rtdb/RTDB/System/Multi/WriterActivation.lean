@@ -98,6 +98,56 @@ theorem boundary [DecidableEq W] {g : Ideal.Genesis Nat W} {votes : Nat → Bool
   rw [hot]
   exact pair.slot (some f)
 
+/-- The adapter implements the boundary action and observes its readback.
+Derive the two inputs to service at the same frame, including the actual
+post-replay replica. The earlier quorum cut has no writer report. -/
+theorem replay [DecidableEq W] {g : Ideal.Genesis Nat W} {votes : Nat → Bool}
+    (won : SuccessorClaim.Won u turn delivery calls T key writer db id .none epoch cover proposal)
+    (opened : HotPublication.Opened H d0 u S T cover epoch writer)
+    (inj : ChainInjective H) (reach : Reachable H d0 u)
+    (ready : ControlEmission.Ready s db id apps epoch cover proposal)
+    (head : (backend.journal s.log db).view.head = cover)
+    (pair : ControlPackets.Ready u T epoch time cover g votes)
+    (f : Core.Framed V) (pos : f.pos = cover + 1)
+    (room : cover + 1 ≤ g.lastAllowed) (fits : cover < 2 ^ 64 - 1)
+    (action : backend.Action) (log : backend.State)
+    (fresh : SuccessorAppend.request db id epoch cover proposal f ∉ s.pending)
+    (step : backend.machine.next s.log action log)
+    (demand : backend.requires s.log action log =
+      [SuccessorAppend.request db id epoch cover proposal f])
+    (growth : (backend.journal log db).view.history =
+      (backend.journal s.log db).view.history ++ [some f])
+    (floor : (backend.journal log db).view.floor ≤ cover)
+    (decoded : (backend.journal log db).replayError cover (cover + 1) = none)
+    (observed : (backend.journal log db).observed id
+      (.readBack epoch (cover + 1) f.stored.digest true)) :
+    let q := ControlPackets.quorum u T cover (some f)
+    let t := ControlPackets.report u T cover (some f) votes
+    Committed q T (cover + 1) ∧ ¬ Acked q T (cover + 1) ∧
+    Steps H d0 u t ∧ Acked t T (cover + 1) ∧ history t (cover + 1) = some f ∧
+    ControlPackets.Ready t T epoch time (cover + 1) g votes ∧
+    ∃ sent placed played done : State backend, ∃ rs : DatabaseId → Database.Replica,
+      Next s (.replica db id.node (.submit cover f.stored.digest)) sent ∧
+      Next sent (.log action) placed ∧
+      Next placed (.replica db id.node (.replay (cover + 1))) played ∧
+      Next played (.replica db id.node (SuccessorAppend.reply epoch cover f)) done ∧
+      ControlEmission.Ready done db id rs epoch cover proposal ∧
+      (backend.journal done.log db).view.head = cover + 1 ∧
+      done.store = s.store ∧ done.pending = s.pending ∧ done.nextProposal = s.nextProposal := by
+  intro q t
+  obtain ⟨_, _, _, _, _, path, committed, silent, count, ack, slot, sync⟩ :=
+    boundary won opened inj reach ready head pair f pos room fits
+  rw [pos] at committed silent ack slot sync
+  have execution := ControlEmission.execute s db id apps epoch cover proposal f action log
+    ready (by rw [head]; exact pos) (by rw [head]; exact fresh) (by rw [head]; exact fits)
+    step (by rw [head]; exact demand) growth (by rw [head]; exact floor)
+    (by rw [head]; exact decoded) (by rw [head]; exact observed)
+  rw [head] at execution
+  obtain ⟨send, _, _, place, _, _, play, _, answer, _, active, pending, store, allocator,
+    tip, _⟩ := execution
+  exact ⟨committed, silent, path.tail count, ack, slot, sync, _, _, _, _, _, send, place,
+    play, answer, active, tip, store, pending, allocator⟩
+
 /-- After replay of the counted boundary, use a fresh seat sample.
 On this schedule closure adds no records. Payment is bounded by the local
 mark, so a separate per-entry bound at the opened version is unnecessary. -/
@@ -252,8 +302,8 @@ theorem grant [DecidableEq W] {R : Type} {hash : D → R → D} {prior : Sys Nat
       ((RepeatedFence.collect h).reachable h.reached) h.hot cert copies fresh absent draw
     exact RepeatedFence.excluded inj h (installed.trans later) commit
 
-/-- At the same replacement the old serving scope fails, but the old
-writer fact and its logical record remain observable after further steps. -/
+/-- The old scope fails while the committed record survives, even if its
+writer never counted it. Any existing report survives independently. -/
 theorem displaced [DecidableEq W] {R : Type} {hash : D → R → D}
     {prior later : Sys Nat W R X} {q p : Nat}
     (capacity : Nat) (owner : W) (secret : X)
@@ -262,23 +312,22 @@ theorem displaced [DecidableEq W] {R : Type} {hash : D → R → D}
     (won : SuccessorClaim.Won (HotPublication.nextState prior S q T cover capacity owner secret)
       turn delivery calls T key owner db id .none (prior.ver + 1) cover proposal)
     (suffix : Steps hash d0 (HotPublication.nextState prior S q T cover capacity owner secret) later)
-    (ack : Acked prior S p) (positive : 0 < p) (retired : Nat) :
+    (committed : Committed prior S p) (positive : 0 < p) (retired : Nat) :
     WriterOpening.ordinary (.serving prior.ver) .serving retired (prior.ver + 1) = false ∧
-    Acked later S p ∧ p ≤ cover ∧ history later p = history prior p := by
+    (Acked prior S p → Acked later S p) ∧ p ≤ cover ∧ history later p = history prior p := by
   let target := HotPublication.nextState prior S q T cover capacity owner secret
   have sealed : target.sealed S = some ⟨cover, RepeatedFence.votes,
       (RepeatedFence.collected prior S q).now + 4⟩ := Ideal.upd_same _ _ _
   have reach := path.reachable h.reached
   obtain ⟨_, same, _⟩ := RepeatedFence.prefix_history inj reach suffix sealed
-  obtain ⟨stamp, fact, mem, src, segment, position, atTime⟩ := ack
-  have kept : Acked target S p :=
-    ⟨stamp, fact, RepeatedFence.retained path mem, src, segment, position, atTime⟩
-  have bound : p ≤ cover := Ideal.t1a_acked_le_end inj reach kept sealed
+  have bound : p ≤ cover := RepeatedFence.excluded inj h
+    (Steps.refl (s := RepeatedFence.collected prior S q)) committed
   have old : prior.ver ≤ turn.live.record.version := by
     exact Nat.le_of_eq (Nat.succ.inj won.observed.version).symm
   refine ⟨(WriterOpening.oldGrant won.observed old retired).1, ?_, bound,
     (same p positive bound).trans ?_⟩
-  · exact ⟨stamp, fact, RepeatedFence.retained (path.trans suffix) mem, src, segment,
+  · rintro ⟨stamp, fact, mem, src, segment, position, atTime⟩
+    exact ⟨stamp, fact, RepeatedFence.retained (path.trans suffix) mem, src, segment,
       position, atTime⟩
   · exact inherited h.hot p bound
 
