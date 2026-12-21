@@ -21,7 +21,6 @@ use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::StoredUnit;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_fold_core::temporal::time_map::{BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table};
 use rtdb_fold_core::temporal::table_class::{TableClass, table_class};
@@ -278,23 +277,13 @@ pub(crate) async fn write_l0(
     #[cfg(not(target_vendor = "apple"))]
     file.sync_all().map_err(io_error)?;
     drop(file);
-    let data_name = reserved.data;
-    let data = store
-        .put_unit_file(&UnitName::new(ObjectKey::new(data_name.to_string())?)?, &ARROW_FILE, temporary.path())
-        .await?;
+    let data = put_output(store, reserved.data, Output::Arrow(temporary.path())).await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
-    let metadata_name = reserved.metadata;
-    let metadata = store
-        .put_unit(
-            &UnitName::new(ObjectKey::new(metadata_name.to_string())?)?,
-            &FIXED,
-            Bytes::from(bytes),
-        )
-        .await?;
+    let metadata = put_output(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
     let (first_valid_from, last_valid_from) = covered.valid_from_range();
     let (first_valid_to, last_valid_to) = covered.valid_to_range();
@@ -311,8 +300,8 @@ pub(crate) async fn write_l0(
     let evidence = units.finish()?;
     let unit_set = rtdb_catalog::put_unit_set(store, reserved.unit_set, &evidence.set).await?;
     Ok(publication::File {
-        data: Some(physical(data_name, data)),
-        metadata: Some(physical(metadata_name, metadata)),
+        data: Some(data),
+        metadata: Some(metadata),
         unit_count: unit_set.as_ref().map(|_| evidence.set.len() as u64),
         unit_set,
         trie_key: Some(trie.to_string()),
@@ -374,25 +363,35 @@ pub(crate) async fn write_sections(
 ) -> Result<Vec<publication::IndexSection>> {
     let mut written = Vec::new();
     for (key, section) in sections {
-        let name = names.allocate()?;
-        let stored = store
-            .put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &FIXED, Bytes::from(section.encode()))
-            .await?;
+        let object = put_output(store, names.allocate()?, Output::Fixed(Bytes::from(section.encode()))).await?;
         written.push(publication::IndexSection {
-            identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(physical(name, stored)),
+            identity: Some(key.identity.to_vec()), generation: Some(key.generation), object: Some(object),
         });
     }
     Ok(written)
 }
 
-fn physical(name: PhysicalObjectName, stored: StoredUnit) -> publication::PhysicalObject {
-    publication::PhysicalObject {
-        sealed: rtdb_catalog::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),
+enum Output<'a> {
+    Arrow(&'a std::path::Path),
+    Fixed(Bytes),
+}
+
+/// Bind the descriptor at the upload boundary so the caller cannot pair a
+/// reservation with a receipt from another file or index section.
+async fn put_output(store: &UnitStore, name: PhysicalObjectName, body: Output<'_>) -> Result<publication::PhysicalObject> {
+    let unit = UnitName::new(ObjectKey::new(name.to_string())?)?;
+    let stored = match body {
+        Output::Arrow(path) => store.put_unit_file(&unit, &ARROW_FILE, path).await?,
+        Output::Fixed(bytes) => store.put_unit(&unit, &FIXED, bytes).await?,
+    };
+    let sealed = stored.sealed.ok_or_else(|| invalid("A flush output has no publication seal"))?;
+    Ok(publication::PhysicalObject {
+        sealed: rtdb_catalog::sealed_under(Some((sealed.seal, sealed.pages))),
         name: Some(name.history_name().into()),
         sha256: Some(stored.sha256.to_vec()),
         length: Some(stored.length),
         version: None,
-    }
+    })
 }
 
 /// The store key a published name resolves to, which is where its producer wrote it.
@@ -716,6 +715,14 @@ mod tests {
             let file = &record.wire().outputs[0];
             let data = ObjectRef::try_from(file).unwrap().name;
             let metadata: ObjectName = file.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            for object in file.objects() {
+                let name: ObjectName = object.name.clone().unwrap().try_into().unwrap();
+                let unit = UnitName::new(object_key(name).unwrap()).unwrap();
+                let (opened, digest) = store.read_for_recovery(&unit).await.unwrap();
+                assert_eq!(object.sha256.as_deref(), Some(digest.as_slice()));
+                assert_eq!(object.length, Some(opened.len() as u64));
+                assert!(object.sealed.as_ref().and_then(publication::SealedUnder::seal).is_some());
+            }
             assert_eq!(data.seq, 0);
             assert_eq!(metadata.seq, 1);
             assert_eq!(data.space, metadata.space);

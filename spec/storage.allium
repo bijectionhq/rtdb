@@ -114,6 +114,8 @@
 -- Flush, fork and compaction reserve data, metadata and unit-set names in one checked advance before writing the file.
 -- Exhaustion spends no prefix, and an absent unit set or abandoned upload never returns a position to the producer.
 -- Flush reserves the first two eligible files before polling either upload and refuses a repeated producer within the cut.
+-- Each Arrow data, fixed metadata and index section descriptor takes its name from the upload key and its stored digest, plaintext length, seal and page count from that same completed write.
+-- A missing publication seal or incomplete required upload withholds the file from the cut.
 -- Restart draws a fresh producer namespace and cannot infer publication or permission to delete from a reservation.
 -- A new speculative head draws its incarnation at open. Its conflict window only advances generations.
 -- A private publication draws one identity on first tag or assignment. Refusal leaves no identity,
