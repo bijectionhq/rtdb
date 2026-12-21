@@ -156,14 +156,37 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
             self.stored_row(table, key)?
         } else {
             self.view.row(table, key)?
-        }.filter(|row| row.live_at(self.time));
-        if let Some(row) = &row { self.require_visible(table, row)?; }
+        };
+        self.live_row(self.view.label_column(table), row)
+    }
+
+    fn live_row(&self, column: Option<&str>, stored: Option<Row>) -> Result<Option<Row>, Refusal> {
+        let row = stored.filter(|row| row.live_at(self.time));
+        if let Some(row) = &row { self.require_label(column, row)?; }
         Ok(row)
+    }
+
+    fn slice(&self, rows: &[Row]) -> Option<Row> {
+        rows.iter().find(|row| row.valid.contains(self.time)).cloned()
     }
 
     /// The original stored slice at ordering, even if its expiry has elapsed.
     fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        Ok(self.view.versions(table, key)?.iter().find(|row| row.valid.contains(self.time)).cloned())
+        Ok(self.slice(&self.view.versions(table, key)?))
+    }
+
+    /// A governed field or procedure observes occupancy even when no live row supplies a label.
+    fn clear_point(&self, column: &str, place: &[u8]) -> Result<(), Refusal> {
+        if column == crate::model::PLACE {
+            self.visibility.require(true, Some(place))
+        } else {
+            self.visibility.clear(true, DecisionSupport::Open)
+        }.map_err(|_| Refusal::ProtectedRowUnreadable)
+    }
+
+    fn require_write_label(&self, label: Option<&[u8]>) -> Result<(), Refusal> {
+        label.filter(|label| !label.is_empty() && self.visibility.admits_write_label(label))
+            .map(|_| ()).ok_or(Refusal::ProtectedRowUnreadable)
     }
 
     /// Place, pinned id and valid time delimit the observation even when a predecessor supplies
@@ -430,11 +453,7 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
 /// and a live row keeps the later of its own and the add's, so an expiry only ever rises; no expiry is later than every
 /// instant.
 fn added_expiry(live: Option<&Row>, requested: Option<i64>) -> Option<i64> {
-    match live {
-        None => requested,
-        Some(Row { expires: None, .. }) => None,
-        Some(Row { expires: Some(stored), .. }) => Some(requested.map_or(*stored, |requested| (*stored).max(requested))),
-    }
+    judge_step::counter_expiry(live.map(|row| row.expires), requested)
 }
 
 /// The row an add writes: the live row with the column moved, or a fresh row at the add's place, expiring at `expires`.
@@ -461,6 +480,10 @@ fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
         units_on_create: BTreeSet::new(), bindings: Vec::new(), bound_debits: Default::default(),
     };
     let mut row = added_row(None, &add, 1, Some(10));
+    assert_eq!(added_expiry(None, Some(5)), Some(5));
+    assert_eq!(added_expiry(Some(&row), Some(5)), Some(10));
+    assert_eq!(added_expiry(Some(&row), None), Some(10));
+    assert_eq!(added_expiry(Some(&row), Some(20)), Some(20));
     row.columns.insert("text".into(), Value::Utf8("kept".into()));
     row.units.insert(b"live".to_vec());
     let updated = added_row(Some(row), &add, 2, Some(20));
@@ -495,12 +518,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         checked_add(def, add, mutation)?;
         let governed = live_plan.and_then(|_| view.view.label_column(&add.table));
         if let Some(column) = governed {
-            // Absence is an input too. Clear the point before observing its occupancy.
-            if column == crate::model::PLACE {
-                view.visibility.require(true, Some(&add.place)).map_err(|_| Refusal::ProtectedRowUnreadable)?;
-            } else {
-                view.visibility.clear(true, DecisionSupport::Open).map_err(|_| Refusal::ProtectedRowUnreadable)?;
-            }
+            view.clear_point(column, &add.place)?;
         }
         let key = row_key(&add.place, &add.id);
         let (opening, last) = match rows.entry((&add.table, key)) {
@@ -517,9 +535,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             } else {
                 live.and_then(|row| row.visibility_label(column))
             };
-            if !label.is_some_and(|label| !label.is_empty() && view.visibility.admits_write_label(label)) {
-                return Err(Refusal::ProtectedRowUnreadable);
-            }
+            view.require_write_label(label)?;
         }
         if live_plan.is_some() && let Some(row) = live {
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
@@ -536,7 +552,9 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             passed = false;
             continue;
         };
-        passed &= expiry_live_at(added_expiry(live, add.expires), view.time);
+        // A live opening cannot expire by extension. A missing opening must qualify
+        // independently, even when an earlier cell already created this output row.
+        passed &= live.is_some() || expiry_live_at(add.expires, view.time);
         if !passed { continue; }
         let accumulated = match *last {
             None => None,
@@ -802,11 +820,8 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        let row = self.stored(table, key)?.filter(|row| row.live_at(self.view.time));
-        if let Some(row) = &row {
-            self.view.require_label(self.label_column(table), row)?;
-        }
-        Ok(row)
+        let stored = self.stored(table, key)?;
+        self.view.live_row(self.label_column(table), stored)
     }
 
     fn label_column(&self, table: &TableName) -> Option<&str> {
@@ -815,7 +830,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     /// The row at storage key `key` as stored, live or expired.
     fn stored(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        Ok(self.slices(table, key)?.iter().find(|row| row.valid.contains(self.view.time)).cloned())
+        Ok(self.view.slice(&self.slices(table, key)?))
     }
 
     fn slices(&self, table: &TableName, key: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
@@ -1548,20 +1563,15 @@ fn materialize<'v, V: Predecessor>(
                 int64_column(&def, &d.column, mutation)?;
                 let governed = overlay.label_column(&d.table);
                 if let Some(column) = governed {
-                    // Clear the address before revealing whether it has a live value.
-                    if column == crate::model::PLACE {
-                        judged.visibility.require(true, Some(&d.place)).map_err(|_| Refusal::ProtectedRowUnreadable)?;
-                        if !judged.visibility.admits_write_label(&d.place) { return Err(Refusal::ProtectedRowUnreadable); }
-                    } else {
-                        judged.visibility.clear(true, DecisionSupport::Open).map_err(|_| Refusal::ProtectedRowUnreadable)?;
+                    judged.clear_point(column, &d.place)?;
+                    if column == crate::model::PLACE && !judged.visibility.admits_write_label(&d.place) {
+                        return Err(Refusal::ProtectedRowUnreadable);
                     }
                 }
                 let mut row = with_row_key(&d.place, &d.id, |key| overlay.row(&d.table, key))?
                     .ok_or(Refusal::CounterBound { mutation })?;
-                if let Some(column) = governed
-                    && !row.visibility_label(column).is_some_and(|label| !label.is_empty() && judged.visibility.admits_write_label(label))
-                {
-                    return Err(Refusal::ProtectedRowUnreadable);
+                if let Some(column) = governed {
+                    judged.require_write_label(row.visibility_label(column))?;
                 }
                 unclosed(view, &closing, &row.units, mutation)?;
                 let Some(Value::Int64(value)) = row.columns.get_mut(&d.column) else {

@@ -1449,6 +1449,8 @@ rule ApplyBoundedAdd {
     -- All members of an add condition use one predecessor, and successful deltas to distinct cells of a row compose.
     -- Read each address on first demand, including absence, within this condition only.
     -- Check each member against the opening row before combining its expiry with earlier successful writes.
+    -- An opening live at assignment already satisfies the expiry check because a counter update cannot shorten its lifetime.
+    -- For an absent opening each requested finite deadline must strictly exceed the assigned time.
     -- A later member cannot borrow an earlier extension to pass its own expiry check.
     -- Preserve every intermediate write for signed bound crossings, even when the final exposure is unchanged.
     -- Add condition members that create one row agree on the new row's units.

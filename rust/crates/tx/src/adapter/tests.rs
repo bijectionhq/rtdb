@@ -638,6 +638,19 @@ fn a_condition_whose_add_would_write_an_expired_row_is_false() {
     });
     let BatchOutcome::Writes { branch, .. } = outcome(&with_lifetime(), &batch) else { panic!("writes") };
     assert_eq!(branch, Branch::Alternative);
+    for (opening, expected) in [(Some(120), Branch::Alternative), (Some(121), Branch::Primary), (None, Branch::Primary)] {
+        let BatchOutcome::Writes { branch, writes, condition_adds, .. } =
+            outcome(&holding(counter_row(3, opening)), &batch) else { panic!("writes") };
+        assert_eq!(branch, expected);
+        if expected == Branch::Primary {
+            let Write::Put { row, .. } = &writes[0] else { panic!("condition write") };
+            assert_eq!(row.expires, opening);
+            assert_eq!(row.columns["balance"], Value::Int64(4));
+            assert_eq!(condition_adds, [AddResult { mutation_ordinal: 0, effective_delta: 1 }]);
+        } else {
+            assert!(condition_adds.is_empty());
+        }
+    }
     batch.alternative = Some(Alternative {
         condition: Condition::Adds(BoundedAddGroup::new(vec![counter(-1, Some(200))]).unwrap()),
         on_false: vec![put(b"z", "zed")],

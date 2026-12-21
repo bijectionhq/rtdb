@@ -1,5 +1,5 @@
 {
-  "summary": "Pass A passive submission judge: the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor.",
+  "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -10,6 +10,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::production::counter_expiry": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::laws::condition_expiry_uses_the_opening": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::image_in_window": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::stage_and_suffix_partition_images": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::valid_between": "rust/crates/typed/src/judge/judge_step.rs",
@@ -48,6 +50,23 @@
     "proof::laws::a_guard_reanchored_at_the_reported_floor_is_retained": "verification/verus/adapter_submit_judge/laws.rs"
   },
   "controls": {
+    "shorten_live_counter": {
+      "defect": "A shorter request expires an already live counter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "Some(end) if old < end => Some(end)",
+          "replace": "Some(end) if old > end => Some(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "counter_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "omit_predecessor_image": {
       "defect": "The last concurrent insertion is excluded from a negative read.",
       "mutate": [

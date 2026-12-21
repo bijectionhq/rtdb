@@ -14,6 +14,16 @@ The caller can take the existing reservation after a conflict on a passed range.
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
+## Ordered point decisions
+
+The hosted and memory judges give the passive `AtCommit` one assigned time.
+Its `slice` selects valid time and `live_row` discards expired rows before requiring the effective label.
+Conditions read the opening once per key, while `Overlay` supplies ordered edits and local label declarations for mutations.
+Governed fields and registered cells clear even absent addresses before lookup.
+A missing field row refuses, whereas a missing counter starts at zero.
+At the exact requested deadline a missing counter fails the condition, but a live counter with a later deadline retains it and may pass.
+Only successful output images share extensions across cells.
+
 ## Registered counter procedures
 
 The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or just the boolean suffix of an inventory image.

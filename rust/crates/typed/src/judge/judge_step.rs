@@ -326,6 +326,29 @@ pub fn check_unchanged_basis(predecessor: u64, since: u64) -> Result<(), u64> {
     }
 }
 
+/// A new row takes the requested deadline. A live row keeps its lifetime
+/// unless an explicit deadline extends it. Some(None) means a live row without expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match opening {
+        None => out == requested,
+        Some(None) => out == None,
+        Some(Some(old)) => match requested {
+            Some(end) => out == Some(if old < end { end } else { old }),
+            None => out == Some(old),
+        },
+    },
+))]
+pub(super) fn counter_expiry(opening: Option<Option<i64>>, requested: Option<i64>) -> Option<i64> {
+    match opening {
+        None => requested,
+        Some(None) => None,
+        Some(Some(old)) => match requested {
+            Some(end) if old < end => Some(end),
+            _ => Some(old),
+        },
+    }
+}
+
 /// Only images in (since, through] can be inspected. A future image invalidates the evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -1,17 +1,27 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
-// (`rust/crates/typed/src/judge/judge_step.rs`, bd7a4e3b96). `SubmitJudge::{judge, judge_at}`, `selected`,
-// `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
-// `shells/adapter-judge-step.json` and `shells/adapter-window.json` bind; `SubmitJudge::judge` takes its
+// (`rust/crates/typed/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
+// `added_expiry`, `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
+// `shells/{row-expiry,adapter-judge-step,adapter-window}.json` bind. `SubmitJudge::judge` takes its
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
-    check_unchanged_basis, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
+    check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
 use vstd::prelude::*;
 
 verus! {
+
+// A live opening qualifies independently of the requested deadline.
+// A missing opening must qualify on its own request, even on a shared output key.
+pub fn condition_expiry_uses_the_opening(opening: Option<Option<i64>>, requested: Option<i64>, at: i64)
+    requires match opening { Some(Some(old)) => at < old, _ => true },
+{
+    let result = counter_expiry(opening, requested);
+    assert((match result { Some(end) => at < end, None => true })
+        <==> (opening != None || match requested { Some(end) => at < end, None => true }));
+}
 
 // A complete Stage prefix and the later suffix partition the original image window.
 // A future image cannot serve as a negative result at either cut.
