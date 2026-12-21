@@ -360,6 +360,11 @@
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
           "function": "witnessed_receipt",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "witnessed_receipt",
           "category": "postcondition not satisfied"
         }
       ]

@@ -333,6 +333,15 @@ fn witnessed_receipt(
         return (Ok(false), before, held);
     };
     let (reply, collected, pending) = record(floor, before, held, candidate, head_lower, head_upper, length, rate);
+    proof {
+        // The exact claim never needs a replacement deadline. Its
+        // lower-bound test is independent of every other clock field.
+        if let Some((at, d)) = held {
+            if at == candidate {
+                assert((collected == at) == (d.instant().0 <= head_lower.0));
+            }
+        }
+    }
     if matches!(reply, Ok(true)) {
         let (position, claim) = reopen(floor, collected, pending, suffix, other_flags);
         (reply, position, claim)
