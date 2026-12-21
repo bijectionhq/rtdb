@@ -164,7 +164,12 @@ If the process crashes after copying, even an empty listing cannot remove that i
 The pending UUID array carries queue order across restarts without a second cursor or a per-key counter.
 The same 17 debts before and after 16 failed calls need different next choices, which sorting by UUID loses.
 Registration appends once, duplicate registration keeps position and settlement filters in place.
-On the sixteenth returned reconciliation with a remaining suffix, rotate the scanned prefix behind the current suffix before requesting any deadline.
+Poll each eligible follow inline before spending its slot.
+Keep at most 16 pending futures on the caller’s task and drive them while waiting for later probes.
+On the sixteenth first poll with a remaining suffix, rotate the scanned prefix behind the current suffix before joining outstanding follows.
+If the first follow hangs, a restart after that write can reach name 17 while a restart before it can repeat the same prefix.
+A stuck probe, exhausted I/O capacity or an unavailable row store can still prevent the write.
+The join precedes the deadline request, so even a landed rotation does not promise settlement on this call.
 Each CAS retry compares that entire prefix again, so a delayed pass cannot apply its offset to a different queue.
 A matching prefix after a complete circuit still represents those same calls by immutable identity.
 Concurrent arrivals join the tail and rotation never resurrects a removed name.
@@ -180,7 +185,7 @@ Thus remaining predecessors plus 16 per landed bypass cannot exceed initial pred
 No rank or counter needs storage beyond the ordered row.
 
 Count from fresh scans after earlier observations of the target have drained.
-Assume the target stays registered, every probe of it returns Unsettled, earlier I/O returns, and the configured host port is polled through dispatch.
+Assume the target stays registered, every probe of it returns Unsettled, earlier probes return, and the configured host port yields control at each first poll.
 Every committed rotation that bypasses it moves at least 16 distinct predecessors behind it.
 With at most 63 predecessors, at most three such rotations can precede its call on the next serviced scan.
 This bound excludes stale duplicates, missed CAS updates and cancellations, and requires continued fresh scans and successful publication when bypassed.

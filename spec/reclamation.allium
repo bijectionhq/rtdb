@@ -269,7 +269,9 @@ rule EraseFrameDestruction {
     -- Missing, inaccessible or half-retired keys keep their hold.
     -- Each residual recovery call can follow up to 16 primary tombstones from its at most 64 registered identities.
     -- The ordered pending array admits distinct new registrations at its tail and keeps a retried name in place.
-    -- After 16 returned Unsettled reconciliations with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
+    -- First-poll each of the first 16 Unsettled reconciliations inline in probe order, without waiting for earlier follows to return.
+    -- After the sixteenth first poll with names left to scan, rotate through the last attempted name only if that exact prefix still heads the CAS row.
+    -- Join outstanding follows before writing any witnessed deadline, so a stuck follow can still prevent settlement by this invocation.
     -- Rotation neither removes a hold nor witnesses a lease and precedes any deadline request.
     -- With fresh continuously Unsettled observations and a polled reconciliation port, each committed bypass moves at least 16 predecessors behind the target.
     -- At most three such bypasses precede dispatch in the next serviced scan, even with tail arrivals and removals.
@@ -279,7 +281,8 @@ rule EraseFrameDestruction {
     -- With r committed bypasses, initial rank h (zero based) and cumulative crossing cost d, h + d < 16 * (r + 1) suffices for selection on a fresh Unsettled scan.
     -- The scan must reach that budget with an installed port for selection to yield a poll.
     -- Record the actual polled calls independently of provider outcomes.
-    -- Count only the current invocation's actual poll prefix, discounting predecessors whose returned observations spend no follow slot.
+    -- Each skipped predecessor in the current probe prefix refunds one slot in that inequality.
+    -- Repeated loss before rotation or a stuck probe can consume every turn even when fresh capacity keeps returning.
     -- A new tenure inherits committed row order but must reconstruct an interrupted arm from the registered row and obtain a fresh ready rank.
     -- Passing one new permanent stall requires both local standby room and a process standby reservation.
     -- A slot release alone cannot certify an offer, a claim, a current read or a provider acknowledgement.
@@ -306,7 +309,9 @@ rule EraseFrameDestruction {
     -- Each effective shared cursor transition uses a distinct prior page and first polls every selected child before publishing its successor.
     -- Interrupted dispatch buys no shared advance, and an ambiguous landed advance proves attempts only.
     -- Across owners the shared cursor rank follows storage order, including competing advances and complete zero-to-zero turns.
-    -- A local frontier moves at selection and pays only through actual polls in that worker, never across replacement.
+    -- Distinguish the actual LIST seek from the local frontier and retain local credit only within this worker.
+    -- A decisive shared terminal page starting at or before that frontier covers the suffix even before the cursor write answers.
+    -- A truncated page must start at the frontier and a gap supplies no local credit.
     -- A continuously visible target is polled when initial circular distance is less than final distance plus effective turns.
     -- Repeated interruption, unreturned probes or perpetual permit denial need not supply that interval.
     -- A poll for the same segment number in another database pays no service here.

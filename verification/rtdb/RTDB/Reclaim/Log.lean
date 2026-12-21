@@ -309,18 +309,6 @@ private theorem in_budget (ahead tail : List Nat) (target limit : Nat)
       simp only [List.length_cons] at room
       exact List.mem_cons.mpr (.inr (ih n (by omega)))
 
-/-- The scan spends budget only on Unsettled probes. No target dispatch
-constructor or unused round credit. The tail can be completely unknown. -/
-theorem fourth_round_attempt {ahead behind finalAhead rotations debt}
-    (steps : LeaseRounds ahead behind finalAhead rotations debt)
-    (budget : ahead.length + debt < 16 * (rotations + 1))
-    (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true) :
-    target ∈ ((finalAhead ++ target :: tail).filter eligible).take 16 := by
-  have cost := lease_bypass_cost steps
-  have bound := List.length_filter_le eligible finalAhead
-  rw [List.filter_append, List.filter_cons_of_pos fresh]
-  exact in_budget _ _ _ _ (by omega)
-
 theorem three_bypasses_suffice {ahead behind finalAhead : List Nat}
     (capacity : ahead.length + 1 + behind.length ≤ 64)
     (steps : LeaseRounds ahead behind finalAhead 3 0) :
@@ -335,9 +323,43 @@ def needsFollow (run : Run) : Option (Nat × Nat) → Bool
   | some (p, s) => decide (observeVerdict
       ⟨(run.h p).primary, (run.h s).secondary, (run.h s).damaged⟩ = .unsettled)
 
-/-- The row, probe samples and chronological port calls are projections of
-the same invocation, indexed by its row read. A prefix may stop even in
-the middle of a pass. No calls from a previous tenure fill its budget. -/
+/-- The scan's Unsettled arm polls once before spending the slot.
+Neither Pending nor the eventual result is an input to the next step. -/
+def firstPolls (eligible : Nat → Bool) : List Nat → Nat → List Nat
+  | [], _ => []
+  | id :: rest, slots =>
+    if eligible id then
+      match slots with
+      | 0 => []
+      | n + 1 => id :: firstPolls eligible rest n
+    else firstPolls eligible rest slots
+
+theorem firstPolls_eq (eligible : Nat → Bool) (ids : List Nat) (slots : Nat) :
+    firstPolls eligible ids slots = (ids.filter eligible).take slots := by
+  induction ids generalizing slots with
+  | nil => simp [firstPolls]
+  | cons id rest ih =>
+    cases h : eligible id <;> cases slots <;> simp [firstPolls, h, ih]
+
+/-- Each skipped predecessor refunds one slot. Interruptions before a
+winning rotation consume turns but buy no rank. There is no bound on
+tail arrivals or on the number of pending provider responses. -/
+theorem lease_selection {ahead behind finalAhead rotations debt}
+    (steps : LeaseRounds ahead behind finalAhead rotations debt)
+    (eligible : Nat → Bool) (target : Nat) (tail : List Nat) (fresh : eligible target = true)
+    (budget : ahead.length + debt < 16 * (rotations + 1) +
+      (finalAhead.length - (finalAhead.filter eligible).length)) :
+    target ∈ ((finalAhead ++ target :: tail).filter eligible).take 16 := by
+  have cost := lease_bypass_cost steps
+  have bound := List.length_filter_le eligible finalAhead
+  rw [List.filter_append, List.filter_cons_of_pos fresh]
+  exact in_budget _ _ _ _ (by omega)
+
+/-- Read at a scan boundary after processing a probe and before the next
+one. Unvisited names and unavailable pairs have no sample. The dispatch
+equation projects the inline first poll, independent of any return or
+of the number of calls observed. Cancellation inside a step earns no
+such boundary for that step. -/
 def LeaseRead (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
     (calls : Nat → Nat → List (Nat × Nat))
@@ -347,11 +369,10 @@ def LeaseRead (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (finalAhead ++ key.path :: tail).Nodup ∧ (finalAhead ++ key.path :: tail).length ≤ 64 ∧
     LeaseRounds ahead behind finalAhead rotations debt ∧
     samples db read key.path = some (a, b) ∧ read ≤ a ∧ read ≤ b ∧ a ≤ finish ∧ b ≤ finish ∧
-    (calls db read).length ≤ 16 ∧
     (calls db read).map Prod.fst =
-      ((finalAhead ++ key.path :: tail).filter fun id =>
-        needsFollow (runs db ⟨key.home, id⟩) (samples db read id)).take (calls db read).length ∧
-    ahead.length + debt < 16 * rotations + (calls db read).length +
+      firstPolls (fun id => needsFollow (runs db ⟨key.home, id⟩) (samples db read id))
+        (finalAhead ++ key.path :: tail) 16 ∧
+    ahead.length + debt < 16 * (rotations + 1) +
       (finalAhead.length - (finalAhead.filter fun id =>
         needsFollow (runs db ⟨key.home, id⟩) (samples db read id)).length) ∧
     ∀ id t, (id, t) ∈ calls db read → read ≤ t ∧ t ≤ finish ∧
@@ -373,21 +394,15 @@ theorem LeaseScan.attempt {runs : Nat → Address → Run} {db start finish : Na
     ∃ t, start ≤ t ∧ t ≤ finish ∧ polled db key t := by
   obtain ⟨read, began, evidence, port⟩ := scan
   obtain ⟨ahead, behind, finalAhead, tail, rotations, debt, a, b,
-    _, _, _, steps, pair, ha, hb, ea, eb, _, dispatch, paid, observed⟩ := evidence
+    _, _, _, steps, pair, ha, hb, ea, eb, dispatch, paid, observed⟩ := evidence
   let eligible := fun id => needsFollow (runs db ⟨key.home, id⟩) (samples db read id)
   have yes : eligible key.path = true := by
     unfold eligible
     rw [pair]
     exact fresh a b (by omega) (by omega) ea eb
-  have cost := lease_bypass_cost steps
-  have bound := List.length_filter_le eligible finalAhead
-  change ahead.length + debt < 16 * rotations + (calls db read).length +
-    (finalAhead.length - (finalAhead.filter eligible).length) at paid
   have selected : key.path ∈ (calls db read).map Prod.fst := by
-    rw [dispatch]
-    change key.path ∈ ((finalAhead ++ key.path :: tail).filter eligible).take _
-    rw [List.filter_append, List.filter_cons_of_pos yes]
-    exact in_budget _ _ _ _ (by omega)
+    rw [dispatch, firstPolls_eq]
+    exact lease_selection steps eligible key.path tail yes paid
   obtain ⟨⟨id, t⟩, member, same⟩ := List.mem_map.mp selected
   change id = key.path at same
   subst id
@@ -403,8 +418,8 @@ theorem first_named_poll (runs : Nat → Address → Run) (db t : Nat) (key : Ad
   cases key
   refine ⟨t, Nat.le_refl _, ?_, ?_⟩
   · refine ⟨[], [], [], [], 0, 0, t, t, rfl, by simp, by simp, .stop [] [], rfl,
-      Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, by simp, ?_, by simp, ?_⟩
-    · simp [fresh]
+      Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, ?_, by simp, ?_⟩
+    · simp [firstPolls_eq, fresh]
     · intro id u entry
       simp only [List.mem_singleton, Prod.mk.injEq] at entry
       rw [entry.2]
@@ -430,13 +445,16 @@ example (invocations : Nat) :
 /-- No number of restarts with a strict prefix buys the missing call. -/
 example (runs : Nat → Address → Run) (db start finish : Nat) (key : Address)
     (row : Nat → Nat → Option (List Nat)) (samples : Nat → Nat → Nat → Option (Nat × Nat))
-    (polled : Nat → Address → Nat → Prop) :
+    (polled : Nat → Address → Nat → Prop)
+    (fresh : ∀ a b, start ≤ a → start ≤ b → a ≤ finish → b ≤ finish →
+      needsFollow (runs db key) (some (a, b)) = true) :
     ¬ LeaseScan runs db key row samples (fun _ _ => []) polled start finish := by
-  rintro ⟨_, _, evidence, _⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _, _, _, _, _, _, _, paid, _⟩ := evidence
-  have := lease_bypass_cost steps
-  simp only [List.length_nil] at paid
-  omega
+  intro scan
+  have empty : LeaseScan runs db key row samples (fun _ _ => []) (fun _ _ _ => False) start finish := by
+    obtain ⟨read, began, evidence, _⟩ := scan
+    exact ⟨read, began, evidence, by simp⟩
+  obtain ⟨_, _, _, impossible⟩ := empty.attempt fresh
+  exact impossible
 
 def discharged (lower : Nat) : Wait → Prop
   | .pending => False
@@ -690,7 +708,8 @@ theorem DatabaseTurn.selected_db {run : Run} {db start scan : Nat} {selected : N
 /-- None indexes shared transitions in storage order, including siblings
 and lost replies. Some worker indexes only that incarnation's local
 admitted turns, including failed pages and disjoint shared responses.
-Local rotation uses first polls and the shared response predicate. Never splice
+The LIST seek can differ from the local frontier. A terminal page
+starting earlier may cover it before the cursor write returns. Never splice
 local frontiers across workers or into the shared cursor chain. -/
 def IdleWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (directory : Nat → Option (Nat × Option Nat)) (queued : Nat → List Nat) (selected : Nat → Nat)
@@ -711,19 +730,19 @@ def IdleWindow (runs : Nat → Address → Run) (db : Nat) (key : Address)
     (∀ i < n, ∀ id ∈ (Sweep.dispatch (page i).next (page i).selected (fuel i)).1,
       ∃ t, scan i ≤ t ∧ t ≤ commit i ∧ polled (selected (scan i)) ⟨key.home, id⟩ t) ∧
     Sweep.distance key.path (cursor 0) < Sweep.distance key.path (cursor n) + n)
-  ∨ ∃ (worker n : Nat) (scan commit cursor lost fuel : Nat → Nat) (shared : Nat → Bool)
+  ∨ ∃ (worker n : Nat) (scan commit cursor lost fuel seek : Nat → Nat) (shared : Nat → Bool)
     (answers : Nat → Option (Nat → Option Bool × Option ObserveVerdict))
-    (page : ∀ i, Option (Discovery (cursor i))),
+    (page : ∀ i, Option (Discovery (seek i))),
     (∀ i < n, start ≤ scan i ∧ scan i ≤ commit i ∧ commit i ≤ finish ∧
       DatabaseTurn (runs db key) db start (scan i) selected queued directory ∧
-      pages (selected (scan i)) (scan i) (cursor i) = page i ∧
+      pages (selected (scan i)) (scan i) (seek i) = page i ∧
       effective (some worker) db (commit i) = some (scan i, cursor i, cursor (i+1))) ∧
     (∀ i j, i < j → j < n → commit i < scan j) ∧
     (∀ i < n, ∀ d, page i = some d →
-      ((runs db key).h (scan i)).primary = .retired → cursor i ≤ key.path →
+      ((runs db key).h (scan i)).primary = .retired → seek i ≤ key.path →
       (key, none) ∈ d.raw ++ d.rest ∨ (key, some 4) ∈ d.raw ++ d.rest) ∧
     (∀ i < n, (cursor (i+1), shared (i+1), lost (i+1)) =
-      Sweep.turn (cursor i) (shared i) (lost i) (Sweep.rotation (shared i) (answers i) (page i) (fuel i))) ∧
+      Sweep.turn (cursor i) (shared i) (lost i) (Sweep.rotation (cursor i) (shared i) (answers i) (page i) (fuel i))) ∧
     (∀ i < n, ∀ d, page i = some d → ∀ id ∈ (Sweep.dispatch d.next d.selected (fuel i)).1,
       ∃ t, scan i ≤ t ∧ t ≤ commit i ∧ polled (selected (scan i)) ⟨key.home, id⟩ t) ∧
     Sweep.rank key.path (cursor 0) (shared 0) + 2 * lost n <
@@ -737,14 +756,14 @@ theorem IdleWindow.attempt {runs : Nat → Address → Run} {db start finish : N
     (installed : ((runs db key).h start).primary = .retired) :
     ∃ t, start ≤ t ∧ t ≤ finish ∧ polled db key t := by
   rcases window with ⟨n, scan, commit, cursor, fuel, page, source, _, lists, advanced, actual, paid⟩ |
-    ⟨worker, n, scan, commit, cursor, lost, fuel, shared, answers, page, source, _, lists, steps, actual, paid⟩
+    ⟨worker, n, scan, commit, cursor, lost, fuel, seek, shared, answers, page, source, _, lists, steps, actual, paid⟩
   · obtain ⟨i, hi, hit⟩ := Sweep.primary_coverage (runs db) key installed n cursor page fuel scan
       (fun j hj => (source j hj).1) lists advanced paid
     obtain ⟨t, began, ended, called⟩ := actual i hi key.path hit
     rw [DatabaseTurn.selected_db (source i hi).2.2.2.1 installed] at called
     exact ⟨t, Nat.le_trans (source i hi).1 began, Nat.le_trans ended (source i hi).2.2.1, called⟩
   · obtain ⟨i, hi, d, read, _, hit⟩ := Sweep.local_budget (runs db) key installed n cursor lost
-      shared answers page fuel scan (fun j hj => (source j hj).1) lists steps paid
+      shared answers seek page fuel scan (fun j hj => (source j hj).1) lists steps paid
     obtain ⟨t, began, ended, called⟩ := actual i hi d read key.path hit
     rw [DatabaseTurn.selected_db (source i hi).2.2.2.1 installed] at called
     exact ⟨t, Nat.le_trans (source i hi).1 began, Nat.le_trans ended (source i hi).2.2.1, called⟩

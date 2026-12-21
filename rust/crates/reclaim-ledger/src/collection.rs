@@ -2266,37 +2266,58 @@ impl<'a> CollectionRecords<'a> {
     pub async fn recover_segment_leases(&self, log: &DatabaseLog) -> Result<()> {
         let database = log.database();
         let pending = self.retired_key_leases(database).await?.pending_segments;
+        use futures::{FutureExt, StreamExt, stream::FuturesUnordered};
         use rtdb_log::SegmentKeyState;
+        let mut in_flight = FuturesUnordered::new();
         let mut confirmed = BTreeSet::new();
         let mut follows = 0;
         for (index, &id) in pending.iter().enumerate() {
             let segment = SegmentId(id.as_u128());
-            match log.segment_key_state(&log.db, segment).await {
-                SegmentKeyState::Tombstoned => {}
+            let probe = log.segment_key_state(&log.db, segment).fuse();
+            futures::pin_mut!(probe);
+            // Keep earlier follows moving while a later probe waits for I/O.
+            let state = loop {
+                if in_flight.is_empty() {
+                    break probe.await;
+                }
+                futures::select_biased! {
+                    state = probe => break state,
+                    result = in_flight.next() => {
+                        if let Some(Some(id)) = result {
+                            confirmed.insert(id);
+                        }
+                    }
+                }
+            };
+            match state {
+                SegmentKeyState::Tombstoned => { confirmed.insert(id); }
                 SegmentKeyState::Unsettled => {
-                    // Neither a live listing nor the post-split head has to
-                    // name this key again. Resume only the primary decision.
+                    // Poll in row order. A pending follow owns its slot but cannot
+                    // withhold the remaining slots or the rotation from this pass.
                     if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS {
                         continue;
                     }
-                    let retirement = log.reconcile_segment_drop(segment).await;
+                    let mut follow = Box::pin(async move {
+                        log.reconcile_segment_drop(segment).await.map(|_| id)
+                    });
+                    match futures::poll!(&mut follow) {
+                        std::task::Poll::Ready(result) => confirmed.extend(result),
+                        std::task::Poll::Pending => in_flight.push(follow),
+                    }
                     follows += 1;
                     if follows == rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS && index + 1 < pending.len() {
-                        // Publish service only after the calls return, independently of
-                        // later probes and the keeper clock. Never replay a stale offset.
                         let served = &pending[..=index];
                         self.update_key_leases(database, |next| {
                             next.rotate_served_prefix(served);
                             Ok(())
                         }).await?;
                     }
-                    if retirement.is_none() {
-                        continue;
-                    }
                 }
-                SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Inaccessible(_) => continue,
+                SegmentKeyState::Live | SegmentKeyState::Missing | SegmentKeyState::Inaccessible(_) => {}
             }
-            confirmed.insert(id);
+        }
+        while let Some(result) = in_flight.next().await {
+            confirmed.extend(result);
         }
         if confirmed.is_empty() {
             return Ok(());

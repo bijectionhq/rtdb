@@ -539,9 +539,9 @@ The source correspondence to `MemoryReceipt`, `ErasureReader::owe_from_birth` an
   `Due.Report.Repair.{registered_restored,restored_in_window,empty_queue_misses_registration,restored_claim_survives}` separates directory coverage, fresh selection and generation settlement.
   Provider coverage, route service, polling and the exact Rust scheduling correspondence remain assumptions.
 - Interrupted drop source only. `Reclaim.Residual.interrupted_reopen` connects a primary-only observation through the original generation's follow to a post-crash lease wait.
-  `fourth_round_attempt` and `three_bypasses_suffice` bound selection after durable prefix rotation.
+  `lease_selection` and `three_bypasses_suffice` bound selection after durable prefix rotation.
   `CollectionWindow.scan` combines restoration or a standing arm with the current ready suffix and inherited standby.
-  `LeaseScan.attempt` uses independent regional samples and one actual call prefix, discounting skipped predecessors.
+  `LeaseScan.attempt` uses `firstPolls_eq` to derive dispatch from the probe prefix and fixed budget independently of follow returns.
   `IdleWake.selected_db` uses finite post-landing directory reads and FIFO admission.
   `IdleWindow.attempt` consumes `Sweep.primary_coverage` across effective shared pages, including ambiguous landings after child polls, or one worker’s local frontier.
   Neither lane carries unused service credit across replacement.

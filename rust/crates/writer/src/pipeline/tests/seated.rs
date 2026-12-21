@@ -1479,13 +1479,14 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
                     attempts.push(id);
                     attempts.len()
                 };
-                if count == 16 {
+                if count == 1 {
                     self.interrupted.notify_one();
                     std::future::pending::<()>().await;
                 }
                 if id.0 <= 16 {
                     KeyTombstone::Pending
                 } else if id == SegmentId(17) {
+                    tokio::task::yield_now().await;
                     assert!(matches!(self.home.reconcile(db, id).await, KeyTombstone::Retired));
                     KeyTombstone::Pending
                 } else {
@@ -1521,12 +1522,16 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     }
     let original = records.retired_key_leases(DATABASE).await.unwrap();
     tokio::select! {
-        _ = port.interrupted.notified() => {},
+        _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => panic!("pending follow blocked rotation"),
+        _ = async {
+            port.interrupted.notified().await;
+            while records.retired_key_leases(DATABASE).await.unwrap() == original {
+                tokio::task::yield_now().await;
+            }
+        } => {},
         result = records.recover_segment_leases(&log) => panic!("unexpected completion {result:?}"),
     }
-    assert_eq!(records.retired_key_leases(DATABASE).await.unwrap(), original);
     assert_eq!(*port.attempts.lock().unwrap(), (1..=16).map(SegmentId).collect::<Vec<_>>());
-    records.recover_segment_leases(&reopen()).await.unwrap();
     let due = records.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(due.pending_segments.len(), 17);
     assert_eq!(due.pending_segments[0], Uuid::from_u128(17));
@@ -1542,13 +1547,13 @@ async fn sixteen_failed_secondary_follows_cannot_starve_the_seventeenth_after_re
     assert!(keys.is_deleted(SegmentId(17)));
     assert!(interrupted.pending_segments.contains(&Uuid::from_u128(17)));
     assert!(!interrupted.pending_segments.contains(&Uuid::from_u128(18)));
-    assert_eq!(port.attempts.lock().unwrap().len(), 48);
+    assert_eq!(port.attempts.lock().unwrap().len(), 32);
 
     restarted.recover_segment_leases(&reopen()).await.unwrap();
     let leases = restarted.retired_key_leases(DATABASE).await.unwrap();
     assert_eq!(leases.pending_segments, std::iter::once(16).chain(1..=15).map(Uuid::from_u128).collect::<Vec<_>>());
     let attempts = port.attempts.lock().unwrap();
-    assert_eq!(attempts.len(), 64);
+    assert_eq!(attempts.len(), 48);
     assert_eq!(attempts.iter().filter(|id| **id == SegmentId(17)).count(), 1);
     assert!(!attempts.contains(&SegmentId(18)));
     assert_eq!(keys.deletes(), 0);
