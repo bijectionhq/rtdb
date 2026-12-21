@@ -26,7 +26,7 @@ pub use evidence::{
     Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness,
 };
 pub use history::{Refusal, check_history_floor};
-pub use kernel_step::RootDecision;
+pub use kernel_step::{RootDecision, root_deletion_key};
 pub use physical::{
     AuditVerdict, DeadlineVerdict, IncidentKind, PuncturePlan, PunctureScope,
     classify_deadline_incident, judge_deadline, needs_masking, open_deadline, retirement_deadline,

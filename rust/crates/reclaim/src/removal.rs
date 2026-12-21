@@ -247,8 +247,19 @@ mod tests {
     fn retired_keys(input: &RootRankingInput) -> Vec<ObjectKey> {
         rank_root_objects(input)
             .into_iter()
-            .filter_map(|(key, decision)| decision.may_delete().then_some(key))
+            .filter_map(kernel_step::root_deletion_key)
             .collect()
+    }
+
+    #[test]
+    fn retirement_filter_returns_only_the_key_of_each_delete_verdict() {
+        let released = root(8, 2, 1, 80).key;
+        let entries = [
+            (root(8, 1, 1, 80).key, RootDecision::RestorableFloor),
+            (released.clone(), RootDecision::Delete),
+            (root(8, 3, 1, 80).key, RootDecision::LiveClaim),
+        ];
+        assert_eq!(entries.into_iter().filter_map(kernel_step::root_deletion_key).collect::<Vec<_>>(), vec![released]);
     }
 
     #[test]

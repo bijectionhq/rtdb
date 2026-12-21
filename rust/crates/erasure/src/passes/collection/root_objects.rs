@@ -20,7 +20,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
 use rtdb_keys::lineage::ObjectNameKey;
-use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, rank_root_objects};
+use rtdb_reclaim::{RetainedRootReplacement, RootObjectInfo, RootRankingInput, rank_root_objects, root_deletion_key};
 use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
@@ -137,7 +137,7 @@ pub(super) async fn retire_root_objects(
     };
     let retired: BTreeSet<ObjectKey> = rank_root_objects(&ranking)
         .into_iter()
-        .filter_map(|(key, decision)| decision.may_delete().then_some(key))
+        .filter_map(root_deletion_key)
         .collect();
     if retired.is_empty() {
         return Ok(0);

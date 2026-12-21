@@ -6,7 +6,7 @@
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
     Replacement, RootDecision, RootHolds, RootPoint, RootRetention, RestoreFloor,
-    below_restorable, candidate, rank_root, restore_anchor,
+    below_restorable, candidate, rank_root, restore_anchor, root_deletion_key,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
@@ -138,8 +138,8 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
         };
         let point = points[target];
         let decision = rank_root(policy, target, point, through, replacement, inspect, Ghost(observed));
-        let delete = decision.may_delete();
-        if delete {
+        if let Some(key) = root_deletion_key((target, decision)) {
+            assert(key == target);
             assert(!holds.registered && !holds.fork && !holds.birth && !holds.pinned && !claims@[target as int]);
             if !final_retirement || !matching_ending {
                 assert(window matches Some(w) && target < w.newest);

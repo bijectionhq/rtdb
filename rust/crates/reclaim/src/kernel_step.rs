@@ -558,13 +558,12 @@ pub enum RootDecision {
     Delete,
 }
 
-impl RootDecision {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self is Delete),
-    ))]
-    pub fn may_delete(self) -> bool {
-        matches!(self, Self::Delete)
-    }
+/// Return the key of a ranked entry exactly when its decision authorizes retirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if entry.1 is Delete { Some(entry.0) } else { None },
+))]
+pub fn root_deletion_key<K>(entry: (K, RootDecision)) -> Option<K> {
+    if matches!(entry.1, RootDecision::Delete) { Some(entry.0) } else { None }
 }
 
 /// Common recovery obligations for one ranking pass.

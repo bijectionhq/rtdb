@@ -967,7 +967,7 @@ class ReclamationShellTests(ShellCase):
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
-             ".filter_map(|(key, decision)| decision.may_delete().then_some(key))", ".map(|(key, _)| key)"),
+             ".filter_map(root_deletion_key)", ".map(|(key, _)| key)"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
              "if first <= certified.certified_prefix.saturating_add(1) {", "if true {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
@@ -999,8 +999,8 @@ class ReclamationShellTests(ShellCase):
     def test_collection_aborts_on_missing_evidence_and_requires_reach_before_delete(self):
         root_law = "root object retirement aborts on missing or unreadable evidence and keeps protected roots"
         for original, replacement in (
-            ("let objects = durable_roots::root_objects(store.as_ref(), db).await?;",
-             "let objects = durable_roots::root_objects(store.as_ref(), db).await.unwrap_or_default();"),
+            ("let inventory = RootInventory::read(store.as_ref(), db, &registry).await?;",
+             "let inventory = RootInventory::read(store.as_ref(), db, &registry).await.unwrap_or_default();"),
             ("let (edges, births) = lineage_protected_roots(store.as_ref(), db).await?;",
              "let (edges, births) = lineage_protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
             ("if let ColdRoot::Root(root) = root && (edges.contains(&root_identity(root)) || births.contains(&root_identity(root))) {\n            continue;\n        }",
@@ -1026,7 +1026,7 @@ class ReclamationShellTests(ShellCase):
         for original, replacement in (
             ("roots: cut,", "roots: RootSet::default(),"),
             ("        fork_edge_roots,\n        birth_roots,\n", "        fork_edge_roots: BTreeSet::new(),\n        birth_roots: BTreeSet::new(),\n"),
-            (".filter_map(|(key, decision)| decision.may_delete().then_some(key))", ".map(|(key, _)| key)"),
+            (".filter_map(root_deletion_key)", ".map(|(key, _)| key)"),
         ):
             self.check_rejected_replacements("reverse-birth", root_law, original, (replacement,))
 

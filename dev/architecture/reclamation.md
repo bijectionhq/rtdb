@@ -13,7 +13,7 @@ Custody groups and per-group keys are application concerns outside RTDB (cross-p
 
 [`rank_root_objects`](../../rust/crates/reclaim/src/removal.rs) orders a listing by physical position, epoch and key.
 The [production scan](../../rust/crates/reclaim/src/kernel_step.rs) finds the failover window and the latest usable restore anchor under the logical frontier and all time bounds.
-The [Verus laws](../../verification/verus/reclaim_kernel_step/laws.rs) compose these scans with the per-root decision and its deletion bit.
+The [Verus laws](../../verification/verus/reclaim_kernel_step/laws.rs) compose these scans with the per-root decision and the collector filter that returns the key paired with a deletion verdict.
 An independent hold survives a checked ending or replacement.
 The proof assumes stable lookup for each ordered identity, history point and hold.
 Listing completeness, ordering by the caller, the replacement certificate and the collector’s revalidation before physical retirement remain separate obligations.

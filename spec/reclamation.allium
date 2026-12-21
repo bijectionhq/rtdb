@@ -701,7 +701,7 @@ rule CollectBelowARaisedFloor {
     -- A local replacement never releases the newest publication or the unconfirmed objects above it.
     -- Report the first applicable protection in the order of the failover window, independent holds and restore obligations.
     -- Among independent holds, prefer the registration, fork edge, birth reference, pin and upload claim in that order.
-    -- Only a Delete root verdict permits the later retirement checks to proceed.
+    -- Only the key paired with a Delete verdict passes to the later retirement checks.
     -- Rank listed roots by physical through position, epoch and object key.
     -- Match their publication coordinates and digest against the register or the checked head of this database.
     -- The failover window starts at the last publication strictly before the newest.
