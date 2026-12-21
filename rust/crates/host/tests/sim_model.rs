@@ -36,6 +36,8 @@
 //! Single-seed and regression pins always retain their original budgets.
 //! Replay an adaptive run with `RTDB_SIM_ADAPTIVE_STEPS=1 RTDB_SIM_MODEL_FIRST=<n> RTDB_SIM_MODEL_SEEDS=1` without sharding.
 
+include!("support/allocator.rs");
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicI64, Ordering}},

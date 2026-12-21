@@ -8,6 +8,8 @@
 //! `Providers`; fault-free scenarios pass `FaultPlan::empty()`, and fixed fault cases assert both
 //! the fault's observable outcome and its replay trace entry.
 
+include!("support/allocator.rs");
+
 #[path = "support/history_law.rs"]
 mod history_law;
 mod support;

@@ -4512,6 +4512,7 @@ dependencies = [
  "logkeeper-net",
  "logkeeper-proto",
  "logkeeper-testkit",
+ "mimalloc",
  "parking_lot",
  "prost",
  "prost-types",
