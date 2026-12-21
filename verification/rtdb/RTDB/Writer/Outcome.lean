@@ -118,7 +118,7 @@ def sealedGroup (sender basis : Nat) (prior : List (List UInt8)) (record : List 
 def recordCharges (records : List (List UInt8)) : List Nat :=
   records.map fun bytes => max bytes.length 1
 
-/-- The known-stock branch of LogBudget.admit, after choosing the class limit. -/
+/-- LogBudget.admit after choosing the class limit; the retained stock is always known. -/
 def admitRecords (held reserve limit : Nat) (records : List (List UInt8)) : Option Nat :=
   let bytes := (recordCharges records).sum
   if bytes + reserve ≤ limit - held then some (held + bytes) else none

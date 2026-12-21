@@ -132,7 +132,6 @@ pub struct Committed {
     pub entry_sections: Vec<rtdb_history::Entry>,
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
-    retained_bytes_complete: bool,
     pub stream: FrameCoordinates,
     /// Whether a root or an applied frame has fixed `stream`.
     stream_fixed: bool,
@@ -739,7 +738,7 @@ impl Committed {
 
     /// Certify an unchanged complete prefix without moving it into replay.
     pub async fn verify_unchanged_head(&self, db_log: &SegmentLog) -> Result<bool> {
-        if !self.retained_bytes_complete || self.tail.is_none() {
+        if self.tail.is_none() {
             return Ok(false);
         }
         let head = db_log.head().await.map_err(segment_log_error)?;
@@ -834,7 +833,6 @@ impl Committed {
             entry_sections: Vec::new(),
             record_charges: VecDeque::new(),
             retained_bytes: 0,
-            retained_bytes_complete: true,
             stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
             root,
@@ -1247,7 +1245,6 @@ impl Committed {
         self.root_history.trim(floor.0);
         self.record_charges.drain(..removed);
         self.retained_bytes = self.record_charges.iter().sum();
-        self.retained_bytes_complete = true;
         self.floor = floor;
         self.log_floor = floor;
         self.resident_frames.trim(floor.0);
@@ -1273,8 +1270,9 @@ impl Committed {
         self.root.as_ref().map(|root| root.root_publish.frontier)
     }
 
-    pub fn retained_bytes(&self) -> Option<u64> {
-        self.retained_bytes_complete.then_some(self.retained_bytes)
+    /// The charges of every record above the log floor: the bytes the keeper quota holds for this prefix.
+    pub fn retained_bytes(&self) -> u64 {
+        self.retained_bytes
     }
 
     /// The ordered record and sections of every entry in an inclusive applied range, if it is resident.

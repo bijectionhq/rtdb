@@ -173,7 +173,8 @@ pub struct AppendAuthority {
 #[derive(Clone, Copy)]
 struct LogBudget {
     byte_limit: Option<u64>,
-    retained_bytes: Option<u64>,
+    /// The charges of every record the acknowledged prefix holds above the log floor, plus the groups prepared since.
+    retained_bytes: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -204,34 +205,26 @@ impl LogBudget {
         let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
         if let Some(total) = self.byte_limit {
             let limit = append.limit(total, (total / 16).min(4_096));
-            let retained = self.retained_bytes.unwrap_or(match append {
-                LogAppend::Transaction => total,
-                _ => 0,
-            });
-            if bytes.checked_add(reserve).is_none_or(|needed| needed > limit.saturating_sub(retained)) {
+            if bytes.checked_add(reserve).is_none_or(|needed| needed > limit.saturating_sub(self.retained_bytes)) {
                 return Err(pressure());
             }
         }
-        let retained_bytes = match self.retained_bytes {
-            Some(held) => Some(held.checked_add(bytes).ok_or_else(pressure)?),
-            None => None,
-        };
+        let retained_bytes = self.retained_bytes.checked_add(bytes).ok_or_else(pressure)?;
         Ok(Self { retained_bytes, ..self })
     }
 }
 
 #[test]
 fn log_headroom_is_required_once_and_only_sealed_members_remain_charged() {
-    let budget = LogBudget { byte_limit: Some(100), retained_bytes: Some(40) };
+    let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40 };
     let next = budget.admit([10, 20].into_iter(), 5, LogAppend::Transaction).unwrap();
-    assert_eq!(next.retained_bytes, Some(70));
+    assert_eq!(next.retained_bytes, 70);
     assert!(budget.admit([10, 20].into_iter(), 6, LogAppend::Transaction).is_err());
     assert!(next.admit([6].into_iter(), 0, LogAppend::Transaction).is_err());
-    assert_eq!(next.admit([5].into_iter(), 0, LogAppend::Transaction).unwrap().retained_bytes, Some(75));
+    assert_eq!(next.admit([5].into_iter(), 0, LogAppend::Transaction).unwrap().retained_bytes, 75);
     assert!(budget.admit([u64::MAX, 1].into_iter(), 0, LogAppend::Transaction).is_err());
-    let unknown = LogBudget { retained_bytes: None, ..budget };
-    assert!(unknown.admit([1].into_iter(), 0, LogAppend::Transaction).is_err());
-    assert_eq!(unknown.admit([1].into_iter(), 0, LogAppend::Flush).unwrap().retained_bytes, None);
+    let unlimited = LogBudget { byte_limit: None, ..budget };
+    assert_eq!(unlimited.admit([1].into_iter(), 0, LogAppend::Transaction).unwrap().retained_bytes, 41);
 }
 
 struct Speculation {
@@ -434,7 +427,7 @@ impl WriterCore {
     }
 
     pub fn retained_log_bytes(&self) -> Option<u64> {
-        self.seat.phase.prefix().and_then(Committed::retained_bytes)
+        self.seat.phase.prefix().map(Committed::retained_bytes)
     }
 
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }

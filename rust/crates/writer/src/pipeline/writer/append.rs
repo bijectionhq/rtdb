@@ -1238,12 +1238,12 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = authority.next;
-        authority.budget.retained_bytes = Some(17);
+        authority.budget.retained_bytes = 17;
         authority.census_fence_reader = Some(Arc::new(Unavailable));
         let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         assert!(matches!(authority.prepare(vec![write], 0).await, Err(AttemptError::BeforeAppend(_))));
         assert_eq!(authority.next, first);
-        assert_eq!(authority.budget.retained_bytes, Some(17));
+        assert_eq!(authority.budget.retained_bytes, 17);
     }
 
     #[tokio::test]
@@ -1258,7 +1258,7 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        authority.budget.retained_bytes = Some(0);
+        authority.budget.retained_bytes = 0;
         let Ok(first) = authority.prepare(vec![first], 0).await else { panic!("prepare first") };
         let prior = record_charges(&first.records).sum::<u64>();
         let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
@@ -1283,7 +1283,7 @@ mod tests {
         let Ok(appended) = retry.await else { panic!("settle retry") };
         assert_eq!(appended.accepted.frame_digests, digests);
         let (_, writes, charges, _) = appended.accepted.batch.into_parts();
-        assert_eq!(authority.budget.retained_bytes, Some(prior + charges.iter().sum::<u64>()));
+        assert_eq!(authority.budget.retained_bytes, prior + charges.iter().sum::<u64>());
         assert_eq!(charges.len(), records.len());
         for (i, (at, record)) in records.iter().enumerate() {
             assert_eq!(writes[i].at, *at);
