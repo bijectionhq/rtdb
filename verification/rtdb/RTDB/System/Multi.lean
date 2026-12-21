@@ -1,4 +1,5 @@
 import RTDB.System.Multi.AuthenticatedHistory
+import RTDB.System.Multi.DurableOutcome
 import RTDB.System.Multi.Freshness
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Logkeeper

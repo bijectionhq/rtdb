@@ -14,6 +14,23 @@ The caller can take the existing reservation after a conflict on a passed range.
 
 Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
+## Durable retry evidence
+
+`System.Multi.DurableOutcome.recover_record` follows the direct Submit projection of `tx/proto/outcome.proto` through `transact/outcome.rs` and `transact/receipts.rs`.
+The frame supplies applied evidence or a refusal cause to the transaction decoder.
+Only applied evidence repeats the head, and the enclosing receipt supplies the recorded position for a refusal.
+The row embeds that evidence and takes its anchor from the selected identity.
+The model compares the scoped ledger key and namespace and checks both row event coordinates for direct answers.
+An extension needs an installed boundary reader, then separate validation at the receipt position.
+The aligned runtime rejects every present extension.
+
+`retry_agrees` connects this projection to `Retained.compareBody` for one live comparison under pairwise agreement with the ordered fingerprint.
+`substituted_fingerprint` explains why the authenticated producer binding remains necessary.
+The symbolic request and scoped key require faithful canonical opening and identity correspondence.
+The model assumes leaf codecs, including fixed widths, validated refusal codes and details, frame digest and payload, ordered unit names and extension framing.
+Database origin, replay selection, effects, erasure dependencies, disclosure, availability and byte integrity remain separate.
+The registered recovery rule belongs to Bijection `llm-wiki/wiki/kernel/writes.md` and `llm-wiki/wiki/rulings.md` RG-215.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.

@@ -75,6 +75,10 @@
 -- A retained reply may be read repeatedly without installing its transaction again.
 -- The decoder cannot substitute the retry head or interpret damaged evidence as key conflict.
 -- The recorded adapter head comes from the original receipt database, version and time for either outcome.
+-- The transaction carries the direct answer in its submit frame, whereas the retained body embeds adapter evidence.
+-- A retired-sources refusal is recognizable without a frame.
+-- A comparable body needs its own fingerprint and any installed receipt extension must validate at its recorded position.
+-- A successful structural opening alone does not bind that fingerprint to the submitted request.
 -- Scoped evidence can be ordered only within its log.
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
 -- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.
