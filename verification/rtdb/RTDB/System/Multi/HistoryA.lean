@@ -1153,6 +1153,33 @@ theorem selected (limit : (input.packet.body input.codec).length ≤ 268435456)
       of_decide_eq_true (List.mem_filter.mp retainedFile).2
     exact Or.inr ⟨same ▸ bound, retainedFile, input.identifies limit hit⟩
 
+/-- Use the caller's positioned image, for example one with an independently
+validated file header. Only the returned frame interval is forced to agree
+with the constructed image. No assumption of equal headers is needed. -/
+theorem positioned_pair (limit : (input.packet.body input.codec).length ≤ 268435456)
+    {a : SignedAcceptance (List R)} (voter : a ∈ reports (batch3 row)) :
+    let sent := input.packet.body input.codec
+    let b := batch3 row
+    let g := Receipt.pairFlight (stamp b 1) (stamp b 2) (fun _ _ => sent) a.keeper
+    ∀ old disk, Positioned input.codec.writePacked g 24 (36 + sent.length)
+        (g.image input.codec 24) old → PowerLoss old disk g.protectedEnd →
+      Encoded input.codec disk 24 sent ∧
+      input.payload.reader.ticket input.codec disk 24 = some ((2, row 2), (3, row 3)) ∧
+      input.Identifies (some (slice disk 36 sent.length)) := by
+  intro sent b g old disk placed power
+  let port := input.port limit
+  have recorded := recorded3 row port
+  obtain ⟨_, _, _, _, _, _, original, _, _, _, issued, enc, _⟩ := recorded.2.2 a voter
+  obtain ⟨_, _, report⟩ := recorded.1.2.2.1 a voter
+  obtain ⟨_, _, _, _, _, _, _, barriers, _⟩ := report.opening
+  have here : Encoded input.codec old 24 sent := enc.transfer fun k lo hi =>
+    (placed.bytes barriers.2.1 k lo hi).trans (issued.bytes barriers.2.1 k lo hi).symm
+  have recovered := (AcknowledgedPrefix.protected_frame report placed here power).2
+  exact ⟨recovered, input.payload.ticket (row 2) (row 3) 1 (input.seals.wire b)
+    input.signature input.sequence input.timeBits input.genesisBytes input.leftEncoded
+    input.rightEncoded port.valid recovered port.fits,
+    input.identifies limit (congrArg some recovered.bytes)⟩
+
 /-- Before the next checkpoint, read the selected reporting store's own
 ordinary frame. The cut is computed by its completion, not supplied by
 the reader. X-3 covers the same unchanged allocation. The readable
@@ -1174,17 +1201,11 @@ theorem surviving_pair (limit : (input.packet.body input.codec).length ≤ 26843
   obtain ⟨a, ha, live, _⟩ := surviving_report row lost budget
   refine ⟨a, ha, live, ?_⟩
   intro sent b g
-  let port := input.port limit
-  have recorded := recorded3 row port
-  obtain ⟨_, _, _, owner, generation, _, old, _, _, _, placed, enc, _⟩ := recorded.2.2 a ha
+  have recorded := recorded3 row (input.port limit)
+  obtain ⟨_, _, _, owner, generation, _, old, _, _, _, placed, _⟩ := recorded.2.2 a ha
   obtain ⟨_, _, report⟩ := recorded.1.2.2.1 a ha
-  refine ⟨report, owner, generation, old, placed, ?_⟩
-  intro disk power
-  have recovered := (AcknowledgedPrefix.protected_frame report placed enc power).2
-  exact ⟨recovered, input.payload.ticket (row 2) (row 3) 1 (input.seals.wire b)
-    input.signature input.sequence input.timeBits input.genesisBytes input.leftEncoded
-    input.rightEncoded port.valid recovered port.fits,
-    input.identifies limit (congrArg some recovered.bytes)⟩
+  exact ⟨report, owner, generation, old, placed,
+    fun disk power => input.positioned_pair limit ha old disk placed power⟩
 
 end PacketInput
 

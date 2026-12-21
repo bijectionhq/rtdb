@@ -1571,6 +1571,7 @@ guarantee BoundedResources {
 -- A covered ticket identifies an input to the checkpoint fold, without granting a read of the retired file.
 -- HistoryA.surviving_report selects an original counted opening after at most one unavailable identity among the three genesis members.
 -- Before coverage, PacketInput.surviving_pair reads both positions from that opening under LK-4, X-1 and X-3 with the stated extent.
+-- PacketInput.positioned_pair also accepts a separately named image of the same flight without deriving file header validity from the ticket.
 -- Losing both voters can leave no counted opening even though the third member remains.
 -- HistoryA.acknowledged_floor bounds the continuing fence by the full packet end, so RecoveredImage.stale_acknowledged refuses replay ending below three at that target.
 -- A surviving copy alone supplies neither a fence nor current read authority.
