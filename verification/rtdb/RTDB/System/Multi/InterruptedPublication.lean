@@ -1,6 +1,7 @@
 import Logkeeper.InterruptedRecovery
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RetirementA
+import RTDB.System.Multi.SuccessorRun
 
 set_option autoImplicit false
 
@@ -18,12 +19,12 @@ The stored replay root changes *before* coverage and the register write.
 Keep the actual cut still owed to the pending flush, including across B. -/
 theorem replay_cuts :
     let old : Schedule.Stamp := ⟨6, 6, 220⟩
-    let next : Schedule.Stamp := ⟨7, 8, 260⟩
+    let next : Schedule.Stamp := ⟨7, 8, 222⟩
     let opening : Schedule.RS := ⟨6, old, 0, 0, none, none, true, true⟩
     let first : Schedule.Root := ⟨6, 0, old, 0⟩
     let second : Schedule.Root := ⟨11, 0, next, 0⟩
     let log : List Schedule.Entry :=
-      [.boundary, .tx (.at .terminal 260), .file .material, .publish first, .beacon,
+      [.boundary, .tx (.at .terminal 222), .file .material, .publish first, .beacon,
        .cut, .file .material, .publish second, .beacon]
     let boot := fun n => (Schedule.replay Schedule.verify opening (log.take n)).map fun rs =>
       (rs.lsn, rs.stamp, rs.cut.map (·.through), rs.stored.map (·.through))
@@ -121,6 +122,91 @@ theorem boundary_retirement {R : Type} (a b : Nat) (old current : C)
   have bound : seg.«end» ≤ min cp.through floor := by omega
   refine ⟨blocked, admitted, ?_, ?_, ?_⟩ <;>
     simp [sweep, dropTail, bound, journalledDisposition, blocked, admitted, beginLedger, settleLedger]
+
+open SuccessorRun (through11 through15 attested11 liveGen)
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 8000000 in
+/-- Same committed continuation through 15 on either side of the
+register effect. Once delivery succeeds, specialize the current proof
+at 11 to an ideal trim of voter 1. Voter 2 still has its original floor.
+This is provider admission only. Reader, archive and application release
+obligations are independent, as is native interpretation of the suffix. -/
+theorem single_boot {R : Type} [DecidableEq R]
+    (row : Nat → R) (claim data : R) (suffix : Nat → R)
+    (a b : Nat) (old current : C) (resolve : C → Option (RootRef Db (List R)))
+    {candidate : RootWitness Db (List R)} {obj : Object Db (List R) V}
+    (checks : Checks) (accepted : checks.accepts = true)
+    (table : R → Option Nat) (decode : R → Option NativePublication.Positioned.Section)
+    (file : table (suffix 13) = some 1)
+    (published : decode (suffix 14) = some (.publish (single b).id 51))
+    (covered : decode (suffix 15) = some (.cover (single b).id 14))
+    (cut : candidate.ref.through = 11)
+    (chain : candidate.ref.chain = (attested11 row claim data suffix).chain)
+    (basis : candidate.evidence = .committed 2 (attested11 row claim data suffix))
+    (names : resolve current = some candidate.ref)
+    (store : RootRef Db (List R) → Option (Object Db (List R) V))
+    (pending : List (RootRef Db (List R) × Object Db (List R) V))
+    {policy : RootPolicy Db (List R)} {hash : V → List R} {noRoot : List R}
+    (checked : RootWitness.Completed policy hash noRoot candidate obj.witness obj.loss obj.fetch)
+    (keys : List (RootRef Db (List R))) :
+    let prior := (boundary a).registered old ⟨0, NativePublication.empty C⟩
+    let durable := syncWrites store ([(candidate.ref, obj)] ++ pending) 1
+    let disk := fun (book : NativePublication.Tagged C) =>
+      ((book.value.roots candidate.ref.through).winner.bind resolve, receiveMany durable keys)
+    let selected := disk (pair a b old current)
+    let t := through15 row claim data suffix
+    (single b).readback 51 current prior checks (history t) table decode 13 14 15 =
+      some ((pair a b old current).value.roots 11) ∧
+    ¬ Transfer (disk ((single b).pending current prior)) policy hash noRoot candidate obj ∧
+    (Transfer selected policy hash noRoot candidate obj ↔ candidate.ref ∈ keys) ∧
+    (candidate.ref ∈ keys →
+      lookup selected candidate.ref = some obj.fetch ∧
+      (Checkpoint.mk candidate.ref.through candidate.ref.chain
+        (history (through11 row claim data suffix)) candidate.evidence).Verified HistoryA.hash [] t ∧
+      ∃ u, Step HistoryA.hash [] t u ∧ u.trimBase 1 2 = 12 ∧ u.trimBase 2 2 = 7 ∧
+        u.acc 1 2 = 15 ∧ u.acc 2 2 = 15) := by
+  intro prior durable disk selected t
+  have closed : (boundary a).closed = true :=
+    (covered_iff (boundary a) (by decide : 6 ≤ 8)).2 rfl
+  have fresh : prior.value.epoch ≤ (single b).epoch := by
+    unfold prior Plan.registered
+    rw [closed] <;> exact Nat.le_refl 2
+  have free : (prior.value.roots (single b).id.through).winner = none := by
+    unfold prior Plan.registered
+    rw [closed] <;> rfl
+  have readback : (single b).readback 51 current prior checks (history t) table decode 13 14 15 =
+      some ((pair a b old current).value.roots 11) := by
+    have files : (List.range' 13 (single b).tables.length).mapM
+        (fun n => table (history t n)) = some (single b).tables := by
+      change [13].mapM (fun n => table (history t n)) = some [1]
+      have one : table (history t 13) = some 1 := file
+      simp [List.mapM_cons, one]
+    have pub : decode (history t 14) = some (.publish (single b).id 51) := published
+    have cover : decode (history t 15) = some (.cover (single b).id (single b).publishAt) := covered
+    rw [Plan.readback, if_pos ⟨files, pub, cover⟩, Plan.finish, if_pos accepted] <;> rfl
+  have cuts := registered_transfer (p := single b) (catalog := current) (obj := obj)
+    (candidate := candidate) fresh free
+    (by decide : 11 ≤ 12) resolve cut names store [] [] pending (by simp) checked keys
+  have available : Transfer selected policy hash noRoot candidate obj ↔ candidate.ref ∈ keys :=
+    ⟨fun h => (cuts.2.2.mp h).2, fun delivered => cuts.2.2.mpr ⟨rfl, delivered⟩⟩
+  refine ⟨readback, cuts.2.1, available, ?_⟩
+  intro delivered
+  have installed : candidate.evidence.Installed HistoryA.hash []
+      (through11 row claim data suffix) candidate.ref.through candidate.ref.chain := by
+    rw [basis, cut, chain]
+    exact SuccessorRun.installed11 row claim data suffix
+  have keep : candidate.evidence.Retained t candidate.ref.through := by
+    rw [basis]
+    intro loss lost
+    change none = some loss at lost
+    contradiction
+  obtain ⟨read, proof, step⟩ := (available.mpr delivered).trim
+    (k := 1) (S := 2) (g := liveGen) (q := 11) HistoryA.inj
+    (SuccessorRun.reachable11 row claim data suffix) installed
+    (SuccessorRun.steps15 row claim data suffix) keep rfl (by decide) ⟨rfl, rfl⟩
+    (Nat.le_of_eq cut.symm) (by decide : 11 ≤ 15) (by decide : 7 ≤ 12)
+  exact ⟨read, proof, _, step, rfl, rfl, rfl, rfl⟩
 
 end
 
