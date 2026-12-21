@@ -454,7 +454,7 @@ theorem brokenLink (cut : a.cut = 13)
 
 /-- 15 was stored by another tenure. -/
 theorem foreignTenure (fits : s.Fits a) (other : Nat) (foreign : other ≠ a.epoch) :
-    decode e a [s.e14 e a, ⟨a.db, other, s.f15 e, [project (.table (s.t₁, s.p₁))]⟩, s.e16 e a,
+    decode e a [s.e14 e a, ⟨a.db, other, s.f15 e, [project (V := V) (.table (s.t₁, s.p₁))]⟩, s.e16 e a,
       s.e17 e a, s.e18 e a, s.e19 e a, s.e20 e a] = .error (.epoch 15) := by
   simp [decode, own, tables, link, step, tenure, single, Anchor.start, Suffix.e14,
     Suffix.f14, Suffix.f15, control, frame, NativeControl.entry, project, Section.carrier,
@@ -464,7 +464,7 @@ theorem foreignTenure (fits : s.Fits a) (other : Nat) (foreign : other ≠ a.epo
 Boot is refused whole; nothing past 15 is decoded. -/
 theorem torn (fits : s.Fits a) (q : Repr.Catalog.Publication)
     (changed : NativeControl.publication e s.t₂ s.p₂ ≠ NativeControl.publication e s.t₂ q) :
-    decode e a [s.e14 e a, s.e15 e a, ⟨a.db, a.epoch, s.f16 e, [project (.table (s.t₂, q))]⟩,
+    decode e a [s.e14 e a, s.e15 e a, ⟨a.db, a.epoch, s.f16 e, [project (V := V) (.table (s.t₂, q))]⟩,
       s.e17 e a, s.e18 e a, s.e19 e a, s.e20 e a] = .error (.malformed 16) := by
   simp [decode, own, tables, link, step, tenure, single, Anchor.start, Suffix.e14, Suffix.e15,
     Suffix.f14, Suffix.f15, Suffix.f16, control, frame, NativeControl.entry, project,
