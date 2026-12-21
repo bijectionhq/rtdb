@@ -33,7 +33,9 @@ use rtdb_log::{DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegmen
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
-use rtdb_store::register::{decode_envelope, encode_envelope, WriteId};
+use rtdb_store::register::{
+    decode_envelope, encode_envelope, settle_identified, TaggedSettlement, WriteDiscipline, WriteId, WritePrecondition,
+};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -327,7 +329,10 @@ impl RetiredObject {
 
 use crate::root_history::{Coverage, CoveredRoot, RootHistory};
 
-const ROOT_FORMAT: u8 = 2;
+const ROOT_FORMAT: u8 = 3;
+
+/// The root register is replaced under its observed tag and deleted after a terminal decision.
+const ROOT_DISCIPLINE: WriteDiscipline = WriteDiscipline::CasThenDelete;
 
 /// A compact projection of the retained history. Staging and first-split leases
 /// protect bytes but cannot supply a publication to a reader.
@@ -340,11 +345,78 @@ pub struct RootRegister {
     first_split_scan: Option<RegisteredRoot>,
 }
 
+/// The stored bytes of one root-register write. `write` is drawn fresh for every logical edit, so the bytes of two
+/// distinct edits never coincide even when their registers do (`A -> B -> A`), and a content-derived provider tag
+/// never recurs while the register exists.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RootRegisterEnvelope {
     format: u8,
+    write: WriteId,
     register: RootRegister,
+}
+
+/// One successful read of the root register: the decoded value, the provider tag a replace expects and the write
+/// identity stored in the observed bytes. Retrieval, decoding and identity all come from this one read.
+struct ObservedRoot {
+    register: RootRegister,
+    tag: Tag,
+    write: WriteId,
+}
+
+/// The answer of one send of a scheduled root write.
+enum RootSend {
+    /// The provider installed the scheduled bytes.
+    Applied,
+    /// The provider refused the precondition: the scheduled bytes did not land and, sent once, never will.
+    Refused,
+    /// The reply was lost: the scheduled bytes may be persisted now or later, until read-back settles them.
+    Unknown,
+}
+
+/// One scheduled root-register edit: its exact bytes, fixed write identity and precondition.
+///
+/// Scheduled bytes are not persisted bytes: a send can land with its reply lost, and a later read observes either
+/// these bytes (by `write`) or another identity. Settlement keys on the write identity through
+/// [`settle_identified`], never on the decoded register, so an equal register written by another edit never
+/// credits this one.
+struct RootWrite {
+    precondition: WritePrecondition,
+    write: WriteId,
+    bytes: Bytes,
+}
+
+impl RootWrite {
+    fn schedule(next: &RootRegister, observed: Option<&ObservedRoot>) -> Result<Self> {
+        let mut write = WriteId::fresh();
+        while observed.is_some_and(|held| held.write == write) {
+            write = WriteId::fresh();
+        }
+        let precondition = observed.map_or(WritePrecondition::Absent, |held| {
+            WritePrecondition::Matches { tag: held.tag.clone(), write: held.write }
+        });
+        Ok(Self { precondition, write, bytes: next.encode(write)? })
+    }
+
+    /// Sends the scheduled bytes once. Only a provider error that may have applied leaves the outcome unknown.
+    async fn send(&self, store: &UnitStore, key: &ObjectKey) -> Result<RootSend> {
+        let reply = match &self.precondition {
+            WritePrecondition::Absent => store.create(key, self.bytes.clone()).await
+                .map(|outcome| matches!(outcome, CreateOutcome::Created(_))),
+            WritePrecondition::Matches { tag, .. } => store.replace(key, tag, self.bytes.clone()).await
+                .map(|outcome| matches!(outcome, ReplaceOutcome::Replaced(_))),
+        };
+        match reply {
+            Ok(true) => Ok(RootSend::Applied),
+            Ok(false) => Ok(RootSend::Refused),
+            Err(error) if error.is_unknown_write() => Ok(RootSend::Unknown),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn settle(&self, observed: Option<&ObservedRoot>) -> TaggedSettlement {
+        settle_identified(ROOT_DISCIPLINE, &self.precondition, self.write, observed.map(|held| (&held.tag, held.write)))
+    }
 }
 
 impl RootRegister {
@@ -454,17 +526,19 @@ impl RootRegister {
         Ok(())
     }
 
-    fn encode(&self) -> Result<Bytes> {
+    fn encode(&self, write: WriteId) -> Result<Bytes> {
         self.validate()?;
         let bytes = serde_json::to_vec(&RootRegisterEnvelope {
             format: ROOT_FORMAT,
+            write,
             register: self.clone(),
         })
         .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "Failed to encode root register"))?;
         Ok(Bytes::from(bytes))
     }
 
-    fn decode(bytes: &[u8]) -> Result<Self> {
+    /// The register and the write identity its stored bytes carry.
+    fn decode(bytes: &[u8]) -> Result<(Self, WriteId)> {
         #[derive(Deserialize)]
         struct Header {
             format: u8,
@@ -480,7 +554,7 @@ impl RootRegister {
         let envelope: RootRegisterEnvelope = serde_json::from_slice(bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::ROOT_REGISTRY, "A root register is malformed"))?;
         envelope.register.validate()?;
-        Ok(envelope.register)
+        Ok((envelope.register, envelope.write))
     }
 }
 
@@ -496,8 +570,15 @@ fn test_seal(root: RegisteredRoot) -> CoveredRoot {
     CoveredRoot { root, evidence: Coverage::Seal { object: root.1 } }
 }
 
-fn root_register_at(database: Uuid, epoch: u64, bytes: Option<&[u8]>) -> Result<RootRegister> {
-    let current = bytes.map(RootRegister::decode).transpose()?.unwrap_or_default();
+/// Reads the root register once, decoding the value and its write identity from the same bytes the tag names.
+async fn observe_root(store: &UnitStore, key: &ObjectKey) -> Result<Option<ObservedRoot>> {
+    let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
+    let (register, write) = RootRegister::decode(&bytes)?;
+    Ok(Some(ObservedRoot { register, tag, write }))
+}
+
+fn root_register_at(database: Uuid, epoch: u64, observed: Option<&ObservedRoot>) -> Result<RootRegister> {
+    let current = observed.map(|held| held.register.clone()).unwrap_or_default();
     if current.epoch > epoch {
         return Err(Anomaly::from_code(
             crate::errors::WRITER_FENCED,
@@ -1219,10 +1300,10 @@ impl<'a> CollectionRecords<'a> {
 
     pub async fn stage_boundary(&self, database: Uuid, epoch: u64, root: RegisteredRoot) -> Result<Option<RegisteredRoot>> {
         self.edit_roots(database, epoch, |current| {
-            if current.root_published().any(|held| held.0 > root.0) { return (current.clone(), None); }
+            if current.root_published().any(|held| held.0 > root.0) { return Ok((current.clone(), None)); }
             let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
             let held = next.protect(root).unwrap_or(root);
-            (next, Some(held))
+            Ok((next, Some(held)))
         }).await
     }
 
@@ -1243,29 +1324,59 @@ impl<'a> CollectionRecords<'a> {
     async fn observe_boundary(
         &self, database: Uuid, epoch: u64, record: CoveredRoot, requires_stage: bool,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| current.boundary(epoch, record, requires_stage)).await
+        self.edit_roots(database, epoch, |current| Ok(current.boundary(epoch, record, requires_stage))).await
     }
 
+    /// The one durable root-register command. Each pass reads the register once, computes the edit from that
+    /// observation and, when it changes the register, schedules fresh bytes under the observed `(tag, write)`.
+    ///
+    /// - A crash or cancellation before the send leaves the observed bytes persisted.
+    /// - A refused send persisted nothing and is retried from a fresh read.
+    /// - A send with a lost reply is settled by one read-back of the same key: its own write identity proves the
+    ///   scheduled bytes persisted and returns their answer. Another identity or absence after a replace proves its
+    ///   predecessor gone for good, since no stored bytes recur, so the send is dead and the edit is recomputed.
+    ///   Absence after a create leaves that create live, but the recomputed send is again a create, so at most one
+    ///   of them lands and the loser's next pass observes the winner. The exact predecessor still standing leaves
+    ///   the send in flight and surfaces `OUTCOME_UNKNOWN` to the caller, whose retry schedules another identity
+    ///   under the same predecessor, of which at most one lands.
     async fn edit_roots<T>(
-        &self, database: Uuid, epoch: u64, edit: impl Fn(&RootRegister) -> (RootRegister, T),
+        &self, database: Uuid, epoch: u64, edit: impl Fn(&RootRegister) -> Result<(RootRegister, T)>,
     ) -> Result<T> {
         let key = CollectionKey::RootRegister { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
+        let mut in_doubt: Option<(RootWrite, T)> = None;
         loop {
             backoff.wait().await;
             if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
                 rtdb_effects::yield_now().await;
             }
-            let observed = self.store.get_tagged(&key).await?;
-            let current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            let (next, answer) = edit(&current);
-            if next == current { return Ok(answer); }
-            let encoded = next.encode()?;
-            let applied = match &observed {
-                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
+            let observed = match observe_root(self.store, &key).await {
+                Ok(observed) => observed,
+                Err(error) if in_doubt.is_some() => return Err(Anomaly::from_code(
+                    rtdb_store::errors::OUTCOME_UNKNOWN,
+                    format!("Read-back to settle a root register write for {database} failed: {error}"),
+                )),
+                Err(error) => return Err(error),
             };
-            if applied { return Ok(answer); }
+            if let Some((write, answer)) = in_doubt.take() {
+                match write.settle(observed.as_ref()) {
+                    TaggedSettlement::Landed => return Ok(answer),
+                    TaggedSettlement::Resend => return Err(Anomaly::from_code(
+                        rtdb_store::errors::OUTCOME_UNKNOWN,
+                        format!("A root register write for {database} is still in flight over its predecessor"),
+                    )),
+                    TaggedSettlement::Lost | TaggedSettlement::Superseded => {}
+                }
+            }
+            let current = root_register_at(database, epoch, observed.as_ref())?;
+            let (next, answer) = edit(&current)?;
+            if next == current { return Ok(answer); }
+            let write = RootWrite::schedule(&next, observed.as_ref())?;
+            match write.send(self.store, &key).await? {
+                RootSend::Applied => return Ok(answer),
+                RootSend::Refused => {}
+                RootSend::Unknown => in_doubt = Some((write, answer)),
+            }
         }
     }
 
@@ -1273,7 +1384,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, history: &RootHistory, newest: Option<RegisteredRoot>,
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> Result<Option<RegisteredRoot>> {
-        self.edit_roots(database, epoch, |current| current.for_writer(epoch, history, newest, staging, required)).await
+        self.edit_roots(database, epoch, |current| Ok(current.for_writer(epoch, history, newest, staging, required))).await
     }
 
     pub async fn park_checkpoint(
@@ -1287,7 +1398,7 @@ impl<'a> CollectionRecords<'a> {
         &self, database: Uuid, epoch: u64, covered: Vec<CoveredRoot>, pending: Vec<RegisteredRoot>,
     ) -> Result<()> {
         self.edit_roots(database, epoch, |current| {
-            (RootRegister::successor(current, epoch, covered.clone(), pending.clone()), ())
+            Ok((RootRegister::successor(current, epoch, covered.clone(), pending.clone()), ()))
         }).await
     }
 
@@ -1311,43 +1422,30 @@ impl<'a> CollectionRecords<'a> {
         self.edit_first_split_root(database, epoch, Some(root), None).await
     }
 
+    /// A hold followed by its release restores an equal register under fresh bytes, so a delayed send scheduled
+    /// against either revision cannot land on the other.
     async fn edit_first_split_root(
         &self, database: Uuid, epoch: u64, expected: Option<RegisteredRoot>, next: Option<RegisteredRoot>,
     ) -> Result<()> {
-        let key = CollectionKey::RootRegister { database }.encode()?;
-        let mut backoff = self.store.cas_backoff();
-        loop {
-            backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger::delay_first_split_root_edit") {
-                rtdb_effects::yield_now().await;
-            }
-            let observed = self.store.get_tagged(&key).await?;
-            let mut current = root_register_at(database, epoch, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+        self.edit_roots(database, epoch, |current| {
             let held = (current.epoch == epoch).then_some(current.first_split_scan).flatten();
             if held == next {
-                return Ok(());
+                return Ok((current.clone(), ()));
             }
             if expected.is_some() && held != expected {
                 return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY, "The root register holds a different first-split scan"));
             }
-            current.epoch = epoch;
-            current.first_split_scan = next;
-            let encoded = current.encode()?;
-            let applied = match &observed {
-                None => matches!(self.store.create(&key, encoded).await?, CreateOutcome::Created(_)),
-                Some((_, tag)) => matches!(self.store.replace(&key, tag, encoded).await?, ReplaceOutcome::Replaced(_)),
-            };
-            if applied { return Ok(()); }
-        }
+            let mut edited = current.clone();
+            edited.epoch = epoch;
+            edited.first_split_scan = next;
+            Ok((edited, ()))
+        }).await
     }
 
+    /// The register as one fresh tagged read of the key every root write targets.
     pub async fn read_root_register(&self, database: Uuid) -> Result<Option<RootRegister>> {
         let key = CollectionKey::RootRegister { database }.encode()?;
-        match self.store.read_object(&key, ObjectRead::Fresh).await {
-            Ok(bytes) => RootRegister::decode(&bytes).map(Some),
-            Err(StorageError::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        Ok(observe_root(self.store, &key).await?.map(|held| held.register))
     }
 
     pub async fn registered_epoch(&self, database: Uuid) -> Result<u64> {
@@ -2948,7 +3046,9 @@ mod tests {
             ..RootRegister::default()
         };
         assert_eq!(register.protect((6, [4; 32])), Some(sealed));
-        let read = RootRegister::decode(&register.encode().unwrap()).unwrap();
+        let write = WriteId::fresh();
+        let (read, stored) = RootRegister::decode(&register.encode(write).unwrap()).unwrap();
+        assert_eq!(stored, write);
         assert_eq!(read.published_objects().collect::<Vec<_>>(), vec![(&log, None), (&sealed, Some(&[3; 32]))]);
         assert_eq!(read.sealed_object(sealed), Some([3; 32]));
         assert_eq!(read.sealed_object(log), None);
@@ -3511,7 +3611,7 @@ mod tests {
             assert_eq!(selected, Some(first));
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let (bytes, tag) = store.get_tagged(&key).await.unwrap().unwrap();
-            let staged = RootRegister::decode(&bytes).unwrap();
+            let (staged, _) = RootRegister::decode(&bytes).unwrap();
             assert_eq!(staged.root_published().collect::<Vec<_>>(), [first]);
             assert_eq!(staged.pending, [second, parked]);
             assert_eq!(records.observe_boundary(db, 5, test_seal(second), true).await.unwrap(), Some(first));
@@ -3548,7 +3648,7 @@ mod tests {
         let (before, winner) = RootRegister::default().for_writer(2, &history, Some(pending), None, &required);
         assert_eq!(winner, None);
         assert_eq!(before.pending(), &[pending]);
-        let restored = RootRegister::decode(&before.encode().unwrap()).unwrap();
+        let (restored, _) = RootRegister::decode(&before.encode(WriteId::fresh()).unwrap()).unwrap();
         let mut resumed = checkpoint.resume(8).unwrap();
         restored.resume_seals(&mut resumed);
         assert_eq!(restored.covered, resumed.projection(8, &required));
@@ -3578,14 +3678,14 @@ mod tests {
         let newest = Some(proposed);
         assert!(records.stage_boundary(db, 2, proposed).await.unwrap().is_some());
         let (before, tag) = store.get_tagged(&key).await.unwrap().unwrap();
-        let (stale, selected) = RootRegister::decode(&before).unwrap().for_writer(2, &logged(proposed), newest, None, &required);
+        let (stale, selected) = RootRegister::decode(&before).unwrap().0.for_writer(2, &logged(proposed), newest, None, &required);
         assert_eq!(selected, Some(proposed));
         for root in [prior, rival] {
             assert!(records.stage_boundary(db, 2, root).await.unwrap().is_some());
             assert!(records.observe_boundary(db, 2, test_seal(root), true).await.unwrap().is_some());
         }
         assert!(records.stage_boundary(db, 2, staged).await.unwrap().is_some());
-        assert_eq!(store.replace(&key, &tag, stale.encode().unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
+        assert_eq!(store.replace(&key, &tag, stale.encode(WriteId::fresh()).unwrap()).await.unwrap(), ReplaceOutcome::Conflict);
 
         let selected = records.register_writer_roots(db, 2, &logged(proposed), newest, None, &required).await.unwrap();
         assert_eq!(selected, Some(rival));
@@ -3712,13 +3812,58 @@ mod tests {
             let records = CollectionRecords::new(&store);
             let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
             let bytes = Bytes::from(serde_json::to_vec(&RootRegisterEnvelope {
-                format: ROOT_FORMAT, register: RootRegister { epoch: 3, covered: live.into_iter().map(test_seal).collect(), pending, first_split_scan: None },
+                format: ROOT_FORMAT, write: WriteId::fresh(), register: RootRegister { epoch: 3, covered: live.into_iter().map(test_seal).collect(), pending, first_split_scan: None },
             }).unwrap());
             let CreateOutcome::Created(tag) = store.create(&key, bytes.clone()).await.unwrap() else { panic!("fresh store") };
             assert_eq!(records.read_root_register(db).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(records.observe_boundary(db, 3, test_seal(b), true).await.unwrap_err().code, crate::errors::ROOT_REGISTRY);
             assert_eq!(store.get_tagged(&key).await.unwrap(), Some((bytes, tag)));
         }
+    }
+
+    #[tokio::test]
+    async fn a_delayed_release_cannot_land_on_a_rehold_with_content_derived_tags() {
+        let leaf = rtdb_blob::memory::MemoryBlobStore::content_tagged("root-register-aba");
+        let store = rtdb_unit_store::memory::units_of(&leaf, rtdb_keys::memory::boot_clock_keyrings());
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let root = (5, [1; 32]);
+        let key = CollectionKey::RootRegister { database: db }.encode().unwrap();
+        records.write_root_register(db, 2, [root], None).await.unwrap();
+        let (released, released_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        records.hold_first_split_root(db, 2, root).await.unwrap();
+        let (held, held_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        let delayed_release = RootRegister::decode(&released).unwrap().0.encode(WriteId::fresh()).unwrap();
+
+        records.release_first_split_root(db, 2, root).await.unwrap();
+        let (again_released, again_released_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert_eq!(RootRegister::decode(&again_released).unwrap().0, RootRegister::decode(&released).unwrap().0);
+        assert_ne!((again_released, again_released_tag), (released, released_tag));
+
+        records.hold_first_split_root(db, 2, root).await.unwrap();
+        let (reheld, reheld_tag) = store.get_tagged(&key).await.unwrap().unwrap();
+        assert_eq!(RootRegister::decode(&reheld).unwrap().0, RootRegister::decode(&held).unwrap().0);
+        assert_ne!(reheld_tag, held_tag, "an equal register is stored under fresh bytes");
+        assert_eq!(store.replace(&key, &held_tag, delayed_release).await.unwrap(), ReplaceOutcome::Conflict);
+        let current = records.read_root_register(db).await.unwrap().unwrap();
+        assert_eq!(current.protected().copied().collect::<Vec<_>>(), [root, root], "the rehold still protects the scan");
+    }
+
+    #[test]
+    fn root_write_settles_by_its_own_identity_never_by_an_equal_register() {
+        let register = RootRegister { epoch: 2, pending: vec![(5, [1; 32])], ..RootRegister::default() };
+        let observe = |write| ObservedRoot { register: register.clone(), tag: Tag(format!("{write}")), write };
+        let predecessor = observe(WriteId::fresh());
+        let write = RootWrite::schedule(&register, Some(&predecessor)).unwrap();
+        assert_ne!(write.write, predecessor.write);
+        assert_eq!(RootRegister::decode(&write.bytes).unwrap(), (register.clone(), write.write));
+        assert_eq!(write.settle(Some(&observe(write.write))), TaggedSettlement::Landed);
+        assert_eq!(write.settle(Some(&predecessor)), TaggedSettlement::Resend);
+        assert_eq!(write.settle(Some(&observe(WriteId::fresh()))), TaggedSettlement::Superseded, "an equal register from another write");
+        assert_eq!(write.settle(None), TaggedSettlement::Superseded);
+        let create = RootWrite::schedule(&register, None).unwrap();
+        assert_eq!(create.precondition, WritePrecondition::Absent);
+        assert_eq!(create.settle(None), TaggedSettlement::Superseded, "a deletable register's absence proves nothing");
     }
 
     #[tokio::test]

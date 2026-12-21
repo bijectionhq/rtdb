@@ -170,6 +170,10 @@ The floor anchor opens a catalog at or below the logical floor, using the catalo
 Seal archive collection retires packs strictly below the floor's physical boundary carried by its head annex.
 The history receipt joins a settled physical log prefix with the floor's version and any separately certified owner versions.
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
+Every root-register edit goes through one passive command, `CollectionRecords::edit_roots`, which reads the register once, computes the edit and schedules fresh bytes carrying a fresh `WriteId` under the observed tag and write identity.
+An equal register written by another edit therefore never shares stored bytes or a content-derived tag, so a delayed send scheduled against an earlier revision (for example a first-split release against a hold that was released and taken again) is refused.
+A lost reply is settled by one read-back of the same key through `rtdb_store::register::settle_identified`: the edit's own identity returns its answer, another identity or absence recomputes the edit, and a still-standing predecessor surfaces `OUTCOME_UNKNOWN`.
+The command never credits an edit from an equal decoded register.
 Collection and disposal refuse `rtdb.erasure/owner-reference` when a stored entry remains in the retired owner-reference directory.
 Collection checks the observed head against its log and takes the target database from that same log.
 An ordinary retirement can be recorded before the writer registers a pending root and before it appends the publication.

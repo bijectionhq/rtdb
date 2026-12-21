@@ -330,6 +330,13 @@ entity SegmentRetirement {
 --   receipt: an adapter receipt and its publication keys hold until their witnessed lapse; owner the receipt ledger (07, 08).
 --   lease: a history pin, cursor hold or reader lease holds its root until its witnessed lapse, and the published reader lease floor bounds root retirement; owner the fold's pins and the RootPublish.
 --   reclamation: a segment drop rests on a published root (SegmentRetirement.DropRestsOnAPublishedRoot); a segment key's leases hold its plaintext until the witnessed deadline stored on settlement.
+-- The root register is one durable register command (Rust CollectionRecords::edit_roots, Lean RTDB.System.Multi.DurableRegister).
+-- Every logical edit schedules fresh stored bytes carrying a fresh write identity under the observed tag and write identity, so equal registers written by distinct edits never share bytes or a content-derived tag while the register exists.
+-- Scheduled, persisted and observed bytes are distinct: a crash before the send leaves the observed bytes persisted, a refused send persisted nothing, and a lost reply is settled by one read-back of the same key under Logkeeper settle_tagged_mutation.
+-- Only the edit's own write identity on read-back credits its answer; an equal register under another identity never does, and an absent or replaced predecessor proves an in-flight replace can no longer land.
+-- An in-flight create observed absent may still land, but every recomputed send from absence is again a create, so at most one of them lands.
+-- A still-standing predecessor leaves the send in flight and the command answers outcome-unknown; a retry schedules another identity under the same predecessor, of which at most one lands.
+-- The premise is that no stored bytes recur while the register exists, so a delayed send scheduled before a deletion is outside this law and deletion follows only a terminal decision.
 -- Readers under concurrent retirement (C10-2): a reader's claim is one of the above, so retirement never removes an object a live claim names.
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
