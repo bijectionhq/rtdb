@@ -1,4 +1,4 @@
-import RTDB.System.Compose.Database
+import RTDB.System.Compose.Installation
 
 set_option autoImplicit false
 
@@ -125,6 +125,24 @@ theorem served_head (s : Keeper V W X) {floor head : Nat} (le : floor ≤ head) 
     (served s floor head le recovery observed).view.head = head :=
   slots_length s head
 
+/-- The elected keeper serves every retained slot. For a restart through
+its head, the only obligations left are the checkpoint and its bounds.
+The deployment state at each command is still uniquely determined. -/
+theorem served_boot_iff {backend : Backend V} {s s1 s2 s3 t : State backend}
+    {n b cut floor head recovery : Nat} {db : DatabaseId} {keeper : Keeper V W X}
+    {le : floor ≤ head} {observed : SessionId → Observation → Prop}
+    (stopped : s.nodes n = .stopped b)
+    (selected : backend.journal s.log db = served keeper floor head le recovery observed) :
+    (Next s (.restart n) s1 ∧
+      Next s1 (.replica db n (.checkpoint cut)) s2 ∧
+      Next s2 (.replica db n (.replay head)) s3 ∧
+      Next s3 (.replica db n .head) t) ↔
+    (Checkpoint (backend.journal s.log db) cut ∧ floor ≤ cut ∧ cut ≤ head ∧
+      s1 = Installation.afterRestart s n b ∧ s2 = Installation.atCursor s n b db cut ∧
+      s3 = Installation.atCursor s n b db head ∧ t = Installation.afterBoot s n b db head) := by
+  rw [Installation.boot_iff stopped, selected, served_head]
+  simp only [Nat.le_refl, true_and, served, view]
+
 open Multi.RecoveredImage in
 /-- The transition law. Opened evidence for `cut` on the publication's keeper
 state becomes checkpoint evidence for the journal served from any keeper
@@ -172,5 +190,7 @@ theorem replay_bounded (s : Keeper V W X) {floor head : Nat} (le : floor ≤ hea
   have bound : through ≤ (served s floor head le recovery observed).view.head := allowed.2.2
   rw [served_head s le recovery observed] at bound
   omega
+
+#print axioms served_boot_iff
 
 end RTDB.System.Compose.ControlReplay

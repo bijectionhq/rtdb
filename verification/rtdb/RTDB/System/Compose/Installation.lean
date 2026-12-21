@@ -244,6 +244,63 @@ theorem current_afterBoot (s : State backend) (n b : Nat) (db : DatabaseId)
 
 end
 
+/-- Opening and decoding carry the actual image. Admissibility of the
+checkpoint as an ordinary deployment command additionally needs a certificate. -/
+theorem load_afterRestart (s : State backend) (n b k : Nat) (db : DatabaseId) (cut : Nat)
+    (opening : Option A) (floor : (backend.journal s.log db).view.floor ≤ cut)
+    (within : cut ≤ (backend.journal s.log db).view.head) :
+    load (afterRestart s n b) ⟨n, k⟩ db cut opening =
+      if b + 1 = k then opening.map fun image =>
+        (atCursor s n b db cut, ⟨⟨n, k⟩, db, cut, image⟩)
+      else none := by
+  by_cases same : b + 1 = k
+  · subst k
+    cases opening <;>
+      simp [load, afterRestart, floor, within, State.applyCommand, Command.step,
+        Command.event, Writer.Session.step, freshReplica, overwrite, atCursor, followerAt]
+  · cases opening <;> simp [load, afterRestart, same]
+
+theorem replay_atCursor (s : State backend) (n b k : Nat) (db : DatabaseId) (cut head : Nat) :
+    replay (atCursor s n b db cut) ⟨n, k⟩ db cut head =
+      if b + 1 = k ∧ (backend.journal s.log db).view.floor ≤ cut ∧
+          (backend.journal s.log db).replayError cut head = none ∧
+          cut ≤ head ∧ head ≤ (backend.journal s.log db).view.head then
+        some (atCursor s n b db head)
+      else none := by
+  by_cases same : b + 1 = k
+  · subst k
+    by_cases forward : cut ≤ head
+    · simp [replay, atCursor, followerAt, forward, State.applyCommand, Command.step,
+        Command.event, Writer.Session.step, Nat.max_eq_right forward, overwrite]
+    · simp [replay, atCursor, followerAt, forward]
+  · simp [replay, atCursor, same]
+
+/-- A missing page, a wrong boot, an incomplete or surplus page and a
+decoder refusal all withhold the result. The length equality itself
+supplies the forward bound, including the empty retained suffix. -/
+theorem resume_atCursor (s : State backend) (n b k : Nat) (db : DatabaseId) (cut head : Nat)
+    (base : A) (page : Option (List (Database.Slot V)))
+    (decode : A → List (Database.Slot V) → Option B)
+    (top : (backend.journal s.log db).view.head = head)
+    (floor : (backend.journal s.log db).view.floor ≤ cut)
+    (clean : (backend.journal s.log db).replayError cut head = none) :
+    resume (atCursor s n b db cut) ⟨⟨n, k⟩, db, cut, base⟩ page decode =
+      page.bind fun bytes =>
+        if b + 1 = k ∧ cut + bytes.length = head then
+          (decode base bytes).map fun image =>
+            (atCursor s n b db head, ⟨⟨n, k⟩, db, head, image⟩)
+        else none := by
+  have currentHead : (backend.journal (atCursor s n b db cut).log db).view.head = head := top
+  cases page with
+  | none => rfl
+  | some bytes =>
+    by_cases exactLength : cut + bytes.length = head
+    · have forward : cut ≤ head := by omega
+      cases decoded : decode base bytes <;> by_cases same : b + 1 = k <;>
+        simp [resume, currentHead, exactLength, decoded, replay_atCursor, same, floor,
+          clean, top, forward]
+    · simp [resume, currentHead, exactLength]
+
 #print axioms replay_next
 #print axioms load_next
 #print axioms stale
@@ -251,5 +308,8 @@ end
 #print axioms boot_iff
 #print axioms snapshot_afterBoot
 #print axioms current_afterBoot
+#print axioms load_afterRestart
+#print axioms replay_atCursor
+#print axioms resume_atCursor
 
 end RTDB.System.Compose.Installation

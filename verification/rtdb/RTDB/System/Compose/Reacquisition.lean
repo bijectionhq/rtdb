@@ -273,21 +273,6 @@ private theorem replica_next {b : Backend V} {s : State b} {db : DatabaseId} {n 
 
 /-! ## Cold boot on the served keeper -/
 
-theorem checkpoint_step (cut next : Nat) :
-    (Command.checkpoint cut).step Database.freshReplica next =
-      (⟨⟨.follower, 0, cut⟩, none, [], 0⟩, []) := by
-  simp [Command.step, Command.event, Writer.Session.step, Database.freshReplica]
-
-theorem replay_step (cut head next : Nat) (within : cut ≤ head) :
-    (Command.replay head).step ⟨⟨.follower, 0, cut⟩, none, [], 0⟩ next =
-      (⟨⟨.follower, 0, head⟩, none, [], 0⟩, []) := by
-  simp [Command.step, Command.event, Writer.Session.step, Nat.max_eq_right within]
-
-theorem head_step (head next : Nat) :
-    Command.head.step ⟨⟨.follower, 0, head⟩, none, [], 0⟩ next =
-      (follower head, [.head 0 head 0]) := by
-  simp [Command.step, Command.event, follower]
-
 /-- A stopped node boots on the served keeper: restart, open the checkpoint
 at `cut`, replay the served controls through the head and ask for the head.
 The result is exactly the follower `reacquire` starts from, under the next
@@ -308,56 +293,14 @@ theorem boot {s : State (backend W X H d0 db recovery)} {n b cut : Nat}
       ControlReplay.served s.log.keeper s.log.floor s.log.head s.log.le recovery
         (observed s.log db) :=
     journal_self_eq s.log db recovery
-  have top : ((backend W X H d0 db recovery).journal s.log db).view.head = s.log.head := by
-    rw [J]
-    exact ControlReplay.served_head s.log.keeper s.log.le recovery (observed s.log db)
-  obtain ⟨s1, next1, nodes1, log1, store1, pending1, proposal1⟩ :
-      ∃ s1 : State (backend W X H d0 db recovery), Next s (.restart n) s1 ∧
-        s1.nodes n = .running (b + 1) (fun _ => Database.freshReplica) ∧ s1.log = s.log ∧
-        s1.store = s.store ∧ s1.pending = s.pending ∧ s1.nextProposal = s.nextProposal :=
-    ⟨_, .restart stopped, by simp, rfl, rfl, rfl, rfl⟩
-  have ok2 : (Command.checkpoint cut).allows ((backend W X H d0 db recovery).journal s1.log db)
-      (s1.store.ledgers db) ⟨n, b + 1⟩ ((fun _ => Database.freshReplica) db) := by
-    rw [log1]
-    refine ⟨rfl, cert, ?_, ?_⟩
-    · rw [J]
-      exact floor
-    · rw [top]
-      exact within
-  obtain ⟨s2, next2, nodes2, pending2, proposal2, log2, store2⟩ :=
-    replica_next nodes1 ok2 (checkpoint_step cut s1.nextProposal) (by simp)
-  have ok3 : (Command.replay s.log.head).allows
-      ((backend W X H d0 db recovery).journal s2.log db) (s2.store.ledgers db) ⟨n, b + 1⟩
-      (update (fun _ => Database.freshReplica) db ⟨⟨.follower, 0, cut⟩, none, [], 0⟩ db) := by
-    rw [update_at, log2, log1]
-    refine ⟨⟨?_, ?_⟩, within, Nat.le_of_eq top.symm⟩
-    · rw [J]
-      exact floor
-    · rw [J]
-      rfl
-  have step3 : (Command.replay s.log.head).step
-      (update (fun _ => Database.freshReplica) db ⟨⟨.follower, 0, cut⟩, none, [], 0⟩ db)
-      s2.nextProposal = (⟨⟨.follower, 0, s.log.head⟩, none, [], 0⟩, []) := by
-    rw [update_at]
-    exact replay_step cut s.log.head _ within
-  obtain ⟨s3, next3, nodes3, pending3, proposal3, log3, store3⟩ :=
-    replica_next nodes2 ok3 step3 (by simp)
-  have step4 : Command.head.step
-      (update (update (fun _ => Database.freshReplica) db ⟨⟨.follower, 0, cut⟩, none, [], 0⟩) db
-        ⟨⟨.follower, 0, s.log.head⟩, none, [], 0⟩ db) s3.nextProposal =
-      (follower s.log.head, [.head 0 s.log.head 0]) := by
-    rw [update_at]
-    exact head_step s.log.head _
-  obtain ⟨t, next4, nodes4, pending4, proposal4, log4, store4⟩ :=
-    replica_next (command := .head) nodes3 trivial step4
-      (by simp [Request.Kind.opens, Request.Kind.ticket])
-  refine ⟨s1, s2, s3, t, next1, next2, next3, next4, ?_, ?_, ?_, ?_, _, nodes4, update_at _ _ _⟩
-  · rw [log4, log3, log2, log1]
-  · rw [store4, store3, store2, store1]
-  · rw [proposal4, proposal3, proposal2, proposal1]
-    simp [Request.Kind.opens, Request.Kind.ticket]
-  · rw [pending4, pending3, pending2, pending1]
-    simp
+  obtain ⟨next1, next2, next3, next4⟩ := (ControlReplay.served_boot_iff
+    (s1 := Installation.afterRestart s n b)
+    (s2 := Installation.atCursor s n b db cut)
+    (s3 := Installation.atCursor s n b db s.log.head)
+    (t := Installation.afterBoot s n b db s.log.head) stopped J).mpr
+      ⟨cert, floor, within, rfl, rfl, rfl, rfl⟩
+  exact ⟨_, _, _, _, next1, next2, next3, next4, rfl, rfl, rfl, rfl,
+    update (fun _ => Database.freshReplica) db (follower s.log.head), update_at _ _ _, update_at _ _ _⟩
 
 /-- A claim reply routed to an earlier boot is not observable by any other
 session, in particular not by the restarted boot on the same node. -/
