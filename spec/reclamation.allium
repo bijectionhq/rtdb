@@ -11,6 +11,10 @@
 -- Collection refuses rtdb.erasure/owner-reference when a member has a stored entry in the retired owner-reference directory.
 -- Its entries stay stored, and supply no reachability or permission to retire objects.
 -- An exhausted closure cap (`MAX_CLOSURE_MEMBERS`) refuses the decision and never certifies that a candidate is unreachable.
+-- The sharing component of a candidate object is every lineage member reached from its database across birth catalogs that share that object.
+-- The object may be deleted only when every member of that component has released it from every counted root and no birth catalog adjacent to a visited member protects it as an index page.
+-- A truncated or partially projected component may keep an object but never licenses its deletion.
+-- A disposed leaf therefore keeps an object its sibling still reads through the parent's birth catalogs, and the last member to release it collects it.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
 -- Only a Gone disposal verdict over an observed disposal tombstone and complete sweep yields the CondemnedSeries required to destroy a database's generation series.
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
