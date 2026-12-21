@@ -1,6 +1,7 @@
 import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.ServingReservation
 import RTDB.System.Multi.TableCommit
+import RTDB.System.Multi.ProducedSuffix
 
 set_option autoImplicit false
 
@@ -144,6 +145,52 @@ theorem commit {digest : Nat} (job : TableCommit.First digest)
   have first := job.committed
   rw [TableCommit.Work.prepared] at first
   exact first
+
+/-- Specialize to the producer's actual scoped reader and reservation.
+    The existing first-window binding supplies the sample correspondence.
+    Neither an additional replay witness nor an externally decoded table is needed. -/
+theorem produced (r : ProducedSuffix.Run (Packet V)) (data : Core.Framed V)
+    (same : r.data = some data)
+    {A C : Type} {codec : Record.Codec V A C}
+    {tx : Core.Resolve.Retained.Tx A} {ops : List (Core.Op V)}
+    (parsed : codec.read HistoryA.basis data = some (.tx tx ops))
+    (key : tx.request.slot.ticket = List.replicate 31 (9 : UInt8)) (version : tx.pos = 48)
+    (time : tx.time = 222) (answer : ∃ a, tx.decision = .applied a)
+    {turn : Compose.SuccessorClaim.Turn} {delivery : Compose.SuccessorClaim.Delivery}
+    {calls : List Compose.Request}
+    (won : Compose.SuccessorClaim.Won (SuccessorRun.takeover r.row) turn delivery calls
+      2 2 2 r.gates.db ⟨0, 2⟩ .none 2 6 1)
+    (prior : (RecoveredA.retained r.row).records.map observe = clocks.map some)
+    (control : observe r.first = some none) :
+    let call := r.gates.through 0 (by decide)
+    let s := SuccessorRun.throughB r.row r.first r.data
+    turn.seat 2 2 (Compose.SuccessorClaim.recipient delivery turn.nonce 2 calls 2) =
+      some ((2, 2), 2) ∧
+    Acked s 2 8 ∧ call.reserve.window.position = s.wlen 2 + 1 ∧
+    Schedule.HeldPrefix call.reserve.writer
+      (RTDB.Writer.Window.acknowledge (FlushSettlement.stage FlushSettlement.opened tx)
+        (FlushSettlement.ticket tx)) 2 2 2 8 (some 2) ∧
+    call.reserve.writer.rs.cut = some ⟨selected.stop, recovered.stamp, true⟩ ∧
+    Schedule.Appends call.reserve.writer (.file .batches) ∧
+    r.codec.read r.owner (r.suffix 9) =
+      (r.gates.a.work.commit call.reserve {} (TableCommit.boundaryUpload r.material.oldDigest)).map
+        ProducedSuffix.Control.table := by
+  intro call s
+  have observed : ReplayAtNine (r.gates.samples.occupant 9 r.gates.db ⟨0, 2⟩ 2) := by
+    change ReplayAtNine (r.gates.through 0 (by decide)).reserve.writer
+    rw [← r.gates.firstWindow]
+    exact projected
+  obtain ⟨seat, _, ack, _, position, held, _, appends, cut, _⟩ :=
+    reserved (x := r.gates.samples) r.row r.first data parsed key version time answer
+      won prior control observed call.eligible call.serving
+  have eq : s = SuccessorRun.throughB r.row r.first (some data) :=
+    congrArg (SuccessorRun.throughB r.row r.first) same
+  refine ⟨seat, eq.symm ▸ ack, ?_, held, cut, appends, ?_⟩
+  · rw [eq]
+    exact position
+  · have window : call.reserve = r.gates.a.reserve := r.gates.firstWindow.symm
+    rw [window, r.gates.a.committed]
+    exact r.readNine
 
 end
 
