@@ -772,4 +772,64 @@ mod tests {
         let unrooted_fork = RootSet { registered_epoch: 1, live: BTreeSet::from([(DB, 7, [1; 32])]), ..RootSet::default() };
         assert!(!claim_collectable(&claim(0, true), &unrooted_fork, &claims, false), "unrooted fork genesis never lapses");
     }
+
+    /// The installed first image, the second image through D and the rotated writer's first publication,
+    /// ranked as `RTDB.Reclaim.RootRetention.Campaign` ranks them.
+    fn campaign_roots() -> (RootObjectInfo, RootObjectInfo, RootObjectInfo) {
+        (root(3, 1, 1, 30), root(9, 1, 2, 90), root(12, 2, 3, 120))
+    }
+
+    fn campaign_input(listed: &[&RootObjectInfo], lease: i64) -> RootRankingInput {
+        RootRankingInput {
+            database: DB,
+            listed: listed.iter().map(|root| (*root).clone()).collect(),
+            roots: RootSet {
+                published: listed.iter().filter_map(|root| root.coord()).collect(),
+                ..RootSet::default()
+            },
+            restorable_version: Version(12),
+            restorable_time: Some(Timestamp(kernel_step::root_restore_time(Some(200), 120, 120, None, lease))),
+            ..RootRankingInput::default()
+        }
+    }
+
+    #[test]
+    fn a_released_reader_frees_the_first_image_only_after_the_successor_publishes() {
+        let (first, second, successor) = campaign_roots();
+        let ranked = |input: &RootRankingInput| rank_root_objects(input).into_iter().map(|(_, d)| d).collect::<Vec<_>>();
+
+        let rotated = campaign_input(&[&first, &second], 150);
+        assert_eq!(ranked(&rotated), vec![RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+
+        let leased = campaign_input(&[&first, &second, &successor], 30);
+        assert_eq!(
+            ranked(&leased),
+            vec![RootDecision::RestorableFloor, RootDecision::PreviousRoot, RootDecision::NewestRoot],
+        );
+
+        let released = campaign_input(&[&first, &second, &successor], 150);
+        assert_eq!(retired_keys(&released), vec![first.key.clone()]);
+        assert_eq!(ranked(&released), vec![RootDecision::Delete, RootDecision::PreviousRoot, RootDecision::NewestRoot]);
+    }
+
+    #[test]
+    fn a_pin_or_fork_edge_keeps_the_released_first_image_and_a_checked_basis_replaces_the_rotation() {
+        let (first, second, successor) = campaign_roots();
+        let released = campaign_input(&[&first, &second, &successor], 150);
+
+        let pinned = RootRankingInput { pin_floor: Some(Timestamp(30)), ..released.clone() };
+        assert_eq!(rank_root_objects(&pinned)[0], (first.key.clone(), RootDecision::RestorableFloor));
+
+        let forked = RootRankingInput { fork_edge_roots: BTreeSet::from([first.coord().unwrap()]), ..released };
+        assert_eq!(rank_root_objects(&forked)[0], (first.key.clone(), RootDecision::ForkEdge));
+
+        let replaced = RootRankingInput {
+            replacement: Some(RetainedRootReplacement { through: second.through, materialized_birth: None }),
+            ..campaign_input(&[&first, &second], 150)
+        };
+        assert_eq!(rank_root_objects(&replaced), vec![
+            (first.key, RootDecision::Delete),
+            (second.key, RootDecision::NewestRoot),
+        ]);
+    }
 }
