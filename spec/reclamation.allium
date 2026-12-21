@@ -22,6 +22,9 @@
 -- An absent or inconclusive witness records the landing as unjudged for retry.
 -- At an applied checkpoint, the recovery root retains the image closure and every later position, including publication records.
 -- A reader, pin or transitive dependency reaching a positive position at or below the cut prevents trimming through it.
+-- A verified member trim through q removes exactly the positions from its prior trim base through q.
+-- Neither that advance nor a later segment drop refunds any append positions in the installed generation.
+-- An object grant leaves bytes present until deletion, and settlement records absence without restoring the name.
 -- After trim a fresh reader may reacquire the retained suffix, while a request starting below the readable floor refuses.
 -- A reader acquired at the predecessor floor still protects the next position after a later checkpoint publishes.
 -- Its recorded release removes that root alone, leaving independent pins, erase reads and recovery dependencies intact.

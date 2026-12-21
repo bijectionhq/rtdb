@@ -88,6 +88,11 @@ The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper re
   At the ordinary tip of twenty-two, `repair_steps` uses the actual writer log for accepts seven through eighteen.
   `ordinary_queries` distinguishes a retry that reaches eighteen from an incomplete retry that defers even after a full sample.
   These are ideal continuations and a query projection, with no evidence of an RTDB hot trim sender, simultaneous observations, a successful repair RPC or complete deletion.
+* **Capacity.** [ReclamationBudget](../../verification/rtdb/RTDB/System/Multi/ReclamationBudget.lean) counts the interval removed at one keeper member under current checkpoint verification and reader clearance.
+  The existing generation and its written prefix persist along every ideal continuation.
+  At the deployment boundary a grant leaves an occupied key intact, deletion empties just that key, and settlement changes neither the journal nor proposal supply.
+  Every later successful creation needs a different key.
+  Neither projection measures provider space returned.
 * **Durability.** Logkeeper `keeper/src/core/trim.rs` (`trim`) uses `law/src/segment.rs` (`trim_base`) to bound advancement by local acceptance and may defer reclamation.
   In `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.
   A crash can separate sync, publication and reply.
