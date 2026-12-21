@@ -3015,6 +3015,55 @@ async fn policy_flush_rejects_tables_if_another_erase_displaces_the_prepared_wit
 }
 
 #[tokio::test]
+async fn a_remasked_plan_commits_under_the_mark_its_own_refreeze_read() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
+    let at = writer.state().cut.as_ref().unwrap().at;
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
+    let prepared = plan.prepare().await.unwrap();
+    let cut = writer.flush_writer().commit_tables(epoch, prepared).await.unwrap().expect("the remasked tables commit");
+    assert_eq!(writer.state().cut.as_ref().unwrap().at, at);
+    let root = writer.flush_writer().publish_root(epoch, cut).await.unwrap();
+    assert!(root.0 > at);
+    assert!(writer.state().cut.is_none());
+    assert_eq!(writer.flush_read().job_root().unwrap().through, at - 1);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
+#[tokio::test]
+async fn a_refused_table_group_resumes_its_logged_cut_without_a_fresh_one() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    let epoch = writer.authority().unwrap();
+    let upload = writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().unwrap();
+    let at = writer.state().cut.as_ref().unwrap().at;
+    writer.apply_transaction(&erase(3, 1)).await.unwrap();
+    let plan = writer.flush_writer().plan_tables(upload.upload().await.unwrap()).await.unwrap().unwrap();
+    let prepared = plan.prepare().await.unwrap();
+    writer.apply_transaction(&erase(4, 2)).await.unwrap();
+    let error = writer.flush_writer().commit_tables(epoch, prepared).await.err().unwrap();
+    assert_eq!(error.code, crate::errors::ROOT_OVERTAKEN);
+    assert!(writer.flush_writer().begin_cut(epoch, flush::Trigger::Policy).await.unwrap().is_some(),
+        "a pending cut resumes even when policy would not start one");
+    let resumed = writer.flush_writer().begin_cut(epoch, flush::Trigger::Park).await.unwrap().unwrap();
+    assert_eq!(writer.state().cut.as_ref().unwrap().at, at);
+    let root = writer.flush_writer().finish_cut(epoch, resumed.upload().await.unwrap()).await.unwrap().unwrap();
+    assert!(root.0 > at);
+    assert!(writer.state().cut.is_none());
+    assert_eq!(writer.flush_read().job_root().unwrap().through, at - 1);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
+}
+
+#[tokio::test]
 async fn checkpoint_preparation_allows_writes_and_publishes_only_the_frozen_prefix() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

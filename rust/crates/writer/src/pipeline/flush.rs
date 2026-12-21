@@ -1147,6 +1147,12 @@ impl FlushWriter<'_> {
     /// The upload of the open cut's frozen rows, masked under the lineage chain's ledgers as they stand now.
     async fn cut_upload(&mut self) -> Result<CutUpload> {
         self.resolve_flush_erasures().await?;
+        self.resolved_upload().await
+    }
+
+    /// The upload of the open cut's frozen rows, masked under the mark the caller's last resolution left.
+    /// The masks are read before any await, so a mark the caller took after that resolution is the upload's own.
+    async fn resolved_upload(&mut self) -> Result<CutUpload> {
         let erased = self.database.erasure_reader.current();
         let mark = self.database.erasure_reader.mark();
         self.database.erasure_work().masked_under(&mark);
@@ -1181,6 +1187,8 @@ impl FlushWriter<'_> {
     }
 
     /// Re-freeze under the current ledgers when a table erase overtook the upload.
+    /// One resolution supplies both the plan's erase mark and a re-freeze's masks, so the commit's mark check refuses
+    /// only an entry that landed after the plan, never one read between the plan and its own re-freeze.
     pub(super) async fn plan_tables(&mut self, uploaded: UploadedCut) -> Result<Option<TablePlan>> {
         let Some(cut) = self.database.state().cut.clone().filter(|cut| cut.through() == uploaded.frontier) else { return Ok(None) };
         self.resolve_flush_erasures().await?;
@@ -1197,7 +1205,7 @@ impl FlushWriter<'_> {
         let files = if absorbed.is_empty() {
             TableFiles::Original(uploaded)
         } else {
-            TableFiles::Remask { upload: Box::new(self.cut_upload().await?), absorbed }
+            TableFiles::Remask { upload: Box::new(self.resolved_upload().await?), absorbed }
         };
         Ok(Some(TablePlan {
             basis, files,
