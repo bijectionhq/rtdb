@@ -10,6 +10,7 @@ use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
+mod body;
 mod query;
 mod retained;
 mod status;
@@ -72,29 +73,31 @@ impl StoredReceipt {
     /// The row's body: its receipt, adapter evidence included, its fingerprint and its namespace.
     pub(super) fn encode(&self) -> Result<Vec<u8>> {
         use prost::Message;
-        let encoded = crate::family::proto::StoredReceipt {
-            receipt: Some(super::outcome::receipt(&self.receipt)?),
-            fingerprint: Some(self.fingerprint.to_vec()),
-            receipt_namespace: self.receipt_namespace.map(|namespace| namespace.to_vec()),
-            publication_intent: self.publication_intent.map(|digest| digest.to_vec()),
-        }.encode_to_vec();
+        let receipt = super::outcome::receipt(&self.receipt)?;
+        let fields = body::Fields {
+            fingerprint: self.fingerprint, namespace: self.receipt_namespace, intent: self.publication_intent,
+        };
+        let encoded = fields.encode(receipt.encoded_len(), |mut bytes| {
+            receipt.encode(&mut bytes).ok()?;
+            Some(bytes)
+        }).ok_or_else(|| Anomaly::from_code(crate::errors::RECORD_ENCODING, "Cannot encode the stored receipt at its declared length"))?;
         Ok(super::outcome::with_extension(&self.receipt, encoded))
     }
 
     /// The receipt a row's body holds. The row identity supplies its anchor.
     pub(crate) fn decode(bytes: &[u8], anchor: Place, facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = super::outcome::split_extension(bytes, facts)?;
-        let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
-        let mut receipt = super::outcome::receipt_of(stored.receipt)?;
+        let (payload, fields) = body::decode(bytes).ok_or_else(invalid_record)?;
+        let mut receipt = super::outcome::receipt_of(Some(crate::family::decode(payload)?))?;
         if let Some(extension) = &extension {
             facts.validate_receipt_extension(extension, receipt.basis.position())?;
         }
         receipt.extension = extension;
         Ok(Self {
             receipt,
-            fingerprint: crate::family::array(stored.fingerprint.ok_or_else(invalid_record)?, "receipt fingerprint")?,
-            receipt_namespace: stored.receipt_namespace.map(|namespace| crate::family::array(namespace, "receipt namespace")).transpose()?,
-            publication_intent: stored.publication_intent.map(|digest| crate::family::array(digest, "publication intent")).transpose()?,
+            fingerprint: fields.fingerprint,
+            receipt_namespace: fields.namespace,
+            publication_intent: fields.intent,
             anchor,
         })
     }

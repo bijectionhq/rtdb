@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, body decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. The production restore validator and interval search compute the mask at the selected position, including eviction and inheritance. Derive when an additional restore changes a retry. Time validity, duration projection, row ordering, inner receipt decoding, field projections and physical authority over the restore records remain caller obligations. Verify the full retry identity and namespace and locate inherited origins through every intervening fork. Decode the exact binary row address, then require the selected anchor, both key words and both namespaces. Digest calculation and projection from the column container are inputs. Under the standard ordered-map and set laws, an unfetched slot produces its exact repair key and every outstanding read suppresses provisional results. One successful prefetch installs the requested history. A live key needs one slot observation at an ordinary valid instant. An already expired key needs none. The exact reuse summary of arbitrary read rounds retains only the strongest effective valid-time bound and the addressable byte total. An empty receipt slot contributes its fixed entry size and the owned key length. Decode the canonical StoredReceipt envelope before comparing its actual namespace and publication intent. The inner Receipt codec and authentication of the complete row are inputs. Truncation succeeds exactly at complete field boundaries after the mandatory fingerprint.",
   "flags": [
     "--edition",
     "2024",
@@ -43,7 +43,10 @@
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
-    "rust/crates/catalog/src/pressure.rs"
+    "rust/crates/catalog/src/pressure.rs",
+    "rust/crates/tx/src/transact/outcome.rs",
+    "rust/crates/tx/proto/outcome.proto",
+    "rust/crates/tx/src/family.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
@@ -149,7 +152,34 @@
     "proof::round::distinguishing_read": "verification/verus/receipt_visibility/round.rs",
     "proof::round::optional_bound": "verification/verus/receipt_visibility/round.rs",
     "proof::round::regroup": "verification/verus/receipt_visibility/round.rs",
-    "proof::round::receipt_cost": "verification/verus/receipt_visibility/round.rs"
+    "proof::round::receipt_cost": "verification/verus/receipt_visibility/round.rs",
+    "proof::body::exact_word": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::prepend_field": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::recover_fields": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::recover": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::Fields::encode": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::read": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::fields": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::body::decode": "rust/crates/tx/src/transact/receipts/body.rs",
+    "proof::varint::fits": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
+    "proof::varint::encoded_len": "rust/crates/value/src/varint.rs",
+    "proof::varint::append": "rust/crates/value/src/varint.rs",
+    "proof::varint::take": "rust/crates/value/src/varint.rs",
+    "proof::varint::split": "rust/crates/value/src/varint.rs",
+    "proof::storage::record": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::injective": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::round_trip": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::failed_write": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::shorter_suffix": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::prefix": "verification/verus/receipt_visibility/storage.rs",
+    "proof::storage::truncation": "verification/verus/receipt_visibility/storage.rs",
+    "proof::submessage::appended": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::append": "rust/crates/value/src/submessage.rs",
+    "proof::submessage::split": "rust/crates/value/src/submessage.rs"
   },
   "controls": {
     "truncate": {
@@ -600,19 +630,19 @@
       ]
     },
     "identity_gate": {
-      "defect": "A direct answer ignores the selected issuer and namespace.",
+      "defect": "A direct answer ignores the selected issuer.",
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
-          "find": "if scope.accepts(key, row) { Ok(row) }",
-          "replace": "if true { Ok(row) }"
+          "find": "|| !ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position)",
+          "replace": "|| false"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/receipt_visibility/delivery.rs",
-          "function": "deliver",
-          "category": "unable to prove post-condition of closure"
+          "function": "accepts",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -1004,6 +1034,164 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
           "function": "absorb",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "payload_binding": {
+      "defect": "The nested receipt projections come from unrelated bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "if !known || !retained::same_slot(",
+          "replace": "if !retained::same_slot("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "accepts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_namespace": {
+      "defect": "The reserved size omits a present namespace.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "1 + self.namespace.is_some() as u128 + self.intent.is_some() as u128",
+          "replace": "1 + self.intent.is_some() as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_writer": {
+      "defect": "A writer supplying fewer payload bytes than declared still emits a body.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "if bytes.len() != 1 + width + length",
+          "replace": "if bytes.len() > 1 + width + length"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_fingerprint": {
+      "defect": "A retained body substitutes a constant fingerprint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "append(&mut bytes, 18, &self.fingerprint);",
+          "replace": "append(&mut bytes, 18, &[0; 32]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "intent_tag": {
+      "defect": "An intent is written under the namespace tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "append(&mut bytes, 34, &intent);",
+          "replace": "append(&mut bytes, 26, &intent);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_receipt_tag": {
+      "defect": "A receipt opens under a different outer tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "submessage::split(input, 10)?;",
+          "replace": "submessage::split(input, 18)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_receipt": {
+      "defect": "An empty embedded payload is always refused by the framing layer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "let fields = fields(rest)?;",
+          "replace": "if receipt.is_empty() { return None; }\n    let fields = fields(rest)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bad_field_size": {
+      "defect": "A valid 32-byte field is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "if bytes.len() != 32 { return None; }",
+          "replace": "if bytes.len() != 32 || rest.is_empty() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_intent": {
+      "defect": "The parser ignores bytes following a complete publication intent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "if !next.is_empty() { return None; }",
+          "replace": "if false { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "fields",
+          "category": "assertion failed"
         }
       ]
     }

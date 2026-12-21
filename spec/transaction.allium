@@ -80,6 +80,9 @@
 -- The transaction carries the direct answer in its submit frame, whereas the retained body embeds adapter evidence.
 -- A retired-sources refusal is recognizable without a frame.
 -- A comparable body needs its own fingerprint and any installed receipt extension must validate at its recorded position.
+-- StoredReceipt admits a single ordered outer encoding. The length of its embedded Receipt is minimal.
+-- A required 32-byte fingerprint precedes the optional 32-byte namespace and optional 32-byte publication intent.
+-- Repetitions, unknown fields and incomplete fields invalidate the whole body before any comparison.
 -- A successful structural opening alone does not bind that fingerprint to the submitted request.
 -- An ordinary guarded write carries the ordered failed guards on Otherwise and normalized error details on refusal.
 -- Its receipt body can agree across different admission samples even when the transaction records differ.

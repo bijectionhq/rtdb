@@ -3,6 +3,18 @@
 extern crate self as logkeeper_law;
 extern crate self as rtdb_value;
 
+#[path = "../../../../rust/crates/value/src/varint.rs"]
+mod varint;
+
+#[path = "../../../../rust/crates/value/src/submessage.rs"]
+mod submessage;
+
+#[path = "../../../../rust/crates/tx/src/transact/receipts/body.rs"]
+mod body;
+
+#[path = "../../../../verification/verus/receipt_visibility/storage.rs"]
+mod storage;
+
 // Mounted directly from Cargo and Lake's common Logkeeper commit by
 // run_area.py --logkeeper-objects. No local model of the lease is used.
 mod segment;
@@ -274,7 +286,7 @@ fn retry_after_reopen<'a, R, U>(
         let current = row.at_deadline(key.horizon(), |body: &&'a Recorded<R>| body.time, expiry);
         assert(current == Retained::Expired { horizon });
         let result = retained::publication(Some(current), intent, |body: &'a Recorded<R>| {
-            (body.intent, &body.answer)
+            (None, &body.answer)
         });
         return Ok(result);
     }
@@ -338,6 +350,7 @@ fn one_decision<R>(
     digest: [u8; 16], place: place::Place, column_key: Vec<u8>, column_namespace: Option<[u8; 32]>,
     recorded: &ledger::RetryIdentity, owner: Option<[u8; 32]>, issuer: [u8; 16],
     claimed: (u64, Timestamp), frameless: bool, intent: Option<[u8; 32]>, requested: [u8; 32],
+    payload: Vec<u8>, fingerprint: [u8; 32],
 )
     requires key.valid(), recorded.valid(), restores.admitted(),
 {
@@ -348,12 +361,17 @@ fn one_decision<R>(
     let recovered = address::decode(digest, id.as_slice());
     assert(recovered == Some(place));
     assert(id@ == address::wire(digest, scope.anchor) <==> scope.anchor == place);
+    let fields = body::Fields { fingerprint, namespace: owner, intent };
+    let Some(wire) = storage::record(payload.as_slice(), payload.len(), fields) else {
+        assert(body::size(payload@.len() as u64, fields) > isize::MAX);
+        return;
+    };
     let rows: [Event<Recorded<R>, ()>; 1] = [
         Event {
             op: Operation::Put(Recorded {
                 id, digest, column_key, column_namespace,
-                key: encoded, issuer, namespace: owner,
-                position: claimed.0, time: claimed.1, frameless, intent, answer,
+                key: encoded, issuer, wire, payload,
+                position: claimed.0, time: claimed.1, frameless, answer,
             }),
             position, system_time: time, lower: i64::MIN, upper: i64::MAX,
         },

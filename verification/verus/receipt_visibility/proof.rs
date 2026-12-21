@@ -5,6 +5,17 @@ extern crate self as rtdb_value;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_typed;
 
+#[path = "../../../rust/crates/value/src/varint.rs"]
+mod varint;
+
+#[path = "../../../rust/crates/value/src/submessage.rs"]
+mod submessage;
+
+#[path = "../../../rust/crates/tx/src/transact/receipts/body.rs"]
+mod body;
+
+mod storage;
+
 #[path = "../../../rust/crates/value/src/id/place.rs"]
 mod place;
 

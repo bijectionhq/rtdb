@@ -67,6 +67,39 @@ fn a_stored_receipt_survives_its_row_encoding() {
     assert_eq!(decoded.receipt_namespace, Some([1; 32]));
 }
 
+#[test]
+fn each_receipt_body_has_the_single_outer_encoding_written_by_its_schema() -> Result<()> {
+    use rtdb_format::log_record::AlignedRecordFacts;
+
+    let mut original = stored(&[4; 16]);
+    for namespace in [None, Some([5; 32])] {
+        for intent in [None, Some([7; 32])] {
+            original.receipt_namespace = namespace;
+            original.publication_intent = intent;
+            let schema = crate::family::proto::StoredReceipt {
+                receipt: Some(super::outcome::receipt(&original.receipt)?),
+                fingerprint: Some(original.fingerprint.to_vec()),
+                receipt_namespace: namespace.map(|value| value.to_vec()),
+                publication_intent: intent.map(|value| value.to_vec()),
+            };
+            let bytes = original.encode()?;
+            assert_eq!(bytes, schema.encode_to_vec());
+            let reopened = StoredReceipt::decode(&bytes, original.anchor, &AlignedRecordFacts)?;
+            assert_eq!(reopened.receipt, original.receipt);
+            assert_eq!(reopened.fingerprint, original.fingerprint);
+            assert_eq!(reopened.receipt_namespace, namespace);
+            assert_eq!(reopened.publication_intent, intent);
+            for suffix in [&[18, 32][..], &[42, 32][..]] {
+                let mut repeated_or_unknown = bytes.clone();
+                repeated_or_unknown.extend_from_slice(suffix);
+                repeated_or_unknown.extend_from_slice(&[0; 32]);
+                assert!(StoredReceipt::decode(&repeated_or_unknown, original.anchor, &AlignedRecordFacts).is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
@@ -165,6 +198,14 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     let mut message = crate::family::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
     assert_eq!(message.receipt.as_ref().unwrap().key.as_deref(), Some(original.receipt.key.as_bytes()));
     assert_eq!(message.encode_to_vec(), frozen);
+    let mut overlong = frozen.clone();
+    overlong[1] |= 0x80;
+    overlong.insert(2, 0);
+    assert!(StoredReceipt::decode(&overlong, original.anchor, &AlignedRecordFacts).is_err());
+    let mut reversed = frozen.clone();
+    let fields = reversed.len() - 2 * 34;
+    reversed[fields..].rotate_left(34);
+    assert!(StoredReceipt::decode(&reversed, original.anchor, &AlignedRecordFacts).is_err());
     message.fingerprint = None;
     let fingerprintless = message.encode_to_vec();
     assert_eq!(StoredReceipt::decode(&fingerprintless, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code,

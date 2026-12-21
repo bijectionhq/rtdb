@@ -1,6 +1,6 @@
 //! Lift a selected adapter receipt through both validation steps, the
-//! restore lookup and the real publication judge. The body decoder and
-//! position-indexed restore lookup supply the two input projections.
+//! canonical StoredReceipt decoder and publication judge. The inner
+//! Receipt decoder and restore lookup supply the remaining projections.
 
 use super::*;
 use judge_step::ReceiptStep;
@@ -89,14 +89,33 @@ pub(super) struct Recorded<R> {
     pub(super) digest: [u8; 16],
     pub(super) column_key: Vec<u8>,
     pub(super) column_namespace: Option<[u8; 32]>,
+    pub(super) wire: Vec<u8>,
+    /// Bytes for which the inner decoder supplies these projections.
+    pub(super) payload: Vec<u8>,
     pub(super) key: Vec<u8>,
     pub(super) issuer: [u8; 16],
-    pub(super) namespace: Option<[u8; 32]>,
     pub(super) position: u64,
     pub(super) time: Timestamp,
     pub(super) frameless: bool,
-    pub(super) intent: Option<[u8; 32]>,
     pub(super) answer: R,
+}
+
+struct Opened<'a, R> {
+    fields: body::Fields,
+    position: u64,
+    time: Timestamp,
+    frameless: bool,
+    answer: &'a R,
+}
+
+impl<R> Recorded<R> {
+    spec fn opened(&self) -> Opened<'_, R> {
+        Opened {
+            fields: body::parse(self.wire@).unwrap().1,
+            position: self.position, time: self.time, frameless: self.frameless,
+            answer: &self.answer,
+        }
+    }
 }
 
 /// The selected database and physical namespace, including the path
@@ -115,17 +134,29 @@ impl<'a> Scope<'a> {
         &&& body.column_key@ == key
         &&& body.column_namespace == self.namespace
         &&& body.key@ == key
-        &&& body.namespace == self.namespace
+        &&& body::parse(body.wire@) matches Some((payload, fields)) &&
+            payload == body.payload@ && fields.namespace == self.namespace
         &&& self.local == body.issuer || ancestry::inherited(self.ancestors@, body.issuer, body.position)
     }
 
-    fn accepts<R>(self, key: &[u8], body: &Recorded<R>) -> (ok: bool)
-        ensures ok == self.identifies(key@, *body),
+    fn accepts<'b, R>(self, key: &[u8], body: &'b Recorded<R>) -> (out: Option<Opened<'b, R>>)
+        ensures out == if self.identifies(key@, *body) { Some(body.opened()) } else { None },
     {
-        let Some(place) = address::decode(body.digest, body.id.as_slice()) else { return false; };
-        retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace)
-            && retained::same_slot(key, self.namespace, body.key.as_slice(), body.namespace)
-            && ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position)
+        let place = address::decode(body.digest, body.id.as_slice())?;
+        if !retained::same_row(self.anchor, key, self.namespace, place, body.column_key.as_slice(), body.column_namespace) {
+            return None;
+        }
+        let (payload, fields) = body::decode(body.wire.as_slice())?;
+        let known = payload == body.payload.as_slice();
+        proof { if known { assert(payload@ =~= body.payload@); } }
+        if !known || !retained::same_slot(key, self.namespace, body.key.as_slice(), fields.namespace)
+            || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, body.issuer, body.position) {
+            return None;
+        }
+        Some(Opened {
+            fields, position: body.position, time: body.time, frameless: body.frameless,
+            answer: &body.answer,
+        })
     }
 }
 
@@ -150,7 +181,7 @@ pub(super) open spec fn expected<'a, R>(
                 Err(Invalid::Origin)
             } else if mask(cells.position) {
                 Ok(ReceiptStep::RetryUnverifiable { position })
-            } else if cells.intent == Some(intent) {
+            } else if body::parse(cells.wire@).unwrap().1.intent == Some(intent) {
                 Ok(ReceiptStep::Replay(&cells.answer))
             } else {
                 Ok(ReceiptStep::KeyConflict)
@@ -202,18 +233,18 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
     requires projects(expire, expiry), observes(lookup, mask),
     ensures out == expected_at(version, intent, key_horizon, expiry, mask, scope, key@),
 {
-    let decode = |row: &'a Recorded<R>| -> (out: Result<&'a Recorded<R>, Invalid>)
-        ensures out == if scope.identifies(key@, *row) { Ok(row) } else { Err(Invalid::Identity) },
+    let decode = |row: &'a Recorded<R>| -> (out: Result<Opened<'a, R>, Invalid>)
+        ensures out == if scope.identifies(key@, *row) { Ok(row.opened()) } else { Err(Invalid::Identity) },
     {
-        if scope.accepts(key, row) { Ok(row) } else { Err(Invalid::Identity) }
+        if let Some(record) = scope.accepts(key, row) { Ok(record) } else { Err(Invalid::Identity) }
     };
     let raw = retained::from_read(version, decode)?;
     assert(version matches Some(ReceiptVersion::Body { cells, position, system_time }) ==>
-        scope.identifies(key@, *cells) && raw == Some(Retained::Body((cells, position, system_time))));
+        scope.identifies(key@, *cells) && raw == Some(Retained::Body((cells.opened(), position, system_time))));
     let checked = match raw {
         None => None,
         Some(row) => {
-            let origin = |item: (&'a Recorded<R>, u64, Timestamp)| -> (out: Result<&'a Recorded<R>, Invalid>)
+            let origin = |item: (Opened<'a, R>, u64, Timestamp)| -> (out: Result<Opened<'a, R>, Invalid>)
                 ensures out == if item.0.position == item.1 && item.0.time == item.2 {
                     Ok(item.0)
                 } else {
@@ -229,7 +260,7 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
             let decoded = row.try_map(origin)?;
             assert(row matches Retained::Body((cells, position, system_time)) ==>
                 cells.position == position && cells.time == system_time && decoded == Retained::Body(cells));
-            let undo = |body: &&'a Recorded<R>| -> (mark: (bool, u64, Timestamp))
+            let undo = |body: &Opened<'a, R>| -> (mark: (bool, u64, Timestamp))
                 ensures mark == (mask(body.position), body.position, body.time),
             {
                 (lookup(body.position), body.position, body.time)
@@ -238,7 +269,7 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
             assert(decoded matches Retained::Body(cells) ==> masked == if mask(cells.position) {
                 Retained::Redacted { position: cells.position, system_time: cells.time }
             } else { decoded });
-            let recorded = |body: &&'a Recorded<R>| -> (out: Timestamp)
+            let recorded = |body: &Opened<'a, R>| -> (out: Timestamp)
                 ensures out == body.time,
             {
                 body.time
@@ -261,24 +292,24 @@ fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
         None => None,
         Some(row) => Some(row.as_ref()),
     };
-    let project = |body: &&'a Recorded<R>| -> (pair: (Option<[u8; 32]>, &'a R))
-        ensures pair == (body.intent, &body.answer),
+    let project = |body: &Opened<'a, R>| -> (pair: (Option<[u8; 32]>, &'a R))
+        ensures pair == (body.fields.intent, body.answer),
     {
-        (body.intent, &body.answer)
+        (body.fields.intent, body.answer)
     };
     proof {
         if let Some(Retained::Body(body)) = &borrowed {
-            if let Some(bytes) = body.intent {
-                if judge_step::agrees(body.intent, intent) {
+            if let Some(bytes) = body.fields.intent {
+                if judge_step::agrees(body.fields.intent, intent) {
                     assert(bytes =~= intent);
                 }
             }
-            assert(judge_step::agrees(body.intent, intent) == (body.intent == Some(intent)));
+            assert(judge_step::agrees(body.fields.intent, intent) == (body.fields.intent == Some(intent)));
         }
     }
     let result = retained::publication(borrowed, intent, project);
-    assert(borrowed matches Some(Retained::Body(body)) ==> result == if body.intent == Some(intent) {
-        ReceiptStep::Replay(&body.answer)
+    assert(borrowed matches Some(Retained::Body(body)) ==> result == if body.fields.intent == Some(intent) {
+        ReceiptStep::Replay(body.answer)
     } else { ReceiptStep::KeyConflict });
     Ok(result)
 }
