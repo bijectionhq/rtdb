@@ -46,6 +46,10 @@ Both heap and sorted run call `batches::cutoff_precedes` on occurrence offset pl
 A strictly earlier primary key wins even with a non-IID secondary order.
 For example, at cutoff score eight an unread seven cannot enter, but an unread eight with a smaller ascending secondary key can.
 Only the sole same-direction IID tail can use the bound IID to settle equality.
+A projection, rename or extension may introduce a binary alias named `_iid`.
+`BatchProject` and `BatchExpressions` forward only the primary bound because the name and width cannot establish source identity.
+A parallel `BatchFilter` with queued output withholds even the primary bound.
+An input frontier of seven can coexist with a queued nine that still beats the delivered eight.
 Missing or nonfinite numeric evidence leaves the exact scan running.
 A stopped SQL prefix supplies no evidence that the next page is empty.
 Retry from the last received position requires the same admitted cut, order and scoring inputs.

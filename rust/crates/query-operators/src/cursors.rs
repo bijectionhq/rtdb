@@ -60,6 +60,15 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
     }
 }
 
+/// Projection preserves the translated primary order only. A binary
+/// output named _iid can be an alias for an unrelated expression.
+pub(crate) fn projected_bound(input: &dyn BatchCursor, preserve: bool) -> Option<rtdb_value::order::OrderBound> {
+    if !preserve { return None; }
+    let mut bound = input.remaining()?;
+    bound.iid = None;
+    Some(bound)
+}
+
 pub struct BatchProject {
     input: BoxBatchCursor,
     positions: Arc<[usize]>,
@@ -73,7 +82,7 @@ impl BatchProject {
     pub fn shared(input: BoxBatchCursor, positions: Arc<[usize]>, memory: Arc<MemoryBudget>) -> Self {
         Self { input, positions, memory, preserving_remaining: false }
     }
-    /// Forwards `input.remaining()` when the order key survives this projection (Pass K §2, K-15).
+    /// Forwards the primary bound without IID provenance when the order key survives.
     pub fn preserving_remaining(mut self, preserve: bool) -> Self {
         self.preserving_remaining = preserve;
         self
@@ -88,7 +97,7 @@ impl BatchCursor for BatchProject {
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        self.preserving_remaining.then(|| self.input.remaining()).flatten()
+        projected_bound(self.input.as_ref(), self.preserving_remaining)
     }
 }
 
@@ -107,12 +116,12 @@ mod remaining_tests {
 
     #[test]
     fn batch_project_forwards_remaining_only_when_order_key_survives() {
-        let bound = OrderBound::new(OrderKey::Int(42), None, Direction::ASC_NULLS_LAST);
+        let bound = OrderBound::new(OrderKey::Int(42), Some(rtdb_value::id::Iid([5; 16])), Direction::ASC_NULLS_LAST);
         let memory = MemoryBudget::new(1 << 16);
         let dropped = BatchProject::new(Box::new(BoundedInput(Some(bound.clone()))), vec![0], Arc::clone(&memory));
         assert_eq!(dropped.remaining(), None);
         let preserved = BatchProject::new(Box::new(BoundedInput(Some(bound.clone()))), vec![0], memory)
             .preserving_remaining(true);
-        assert_eq!(preserved.remaining(), Some(bound));
+        assert_eq!(preserved.remaining(), Some(OrderBound { iid: None, ..bound }));
     }
 }

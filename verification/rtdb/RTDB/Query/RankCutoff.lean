@@ -197,6 +197,16 @@ theorem an_equal_key_without_a_bound_iid_never_stops (descending : Bool)
     (rowIid : Option Nat) : ¬ rowBefore descending .eq rowIid none := by
   cases rowIid <;> simp [rowBefore]
 
+/-- Real descending IIDs 9 then 5 can project to 6 then 10.
+Retaining the original bound of 5 would discard the projected winner. -/
+theorem projection_alias_and_pending_controls :
+    rowBefore true .eq (some 9) (some 5) ∧
+    rowBefore true .eq (some 6) (some 5) ∧
+    ¬ rowBefore true .eq (some 6) (some 10) ∧
+    ¬ rowBefore true .eq (some 6) none ∧
+    canStop 8 none (some 7) = true ∧ canStop 8 (some 9) (some 7) = false := by
+  simp [rowBefore, iidBefore, canStop, boundIsLower, scoreKey]
+
 theorem a_strictly_earlier_iid_stops_on_an_equal_key (descending : Bool) (row bound : Nat)
     (before : iidBefore descending row bound) :
     rowBefore descending .eq (some row) (some bound) :=

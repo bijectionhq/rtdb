@@ -132,6 +132,8 @@ rule SortWithBoundStatistics {
     -- Both heap and sorted run compare the worst required occurrence against pending and unread work.
     -- A strictly better primary key settles any tail order.
     -- At equality only a known, strictly earlier IID in the supported direction can settle a single IID tail.
+    -- A projection or rename discards IID evidence, even for an output with the same name and width.
+    -- A residual filter with queued output withholds the entire upstream bound until its queue drains.
     -- Absent or nonfinite numeric bounds require continued exact evaluation or refusal.
     -- Equal score alone cannot settle a secondary sort or justify skipping another page.
     when: SearchScoreOrdered(evaluated, ordered)

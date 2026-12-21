@@ -835,6 +835,21 @@ class ReadShellTests(ShellCase):
             "let cutoff = self.heap[0];", ("let cutoff = self.heap[1];",),
         )
 
+        self.check_rejected_replacements(
+            "sort-cutoff", "a position projection cannot certify a source IID",
+            "bound.iid = None;", ("",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "queued residuals withhold the input bound",
+            "if self.pending.is_empty() { self.input.remaining() } else { None }",
+            ("self.input.remaining()",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "expression projection also drops the IID",
+            "crate::cursors::projected_bound(self.input.as_ref(), self.preserving_remaining)",
+            ("self.input.remaining()",),
+        )
+
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (

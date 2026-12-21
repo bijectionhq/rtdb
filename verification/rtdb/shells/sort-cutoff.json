@@ -15,6 +15,19 @@
       }
     },
     {
+      "paths": ["rust/crates/query-operators/src/cursors.rs"],
+      "require": {
+        "a position projection cannot certify a source IID": "(?s)let mut bound = input\\.remaining\\(\\)\\?;\\s*bound\\.iid = None;\\s*Some\\(bound\\).*?projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.preserving_remaining\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/query-operators/src/expressions.rs"],
+      "require": {
+        "queued residuals withhold the input bound": "if self\\.pending\\.is_empty\\(\\) \\{ self\\.input\\.remaining\\(\\) \\} else \\{ None \\}",
+        "expression projection also drops the IID": "crate::cursors::projected_bound\\(self\\.input\\.as_ref\\(\\), self\\.preserving_remaining\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/query-operators/src/sort/top_k.rs"],
       "require": {
         "the full heap uses its worst surviving occurrence": "(?s)cutoff_precedes\\(plan, &self\\.key_columns, shape, self\\.limit, self\\.heap\\.len\\(\\), bound, \\|_\\| \\{\\s*let cutoff = self\\.heap\\[0\\];"

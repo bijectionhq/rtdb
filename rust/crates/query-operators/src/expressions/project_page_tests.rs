@@ -46,6 +46,38 @@ fn invalid_pattern() -> Expr {
 }
 
 #[tokio::test]
+async fn pending_filter_rows_hide_the_suffix_and_projection_forgets_its_iid() {
+    use rtdb_value::{id::Iid, order::{Direction, OrderBound, OrderKey}};
+
+    struct Suffix(OrderBound);
+    #[async_trait]
+    impl BatchCursor for Suffix {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(None) }
+        fn remaining(&self) -> Option<OrderBound> { Some(self.0.clone()) }
+    }
+
+    let execution = execution();
+    let memory = execution.context.memory();
+    let bound = OrderBound::new(OrderKey::Int(7), Some(Iid([5; 16])), Direction::DESC_NULLS_LAST);
+    let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
+    let mut filter = BatchFilter::new(Box::new(Suffix(bound.clone())), schema.clone(),
+        Expr::Literal(Value::Bool(true)), execution.clone()).unwrap();
+    for score in [8, 9] {
+        filter.pending.push_back(ColumnBatch::from_rows(&[vec![Value::I64(score)]], memory).unwrap());
+    }
+    for score in [8, 9] {
+        assert_eq!(filter.remaining(), None);
+        let batch = filter.next_batch().await.unwrap().unwrap();
+        assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(score));
+    }
+    assert_eq!(filter.remaining(), Some(bound.clone()));
+    let projection = BatchExpressions::new(Box::new(filter), schema.clone(),
+        vec![schema.fields()[0].expression(), Expr::Literal(Value::FixedSizeBinary(vec![6; 16]))],
+        execution).unwrap().preserving_remaining(true);
+    assert_eq!(projection.remaining(), Some(OrderBound { iid: None, ..bound }));
+}
+
+#[tokio::test]
 async fn cancelled_filter_cannot_report_exhaustion_or_deliver_a_queued_morsel() {
     for queued in [false, true] {
         let execution = execution();

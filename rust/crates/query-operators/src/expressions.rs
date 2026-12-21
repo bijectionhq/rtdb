@@ -206,7 +206,8 @@ impl BatchCursor for BatchFilter {
     }
 
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        self.input.remaining()
+        // The input has already advanced past every queued output morsel.
+        if self.pending.is_empty() { self.input.remaining() } else { None }
     }
 }
 
@@ -395,7 +396,7 @@ impl BatchExpressions {
         self
     }
 
-    /// Forwards `input.remaining()` when the order key survives this projection (Pass K §2, K-15).
+    /// Forwards the primary bound without IID provenance when the order key survives.
     pub fn preserving_remaining(mut self, preserve: bool) -> Self {
         self.preserving_remaining = preserve;
         self
@@ -448,7 +449,7 @@ impl BatchCursor for BatchExpressions {
     }
 
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
-        self.preserving_remaining.then(|| self.input.remaining()).flatten()
+        crate::cursors::projected_bound(self.input.as_ref(), self.preserving_remaining)
     }
 }
 
