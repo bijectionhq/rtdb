@@ -27,6 +27,7 @@
 -- Eligibility alone supplies neither route authority nor a valid ordering turn.
 -- A boundary root includes the frozen material and receipt pages at the covered tip.
 -- In the single-table projection the packed output names its last data version separately from the covered control tip.
+-- Its replacement consumes the boundary file and adjacent tail, retaining the removed lifetime and allocating distinct catalog pages for the new cut.
 -- Direct retry reads the occupied slot, comparison fingerprint, outcome, units, version, time and floor without reconstructing the canonical request.
 -- A substitution that preserves all retry rows but loses an application effect changes the packed output.
 -- An unreadable optional sketch retains its reference, while a missing live data file prevents opening the packed output.

@@ -18,7 +18,7 @@ abbrev Encoding := Codecs (Nat × Nat) Nat Nat Nat Nat File Nat
 /-- One packed table in this projection. Page names are in the catalog space,
 separate from file names. The scalar is the last data version, not the log cut. -/
 def tree (db through table : Nat) (f : File) : Tree :=
-  ⟨(db, through), [⟨(table, f.last), 0, [⟨0, 1, f⟩]⟩]⟩
+  ⟨(db, through), [⟨(table, f.last), 2 * through, [⟨0, 2 * through + 1, f⟩]⟩]⟩
 
 def tables (t : Tree) := t.tables.map fun slot => slot.key.1
 
@@ -31,37 +31,43 @@ def identity (hash : Bytes → Nat) (enc : Encoding) (t : Tree) : Writer.RootLif
 The ordinary, unforked flush carries neither a parent pin nor inherited debt.
 The certificate still binds the whole encoded object separately. -/
 def frozen (hash : Bytes → Nat) (enc : Encoding) (t : Tree) (lastMasking : Nat) : Header Nat :=
-  ⟨t.metadata.2, t.metadata.2 + HistoryA.basis.offset, min lastMasking t.metadata.2, (identity hash enc t).digest, []⟩
+  ⟨t.metadata.2, t.metadata.2 + 40, min lastMasking t.metadata.2, (identity hash enc t).digest, []⟩
 
-/-- Whole-tail output in the single-table projection. The publication
-at physical 13 has logical version 53 and freezes data through 48.
-This projects away the intermediate file layout of the boundary flush. -/
+/-- The boundary flush at logical 49 covers the predecessor through 46.
+The second publication at 53 replaces that file and absorbs the adjacent
+tail through 48. Both receipt positions survive in the catalog fold. -/
+def predecessor (digest : Nat) : File := ⟨1, digest, 1, 42, 46, true⟩
+
+def boundaryOutput (digest : Nat) : Repr.Catalog.Publication :=
+  ⟨46, [], some ⟨0, 46⟩, [predecessor digest], none, none⟩
+
+def before (digest : Nat) := Repr.Catalog.applyPublication {} 49 (boundaryOutput digest)
+
 def output (f : File) : Repr.Catalog.Publication :=
-  ⟨51, [], some ⟨0, f.last⟩, [f], none, none⟩
+  ⟨51, [1], some ⟨46, f.last⟩, [f], none, none⟩
 
-def hot (f : File) := Repr.Catalog.applyPublication {} 53 (output f)
+def hot (old : Nat) (f : File) :=
+  Repr.Catalog.applyPublication (before old) 53 (output f)
 
-theorem admitted (f : File) (last : f.last = 48) :
-    Repr.Catalog.publish {} 53 (output f) = (hot f, .applied) := by
-  have ok : Repr.Catalog.decide {} 53 (output f) = .applied := by
-    unfold output
-    rw [last]
-    rfl
-  unfold Repr.Catalog.publish
-  rw [ok]
-  rfl
+theorem admitted (old current : Nat) :
+    let f : File := ⟨2, current, 2, 42, 48, true⟩
+    Repr.Catalog.publish {} 49 (boundaryOutput old) = (before old, .applied) ∧
+    Repr.Catalog.publish (before old) 53 (output f) = (hot old f, .applied) ∧
+    (hot old f).life = [⟨predecessor old, 49, some 53⟩, ⟨f, 53, none⟩] ∧
+    (hot old f).live = [f] :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- A proof-side view of the one-file output, independent of any register.
 Its receipt directory is richer than the comparison rows kept on media. -/
-def image {V A : Type} (f : File) (xs : List (Chunk V A)) : Image A :=
-  ⟨⟨⟨hot f, []⟩, [], []⟩,
+def image {V A : Type} (old : Nat) (f : File) (xs : List (Chunk V A)) : Image A :=
+  ⟨⟨⟨hot old f, []⟩, [], []⟩,
     Retained.project (events xs)⟩
 
-theorem closure {V A : Type} (xs : List (Chunk V A)) (db : Nat) (f : File)
+theorem closure {V A : Type} (xs : List (Chunk V A)) (db old : Nat) (f : File)
     (hash : Bytes → Nat) (enc : Encoding) (mark : Nat) (objects : Repr.Catalog.Cold.Objects) :
     let t := tree db 11 1 f
     let h := frozen hash enc t mark
-    let s := image f xs
+    let s := image old f xs
     (identity hash enc t).through = 11 ∧ tables t = [1] ∧
     HistoryA.basis.version h.through = some h.frontier ∧ h.mask ≤ h.through ∧
     h.owed = s.material.owed ∧ s.material.pins = [] ∧
