@@ -14,23 +14,47 @@ noncomputable section
 set_option maxRecDepth 16384
 set_option maxHeartbeats 8000000
 
-/-- Stable identities of one captured upload basis and two wall-clock samples.
-The tip token distinguishes seals even at the same physical end. -/
-structure Capture where
-  tip : Nat
-  meta : Nat
-  catalog : Nat
+/-- Two observations of the cut and the completed IO attributed to this upload.
+Tip, metadata and catalog tokens denote identities, not content equality.
+Their provenance and the authenticity of the receipt log are external. -/
+structure Capture (db : Compose.DatabaseId) (through : Nat) (file : Repr.Catalog.File)
+    (upload : Upload) where
+  basis : TableCommit.Basis
+  cut : basis.cutAt = through + 1
+  lineage : basis.erase = upload.planned
+  pending : Option TableCommit.Basis
+  same : pending = some basis
   issued : Nat
+  receipts : List TableCommit.Receipt
+  recorded : receipts = TableCommit.effects ⟨db, basis, issued⟩ through file
   checked : Nat
   ordered : issued ≤ checked
   finite : issued + 900000000 < 2 ^ 63
   timely : checked + 300000000 < issued + 900000000
 
+def Capture.work {db : Compose.DatabaseId} {through : Nat} {file : Repr.Catalog.File}
+    {upload : Upload} (c : Capture db through file upload) (current : Current)
+    (grant : Eligible current db ⟨0, 2⟩ 2) : TableCommit.Work through file where
+  db := db
+  current := current
+  grant := grant
+  basis := c.basis
+  cut := c.cut
+  pending := c.pending
+  same := c.same
+  issued := c.issued
+  done := c.receipts
+  recorded := c.recorded
+  checked := c.checked
+  ordered := c.ordered
+  finite := c.finite
+  timely := c.timely
+
 variable {R : Type}
 
 /-- The selected branch retains the delivered serving grant from B at every send.
-The observations are external. Writer replay, reservations and table effects
-below are constructed in the model, with no inference of physical IO. -/
+Writer replay and reservations are constructed in the model.
+The two captured bases and scoped storage observations are external. -/
 structure Environment (m : Material R) (db : Compose.DatabaseId) where
   database : m.db = 1
   grants : Nat → Current
@@ -38,12 +62,12 @@ structure Environment (m : Material R) (db : Compose.DatabaseId) where
   fresh : retired < 2
   delivery : grants 8 db ⟨0, 2⟩ 2 = grant (.live (.serving retired) none) .serving
   retained : ∀ i, i < 7 → grants (9+i) db ⟨0, 2⟩ 2 = grants 8 db ⟨0, 2⟩ 2
-  first : Capture
   firstMark : Nat
   early : Upload
+  first : Capture db 6 (predecessor m.oldDigest) early
   tailDigest : Nat
-  second : Capture
   late : Upload
+  second : Capture db 11 (TableCommit.packedFile m.fileDigest) late
   firstOrdered : first.checked ≤ early.issued
   calls : Delivery db early second.issued
   secondOrdered : second.checked ≤ late.issued
@@ -86,15 +110,23 @@ theorem through : Through e.samples db :=
   e.continuation.through ⟨e.retired, e.delivery, e.fresh⟩
 
 def firstTable : TableCommit.First m.oldDigest :=
-  ⟨TableCommit.Work.ofSamples db (e.grants 9) (e.through 0 (by decide)).eligible
-    e.first.tip e.first.meta e.first.catalog e.early.planned e.first.issued e.first.checked
-    e.first.ordered e.first.finite e.first.timely⟩
+  ⟨e.first.work (e.grants 9) (e.through 0 (by decide)).eligible⟩
 
 def secondTable : TableCommit.Second m.oldDigest m.fileDigest :=
   SecondPublication.table m.oldDigest m.fileDigest e.tailDigest
-    (TableCommit.Work.ofSamples db (e.grants 13) (e.through 4 (by decide)).eligible
-      e.second.tip e.second.meta e.second.catalog e.late.planned e.second.issued e.second.checked
-      e.second.ordered e.second.finite e.second.timely)
+    (e.second.work (e.grants 13) (e.through 4 (by decide)).eligible)
+
+/-- Reuse the exact grant, clock and position while varying the read at commit.
+Even all three completed effects cannot rescue an overtaken basis. -/
+theorem intervening (other : Option TableCommit.Basis) (moved : other ≠ some e.first.basis) :
+    let attempt := fun pending receipts =>
+      TableCommit.commitTables e.firstTable.reserve e.firstTable.work.grant e.first.basis
+        pending e.first.issued e.first.checked {} receipts (TableCommit.boundaryUpload m.oldDigest)
+    attempt e.first.pending e.first.receipts = some e.firstTable.entry ∧
+      attempt e.first.pending [] = none ∧ attempt other e.first.receipts = none :=
+  ⟨e.firstTable.committed, e.firstTable.separation.2.1,
+    (e.firstTable.work.blocked e.firstTable.reserve {} (TableCommit.boundaryUpload m.oldDigest)
+      other moved).1⟩
 
 end Environment
 
@@ -116,8 +148,8 @@ def produce (m : Material R) (db : Compose.DatabaseId) (env : Environment m db) 
   firstMark := env.firstMark
   early := env.early
   late := env.late
-  firstBasis := rfl
-  secondBasis := rfl
+  firstBasis := env.first.lineage
+  secondBasis := env.second.lineage
   firstOrdered := env.firstOrdered
   delivery := env.calls
   secondOrdered := env.secondOrdered
