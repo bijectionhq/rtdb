@@ -3845,8 +3845,7 @@ private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opene
 theorem checkpointPagesA_selected (registration : RegistrationA V) (xs : Chunk V A) :
     checkpointPagesA row registration.observed xs = some (writePages (initialA xs)) := by
   change registration.observed.winner.bind (storeA row registration.observed xs).pages = _
-  rw [registration.promoted]
-  rfl
+  rw [registration.promoted] <;> rfl
 
 /-- Even a faithful register restoration and the same catalog pages cannot
 replace the certified object. X-8 must keep the actual lookup readable. -/
