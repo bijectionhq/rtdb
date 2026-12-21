@@ -1006,6 +1006,8 @@ rule ReactionToSegmentFenced {
 -- The node residency that seated the writer reads that lifecycle only through its projection `SeatOccupancy` (`WriterStatus::occupancy`), never by re-deriving it from the serving role.
 -- Every failure on the seat ends in withdrawal or in an explicit retry: a definite fence or authorization refusal, a recovery that observes the fence or a moved head, a roll that installed its fresh segment and then failed before its boundary cut, a park's fence and a shutdown withdraw the writer; an interrupted append leaves it recovering with its background retry armed.
 -- A locally withdrawn writer admits no decision or publication from its settled window before another claim attempt, even without observing a remote fence.
+-- An unchanged grant and matching writable ballot can still permit a raw transport request after local withdrawal.
+-- At each publication slot the serving occupant must belong to that same database, session and epoch.
 -- An upload that loses its final margin or erase clearance after staging can remain protected without a winner.
 -- A lost registration reply can also conceal a winner, so local withdrawal alone never decides the prior register edit.
 -- No phase strands a seat: a vacated seat is released by the residency holding it, a handed-off seat redirects to its successor, a recovering writer keeps its seat while its retry is armed, and a serving writer whose roll is in flight keeps its seat while it owes the boundary cut, which either serves with nothing owed or fails and withdraws.
