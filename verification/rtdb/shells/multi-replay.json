@@ -61,6 +61,12 @@
       }
     },
     {
+      "paths": ["rust/crates/log/src/seat.rs"],
+      "require": {
+        "the stand passes exact bases and keeps the selected segment and immediate successor": "let \\(segment, end\\) = selection::select\\(at\\.0, &self\\.segment, &self\\.tail, \\|segment\\| segment\\.genesis\\.base\\.0\\)\\?;\\s*Some\\(\\(segment, end\\.map\\(Lsn\\)\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
         "the unchanged head reads exactly one record and checks its page coordinates": "(?s)fn unchanged_tail\\(self, at: Lsn, floor: Lsn\\) -> Option<Bytes> \\{\\s*replay_order::unchanged\\(at\\.0, floor\\.0, self\\.floor\\.0, self\\.head\\.0, self\\.records, \\|position\\| position\\.0\\)\\s*\\}.*?pub async fn unchanged_tail\\(&self, at: Lsn, floor: Lsn\\).*?self\\.page\\(at, 1, commitment::OpeningPurpose::Read\\)\\.await.*?Err\\(SegmentLogError::Trimmed \\{ \\.\\. \\}\\) => return Ok\\(None\\),.*?Ok\\(page\\.unchanged_tail\\(at, floor\\)\\)"

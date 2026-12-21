@@ -22,6 +22,8 @@ use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
 use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, roll_lead};
 
+mod selection;
+
 /// The physical segment installed by the seal, as opened to the seat's registrar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegmentOpening {
@@ -337,17 +339,8 @@ impl Stand {
     /// The segment in this stand covering `at`, paired with its certified sealed end
     /// (`None` for the active segment, `Some(successor.predecessor_end())` for fenced tail segments).
     pub fn segment_holding(&self, at: Lsn) -> Option<(&SegmentRef, Option<Lsn>)> {
-        if at >= self.segment.genesis.base {
-            return Some((&self.segment, None));
-        }
-        let mut successor_end = self.segment.genesis.predecessor_end();
-        for segment in self.tail.iter().rev() {
-            if at >= segment.genesis.base {
-                return Some((segment, Some(successor_end)));
-            }
-            successor_end = segment.genesis.predecessor_end();
-        }
-        None
+        let (segment, end) = selection::select(at.0, &self.segment, &self.tail, |segment| segment.genesis.base.0)?;
+        Some((segment, end.map(Lsn)))
     }
 
     /// The oldest position the seat reads: only the writer drops a segment, and only under a checkpoint through its end.

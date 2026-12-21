@@ -687,6 +687,8 @@ rule DurablePrefixCuts {
     -- A segment's members are fixed by its genesis, so every quorum named here is a quorum of the members the append was sent to; a membership change is a seal to a new segment, whose genesis binds the predecessor's fenced end.
     -- A record scan, a replay and an unchanged-tail check therefore read lower evidence as a missing position, never as a regressed log; only a fresh head below the applied position, a repeated position or a different record at an applied position is a regression.
     -- Each retained pass resumes after the last decoded position, starting at its retained floor.
+    -- On one stand the newest segment whose base does not exceed the cursor serves the read, including ties from empty rolls.
+    -- A fenced segment ends immediately before its own successor's base, and only the active segment has no sealed end.
     -- For an ordinary retained publication, filter on through <= target and select the last surviving announcement in delivery order.
     -- Then require through >= floor - 1 at a positive floor, without falling back to an older announcement across a gap.
     -- A later announcement can supply the image at its cut without applying the announcement before its position.

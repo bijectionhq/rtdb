@@ -2240,7 +2240,10 @@ verification/verus/pin_budget/proof.rs	-	verus	retire	r-w4-query	moved to Logkee
 verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved to Logkeeper law/src/budget.rs (Verus area budget) by Phase 21 lane 15; was: Logkeeper.Budget.slots, classes (slots_admit_one, classes_admit_one)	design	retired
 rust/crates/value/src/coord/line.rs	segment_boundary	verus	keep	r-w2-fold	Distinct logical version and physical end of the recorded boundary	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	segment_boundary	verus	keep	r-w2-fold	Typed flush cut and optional logical version projection	design	active
-rust/crates/log/src/segment_log/replay_order.rs	segment_boundary	verus	keep	r-w2-fold	Checked physical successor of the sealed predecessor end	design	active
+rust/crates/log/src/seat.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the retained stand, segment bases and sealed end	design	active
+rust/crates/log/src/seat/selection.rs	segment_boundary	verus	keep	r-w2-fold	Newest segment selection and exact immediate successor end	design	active
+rust/crates/log/src/segment_log/replay_order.rs	segment_boundary	verus	keep	r-w2-fold	Physical successor, retained trim and bounded request for the selected segment	design	active
+rust/crates/log/src/segment_log/scan.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses the selected page and request bound in the scan	design	active
 rust/crates/log/src/segment_log.rs	segment_boundary	verus	keep	r-w2-fold	Caller reports exhausted physical position consistently with replay	design	active
 rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Shared segment opening, physical emission and placement, own version matching and covered, opening and pending replay	design	active
 rust/crates/value/src/position/key.rs	segment_boundary	verus	keep	r-w2-fold	Production completed key, ordering and checked conversion to the logical version	design	active
@@ -2277,8 +2280,8 @@ rust/crates/session/src/txn/standing.rs	segment_boundary	verus	keep	r-w2-fold	An
 rust/crates/cell/src/lifecycle/seats/physical.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the observed seat and receipt identity around the same status rule	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
-verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Sharp transaction position budget, exact boundary version and local key recovery	design	active
-verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Sharp transaction position budget, exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Selected segment and probe, repeated bases, sharp transaction position budget, exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Selected segment and probe, repeated bases, sharp transaction position budget, exact boundary version and local key recovery	design	active
 verification/verus/segment_boundary/proof.rs	-	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/segment_boundary/proof.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active

@@ -1242,3 +1242,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Native cases await `cargo test --locked -p rtdb-log --lib page_limit_covers_the_last_position_without_overflow` and `cargo test --locked -p rtdb-log --lib record_scan_limits_full_then_singleton_requests_at_the_last_lsn`.
   Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
   Provider compliance, the segment projection and asynchronous delivery remain separate obligations.
+- refactor(log): select the newest retained segment and its exact sealed end.
+  The native tie and terminal position case awaits `cargo test --locked -p rtdb-log --lib newest_segment_uses_its_immediate_successor_after_empty_rolls`.
+  Caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_segment_uses_the_same_stand_and_successor`.
+  The selector proof uses the supplied stand. Authority, genesis authentication and the asynchronous segment read require separate refinement.

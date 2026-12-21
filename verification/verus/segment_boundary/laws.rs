@@ -4,12 +4,69 @@ use crate::cut::{classify, opens, BoundaryError, CutReplay, FrameSegment, Mispla
 use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
 use crate::refresh::{empty_at, AfterFailure, Refresh};
+use crate::replay_order::{Pass, following, page_limit, page_start, retained_retry};
 use crate::sections::FlushCut;
 use crate::standing::{Standing, Attempt};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
 verus! {
+
+// A segment's identity is independent of its base. The newest segment
+// containing the cursor can supply the empty-page law directly. If a
+// sealed segment is punctured, only its own successor can restart us.
+fn selected_probe(
+    active: &(u64, u64), tail: &[(u64, u64)], at: u64, target: u64,
+    capacity: usize, head: u64, probe: bool,
+)
+    requires 0 < at <= target, 0 < capacity,
+{
+    let floor = if tail.is_empty() { active.0 } else { tail[0].0 };
+    let ghost project = |segment: (u64, u64)| segment.0;
+    let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
+    let located = #[verus_spec(with Ghost(project))]
+        crate::selection::select(at, active, tail, base);
+    let Some((held, end)) = located else {
+        assert(at < floor);
+        return;
+    };
+    assert(held.0 <= at);
+    assert((end is Some) <==> (at < active.0));
+    if let Some(last) = end {
+        let next = following(last);
+        assert(next is Some);
+        let successor = next.unwrap();
+        assert(at < successor);
+        let retry = retained_retry(Pass::Target(target), at - 1, target, successor, None);
+        assert((retry == Some(target)) <==> last <= target);
+    }
+    let size = page_limit(at, target, capacity);
+    assert(0 < size <= capacity);
+    assert(at + size <= target + 1);
+    if floor == 0 || floor > at || head < floor - 1 { return; }
+    let from = if at < held.0 { held.0 } else { at };
+    if size == 0 || head < from {
+        let answer = page_start(floor, head, at, probe, true);
+        assert(probe ==> answer is ProbeEnd);
+        assert(!probe ==> answer is Gap);
+    }
+}
+
+// An empty intermediate roll preserves the first position of its
+// successor. Segment identities and successor cuts still differ.
+fn repeated_segment_bases() {
+    let active = (12u64, 5u64);
+    let tail = [(2u64, 1u64), (5, 2), (5, 3), (9, 4)];
+    let ghost project = |segment: (u64, u64)| segment.0;
+    let base = |segment: &(u64, u64)| -> (n: u64) ensures n == segment.0, { segment.0 };
+    let located = #[verus_spec(with Ghost(project))]
+        crate::selection::select(5, &active, tail.as_slice(), base);
+    assert(tail@[2].0 <= 5);
+    assert(located is Some);
+    let (held, end) = located.unwrap();
+    assert(end is Some);
+    assert(held.1 == 3 && end == Some(8u64));
+}
 
 // The writer and replay agree on the physical predecessor independently
 // of the logical offset, installed root, and boundary payload.

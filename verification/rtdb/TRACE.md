@@ -1386,6 +1386,14 @@ The numerical links do not translate callback contracts or the ordering relation
 
 ## Retained pass scheduling
 
+`Stand::segment_holding` projects the bases of the active segment and retained tail into `selection::select`.
+The newest eligible segment wins, including ties after empty rolls.
+Its end is absent for the active segment and otherwise exactly one before the immediate successor's base.
+Missing selection means every retained base exceeds the request.
+The `segment_boundary` proof `selected_probe` connects the located base, page limit, next position after puncture and trim decision.
+`repeated_segment_bases` checks both identity and end after a repeated base.
+The projection still depends on the stand being the intended authenticated snapshot.
+
 `SegmentLog::read_retained_prefix` derives the next position from the actual decoded prefix.
 The `Pass` value carries the required cut directly.
 The `fold` Verus harness composes `retained_span`, `retained_next` and `retained_retry` with the production page and record decisions over arbitrary finite replies.

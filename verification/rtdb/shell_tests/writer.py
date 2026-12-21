@@ -2151,6 +2151,19 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, (replacement,))
 
+    def test_retained_segment_uses_the_same_stand_and_successor(self):
+        for original, mutant in (
+            ("selection::select(at.0, &self.segment, &self.tail, |segment| segment.genesis.base.0)?",
+             "selection::select(at.0, &self.segment, &[], |segment| segment.genesis.base.0)?"),
+            ("selection::select(at.0, &self.segment, &self.tail, |segment| segment.genesis.base.0)?",
+             "selection::select(at.0, &self.segment, &self.tail, |_| self.segment.genesis.base.0)?"),
+            ("Some((segment, end.map(Lsn)))", "Some((segment, None))"),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "the stand passes exact bases and keeps the selected segment and immediate successor",
+                original, (mutant,),
+            )
+
     def test_retained_replay_requires_every_evidenced_position(self):
         for original, mutant in (
             ("Span::Through(n) => self.records_for_replay(Lsn(from)..=Lsn(n)),", "Span::Through(_) => self.probe_for_replay(Lsn(from)),"),
