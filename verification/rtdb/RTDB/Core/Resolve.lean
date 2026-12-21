@@ -2161,3 +2161,202 @@ theorem non_idempotent_application :
   decide
 
 end RTDB.Core.Resolve.Retained
+
+namespace RTDB.Core.Resolve.Retained
+
+variable {A E S : Type}
+
+/-- Cut the decoded owner stream, not the physical log at a purported event count. -/
+theorem owner_append (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E)
+    (xs ys : List (Event A)) :
+    (ownerMachine root m writes).run (xs ++ ys) =
+      ys.foldl (ownerMachine root m writes).apply ((ownerMachine root m writes).run xs) := by
+  simp only [Machine.run, List.foldl_append]
+
+/-- The step gets the actual decomposition of the fixed history, so a producer
+can be inverted at this occurrence even when the same value occurs elsewhere. -/
+theorem owner_induction (root : State A) (m : Machine S (Tx A × E)) (writes : A → List E)
+    (es : List (Event A)) (P : List (Event A) → State A × S → Prop)
+    (start : P [] (root, m.init))
+    (advance : ∀ xs e ys, es = xs ++ e :: ys →
+      P xs ((ownerMachine root m writes).run xs) →
+      P (xs ++ [e]) ((ownerMachine root m writes).apply ((ownerMachine root m writes).run xs) e)) :
+    P es ((ownerMachine root m writes).run es) := by
+  suffices go : ∀ ys xs, es = xs ++ ys → P xs ((ownerMachine root m writes).run xs) →
+      P es ((ownerMachine root m writes).run es) from go es [] rfl start
+  intro ys
+  induction ys with
+  | nil =>
+    intro xs splitAt prior
+    rw [List.append_nil] at splitAt
+    rw [splitAt]
+    exact prior
+  | cons e ys ih =>
+    intro xs splitAt prior
+    apply ih (xs ++ [e]) (by simpa only [List.append_assoc, List.singleton_append] using splitAt)
+    rw [owner_append]
+    exact advance xs e ys splitAt prior
+
+/-- Unit decrement with inclusive lower bound one. This is the single-cell
+bounded alternative, with no external index or cached eligibility test. -/
+def reserve (stock : Int64) : Option Int64 :=
+  BoundedAdd.apply ⟨-1, 1, Int64.maxValue⟩ stock
+
+def reserveDecision (stock : Int64) : Decision (Option Int64) :=
+  .applied (reserve stock)
+
+/-- The selected concrete put supplies the after-value. An empty arm carries
+no put. The retained answer here projects only this cell of the selected arm. -/
+def stockMachine (root : State (Option Int64)) (initial : Int64) :
+    Machine (State (Option Int64) × Int64) (Event (Option Int64)) :=
+  ownerMachine root ⟨initial, fun _ pair => pair.2⟩ Option.toList
+
+/-- Construct the turn after fresh reserve admission. For an existing producer
+use ReserveHistory.at_tx, which also requires the unchanged turn to append. -/
+def reserveTurn (s : State (Option Int64) × Int64) (t : Turn (Option Int64)) :
+    Verdict (Option Int64) :=
+  judge s.1 { t with result := some (reserveDecision s.2) }
+
+variable {root : State (Option Int64)} {initial : Int64}
+  {es xs ys : List (Event (Option Int64))} {orders : Orders (Option Int64)}
+  {tx : Tx (Option Int64)}
+
+theorem stock_append (root : State (Option Int64)) (initial : Int64)
+    (xs ys : List (Event (Option Int64))) :
+    (stockMachine root initial).run (xs ++ ys) =
+      ys.foldl (stockMachine root initial).apply ((stockMachine root initial).run xs) := by
+  unfold stockMachine
+  exact owner_append _ _ _ xs ys
+
+theorem stock_receipts (root : State (Option Int64)) (initial : Int64)
+    (xs : List (Event (Option Int64))) :
+    ((stockMachine root initial).run xs).1 = xs.foldl step root := by
+  unfold stockMachine
+  rw [owner_run]
+
+/-- Every transaction in this specialization is an admitted reserve.
+Control provenance and the physical cut belong to the supplying journal.
+In particular, a raw replay of an arbitrary answer does not imply this predicate. -/
+def ReserveHistory (orders : Orders (Option Int64)) (root : State (Option Int64))
+    (initial : Int64) (es : List (Event (Option Int64))) : Prop :=
+  Serialized orders root es ∧
+  ∀ (xs : List (Event (Option Int64))) (tx : Tx (Option Int64)) (ys : List (Event (Option Int64)))
+    (t : Turn (Option Int64)), es = xs ++ .tx tx :: ys → orders tx.pos = some t →
+    t.result = some (reserveDecision ((stockMachine root initial).run xs).2)
+
+theorem ReserveHistory.at_tx (legal : ReserveHistory orders root initial es)
+    (splitAt : es = xs ++ .tx tx :: ys) :
+    ∃ t, orders tx.pos = some t ∧
+      judge ((stockMachine root initial).run xs).1 t = .append tx ∧
+      reserveTurn ((stockMachine root initial).run xs) t = .append tx := by
+  have serial := legal.1
+  rw [splitAt, serialized_append] at serial
+  obtain ⟨t, issued, made, _⟩ := original_turn serial.2
+  have selected := legal.2 xs tx ys t splitAt issued
+  refine ⟨t, issued, ?_, ?_⟩
+  · rw [stock_receipts]
+    exact made
+  · unfold reserveTurn
+    rw [← selected, stock_receipts]
+    exact made
+
+theorem ReserveHistory.take_left (legal : ReserveHistory orders root initial (xs ++ ys)) :
+    ReserveHistory orders root initial xs := by
+  refine ⟨((serialized_append _ _ _ _).mp legal.1).1, ?_⟩
+  intro before record after t splitAt issued
+  refine legal.2 before record (after ++ ys) t ?_ issued
+  rw [splitAt, List.append_assoc, List.cons_append]
+
+theorem reserve_append (root : State (Option Int64)) (initial : Int64)
+    (xs : List (Event (Option Int64))) (t : Turn (Option Int64)) (tx : Tx (Option Int64))
+    (made : reserveTurn ((stockMachine root initial).run xs) t = .append tx) :
+    tx.decision = reserveDecision ((stockMachine root initial).run xs).2 ∧
+    ((stockMachine root initial).run (xs ++ [.tx tx])).1.rows tx.request.slot =
+      some ⟨tx.pos, tx.time, some tx⟩ ∧
+    ((stockMachine root initial).run (xs ++ [.tx tx])).2 =
+      (reserve ((stockMachine root initial).run xs).2).getD ((stockMachine root initial).run xs).2 := by
+  let prior := (stockMachine root initial).run xs
+  obtain ⟨_, _, _, _, _, result, _, _, fresh⟩ :=
+    judge_append prior.1 { t with result := some (reserveDecision prior.2) } tx made
+  have arm : tx.decision = reserveDecision prior.2 := (Option.some.inj result).symm
+  rw [stock_append]
+  refine ⟨arm, ?_, ?_⟩
+  · change (step prior.1 (.tx tx)).rows tx.request.slot = _
+    simp [step, fresh.1]
+  · change (applyArm (S := Int64) (E := Int64) ⟨initial, fun _ pair => pair.2⟩
+      Option.toList prior.2 (.tx tx)) = (reserve prior.2).getD prior.2
+    cases selected : reserve prior.2 <;> simp [applyArm, mutations, arm, reserveDecision, selected, Option.toList]
+
+/-- A status read at the named post-cut needs no retry-age assumption.
+The result is the selected arm even when it performed no write. -/
+theorem ReserveHistory.at_cut (legal : ReserveHistory orders root initial es)
+    (splitAt : es = xs ++ .tx tx :: ys) (duration : Nat) :
+    let prior := (stockMachine root initial).run xs
+    let post := (stockMachine root initial).run (xs ++ [.tx tx])
+    observe post.1 (.status tx.request.slot) duration true true =
+      .original tx.pos (reserveDecision prior.2) ∧
+    post.2 = (reserve prior.2).getD prior.2 := by
+  obtain ⟨t, _, made, selected⟩ := legal.at_tx splitAt
+  obtain ⟨arm, row, stock⟩ := reserve_append root initial xs t tx selected
+  obtain ⟨_, _, _, _, _, _, _, _, fresh⟩ := judge_append _ t tx made
+  refine ⟨?_, stock⟩
+  have live : reached ((stockMachine root initial).run (xs ++ [.tx tx])).1.floor
+      tx.request.slot.horizon = false := by
+    rw [stock_append]
+    change reached (step ((stockMachine root initial).run xs).1 (.tx tx)).floor _ = false
+    simp [step, fresh.1, fresh.1.1]
+  simp [observe, Query.slot, live, row, compareBody, arm]
+
+/-- Receipt erasure removes the body from lookup. The event describes the
+receipt dependency only, not a deletion of the independently live counter. -/
+theorem ReserveHistory.erased_body (legal : ReserveHistory orders root initial es)
+    {unit : Digest} (splitAt : es = xs ++ .tx tx :: .erase unit :: ys)
+    (covered : tx.units.contains unit = true) :
+    let after := (stockMachine root initial).run (xs ++ [.tx tx, .erase unit])
+    after.1.rows tx.request.slot = some ⟨tx.pos, tx.time, none⟩ ∧
+    after.2 = ((stockMachine root initial).run (xs ++ [.tx tx])).2 := by
+  obtain ⟨t, _, made, _⟩ := legal.at_tx splitAt
+  obtain ⟨_, _, _, _, _, _, _, _, fresh⟩ := judge_append _ t tx made
+  dsimp only
+  rw [stock_append, stock_append]
+  refine ⟨?_, rfl⟩
+  change (step (step ((stockMachine root initial).run xs).1 (.tx tx)) (.erase unit)).rows _ = _
+  simp [step, fresh.1, redact, Option.filter_some, List.contains_iff_mem.mp covered]
+
+/-- A finite installed image agrees on its declared domain only. Extending
+the bounded rule to stock three would incorrectly turn a refusal into a put. -/
+theorem reserve_image (cell : CounterCell) :
+    inventorySelection cell [false, false, true] 2 0 = .ok (reserve 0) ∧
+    inventorySelection cell [false, false, true] 2 1 = .ok (reserve 1) ∧
+    inventorySelection cell [false, false, true] 2 2 = .ok (reserve 2) ∧
+    inventorySelection cell [false, false, true] 2 3 = .error (.counterOutOfBounds cell) ∧
+    reserve 3 = some 2 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Two fresh, otherwise identical turns at different stock cuts. An ordinary
+unrecorded denial cannot be substituted for the keyed empty alternative. -/
+theorem reserve_controls :
+    let root : State (Option Int64) := project [.floor 100]
+    let input : Turn (Option Int64) :=
+      ⟨ticket, turn.predecessor, turn.reads, turn.required, [], 100, 10, 10, 5, 120, none, []⟩
+    let win : Tx (Option Int64) := ⟨ticket, 5, 120, .applied (some 1), [], 100⟩
+    let denied := { win with decision := .applied none }
+    let post := (stockMachine root 1).run [.tx denied]
+    judge root input = .unrecorded ∧
+    judge root { input with result := some (reserveDecision 2) } = .append win ∧
+    judge root { input with result := some (reserveDecision 1) } = .append denied ∧
+    post.2 = 1 ∧ observe post.1 (.retry ticket) 10 true true = .original 5 (.applied none) ∧
+    observe root (.retry ticket) 10 true true = .miss := by
+  decide
+
+theorem forged_stock_excluded (orders : Orders (Option Int64)) (root : State (Option Int64))
+    (record : Tx (Option Int64)) (forged : record.decision = .applied (some 99))
+    (tail : List (Event (Option Int64))) :
+    ¬ ReserveHistory orders root 2 (.tx record :: tail) := by
+  intro legal
+  obtain ⟨t, _, _, made⟩ := legal.at_tx (xs := []) (tx := record) (ys := tail) rfl
+  have arm := (reserve_append root 2 [] t record made).1
+  have impossible : (Decision.applied (some (99 : Int64))) = reserveDecision 2 := forged.symm.trans arm
+  exact (by decide : Decision.applied (some (99 : Int64)) ≠ reserveDecision 2) impossible
+
+end RTDB.Core.Resolve.Retained

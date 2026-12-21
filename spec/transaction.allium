@@ -492,6 +492,11 @@ rule CommitTransaction {
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
 -- Embedded ordering checks the folded retry floor before admitting a reservation ticket, even for an absent or reclaimed row.
 -- Only a live vacant slot admits a turn and settles fresh placements.
+-- At a decoded prefix the retained slot and the live counter reflect the same ordered decisions.
+-- For a unit decrement with minimum one and maximum i64::MAX, stock two selects a put of one and stock one selects the keyed empty arm.
+-- Both arms occupy their slots, while a refusal without a record contributes neither a slot nor a write.
+-- A receipt-only erasure removes the covered answer from lookup without undoing a write to an independently live counter.
+-- A replayed put carries its selected value and cannot by itself justify the original condition at its predecessor.
 -- A retained slot still requires the native receipt comparison under the current family erase mask.
 -- For a local erase, a receipt that read a bound parent or owner block depends on the originating table identified by the bound prefix.
 -- A ledger dependency with no identifiable table remains sensitive to every erase.
