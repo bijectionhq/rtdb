@@ -222,4 +222,168 @@ end ReceiptReplay
 #print axioms Directory.reached_no_append
 #print axioms focus_loses_append
 
+namespace Compact
+
+/-- Retry projection only. Units come from the row attachments, not the
+encoded body. The selected slot includes anchor, namespace and key. -/
+structure Body (A : Type) where
+  fingerprint : Core.Digest
+  decision : Retained.Decision A
+  units : List Core.Digest
+  deriving DecidableEq
+
+structure Row (A : Type) where
+  pos : Core.Pos
+  time : Core.Time
+  body : Option (Body A)
+  deriving DecidableEq
+
+def project (fp : Retained.Request → Core.Digest) (e : Entry A) : Row A :=
+  ⟨e.pos, e.time, e.body.map fun b => ⟨fp b.fingerprint, b.decision, b.units⟩⟩
+
+/-- Only after successful opening and association. An invalid body must
+never be passed as a missing row or as a withdrawal. -/
+def opened (units : List Core.Digest) (b : DurableOutcome.Body A) : Row A :=
+  ⟨b.pos, b.time, some ⟨b.fingerprint, b.decision, units⟩⟩
+
+def retry (floor : Option Core.Time) (slot : Retained.Slot) (wanted : Core.Digest)
+    (duration : Nat) (available caughtUp : Bool) (row : Option (Row A)) :
+    Retained.Observation A :=
+  if !caughtUp then .behind else
+  if Retained.reached floor slot.horizon then .expired else
+  if !available then .unavailable else
+  match row with
+  | none => .miss
+  | some e =>
+    if Retained.lapsed floor slot e.time duration then .expired else
+    match e.body with
+    | none => .unverifiable e.pos
+    | some b => if wanted = b.fingerprint then .original e.pos b.decision else .conflict
+
+/-- No assumption about pairs hidden by the read gates. The original
+request is used only on the agreement side of this equation. -/
+theorem retry_eq (fp : Retained.Request → Core.Digest) (d : Directory A)
+    (r : Retained.Request) (duration : Nat) (available caughtUp : Bool)
+    (separate : ∀ p t b, d.lookup r.slot = some ⟨p, t, some b⟩ →
+      caughtUp = true → Retained.reached d.floor r.slot.horizon = false →
+      available = true → Retained.lapsed d.floor r.slot t duration = false →
+      r ≠ b.fingerprint → fp r ≠ fp b.fingerprint) :
+    retry d.floor r.slot (fp r) duration available caughtUp ((d.lookup r.slot).map (project fp)) =
+      d.observe (.retry r) duration available caughtUp := by
+  simp only [retry, Directory.observe, Retained.observe, Retained.Query.slot, annotate]
+  cases caughtUp with
+  | false => rfl
+  | true =>
+    cases live : Retained.reached d.floor r.slot.horizon with
+    | true => rfl
+    | false =>
+      cases available with
+      | false => rfl
+      | true =>
+        cases hit : d.lookup r.slot with
+        | none => rfl
+        | some e =>
+          rcases e with ⟨p, t, body⟩
+          simp only [Option.map_some, project]
+          cases held : Retained.lapsed d.floor r.slot t duration with
+          | true => rfl
+          | false =>
+            cases body with
+            | none => rfl
+            | some b =>
+              by_cases same : r = b.fingerprint
+              · simp [Retained.compareBody, same]
+              · have different := separate p t b hit rfl live rfl held same
+                simp [Retained.compareBody, same, different]
+
+/-- A checkpoint reader can use its own lookup. For the original caller,
+even a constant comparison function suffices for this one observation. -/
+theorem original (fp : Retained.Request → Core.Digest) (d : Directory A)
+    (tx : Retained.Tx A) (duration : Nat) (available caughtUp : Bool)
+    (row : Option (Row A))
+    (lookup : row = (d.lookup tx.request.slot).map (project fp))
+    (hit : d.lookup tx.request.slot =
+      some ⟨tx.pos, tx.time, some ⟨tx.request, tx.decision, tx.units⟩⟩) :
+    retry d.floor tx.request.slot (fp tx.request) duration available caughtUp row =
+      d.observe (.retry tx.request) duration available caughtUp := by
+  rw [lookup]
+  apply retry_eq
+  intro p t b found _ _ _ _ changed
+  rw [hit] at found
+  cases found
+  exact (changed rfl).elim
+
+theorem occupied_no_append (fp : Retained.Request → Core.Digest) (d : Directory A)
+    (input : Multi.Record.Input V A) (row : Row A)
+    (hit : (d.lookup input.turn.request.slot).map (project fp) = some row) :
+    input.append? d.resumeState = none := by
+  cases found : d.lookup input.turn.request.slot with
+  | none => simp [found] at hit
+  | some e => exact d.occupied_no_append input e found
+
+private def covered (pos : Core.Pos) (units : List Core.Digest) : Retained.Event A → Bool
+  | .erase u => units.contains u
+  | .restore cap last => decide (cap < pos ∧ pos ≤ last)
+  | .tx _ | .floor _ => false
+
+/-- Selected suffix only. Once occupied, no later grant can replace this
+row. Floor changes are read separately from the installed head. -/
+def withdraw (row : Row A) (tail : List (Retained.Event A)) : Row A :=
+  { row with body := row.body.bind fun b =>
+      if tail.any (covered row.pos b.units) then none else some b }
+
+theorem installed {B : Type} {src : Source B V A} {base out : Material × Directory A}
+    {chunks : List (Chunk V A)} {front back : List (Retained.Event A)} {tx : Retained.Tx A}
+    (fp : Retained.Request → Core.Digest)
+    (replayed : replay src base chunks = some out)
+    (splitEvents : events chunks = front ++ .tx tx :: back)
+    (fresh : (front.foldl Directory.step base.2).permits (.tx tx)) :
+    (DurableOutcome.readStored DurableOutcome.aligned tx.request.slot tx.pos tx.time
+      (DurableOutcome.encodeStored tx (fp tx.request) none none)).map
+        (fun b => withdraw (opened tx.units b) back) =
+      (out.2.lookup tx.request.slot).map (project fp) := by
+  rw [DurableOutcome.stored_roundtrip tx (fp tx.request) none none DurableOutcome.aligned rfl rfl,
+    ReceiptReplay.installed_row replayed splitEvents fresh]
+  have mask : covered (A := A) tx.pos tx.units = masks tx := by
+    funext event
+    cases event <;> rfl
+  change some (Row.mk tx.pos tx.time
+    (if back.any (covered tx.pos tx.units) then none else
+      some (Body.mk (fp tx.request) tx.decision tx.units))) = _
+  rw [mask]
+  cases back.any (masks tx) <;> rfl
+
+/-- Identical typed stored bodies, different next answers.
+The body cannot supply its own erasure dependencies. -/
+theorem units_matter (tx : Retained.Tx A) (u fp : Core.Digest) :
+    DurableOutcome.encodeStored { tx with units := [u] } fp none none =
+      DurableOutcome.encodeStored { tx with units := [] } fp none none ∧
+    let b := DurableOutcome.Body.ofTx tx fp none none
+    retry none tx.request.slot fp 0 true true (some (withdraw (opened [u] b) [.erase u])) =
+      .unverifiable tx.pos ∧
+    retry none tx.request.slot fp 0 true true (some (withdraw (opened [] b) [.erase u])) =
+      .original tx.pos tx.decision := by
+  refine ⟨rfl, ?_⟩
+  simp [retry, withdraw, covered, opened, DurableOutcome.Body.ofTx, Retained.lapsed, Retained.reached]
+
+/-- Even distinct commitments disappear on withdrawal. No collision or
+equality of visible decisions is needed for the redacted projection. -/
+theorem masked_forgets (fp : Retained.Request → Core.Digest) (r s : Retained.Request)
+    (same : r.slot = s.slot) (changed : r.canonical ≠ s.canonical)
+    (p : Core.Pos) (t : Core.Time) (a b : Retained.Decision A) (u : Core.Digest) :
+    r ≠ s ∧
+    (r.slot, withdraw (project fp ⟨p, t, some ⟨r, a, [u]⟩⟩) [.erase u]) =
+    (s.slot, withdraw (project fp ⟨p, t, some ⟨s, b, [u]⟩⟩) [.erase u]) := by
+  refine ⟨fun h => changed (congrArg Retained.Request.canonical h), ?_⟩
+  simp [same, withdraw, covered, project]
+
+end Compact
+
+#print axioms Compact.retry_eq
+#print axioms Compact.original
+#print axioms Compact.occupied_no_append
+#print axioms Compact.installed
+#print axioms Compact.units_matter
+#print axioms Compact.masked_forgets
+
 end RTDB.System.Multi.RecoveredImage

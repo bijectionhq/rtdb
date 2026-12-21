@@ -85,6 +85,11 @@
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
 -- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.
 -- Only a covering erase or restore removes its body in this fold, even if a duplicate appears in the input.
+-- Compact.retry_eq compares a supplied fingerprint at the selected slot after catch-up, bounded expiry, read availability, adapter lapse and withdrawal gates.
+-- Only a changed request reaching a comparable body needs pairwise fingerprint separation.
+-- Compact.installed keeps position and time through withdrawal, and uses the row attachments for later erasure.
+-- Compact.units_matter separates equal stored bodies by that later erasure.
+-- This projection cannot open a transaction record, decide current authority, or settle publication and abandonment duties.
 -- A missing owner section cannot be reconstructed from the application operations.
 -- Direct Submit replay checks the ordered fingerprint and principal-scoped retry key without a native receipt namespace.
 -- A plain guarded write keeps its own branch or refusal, including ordered failed guard indices on Otherwise.
