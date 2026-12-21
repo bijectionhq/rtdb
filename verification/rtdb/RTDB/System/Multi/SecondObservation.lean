@@ -83,6 +83,53 @@ theorem sameSeat
   have cut := SecondFlush.locked held (by rw [prior] <;> rfl)
   exact ⟨cut.1, next, by rw [next] <;> exact cut.2.1, by rw [next] <;> exact cut.2.2⟩
 
+/-- Sufficient quiet schedule under a common monotone clock.
+Upload margins do not imply this order. The first root has its own mask sample.
+The read is a reply or refetch of the actual first edit, scoped to this incarnation. -/
+structure Samples (read : Compose.DatabaseId → Nat → Option (NativePublication.Tagged (List R)))
+    (mask₆ seen beginAt : Nat) : Prop where
+  earlyIssue : r.gates.a.checked ≤ r.gates.early.issued
+  earlyPut : r.gates.early.issued ≤ r.gates.early.put
+  earlyAppend : r.gates.early.put ≤ r.gates.early.append
+  earlyLedger : r.gates.a.work.basis.erase = r.gates.early.planned
+  returned : r.gates.early.append ≤ seen
+  image : read r.gates.db seen = some
+    ((FirstPublication.request r.material.db mask₆ r.material.oldDigest
+      r.material.hash r.material.enc).edit r.material.tag (FirstPublication.initial R)
+        r.earlier [] r.gates.early.debt r.gates.early.jobs)
+  ordered : seen ≤ beginAt
+  upload : beginAt ≤ r.gates.b.issued
+  lateIssue : r.gates.b.checked ≤ r.gates.late.issued
+  latePut : r.gates.late.issued ≤ r.gates.late.put
+  lateAppend : r.gates.late.put ≤ r.gates.late.append
+  lateLedger : r.gates.b.work.basis.erase = r.gates.late.planned
+
+theorem read_before_cut
+    (read : Compose.DatabaseId → Nat → Option (NativePublication.Tagged (List R)))
+    (mask₆ seen beginAt : Nat) (s : Samples r read mask₆ seen beginAt) :
+    r.gates.early.issued ≤ seen ∧ seen ≤ beginAt ∧ beginAt ≤ r.gates.late.append ∧
+    r.gates.a.work.basis.erase = r.gates.early.refreshed ∧
+    r.gates.b.work.basis.erase = r.gates.late.refreshed ∧
+    (SecondFlush.observed r.row r.first r.data r.prefixRows r.input.old 10
+      (read r.gates.db seen)).map (fun p =>
+        (p.1, r.codec.putCut 12 r.eleven p.2.1 p.2.2)) =
+      some (r.material.tag r.input.old, r.twelve) := by
+  have early := Nat.le_trans s.earlyPut (Nat.le_trans s.earlyAppend s.returned)
+  have late := Nat.le_trans s.upload (Nat.le_trans r.gates.b.work.ordered
+    (Nat.le_trans s.lateIssue (Nat.le_trans s.latePut s.lateAppend)))
+  refine ⟨early, s.ordered, late, s.earlyLedger.trans r.gates.early.current,
+    s.lateLedger.trans r.gates.late.current, ?_⟩
+  have first := FirstPublication.complete r.input r.gates.a r.earlyFences rfl rfl
+    r.gates.early.debt r.gates.early.jobs r.gates.early.done
+  have image : read r.gates.db seen = some r.input.prior :=
+    s.image.trans (congrArg some first.edit)
+  have observed : SecondFlush.observed r.row r.first r.data r.prefixRows r.input.old 10
+      (some r.input.prior) = some (r.material.tag r.input.old, r.frozenTip) :=
+    (SecondFlush.selected r.row r.first r.data r.prefixRows r.input.old
+      (r.material.tag r.input.old) r.earlier r.earlyFences.accepts
+      (r.reserve 11 (by decide) (by decide))).1
+  rw [image, observed] <;> rfl
+
 end
 
 end RTDB.System.Multi.SecondObservation
