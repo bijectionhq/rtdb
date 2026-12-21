@@ -17,13 +17,14 @@ pub struct WitnessedDeadline(pub(super) Timestamp);
 #[cfg(verus_keep_ghost)]
 verus! {
 impl WitnessedDeadline {
+    pub closed spec fn exact(instant: Timestamp) -> Self { Self(instant) }
     pub closed spec fn instant(self) -> Timestamp { self.0 }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WitnessedDeadline {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.instant() == timestamp,))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Self::exact(timestamp), out.instant() == timestamp,))]
     pub const fn at(timestamp: Timestamp) -> Self {
         Self(timestamp)
     }

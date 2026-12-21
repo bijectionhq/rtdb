@@ -132,16 +132,20 @@ pub use deadline::WitnessedDeadline;
 impl WitnessedDeadline {
     /// Bounds leases started before this round. Sample after the last key retirement.
     pub fn after_key_lease(now: Witnessed) -> Result<Self> {
-        Self::after(now, now.key_lease_wait())
+        rtdb_value::lapse::deadline_with_rate_margin(
+            now.upper(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,
+        ).map(Self::at).ok_or_else(Self::overflow)
     }
 
     /// The deadline `duration` after the witnessed upper bound, so it cannot expire early: Logkeeper's armed deadline
     /// ([`logkeeper_contract::arm_deadline`], Lean `Logkeeper.WitnessedTime.Witness.arm`, laws `ArmSound` and
     /// `ArmTight`), `duration` in whole microseconds rounded up. Refuses `DEADLINE_OVERFLOW` past the timestamp range.
     pub fn after(now: Witnessed, duration: Duration) -> Result<Self> {
-        rtdb_value::lapse::arm(now.upper(), duration).map(Self).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline exceeds the timestamp range")
-        })
+        rtdb_value::lapse::arm(now.upper(), duration).map(Self::at).ok_or_else(Self::overflow)
+    }
+
+    fn overflow() -> Anomaly {
+        Anomaly::from_code(crate::errors::DEADLINE_OVERFLOW, "The witnessed deadline exceeds the timestamp range")
     }
 
     /// Pacing hint in milliseconds for timer wakeups; never used to decide expiry.

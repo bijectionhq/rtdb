@@ -1,12 +1,27 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as logkeeper_contract;
+extern crate self as logkeeper_law;
 extern crate self as rtdb_value;
 
 // The law is read from the immutable, common Logkeeper revision in
 // Cargo and Lake. The RTDB deadline and journal modules are production.
+mod segment;
+mod settlement;
+mod acceptance;
+mod head;
+mod lease;
 mod witnessed_time;
-pub use witnessed_time::{DeadlineVerdict, judge_witness};
+pub use witnessed_time::*;
+pub use settlement::*;
+pub use lease::*;
+pub use segment::timer_precision;
+
+#[path = "../../../../rust/crates/value/src/lapse/deadline.rs"]
+mod lapse_deadline;
+
+#[path = "../../../../rust/crates/log/src/restorable_floor/release.rs"]
+mod release;
 
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
@@ -37,17 +52,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// This is the journal admission check, before a fresh head witness.
 /// The two bounds of a single keeper round need no ordering assumption.
 /// Its lower bound alone determines expiry.
-fn witnessed_receipt(
+fn witnessed_candidate(
     entries: &[(u128, Row<WitnessedDeadline>)], lower: Timestamp, upper: Timestamp,
     candidate: u64, previous: u64, archive_bound: u64,
     Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
-) -> (receipt: Option<u64>)
+) -> (accepted: Option<u64>)
     ensures
-        (receipt is Some) == (previous < candidate && admissible_cut(entries@, |id: u128| id,
+        (accepted is Some) == (previous < candidate && admissible_cut(entries@, |id: u128| id,
             |until: WitnessedDeadline| until.instant().0 <= lower.0, archive_bound)),
-        receipt matches Some(version) ==> {
+        accepted matches Some(version) ==> {
             let links = row_links(entries@, |id: u128| id);
             let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
             &&& version == candidate && previous < version
@@ -69,12 +85,12 @@ fn witnessed_receipt(
         assert(projects(key, |id: u128| id));
         assert(projects(expired, |until: WitnessedDeadline| until.instant().0 <= lower.0));
     }
-    let receipt = collection_receipt_matches_journal(
+    let accepted = collection_receipt_matches_journal(
         entries, key, expired, candidate, previous, archive_bound, 0,
         Ghost(|id: u128| id), Ghost(|until: WitnessedDeadline| until.instant().0 <= lower.0),
     );
     proof {
-        if receipt is Some && archive_bound > 1 {
+        if accepted is Some && archive_bound > 1 {
             let links = row_links(entries@, |id: u128| id);
             let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
             let (base, order) = choose|b: u64, o: Seq<usize>| {
@@ -89,10 +105,151 @@ fn witnessed_receipt(
             }
         }
     }
-    receipt
+    accepted
 }
 
-/// The local beginning at one forces the receipt to release every
+/// Mirror the two refusals of the caller without mounting its RPC errors.
+#[derive(Clone, Copy)]
+enum Denial { InvalidBasis, Corrupted }
+
+type Pending = Option<(u64, WitnessedDeadline)>;
+type Decision = (Result<bool, Denial>, u64, Pending);
+
+spec fn bounded(floor: u64, before: u64, held: Pending) -> bool {
+    &&& before <= floor
+    &&& held matches Some((at, _)) ==> before < at <= floor
+}
+
+spec fn armable(upper: Timestamp, length: (u64, u32), rate: u32) -> bool {
+    &&& rate < 1_000_000
+    &&& lapse_deadline::nanoseconds(length) <= u64::MAX as int * 1_000
+    &&& upper.0 as int + lapse_deadline::covering_wait(length, rate) <= i64::MAX
+}
+
+spec fn arm_at(upper: Timestamp, length: (u64, u32), rate: u32) -> Result<WitnessedDeadline, Denial> {
+    if armable(upper, length, rate) {
+        let expiry = upper.0 as int + lapse_deadline::covering_wait(length, rate);
+        Ok(WitnessedDeadline::exact(Timestamp(expiry as i64)))
+    } else {
+        Err(Denial::Corrupted)
+    }
+}
+
+/// Concrete production callbacks. Duration parts and the effective
+/// rate come from the witness and the configured key lease.
+fn key_deadline(upper: Timestamp, length: (u64, u32), rate: u32)
+    -> (armed: Result<WitnessedDeadline, Denial>)
+    ensures
+        armed == arm_at(upper, length, rate),
+        (armed is Ok) == armable(upper, length, rate),
+        armed matches Ok(d) ==> {
+            &&& d.instant().0 == upper.0 as int + lapse_deadline::covering_wait(length, rate)
+            &&& d.instant().0 >= lapse_deadline::fence(upper, length) + 1_000
+        },
+{
+    match lapse_deadline::with_rate_margin(upper, length, rate) {
+        None => Err(Denial::Corrupted),
+        Some(t) => Ok(WitnessedDeadline::at(t)),
+    }
+}
+
+/// The candidate may exceed the previously armed claim. Only the
+/// earlier claim can be collected. The surplus gets its own wait.
+fn record(
+    floor: u64, before: u64, held: Pending, candidate: u64,
+    lower: Timestamp, upper: Timestamp, length: (u64, u32), rate: u32,
+) -> (decision: Decision)
+    ensures
+        decision == release::step(floor, before, held, candidate, Denial::InvalidBasis,
+            |until: WitnessedDeadline| until.instant().0 <= lower.0, arm_at(upper, length, rate)),
+        decision.0 != Ok(true) ==> decision.1 == before && decision.2 == held,
+        bounded(floor, before, held) ==> {
+            &&& bounded(floor, decision.1, decision.2)
+            &&& before <= decision.1
+            &&& (decision.1 > before) == (held matches Some((at, until))
+                && at <= candidate <= floor && until.instant().0 <= lower.0
+                && (at == candidate || armable(upper, length, rate)))
+            &&& decision.1 > before ==> (held matches Some((at, _)) && decision.1 == at)
+            &&& decision.0 == Ok(true) ==> {
+                &&& decision.1 <= candidate <= floor
+                &&& (decision.2 is None) == (candidate == decision.1)
+                &&& decision.2 matches Some((next, d)) ==> {
+                    &&& next == candidate
+                    &&& d.instant().0 == upper.0 as int + lapse_deadline::covering_wait(length, rate)
+                    &&& d.instant().0 >= lapse_deadline::fence(upper, length) + 1_000
+                }
+            }
+        },
+{
+    let expired = |d: WitnessedDeadline| -> (past: bool)
+        ensures past == (d.instant().0 <= lower.0),
+    {
+        matches!(d.judge_interval(lower, upper), DeadlineVerdict::Past)
+    };
+    let armed = key_deadline(upper, length, rate);
+    let arm = || -> (r: Result<WitnessedDeadline, Denial>)
+        ensures r == arm_at(upper, length, rate),
+    { armed };
+    let mut collected = before;
+    let mut pending = held;
+    let reply = release::advance(
+        floor, &mut collected, &mut pending, candidate, Denial::InvalidBasis, expired, arm,
+        Ghost(|until: WitnessedDeadline| until.instant().0 <= lower.0), Ghost(arm_at(upper, length, rate)),
+    );
+    (reply, collected, pending)
+}
+
+/// Annex edit proposed to the head comparison. The journal and head
+/// rounds are distinct. Neither success of that comparison nor complete
+/// enumeration of retirement names is required to characterize the edit.
+fn witnessed_receipt(
+    entries: &[(u128, Row<WitnessedDeadline>)], journal_lower: Timestamp, journal_upper: Timestamp,
+    floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
+    head_lower: Timestamp, head_upper: Timestamp, length: (u64, u32), rate: u32,
+    Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
+) -> (edit: Decision)
+    requires bounded(floor, before, held),
+    ensures
+        ({
+            let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
+            let clean = admissible_cut(entries@, |id: u128| id, past, archive_bound);
+            &&& edit == (if before < required && clean {
+                release::step(floor, before, held, required, Denial::InvalidBasis,
+                    |d: WitnessedDeadline| d.instant().0 <= head_lower.0, arm_at(head_upper, length, rate))
+            } else {
+                (Ok(false), before, held)
+            })
+            &&& bounded(floor, edit.1, edit.2) && before <= edit.1
+            &&& (edit.1 > before) == (clean && (held matches Some((at, until))
+                && at <= required <= floor && until.instant().0 <= head_lower.0
+                && (at == required || armable(head_upper, length, rate))))
+            &&& edit.1 > before ==> (held matches Some((at, _)) && edit.1 == at)
+            &&& edit.0 != Ok(true) ==> edit.1 == before && edit.2 == held
+            &&& edit.0 == Ok(true) ==> {
+                let links = row_links(entries@, |id: u128| id);
+                &&& before < required <= floor && clean
+                &&& (archive_bound <= 1 || (exists|base: u64|
+                    #[trigger] first_in(links, links.len() as int, Some(base))
+                    && released_range(entries@, past, base, archive_bound)
+                    && (sampled(scan, entries@) ==> backed_range(scan, entries@, past, base, archive_bound))))
+                &&& (edit.2 is None) == (required == edit.1)
+                &&& edit.2 matches Some((at, d)) ==> {
+                    &&& at == required
+                    &&& d.instant().0 == head_upper.0 as int + lapse_deadline::covering_wait(length, rate)
+                    &&& d.instant().0 >= lapse_deadline::fence(head_upper, length) + 1_000
+                }
+            }
+        }),
+{
+    let Some(candidate) = witnessed_candidate(
+        entries, journal_lower, journal_upper, required, before, archive_bound, Ghost(scan),
+    ) else {
+        return (Ok(false), before, held);
+    };
+    record(floor, before, held, candidate, head_lower, head_upper, length, rate)
+}
+
+/// The local beginning at one forces the pass to release every
 /// observed copy starting there, including a zero-length rival.
 proof fn at_origin(
     rows: Seq<(u128, Row<WitnessedDeadline>)>, floor: Timestamp, i: int,
@@ -120,7 +277,7 @@ proof fn at_origin(
 /// and released at equality. Omitting a single unsettled empty extent
 /// turns a refusal into a receipt even at the same witnessed time.
 #[verifier::spinoff_prover]
-fn missing_copy_changes_the_receipt(Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>) {
+fn missing_copy_changes_the_candidate(Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>) {
     let origin = Row {
         format: retirement::SEGMENT_RETIREMENT_FORMAT,
         extent: retirement::SegmentExtent { base: 1, end: 2, begins_log: true, predecessor: None },
@@ -133,9 +290,9 @@ fn missing_copy_changes_the_receipt(Ghost(scan): Ghost<Scan<u128, WitnessedDeadl
     };
     let listed = [(1u128, origin)];
     let both = [(1u128, origin), (2u128, rival)];
-    let before = witnessed_receipt(&listed, Timestamp(19), Timestamp(25), 2, 1, 3, Ghost(scan));
-    let exact = witnessed_receipt(&listed, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
-    let held = witnessed_receipt(&both, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
+    let before = witnessed_candidate(&listed, Timestamp(19), Timestamp(25), 2, 1, 3, Ghost(scan));
+    let exact = witnessed_candidate(&listed, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
+    let held = witnessed_candidate(&both, Timestamp(20), Timestamp(25), 2, 1, 3, Ghost(scan));
     proof {
         if before is Some { at_origin(listed@, Timestamp(19), 0); }
         if held is Some { at_origin(both@, Timestamp(20), 1); }

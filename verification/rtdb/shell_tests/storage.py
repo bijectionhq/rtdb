@@ -254,7 +254,9 @@ class StorageShellTests(ShellCase):
         law = "regional retirement covers the slowest reader from the settlement upper bound"
         for original, changed in (
             ("logkeeper_contract::L_KEY, self.effective_bounds().max_rate_ppm", "logkeeper_contract::L_KEY, 0"),
-            ("Self::after(now, now.key_lease_wait())", "Self::after(now, logkeeper_contract::L_KEY)"),
+            ("now.upper(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,",
+             "now.lower(), logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,"),
+            ("logkeeper_contract::L_KEY, now.effective_bounds().max_rate_ppm,", "logkeeper_contract::L_KEY, 0,"),
             ("rtdb_value::lapse::arm(now.upper(), duration)", "rtdb_value::lapse::arm(now.lower(), duration)"),
             ("self.judge_interval(now.lower(), now.upper())",
              "self.judge_interval(now.upper(), now.upper())"),

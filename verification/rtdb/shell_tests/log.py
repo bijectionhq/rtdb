@@ -619,6 +619,16 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor",
                 "the collection receipt is bounded by the settled segment frontier", original, (mutant,))
 
+    def test_collection_applies_the_staged_edit_against_the_same_head(self):
+        law = "the collection candidate and deadline cross one observed head comparison"
+        for original, mutant in (
+            ("record_release(&mut annex, candidate, now)?", "record_release(&mut annex, 0, now)?"),
+            ("let committed = self.update_annex(head, annex).await?;", "let committed = head.clone();"),
+            ("|until| until.judge(now) == crate::DeadlineVerdict::Past", "|_| true"),
+            ("crate::WitnessedDeadline::after_key_lease(now).map_err", "Ok(crate::WitnessedDeadline::at(now.lower())).map_err"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
+
     def test_archive_creation_and_recovery_use_the_physical_floor(self):
         for law, original, mutant in (
             ("the committed floor is the only floor that can skip a pack",

@@ -834,7 +834,12 @@ rule CollectBelowARaisedFloor {
     -- After driving the writer work the timer can continue on a parked head through the release and lease checks.
     -- Completion requires a complete pruned image, release of superseded copies, and a gap-free prefix of admitted drops whose regional settlements and key leases have finished.
     -- A clean pass records a candidate on the observed head.
-    -- A later pass may certify that candidate only after the remaining issued leases have expired by a keeper witness.
+    -- The candidate is strictly above the collected position and at most the observed floor.
+    -- A fresh keeper upper bound arms its lease wait with the effective clock rate and timer precision.
+    -- A later clean pass must reach the previous candidate and its new keeper lower bound must reach the stored deadline.
+    -- Only that previous position may be collected, even for a stronger pass.
+    -- An exact match clears the claim. A stronger pass arms a replacement in the same annex comparison.
+    -- An unrepresentable replacement deadline leaves both prior fields untouched.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A receipt exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -8,10 +8,15 @@
     "silent"
   ],
   "logkeeper_sources": [
+    "law/src/segment.rs",
+    "law/src/settlement.rs",
+    "law/src/acceptance.rs",
+    "law/src/head.rs",
+    "law/src/lease.rs",
     "law/src/witnessed_time.rs"
   ],
   "required_functions": {
-    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::witnessed_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::witnessed_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::deadline::WitnessedDeadline::at": "rust/crates/log/src/time/deadline.rs",
     "proof::deadline::WitnessedDeadline::from_micros": "rust/crates/log/src/time/deadline.rs",
@@ -48,7 +53,15 @@
     "proof::laws::proposal_at_prefix": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::gap_before_overflow": "verification/verus/reclaim_kernel/laws.rs",
     "proof::at_origin": "verification/rtdb/dependencies/segment_collection/proof.rs",
-    "proof::missing_copy_changes_the_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::missing_copy_changes_the_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::release::advance": "rust/crates/log/src/restorable_floor/release.rs",
+    "proof::lapse_deadline::with_rate_margin": "rust/crates/value/src/lapse/deadline.rs",
+    "proof::record": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::key_deadline": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::lease::Lease::grant": "verification/rtdb/dependencies/segment_collection/lease.rs",
+    "proof::lease::checked_key_lease_wait_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
+    "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
+    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -153,7 +166,7 @@
       "expect": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "witnessed_receipt",
+          "function": "witnessed_candidate",
           "category": "unable to prove post-condition of closure"
         }
       ]
@@ -197,21 +210,153 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "find": "let held = witnessed_receipt(&both,",
-          "replace": "let held = witnessed_receipt(&listed,"
+          "find": "let held = witnessed_candidate(&both,",
+          "replace": "let held = witnessed_candidate(&listed,"
         }
       ],
       "expect": [
         {
           "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
-          "function": "missing_copy_changes_the_receipt",
+          "function": "missing_copy_changes_the_candidate",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "beyond_floor": {
+      "defect": "Admit a candidate that crosses the observed head floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "if candidate > floor {\n        return Err(invalid);",
+          "replace": "if candidate > floor && false {\n        return Err(invalid);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_first": {
+      "defect": "Collect on the first observation without a persisted claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "None => *collected,",
+          "replace": "None => candidate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overflow_writes": {
+      "defect": "Write the previous claim before a fallible stronger rearm.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "    let next = if candidate == released",
+          "replace": "    *collected = released;\n    let next = if candidate == released"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pass_and_contract": {
+      "defect": "Drop the expiry requirement from the implementation and its transition specification.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "if at > candidate || !expired(until) {",
+          "replace": "if at > candidate {"
+        },
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "claim > candidate || !ready {",
+          "replace": "claim > candidate {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "weaker_and_contract": {
+      "defect": "Allow a weaker new pass to release the held claim in code and specification.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "if at > candidate || !expired(until) {",
+          "replace": "if !expired(until) {"
+        },
+        {
+          "file": "rust/crates/log/src/restorable_floor/release.rs",
+          "find": "claim > candidate || !ready {",
+          "replace": "!ready {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_wait": {
+      "defect": "Rearm using the nominal duration without the configured rate margin.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "match lapse_deadline::with_rate_margin(upper, length, rate) {",
+          "replace": "match lapse_deadline::arm(upper, length) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "key_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stale_witness": {
+      "defect": "Apply the journal lower bound instead of the head round to the held claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "record(floor, before, held, candidate, head_lower, head_upper,",
+          "replace": "record(floor, before, held, candidate, journal_lower, head_upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "witnessed_receipt",
+          "category": "postcondition not satisfied"
         }
       ]
     }
   },
   "caller_sources": [
     "rust/crates/log/src/time.rs",
+    "rust/crates/log/src/restorable_floor.rs",
+    "rust/crates/log/src/head_annex/bounded.rs",
+    "rust/crates/value/src/lapse.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/erasure/src/passes/collection/history_floor.rs",
     "rust/crates/erasure/src/passes/erasure/frames.rs",

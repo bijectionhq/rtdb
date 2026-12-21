@@ -164,26 +164,18 @@ impl DatabaseLog {
     }
 }
 
+mod release;
+
 fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Refusal> {
-    if candidate > annex.floor.position {
-        return Err(Refusal::InvalidBasis);
-    }
-    if candidate <= annex.collected_before {
-        return Ok(false);
-    }
-    if let Some((released, until)) = annex.collection_candidate {
-        if released > candidate || until.judge(now) != crate::DeadlineVerdict::Past {
-            return Ok(false);
-        }
-        annex.collected_before = released;
-    }
-    annex.collection_candidate = if candidate == annex.collected_before {
-        None
-    } else {
-        let until = crate::WitnessedDeadline::after_key_lease(now).map_err(|_| Refusal::Corrupted)?;
-        Some((candidate, until))
-    };
-    Ok(true)
+    release::advance(
+        annex.floor.position,
+        &mut annex.collected_before,
+        &mut annex.collection_candidate,
+        candidate,
+        Refusal::InvalidBasis,
+        |until| until.judge(now) == crate::DeadlineVerdict::Past,
+        || crate::WitnessedDeadline::after_key_lease(now).map_err(|_| Refusal::Corrupted),
+    )
 }
 
 #[cfg(test)]
@@ -217,6 +209,12 @@ mod tests {
         assert!(!record_release(&mut reopened, 11, now(default_deadline)).unwrap(), "500 ppm deadline is too early under 3000 ppm bounds");
         assert!(!record_release(&mut reopened, 11, now(deadline - 1)).unwrap());
         assert_eq!(reopened.collected_before, 0);
+        let mut exhausted = reopened.clone();
+        let held = exhausted.collection_candidate;
+        assert!(record_release(&mut exhausted, 11, now(i64::MAX)).is_err());
+        assert_eq!((exhausted.collected_before, exhausted.collection_candidate), (0, held));
+        assert!(record_release(&mut exhausted, 7, now(i64::MAX)).unwrap());
+        assert_eq!((exhausted.collected_before, exhausted.collection_candidate), (7, None));
         assert!(record_release(&mut reopened, 11, now(deadline)).unwrap());
         assert_eq!(reopened.collected_before, 7);
         assert!(!record_release(&mut reopened, 7, now(deadline * 2)).unwrap());

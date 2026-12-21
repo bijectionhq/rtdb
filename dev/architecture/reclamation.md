@@ -412,7 +412,18 @@ A failover or re-seating takes the same database over, so one head covers every 
 
 
 
-A clean pass records a candidate on the head and a later pass certifies it after its witnessed lease deadline.
+A clean pass proposes a candidate on the head.
+The [release step](../../rust/crates/log/src/restorable_floor/release.rs) requires the candidate to exceed `collected_before` without crossing the committed floor.
+It uses a fresh keeper round after checking the journal and rereading the root register.
+The first pass starts a wait from that round’s upper bound, covering the slowest allowed key reader and timer precision.
+A later clean pass must reach the same position or a higher one, with a new lower bound at least the stored deadline.
+Only the stored position advances `collected_before`.
+An exact retry clears the claim even when there is no room for a new deadline.
+A stronger pass stages a new deadline for the surplus before modifying either field.
+Overflow keeps the previous pair intact.
+The [joint proof](../../verification/rtdb/dependencies/segment_collection/proof.rs) computes this proposed edit with independent journal and head observations.
+Publication still depends on the comparison against the observed head.
+
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's registered root, checked ending or admitted disposal.
 While that successor remains linked, retirement takes the lost database's roots without installing its tombstone.
@@ -721,10 +732,10 @@ The production collection, predecessor and terminal decisions read identity, anc
 Each certified local frame has a settled covering segment with an expired key lease.
 Every competing copy in that range also has an expired settlement, including empty spans and rows outside the linked walk.
 The converse holds as well.
-After a strict logical advance, the collector grants the receipt exactly when the physical bound lies within the recovered prefix and every local position and competing copy meets these conditions.
+For a strict logical advance, the journal admits the candidate exactly when the physical bound lies within the recovered prefix and every local position and competing copy meets these conditions.
 Without a beginning, the only admissible bounds are at or below position one.
 The [omitted-copy example](../../verification/rtdb/dependencies/segment_collection/proof.rs) reads one settled segment covering positions one and two.
-The receipt to position three is refused just before expiry and granted at expiry.
+The physical cut at position three is refused just before expiry and admitted at expiry.
 Including a pending empty segment at one forces refusal even at expiry.
 That last change demonstrates why a provider guarantee or separate argument for completeness is essential.
 Every unsettled linked segment already contributes its own base to the global bound, so a separate lease scan of the linked chain cannot change the result.
