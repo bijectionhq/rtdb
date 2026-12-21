@@ -322,14 +322,14 @@ theorem restore_bound (hash : Bytes → Digest)
     · contradiction
     next hf =>
       have same := binding written.top (by simp) fetched.top (by simp)
-        ((not_ne_iff.mp hw).trans (not_ne_iff.mp hf).symm)
+        ((Classical.byContradiction hw).trans (Classical.byContradiction hf).symm)
       rw [same] at original
       obtain ⟨top, h, ha⟩ := Option.bind_eq_some_iff.mp original
       obtain ⟨other, k, hb⟩ := Option.bind_eq_some_iff.mp success
       have eq := Option.some.inj (k.symm.trans h)
       subst other
       cases top with
-      | mk meta refs =>
+      | mk coordinates refs =>
         obtain ⟨a, la, rfl⟩ := Option.map_eq_some_iff.mp ha
         obtain ⟨b, lb, rfl⟩ := Option.map_eq_some_iff.mp hb
         suffices a = b by rw [this]
