@@ -897,7 +897,7 @@ theorem reserve_restock (cell : CounterCell) (reverse : Bool) :
     reserveTurn restocked (again 3) =
       (if reverse then .answer (.original 4 (.applied none))
        else .answer (.original 3 (.applied (some 1)))) ∧
-    judge (step restocked.1 (.floor 14)) (again 3) = .answer .expired ∧
+    judge (step restocked.1 (.floor 14)) (raceTurn 3 ⟨1, 5, 5⟩ 7 15 (some 1)) = .answer .expired ∧
     reserveTurn restocked (again 6) = .append ⟨raceRequest 6, 6, 6, .applied (some 1), [], 6⟩ := by
   cases reverse <;>
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
