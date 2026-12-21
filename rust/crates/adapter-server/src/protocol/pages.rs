@@ -545,7 +545,7 @@ pub fn visit_aligned_page<'a>(
 fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
     use rtdb_format::aligned::{AlignedFrameBuilder, FrameRow};
     let mut builder = AlignedFrameBuilder::default();
-    let frame = builder.build((0..2).map(|epoch| FrameRow { key: b"k", value: b"v", label: b"p", epoch })).unwrap();
+    let frame = builder.build([0, 1].into_iter().map(|epoch| FrameRow { key: b"k", value: b"v", label: b"p", epoch })).unwrap();
     let bytes = frame.as_bytes();
     let mut delivered = 0;
     assert!(visit_aligned_page(&bytes[..bytes.len() - 1], |_| delivered += 1).is_err());
