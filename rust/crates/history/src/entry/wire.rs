@@ -130,6 +130,17 @@ pub(super) fn sections(input: &[u8]) -> Option<Vec<&[u8]>> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (schema@.len() == 32),
+    out matches Some(id) ==> id.0@ == schema@,
+))]
+fn descriptor(schema: &[u8]) -> Option<SchemaId> {
+    if schema.len() != 32 { return None; }
+    let mut id = [0; 32];
+    id.copy_from_slice(schema);
+    Some(SchemaId(id))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_none() == parse(input@).is_none(),
     out matches Some((name, id, payload)) ==>
         parse(input@) == Some((name@, id.0@, payload@)) &&
@@ -138,17 +149,15 @@ pub(super) fn sections(input: &[u8]) -> Option<Vec<&[u8]>> {
 pub(super) fn read(input: &[u8]) -> Option<(&[u8], SchemaId, &[u8])> {
     let (name, rest) = submessage::split(input, FAMILY)?;
     let (schema, last) = submessage::split(rest, SCHEMA)?;
-    if schema.len() != 32 { return None; }
+    let id = descriptor(schema)?;
     let (payload, tail) = submessage::split(last, PAYLOAD)?;
     if !tail.is_empty() { return None; }
-    let mut id = [0; 32];
-    id.copy_from_slice(schema);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(last@ =~= submessage::bytes(26, payload@));
-        assert(input@ =~= body((name@, id@, payload@)));
+        assert(input@ =~= body((name@, id.0@, payload@)));
     }
-    Some((name, SchemaId(id), payload))
+    Some((name, id, payload))
 }
 
 /// Construct the owned frame once the caller has decoded its family.

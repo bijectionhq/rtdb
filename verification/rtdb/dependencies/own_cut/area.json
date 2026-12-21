@@ -135,7 +135,8 @@
     "proof::checkpoint::installed": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::inserted": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
-    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs"
+    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs",
+    "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs"
   },
   "controls": {
     "misroute": {

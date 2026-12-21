@@ -72,9 +72,44 @@
     "proof::checkpoint::installed": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::inserted": "verification/verus/entry/checkpoint.rs",
     "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
-    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs"
+    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs",
+    "proof::wire::descriptor": "rust/crates/history/src/entry/wire.rs"
   },
   "controls": {
+    "replaced_schema": {
+      "defect": "Clear a descriptor byte while reopening the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "id.copy_from_slice(schema);",
+          "replace": "id.copy_from_slice(schema);\n    id[31] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "descriptor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_leader": {
+      "defect": "Reject an exact-width descriptor with a zero leading byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "if schema.len() != 32 {",
+          "replace": "if schema.len() != 32 || schema[0] == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "descriptor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "duplicate_reason": {
       "defect": "Treat a repeated live name as retired.",
       "mutate": [
@@ -313,28 +348,6 @@
         }
       ]
     },
-    "replaced_schema": {
-      "defect": "Clear a descriptor byte while reopening the frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "id.copy_from_slice(schema);",
-          "replace": "id.copy_from_slice(schema);\n    id[31] = 0;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "function": "read",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "function": "read",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "missing_payload": {
       "defect": "Refuse a present empty payload.",
       "mutate": [
@@ -357,8 +370,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "Some((name, SchemaId(id), payload))",
-          "replace": "Some((payload, SchemaId(id), name))"
+          "find": "Some((name, id, payload))",
+          "replace": "Some((payload, id, name))"
         }
       ],
       "expect": [
