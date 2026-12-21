@@ -35,15 +35,15 @@ theorem page28 (h : ThirdTenure.Input s 22)
       (fun _ _ _ _ => by simp [history, hot])
   exact ⟨handoff, page, checked, start, rows⟩
 
-/-- A surviving cover voter need only retain 25–28. A copy starting
+/-- A surviving cover voter need only retain 25 through the report. A copy starting
 at 25 cannot by itself seed a full segment repair starting at 23. -/
-theorem voter28 (handoff : RecoveryLoss.DurableHandoff s 22 t)
+theorem voterSuffix {n : Nat} (handoff : RecoveryLoss.DurableHandoff s 22 t)
     {f : Fact Nat} (recorded : f ∈ t.facts) (writer : f.src = .writer)
-    (seg : f.seg = 3) (pos : f.pos = 28) (kept : t.dropped 3 = false)
+    (seg : f.seg = 3) (pos : f.pos = n) (kept : t.dropped 3 = false)
     (key : KeyOpenable t 3) {j : Nat} (member : j ∈ (Successor.genesis (3 : Nat) 22 49).members)
     (vote : f.A j = true) (alive : t.gone j 3 = false) (trim : t.trimBase j 3 ≤ 25) :
-    ∀ p, 24 < p → p ≤ 28 → SegmentOpenable t 3 p := by
-  have whole : Membership.Whole t j 3 24 28 :=
+    ∀ p, 24 < p → p ≤ n → SegmentOpenable t 3 p := by
+  have whole : Membership.Whole t j 3 24 n :=
     (Membership.committed_survivor HistoryA.inj handoff.reached handoff.nextGen
       recorded writer seg pos member vote).mpr ⟨alive, trim⟩
   exact Membership.open_suffix handoff.nextGen kept key member whole
@@ -195,43 +195,33 @@ open _root_.Logkeeper.ControlPackets (report quorum)
 open _root_.Logkeeper.RecurringPublication (attest)
 open RepeatedFaults (reported24 RepairFork survivor interrupted)
 
+/-- The two wipe orders agree on the checkpoint and differ on custody. -/
+abbrev CoverResult (s t : Keeper R) (n : Nat) : Prop :=
+  let good := survivor t n
+  let bad := interrupted t
+  RecoveryLoss.DurableHandoff s 22 t ∧ t.head = .hot 3 ∧
+  (∀ p, 24 < p → p ≤ n → SegmentOpenable t 3 p) ∧
+  (t.inv 3 = none → _root_.Logkeeper.FiniteRenewal.Free t 4 4 4 →
+    FenceRenewal.Renewed s t n) ∧
+  RepairFork s t n ∧ Committed good 3 n ∧ Committed bad 3 n ∧
+  LossInquiry.DirectPage good 3 24 n ∧ ¬ LossInquiry.DirectPage bad 3 24 n ∧
+  ∃ cp : Checkpoint (List R) R, cp.through = n ∧ cp.Verified HistoryA.hash [] t ∧
+    cp.Verified HistoryA.hash [] good ∧ cp.Verified HistoryA.hash [] bad
+
+open _root_.Logkeeper.ControlPackets (run)
+
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 8000000 in
-/-- The last writer report supplies the page certificate and the voter.
-The unfaulted continuation can renew under fresh resources. After the
-two wipes the same certificate still verifies on both branches, but
-only the completed copy supplies the page by a direct keeper read. -/
-theorem ordinary28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
-    let t := RegisteredPublication.tip28 (reported24 s claim data) a b pub cover
-    let good := survivor t 28
-    let bad := interrupted t
-    RecoveryLoss.DurableHandoff s 22 t ∧ t.head = .hot 3 ∧
-    (∀ p, 24 < p → p ≤ 28 → SegmentOpenable t 3 p) ∧
-    (t.inv 3 = none → _root_.Logkeeper.FiniteRenewal.Free t 4 4 4 →
-      FenceRenewal.Renewed s t 28) ∧
-    RepairFork s t 28 ∧ Committed good 3 28 ∧ Committed bad 3 28 ∧
-    LossInquiry.DirectPage good 3 24 28 ∧ ¬ LossInquiry.DirectPage bad 3 24 28 ∧
-    ∃ cp : Checkpoint (List R) R, cp.through = 28 ∧ cp.Verified HistoryA.hash [] t ∧
-      cp.Verified HistoryA.hash [] good ∧ cp.Verified HistoryA.hash [] bad := by
-  intro t good bad
-  let u := reported24 s claim data
-  let x := report u 3 24 a HistoryA.votes
-  let y := report x 3 25 b HistoryA.votes
-  let z := report y 3 26 pub HistoryA.votes
-  let f : Fact Nat := ⟨3, 28, HistoryA.votes, (quorum z 3 27 cover).now, .writer⟩
-  obtain ⟨to24, ready, path, same, _, _, sync⟩ :=
-    RegisteredPublication.ordinary h claim data a b pub cover
-  have handoff : RecoveryLoss.DurableHandoff s 22 t := RecoveryLoss.durableHandoff h path same
-  obtain ⟨one, a25, _⟩ := ThirdTenure.packet ready a (by decide)
-  obtain ⟨two, a26, _⟩ := ThirdTenure.packet a25 b (by decide)
-  obtain ⟨three, ⟨_, a27⟩, _⟩ := ThirdTenure.packet a26 pub (by decide)
-  have reached : Reachable HistoryA.hash [] z :=
-    (((to24.trans one).trans two).trans three).reachable ((ThirdTenure.path h).reachable h.reached)
-  obtain ⟨_, committed, ack, _, _, cert⟩ := attest HistoryA.inj reached a27 cover (by decide)
-  obtain ⟨root, verified⟩ := cert.witness
-  let seal28 := _root_.Logkeeper.RecurringPublication.attested HistoryA.hash [] z 3 27 cover HistoryA.votes
-  let cp : Checkpoint (List R) R := ⟨28, seal28.chain, root, .committed 3 seal28⟩
-  obtain ⟨time, last⟩ := sync
+/-- Count the actual reports before the cover, including the claim and data.
+Only the final report supplies the cover certificate and its surviving voter. -/
+theorem coverReport (h : ThirdTenure.Input s 22) (rows : Nat → R) (count : Nat) (cover : R)
+    (nonempty : 24 < 22 + count + 1) (room : 22 + count + 1 ≤ 22 + 49) :
+    let z := run (ThirdTenure.installed s 22) 3 22 HistoryA.votes rows count
+    CoverResult s (report z 3 (22 + count) cover HistoryA.votes) (22 + count + 1) := by
+  intro z
+  let v := ThirdTenure.installed s 22
+  let n := 22 + count + 1
+  let t := report z 3 (22 + count) cover HistoryA.votes
   have available : s.gone 3 3 = false := by
     cases eq : s.gone 3 3 with
     | false => rfl
@@ -239,16 +229,45 @@ theorem ordinary28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
       obtain ⟨_, header⟩ := (reachable_inv HistoryA.inj h.reached).gone_gen 3 3 eq
       rw [h.fresh] at header
       cases header
-  have fork : RepairFork s t 28 :=
+  have stable : ∀ i,
+      let u := run v 3 22 HistoryA.votes rows i
+      u.installed = v.installed ∧ u.trimBase 2 3 = 23 ∧ u.created 3 3 = false ∧
+      u.gone 3 3 = false ∧ u.trimBase 3 3 = 23 ∧ u.acc 3 3 = 22 := by
+    intro i
+    induction i with
+    | zero => exact ⟨rfl, rfl, rfl, available, rfl, rfl⟩
+    | succ i ih => exact ih
+  obtain ⟨same, trim, unused, alive, base, empty⟩ := stable count
+  obtain ⟨time, start⟩ := ThirdTenure.initial h
+  have beforeCover := start.steps HistoryA.hash [] rows count (by change 22 + count ≤ 22 + 49; omega)
+  have ready := start.repeatReady rows count
+  have reached := beforeCover.reachable ((ThirdTenure.path h).reachable h.reached)
+  obtain ⟨step, committed, ack, _, _, cert⟩ := attest HistoryA.inj reached ready cover room
+  have path : Steps HistoryA.hash [] v t := beforeCover.trans step
+  have handoff : RecoveryLoss.DurableHandoff s 22 t := RecoveryLoss.durableHandoff h path same
+  have last := ready.advance cover
+  let f : Fact Nat := ⟨3, n, HistoryA.votes, (quorum z 3 (22 + count) cover).now, .writer⟩
+  have fork : RepairFork s t n :=
     RepeatedFaults.repairContinuity (f := f) h path same last.hot List.mem_cons_self
-      rfl rfl rfl rfl last.present₂.2 (Nat.le_refl 23) rfl available rfl rfl (by decide)
-  obtain ⟨kept, key, _⟩ := fork.access 25 (by decide) (by decide)
-  have direct := voter28 (f := f) (j := 2) handoff List.mem_cons_self rfl rfl rfl
-    kept key (by decide) rfl last.present₂.2 (by decide : 23 ≤ 25)
+      rfl rfl rfl rfl last.present₂.2 trim.le unused alive base empty (by unfold n; omega)
+  obtain ⟨kept, key, _⟩ := fork.access 25 (by decide) nonempty
+  have direct := voterSuffix (n := n) (f := f) (j := 2) handoff List.mem_cons_self rfl rfl rfl
+    kept key (by decide) rfl last.present₂.2 (trim.le.trans (by decide : 23 ≤ 25))
   obtain ⟨yes, no, _⟩ := LossInquiry.repairedPage fork last.hot cert
-    (by decide : 22 ≤ 24) (by decide : 24 < 28)
+    (by decide : 22 ≤ 24) nonempty
+  obtain ⟨root, verified⟩ := cert.witness
+  let batch := _root_.Logkeeper.RecurringPublication.attested HistoryA.hash [] z 3
+    (22 + count) cover HistoryA.votes
+  let cp : Checkpoint (List R) R := ⟨n, batch.chain, root, .committed 3 batch⟩
   exact ⟨handoff, last.hot, direct, fun idle free => FenceRenewal.renew handoff ⟨time, last⟩ ack idle free,
     fork, committed, committed, yes, no, cp, rfl, verified, verified, verified⟩
+
+set_option maxRecDepth 16384 in
+set_option maxHeartbeats 8000000 in
+theorem ordinary28 (h : ThirdTenure.Input s 22) (claim data a b pub cover : R) :
+    CoverResult s (RegisteredPublication.tip28 (reported24 s claim data) a b pub cover) 28 :=
+  coverReport h (fun | 23 => claim | 24 => data | 25 => a | 26 => b | _ => pub)
+    5 cover (by decide) (by decide)
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 8000000 in

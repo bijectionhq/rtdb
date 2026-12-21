@@ -20,9 +20,12 @@ open RTDB.Core.Resolve
 
 noncomputable section
 
+/-- The cut stays fixed while the first table can move past a new Own. -/
+def pairAt (n digest : Nat) : Plan := ⟨⟨24, digest⟩, 3, n, [0, 3], [], none⟩
+
 /-- Two table references in allocation order.
 The references cost log positions even when the objects already exist. -/
-def plan (digest : Nat) : Plan := ⟨⟨24, digest⟩, 3, 24, [0, 3], [], none⟩
+def plan (digest : Nat) : Plan := pairAt 24 digest
 
 theorem positions (digest : Nat) :
     (plan digest).closed = true ∧ (plan digest).publishAt = 27 ∧ (plan digest).endAt = 28 :=
@@ -103,6 +106,44 @@ variable {V A : Type} {states : Nat → Keeper R} {key : Nat → Nat}
   {src : Source R V A} {store : Store A (List R)} {i j digest : Nat}
   {image : Image A} {ref : RootRef Nat (List R)} {a b pub cover : R}
 
+def issueAt (n : Nat) (ordered : 24 ≤ n) (later : i ≤ j)
+    (hot : (states j).head = .hot 3) (committed : Committed (states j) 3 (n+4))
+    (rows : history (states j) (n+1) = a ∧ history (states j) (n+2) = b ∧
+      history (states j) (n+3) = pub ∧ history (states j) (n+4) = cover)
+    (evidence : Evidence (List R))
+    (installed : evidence.Installed HistoryA.hash [] (states i) 24 ref.chain)
+    (mapped : src.basis.version 24 = some 64) (bounded : ref.lastMasking ≤ 24)
+    (emitted : ref = ⟨src.db, 24, ref.chain,
+      store.hash (header store image 24 64 ref.lastMasking), ref.lastMasking⟩)
+    (canonical : store.validHeader (header store image 24 64 ref.lastMasking))
+    (encoded : store.validPages (writePages image))
+    (tag : List R → Nat) (named : tag (store.digest (writePages image)) = digest)
+    (checks : Checks) (accepted : checks.accepts = true)
+    (tables : Reservation 3 n) (publish : Reservation 3 (n+2)) (coverage : Reservation 3 (n+3))
+    (table : R → Option Nat) (first : table a = some 0) (second : table b = some 3)
+    (decode : R → Option NativePublication.Positioned.Section)
+    (written : decode pub = some (.publish (pairAt n digest).id 64))
+    (closed : decode cover = some (.cover (pairAt n digest).id (n+3)))
+    (prior : NativePublication.Tagged (List R)) (current : prior.value.epoch ≤ 3)
+    (free : (prior.value.roots 24).winner = none)
+    (sample : store.register src.db 24 =
+      ((pairAt n digest).finish (store.digest (writePages image)) prior checks).value.roots 24) :
+    Publication line src store i (pairAt n digest) image ref := by
+  have files : (List.range' ((pairAt n digest).start + 1) (pairAt n digest).tables.length).mapM
+      (fun n => table (history (states j) n)) = some (pairAt n digest).tables := by
+    change [n+1, n+2].mapM (fun n => table (history (states j) n)) = some [0, 3]
+    simp [List.mapM_cons, rows.1, rows.2.1, first, second]
+  have atPublish : decode (history (states j) (n+3)) = some (.publish (pairAt n digest).id 64) :=
+    (congrArg decode rows.2.2.1).trans written
+  have atCover : decode (history (states j) (n+4)) = some (.cover (pairAt n digest).id (n+3)) :=
+    (congrArg decode rows.2.2.2).trans closed
+  refine ⟨evidence, installed, 64, mapped, bounded, emitted, canonical, encoded, tag, named,
+    checks, accepted, ordered, tables, publish, rfl, rfl, coverage, j, later, 3, hot,
+    committed, table, files, decode, atPublish, atCover, prior, current, free, ?_⟩
+  rw [tables.next, publish.next, coverage.next]
+  exact (congrArg some sample).trans ((pairAt n digest).readback_exact 64 _ prior checks
+    (history (states j)) table decode files atPublish atCover).symm
+
 /-- The environment supplies reservations, header authentication and a register sample.
 The two tables are one contiguous group.
 The group, publish and cover are read back from the same committed keeper. -/
@@ -133,20 +174,10 @@ def issue (ready : Synchronized (states i) 22 24)
   have committed := sent.2.2.1
   have hot := sent.2.2.2.2.2.1
   have rows := sent.2.2.2.2.2.2
-  have files : (List.range' ((plan digest).start + 1) (plan digest).tables.length).mapM
-      (fun n => table (history (states j) n)) = some (plan digest).tables := by
-    change [25, 26].mapM (fun n => table (history (states j) n)) = some [0, 3]
-    simp [List.mapM_cons, rows.1, rows.2.1, first, second]
-  have at27 : decode (history (states j) 27) = some (.publish (plan digest).id 64) :=
-    (congrArg decode rows.2.2.1).trans written
-  have at28 : decode (history (states j) 28) = some (.cover (plan digest).id 27) :=
-    (congrArg decode rows.2.2.2).trans closed
-  refine ⟨evidence, installed, 64, mapped, bounded, emitted, canonical, encoded, tag, named,
-    checks, accepted, Nat.le_refl 24, tables, publish, rfl, rfl, coverage, j, later, 3, hot,
-    committed, table, files, decode, at27, at28, prior, current, free, ?_⟩
-  rw [tables.next, publish.next, coverage.next]
-  exact (congrArg some sample).trans ((plan digest).readback_exact 64 _ prior checks
-    (history (states j)) table decode files at27 at28).symm
+  exact issueAt (line := line) (src := src) (store := store) (image := image) (ref := ref)
+    (digest := digest) 24 (Nat.le_refl _) later hot committed rows evidence installed mapped
+    bounded emitted canonical encoded tag named checks accepted tables publish coverage
+    table first second decode written closed prior current free sample
 
 /-- Only the post-cover reader sees the four delivered records.
 The authenticated reference names the chain through the registered decision.
@@ -191,23 +222,23 @@ theorem cold {m : Material} {xs ys : List (Chunk V A)} {k last now : Nat}
   rw [tip]
   exact lastRow
 
-/-- Appending the two table references and root pair preserves the opened prefix.
+/-- Appending the publication suffix preserves the opened prefix, including when Own occupies a slot.
 This path requires the prefix fold itself, without incorporating any later edit. -/
-theorem checkpoint {states : Nat → Keeper (Compose.Database.Slot V)}
+theorem checkpoint {p : Plan} {states : Nat → Keeper (Compose.Database.Slot V)}
     {line : Log.Logkeeper.Timeline HistoryA.hash [] key states}
     {src : Source (Compose.Database.Slot V) V A}
     {store : Store A (List (Compose.Database.Slot V))}
     {ref : RootRef Nat (List (Compose.Database.Slot V))}
     {m : Material} {xs : List (Chunk V A)}
-    (x : Publication line src store i (plan digest) ⟨m, Retained.project (events xs)⟩ ref)
+    (x : Publication line src store i p ⟨m, Retained.project (events xs)⟩ ref)
     (binding : Binding store) (read : Opened store ref)
-    (prior : Run line src i 24 xs) (folded : materialize src xs = some m)
+    (prior : Run line src i p.id.through xs) (folded : materialize src xs = some m)
     {journal : Compose.Database.Journal V} (scope : journal.recoveryDb = some src.db)
     {before suffix : List (Compose.Database.Slot V)}
-    (same : before = (historySlots (states i) 0 24).map Prod.fst)
-    (extended : journal.view.history = before ++ suffix) : Compose.Database.Checkpoint journal 24 := by
+    (same : before = (historySlots (states i) 0 p.id.through).map Prod.fst)
+    (extended : journal.view.history = before ++ suffix) : Compose.Database.Checkpoint journal p.id.through := by
   refine .opened HistoryA.inj scope prior folded (RootPublication.published x) binding read ?_
-  have size : before.length = 24 := by simp [same, historySlots]
+  have size : before.length = p.id.through := by simp [same, historySlots]
   rw [extended, List.take_append_of_le_length (Nat.le_of_eq size.symm),
     List.take_of_length_le (Nat.le_of_eq size), same]
 
@@ -240,7 +271,7 @@ def seated := Schedule.exec Schedule.fixed Schedule.init prefixEvents
 def filed := (seated.emit (.file .batches)).emit (.file .receipts)
 def landed := filed.emit (.publish seated.rs.current)
 
-private def reserve (w : Schedule.W) (n : Nat) (serving : w.phase = .serving)
+def reserve (w : Schedule.W) (n : Nat) (serving : w.phase = .serving)
     (tip : w.rs.lsn = n) : Reservation 3 n :=
   ⟨w, ⟨fun _ => none, fun _ => none, w.rs.lsn + 1, none⟩, 3,
     ⟨by simp [Schedule.W.seatPhase, serving], rfl, Nat.le_refl _, tip.symm,
