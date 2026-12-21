@@ -138,8 +138,8 @@
         "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
         "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
         "state": {
-          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises` or `toolchain`. Claim states (`failed`, `missing`, `current`) judge the counted records and carry them. Only `current` discharges.",
-          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "current"]
+          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises` or `toolchain`. Claim states (`failed`, `missing`, `premised`, `current`) judge the counted records and carry them. `premised` records passed and cover every named function but state premises left to RTDB that no RTDB claim meets. Only `current` discharges.",
+          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "premised", "current"]
         },
         "detail": {"type": "string", "pattern": "\\S"},
         "records": {

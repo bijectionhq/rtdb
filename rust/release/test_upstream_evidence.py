@@ -21,6 +21,10 @@ DISCHARGE = {
     "unit": WITNESS, "file": LAW, "functions": ["witness_passed"],
     "model": "rust/crates/reclaim/src/kernel_step.rs", "relied_by": ["verus/reclaim_kernel_step"],
 }
+BUDGET_DISCHARGE = {
+    "unit": BUDGET, "file": BUDGET_LAW, "functions": ["count_admits_one"],
+    "model": "rust/crates/value/src/budget.rs", "relied_by": ["verus/pin_charge"],
+}
 TREE = {
     LAW: b"pub fn witness_passed(floor: Option<u64>, deadline: u64) -> bool { matches!(floor, Some(lo) if deadline <= lo) }\n",
     AREA: b'{"controls": {"passed-one-early": {}, "silence-passes": {}}}\n',
@@ -120,7 +124,7 @@ def record(of, at, tree=TREE, sealed=True, **fields):
         "closure": sha(canonical(inputs)), "callers": {}, "toolchain": {PIN: sha(tree[PIN])},
         "observed": {"verus": "0.2026.11.22.1ce6a59", "solver": None},
         "outcome": "passed", "cases": [{"name": name, "errors": 0} for name in CASES[of]],
-        "premises": ["the caller supplies a keeper-witnessed floor"], "unchecked": [], "assumes": [],
+        "premises": [], "unchecked": [], "assumes": [],
     }
     value.update(fields)
     if sealed:
@@ -170,7 +174,7 @@ class UpstreamEvidenceTest(unittest.TestCase):
                                               "paths": sha(canonical(CLOSURES[WITNESS])), "closure": closure,
                                               "signer": "verifier", "observed": {"verus": "0.2026.11.22.1ce6a59"}}])
         self.assertEqual(judged["toolchain"], sha(TREE[PIN]))
-        self.assertEqual(judged["premises"], ["the caller supplies a keeper-witnessed floor"])
+        self.assertEqual(judged["premises"], [])
         self.assertIn(f"passed at {self.base} by verifier", judged["detail"])
         self.assertEqual(upstream.account(REPOSITORY, later, self.keeper.git_dir)["evidence"],
                          {"ref": upstream.STORE, "commit": store})
@@ -258,6 +262,18 @@ class UpstreamEvidenceTest(unittest.TestCase):
         conflict = self.judged(self.base)
         self.assertEqual(conflict["state"], "conflict")
         self.assertNotIn("records", conflict)
+
+    def test_passed_covering_records_that_leave_a_premise_to_rtdb_are_premised_never_current(self):
+        premise = "Callers supply the complete charged counts, requested increments and installed limits"
+        self.keeper.publish(BUDGET, record(BUDGET, self.base, premises=[premise]))
+        judged = self.judged(self.base, BUDGET_DISCHARGE)
+        self.assertEqual(judged["state"], "premised")
+        self.assertIn(judged["state"], upstream.CLAIM_STATES)
+        self.assertEqual(judged["premises"], [premise])
+        self.assertEqual(len(judged["records"]), 1)
+        self.assertIn(premise, judged["detail"])
+        self.keeper.publish(BUDGET, record(BUDGET, self.base, observed={"verus": "rerun"}))
+        self.assertEqual(self.judged(self.base, BUDGET_DISCHARGE)["state"], "premised")
 
     def test_reruns_that_all_passed_are_each_listed(self):
         self.keeper.publish(WITNESS, record(WITNESS, self.base))

@@ -23,8 +23,11 @@ holds no record of the unit) · `stale` (records exist only for closures the com
 at the commit signed them) · `unreadable` (their bytes break the store's format or seal) · `conflict` (counted records
 both passed and failed).
 A claim state judges the counted records:
-`failed` (all failed) · `missing` (they passed but do not cover every named function of the named file) · `current`
-(they passed and cover every named function).
+`failed` (all failed) · `missing` (they passed but do not cover every named function of the named file) · `premised`
+(they passed and cover every named function, but state premises they leave to RTDB as caller) · `current` (they passed,
+cover every named function and leave no premise).
+A premise is discharged only by a cited caller claim that states it, and no leaf cites one, so a premised unit never
+discharges (Bijection `Transition.Assumption.uncited`, `AdmissionPremise.published_overclaims`).
 RTDB's own Verus evidence never discharges an upstream assumption.
 """
 
@@ -56,7 +59,7 @@ UNIT = re.compile(r"verus/([a-z0-9_]+)")
 FUNCTION = re.compile(r"[a-z_][a-z0-9_]*")
 CASE = re.compile(r"[a-zA-Z0-9_-]+")
 RECORD_STATES = ("unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict")
-CLAIM_STATES = ("failed", "missing", "current")
+CLAIM_STATES = ("failed", "missing", "premised", "current")
 # When no record counts, the state names the nearest miss: the first of these any applying record reached.
 REFUSALS = ("toolchain", "partial", "untrusted", "unreadable")
 
@@ -309,6 +312,9 @@ def assess(logkeeper, discharge, revision):
                if name not in covered([record for record, _ in records], discharge["file"])]
     if lacking:
         return {**found, "state": "missing", "detail": f"{unit} covers no control-checked {', '.join(lacking)} in {discharge['file']}"}
+    if premises:
+        return {**found, "state": "premised", "detail": f"{unit} passed for {discharge['file']} at {revision} only under "
+                f"premises it leaves to RTDB, which no RTDB claim meets: {'; '.join(premises)}"}
     return {**found, "state": "current", "detail": f"{unit} passed for {discharge['file']} at {revision}: {checked}"}
 
 
