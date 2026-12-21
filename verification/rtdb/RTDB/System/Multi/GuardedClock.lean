@@ -266,6 +266,24 @@ theorem reopen {obj : Published.Object Nat D (Header D)}
     FrozenPredecessor.partition.2.1
   rw [split] <;> rfl
 
+/-- Compare two independently selected roots. The original observation
+is made under its own hold, before any advance of the reader floor. -/
+theorem selected_clock (r : ProducedSuffix.L0 R) (codec : Codec Clock)
+    (prior : Published.Opens disk policy digest noRoot candidate reader
+      (FrozenClock.image r, [first, second]))
+    {later : Published.RootDisk Nat D (Header D)} {next : RootWitness Nat D}
+    {decode : Header D → Option (Tree × List Clock)}
+    (installed : Published.Opens later policy digest noRoot next decode
+      (root r.material.db r.material.hash codec, [payload])) :
+    TwoFile.openFiles Prod.fst (selected disk candidate.ref reader) =
+      ready (selected later next.ref decode) ∧
+    ready (selected later next.ref decode) = some payload := by
+  have afterRead := selected_ready installed
+  refine ⟨?_, afterRead⟩
+  rw [afterRead, MultiCatalog.selected_pair prior]
+  exact TwoFile.opened Prod.fst r.material.db r.material.oldDigest r.material.fileDigest
+    first second FrozenClock.ranges.2.2
+
 /-- Same scoped store, one lost predecessor. The new read still succeeds
 while a hold on the earlier catalog cannot be served from that store. -/
 theorem retained (db : Nat) (hash : Bytes → Nat) (codec : Codec Clock)
