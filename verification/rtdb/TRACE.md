@@ -1154,6 +1154,10 @@ Verus checks the empty representation and the search, buffer updates, range asse
 `resident_after_trim` lifts exact byte preservation to every range of any well-formed index.
 The joint singleton control weakens the read implementation, loop and contract together and still fails the two-frame law.
 The [frame index law](RTDB/Recovery/FrameIndex.lean) asks for contiguous reads across physical runs with no observable allocation boundaries.
+`first_wins` derives the binding from the actual sequence of observations and trims that keep the position live.
+`chain_from_observations` permits conflicting later attempts and arbitrary arrival order.
+Given a genuine first observation at each suffix position, it recovers the full chain through the target after all earlier digest slots have been retired.
+The only input for the earlier prefix is its checkpoint chain, using the composition law of [RootChain](RTDB/Multi/RootChain.lean).
 At a positive floor, `future_iff` and `retirement_iff` identify exactly the partial digest map on visible positions.
 When two distinct candidates are available, `decisions_iff` needs only the Boolean admission decision to recover the same distinctions.
 `same_tail_different_takeover` witnesses why hiding older positions from root construction alone cannot justify forgetting them if recovery can still compare them.

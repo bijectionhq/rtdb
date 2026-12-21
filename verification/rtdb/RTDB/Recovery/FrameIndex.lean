@@ -1,4 +1,4 @@
-import Std
+import RTDB.Multi.RootChain
 
 /-!
 Resident digest evidence in a fixed database. Positions start at one.
@@ -66,6 +66,43 @@ theorem chunk_order {s : Index D} {p n : Nat} {xs : List D} (read : chunk s p n 
         · rw [show p + i.succ = p + 1 + i by omega]
           simpa using order i (by omega)
 
+open RTDB.Multi.RootChain
+
+/-- Every complete read has the exact fold of the named interval. -/
+theorem linked (link : D → D → D) (evidence : Nat → D) (s : Index D) (seed : D) (first n : Nat)
+    (available : ∀ p, first ≤ p → p < first + n → s p = some (evidence p)) :
+    (chunk s first n).map (fun xs => xs.foldl link seed) =
+      some (linkN link evidence seed first n) := by
+  induction n generalizing first seed with
+  | zero => rfl
+  | succ n ih =>
+    have start := available first (Nat.le_refl _) (by omega)
+    have rest := ih (link seed (evidence first)) (first + 1)
+      (fun p low high => available p (by omega) (by omega))
+    cases h : chunk s (first + 1) n <;> simp [chunk, start, h, linkN] at rest ⊢
+    exact rest
+
+/-- Only the winning checkpoint chain crosses the retirement boundary.
+The physical read can start above every reclaimed position, and the
+result agrees with linking from the original seed through the target. -/
+theorem recovered_chain (link : D → D → D) (evidence : Nat → D) (s : Index D) (seed : D)
+    {base through target : Nat} (start : base ≤ through + 1) (advance : through ≤ target)
+    (available : ∀ p, through < p → p ≤ target → s p = some (evidence p)) :
+    let checkpoint := chainThrough link evidence seed base through
+    let kept := retire s (through + 1)
+    (chunk kept (through + 1) (target - through)).map (fun xs => xs.foldl link checkpoint) =
+      some (chainThrough link evidence seed base target) := by
+  intro checkpoint kept
+  rw [linked link evidence kept checkpoint (through + 1) (target - through) (by
+    intro p low high
+    simpa [kept, retire, low] using available p low (by omega))]
+  have compose := chains_compose link evidence seed base (through + 1) (target + 1)
+    (by omega) start (by omega)
+  simp only [Nat.add_sub_cancel] at compose
+  have count : target + 1 - (through + 1) = target - through := by omega
+  rw [← compose]
+  simp only [chainThrough, count, checkpoint]
+
 variable [DecidableEq D]
 
 def accepts (s : Index D) (p : Nat) (d : D) : Bool :=
@@ -78,6 +115,51 @@ def step (s : Index D) : Event D → Index D
 def run (s : Index D) (events : List (Event D)) := events.foldl step s
 
 def empty : Index D := fun _ => none
+
+/-- The first observation in delivery order, before checking later
+duplicates or contradictions. -/
+def firstAt (p : Nat) : List (Event D) → Option D
+  | [] => none
+  | .trim _ :: rest => firstAt p rest
+  | .bind q d :: rest => if q = p then some d else firstAt p rest
+
+/-- Once a position is bound, no later observation can substitute another
+digest until the position is retired. The rest of the history is arbitrary. -/
+theorem first_wins (s : Index D) (events : List (Event D)) (p : Nat) (positive : 0 < p)
+    (kept : ∀ f, Event.trim f ∈ events → f ≤ p) :
+    run s events p = (s p <|> firstAt p events) := by
+  induction events generalizing s with
+  | nil => cases h : s p <;> simp [run, firstAt, h]
+  | cons e rest ih =>
+    change run (step s e) rest p = _
+    rw [ih _ (fun f mem => kept f (List.mem_cons_of_mem _ mem))]
+    cases e with
+    | trim f => simp [step, retire, kept f (by simp), firstAt]
+    | bind q d =>
+      by_cases equal : q = p
+      · subst q
+        cases h : s p with
+        | none => simp [step, accepts, firstAt, positive, h]
+        | some old =>
+          by_cases same : old = d <;> simp [step, accepts, firstAt, positive, h, same]
+      · simp [step, firstAt, equal]
+
+/-- A pickup in any order, with interrupted retirements below the
+checkpoint, suffices if the first observed digest of each required slot
+is genuine. Later attempts may even present conflicting bytes. -/
+theorem chain_from_observations (link : D → D → D) (evidence : Nat → D) (seed : D)
+    (events : List (Event D)) {base through target : Nat}
+    (start : base ≤ through + 1) (advance : through ≤ target)
+    (kept : ∀ f, Event.trim f ∈ events → f ≤ through + 1)
+    (first : ∀ p, through < p → p ≤ target → firstAt p events = some (evidence p)) :
+    let checkpoint := chainThrough link evidence seed base through
+    let live := retire (run empty events) (through + 1)
+    (chunk live (through + 1) (target - through)).map (fun xs => xs.foldl link checkpoint) =
+      some (chainThrough link evidence seed base target) := by
+  apply recovered_chain link evidence (run empty events) seed start advance
+  intro p lo hi
+  rw [first_wins empty events p (by omega) (fun f mem => Nat.le_trans (kept f mem) lo)]
+  exact first p lo hi
 
 def Agrees (floor : Nat) (s t : Index D) : Prop :=
   ∀ p, floor ≤ p → s p = t p
