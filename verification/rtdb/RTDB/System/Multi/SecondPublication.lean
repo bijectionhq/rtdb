@@ -1,0 +1,135 @@
+import RTDB.System.Multi.SecondFlush
+import RTDB.System.Multi.RootAppend
+import RTDB.System.Multi.TableCommit
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.SecondPublication
+
+open RootPublication CheckpointMaterial
+open _root_.Logkeeper.Ideal (history)
+
+noncomputable section
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+/-- Packed replacement in CheckpointMaterial. The native L0 upload has no input file
+and does not by itself implement this rewrite. -/
+def request (db mark digest : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat) (enc : Encoding) :
+    RootAppend.Request :=
+  ⟨db, SecondFlush.tip.lsn, SecondFlush.frozen.lsn, mark,
+    ⟨2, digest, 2, 42, SecondFlush.tip.stamp.row + 40, true⟩, hash, enc⟩
+
+def previous (db old : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat) (enc : Encoding) :=
+  (identity hash enc (tree db 6 1 (predecessor old))).digest
+
+/-- The selected writer at 13 is the image of the same promoted seat's flush.
+Only the upload work and digest are supplied by the table owner. -/
+def table (old digest tailDigest : Nat)
+    (work : TableCommit.Work 11 (TableCommit.packedFile digest)) :
+    TableCommit.Second old digest where
+  work := work
+  tailDigest := tailDigest
+  writer := Schedule.advance SecondFlush.promoted .cut
+  serving := rfl
+  tip := rfl
+  frozen := rfl
+  completed := rfl
+
+def filed := Schedule.step Schedule.fixed (Schedule.advance SecondFlush.promoted .cut)
+  (.file .material)
+def rooted := Schedule.step Schedule.fixed filed (.publish false)
+def registered := Schedule.step Schedule.fixed (rooted.emit .beacon) (.promote SecondFlush.successor)
+
+def publishReservation : Reservation 2 13 := FlushSettlement.reserve filed 5 rfl rfl
+def coverReservation : Reservation 2 14 := FlushSettlement.reserve rooted 6 rfl rfl
+
+theorem writer :
+    filed.rs = Schedule.absorb SecondFlush.frozen (.file .material) ∧
+    rooted.rs.cut = none ∧ registered.rs = SecondFlush.finished ∧
+    registered.register = SecondFlush.successor :: SecondFlush.predecessor ::
+      SecondFlush.published.register ∧ Schedule.step Schedule.fixed registered .flush = registered :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+variable {R : Type} (row : Nat → R) (first data : R) (suffix : Nat → R)
+
+/-- Batch records in the packed projection, retaining their application versions.
+This is the input to the file codec. A digest alone does not establish readback. -/
+def packed : List (Nat × R) :=
+  let rows := history (SuccessorRun.through11 row first data suffix)
+  (FrozenPredecessor.positions ++ FrozenPredecessor.tailPositions).map
+    fun v => (v, rows (v - FrozenPredecessor.source.basis.offset))
+
+theorem contents :
+    packed row first data suffix =
+      [(42, row 2), (43, row 3), (44, row 4), (45, row 5), (46, row 6), (48, data)] ∧
+    Repr.Flush.freeze 46 (SecondFlush.payload row first data suffix).1
+      (packed row first data suffix) = [(48, data)] :=
+  ⟨rfl, rfl⟩
+
+variable (db mark old digest : Nat) (hash : Repr.Catalog.Pages.Bytes → Nat) (enc : Encoding)
+  (tag : Nat → List R) (early late : Checks)
+
+structure Result (cut : Reservation 2 11) (t : TableCommit.Second old digest)
+    (pub : Reservation 2 13) (cover : Reservation 2 14) : Prop where
+  own :
+    let a := previous db old hash enc
+    SecondFlush.observed row first data suffix a 10 (some (SecondFlush.book a (tag a) early)) =
+      some (tag a, SecondFlush.payload row first data suffix)
+  positions : cut.window.position = 12 ∧ t.reserve.window.position = 13 ∧
+    pub.window.position = 14 ∧ cover.window.position = 15
+  table : t.entry = (1, output (request db mark digest hash enc).file)
+  committed : t.work.commit t.reserve (before old) (TableCommit.repack old t.tailDigest digest) =
+    some t.entry
+  catalog : Repr.Catalog.publish (before old) 53 t.entry.2 =
+    (hot old (request db mark digest hash enc).file, .applied)
+  live : (hot old (request db mark digest hash enc).file).live =
+    [(request db mark digest hash enc).file]
+  tail : Repr.Flush.freeze 46 (request db mark digest hash enc).file.last
+    (packed row first data suffix) = [(48, data)]
+  sections :
+    let q := request db mark digest hash enc
+    ∀ debt jobs, NativePublication.covered jobs = true →
+      q.sections late [] debt jobs = [(14, q.publish), (15, q.cover)]
+  winner :
+    let a := previous db old hash enc
+    let q := request db mark digest hash enc
+    let book := q.register tag (SecondFlush.book a (tag a) early) late
+    (book.value.roots 6).winner = some (tag a) ∧
+    (book.value.roots 11).winner = some (tag q.id.digest) ∧ book.tag = 4
+
+theorem complete (e : RootAppend.Fences early) (l : RootAppend.Fences late)
+    (cut : Reservation 2 11) (t : TableCommit.Second old digest)
+    (pub : Reservation 2 13) (cover : Reservation 2 14) :
+    Result row first data suffix db mark old digest hash enc tag early late cut t pub cover := by
+  let a := previous db old hash enc
+  let q := request db mark digest hash enc
+  have observed := SecondFlush.selected row first data suffix a (tag a) early e.accepts cut
+  have applied := admitted old digest
+  refine ⟨observed.1, ⟨observed.2.1, t.position, pub.next, cover.next⟩, rfl, t.committed,
+    applied.2.1, applied.2.2.2, (contents row first data suffix).2, ?_, ?_⟩
+  · intro plan debt jobs done
+    have sections := (RootAppend.quiet q tag (SecondFlush.book a (tag a) early) late
+      l debt jobs done pub cover).1
+    rw [pub.next, cover.next] at sections
+    exact sections
+  · exact guarded_pair a q.id.digest (tag a) (tag q.id.digest) early late e.accepts l.accepts
+
+/-- Same held seat on the selected trace. Only the environmental table work and
+root fences remain. Match the table clocks to the actual second upload. -/
+theorem seated (e : RootAppend.Fences early) (l : RootAppend.Fences late)
+    (tailDigest : Nat) (work : TableCommit.Work 11 (TableCommit.packedFile digest))
+    (issued : late.tableIssued = work.issued) (checked : late.tableCheck = work.checked) :
+    let t := table old digest tailDigest work
+    Result row first data suffix db mark old digest hash enc tag early late
+      SecondFlush.reservation t publishReservation coverReservation ∧
+    late.tableIssued = t.issued ∧ late.tableCheck = t.checked ∧
+    t.writer = Schedule.advance SecondFlush.reservation.writer .cut :=
+  ⟨complete row first data suffix db mark old digest hash enc tag early late e l
+    SecondFlush.reservation (table old digest tailDigest work) publishReservation coverReservation,
+    issued, checked, rfl⟩
+
+end
+
+end RTDB.System.Multi.SecondPublication
