@@ -1124,6 +1124,12 @@ Only 62 bits remain for the cut after the two high tag bits.
 `physical_checkpoint_readback` proves that acceptance at a written slot requires the same cut, the full object and reconstructed top digests, the fold digest, the recorded system time and a covered version.
 Together with admission and the signed coordinate check, the first unapplied position is the successor of that physical cut whenever a tail remains.
 The comparison assumes the supplied digest bytes. Fetch, hashing, cache identity, decoding, database ownership and the asynchronous installation caller remain separate proof obligations.
+The [resident frame index](../../rust/crates/tx/src/replay/frame_index.rs) binds a physical position to its 32-byte slot in one contiguous run.
+`indexed_tail` composes the checked successor with inclusive lookup and takeover admission.
+Every in-range position is either an identical reread or a conflict, including the last position of the u64 domain.
+`indexed_trim` proves preservation of the precise bytes of every surviving interval and exclusion of every interval touching a retired position.
+The joint control drops the final digest from both lookup and its contract, which still violates the tail law.
+The ordered map, buffer operations, authentication of each digest and propagation through the asynchronous writer remain caller obligations under `root-chain` and `multi-replay`.
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.

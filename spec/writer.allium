@@ -1379,6 +1379,10 @@ invariant SpeculativeReadObservesDecided {
 -- Publication keeps its admitted dependency cover in the canonical retry identity.
 -- Home publishes the root and retains or drops covered segments through the checked physical seat.
 -- A root links authenticated frame digests already indexed by the applied prefix and reads the log if the index does not cover the range.
+-- A resident run binds exactly one digest per positive physical position.
+-- A takeover read of an indexed position is idempotent on identical evidence and refuses a different digest before installation.
+-- A resident read requires the whole nonempty inclusive interval in one run.
+-- Advancing the floor keeps every surviving digest at its original position.
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- The restore opens the original marker batch after the keepers expose its commit.
 -- A birth takes the parent's aligned deadline state at the registered cut.

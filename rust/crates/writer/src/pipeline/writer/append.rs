@@ -883,10 +883,14 @@ impl Writes<'_> {
                     }
                 }
             }
-            if at == through {
-                state.read_back(tail, exact);
+            let indexed = if at == through {
+                state.read_back(tail, exact)
             } else {
-                state.index_frame(at, exact);
+                state.index_frame(at, exact)
+            };
+            if let Err(error) = indexed {
+                if let Some(occupant) = occupant { occupant.withdraw(); }
+                return Err(error);
             }
         }
         if let Err(error) = still_owned(self.database) {

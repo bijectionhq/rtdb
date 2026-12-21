@@ -1182,3 +1182,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::` and `cargo test --locked -p rtdb-writer --lib prewarmed_reader`).
   The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
   The proof now covers the comparison and its digest result given the decoder, data projections and digest computation.
+- fix(replay): preserve exact frame digests across takeover and trim.
+  The new native case `cargo test --locked -p rtdb-tx --lib recovered_frames_cannot_shadow_or_displace_a_resident_digest` and writer publication, restore and recovery cases remain unrun.
+  The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests shell_tests.writer.WriterShellTests.test_publication_requires_checked_application_before_receipt_release`.
+  Verus covers the run decisions and surviving bytes. The ordered map, buffer mutations, authenticated frame origin and asynchronous callers remain separate proof obligations.

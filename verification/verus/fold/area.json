@@ -7,7 +7,11 @@
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/log/src/segment_log/scan.rs",
-    "rust/crates/tx/src/replay.rs"
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/writer/src/pipeline/cut_evidence.rs",
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/writer/src/pipeline/writer/append.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -17,10 +21,16 @@
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
     "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::frame_index::admit": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::offset": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::retain": "rust/crates/tx/src/replay/frame_index.rs",
+    "proof::frame_index::window": "rust/crates/tx/src/replay/frame_index.rs",
     "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
@@ -64,6 +74,113 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "digest_accepts_zero_base": {
+      "defect": "Allow a run to start at the sentinel position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if base == 0 || at < base || len % 32 != 0",
+          "replace": "if at < base || len % 32 != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_drops_singleton": {
+      "defect": "Lose the single digest of a one-frame interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if start > end || end == bytes.len()",
+          "replace": "if start >= end || end == bytes.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_drops_boundary": {
+      "defect": "Drop a whole run when trim stops exactly at its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "if skip == len",
+          "replace": "if skip == len || floor == base"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_appends_across_gap": {
+      "defect": "Assign a missing physical position to the following digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "None => Admission::Separate",
+          "replace": "None => Admission::Append"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_accepts_changed_slot": {
+      "defect": "Admit a conflicting reread of a resident frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "} else {\n                Admission::Conflict",
+          "replace": "} else {\n                Admission::Duplicate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "digest_excludes_last_by_contract": {
+      "defect": "Drop the last digest from both the implementation and its contract. The full tail law still requires it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "Some(&bytes[start..end + 32])",
+          "replace": "Some(&bytes[start..end])"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/frame_index.rs",
+          "find": "data@ == bytes@.subrange((first - base) * 32, (last - base + 1) * 32)",
+          "replace": "data@ == bytes@.subrange((first - base) * 32, (last - base) * 32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "indexed_tail",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "catalog_cut_uses_reserved_bit": {
       "defect": "Allow the first physical cut that overlaps a top-page tag bit.",
       "mutate": [

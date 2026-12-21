@@ -471,7 +471,7 @@ impl Forks<'_> {
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
-        state.read_back(stored, digest);
+        state.read_back(stored, digest)?;
 
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => {
@@ -699,7 +699,7 @@ impl Forks<'_> {
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply_log(&self.database.db_log, at, entry, charge).await?;
-        state.read_back(stored, digest);
+        state.read_back(stored, digest)?;
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => {
                 self.drop_parked_restore_segment(log, base).await?;

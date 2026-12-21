@@ -699,7 +699,7 @@ impl super::WriterCore {
                 for (at, record) in page.records.into_iter().take_while(|(at, _)| *at <= through) {
                     if at != next { return Err(invalid_evidence()); }
                     let digest = rtdb_log::segment_log::commitment::frame_digest(&record.bytes)?;
-                    self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest);
+                    self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest)?;
                     next = rtdb_log::segment_log::next(at)?;
                 }
                 if next == start { return Err(invalid_evidence()); }

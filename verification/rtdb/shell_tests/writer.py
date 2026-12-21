@@ -2286,14 +2286,34 @@ class WriterShellTests(ShellCase):
                            "self.sections.is_none_or(|sections| sections == &entry.sections)"):
             self.check_rejected_replacements(shell, law, comparison, ("true",))
 
+    def test_root_chain_requires_exact_resident_digests(self):
+        for law, original, mutant in (
+            ("a conflicting reread refuses before the tail digest changes",
+             "self.index_frame(self.head, exact)?;", "let _ = self.index_frame(self.head, exact);"),
+            ("a conflicting reread refuses before the tail digest changes",
+             "Admission::Conflict => return Err(log_record_regressed(at))", "Admission::Conflict => return Ok(())"),
+            ("a conflicting reread refuses before the tail digest changes",
+             "self.archived_frames.range_mut(..=at).next_back()", "self.archived_frames.iter_mut().next_back()"),
+            ("a trim keeps each suffix at the verified new base",
+             "self.archived_frames.insert(Lsn(at), bytes);", "self.archived_frames.insert(first, bytes);"),
+            ("each root read uses the exact inclusive digest window",
+             "frame_index::window(bytes, base.0, first.0, last.0)", "frame_index::window(bytes, first.0, first.0, last.0)"),
+            ("takeover propagates a digest conflict before advancing",
+             ".index_frame(at, digest)?;", ".index_frame(at, digest).ok();"),
+            ("a missing digest window reads the entire range from the log",
+             "state.frame_digests(from, target)", "state.frame_digests(from, from)"),
+        ):
+            self.check_rejected_replacements("root-chain", law, original, (mutant,))
+
     def test_publication_requires_checked_application_before_receipt_release(self):
         publication = "committed receipts are projected and acknowledged after successful application"
         prefix = "the applied head and every staged receipt match before retiring the ordered prefix"
         for law, original, mutant in (
-            (publication, "if let Some(occupant) = occupant { occupant.withdraw(); }", ""),
+            (publication, "if let Err(error) = indexed {", "if false {"),
+            (publication, "state.index_frame(at, exact)", "Ok(())"),
             (publication, "\n                            occupant.withdraw();", "drop(occupant);"),
-            (publication, "self.database.install_committed(state);", ""),
-            (publication, "self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;", ""),
+            (publication, "if let Err(error) = self.database.install_committed(state).await {", "if false {"),
+            (publication, "Box::pin(self.database.write_view().keep_full_evidence_packs(writer_epoch, through)).await?;", ""),
             (publication, "receipts.len() == group_size", "!receipts.is_empty()"),
             (publication, "if state.head != through {", "if state.head < through {"),
             (publication, "writer.pipeline.acknowledge_applied(stream.version(through)?, transactions, folded, receipts, runtime.as_ref())",

@@ -89,7 +89,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
         if at == first { assert!(!entry.witnessed.is_empty()); }
         let digest = rtdb_log::segment_log::commitment::frame_digest(&bytes).unwrap();
         expected.push(replay.apply_log(&writer.db_log, at, entry, charge).await.unwrap().unwrap());
-        replay.read_back(Sha256::digest(&bytes).into(), digest);
+        replay.read_back(Sha256::digest(&bytes).into(), digest).unwrap();
     }
     assert_eq!(expected.len(), 3);
     assert_eq!(receipts, expected);

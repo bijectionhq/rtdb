@@ -16,6 +16,9 @@ mod anchor;
 #[path = "../../../rust/crates/tx/src/replay/checkpoint.rs"]
 mod checkpoint;
 
+#[path = "../../../rust/crates/tx/src/replay/frame_index.rs"]
+mod frame_index;
+
 mod journal_checkpoint;
 
 mod journal_pages;

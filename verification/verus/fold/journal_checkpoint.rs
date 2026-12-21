@@ -1,10 +1,50 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
+use crate::frame_index::{Admission, admit, retain, window};
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+// Physical trim removes exactly the windows that start before the new
+// floor. Every surviving range retains all its bytes, in the same order.
+fn indexed_trim(bytes: &[u8], base: u64, floor: u64, first: u64, last: u64) {
+    let before = window(bytes, base, first, last);
+    if let Some((new_base, skip)) = retain(base, bytes.len(), floor) {
+        let kept = &bytes[skip..];
+        let after = window(kept, new_base, first, last);
+        assert(after.is_some() == (before.is_some() && floor <= first));
+        if let (Some(prior), Some(current)) = (before, after) {
+            assert(prior@ =~= current@);
+        }
+    } else {
+        assert(before.is_none() || first < floor);
+    }
+}
+
+// Each 32-byte slot of the exact post-checkpoint tail is the digest
+// compared on a takeover reread. No in-range position admits a new run.
+fn indexed_tail(
+    bytes: &[u8], base: u64, through: u64, target: u64, at: u64, digest: &[u8; 32],
+) {
+    if let Some(first) = following(through) {
+        if let Some(tail) = window(bytes, base, first, target) {
+            assert(through < target && tail@.len() == (target - through) * 32);
+            if first <= at && at <= target {
+                let decision = admit(bytes, base, at, digest);
+                let ghost slot = at - first;
+                assert(tail@.subrange(slot * 32, (slot + 1) * 32)
+                    =~= bytes@.subrange((at - base) * 32, (at - base + 1) * 32));
+                assert((decision == Admission::Duplicate)
+                    == (tail@.subrange(slot * 32, (slot + 1) * 32) == digest@));
+                assert(decision == Admission::Duplicate || decision == Admission::Conflict);
+            }
+        }
+    } else {
+        assert(target <= through);
+    }
+}
 
 // Hold the database fixed. Even byte-identical images at different cuts
 // must not substitute for each other. Use the actual physical name, wire

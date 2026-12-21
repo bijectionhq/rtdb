@@ -46,6 +46,7 @@ use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_r
 mod anchor;
 mod checkpoint;
 mod cut;
+mod frame_index;
 use cut::CutReplay;
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -1047,7 +1048,7 @@ impl Committed {
                     }
                     return Err(ReplayError::failed(error, Some(state)));
                 }
-                state.read_back(stored, opening.digest);
+                state.read_back(stored, opening.digest).map_err(ReplayError::Regressed)?;
             }
             return Ok(state);
         }
@@ -1212,7 +1213,7 @@ impl Committed {
                 }
                 return Err(ReplayError::failed(error, None));
             }
-            state.read_back(digest, exact);
+            state.read_back(digest, exact).map_err(ReplayError::Regressed)?;
         }
         if let RetainedEnd::Extension { at, kind } = retained_end {
             if checkpoint.as_ref().is_some_and(|(_, _, _, publication)| state.head < *publication) {
@@ -1251,10 +1252,9 @@ impl Committed {
         self.log_floor = floor;
         let older = std::mem::take(&mut self.archived_frames);
         for (first, mut bytes) in older {
-            let records = floor.0.saturating_sub(first.0);
-            if records >= (bytes.len() / 32) as u64 { continue; }
-            let _retired = bytes.split_to(records as usize * 32);
-            self.archived_frames.insert(first.max(floor), bytes);
+            let Some((at, skip)) = frame_index::retain(first.0, bytes.len(), floor.0) else { continue; };
+            let _retired = bytes.split_to(skip);
+            self.archived_frames.insert(Lsn(at), bytes);
         }
         if let Some((previous, _)) = self.root_publishes.as_mut()
             && previous.as_ref().is_some_and(|previous| previous.at < floor)
@@ -1292,26 +1292,36 @@ impl Committed {
     }
 
     /// Records the digest of the log bytes of the record just applied at the head.
-    pub fn read_back(&mut self, stored: [u8; 32], exact: [u8; 32]) {
+    pub fn read_back(&mut self, stored: [u8; 32], exact: [u8; 32]) -> Result<()> {
+        self.index_frame(self.head, exact)?;
         self.tail = Some(stored);
-        self.index_frame(self.head, exact);
+        Ok(())
     }
 
-    pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) {
-        if let Some((first, bytes)) = self.archived_frames.last_entry().map(|entry| (*entry.key(), entry.into_mut()))
-            && first.0 + (bytes.len() / 32) as u64 == at.0
-        {
-            bytes.extend_from_slice(&digest);
-        } else {
-            self.archived_frames.insert(at, bytes::BytesMut::from(digest.as_slice()));
+    /// Takeover may fill in an older segment after a prefix was prewarmed.
+    /// Re-reading it must agree with every digest the prefix already holds.
+    pub fn index_frame(&mut self, at: Lsn, digest: [u8; 32]) -> Result<()> {
+        use frame_index::Admission;
+
+        if at.0 == 0 { return Err(segment_log_error(SegmentLogError::Corrupted)); }
+        if let Some((base, bytes)) = self.archived_frames.range_mut(..=at).next_back() {
+            match frame_index::admit(bytes, base.0, at.0, &digest) {
+                Admission::Duplicate => return Ok(()),
+                Admission::Conflict => return Err(log_record_regressed(at)),
+                Admission::Append => {
+                    bytes.extend_from_slice(&digest);
+                    return Ok(());
+                }
+                Admission::Separate => {}
+            }
         }
+        self.archived_frames.insert(at, bytes::BytesMut::from(digest.as_slice()));
+        Ok(())
     }
 
     pub fn frame_digests(&self, first: Lsn, last: Lsn) -> Option<&[u8]> {
         let (base, bytes) = self.archived_frames.range(..=first).next_back()?;
-        let start = (first.0 - base.0).checked_mul(32)?;
-        let end = (last.0 - base.0).checked_add(1)?.checked_mul(32)?;
-        bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
+        frame_index::window(bytes, base.0, first.0, last.0)
     }
 
     /// Only a match at this exact head supplies a digest for later comparisons.
@@ -2084,6 +2094,32 @@ mod schema_admission_tests {
     use rtdb_value::error::Result;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
+
+    #[tokio::test]
+    async fn recovered_frames_cannot_shadow_or_displace_a_resident_digest() -> Result<()> {
+        use super::*;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        for at in [5, 6, 7, 1, 2, 3, 5, 6] {
+            state.index_frame(Lsn(at), [at as u8; 32])?;
+        }
+        assert!(state.index_frame(Lsn(0), [0; 32]).is_err());
+        assert!(state.index_frame(Lsn(6), [0; 32]).is_err());
+        assert_eq!(state.frame_digests(Lsn(6), Lsn(6)), Some([6; 32].as_slice()));
+        assert_eq!(state.frame_digests(Lsn(5), Lsn(7)), Some([[5; 32], [6; 32], [7; 32]].as_flattened()));
+        assert!(state.frame_digests(Lsn(3), Lsn(5)).is_none());
+        assert!(state.frame_digests(Lsn(5), Lsn(1)).is_none());
+        assert!(state.frame_digests(Lsn(6), Lsn(5)).is_none());
+        state.index_frame(Lsn(u64::MAX), [8; 32])?;
+        state.index_frame(Lsn(u64::MAX), [8; 32])?;
+        assert_eq!(state.frame_digests(Lsn(u64::MAX), Lsn(u64::MAX)), Some([8; 32].as_slice()));
+        state.trim_to(Lsn(6));
+        assert!(state.frame_digests(Lsn(5), Lsn(5)).is_none());
+        assert_eq!(state.frame_digests(Lsn(6), Lsn(7)), Some([[6; 32], [7; 32]].as_flattened()));
+        Ok(())
+    }
 
     #[test]
     fn fence_enrollment_cannot_name_another_writer_epoch() -> Result<()> {

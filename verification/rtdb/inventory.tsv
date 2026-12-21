@@ -2163,6 +2163,7 @@ rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller uses t
 rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan, reopens the prior admission basis and supplies the position, digest and decoded components for warm replay	design	active
 rust/crates/tx/src/replay/anchor.rs	fold	verus	keep	r-w2-fold	Production anchor identity, decoder error propagation and digest reuse (Recovery.Tail.anchorMatches, link_anchor_matches, warm_identity)	design	active
 rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Production scan selects the last eligible image and exact predecessor or the first decoder error (Recovery.Cover.Opening)	design	active
+rust/crates/tx/src/replay/frame_index.rs	fold	verus	keep	r-w2-fold	Physical digest windows, duplicate or conflicting observations and exact retained bytes after trim (indexed_tail, indexed_trim)	design	active
 rust/crates/history/src/frame_header/version_line.rs	fold	verus	keep	r-w2-fold	Signed frame version and position are partial inverses, and a publication must name its earlier image cut at that offset	design	active
 rust/crates/fold-persisted/src/catalog/readback.rs	fold	verus	keep	r-w2-fold	Physical top-page sequence and publication cut, object and fold digest equality, restored version and time (physical_checkpoint_readback)	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller constructs the typed live boundary section at the sealed physical end	design	active

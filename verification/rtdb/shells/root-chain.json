@@ -2,6 +2,32 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a conflicting reread refuses before the tail digest changes": "self\\.index_frame\\(self\\.head, exact\\)\\?;\\s*self\\.tail = Some\\(stored\\);[\\s\\S]*?self\\.archived_frames\\.range_mut\\(\\.\\.=at\\)\\.next_back\\(\\) \\{\\s*match frame_index::admit\\(bytes, base\\.0, at\\.0, &digest\\) \\{\\s*Admission::Duplicate => return Ok\\(\\(\\)\\),\\s*Admission::Conflict => return Err\\(log_record_regressed\\(at\\)\\),\\s*Admission::Append => \\{\\s*bytes\\.extend_from_slice\\(&digest\\);\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*Admission::Separate => \\{\\}\\s*\\}\\s*\\}\\s*self\\.archived_frames\\.insert\\(at, bytes::BytesMut::from\\(digest\\.as_slice\\(\\)\\)\\);",
+        "a trim keeps each suffix at the verified new base": "let Some\\(\\(at, skip\\)\\) = frame_index::retain\\(first\\.0, bytes\\.len\\(\\), floor\\.0\\) else \\{ continue; \\};\\s*let _retired = bytes\\.split_to\\(skip\\);\\s*self\\.archived_frames\\.insert\\(Lsn\\(at\\), bytes\\);",
+        "each root read uses the exact inclusive digest window": "let \\(base, bytes\\) = self\\.archived_frames\\.range\\(\\.\\.=first\\)\\.next_back\\(\\)\\?;\\s*frame_index::window\\(bytes, base\\.0, first\\.0, last\\.0\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
+      ],
+      "require": {
+        "takeover propagates a digest conflict before advancing": "if at != next \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let digest = rtdb_log::segment_log::commitment::frame_digest\\(&record\\.bytes\\)\\?;\\s*self\\.seat\\.phase\\.ready_mut\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.index_frame\\(at, digest\\)\\?;\\s*next = rtdb_log::segment_log::next\\(at\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "a missing digest window reads the entire range from the log": "if let Some\\(digests\\) = state\\.frame_digests\\(from, target\\) \\{\\s*let \\(frames, remainder\\) = digests\\.as_chunks::<32>\\(\\);\\s*debug_assert!\\(remainder\\.is_empty\\(\\)\\);\\s*return Ok\\(ChainScan::Applied \\{ chain, frames: frames\\.to_vec\\(\\) \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
