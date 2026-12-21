@@ -14,6 +14,10 @@
 -- The released writer fact ends exactly at the verified packet end.
 -- Prepared settlement checks the complete ordered partition before sampling sending authority.
 -- A later covering vote preserves the original member's sync time bound and cannot extend the packet.
+-- The original writer step fixes the accepting members and time even after later facts prepend.
+-- Decode every physical slot in order before projecting the digests following a selected member.
+-- Equal bytes occupy separate slots. Missing openings do not shorten a packet.
+-- A lost or late callback changes neither the ordered vector nor the writer fact.
 -- A suffix as long as the final packet places the caller outside that packet.
 -- Acceptance votes and a later takeover may cover positions beyond that end.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.

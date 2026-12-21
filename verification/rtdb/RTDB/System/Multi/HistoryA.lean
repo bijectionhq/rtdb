@@ -378,6 +378,67 @@ def line : Log.Logkeeper.Timeline hash [] id (states row) where
 theorem ack3 : fact3 ∈ (states row 0).facts := List.mem_cons_self
 theorem ack6 : fact6 ∈ (states row 15).facts := List.mem_cons_self
 
+/-- The later observation can still select the old writer occurrence.
+The keeper state alone cannot distinguish a lost reply from a late poll. -/
+theorem late_writer {t : Nat} (late : 15 ≤ t) :
+    (states row t).facts[0]? = some fact6 ∧ (states row t).facts[1]? = some fact3 ∧
+    ∃ a b, Reachable hash [] a ∧ Step hash [] a b ∧ Steps hash [] b (states row t) ∧
+      b.facts = fact6 :: a.facts ∧ a.now = 32 ∧ Quorum genesis.members fact6.A := by
+  rw [stable row late]
+  obtain ⟨a, b, _, _, reach, step, tail, added, time, _⟩ :=
+    writer_origin ((line row).prefixAt 15).rooted.syncTrace.reachable (ack6 row) rfl
+  exact ⟨rfl, rfl, a, b, reach, step, tail, added, time.symm, majority⟩
+
+/-- On the option-frame alphabet used by the caller, a decoded borrowed
+suffix gives each indexed physical digest. No lookup by digest is used. -/
+theorem sentSlots {V W M C D X : Type}
+    {H : D → Option (Core.Framed V) → D} {d0 : D} {key : W → Nat}
+    {a : Sys Nat W (Option (Core.Framed V)) X}
+    (origin : Log.Logkeeper.Prefix H d0 key a)
+    {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
+    {sealPayload : Nat → M → Option (Core.Framed V)}
+    {authentic : W → Nat → BatchSeal D → Prop}
+    {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
+    {batch : BatchSeal D} {links packets : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a
+      origin.tenure origin.sync clock expected inputs batch links acks fact)
+    (prior : PacketRun H d0 (a.log expected.segment) (ev.gen.base - 1) batch.previousLast packets)
+    (index : Fin inputs.length) {frames : List (Core.Framed V)}
+    (read : pageFrames basis openFrame batch.previousLast
+      ((List.range (batch.last - batch.previousLast)).map fun n =>
+        a.log expected.segment (batch.previousLast + n + 1)) = some frames) :
+    let p := expected.atPos + index.val
+    let sent := (frames.drop (index.val + 1)).map fun frame => frame.stored.digest
+    let physical := (List.range (batch.last - batch.previousLast)).map fun n =>
+      (a.log fact.seg (batch.previousLast + n + 1)).map fun frame => frame.stored.digest
+    p + sent.length = fact.pos ∧ ∀ k (bound : k < sent.length),
+      physical[p - (batch.previousLast + 1) + 1 + k]? = some (some sent[k]) := by
+  intro p sent physical
+  obtain ⟨held, endpoint, atSlot⟩ := decodedPacket origin ev prior index basis openFrame read
+  refine ⟨endpoint, ?_⟩
+  intro k bound
+  obtain ⟨frame, opened, _, digestEq⟩ := atSlot k bound
+  have raw : a.log expected.segment (p + 1 + k) = some frame := by
+    change openFrame (p + 1 + k) (a.log expected.segment (p + 1 + k)) =
+      some (basis.coordinates, frame) at opened
+    cases h : a.log expected.segment (p + 1 + k) with
+    | none => simp [openFrame, h] at opened
+    | some f =>
+      cases c : coordinates f.stored.digest <;> simp [openFrame, h, c] at opened
+      exact congrArg some opened.2
+  have lo : batch.previousLast < p := held.2.1
+  have endAt : p + sent.length = batch.last := endpoint.trans (ev.sealLast.trans ev.factEnd).symm
+  have fits : p - (batch.previousLast + 1) + 1 + k < physical.length := by
+    simp only [physical, List.length_map, List.length_range]
+    omega
+  rw [List.getElem?_eq_getElem fits]
+  dsimp only [physical]
+  rw [List.getElem_map, List.getElem_range, ev.factSeg,
+    show batch.previousLast + (p - (batch.previousLast + 1) + 1 + k) + 1 = p + 1 + k by omega,
+    raw]
+  exact congrArg some (congrArg some digestEq)
+
 theorem installed3 :
     (root row).evidence.Installed hash [] (states row 0) 3 (root row).chain :=
   .writer 1 (batch3 row)

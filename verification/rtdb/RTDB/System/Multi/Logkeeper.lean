@@ -875,12 +875,12 @@ def transactionDecoder (basis : StreamBasis) (openFrame : Nat → B → Option (
   | [.tx tx] => some (f, tx)
   | _ => none
 
-theorem mapped_member {α β : Type} (f : α → Option β)
-    {xs : List α} {ys : List β} {x : α} {y : β}
-    (read : xs.mapM f = some ys) (member : x ∈ xs) (opened : f x = some y) :
-    y ∈ ys := by
+/-- Preserve order and multiplicity through a partial decoder. -/
+private theorem mapped_order {α β : Type} (f : α → Option β)
+    {xs : List α} {ys : List β} (read : xs.mapM f = some ys) :
+    xs.map f = ys.map some := by
   induction xs generalizing ys with
-  | nil => simp at member
+  | nil => simp at read; subst ys; rfl
   | cons a xs ih =>
     cases h : f a with
     | none => simp [List.mapM_cons, h] at read
@@ -890,29 +890,84 @@ theorem mapped_member {α β : Type} (f : α → Option β)
       | some bs =>
         simp [List.mapM_cons, h, rest] at read
         subst ys
-        rcases List.mem_cons.mp member with rfl | later
-        · exact List.mem_cons.mpr (.inl (Option.some.inj (opened.symm.trans h)))
-        · exact List.mem_cons.mpr (.inr (ih rest later))
+        simp only [List.map_cons, h, ih rest]
+
+theorem mapped_member {α β : Type} (f : α → Option β)
+    {xs : List α} {ys : List β} {x : α} {y : β}
+    (read : xs.mapM f = some ys) (member : x ∈ xs) (opened : f x = some y) :
+    y ∈ ys := by
+  have found : some y ∈ xs.map f := List.mem_map.mpr ⟨x, member, opened⟩
+  rw [mapped_order f read] at found
+  simpa using found
 
 private theorem mapped_source {α β : Type} (f : α → Option β)
     {xs : List α} {ys : List β} {y : β}
     (read : xs.mapM f = some ys) (member : y ∈ ys) :
     ∃ x ∈ xs, f x = some y := by
-  induction xs generalizing ys with
-  | nil => simp at read; subst ys; simp at member
-  | cons a xs ih =>
-    cases h : f a with
-    | none => simp [List.mapM_cons, h] at read
-    | some b =>
-      cases rest : xs.mapM f with
-      | none => simp [List.mapM_cons, h, rest] at read
-      | some bs =>
-        simp [List.mapM_cons, h, rest] at read
-        subst ys
-        rcases List.mem_cons.mp member with rfl | later
-        · exact ⟨a, List.mem_cons_self .., h⟩
-        · obtain ⟨x, inside, opened⟩ := ih rest later
-          exact ⟨x, List.mem_cons.mpr (.inr inside), opened⟩
+  have found : some y ∈ ys.map some := List.mem_map.mpr ⟨y, member, rfl⟩
+  rw [← mapped_order f read] at found
+  exact List.mem_map.mp found
+
+/-- Decode the original segment in physical order. The sender slice starts
+after the selected occurrence, even when two stored digests coincide.
+No successful poll, current authority or receipt follows from this read. -/
+theorem decodedPacket {a : Sys Nat W B X} (origin : Log.Logkeeper.Prefix H d0 key a)
+    {links packets : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a
+      origin.tenure origin.sync clock expected inputs batch links acks fact)
+    (prior : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (a.log expected.segment)
+      (ev.gen.base - 1) batch.previousLast packets) (index : Fin inputs.length)
+    (basis : StreamBasis) (openFrame : Nat → B → Option (FrameCoordinates × Core.Framed V))
+    {frames : List (Core.Framed V)}
+    (read : pageFrames basis openFrame batch.previousLast
+      ((List.range (batch.last - batch.previousLast)).map fun n =>
+        a.log expected.segment (batch.previousLast + n + 1)) = some frames) :
+    let p := expected.atPos + index.val
+    let following := (frames.drop (index.val + 1)).map fun frame => frame.stored.digest
+    _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p batch ∧
+    p + following.length = fact.pos ∧
+    ∀ k (bound : k < following.length), ∃ frame,
+      openFrame (p + 1 + k) (a.log expected.segment (p + 1 + k)) =
+        some (basis.coordinates, frame) ∧ frame.pos = p + 1 + k ∧
+      frame.stored.digest = following[k] := by
+  intro p following
+  obtain ⟨_, held, endpoint, _, _⟩ := origin.writerPacket ev prior index
+  let slots := ((List.range (batch.last - batch.previousLast)).map fun n =>
+    a.log expected.segment (batch.previousLast + n + 1)).zipIdx (batch.previousLast + 1)
+  have ordered : slots.map (openSlot basis openFrame) = frames.map some :=
+    mapped_order (openSlot basis openFrame) read
+  have size : batch.last - batch.previousLast = frames.length := by
+    simpa [slots] using congrArg List.length ordered
+  have base := _root_.Logkeeper.Ideal.Export.gen_base_pos ev.trace.reachable ev.hasGen
+  have first := ev.atInRange
+  have start := ev.sealPrevLast
+  have last := ev.sealLast
+  have width := ev.lastEq
+  have count : frames.length = inputs.length := by omega
+  refine ⟨held, ?_, ?_⟩
+  · simpa only [following, List.length_map, List.length_drop, count] using endpoint
+  intro k bound
+  have inside : index.val + 1 + k < frames.length := by
+    simp only [following, List.length_map, List.length_drop] at bound
+    omega
+  have inSlots : index.val + 1 + k < slots.length := by simpa [slots, size] using inside
+  have pair : slots[index.val + 1 + k] =
+      (a.log expected.segment (p + 1 + k), p + 1 + k) := by
+    dsimp only [slots]
+    rw [List.getElem_zipIdx, List.getElem_map, List.getElem_range]
+    dsimp [p]
+    exact Prod.ext (congrArg (a.log expected.segment) (by omega)) (by omega)
+  have atSlot : openSlot basis openFrame slots[index.val + 1 + k] =
+      some frames[index.val + 1 + k] := by
+    have equality := congrArg (fun rows : List (Option (Core.Framed V)) =>
+      rows[index.val + 1 + k]?) ordered
+    simpa only [List.getElem?_map, List.getElem?_eq_getElem inSlots,
+      List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] using equality
+  rw [pair] at atSlot
+  obtain ⟨pos, opened, _⟩ := openSlot_exact atSlot
+  exact ⟨frames[index.val + 1 + k], opened, pos,
+    by simp only [following, List.getElem_map, List.getElem_drop]⟩
 
 /-- The selected packet contributes the very transaction consumed by
     installed_checkpoint, even if the physical page starts mid-packet. -/
@@ -1193,6 +1248,15 @@ private def sampleRecord (p value : Nat) : Core.Framed Nat :=
 private def replacement : StreamBasis := ⟨40, by decide⟩
 
 private def sampleFrame (p value : Nat) := some (replacement.coordinates, sampleRecord p value)
+
+/-- Equal input bytes still decode at different slots. A missing interior
+opening refuses the entire packet, leaving no shortened sender vector. -/
+example :
+    pageFrames replacement sampleFrame 3 [7, 7, 9] =
+      some [sampleRecord 4 7, sampleRecord 5 7, sampleRecord 6 9] ∧
+    pageFrames replacement (fun p v => if p = 5 then none else sampleFrame p v)
+      3 [7, 7, 9] = none := by
+  decide
 
 private def sampleEvents (v : Nat) (f : Core.Framed Nat) : Option (List (Retained.Event Nat)) :=
   match f.stored.entry with

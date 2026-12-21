@@ -1347,6 +1347,41 @@ theorem packetMember {log : Nat → R} {after tip p remaining : Nat}
   obtain ⟨_, _, unique⟩ := run.cover lo (by omega)
   exact ⟨lo, held, fun other h => (unique other h).symm.trans (unique batch held)⟩
 
+/-- The selected send extends the earlier partition. Recover the exact
+writer step even if later facts have displaced it from the head.
+This statement has no mailbox or waiter premise. -/
+theorem Prefix.writerPacket {a : Sys Nat W R X} (origin : Prefix H d0 key a)
+    {links packets : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic a
+      origin.tenure origin.sync clock expected inputs batch links acks fact)
+    (prior : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (a.log expected.segment)
+      (ev.gen.base - 1) batch.previousLast packets) (index : Fin inputs.length) :
+    let p := expected.atPos + index.val
+    _root_.Logkeeper.Ideal.Export.PacketRun H d0 (a.log expected.segment)
+      (ev.gen.base - 1) fact.pos (batch :: packets) ∧
+    _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p batch ∧
+    p + (inputs.drop (index.val + 1)).length = fact.pos ∧
+    (∀ other, _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p other →
+      other = batch) ∧
+    ∃ before after t, Reachable H d0 before ∧ Step H d0 before after ∧ Steps H d0 after a ∧
+      after.facts = fact :: before.facts ∧ fact.time = before.now ∧
+      before.installed expected.segment = some t ∧ Quorum ev.gen.members fact.A ∧
+      ∀ k ∈ ev.gen.members, fact.A k = true → p ≤ before.aacc k expected.segment := by
+  obtain ⟨run, held, endpoint, short⟩ := PacketOpening.sent_position ev prior index
+  have last := ev.sealLast.trans ev.factEnd
+  obtain ⟨_, _, unique⟩ := packetMember run held.1 (endpoint.trans last.symm) short
+  obtain ⟨before, after, g, t, root, step, tail, added, time, gen, installed, quorum, accepted, _⟩ :=
+    _root_.Logkeeper.Ideal.Export.writer_origin origin.rooted.syncTrace.reachable
+      ev.factRecorded ev.factWriter
+  rw [ev.factSeg] at gen installed accepted
+  have same := Option.some.inj ((tail.keeps_genesis (step.keeps_genesis gen)).symm.trans ev.hasGen)
+  subst g
+  refine ⟨run, held, endpoint, unique, before, after, t, root, step, tail, added, time,
+    installed, quorum, ?_⟩
+  intro k member voted
+  exact Nat.le_trans (Nat.le_trans held.2.2 (Nat.le_of_eq last)) (accepted k member voted)
+
 /-- Endpoints belong to the signed group, not the submitting call. The
     physical offset is relative to the group, not relative to genesis. -/
 theorem Timeline.packetExtent {i : Nat}

@@ -50,6 +50,8 @@ entity LogAppend {
     epoch: Integer
     -- The provider step at which a quorum of the segment's members had admitted the append, or null if none ever did.
     -- Steps order one segment's events; they are no clock reading, since two keepers' witnessed times are not ordered.
+    -- A later poll can select the same recorded writer fact after a lost reply.
+    -- Its indexed suffix comes from the ordered openings of that group.
     -- HistoryA.after_sync_cuts gives the same fence end and first record with and without quorum admission.
     -- Even an authenticated prefix through that end cannot report an excluded minority suffix.
     -- A local sync fault therefore supplies neither effective_step nor attribution of a later request.
