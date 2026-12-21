@@ -1,5 +1,33 @@
 [
   {
+    "name": "sealed_hole_becomes_optional",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "Some(base) => if base <= from { Span::Probe } else { Span::Through(from) },",
+    "replace": "Some(base) => Span::Probe,",
+    "theorem": "link_retained_span"
+  },
+  {
+    "name": "continue_past_the_captured_head",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "pass != Pass::Head(end) && end < seen",
+    "replace": "end < seen",
+    "theorem": "link_retained_next"
+  },
+  {
+    "name": "release_the_short_range",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "from > end || end != through || seen < end",
+    "replace": "from > end || seen < end",
+    "theorem": "link_retained_next"
+  },
+  {
+    "name": "retry_loses_partial_evidence",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "Some(seen) => if promised < seen { seen } else { promised },",
+    "replace": "Some(seen) => promised,",
+    "theorem": "link_retained_retry"
+  },
+  {
     "name": "anchor_ignores_the_decoded_sections",
     "file": "rust/crates/tx/src/replay/anchor.rs",
     "find": "None => held_epoch == read_epoch && same_record && same_sections,",

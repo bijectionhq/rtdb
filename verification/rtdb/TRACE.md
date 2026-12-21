@@ -1263,3 +1263,21 @@ It does not assume that the window walk found every contributor.
 The host must start with no position, echo each returned position and wait for completion.
 The correspondence of the held count to the canonical list, primary key encoding, scope and erasure checks, staged overlay, version opening, projection and budget charging are still caller obligations.
 The two numerical links do not translate callback contracts or the ordering relation.
+
+## Retained pass scheduling
+
+`SegmentLog::read_retained_prefix` derives the next position from the actual decoded prefix.
+The `Pass` value carries the required cut directly.
+The `fold` Verus harness composes `retained_span`, `retained_next` and `retained_retry` with the production page and record decisions over arbitrary finite replies.
+`retained_range` characterizes accepted runs by exact length and page coverage, with an explicit empty active probe.
+`retained_retry_covers_partial_read` proves that a trimmed partial read retains the maximum of the earlier obligation and every head of a reply that supplied a record.
+An equal or regressing floor or a floor above the requested cut plus one cannot restart the attempt.
+
+Three generated equivalences connect those decisions to `RTDB.Log.Retained`.
+`completed` covers the original target and the evidence captured by every pass, including interrupted attempts.
+Head passes stop at their captured bounds to avoid chasing newer writes.
+Every trim advances the floor and every continuing nonempty pass advances the position.
+An empty target can precede a probe at the same position only once per attempt.
+For final cut `c` and final floor `f`, at most `(c + 2) * f` passes are invoked, including discarded attempts.
+The bound assumes a completed drain and counts neither admission work within a pass nor provider waits.
+The asynchronous calls, identity of the stand, authenticity of page and trim reports, byte decoding and treatment of extensions are still separate obligations.

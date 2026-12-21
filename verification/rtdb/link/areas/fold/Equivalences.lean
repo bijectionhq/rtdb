@@ -9,6 +9,43 @@ import Logkeeper.Fold
 
 namespace RTDB.Link.fold
 
+open RTDB.Log.Retained in
+theorem link_retained_span (pass : Pass) (start : Nat) (newest : Option Nat) :
+    retained_span pass start newest = span pass start newest := by
+  cases pass <;> cases newest <;> rfl
+
+open RTDB.Log.Retained in
+theorem link_retained_next (pass : Pass) (start last : Nat) (head newest : Option Nat) :
+    retained_next pass start last head newest = advance pass start last head newest := by
+  cases head with
+  | none =>
+    by_cases same : last + 1 = start
+    · subst start
+      cases pass <;> cases newest <;> simp [retained_next, advance, span] <;> split <;> rfl
+    · have diff : (last : Int) + 1 ≠ (start : Int) := by omega
+      simp [retained_next, advance, diff, same]
+  | some seen =>
+    have bad : ∀ n : Nat, (start = 0 ∨ start > last ∨ last ≠ n ∨ seen < last) ↔
+        ¬ (0 < start ∧ start ≤ last ∧ last = n ∧ last ≤ seen) := by
+      intro n
+      omega
+    cases pass <;> cases newest <;>
+      simp only [retained_next, advance, promise, or_assoc, bad, ite_not, Option.getD, Nat.not_lt_zero, ↓reduceIte]
+
+open RTDB.Log.Retained in
+theorem link_retained_retry (pass : Pass) (start floor target trimmed : Nat) (head : Option Nat)
+    (bounded : start < 2 ^ 64) :
+    retained_retry pass start floor target trimmed head = retry pass start floor target trimmed head := by
+  have gate : (trimmed : Int) - 1 ≤ (target : Int) ↔ trimmed ≤ target + 1 := by omega
+  unfold retained_retry retry
+  simp only [gate, and_assoc]
+  split
+  · have cast : (start : Int) - 1 = ((start - 1 : Nat) : Int) := by omega
+    have fits : start - 1 < 2 ^ 64 := by omega
+    rw [cast, clipUnsigned_nat 64 _ fits]
+    cases pass <;> cases head <;> simp [promise, Nat.max_def] <;> split <;> split <;> omega
+  · rfl
+
 theorem link_may_acknowledge (position durable applied : Nat) (readback : Bool) :
     may_acknowledge position durable applied readback ↔
       RTDB.Read.Ack.mayAcknowledge position durable applied readback = true := by
@@ -158,6 +195,10 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
   simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
+#print axioms link_retained_span
+#print axioms link_retained_next
+#print axioms link_retained_retry
+#print axioms RTDB.Log.Retained.completed
 #print axioms link_resume
 #print axioms link_deliver
 #print axioms link_admits_checkpoint

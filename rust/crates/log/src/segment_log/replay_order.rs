@@ -220,6 +220,142 @@ pub fn after_trim(requested_from: u64, verify: Option<u64>, target: u64, floor: 
     }
 }
 
+/// Target includes obligations learned on discarded attempts. A probe
+/// asks for one new position. A head pass drains one captured bound.
+#[derive(Clone, Copy)]
+pub(super) enum Pass {
+    Target(u64),
+    Probe,
+    Head(u64),
+}
+
+pub(super) enum Span {
+    Through(u64),
+    Probe,
+}
+
+/// A seal makes the next record mandatory, even on a one-position probe.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match pass {
+        Pass::Target(n) => Span::Through(n),
+        Pass::Head(n) => Span::Through(n),
+        Pass::Probe => match newest {
+            Some(base) => if base <= from { Span::Probe } else { Span::Through(from) },
+            None => Span::Through(from),
+        },
+    },
+))]
+pub(super) fn retained_span(pass: Pass, from: u64, newest: Option<u64>) -> Span {
+    match pass {
+        Pass::Target(n) | Pass::Head(n) => Span::Through(n),
+        Pass::Probe => match newest {
+            Some(base) if from >= base => Span::Probe,
+            _ => Span::Through(from),
+        },
+    }
+}
+
+pub(super) enum Continuation {
+    Complete,
+    Gap,
+    Next(Pass),
+}
+
+/// A successful read must cover its entire promise. The first target
+/// may already be the floor predecessor. An empty active probe then
+/// suffices. Following a captured head never chases concurrent appends.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match head {
+        None => if end + 1 != from {
+            Continuation::Gap
+        } else {
+            match pass {
+                Pass::Target(n) => if end == n { Continuation::Next(Pass::Probe) } else { Continuation::Gap },
+                Pass::Head(_) => Continuation::Gap,
+                Pass::Probe => match newest {
+                    Some(base) => if base <= from { Continuation::Complete } else { Continuation::Gap },
+                    None => Continuation::Gap,
+                },
+            }
+        },
+        Some(seen) => {
+            let through = match pass {
+                Pass::Target(n) => n,
+                Pass::Head(n) => n,
+                Pass::Probe => from,
+            };
+            if from == 0 || from > end || end != through || seen < end {
+                Continuation::Gap
+            } else if pass != Pass::Head(end) && end < seen {
+                Continuation::Next(Pass::Head(seen))
+            } else {
+                match newest {
+                    Some(base) => if end < base { Continuation::Next(Pass::Probe) } else { Continuation::Complete },
+                    None => Continuation::Complete,
+                }
+            }
+        },
+    },
+))]
+pub(super) fn retained_next(pass: Pass, from: u64, end: u64, head: Option<u64>, newest: Option<u64>) -> Continuation {
+    let span = retained_span(pass, from, newest);
+    let Some(seen) = head else {
+        if following(end) != Some(from) { return Continuation::Gap; }
+        return match (pass, span) {
+            (Pass::Target(n), _) if n == end => Continuation::Next(Pass::Probe),
+            (_, Span::Probe) => Continuation::Complete,
+            _ => Continuation::Gap,
+        };
+    };
+    let through = match span {
+        Span::Through(n) => n,
+        Span::Probe => from,
+    };
+    if from == 0 || end < from || end != through || end > seen {
+        return Continuation::Gap;
+    }
+    if !matches!(pass, Pass::Head(_)) && seen > end {
+        return Continuation::Next(Pass::Head(seen));
+    }
+    match newest {
+        Some(base) if base > end => Continuation::Next(Pass::Probe),
+        _ => Continuation::Complete,
+    }
+}
+
+/// A trim discards the decoded attempt, never its promised prefix or
+/// the greatest head even a partial read has already evidenced.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if 0 < floor && floor <= from && floor < trimmed && trimmed - 1 <= target {
+        let promised = match pass {
+            Pass::Target(n) => n,
+            Pass::Head(n) => n,
+            Pass::Probe => (from - 1) as u64,
+        };
+        Some(match head {
+            Some(seen) => if promised < seen { seen } else { promised },
+            None => promised,
+        })
+    } else {
+        None
+    },
+))]
+pub(super) fn retained_retry(
+    pass: Pass, from: u64, floor: u64, target: u64, trimmed: u64, head: Option<u64>,
+) -> Option<u64> {
+    if floor == 0 || from < floor { return None; }
+    match after_trim(floor, None, target, trimmed) {
+        TrimProgress::Restart => {
+            let promised = match pass {
+                Pass::Target(n) | Pass::Head(n) => n,
+                Pass::Probe => from - 1,
+            };
+            Some(observed_head(head, promised))
+        }
+        _ => None,
+    }
+}
+
 /// The simulation oracle of `Logkeeper.Fold.Fold.replay_sound` and `replay_complete`: over every delivery schedule of
 /// up to four deliveries (any order, duplicates, gaps, stale and later epochs) from every checkpoint of a four-entry
 /// log, the reader holds the fold of a prefix, and in-order pages from its next position then reach the target.
@@ -228,6 +364,30 @@ mod fold_oracle {
     use super::*;
 
     const LOG: [u64; 4] = [1, 2, 4, 8];
+
+    #[test]
+    fn retained_range_distinguishes_a_seal_an_active_probe_and_an_empty_target() {
+        assert!(matches!(retained_next(Pass::Target(4), 5, 4, None, Some(6)), Continuation::Next(Pass::Probe)));
+        assert!(matches!(retained_span(Pass::Probe, 5, Some(6)), Span::Through(5)));
+        assert!(matches!(retained_next(Pass::Probe, 5, 4, None, Some(6)), Continuation::Gap));
+        assert!(matches!(retained_next(Pass::Probe, 5, 4, None, None), Continuation::Gap));
+        assert!(matches!(retained_next(Pass::Probe, 5, 5, Some(5), Some(6)), Continuation::Next(Pass::Probe)));
+        assert!(matches!(retained_span(Pass::Probe, 6, Some(6)), Span::Probe));
+        assert!(matches!(retained_next(Pass::Probe, 6, 5, None, Some(6)), Continuation::Complete));
+    }
+
+    #[test]
+    fn retained_range_carries_partial_evidence_over_trim_but_does_not_chase_new_writes() {
+        assert_eq!(retained_retry(Pass::Target(4), 1, 1, 4, 3, Some(7)), Some(7));
+        assert_eq!(retained_retry(Pass::Head(7), 5, 3, 4, 5, Some(6)), Some(7));
+        assert_eq!(retained_retry(Pass::Probe, 8, 3, 4, 5, None), Some(7));
+        assert_eq!(retained_retry(Pass::Probe, 8, 3, 4, 6, None), None);
+        assert!(matches!(retained_next(Pass::Target(7), 5, 6, Some(9), Some(5)), Continuation::Gap));
+        assert!(matches!(retained_next(Pass::Target(7), 5, 7, Some(9), Some(5)), Continuation::Next(Pass::Head(9))));
+        assert!(matches!(retained_next(Pass::Head(9), 8, 9, Some(12), Some(5)), Continuation::Complete));
+        let last = u64::MAX;
+        assert!(matches!(retained_next(Pass::Head(last), last, last, Some(last), Some(last)), Continuation::Complete));
+    }
 
     #[test]
     fn a_checkpoint_can_meet_the_trim_exactly_but_cannot_leave_one_missing_record() {

@@ -6,6 +6,7 @@
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/history/src/frame_header.rs",
+    "rust/crates/log/src/segment_log/retained.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/cut_evidence.rs",
@@ -55,6 +56,8 @@
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::retained_range": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::retained_retry_covers_partial_read": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
@@ -85,6 +88,9 @@
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::retained_next": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::retained_retry": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::retained_span": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::resident::fold": "rust/crates/writer/src/pipeline/flush/resident.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
@@ -92,6 +98,130 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "retained_sealed_empty": {
+      "defect": "Allow an empty probe before the newest segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(base) if from >= base => Span::Probe,",
+          "replace": "Some(base) => Span::Probe,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_missed_capture": {
+      "defect": "Complete the target despite a later head evidenced in that pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "if !matches!(pass, Pass::Head(_)) && seen > end",
+          "replace": "if matches!(pass, Pass::Probe) && seen > end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_short_read": {
+      "defect": "Finish without reaching the promised last position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "if from == 0 || end < from || end != through || end > seen",
+          "replace": "if from == 0 || end < from || end > seen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_keep_following": {
+      "defect": "Continue chasing later writes when draining a captured head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "if !matches!(pass, Pass::Head(_)) && seen > end",
+          "replace": "if seen > end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_forget_partial": {
+      "defect": "Drop the evidence of a partially completed pass on trim.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(observed_head(head, promised))",
+          "replace": "Some(promised)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_forget_obligation": {
+      "defect": "Restart a probe at the original target instead of the prior decoded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Pass::Probe => from - 1,",
+          "replace": "Pass::Probe => target,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "retained_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retained_partial_contract": {
+      "defect": "Change the trim implementation and contract together to omit the head of the partial read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(observed_head(head, promised))",
+          "replace": "Some(promised)"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Some(seen) => if promised < seen { seen } else { promised },",
+          "replace": "Some(seen) => promised,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "retained_retry_covers_partial_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "chain_ignores_partial_digest": {
       "defect": "Return a result for a truncated frame digest.",
       "mutate": [

@@ -13,6 +13,15 @@ SHAPES = {}
 
 
 ENUMS = {
+    "Pass": ("RTDB.Log.Retained.Pass", (), {
+        "Target": (".target", (ty("u64"),)), "Probe": (".probe", ()), "Head": (".head", (ty("u64"),)),
+    }),
+    "Span": ("RTDB.Log.Retained.Span", (), {
+        "Through": (".through", (ty("u64"),)), "Probe": (".probe", ()),
+    }),
+    "Continuation": ("RTDB.Log.Retained.Continuation", (), {
+        "Next": (".next", (ty("Pass"),)), "Complete": (".complete", ()), "Gap": (".gap", ()),
+    }),
     "CutSelection": ("RTDB.Read.CutView.Selection", (), {
         "Admitted": (".admitted", ()), "Retired": (".retired", ()), "Ahead": (".ahead", ()),
     }),

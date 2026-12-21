@@ -1,6 +1,7 @@
 use crate::replay_order::{
-    Delivery, PageProgress, PageStart, Resume, TrimProgress, admits_checkpoint, admits_page_position,
-    after_page, after_trim, deliver, following, observed_head, page_start, resume,
+    Continuation, Delivery, PageProgress, PageStart, Pass, Resume, Span, TrimProgress,
+    admits_checkpoint, admits_page_position, after_page, after_trim, deliver, following,
+    observed_head, page_start, resume, retained_next, retained_retry, retained_span,
 };
 use vstd::prelude::*;
 
@@ -82,6 +83,113 @@ fn admitted_page_extends_the_applied_prefix(
         i += 1;
     }
     Some((applied, cursor, promise))
+}
+
+spec fn promised(pass: Pass, prior: u64) -> u64 {
+    match pass {
+        Pass::Target(n) | Pass::Head(n) => n,
+        Pass::Probe => prior,
+    }
+}
+
+spec fn requested(pass: Pass, prior: u64) -> u64 {
+    if pass is Probe { (prior + 1) as u64 } else { promised(pass, prior) }
+}
+
+// Compose the actual pass planner, page guard, record delivery and evidence
+// maximum. No contiguity, equality with the required length or availability
+// assumption is made on the replies. A missing active probe needs its own
+// empty-page evidence, unlike the zero-length target at a floor predecessor.
+fn retained_range(
+    pass: Pass, prior: u64, newest: Option<u64>, records: &[(u64, u64, u64)],
+    empty_floor: u64, empty_head: u64,
+) -> (out: Continuation)
+    requires
+        prior < u64::MAX,
+        prior <= promised(pass, prior),
+        pass != Pass::Head(prior),
+    ensures
+        !(out is Gap) <==> (
+            if pass is Probe && records@.len() == 0 {
+                newest is Some && newest.unwrap() <= prior + 1
+                    && 0 < empty_floor <= prior + 1 && empty_floor <= empty_head + 1 && empty_head <= prior
+            } else {
+                prior + records@.len() == requested(pass, prior)
+                    && ordered(requested(pass, prior), prior, records@)
+            }
+        ),
+        !(out is Gap) ==> promised(pass, prior) <= prior + records@.len(),
+        out is Complete ==> (
+            (newest matches Some(base) ==> base <= prior + records@.len() + 1)
+            && (!(pass is Head) ==> forall|i: int| 0 <= i < records@.len() ==>
+                (#[trigger] records@[i]).2 <= prior + records@.len())
+        ),
+        out is Next ==> prior + records@.len() < u64::MAX,
+        out matches Continuation::Next(next) ==> (
+            !(next is Target)
+            && (records@.len() == 0 ==> pass == Pass::Target(prior) && next is Probe)
+            && (next matches Pass::Head(n) ==> (
+                prior + records@.len() < n && !(pass is Head)
+                && (forall|i: int| 0 <= i < records@.len() ==> (#[trigger] records@[i]).2 <= n)
+                && (exists|i: int| 0 <= i < records@.len() && (#[trigger] records@[i]).2 == n)
+            ))
+        ),
+{
+    let Some(from) = following(prior) else { return Continuation::Gap; };
+    let through = match retained_span(pass, from, newest) {
+        Span::Probe => {
+            if records.is_empty() {
+                let PageStart::ProbeEnd = page_start(empty_floor, empty_head, from, true, true)
+                    else { return Continuation::Gap; };
+                return retained_next(pass, from, prior, None, newest);
+            }
+            from
+        }
+        Span::Through(n) => n,
+    };
+    assert(through == requested(pass, prior));
+    let Some((last, _, head)) = admitted_page_extends_the_applied_prefix(through, prior, records)
+        else { return Continuation::Gap; };
+    if !records.is_empty() {
+        let i = records.len() - 1;
+        assert(records@[i as int].0 == last);
+        assert(last <= records@[i as int].2 <= head.unwrap());
+    }
+    retained_next(pass, from, last, head, newest)
+}
+
+// The partial prefix can be empty, and later quorums may report less
+// evidence. Any restart must retain every obligation and invent none.
+fn retained_retry_covers_partial_read(
+    pass: Pass, prior: u64, floor: u64, target: u64, trimmed: u64,
+    records: &[(u64, u64, u64)],
+) -> (out: Option<u64>)
+    requires
+        prior < u64::MAX, prior <= promised(pass, prior), target <= promised(pass, prior),
+    ensures
+        (out is Some) <==> (
+            0 < floor <= prior + 1 && floor < trimmed && trimmed <= target + 1
+            && ordered(requested(pass, prior), prior, records@)
+        ),
+        out matches Some(n) ==> (
+            promised(pass, prior) <= n && target <= n && trimmed <= n + 1
+            && (forall|i: int| 0 <= i < records@.len() ==> (#[trigger] records@[i]).2 <= n)
+            && (n == promised(pass, prior) ||
+                exists|i: int| 0 <= i < records@.len() && (#[trigger] records@[i]).2 == n)
+        ),
+{
+    let Some(from) = following(prior) else { return None; };
+    if records.is_empty() {
+        retained_retry(pass, from, floor, target, trimmed, None)
+    } else {
+        let through = match pass {
+            Pass::Target(n) | Pass::Head(n) => n,
+            Pass::Probe => from,
+        };
+        let Some((_, _, head)) = admitted_page_extends_the_applied_prefix(through, prior, records)
+            else { return None; };
+        retained_retry(pass, from, floor, target, trimmed, head)
+    }
 }
 
 // If the caller must compare the anchor, accepting it leaves the exact
