@@ -1,3 +1,5 @@
+import RTDB.System.Multi.FlushSettlement
+import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.SuccessorRun
 
@@ -11,10 +13,14 @@ open _root_.Logkeeper.Ideal (BatchSeal Evidence)
 
 noncomputable section
 
-/-- Prefix of RootPublication.two_cuts, exposing the actual pending cut at each step.
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+/-- Replay the retained opening, including its initial untimed control.
+Unlike the illustrative RootPublication.two_cuts, six positions contain five timed batches.
 The beacon projects the occupancy of coverage only. RootLife checks its reference. -/
-def opening : Schedule.RS := ⟨6, ⟨6, 6, 220⟩, 0, 0, none, none, true, true⟩
-def afterB := Schedule.absorb (Schedule.absorb opening .boundary) (.tx (.at .terminal 222))
+def opening := FrozenPredecessor.installed.rs
+def afterB := FrozenPredecessor.writer.rs
 def afterTable := Schedule.absorb afterB (.file .material)
 def predecessor : Schedule.Root := ⟨opening.lsn, 0, opening.stamp, 0⟩
 def afterRoot := Schedule.absorb afterTable (.publish predecessor)
@@ -26,10 +32,10 @@ def finished := Schedule.absorb
 
 theorem replay :
     Schedule.replay Schedule.verify opening
-      [.boundary, .tx (.at .terminal 222), .file .material, .publish predecessor, .beacon] =
+      [.boundary, .tx (.at .sibling 222), .file .material, .publish predecessor, .beacon] =
         some tip ∧
     afterTable.cut = some ⟨6, opening.stamp, true⟩ ∧ afterRoot.cut = none ∧
-    tip.stamp = ⟨7, 8, 222⟩ ∧ frozen.cut = some ⟨11, tip.stamp, false⟩ ∧
+    tip.stamp = ⟨6, 8, 222⟩ ∧ frozen.cut = some ⟨11, tip.stamp, false⟩ ∧
     Schedule.replay Schedule.verify tip [.cut, .file .material, .publish successor, .beacon] =
       some finished ∧ finished = ⟨15, tip.stamp, 0, 0, none, some successor, false, false⟩ :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -74,6 +80,29 @@ theorem locked (r : Reservation 2 11) (same : r.writer.rs = tip) :
     rw [state] at atTip
     exact (by decide : (11 : Nat) ≠ 12) atTip
 
+/-- RootCovered occupies a beacon in the recorder, without invoking the unrelated park handler.
+Promotion is the successful observation branch. It consumes no additional position. -/
+def published := Schedule.step Schedule.fixed
+  (Schedule.step Schedule.fixed FrozenPredecessor.writer (.file .material)) (.publish false)
+def promoted := Schedule.step Schedule.fixed (published.emit .beacon) (.promote predecessor)
+def reservation : Reservation 2 11 := FlushSettlement.reserve promoted 3 rfl rfl
+
+theorem continuation :
+    published.rs = afterRoot ∧ promoted.rs = tip ∧ promoted.register = predecessor :: published.register ∧
+    Schedule.Appends promoted .cut ∧ (Schedule.advance promoted .cut).rs = frozen ∧
+    ¬ Schedule.HeldPrefix (Schedule.advance promoted .cut) reservation.window 2 2 2 11 (some 2) :=
+  ⟨rfl, rfl, rfl, locked reservation rfl⟩
+
+/-- Last completed batch after the first file absorbed the predecessor.
+The next three notes occupy the table, root and coverage positions. -/
+def live := (((FrozenPredecessor.afterB.absorb 46).note 49).note 50).note 51
+
+theorem completed :
+    live.live = [(48, 222)] ∧ FrozenPredecessor.completed live = beginCut tip ∧
+    FrozenPredecessor.frozen live ⟨tip.lsn, beginCut tip⟩ = [(48, 222)] ∧
+    FrozenPredecessor.completed (live.absorb 48) = none :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 variable {R : Type} (row : Nat → R) (first data : R) (suffix : Nat → R)
 
 def payload : Nat × BatchSeal (List R) :=
@@ -90,6 +119,19 @@ theorem seal_tip :
     (Evidence.committed 2 seal).Installed HistoryA.hash []
       (SuccessorRun.through11 row first data suffix) tip.lsn seal.chain :=
   ⟨show 7 ≤ 11 by decide, rfl, SuccessorRun.installed11 row first data suffix⟩
+
+/-- The signer attests a singleton after ten. A different predecessor can preserve
+the physical end while changing the payload. This is a producer constraint only. -/
+theorem singleton :
+    let seal := (payload row first data suffix).2
+    seal.previousLast = 10 ∧ seal.plainRoot = [suffix 11] ∧
+    seal.previous = suffix 10 :: suffix 9 :: (SuccessorRun.batchB row first data).chain ∧
+    ({ seal with previousLast := 9 }).last = seal.last ∧
+    ({ seal with previousLast := 9 }) ≠ seal := by
+  intro seal
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
+  intro h
+  exact (by decide : (9 : Nat) ≠ 10) (congrArg BatchSeal.previousLast h)
 
 def book (a : Nat) (old : List R) (c : Checks) :=
   (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ c
