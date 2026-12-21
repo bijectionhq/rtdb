@@ -43,6 +43,10 @@
 -- The matching session expires against its own renewal revision.
 -- Closing the local slot excludes new IO and dropping it requires both started operations to finish, independently of session expiry.
 -- After expiry, the successor uses a distinct session registered at the completed cut and cites its own coverage revision on admission.
+-- At head 22 the ordinary register keeps the sealed boundary at six and the durable header at eleven can outlive replacement.
+-- A usable boundary image needs file one and a usable eleven image needs both old files.
+-- Segment one needs the protected boundary at six, archive openings through six, a sufficient drop limit and a settled sweep before physical retirement.
+-- Trimming the hot segment through eighteen needs the full roster query, while a reply from one voter leaves another copy possible.
 -- A pending provider send prevents close even after an identical retry answers.
 -- Forgetting a paid transfer destination preserves the permanent closed name.
 -- A completed storage trim neither expires a retry claim nor unmasks an erased result.
