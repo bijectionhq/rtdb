@@ -3295,8 +3295,8 @@ theorem Placement.recorded_packet
     placed.first_packet binding inside (fun _ _ => p.body c)
   exact ⟨frame, item, pos, opened, read, located, serial, HistoryA.recorded3 row port⟩
 
-/-- The first record in each returned change decodes to the item *after*
-the writer claim in the installed stream, including when a page ends between them. -/
+/-- Use the caller's encoded image, so both placements can consume the
+same returned bytes even if a page ends between the claim and the member. -/
 theorem Placement.recorded_after_claim
     (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
     (inside : 1 < n) (port : HistoryA.PacketPort row p c) {claim : Core.Framed V}
@@ -3305,19 +3305,15 @@ theorem Placement.recorded_after_claim
     ∃ control item, claim.pos = 1 ∧ claim.stored.entry = .claim ⟨1, .writer⟩ ∧
       source.codec.read source.basis claim = some control ∧ xs.flatten[0]? = some control ∧
       xs.flatten[1]? = some item ∧
-      ∀ a ∈ HistoryA.reports (HistoryA.batch3 row),
-        let g := Receipt.pairFlight (HistoryA.stamp (HistoryA.batch3 row) 1)
-          (HistoryA.stamp (HistoryA.batch3 row) 2) (fun _ _ => p.body c) a.keeper
-        ∃ disk, Positioned c.writePacked g 24 (36 + (p.body c).length) (g.image c 24) disk ∧
-          Encoded c disk 24 (p.body c) ∧
+      ∀ disk, Encoded c disk 24 (p.body c) →
           (do
             let records ← Ordinary.members c (slice disk 36 (p.body c).length)
             let member ← records.head?
             let bytes ← port.read member
             let pair ← source.openFrame member.position bytes
             source.codec.read source.basis pair.2) = some item := by
-  obtain ⟨frame, item, _, opened, read, located, _, packet⟩ :=
-    placed.recorded_packet binding inside port
+  obtain ⟨frame, item, _, opened, read, located, _, _⟩ :=
+    placed.first_packet binding inside (fun _ _ => p.body c)
   let stop := max i 22
   have stable := HistoryA.stable row (t := stop) (Nat.le_trans (show 15 ≤ 22 by decide)
     (Nat.le_max_right i 22))
@@ -3331,9 +3327,7 @@ theorem Placement.recorded_after_claim
   have eq : claim = f := (Prod.mk.inj (Option.some.inj opening)).2
   subst f
   refine ⟨control, item, pos, writer, decoded, zero, located, ?_⟩
-  intro a ha
-  obtain ⟨_, _, _, _, _, _, disk, _, _, _, issued, encoded, _⟩ := packet.2.2 a ha
-  refine ⟨disk, issued, encoded, ?_⟩
+  intro disk encoded
   have members : Ordinary.members c (slice disk 36 (p.body c).length) = some [p.left, p.right] :=
     Ordinary.read_slice port.valid encoded.bytes
   rw [members]

@@ -805,9 +805,8 @@ section OrdinaryPacket
 
 open _root_.Logkeeper.WalPrefix _root_.Logkeeper.Keeper.DoubleBuffer
 
-/-- External X-1 openings on just the two stored records and their sending seal.
-The codec checks framing, not authentication.
-These are inputs to a possible pair of writes, never evidence of native I/O. -/
+/-- The selected ordinary opening. The framing checks alone cannot
+authenticate the seal or open the ciphertext. -/
 structure PacketPort (row : Nat → R) (p : Ordinary) (c : Codec) where
   valid : p.Valid c
   segment : p.segment = 1
@@ -819,6 +818,57 @@ structure PacketPort (row : Nat → R) (p : Ordinary) (c : Codec) where
   right : read p.right = some (row 3)
   authenticate : Nat → List UInt8 → Option (BatchSeal (List R))
   sealOpened : authenticate p.segment p.sealBytes = some (batch3 row)
+
+/-- Inputs of the two aligned writes. The serializer can be partial.
+Only the two issued messages and the signed batch need to be in its domain.
+The digest and payload interpretations remain external X-1 boundaries.
+Digest resolution compares the signed history and cannot supply cold rows. -/
+structure PacketInput (row : Nat → R) where
+  payload : Ordinary.Payload R
+  seals : _root_.Logkeeper.Plain.Payload.SealPort (List R)
+  signature : Nat
+  sequence : Nat
+  timeBits : Nat
+  genesisBytes : List UInt8
+  genesisId : List UInt8 → Option Nat
+  leftEncoded : (payload.encode (row 2)).isSome = true
+  rightEncoded : (payload.encode (row 3)).isSome = true
+  issued : seals.Signed 1 (batch3 row) signature
+  sequenceFits : 0 < sequence ∧ sequence < 256 ^ 8
+  timeFits : timeBits < 256 ^ 8
+  identified : genesisId genesisBytes = some 1
+
+namespace PacketInput
+
+variable {row} (input : PacketInput row)
+
+/-- Choose a stable plain opening with room for one maximal body after
+the file and ticket headers. This constructs a model extent only. -/
+def codec : Codec := ⟨1, 36 + 268435456, 36 + 268435456, 1, false, input.genesisId⟩
+
+def packet : Ordinary :=
+  input.payload.packet (row 2) (row 3) 1 (input.seals.wire (batch3 row))
+    input.signature input.sequence input.timeBits input.genesisBytes
+
+def port (limit : (input.packet.body input.codec).length ≤ 268435456) :
+    PacketPort row input.packet input.codec where
+  valid := input.payload.valid (row 2) (row 3) (input.seals.wire (batch3 row))
+    input.signature input.sequence input.timeBits input.genesisBytes (c := input.codec)
+    input.leftEncoded input.rightEncoded (by change 1 < 256 ^ 16; decide) rfl rfl
+    input.sequenceFits input.timeFits input.identified limit
+  segment := rfl
+  generation := rfl
+  unpacked := rfl
+  fits := Nat.add_le_add_left limit 36
+  read := input.payload.read 1
+  left := input.payload.left (row 2) (row 3) 1 (input.seals.wire (batch3 row))
+    input.signature input.sequence input.timeBits input.genesisBytes input.leftEncoded
+  right := input.payload.right (row 2) (row 3) 1 (input.seals.wire (batch3 row))
+    input.signature input.sequence input.timeBits input.genesisBytes input.rightEncoded
+  authenticate := input.seals.authenticate
+  sealOpened := input.seals.opened (batch3 row) input.signature input.issued rfl rfl rfl
+
+end PacketInput
 
 variable {p : Ordinary} {c : Codec}
 

@@ -1560,6 +1560,9 @@ guarantee BoundedResources {
 -- HistoryA.voter_coverage3 and voter_times3 concern the pre-report voters, without assuming later receipt delivery.
 -- HistoryA.evidence3 and evidence6 use the original voter pair and the ordered plaintext list at observations twelve and twenty-two.
 -- HistoryA.reported3 dates the two original keeper syncs before writer step fifteen, independently of the observer index twelve.
+-- PacketInput.port derives both member openings and the signed seal from supported serializations in a bounded ordinary change.
+-- The writer comparison assumes digest resolution and successful signature verification, without treating a digest as a surviving journal.
+-- Placement.recorded_after_claim applies to the same encoded voter image at the checkpoint and after suffix replay.
 -- Placement.first_packet opens physical slot two at flattened index one even after the checkpoint replaces its readable segment.
 -- Reported3.selected keeps each keeper ticket at its own relative offset through a successful manifest selection.
 -- A covered ticket identifies an input to the checkpoint fold, without granting a read of the retired file.
