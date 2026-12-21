@@ -3,6 +3,8 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+mod resident;
+
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -2728,13 +2730,8 @@ enum ChainScan {
 impl ChainScan {
     async fn read(self) -> Result<Digest> {
         let (log, mut chain, from, target) = match self {
-            Self::Applied { chain, frames } => {
-                let (digests, remainder) = frames.as_chunks::<32>();
-                if !remainder.is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied range ends inside a frame digest"));
-                }
-                return Ok(digests.iter().copied().fold(chain, chain_link));
-            }
+            Self::Applied { chain, frames } => return resident::fold(chain, &frames, chain_link)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The applied range ends inside a frame digest")),
             Self::Log { log, chain, from, target } => (log, chain, from, target),
         };
         let mut records = log.records(from..=target);
@@ -3228,6 +3225,17 @@ mod scan_tests {
     use rtdb_log::{SegmentLogError, segment_log::ScanError};
 
     use super::*;
+
+    #[tokio::test]
+    async fn resident_chain_consumes_only_complete_digests_in_physical_order() {
+        let seed = [7; 32];
+        let first = [1; 32];
+        let second = [2; 32];
+        let read = |frames| ChainScan::Applied { chain: seed, frames }.read();
+        assert_eq!(read(Vec::new()).await.unwrap(), seed);
+        assert_eq!(read([first, second].concat()).await.unwrap(), chain_link(chain_link(seed, first), second));
+        assert_eq!(read(vec![0; 33]).await.unwrap_err().code.name, "rtdb/flush-chain");
+    }
 
     #[test]
     fn record_scan_flush_chain_faults_on_missing_or_backward_records() {

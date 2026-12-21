@@ -1161,7 +1161,9 @@ When two distinct candidates are available, `decisions_iff` needs only the Boole
 The lower bound concerns arbitrary candidate sequences in this local interface. It makes no claim that every possible assignment is the output of the authenticated storage provider.
 The native read contract covers nonempty inclusive intervals that fit one native byte vector.
 It relies on Verus's standard vector and slice specifications and successful allocation.
-The correspondence between the mathematical option map and the Verus byte projection, the caller's digest authentication, the chain fold and propagation through the asynchronous writer remain separate obligations.
+The [resident chain fold](../../rust/crates/writer/src/pipeline/flush/resident.rs) rejects a partial digest before consuming any frame.
+`link_resident_suffix` composes the checked successor, index read and ordered fold through the target for any total link operation matching its projection.
+The bit-level hash function, the correspondence between the mathematical option map and the Verus byte projection, the caller's digest authentication and propagation through the asynchronous writer remain separate obligations.
 The caller bindings live in `root-chain` and `multi-replay`.
 The [address model](RTDB/Log/FrameAddress.lean) checks both numeric bounds in `inverse` and `earlier_cut_iff`.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.

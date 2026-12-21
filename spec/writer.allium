@@ -1387,6 +1387,8 @@ invariant SpeculativeReadObservesDecided {
 -- A takeover read of an indexed position is idempotent on identical evidence and refuses a different digest before installation.
 -- A resident read returns the whole nonempty inclusive interval if it fits one native buffer and every position is present.
 -- A physical gap requires a log read. Adjacent runs count as contiguous even if installed in reverse order.
+-- Starting from the prior chain, each complete resident digest links exactly once in increasing physical order.
+-- A partial trailing digest refuses the whole chain before the first link.
 -- Advancing the floor keeps every surviving digest at its original position.
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- The restore opens the original marker batch after the keepers expose its commit.

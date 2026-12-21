@@ -2305,7 +2305,9 @@ class WriterShellTests(ShellCase):
             ("a missing digest window reads the entire range from the log",
              "state.frame_digests(from, target)", "state.frame_digests(from, from)"),
             ("a missing digest window reads the entire range from the log",
-             "digests.iter().copied().fold(chain, chain_link)", "digests.iter().rev().copied().fold(chain, chain_link)"),
+             "resident::fold(chain, &frames, chain_link)", "resident::fold([0; 32], &frames, chain_link)"),
+            ("a missing digest window reads the entire range from the log",
+             "resident::fold(chain, &frames, chain_link)", "resident::fold(chain, &[], chain_link)"),
         ):
             self.check_rejected_replacements("root-chain", law, original, (mutant,))
 

@@ -46,6 +46,7 @@
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::link_resident_suffix": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
@@ -84,12 +85,86 @@
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::resident::fold": "rust/crates/writer/src/pipeline/flush/resident.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "chain_ignores_partial_digest": {
+      "defect": "Return a result for a truncated frame digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "if bytes.len() % 32 != 0 { return None; }",
+          "replace": "if bytes.len() % 32 != 0 { return Some(seed); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_repeats_first_frame": {
+      "defect": "Read the first frame again instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "digest.copy_from_slice(&bytes[at..at + 32]);",
+          "replace": "digest.copy_from_slice(&bytes[..32]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "fold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "chain_restarts_each_frame": {
+      "defect": "Restart the chain from the seed at each frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "let next = link(chain, digest);",
+          "replace": "let next = link(seed, digest);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "function": "fold",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "chain_contract_drops_singleton": {
+      "defect": "Admit any chain value for aligned input and drop the final link of a singleton. Composition must require the exact result.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "if bytes.len() % 32 != 0 { return None; }",
+          "replace": "if bytes.len() % 32 != 0 { return None; }\n    if bytes.len() == 32 { return Some(seed); }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/resident.rs",
+          "find": "out == if bytes@.len() % 32 == 0 {\n            Some(frames(bytes@, bytes@.len() / 32).fold_left(seed, step))\n        } else { None },",
+          "replace": "out.is_some() == (bytes@.len() % 32 == 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "link_resident_suffix",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "index_allows_conflict": {
       "defect": "Approve changed evidence at a bound position.",
       "mutate": [
@@ -181,6 +256,11 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "backfilled_tail",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "link_resident_suffix",
           "category": "assertion failed"
         }
       ]

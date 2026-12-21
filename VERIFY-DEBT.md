@@ -1196,3 +1196,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(replay): assemble complete resident frame ranges across recovery runs.
   The expanded native case `cargo test --locked -p rtdb-tx --lib recovered_frames_cannot_shadow_or_displace_a_resident_digest`, writer recovery cases and `shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests` remain unrun.
   Verus now covers the ordered index and vector operations. The asynchronous callers and chain fold remain separate obligations.
+- refactor(writer): verify the checkpoint chain over the complete resident suffix.
+  The new native case `cargo test --locked -p rtdb-writer --lib resident_chain_consumes_only_complete_digests_in_physical_order` and the revised `root-chain` substitutions remain unrun.
+  The proof composes the resident index and ordered fold under a total deterministic chain link. Hash computation and asynchronous consumers remain external.

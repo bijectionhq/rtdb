@@ -1,11 +1,46 @@
 use crate::checkpoint::{Announcement, Image, Scan, last};
 use crate::frame_index::{Admission, Index, admit, empty, retain, window};
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
+use crate::resident::{Step, frames};
 use crate::replay_order::{admits_entry, following};
 use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+// Starting at the physical successor of the checkpoint, read and link
+// each indexed digest through the target. No algebraic property of the
+// chain link is needed, only its specified result on each pair of inputs.
+fn link_resident_suffix<C: Copy, F: Fn(C, [u8; 32]) -> C>(
+    index: &Index, through: u64, target: u64, seed: C, link: F, Ghost(step): Ghost<Step<C>>,
+)
+    requires
+        index.valid(),
+        forall |c: C, d: [u8; 32]| #[trigger] link.requires((c, d)),
+        forall |c: C, d: [u8; 32], next: C| #[trigger] link.ensures((c, d), next)
+            ==> next == step(c, d@),
+{
+    if let Some(first) = following(through) {
+        let resident = index.read(first, target);
+        assert(resident.is_some() == (through < target && (target - through) * 32 <= isize::MAX
+            && forall |p: u64| through < p <= target ==> #[trigger] index.get(p).is_some()));
+        if let Some(bytes) = resident {
+            let chain = #[verus_spec(with Ghost(step))]
+                crate::resident::fold(seed, bytes.as_slice(), link);
+            let ghost n = (target - through) as nat;
+            let ghost expected = Seq::new(n, |i: int| index.get((through + i + 1) as u64).unwrap());
+            assert forall |i: int| 0 <= i < n implies
+                #[trigger] frames(bytes@, n)[i] == expected[i] by {
+                let p = (through + i + 1) as u64;
+                assert(index.get(p) == Some(bytes@.subrange(i * 32, (i + 1) * 32)));
+            }
+            assert(frames(bytes@, n) =~= expected);
+            assert(chain == Some(expected.fold_left(seed, step)));
+        }
+    } else {
+        assert(target <= through);
+    }
+}
 
 // Recovery may fill in the predecessor of an already resident tail.
 // The same two-slot read must succeed in either arrival order.

@@ -23,7 +23,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, frames \\} => \\{\\s*let \\(digests, remainder\\) = frames\\.as_chunks::<32>\\(\\);\\s*if !remainder\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\);\\s*\\}\\s*return Ok\\(digests\\.iter\\(\\)\\.copied\\(\\)\\.fold\\(chain, chain_link\\)\\);"
+        "a missing digest window reads the entire range from the log": "if let Some\\(frames\\) = state\\.frame_digests\\(from, target\\) \\{\\s*return Ok\\(ChainScan::Applied \\{ chain, frames \\}\\);\\s*\\}\\s*Ok\\(ChainScan::Log \\{ log: self\\.database\\.db_log\\.clone\\(\\), chain, from, target \\}\\)[\\s\\S]*?Self::Applied \\{ chain, frames \\} => return resident::fold\\(chain, &frames, chain_link\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::FLUSH_CHAIN, \"[^\"]+\"\\)\\),"
       }
     },
     {

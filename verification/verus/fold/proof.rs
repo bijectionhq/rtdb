@@ -19,6 +19,9 @@ mod checkpoint;
 #[path = "../../../rust/crates/tx/src/replay/frame_index.rs"]
 mod frame_index;
 
+#[path = "../../../rust/crates/writer/src/pipeline/flush/resident.rs"]
+mod resident;
+
 mod journal_checkpoint;
 
 mod journal_pages;
