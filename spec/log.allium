@@ -444,6 +444,7 @@ entity LogTier {
 -- Recovery shipping checks both segment and successor geneses under the verifier's replication policy, and classifies keeper read refusals (PlainRootMismatch as Corrupted, Busy, quorum NotInScope, minimum advancing Trimmed base, quorum NotFound) without masking them as Unreachable.
 -- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
+-- The terminal head, recovery request and selected control must agree on the complete held batch, including absence.
 -- Its selected annex commits the predecessor and the immutable incident in the same End that retains the fenced checkpoint and last genesis.
 -- Every retained reply signs the selected position and chain under one genesis keeper and store incarnation.
 -- The signed writer batch supplies the span and plain root while the publication round checks resealing before discarding tips.

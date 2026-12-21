@@ -280,6 +280,42 @@ async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
 }
 
 #[tokio::test]
+async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exact_seal() {
+    use super::pool_watch::{cursor_head, wire_head};
+    use logkeeper_contract::{HeadVersion, SealEnvelope};
+    use rtdb_log::scoped_head::HeadObservation;
+
+    let fixture = Fixture::new();
+    let database = fixture.create("orders", 1).await;
+    let db = address(database);
+    let (hot, writer) = fixture.log.seal(SealEnvelope::new(
+        &db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None },
+    )).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    let record = evidence_record(writer.segment().id, &35i64.to_be_bytes());
+    writer.send(Lsn(1), vec![record]).unwrap().await.unwrap();
+    let batch = writer.committed_seal(Lsn(1)).unwrap();
+    let mut held = Vec::new();
+    batch.put(&mut held);
+    let selected = Bytes::from(serde_json::json!({"predecessor": hot.version.0, "held": held}).to_string());
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(database.0);
+    let ended = log.seal_held_terminal_at(hot.version, batch, selected).await.unwrap().into_head();
+    let observed = HeadObservation::from_parts(ended.clone(), hot.version.0, ended.version, RecordedCut::default());
+    let id = Bytes::copy_from_slice(database.0.as_bytes());
+    let mut cursor = proto::PoolWatchDatabaseCursor {
+        database_id: id.clone(), head: Some(wire_head(&observed, &db, &id).unwrap()), ..Default::default()
+    };
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
+    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(ended.value));
+    let Some(proto::pool_watch_head::Head::Ended(end)) = &mut cursor.head.as_mut().unwrap().head else { panic!() };
+    let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
+    let evidence = terminal.last_segment.as_mut().unwrap();
+    assert_eq!(evidence.kind(), proto::SealKind::Exact);
+    evidence.seal = Bytes::new();
+    assert!(cursor_head(&verifier, &db, &cursor).is_err());
+}
+
+#[tokio::test]
 async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verification_material() {
     use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};

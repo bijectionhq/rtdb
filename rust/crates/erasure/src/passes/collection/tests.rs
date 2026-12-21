@@ -1595,7 +1595,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
 
     let dropped = Head::End {
         end: Lsn(7), root: None, chain: [0; 32], basis: RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
+        cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
     };
     let dropped = LogEnded::checked(DROPPED, EndWitness::Drop(&dropped)).unwrap();
     assert_eq!(collector(&cell).dispose(&cell.observer(DROPPED), dropped).await.unwrap_err().code.name, "rtdb.reclaim/uncertified-coverage");

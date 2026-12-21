@@ -1794,7 +1794,14 @@ impl ScopedHeadRegisters {
                 if envelope.is_some_and(|seal| seal.annex_over(&current.annex) != next.annex) {
                     return Err(RegisterError::Lost);
                 }
-                if let Some(held) = envelope.and_then(SealEnvelope::recovery) {
+                let recorded = match &next.head {
+                    Head::End { cause: EndCause::Terminal { held, .. }, .. } => held.as_deref(),
+                    _ => None,
+                };
+                if recorded != envelope.and_then(SealEnvelope::recovery) {
+                    return Err(RegisterError::Lost);
+                }
+                if let Some(held) = recorded {
                     let (Head::Hot { genesis, .. }, Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. }) =
                         (&current.head, &next.head) else { return Err(RegisterError::Lost); };
                     if genesis != last.as_ref() || !next.head.matches_held_terminal(&current.db, held) {
@@ -1815,7 +1822,7 @@ impl ScopedHeadRegisters {
                 if selected.predecessor != current.version.0 {
                     return Err(RegisterError::Lost);
                 }
-                match (selected.held, envelope.and_then(SealEnvelope::recovery)) {
+                match (selected.held, recorded) {
                     (None, None) => {}
                     (Some(bytes), Some(batch)) if BatchSeal::decode(&bytes).as_ref() == Some(batch) => {}
                     _ => return Err(RegisterError::Lost),
@@ -2337,7 +2344,7 @@ mod tests {
                 last_masking: Lsn(0),
                 root: None,
                 basis: RootBasis::Empty,
-                cause: EndCause::Terminal { last: None, memo: Bytes::new() },
+                cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() },
             },
             ..cold.clone()
         };
@@ -2458,7 +2465,7 @@ mod tests {
             nonce: 2,
             head: Head::End {
                 end: Lsn(0), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty,
-                cause: EndCause::Terminal { last: None, memo: Bytes::from_static(b"memo") },
+                cause: EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"memo") },
                 last_masking: Lsn(0),
             },
             annex: annex.clone(),
@@ -2504,7 +2511,7 @@ mod tests {
         };
         let tag = logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
         for cause in [
-            EndCause::Terminal { last: None, memo: Bytes::from_static(b"memo") },
+            EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"memo") },
             EndCause::Split { successors: vec![(DbRef { db: DbId(2), ..db.clone() }, [1; 32])] },
         ] {
             let end = HeadRecord {

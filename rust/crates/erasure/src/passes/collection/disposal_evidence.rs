@@ -240,7 +240,7 @@ mod tests {
         let fork = Uuid::from_u128(2);
         let head = Head::End {
             end: Lsn(8), root: None, chain: [0; 32], basis: RootBasis::Empty,
-            cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
+            cause: EndCause::Terminal { last: None, held: None, memo: Bytes::new() }, last_masking: Lsn(0),
         };
         let ended = LogEnded::unsealed_fork(fork, &head, Lsn(8)).unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());

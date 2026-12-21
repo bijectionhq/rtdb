@@ -1546,7 +1546,10 @@ rule ClearQuarantineRollsDirectlyWithoutWriter {
     -- A quarantined operator Drop fixes the observed revision and incident digest in its authenticated plan.
     -- From Hot it opens that database's immutable evidence and requires the current genesis and exact held batch corroborated by keepers.
     -- The empty-memo End selects the incident bytes and original Drop in its exact predecessor CAS without seating, parking or replay.
-    -- Reopen the incident from the selected last genesis, database, held and sent bytes and require the signed terminal fence at that held chain.
+    -- Reopen the incident from the selected last genesis, database, held and sent bytes.
+    -- Require the complete held seal in the installed End and the signed terminal fence at its chain.
+    -- The pool watch carries that seal as Exact with the genesis, and carries a genesis alone as Covering.
+    -- A cursor cannot supply the private incident or authorize disposal.
     -- The scoped register compares the entire proposed annex with the seal request before CAS.
     -- A known win opens the prepared bytes directly.
     -- After reply loss, read the checked successor and its selected Terminal control before releasing the tenancy as sealed.

@@ -717,8 +717,12 @@ pub(super) fn wire_head(
                 EndCause::Lost { successor } => Cause::Lost(Loss {
                     successor: successor.as_ref().map(destination),
                 }),
-                EndCause::Terminal { last, .. } => Cause::Terminal(Terminal {
-                    last_segment: last.as_deref().map(genesis_only),
+                EndCause::Terminal { last, held, .. } => Cause::Terminal(Terminal {
+                    last_segment: match (last.as_deref(), held.as_deref()) {
+                        (Some(genesis), Some(batch)) => Some(seal_evidence(genesis, Some(batch), proto::SealKind::Exact)),
+                        (last, None) => last.map(genesis_only),
+                        (None, Some(_)) => return Err(incomplete()),
+                    },
                 }),
                 EndCause::Split { successors } => Cause::Split(Split {
                     successors: successors
@@ -841,15 +845,23 @@ pub(super) fn cursor_head(
                 Cause::Lost(loss) => EndCause::Lost {
                     successor: loss.successor.as_ref().map(destination).transpose()?,
                 },
-                Cause::Terminal(terminal) => EndCause::Terminal {
-                    last: terminal
-                        .last_segment
-                        .as_ref()
-                        .map(inline_genesis)
-                        .transpose()?
-                        .map(Box::new),
-                    memo: Bytes::new(),
-                },
+                Cause::Terminal(terminal) => {
+                    let (last, held) = match &terminal.last_segment {
+                        None => (None, None),
+                        Some(evidence) if evidence.kind == proto::SealKind::Covering as i32 =>
+                            (Some(Box::new(inline_genesis(evidence)?)), None),
+                        Some(evidence) if evidence.kind == proto::SealKind::Exact as i32 => {
+                            let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
+                            let seal = seal.ok_or_else(incomplete)?;
+                            if &genesis.db != db || !verifier.verify_genesis(&genesis) {
+                                return Err(incomplete());
+                            }
+                            (Some(Box::new(genesis)), Some(Box::new(seal)))
+                        }
+                        Some(_) => return Err(incomplete()),
+                    };
+                    EndCause::Terminal { last, held, memo: Bytes::new() }
+                }
                 Cause::Split(split) => {
                     let successors: Vec<(DbRef, [u8; 32])> = split
                         .successors

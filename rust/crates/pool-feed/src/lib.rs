@@ -1771,7 +1771,7 @@ mod tests {
     #[test]
     fn classify_head_reports_a_terminal_end_as_dropped_without_ended_standing() {
         for memo in [Bytes::new(), Bytes::from_static(b"memo")] {
-            let head = ended_head(EndCause::Terminal { last: None, memo });
+            let head = ended_head(EndCause::Terminal { last: None, held: None, memo });
             assert_eq!(
                 classify_head(&head, &HeadAnnex::default(), &FeedStanding::Serving, None),
                 FeedChangeKind::Ended(FeedEndKind::Dropped)

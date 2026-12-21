@@ -31,7 +31,7 @@ fn ended(successor: Option<(PoolId, DbId)>, lost: bool) -> Versioned<Head> {
     ended_by(if lost {
         EndCause::Lost { successor }
     } else {
-        EndCause::Terminal { last: None, memo: Bytes::new() }
+        EndCause::Terminal { last: None, held: None, memo: Bytes::new() }
     })
 }
 
@@ -54,7 +54,7 @@ fn only_a_head_in_another_pool_redirects_the_old_pool() {
     assert_eq!(place(&moved, key(1), &Pool::new("a")), Place::Ended { moved: Some(Pool::new("b")) });
     assert_eq!(place(&ended(Some((pool_b(), db_id(db(2)))), true), key(1), &Pool::new("a")), Place::Ended { moved: None }, "a declared loss is not a move");
     assert_eq!(place(&ended(None, false), key(1), &Pool::new("a")), Place::Ended { moved: None });
-    let decided = ended_by(EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") });
+    let decided = ended_by(EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"decision") });
     assert_eq!(place(&decided, key(1), &Pool::new("a")), Place::Ended { moved: None }, "a terminal seal is not a move");
 }
 
@@ -132,7 +132,7 @@ fn an_expired_park_retries_once_and_an_unsettled_one_seals_onward() {
 fn an_unbound_timer_ends_only_a_parked_head() {
     assert_eq!(unbound(Some(&cold(4))), Unbound::End { version: HeadVersion(4), through: Lsn(3) });
     assert_eq!(unbound(Some(&ended(None, false))), Unbound::Disposal);
-    let decided = ended_by(EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") });
+    let decided = ended_by(EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"decision") });
     assert_eq!(unbound(Some(&decided)), Unbound::Nothing, "a terminal seal's decision is disposed of only by its drop");
     assert_eq!(unbound(Some(&ended(Some((pool_b(), db_id(db(2)))), true))), Unbound::Nothing, "a declared loss is never disposed");
     assert_eq!(unbound(Some(&ended(None, true))), Unbound::Nothing);
@@ -351,8 +351,8 @@ fn a_loss_end_carries_its_evidence_and_continuation() {
 #[test]
 fn a_drop_is_terminal_with_no_memo() {
     assert_eq!(end(Lsn(7)), Next::End(Ending::Terminal { expected_end: Lsn(7), memo: Bytes::new() }));
-    assert!(dropped(&EndCause::Terminal { last: None, memo: Bytes::new() }));
-    assert!(!dropped(&EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") }));
+    assert!(dropped(&EndCause::Terminal { last: None, held: None, memo: Bytes::new() }));
+    assert!(!dropped(&EndCause::Terminal { last: None, held: None, memo: Bytes::from_static(b"decision") }));
     assert!(!dropped(&EndCause::Lost { successor: None }));
 }
 
@@ -442,7 +442,7 @@ fn quiet_window_requires_non_zero_keeper_limits() {
 #[test]
 fn a_pool_move_waits_for_every_owner_database_to_end() {
     let owner = uuid::Uuid::from_u128(7);
-    let terminal = EndCause::Terminal { last: None, memo: Bytes::new() };
+    let terminal = EndCause::Terminal { last: None, held: None, memo: Bytes::new() };
     assert!(owner_ended(owner, Ok(ended_by(terminal))).is_ok(), "a disposed owner holds nothing");
     assert!(owner_ended(owner, Err(Refusal::NotFound)).is_ok(), "a collected owner is gone");
     assert_eq!(owner_ended(owner, Ok(cold(2))).unwrap_err().code, rtdb_cell_records::errors::MOVE_OWNER_UNENDED, "a Cold owner is disposed of first");

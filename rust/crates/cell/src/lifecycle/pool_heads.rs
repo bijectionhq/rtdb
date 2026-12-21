@@ -160,14 +160,14 @@ pub(super) fn encode_terminal(prepared: &PreparedTerminal) -> Result<Bytes> {
 
 pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, bytes: &[u8]) -> Result<(DropEvidence, Option<BatchSeal>)> {
     let db = Db(uuid::Uuid::from_u128(address.db.0));
-    let Head::End { end, root, cause: EndCause::Terminal { last, memo }, .. } = &head.value else {
+    let Head::End { end, root, cause: EndCause::Terminal { last, memo, held: selected }, .. } = &head.value else {
         return Err(terminal_unsettled());
     };
     if !memo.is_empty() || head.pool != address.pool { return Err(terminal_unsettled()); }
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
     match (prepared, root, last) {
         (PreparedTerminal::Drop { predecessor, database, cut, evidence }, Some(_), None)
-            if database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
+            if selected.is_none() && database == db && predecessor.checked_add(1) == Some(head.version.0) && cut == end.0
                 && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. }
                     if *version != predecessor) => Ok((evidence, None)),
         (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
@@ -1095,6 +1095,11 @@ mod tests {
         assert!(decode_drop_envelope(&log.db, &head, &encode_terminal(&replaced).unwrap()).is_err());
         let batch = batch.unwrap();
         require_held_selection(&log.db, &head, &bytes, batch).unwrap();
+        let mut substituted = head.clone();
+        let Head::End { cause: EndCause::Terminal { held, .. }, .. } = &mut substituted.value else { panic!() };
+        assert_eq!(held.as_deref(), Some(&batch));
+        *held = None;
+        assert!(decode_drop_envelope(&log.db, &substituted, &bytes).is_err());
         let earlier = BatchSeal::decode(&seals[0]).unwrap();
         assert!(require_held_selection(&log.db, &head, &bytes, earlier).is_err());
         let next = rtdb_log::terminal::drop_seal(batch.last);
@@ -1182,7 +1187,7 @@ mod tests {
     #[test]
     fn a_quarantine_drop_order_cannot_authorize_a_rootless_hot_end() {
         let db = Db(uuid::Uuid::from_u128(42));
-        let mut head = annexed(ended(EndCause::Terminal { last: None, memo: Bytes::new() }), &Standing::default());
+        let mut head = annexed(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), &Standing::default());
         let evidence = crate::lifecycle::acts::DropEvidence::Named {
             name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(),
             record: rtdb_cell_records::records::DropRecord {
@@ -1211,11 +1216,11 @@ mod tests {
     #[test]
     fn an_end_head_answers_the_decision_its_cause_records_whatever_its_annex_carries() {
         let live = suspended();
-        let dropped = annexed(ended(EndCause::Terminal { last: None, memo: Bytes::new() }), &live);
+        let dropped = annexed(ended(EndCause::Terminal { last: None, held: None, memo: Bytes::new() }), &live);
         assert_eq!(terminal_standing(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
-        let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
+        let sealed = annexed(ended(EndCause::Terminal { last: None, held: None, memo }), &live);
         assert_eq!(terminal_standing(&sealed, None).unwrap_err().code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED);
         assert_eq!(
             terminal_standing(&sealed, Some([4; 32])).unwrap(),

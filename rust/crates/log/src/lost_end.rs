@@ -112,7 +112,7 @@ mod tests {
     }
 
     fn terminal(memo: Bytes) -> EndCause {
-        EndCause::Terminal { last: None, memo }
+        EndCause::Terminal { last: None, held: None, memo }
     }
 
     fn decided_head() -> Head {

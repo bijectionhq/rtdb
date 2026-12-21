@@ -89,7 +89,7 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
     records.terminal_evidence().create(&neighbour_key, &TerminalSealEvidenceRecord { database: neighbour, ..evidence.clone() }).await.unwrap();
     let head = FinalHead(test_head(&pool, selected + 1, Head::End {
         end: logkeeper_contract::Lsn(cut.position), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: EndCause::Terminal { last: None, memo: decision.memo().unwrap().encode().into_bytes() },
+        cause: EndCause::Terminal { last: None, held: None, memo: decision.memo().unwrap().encode().into_bytes() },
         last_masking: logkeeper_contract::Lsn(0),
     }));
     let terminal_key = TerminalRegisters::terminal_key(&cell, db).unwrap();

@@ -605,7 +605,7 @@ pub(super) struct Dropped;
 pub(super) fn drop_end() -> Head {
     Head::End {
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: logkeeper_contract::EndCause::Terminal { last: None, memo: bytes::Bytes::new() }, last_masking: logkeeper_contract::Lsn(0),
+        cause: logkeeper_contract::EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::new() }, last_masking: logkeeper_contract::Lsn(0),
     }
 }
 
@@ -800,7 +800,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     assert!(records.name(&pool, name).await.unwrap().is_none());
     let decided = Head::End {
         end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: logkeeper_contract::EndCause::Terminal { last: None, memo: bytes::Bytes::from_static(b"successor") },
+        cause: logkeeper_contract::EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(b"successor") },
         last_masking: logkeeper_contract::Lsn(0),
     };
     RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Every(Some(decided)), 0, &key).await
