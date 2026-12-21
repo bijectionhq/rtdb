@@ -839,7 +839,8 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
         },
         Wire::CountContributors(request) => Shape::CountContributors(rtdb_typed::count_contributors::Request {
             handle: request.handle.to_vec(), answer_recipe: request.answer_recipe.to_vec(),
-            columns: request.columns.iter().cloned().collect(), offset: request.offset,
+            columns: request.columns.iter().cloned().collect(),
+            after: request.after.as_ref().map(answer::contributor_position_from_wire),
         }),
         Wire::Aggregate(aggregate) | Wire::CompleteGroups(aggregate) => {
             let group_by = aggregate.group_by.clone();

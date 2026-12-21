@@ -1709,7 +1709,7 @@ mod tests {
                 handle: Bytes::from_static(b"witness"),
                 answer_recipe: Bytes::from_static(b"recipe"),
                 columns: vec!["source".into()],
-                offset: 0,
+                after: None,
             })),
             ..Default::default()
         };

@@ -2612,7 +2612,7 @@ mod tests {
             let mut query = original.queries[0].clone();
             query.shape = Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
                 handle: answer.recorded_answer.clone(), answer_recipe: answer.answer_recipe.clone(),
-                columns: Vec::new(), offset: 0,
+                columns: Vec::new(), after: None,
             }));
             let request = ReadRequest {
                 queries: vec![query],

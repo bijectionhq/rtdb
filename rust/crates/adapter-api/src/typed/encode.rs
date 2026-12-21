@@ -359,7 +359,8 @@ pub fn query_to_wire(
         }),
         Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
             handle: Bytes::copy_from_slice(&request.handle), answer_recipe: Bytes::copy_from_slice(&request.answer_recipe),
-            columns: request.columns.iter().cloned().collect(), offset: request.offset,
+            columns: request.columns.iter().cloned().collect(),
+            after: request.after.as_ref().map(super::answer::contributor_position_to_wire),
         }),
         Shape::Aggregate { group_by, measures } | Shape::CompleteGroups { group_by, measures } => {
             let aggregate = q::Aggregate {

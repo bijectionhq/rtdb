@@ -5082,14 +5082,14 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
     assert!(observed.result.answers[0].count_contributors.is_none());
     let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
     query.shape = Shape::CountContributors(Request {
-        handle: held.sealed, answer_recipe: held.recipe, columns: BTreeSet::from(["body".into()]), offset: 0,
+        handle: held.sealed, answer_recipe: held.recipe, columns: BTreeSet::from(["body".into()]), after: None,
     });
     for (batch, cut) in [(vec![query.clone()], None), (vec![query.clone(), text()], Some(at))] {
         let Err(refusal) = complete(db.read(&batch, cut, &scope, 1 << 20, Timestamp(4), None)) else { panic!() };
         assert_eq!(refusal.reason, AnswerReadToken::invalid());
     }
     let page = read(&db, query.clone(), at, &scope).unwrap().result.answers.remove(0).count_contributors.unwrap();
-    assert_eq!(page.next_offset, None);
+    assert_eq!(page.next, None);
     let [retained, staged] = page.contributors.as_slice() else { panic!("two contributors") };
     assert_eq!(retained.label.as_deref(), Some(b"one".as_slice()));
     assert_eq!(retained.units, BTreeSet::from([b"unit/subject".to_vec()]));
@@ -5117,6 +5117,7 @@ fn held_count_redemption_binds_scope_recipe_and_only_committed_occurrences() {
 
 #[test]
 fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor() {
+    use rtdb_typed::count_contributors::{PAGE_OCCURRENCES, Position};
     use rtdb_typed::filter::{Column, Compare, Filter};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -5144,40 +5145,72 @@ fn complete_count_combines_section_fragments_and_witnesses_the_last_contributor(
     });
     let scope = ReaderScope::Unrestricted;
     let read = |db: &MemoryDatabase, query| complete(db.read(&[query], None, &scope, 1 << 26, Timestamp(90), None)).unwrap();
-    let project = |mut query: Query, held: &AnswerObservation, offset| {
+    let redeem = |mut query: Query, held: &AnswerObservation, after: Option<Position>| {
         query.shape = Shape::CountContributors(rtdb_typed::count_contributors::Request {
-            handle: held.sealed.clone(), answer_recipe: held.recipe.clone(), columns: BTreeSet::from(["body".into()]), offset,
+            handle: held.sealed.clone(), answer_recipe: held.recipe.clone(), columns: BTreeSet::from(["body".into()]), after,
         });
         complete(db.read(&[query], Some(db.cut().basis.position()), &scope, 1 << 26, Timestamp(90), None))
-            .unwrap().result.answers.remove(0).count_contributors.unwrap()
+            .map(|mut read| read.result.answers.remove(0).count_contributors.unwrap())
     };
+    let project = |query: Query, held: &AnswerObservation, after| redeem(query, held, after).unwrap();
+    let drain = |query: Query, held: &AnswerObservation| {
+        let mut drained = Vec::new();
+        let mut after = None;
+        loop {
+            let page = project(query.clone(), held, after);
+            assert!(!page.contributors.is_empty() && page.contributors.len() <= PAGE_OCCURRENCES);
+            drained.extend(page.contributors);
+            let Some(next) = page.next else { return drained };
+            assert_eq!(next.delivered, drained.len() as u64);
+            after = Some(next);
+        }
+    };
+    let ids = |range: std::ops::Range<usize>| range.map(|number| (number as u32).to_be_bytes().to_vec()).collect::<Vec<_>>();
     let fragment = read(&db, query.clone());
     let Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume: Some(resume) } = &fragment.result.answers[0].answer
         else { panic!("expected a Count fragment") };
     assert_eq!(*count, limit as u64);
-    let first = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), 0);
-    assert_eq!(first.contributors.len(), rtdb_typed::count_contributors::PAGE_OCCURRENCES);
-    assert_eq!(first.next_offset, Some(rtdb_typed::count_contributors::PAGE_OCCURRENCES as u64));
-    let last = project(query.clone(), fragment.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
-    assert_eq!(last.contributors[0].id, ((limit - 1) as u32).to_be_bytes());
-    assert_eq!(last.next_offset, None);
+    let held = fragment.recorded_answers[0].as_ref().unwrap();
+    let first = project(query.clone(), held, None);
+    assert_eq!(first.contributors.len(), PAGE_OCCURRENCES);
+    let resumed = first.next.clone().unwrap();
+    let boundary = first.contributors.last().unwrap();
+    assert_eq!(resumed, Position {
+        key: rtdb_value::place::row_key(&boundary.place, &boundary.id), valid_from: boundary.valid.from, delivered: PAGE_OCCURRENCES as u64,
+    });
+    let whole = drain(query.clone(), held);
+    assert_eq!(whole.iter().map(|contributor| contributor.id.clone()).collect::<Vec<_>>(), ids(0..limit));
+    assert_eq!(whole[..PAGE_OCCURRENCES], first.contributors[..]);
+    // A cursor must name a delivered contributor short of the count.
+    for delivered in [0, limit as u64] {
+        assert!(redeem(query.clone(), held, Some(Position { delivered, ..resumed.clone() })).is_err());
+    }
+    // A cursor that skips contributors cannot complete the held count.
+    let skipped = Position { delivered: 1, ..resumed.clone() };
+    let mut after = Some(skipped);
+    let refused = loop {
+        match redeem(query.clone(), held, after) {
+            Ok(page) => after = Some(page.next.expect("a page short of the count names its successor")),
+            Err(refusal) => break refusal,
+        }
+    };
+    assert_eq!(refused.reason, AnswerReadToken::invalid());
 
     let continuation = Query { section_after: Some(resume.clone()), ..query.clone() };
     let final_fragment = read(&db, continuation.clone());
-    let last = project(continuation, final_fragment.recorded_answers[0].as_ref().unwrap(), 0);
+    let last = project(continuation, final_fragment.recorded_answers[0].as_ref().unwrap(), None);
+    assert_eq!(last.contributors.len(), 1);
     assert_eq!(last.contributors[0].id, (limit as u32).to_be_bytes());
-    assert_eq!(last.next_offset, None);
+    assert_eq!(last.next, None);
     query.shape = Shape::CompleteCount;
     let merged = read(&db, query.clone());
     assert_eq!(merged.result.answers[0].answer, Answer::Count(limit as u64 + 1));
-    let across = project(query.clone(), merged.recorded_answers[0].as_ref().unwrap(), first.next_offset.unwrap() - 1);
-    assert_eq!(across.contributors.first(), first.contributors.last());
-    assert_eq!(across.contributors[1].id, (first.contributors.len() as u32).to_be_bytes());
-    let end = project(query.clone(), merged.recorded_answers[0].as_ref().unwrap(), limit as u64 + 1);
-    assert!(end.contributors.is_empty() && end.next_offset.is_none());
-    let merged_tail = project(query, merged.recorded_answers[0].as_ref().unwrap(), limit as u64 - 1);
-    assert_eq!(merged_tail.contributors.len(), 2);
-    assert_eq!(merged_tail.contributors[1], last.contributors[0]);
+    let merged_held = merged.recorded_answers[0].as_ref().unwrap();
+    let across = project(query.clone(), merged_held, Some(resumed));
+    assert_eq!(across.contributors[0].id, (PAGE_OCCURRENCES as u32).to_be_bytes());
+    let merged_whole = drain(query, merged_held);
+    assert_eq!(merged_whole[..limit], whole[..]);
+    assert_eq!(merged_whole[limit], last.contributors[0]);
     let registration = db.register_positioned_witness(merged.witnesses[0].as_ref().unwrap(), &scope).unwrap();
     apply(&mut db, 91, vec![indexed(limit, b"replacement")]);
     assert_eq!(db.witness_changes(&registration, &scope, Timestamp(91)).unwrap(), Some(db.cut().basis.version()));

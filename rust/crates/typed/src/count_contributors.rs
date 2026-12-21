@@ -1,16 +1,16 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
-use std::{collections::{BTreeMap, BTreeSet}, mem::size_of};
+use std::{collections::{BTreeMap, BTreeSet}, mem::size_of, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, labels::{ReaderScope, RowAccess}};
+use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, labels::{ReaderScope, RowAccess}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::WitnessSelection,
     model::{Defined, Row, Value},
     query::{AggregateFragment, Answer, Query, SectionCursor, SectionPosition, Shape},
-    read::{AdapterOrigin, Admission, SectionSource, TypedAnswer, admitted_staged_rows},
+    read::{AdapterOrigin, Admission, PrimaryWalk, RowRange, SectionSource, TypedAnswer, admitted_staged_rows, primary_cmp},
     recorded_answer::RecordedAnswer,
     seek,
 };
@@ -24,16 +24,39 @@ pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Req
     }
 }
 
+/// Redemption resumes after a delivered [`Position`]. The name changed with the cursor, so a
+/// client of the earlier offset form, whose fields a peer would ignore, refuses instead of
+/// reading a first page as the whole count.
+pub const FEATURE: &str = "typed.count-contributor-cursor";
 pub const PAGE_OCCURRENCES: usize = 128;
 pub const PAGE_BYTES: usize = 1 << 20;
+/// Live storage keys one window of the redemption walk visits.
+const WALK_KEYS: NonZeroUsize = match NonZeroUsize::new(PAGE_OCCURRENCES + 1) { Some(keys) => keys, None => unreachable!() };
 
-/// The existing authenticated held-answer pair, with a metadata projection and an occurrence offset.
+/// The existing authenticated held-answer pair, with a metadata projection and the position after which to resume.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub handle: Vec<u8>,
     pub answer_recipe: Vec<u8>,
     pub columns: BTreeSet<String>,
-    pub offset: u64,
+    /// Absent for the first page. Echo [`Page::next`] thereafter.
+    pub after: Option<Position>,
+}
+
+/// The last contributor a page delivered, in primary order: its storage key and effective valid start,
+/// with the number of contributors delivered through it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Position {
+    pub key: Vec<u8>,
+    pub valid_from: i64,
+    pub delivered: u64,
+}
+
+impl Position {
+    /// Whether a row sorts strictly after this position.
+    fn precedes(&self, row: &Row) -> bool {
+        primary_cmp(false, &row.key(), row.valid.from, (&self.key, Some(self.valid_from))).is_gt()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,7 +81,8 @@ pub struct Contributor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub contributors: Vec<Contributor>,
-    pub next_offset: Option<u64>,
+    /// Present while contributors remain after this page.
+    pub next: Option<Position>,
 }
 
 type Selected = (Row, Option<Occurrence>);
@@ -67,61 +91,24 @@ fn primary((row, occurrence): &Selected) -> (usize, &[u8], &[u8], i64, Option<i6
     (row.place.len(), &row.place, &row.id, row.valid.from, row.valid.to, occurrence)
 }
 
-/// Retain the shorter enclosing prefix or suffix. Every discarded half
-/// has enough better candidates to stay outside the page forever.
-struct PageWindow {
-    rows: Vec<Selected>,
-    remaining: usize,
-    keep: usize,
-    reverse: bool,
-    width: usize,
+/// The occurrence of an admitted committed row, which the held observation's erasure custody must name.
+fn committed(observation: &RecordedAnswer, table: &TableRef, version: VersionId, origin: AdapterOrigin) -> Result<Occurrence> {
+    let AdapterOrigin::Committed { database, position } = origin else { return Err(AnswerReadToken::invalid()); };
+    if !observation.erasure().contains_version(table, &version) {
+        return Err(AnswerReadToken::invalid());
+    }
+    Ok(Occurrence { version, database, position })
 }
 
-impl PageWindow {
-    fn new(count: u64, offset: u64, budget: &mut impl Admission) -> Result<Self> {
-        let count = usize::try_from(count).map_err(|_| AnswerReadToken::invalid())?;
-        let offset = usize::try_from(offset).map_err(|_| AnswerReadToken::invalid())?;
-        let suffix = count.checked_sub(offset).ok_or_else(AnswerReadToken::invalid)?;
-        let width = suffix.min(PAGE_OCCURRENCES);
-        let prefix = offset + width;
-        let keep = prefix.min(suffix);
-        let capacity = keep.saturating_mul(2).min(count);
-        let bytes = capacity.checked_mul(size_of::<Selected>()).ok_or_else(AnswerReadToken::invalid)?;
-        if bytes > isize::MAX as usize { return Err(AnswerReadToken::invalid()); }
-        if bytes != 0 { budget.charge(bytes as u64)?; }
-        Ok(Self { rows: Vec::with_capacity(capacity), remaining: count, keep, reverse: suffix < prefix, width })
-    }
-
-    fn push(&mut self, row: Selected) -> Result<()> {
-        self.remaining = self.remaining.checked_sub(1).ok_or_else(AnswerReadToken::invalid)?;
-        if self.keep == 0 { return Ok(()); }
-        if self.rows.len() == self.rows.capacity() { self.trim(); }
-        self.rows.push(row);
-        Ok(())
-    }
-
-    fn trim(&mut self) {
-        if self.rows.len() <= self.keep { return; }
-        let reverse = self.reverse;
-        self.rows.select_nth_unstable_by(self.keep, |a, b| {
-            let order = primary(a).cmp(&primary(b));
-            if reverse { order.reverse() } else { order }
-        });
-        self.rows.truncate(self.keep);
-    }
-
-    fn finish(mut self) -> Result<impl Iterator<Item = Selected>> {
-        if self.remaining != 0 { return Err(AnswerReadToken::invalid()); }
-        self.trim();
-        let start = if self.reverse { 0 } else { self.keep - self.width };
-        if start > 0 {
-            self.rows.select_nth_unstable_by(start, |a, b| primary(a).cmp(&primary(b)));
-        } else if self.width < self.keep {
-            self.rows.select_nth_unstable_by(self.width, |a, b| primary(a).cmp(&primary(b)));
-        }
-        self.rows[start..start + self.width].sort_unstable_by(|a, b| primary(a).cmp(&primary(b)));
-        Ok(self.rows.into_iter().skip(start).take(self.width))
-    }
+/// Storage ranges of the selected places from `start` on, in the order the walk must seek them.
+fn place_ranges(places: &BTreeSet<Vec<u8>>, start: Option<&[u8]>) -> Vec<RowRange> {
+    let mut ranges: Vec<_> = places.iter().map(|place| {
+        let (mut lower, upper) = seek::place_rows(place);
+        if let Some(start) = start && lower.as_slice() < start { start.clone_into(&mut lower); }
+        RowRange { place: Some(place.clone()), keys: (lower, upper), reverse: false }
+    }).filter(|range| range.keys.1.is_empty() || range.keys.0 < range.keys.1).collect();
+    ranges.sort_unstable_by(|left, right| left.keys.0.cmp(&right.keys.0));
+    ranges
 }
 
 /// Prepare the original operation from its authenticated recipe.
@@ -162,6 +149,9 @@ pub fn rebind_cursor<S: SectionSource>(
 }
 
 /// A projection rebuilt on the pinned cut completes under the same scoped, masked row source.
+/// A page walks the selected places in storage order from its cursor, window by window, until it
+/// holds one contributor past the page or the selection ends, so a full redemption reads each
+/// selected row a bounded number of times. The terminal page proves the held count exactly.
 pub async fn page<S: SectionSource>(
     source: &S, defined: &Defined, budget: &mut S::Budget, scope: &ReaderScope, query: &Query,
     cut: TimedCut, answer: &TypedAnswer, observation: &RecordedAnswer, request: &Request,
@@ -179,6 +169,15 @@ pub async fn page<S: SectionSource>(
         Answer::Count(count) => (*count, None),
         Answer::SectionAggregate { fragment: AggregateFragment::Count(count), resume } => (*count, resume.as_ref()),
         _ => return Err(AnswerReadToken::invalid()),
+    };
+    let after = request.after.as_ref();
+    let delivered = match after {
+        None => 0,
+        Some(after) => {
+            let row_key = rtdb_value::place::split_key(&after.key).is_some_and(|(place, id)| !place.is_empty() && !id.is_empty());
+            if !row_key || after.delivered == 0 || after.delivered >= count { return Err(AnswerReadToken::invalid()); }
+            after.delivered
+        }
     };
     let table = &query.predicate.table;
     let table_ref = table.table_ref();
@@ -198,33 +197,72 @@ pub async fn page<S: SectionSource>(
     } else {
         None
     };
-    let mut selected = PageWindow::new(count, request.offset, budget)?;
-    let scratch = (selected.rows.capacity() * size_of::<Selected>()) as u64;
+    let past = |row: &Row| after.is_none_or(|after| after.precedes(row));
+    let mut selected: Vec<Selected> = Vec::new();
+    // Whether every selected row after the cursor has been seen.
+    let mut exhausted = true;
     if access != RowAccess::Hidden {
-        for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
-            if row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)))
-                && query.predicate.matches(&row) && (query.staged.is_empty() || !query.staged.edits(&row.key()))
-                && in_fragment(&row, order, lower, upper)?
-            {
-                let AdapterOrigin::Committed { database, position } = origin else { return Err(AnswerReadToken::invalid()); };
-                if !observation.erasure().contains_version(&table_ref, &version) {
-                    return Err(AnswerReadToken::invalid());
+        let admits = |row: &Row| -> Result<bool> {
+            Ok(row.live_at(cut.system_time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column)))
+                && query.predicate.matches(row) && (query.staged.is_empty() || !query.staged.edits(&row.key()))
+                && past(row) && in_fragment(row, order, lower, upper)?)
+        };
+        let mut staged = Vec::new();
+        for row in admitted_staged_rows(&query.staged, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
+            if !past(row) || !in_fragment(row, order, lower, upper)? { continue; }
+            budget.charge(row.held_bytes() as u64)?;
+            staged.push(row.clone());
+        }
+        staged.sort_unstable_by(|left, right| primary_cmp(false, &left.key(), left.valid.from, (&right.key(), Some(right.valid.from))));
+        if crate::read::query_unit(query).is_some() {
+            // A unit's rows can lie at any place: replay them all and keep those after the cursor.
+            for (version, (row, origin)) in observation.admitted_data_rows(source, defined, budget).await? {
+                if admits(&row)? { selected.push((row, Some(committed(observation, &table_ref, version, origin)?))); }
+            }
+        } else {
+            let places = observation.selected_places(source, budget).await?;
+            let mut ranges = place_ranges(&places, after.map(|after| after.key.as_slice()));
+            while !ranges.is_empty() {
+                let (rows, settled) = {
+                    let mut walk = PrimaryWalk::new(&ranges, WALK_KEYS)?;
+                    let window = source.primary_rows(defined, &mut walk, query.predicate.valid, Some(cut.system_time), budget).await?;
+                    let settled = if walk.unresolved()? {
+                        Some(walk.frontier().ok_or_else(AnswerReadToken::invalid)?.to_vec())
+                    } else {
+                        None
+                    };
+                    (window.into_rows(), settled)
+                };
+                for (version, (row, origin)) in rows {
+                    if admits(&row)? { selected.push((row, Some(committed(observation, &table_ref, version, origin)?))); }
                 }
-                selected.push((row, Some(Occurrence { version, database, position })))?;
+                let Some(settled) = settled else { break };
+                // Every candidate through the settled key is known: the walk's and the staged overlay's.
+                let overlay = staged.partition_point(|row| row.key().as_slice() <= settled.as_slice());
+                if selected.len() + overlay > PAGE_OCCURRENCES {
+                    staged.truncate(overlay);
+                    exhausted = false;
+                    break;
+                }
+                let resume = seek::after_row(&settled);
+                for range in &mut ranges {
+                    if range.keys.0 < resume { range.keys.0.clone_from(&resume); }
+                }
+                ranges.retain(|range| range.keys.1.is_empty() || range.keys.0 < range.keys.1);
             }
         }
-        for row in admitted_staged_rows(&query.staged, witness.cut().system_time, access, visibility).filter(|row| query.predicate.matches(row)) {
-            if !in_fragment(row, order, lower, upper)? { continue; }
-            budget.charge(row.held_bytes() as u64)?;
-            selected.push((row.clone(), None))?;
-        }
+        selected.extend(staged.into_iter().map(|row| (row, None)));
     }
+    selected.sort_unstable_by(|left, right| primary(left).cmp(&primary(right)));
+    let known = selected.len();
     let mut contributors = Vec::new();
     let mut bytes = 0usize;
-    for (row, occurrence) in selected.finish()? {
+    let mut last = None;
+    for (row, occurrence) in selected.into_iter().take(PAGE_OCCURRENCES) {
         let mut size = size_of::<Contributor>().saturating_add(row.id.len()).saturating_add(row.place.len());
         let label = visibility.and_then(|column| row.visibility_label(column)).map(<[u8]>::to_vec);
         size = size.saturating_add(label.as_ref().map_or(0, Vec::len));
+        let position = (row.key(), row.valid.from);
         let units = row.units;
         size = units.iter().fold(size, |size, unit| size.saturating_add(size_of::<Vec<u8>>()).saturating_add(unit.len()));
         let mut columns = BTreeMap::new();
@@ -238,11 +276,19 @@ pub async fn page<S: SectionSource>(
         if bytes.saturating_add(size) > PAGE_BYTES { break; }
         budget.charge(size as u64)?;
         bytes += size;
+        last = Some(position);
         contributors.push(Contributor { id: row.id, place: row.place, label, units, valid: row.valid, columns, occurrence });
     }
-    budget.release(scratch);
-    let next = request.offset.checked_add(contributors.len() as u64).ok_or_else(AnswerReadToken::invalid)?;
-    Ok(Page { contributors, next_offset: (next < count).then_some(next) })
+    let through = delivered.checked_add(contributors.len() as u64).ok_or_else(AnswerReadToken::invalid)?;
+    let more = !exhausted || contributors.len() < known;
+    // The held count bounds every page, and the selection's end must meet it exactly.
+    if through > count || more != (through < count) { return Err(AnswerReadToken::invalid()); }
+    let next = match (more, last) {
+        (false, _) => None,
+        (true, Some((key, valid_from))) => Some(Position { key, valid_from, delivered: through }),
+        (true, None) => return Err(AnswerReadToken::invalid()),
+    };
+    Ok(Page { contributors, next })
 }
 
 fn frontier(cursor: Option<&SectionCursor>) -> Option<&[u8]> {
@@ -261,41 +307,48 @@ fn in_fragment(row: &Row, order: Option<&[String]>, lower: Option<&[u8]>, upper:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{model::ValidTime, workspace::Workspace};
+    use crate::model::ValidTime;
+    use rtdb_value::place::row_key;
 
-    fn selected(n: u64) -> Selected {
-        let row = Row {
-            id: vec![(n % 17) as u8], place: vec![1; (n % 3 + 1) as usize],
-            units: BTreeSet::new(), valid: ValidTime::ALWAYS, expires: None, columns: BTreeMap::new(),
-        };
-        let version = VersionId { iid: [1; 16], system_from: 2, version: 3, ordinal: n };
-        (row, Some(Occurrence { version, database: None, position: 3 }))
+    fn row(place: &[u8], id: &[u8], from: i64) -> Row {
+        Row {
+            id: id.to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+            valid: ValidTime::new(from, None).unwrap(), expires: None, columns: BTreeMap::new(),
+        }
+    }
+
+    fn at(row: &Row, delivered: u64) -> Position {
+        Position { key: row.key(), valid_from: row.valid.from, delivered }
     }
 
     #[test]
-    fn retained_windows_match_full_order_at_both_ends_and_across_ties() {
-        let mut ordered: Vec<_> = (0..1001).map(selected).collect();
-        ordered.sort_by(|a, b| primary(a).cmp(&primary(b)));
-        for offset in [0, 1, 128, 436, 437, 512, 872, 873, 999, 1000, 1001] {
-            let mut budget = Workspace::default();
-            let mut window = PageWindow::new(1001, offset, &mut budget).unwrap();
-            for n in (0..1001).rev() { window.push(selected(n)).unwrap(); }
-            let page: Vec<_> = window.finish().unwrap().collect();
-            let start = offset as usize;
-            assert_eq!(page, ordered[start..(start + PAGE_OCCURRENCES).min(1001)]);
+    fn a_position_resumes_in_primary_order_across_place_lengths_id_prefixes_and_valid_starts() {
+        let mut rows: Vec<Selected> = [
+            row(&[2], &[1], 0), row(&[1, 1], &[0], 0), row(&[1], &[1, 0], 0), row(&[1], &[1], 5),
+            row(&[1], &[1], -5), row(&[0xff], &[0], 0), row(&[1], &[2], 0),
+        ].into_iter().map(|row| (row, None)).collect();
+        rows.sort_by(|left, right| primary(left).cmp(&primary(right)));
+        for (number, (earlier, _)) in rows.iter().enumerate() {
+            let position = at(earlier, number as u64 + 1);
+            assert!(!position.precedes(earlier));
+            for (later, _) in &rows[number + 1..] {
+                assert!(position.precedes(later));
+                assert!(!at(later, 1).precedes(earlier));
+            }
         }
     }
 
     #[test]
-    fn cardinality_and_scratch_fail_before_any_page_is_returned() {
-        let mut budget = Workspace::default();
-        assert!(PageWindow::new(1, 2, &mut budget).is_err());
-        assert!(PageWindow::new(1, 0, &mut Workspace::new(0)).is_err());
-        let mut short = PageWindow::new(2, 2, &mut budget).unwrap();
-        short.push(selected(0)).unwrap();
-        assert!(short.finish().is_err());
-        let mut long = PageWindow::new(1, 0, &mut budget).unwrap();
-        long.push(selected(0)).unwrap();
-        assert!(long.push(selected(1)).is_err());
+    fn place_ranges_follow_storage_order_and_begin_at_the_cursor_key() {
+        let places = BTreeSet::from([vec![1, 1], vec![2], vec![3]]);
+        let whole: Vec<_> = place_ranges(&places, None).into_iter().map(|range| range.place.unwrap()).collect();
+        assert_eq!(whole, [vec![2], vec![3], vec![1, 1]]);
+
+        let start = row_key(&[3], &[5]);
+        let resumed = place_ranges(&places, Some(&start));
+        assert_eq!(resumed.iter().map(|range| range.place.clone().unwrap()).collect::<Vec<_>>(), [vec![3], vec![1, 1]]);
+        assert_eq!(resumed[0].keys, (start, seek::place_rows(&[3]).1));
+        assert_eq!(resumed[1].keys, seek::place_rows(&[1, 1]));
+        assert!(PrimaryWalk::new(&resumed, WALK_KEYS).is_ok());
     }
 }

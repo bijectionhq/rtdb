@@ -336,7 +336,10 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::LiveMin { index: "ordered".into(), column: "n".into() },
         Shape::EmptyRange { index: "by_hash".into(), after: rtdb_value::coord::Version(9), lower: vec![1], upper: vec![2] },
         Shape::CountContributors(rtdb_typed::count_contributors::Request {
-            handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]), offset: 128,
+            handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
+            after: Some(rtdb_typed::count_contributors::Position {
+                key: rtdb_value::place::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
+            }),
         }),
         Shape::Aggregate {
             group_by: vec!["name".into()],
@@ -575,7 +578,12 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
     };
     let reply = DecodedAnswer {
         answer: Answer::Count(2), section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(),
-        count_contributors: Some(Page { contributors: vec![projected], next_offset: Some(1) }),
+        count_contributors: Some(Page {
+            contributors: vec![projected],
+            next: Some(rtdb_typed::count_contributors::Position {
+                key: rtdb_value::place::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
+            }),
+        }),
     };
     let mut wire = protobuf(answer_to_wire(&def, &reply).unwrap());
     let cc = wire.count_contributors.as_ref().unwrap();
@@ -599,7 +607,9 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
                 }),
                 ..Default::default()
             }],
-            next_offset: Some(1),
+            next: Some(proto::query::ContributorPosition {
+                key: Bytes::from(rtdb_value::place::row_key(b"place", b"one")), valid_from_micros: 4, delivered: 1,
+            }),
             arrow_ipc: Bytes::new(),
         }),
         ..wire
@@ -1013,7 +1023,7 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
         section_footprint: None,
         recorded_answer: None,
         answer_recipe: Bytes::new(),
-        count_contributors: Some(Page { contributors: Vec::new(), next_offset: None }),
+        count_contributors: Some(Page { contributors: Vec::new(), next: None }),
     };
     let wire_empty_cc = protobuf(answer_to_wire(&def, &empty_cc_reply).unwrap());
     assert_eq!(wire_empty_cc.count_contributors, Some(proto::CountContributorPage::default()));
@@ -1053,7 +1063,9 @@ fn remaining_arrow_ipc_wire_payloads_stream_columnar_and_preserve_legacy_compat(
                     occurrence: None,
                 },
             ],
-            next_offset: Some(2),
+            next: Some(rtdb_typed::count_contributors::Position {
+                key: rtdb_value::place::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
+            }),
         }),
     };
     let wire_full_cc = protobuf(answer_to_wire(&def, &full_cc_reply).unwrap());

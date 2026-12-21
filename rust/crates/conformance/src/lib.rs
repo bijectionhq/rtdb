@@ -234,7 +234,8 @@ pub enum Operation {
         check: Batch,
         witness: Mark,
     },
-    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, offset: u64 },
+    /// Redeem after `after`, the last contributor an earlier page delivered, or from the first.
+    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<rtdb_typed::count_contributors::Position> },
     Changes {
         after: Mark,
         through: Mark,
@@ -1137,7 +1138,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 check.guards.push(Guard::Witnessed { sealed: observed.witnesses[witness].clone() });
                 observed.decision(runner.submit(&check).await?, expected);
             }
-            Operation::CountContributors { query, at, columns, offset } => {
+            Operation::CountContributors { query, at, columns, after } => {
                 use rtdb_typed::{count_contributors::Request, query::Shape};
 
                 let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
@@ -1149,12 +1150,12 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let held = original.recorded_answer.expect("the count has a recorded answer");
                 let mut query = query.clone();
                 query.shape = Shape::CountContributors(Request {
-                    handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), offset: *offset,
+                    handle: held.sealed, answer_recipe: held.recipe, columns: columns.clone(), after: after.clone(),
                 });
                 let read = runner.read(Database::Parent, Some(at), &query).await?;
                 assert_eq!(read.position, at);
                 let page = read.count_contributors.expect("the answer has a count contributor page");
-                assert_eq!(page.next_offset, None);
+                assert_eq!(page.next, None);
                 assert_eq!(page.contributors.len(), rows.len());
                 for (contributor, row) in page.contributors.iter().zip(rows) {
                     assert_eq!((&contributor.place, &contributor.id), (&row.place, &row.id));

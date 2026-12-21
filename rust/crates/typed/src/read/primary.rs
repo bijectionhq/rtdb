@@ -622,6 +622,8 @@ impl<'a> PrimaryWalk<'a> {
 
     pub fn limit(&self) -> NonZeroUsize { self.limit }
     pub fn candidates(&self) -> usize { self.candidates }
+    /// The last key the source observed. Every version of it is in the window.
+    pub(crate) fn frontier(&self) -> Option<&[u8]> { self.frontier.as_deref() }
 
     pub fn current(&self) -> Option<(&'a RowRange, NonZeroUsize)> {
         Some((self.ranges.get(self.next)?, NonZeroUsize::new(self.limit.get() + 1 - self.candidates)?))
@@ -668,6 +670,8 @@ impl RowWindow {
         let allowance = limit.get().saturating_add(1024);
         Self { rows: Vec::new(), remaining_slices: allowance, remaining_edits: allowance }
     }
+
+    pub(crate) fn into_rows(self) -> Vec<(VersionId, AdapterRow)> { self.rows }
 
     pub fn push(&mut self, version: VersionId, row: AdapterRow) -> Result<()> {
         self.remaining_slices = self.remaining_slices.checked_sub(1)

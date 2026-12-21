@@ -985,20 +985,23 @@ The capability `typed.count-contributor-witness` advertises `ReadFootprint.count
 The capability `typed.complete-count-witness` accepts `Query.complete_count` for one complete committed Count under the admitted cut and its section budget.
 The complete form combines all admitted prefixes in the same signed fold, including selections that require multiple ordinary Count fragments.
 It starts at the beginning of the selection and can return one held answer and one signed dependency for the merged result.
-The capability `typed.count-contributor-redemption` accepts `Query.count_contributors` with that held answer and its recipe at the exact cut.
+The capability `typed.count-contributor-cursor` accepts `Query.count_contributors` with that held answer and its recipe at the exact cut.
 It also accepts a recorded ordinary Count or Count fragment with the original predicate, overlay and input section cursor.
 Hosted and embedded authenticate custody and use the same contributor projection over their admitted typed row source.
 The original Count and its signed section boundaries must replay before the Store exposes a page.
 The held observation names the immutable row versions, and the projection returns each qualifying contributor's place, label, unit references, and the declared fields requested for authority and release checks.
 A committed contributor also carries an occurrence identity and effective valid slice for strict reuse.
 Staged contributors carry the same projected metadata with no committed occurrence identity.
-The Store caps a page at 128 occurrences and 1 MiB, and uses the original cut and stable primary order for every offset.
-At offset O of N contributors let W = min(128, N − O) and K = min(O + W, N − O).
-Redemption retains the smaller enclosing prefix or suffix in at most min(N, 2K) charged row slots, partitioning whenever the buffer fills.
-It consumes all N candidates even at the terminal offset, then sorts only W positions and advances by the byte-admitted prefix.
-The valid end and committed occurrence break ties after place length, place bytes, id and valid start.
-Selection takes O(N + W log(W+1)) comparisons per request, in addition to the original replay and source materialization, which can still hold every admitted row.
-Repeated offsets repeat that work.
+The Store caps a page at 128 occurrences and 1 MiB, and uses the original cut and primary order: place length, place bytes and id, which is storage-key order, then valid start.
+A page resumes strictly after `CountContributors.after`, the `ContributorPosition` the previous page returned as `next`: the last delivered row's storage key, its valid start and the number delivered through it.
+`rtdb_typed::count_contributors::page` walks the selected places (`RecordedAnswer::selected_places`) from that key through `SectionSource::primary_rows` in windows of 129 live keys (`PrimaryWalk`).
+It stops once the window's settled key and the staged overlay through it hold 129 admitted rows, or when the selection ends.
+Every candidate at or before the settled key is then known, so the page delivers the first 128 in order within 1 MiB and names the last as `next`.
+A page that names `next` must have delivered fewer than the count, and the page that names none must bring the delivered number to exactly the count, so skipping or repeating a row refuses `InvalidReadWitness` before the Count is usable.
+For S selected rows between the cursor and the 129th admitted row, a page reads S plus at most one window of rows and holds at most 129 admitted rows plus one window.
+A complete redemption over R rows in the selected places therefore reads about R + P·129 rows for P pages, where the earlier offset form replayed all R rows on every page, about P·R.
+Each page still replays the original Count over its signed sections, and a unit selection, whose rows can lie at any place, still replays all its rows on every page.
+The capability was renamed with the cursor: protobuf peers ignore unknown fields, so a client of the offset form would otherwise read a first page as the whole count.
 A client must consume the entire projection before releasing its Count through an authority or custody gate.
 The projection is reconstructed from retained, scoped, erasure-masked reads, while stored custody keeps only the held observation's dependencies.
 An invalidated custody token or retired cut uses the existing InvalidReadWitness refusal.

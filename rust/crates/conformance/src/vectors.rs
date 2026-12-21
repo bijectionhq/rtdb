@@ -1777,14 +1777,17 @@ impl Fixture {
         second.columns.insert("unprojected".into(), Term::Value(Value::Utf8("omit".into())));
         Vector {
             name: "a count at a retained cut redeems its contributor with the requested projection",
-            features: &["typed.count-contributor-redemption"],
+            features: &[rtdb_typed::count_contributors::FEATURE],
             setup: vec![],
             operation: vec![
                 applied(self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "first")), put(&def, second)]), "observed"),
                 applied(self.batch(2, vec![put(&def, row(HERE, 2, "new value"))]), "newer"),
                 Check {
                     operation: Operation::CountContributors {
-                        query, at: "observed", columns: BTreeSet::from(["body".into()]), offset: 1,
+                        query, at: "observed", columns: BTreeSet::from(["body".into()]),
+                        after: Some(rtdb_typed::count_contributors::Position {
+                            key: rtdb_value::place::row_key(HERE, &[1]), valid_from: ValidTime::ALWAYS.from, delivered: 1,
+                        }),
                     },
                     expected: Expected::CountContributors { count: 2, rows: vec![Row {
                         id: vec![2], place: HERE.to_vec(), valid: ValidTime::ALWAYS, expires: None,

@@ -543,7 +543,7 @@ fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Stat
     let arrow_ipc = super::wire_ipc::encode_contributors(page)?;
     let columnar = proto::CountContributorPage {
         contributors: Vec::new(),
-        next_offset: page.next_offset,
+        next: page.next.as_ref().map(contributor_position_to_wire),
         arrow_ipc,
     };
     if columnar.encoded_len() <= count_contributors::PAGE_BYTES {
@@ -572,7 +572,7 @@ fn contributors_to_wire(page: &Page) -> Result<proto::CountContributorPage, Stat
                 }
             }),
         }).collect(),
-        next_offset: page.next_offset,
+        next: page.next.as_ref().map(contributor_position_to_wire),
         arrow_ipc: Bytes::new(),
     };
     check_contributor_page(&legacy)?;
@@ -595,7 +595,7 @@ fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, St
             return Err(invalid("count contributor page cannot carry both repeated contributors and arrow_ipc"));
         }
         let contributors = super::wire_ipc::decode_contributors(&page.arrow_ipc)?;
-        return Ok(Page { contributors, next_offset: page.next_offset });
+        return Ok(Page { contributors, next: page.next.as_ref().map(contributor_position_from_wire) });
     }
     let contributors = page.contributors.iter().map(|contributor| {
         let valid = rtdb_typed::model::ValidTime::new(contributor.valid_from_micros, contributor.valid_to_micros)
@@ -618,7 +618,19 @@ fn contributors_from_wire(page: &proto::CountContributorPage) -> Result<Page, St
             units: contributor.units.iter().map(|unit| unit.to_vec()).collect(), valid, columns, occurrence,
         })
     }).collect::<Result<_, Status>>()?;
-    Ok(Page { contributors, next_offset: page.next_offset })
+    Ok(Page { contributors, next: page.next.as_ref().map(contributor_position_from_wire) })
+}
+
+pub(crate) fn contributor_position_to_wire(position: &count_contributors::Position) -> proto::query::ContributorPosition {
+    proto::query::ContributorPosition {
+        key: Bytes::copy_from_slice(&position.key),
+        valid_from_micros: position.valid_from,
+        delivered: position.delivered,
+    }
+}
+
+pub(crate) fn contributor_position_from_wire(position: &proto::query::ContributorPosition) -> count_contributors::Position {
+    count_contributors::Position { key: position.key.to_vec(), valid_from: position.valid_from_micros, delivered: position.delivered }
 }
 
 fn ordered_footprint(

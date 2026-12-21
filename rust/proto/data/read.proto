@@ -418,8 +418,18 @@ message Query {
     bytes answer_recipe = 2;
     // Explicit declared metadata fields, for example application release sources.
     repeated string columns = 3;
-    // Zero for the first page. Echo CountContributorPage.next_offset thereafter.
-    uint64 offset = 4;
+    reserved 4;
+    reserved "offset";
+    // Absent for the first page. Echo CountContributorPage.next thereafter.
+    ContributorPosition after = 5;
+  }
+  // The last contributor a page delivered, in primary storage order then
+  // effective valid-time start, and how many were delivered through it.
+  message ContributorPosition {
+    // The contributor's storage key: its place's length, its place, then its id.
+    bytes key = 1;
+    sint64 valid_from_micros = 2;
+    uint64 delivered = 3;
   }
   Predicate predicate = 1;
   oneof shape {
