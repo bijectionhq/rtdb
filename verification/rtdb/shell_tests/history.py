@@ -2028,10 +2028,18 @@ class HistoryShellTests(ShellCase):
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
             ("the public opening must verify under the signed root at its original position",
-             "opening.header.segment() != segment.id || commit != record.plain_commit", "commit != record.plain_commit"),
+             "!segment.consistent() || commit != record.plain_commit", "commit != record.plain_commit"),
             ("certificate openings must name the segment whose seal they open",
-             "self.header.segment() == genesis.id() && seal.last <= genesis.last_allowed",
-             "seal.last <= genesis.last_allowed"),
+             "self.header.segment() == genesis.id() && self.batch_position(genesis, seal, path.index) == Some(at)",
+             "self.batch_position(genesis, seal, path.index) == Some(at)"),
+            ("certificate openings must name the segment whose seal they open",
+             "self.batch_position(genesis, seal, path.index) == Some(at)", "true"),
+            ("point and packet placement bind the signed span and the birth identity",
+             "genesis.db.db.0, u128::from_be_bytes(birth.database().0)", "genesis.db.db.0, genesis.db.db.0"),
+            ("point and packet placement bind the signed span and the birth identity",
+             "birth.created().map(|(_, epoch)| epoch.0)", "None"),
+            ("point and packet placement bind the signed span and the birth identity",
+             "seal.last.0, index, birth.is_some()", "seal.last.0, index, false"),
             ("certificate openings must name the segment whose seal they open",
              "genesis.well_formed_with_replication(replication)\n            && seal.verifies_plain_commitment_with_replication(&genesis.header(), at, &commitment, path, replication)",
              "genesis.well_formed_with_replication(logkeeper_contract::Replication::LocalSingleKeeper)\n"

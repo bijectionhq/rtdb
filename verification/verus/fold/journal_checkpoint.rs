@@ -8,6 +8,32 @@ use vstd::prelude::*;
 
 verus! {
 
+// Complete packets and single-frame proofs must address the same member
+// of the signed span. This direction starts with the path index. The reverse
+// starts from any held physical point, including the final u64 position.
+fn signed_member(base: u64, allowed: u64, previous: u64, last: u64, index: u64, at: u64) {
+    let ordinary = crate::placement::position(base, allowed, previous, last, index, false);
+    let birth = crate::placement::position(base, allowed, previous, last, index, true);
+    if let Some(point) = ordinary {
+        assert(base <= point && previous < point <= last && last <= allowed);
+        assert(index as int == point - previous - 1);
+    }
+    assert((birth == Some(at)) == (0 < base <= allowed && previous + 1 == base as int
+        && last == base && at == base && index == 0));
+    if 0 < base && base - 1 <= previous && previous < at && at <= last && last <= allowed {
+        let selected = crate::placement::position(base, allowed, previous, last, at - previous - 1, false);
+        assert(selected == Some(at));
+        assert((ordinary == Some(at)) == (index as int == at - previous - 1));
+    }
+}
+
+fn birth_identity(database: u128, child: u128, epoch: u64, empty: bool) {
+    let fork = crate::placement::origin(database, child, None, empty);
+    let created = crate::placement::origin(database, child, Some(epoch), empty);
+    assert(fork == (database == child));
+    assert(created == (fork && empty && child != 0 && epoch != 0));
+}
+
 // Starting at the physical successor of the checkpoint, read and link
 // each indexed digest through the target. No algebraic property of the
 // chain link is needed, only its specified result on each pair of inputs.

@@ -92,12 +92,15 @@ impl SealedFrames {
             return Err(malformed());
         }
         let segment = genesis.id();
-        let frames = openings.into_iter().zip(batch.paths()).zip(batch.commits()).map(|((opening, path), commit)| {
-            if opening.header.segment() != segment || opening.commitment()? != *commit {
+        let frames = openings.into_iter().zip(batch.paths()).zip(batch.commits()).enumerate().map(|(index, ((opening, path), commit))| {
+            if path.index != index as u64 || opening.header.segment() != segment
+                || opening.batch_position(genesis, &seal, path.index).is_none() || opening.commitment()? != *commit
+            {
                 return Err(malformed());
             }
             Ok(FrameProof { opening, path, replication })
-        }).collect::<Result<_>>()?;
+        }).collect::<Result<Vec<_>>>()?;
+        if frames.len() != batch.commits().len() { return Err(malformed()); }
         Ok(Self { witness, frames })
     }
 
@@ -135,7 +138,7 @@ impl SealedFrame {
     /// The frame's log position: its index in its batch above the batch's predecessor end.
     pub fn position(&self) -> Result<Lsn> {
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
-        seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.frame.path.index)).map(Lsn).ok_or_else(malformed)
+        self.frame.opening.batch_position(&self.witness.genesis, seal, self.frame.path.index).ok_or_else(malformed)
     }
 
     /// The frame's authenticated hiding digest.
@@ -277,25 +280,8 @@ impl SealedBirth {
     }
 
     fn verified(&self) -> Result<VerifiedOpening> {
-        let genesis = &self.witness.genesis;
-        let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
-        let header = &self.frame.opening.header;
-        if !header.is_genesis() || seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
-            || self.frame.path.index != 0 || !genesis.well_formed_with_replication(self.frame.replication)
-            || header.birth().is_some_and(|birth| {
-                birth.database() != DatabaseId::from(crate::log_address::database(&genesis.db))
-                    || match birth {
-                        Birth::Created { database, writer_epoch } => {
-                            !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
-                                || database == DatabaseId::default() || writer_epoch.0 == 0
-                        }
-                        Birth::Forked(_) => false,
-                    }
-            })
-        {
-            return Err(malformed());
-        }
-        self.frame.verify(&self.witness, genesis.base)
+        if !self.frame.opening.header.is_genesis() { return Err(malformed()); }
+        self.frame.verify(&self.witness, self.witness.genesis.base)
     }
 
     pub fn verify(&self) -> Result<()> { self.verified().map(drop) }
@@ -630,6 +616,44 @@ pub(crate) mod tests {
         let SealedFrame { mut frame, witness } = other;
         frame.opening = opening(b"forged");
         assert!(SealedFrame { frame, witness }.verify().is_err(), "an opening is the batch's own");
+    }
+
+    #[test]
+    fn signed_birth_has_the_same_placement_in_a_point_packet_and_archive() {
+        use logkeeper_contract::Replication;
+        use rtdb_history::lineage::Birth;
+
+        let signer = Signer::generate().unwrap();
+        let genesis = test_genesis(&signer, Lsn(1));
+        let segment = genesis.id();
+        let born = |child: u128| FrameOpening {
+            header: FrameHeader::Genesis {
+                segment,
+                birth: Birth::Created {
+                    database: super::DatabaseId(child.to_be_bytes()),
+                    writer_epoch: super::WriterEpoch(1),
+                },
+                coordinates: FrameCoordinates::default(),
+                digest: [3; 32],
+            },
+            record_leaf: [7; 32],
+        };
+        let check = |first: u64, openings: Vec<FrameOpening>, accepted: bool| {
+            let last = Lsn(first + openings.len() as u64 - 1);
+            let root = plain_root(Lsn(first), openings.iter().map(|o| o.commitment().unwrap())).unwrap();
+            // Recompute the signed root even for malformed placements.
+            let seal = BatchSeal::sign_batch(&signer, segment, last, Lsn(first - 1), chain_base(segment), [9; 32], root, last);
+            let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
+            let policy = Replication::Standard;
+            assert_eq!(crate::seal_pack::encode(&genesis, &[seal], &openings, policy).is_ok(), accepted);
+            assert_eq!(SealedFrames::open(witness.clone(), openings.clone(), policy).is_ok(), accepted);
+            assert_eq!(SealedFrame::from_pack(witness, openings, Lsn(first), policy).is_ok(), accepted);
+        };
+        let child = genesis.db.db.0;
+        check(1, vec![born(child)], true);
+        check(1, vec![born(child + 1)], false);
+        check(2, vec![born(child)], false);
+        check(1, vec![born(child), born(child)], false);
     }
 
     #[test]

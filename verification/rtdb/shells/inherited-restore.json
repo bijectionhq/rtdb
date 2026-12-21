@@ -59,7 +59,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "the birth proof verifies the childs opening at its singleton batch": "fn verified\\(&self\\) -> Result<VerifiedOpening> \\{[\\s\\S]*?if !header\\.is_genesis\\(\\) \\|\\| seal\\.last != genesis\\.base \\|\\| seal\\.previous_last != genesis\\.predecessor_end\\(\\)\\s*\\|\\| self\\.frame\\.path\\.index != 0 \\|\\| !genesis\\.well_formed_with_replication\\(self\\.frame\\.replication\\)[\\s\\S]*?birth\\.database\\(\\) != DatabaseId::from\\(crate::log_address::database\\(&genesis\\.db\\)\\)[\\s\\S]*?self\\.frame\\.verify\\(&self\\.witness, genesis\\.base\\)"
+        "the birth proof verifies the childs opening at its singleton batch": "(?s)impl FrameProof .*?VerifiedOpening::verify\\(at, self\\.opening\\.clone\\(\\), &witness\\.genesis, seal, &self\\.path, self\\.replication\\).*?fn verified\\(&self\\) -> Result<VerifiedOpening> \\{\\s*if !self\\.frame\\.opening\\.header\\.is_genesis\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*self\\.frame\\.verify\\(&self\\.witness, self\\.witness\\.genesis\\.base\\)"
       }
     },
     {

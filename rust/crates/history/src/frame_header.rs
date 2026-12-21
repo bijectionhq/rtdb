@@ -205,6 +205,7 @@ impl FrameStream {
     }
 }
 
+mod placement;
 mod version_line;
 
 fn unmapped_version() -> Anomaly {
@@ -882,13 +883,31 @@ impl FrameOpening {
         self.header.commitment(&self.record_leaf)
     }
 
+    /// Physical member at this path index, including birth placement and
+    /// lineage. Callers must also bind the segment ID and verify the seal.
+    pub fn batch_position(&self, genesis: &SegmentGenesis, seal: &BatchSeal, index: u64) -> Option<Lsn> {
+        let birth = self.header.birth();
+        if let Some(birth) = birth
+            && !placement::origin(
+                genesis.db.db.0, u128::from_be_bytes(birth.database().0),
+                birth.created().map(|(_, epoch)| epoch.0),
+                matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty),
+            )
+        {
+            return None;
+        }
+        placement::position(
+            genesis.base.0, genesis.last_allowed.0, seal.previous_last.0, seal.last.0, index, birth.is_some(),
+        ).map(Lsn)
+    }
+
     /// Checks the writer's seal and this opening at the supplied position in the named segment.
     pub fn matches_seal(
         &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, path: &PlainCommitmentPath,
         replication: logkeeper_contract::Replication,
     ) -> Result<bool> {
         let commitment = self.commitment()?;
-        Ok(self.header.segment() == genesis.id() && seal.last <= genesis.last_allowed
+        Ok(self.header.segment() == genesis.id() && self.batch_position(genesis, seal, path.index) == Some(at)
             && genesis.well_formed_with_replication(replication)
             && seal.verifies_plain_commitment_with_replication(&genesis.header(), at, &commitment, path, replication))
     }

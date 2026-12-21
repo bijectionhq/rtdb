@@ -79,6 +79,53 @@ theorem inverse {c : Coordinates} {lsn v : Nat} :
     exact ⟨fun h => ⟨h.1, by omega⟩, fun h => ⟨h.1, bound.2, bound.1, by omega⟩⟩
   · exact ⟨fun h => False.elim (bound ⟨h.2.2.1, h.2.1⟩), fun h => nomatch h⟩
 
+/-- Physical path membership before any version translation. Identity and
+signature checks are separate. The upper bound is the segment's cutoff. -/
+def member (base allowed previous last index : Nat) (genesis : Bool) : Option Nat :=
+  if 0 < base ∧ base ≤ previous + 1 ∧ last ≤ allowed ∧ allowed < UInt64.size ∧
+      index < last - previous ∧ (genesis = true → last = base) then
+    some (previous + 1 + index)
+  else none
+
+section
+variable {base allowed previous last index point : Nat}
+
+/-- On every selected member, the point-read index is the inverse of the
+packet's position. No arithmetic above the last signed member is needed. -/
+theorem member_iff :
+    member base allowed previous last index false = some point ↔
+      0 < base ∧ base ≤ previous + 1 ∧ previous < point ∧ point ≤ last ∧
+      last ≤ allowed ∧ allowed < UInt64.size ∧ index = point - previous - 1 := by
+  simp [member]
+  omega
+
+theorem singleton_iff :
+    member base allowed previous last index true = some point ↔
+      previous + 1 = base ∧ last = base ∧ point = base ∧ index = 0 ∧
+      base ≤ allowed ∧ allowed < UInt64.size := by
+  simp [member]
+  omega
+
+/-- Reading a packet by index and opening a logical version agree even
+when the stream offset is negative. The inverse point is uniquely bound. -/
+theorem packet_version_iff {c : Coordinates} {v : Nat} :
+    (member base allowed previous last index false).bind (version c) = some v ↔
+      ∃ p, position c v = some p ∧ 0 < base ∧ base ≤ previous + 1 ∧
+        previous < p ∧ p ≤ last ∧ last ≤ allowed ∧ allowed < UInt64.size ∧
+        index = p - previous - 1 := by
+  simp only [Option.bind_eq_some_iff, member_iff, inverse]
+  exact exists_congr fun _ => and_comm
+
+theorem packet_slot_unique {c : Coordinates} {v i j : Nat}
+    (a : (member base allowed previous last i false).bind (version c) = some v)
+    (b : (member base allowed previous last j false).bind (version c) = some v) : i = j := by
+  obtain ⟨p, hp, _, _, _, _, _, _, hi⟩ := packet_version_iff.mp a
+  obtain ⟨q, hq, _, _, _, _, _, _, hj⟩ := packet_version_iff.mp b
+  have same := Option.some.inj (hp.symm.trans hq)
+  rw [hi, hj, same]
+
+end
+
 def earlierCut (c : Coordinates) (publication through frontier : Nat) : Option Bool :=
   if through < publication then (version c through).map (· == frontier) else some false
 

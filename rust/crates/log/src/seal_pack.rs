@@ -154,11 +154,10 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
     }
 
     let birth = openings.first().is_some_and(|opening| opening.header.is_genesis());
-    if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }
-    if openings.iter().skip(1).any(|opening| opening.header.is_genesis()) { return Err(malformed()); }
+    let segment = genesis.id();
     let start = first_batch.previous_last;
     let mut previous_last = start;
-    let mut previous = if first == genesis.base { chain_base(genesis.id()) } else { first_batch.previous };
+    let mut previous = if first == genesis.base { chain_base(segment) } else { first_batch.previous };
     for batch in seals {
         if batch.previous_last != previous_last || batch.previous != previous
             || !batch.span_valid(genesis.base) || !batch.verifies_batch(&genesis.header())
@@ -167,7 +166,12 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
         }
         let from = usize::try_from(batch.previous_last.0 - start.0).map_err(|_| malformed())?;
         let end = usize::try_from(batch.last.0 - start.0).map_err(|_| malformed())?;
-        let commits = openings.get(from..end).ok_or_else(malformed)?.iter().map(FrameOpening::commitment).collect::<Result<Vec<_>>>()?;
+        let commits = openings.get(from..end).ok_or_else(malformed)?.iter().enumerate().map(|(index, opening)| {
+            if opening.header.segment() != segment || opening.batch_position(genesis, batch, index as u64).is_none() {
+                return Err(malformed());
+            }
+            opening.commitment()
+        }).collect::<Result<Vec<_>>>()?;
         if !batch.matches_plain_commits(commits.into_iter()) { return Err(malformed()); }
         (previous_last, previous) = (batch.last, batch.chain);
     }

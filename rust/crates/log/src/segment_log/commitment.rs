@@ -157,15 +157,7 @@ pub(super) fn verify_stored_frame<'a>(
     let StoredFrame { opening, ciphertext } = StoredFrame::decode(&record.bytes)?;
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
-    if !segment.consistent() || opening.header.segment() != segment.id || commit != record.plain_commit
-        || batch.commit(at) != Some(commit)
-        || (opening.header.is_genesis() && (path.index != 0 || batch.seal().last != at || segment.genesis.base != at))
-        || opening.header.birth().is_some_and(|birth| {
-            birth.database().0 != segment.genesis.db.db.0.to_be_bytes()
-                || (birth.created().is_some()
-                    && !matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty))
-        })
-    {
+    if !segment.consistent() || commit != record.plain_commit || batch.commit(at) != Some(commit) {
         return Err(invalid());
     }
     let verified = VerifiedOpening::verify(at, opening, &segment.genesis, &batch.seal(), &path, replication).map_err(|_| invalid())?;

@@ -323,6 +323,9 @@
 -- A sealed Control Mark contributes no batch time when recovering the recorded cut.
 -- Seal packs open frames in physical order without comparing the times of Home and Control.
 -- Seal pack endpoints and the requested frame position are on the physical log line.
+-- Point reads, packet reads and archive writes bind each opening to the same segment and physical member, previous end + 1 + path index, within the authorized span.
+-- A birth must name this segment's database and occupy the singleton at its base. Fresh creation also requires the Empty predecessor, a nonzero database and a positive initial writer epoch.
+-- Continuing frames can occupy the base. For fixed stream coordinates a representable version selects a unique packet slot (RTDB.Log.FrameAddress.packet_version_iff, packet_slot_unique).
 -- The decoder projects those positions into byte ranges only within the encoded pack.
 
 use "./rtdb.allium" as rtdb

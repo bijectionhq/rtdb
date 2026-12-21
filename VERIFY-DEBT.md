@@ -1212,3 +1212,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(writer): authenticate retained packets before backfilling the recovered prefix.
   The new native case `cargo test --locked -p rtdb-tx --lib takeover_binds_only_the_requested_part_of_each_packet`, takeover integration cases and `shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests` remain unrun.
   The proof covers index operations on supplied packet projections and readback. The log verifier, actual header projection and asynchronous takeover caller remain separate obligations.
+- fix(history): bind point reads, signed packets and seal packs to one placement law.
+  Run `cargo test --locked -p rtdb-log --lib signed_birth_has_the_same_placement_in_a_point_packet_and_archive` and `cd verification/rtdb && python3 -B -m unittest shell_tests.history.HistoryShellTests.test_frame_reads_check_the_signed_opening_and_do_not_reseal shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires shell_tests.log.LogShellTests.test_log_evidence_checks_take_the_replication_policy_of_their_verifier`.
+  The scalar proofs cover membership and identity on supplied coordinates. Header decoding, field projection, policy selection, signed evidence and the loop over paths still require separate correspondence proofs.

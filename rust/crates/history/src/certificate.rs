@@ -114,8 +114,7 @@ impl SealedFrame {
     }
 
     pub fn forked_birth(&self, facts: &dyn crate::frame_facts::FrameFacts) -> rtdb_value::error::Result<crate::lineage::ForkedBirth> {
-        let at = self.genesis.base;
-        if self.seal.last != at || self.seal.previous_last != self.genesis.predecessor_end() || self.path.index != 0 {
+        if !self.opening.header.is_genesis() {
             return Err(Invalid::Seal.anomaly());
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
@@ -139,7 +138,7 @@ impl SealedFrame {
     }
 
     fn position(&self) -> Result<Lsn, Invalid> {
-        self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).map(Lsn).ok_or(Invalid::Seal)
+        self.opening.batch_position(&self.genesis, &self.seal, self.path.index).ok_or(Invalid::Seal)
     }
 
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.

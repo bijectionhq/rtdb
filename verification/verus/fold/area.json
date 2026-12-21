@@ -5,7 +5,11 @@
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/history/src/certificate.rs",
     "rust/crates/history/src/frame_header.rs",
+    "rust/crates/history/src/frame_facts.rs",
+    "rust/crates/history/src/writer_evidence.rs",
+    "rust/crates/log/src/seal_pack.rs",
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/log/src/segment_log/commitment.rs",
     "rust/crates/log/src/segment_log/retained.rs",
@@ -51,6 +55,7 @@
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::backfilled_tail": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::birth_identity": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_tail": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::indexed_trim": "verification/verus/fold/journal_checkpoint.rs",
@@ -58,6 +63,7 @@
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::signed_member": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::takeover_packet": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::anchor_readback_is_stable": "verification/verus/fold/journal_pages.rs",
@@ -86,6 +92,8 @@
     "proof::readback::same_digest": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::same_image": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::placement::origin": "rust/crates/history/src/frame_header/placement.rs",
+    "proof::placement::position": "rust/crates/history/src/frame_header/placement.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
     "proof::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -107,6 +115,152 @@
     "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
   },
   "controls": {
+    "position_forgets_index": {
+      "defect": "Read the first member for every path.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "Some(previous + 1 + index)",
+          "replace": "Some(previous + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_skips_predecessor": {
+      "defect": "Permit a path from before the start of this segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "previous < base - 1 || ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_ignores_limit": {
+      "defect": "Accept a seal beyond the writer's authorized cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": " || last > allowed",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_excludes_last": {
+      "defect": "Refuse the last signed member of every batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "index >= last - previous",
+          "replace": "index >= last - previous - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_contract_allows_late_birth": {
+      "defect": "Accept a birth in a later singleton in both the position routine and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "(!birth || last == base)",
+          "replace": "(!birth || last == previous + 1)"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "(birth && last != base)",
+          "replace": "(birth && last != previous + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "signed_member",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "origin_accepts_other_database": {
+      "defect": "Allow a commitment naming another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "if database != child { return false; }",
+          "replace": "if database != child && empty { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_forgets_epoch": {
+      "defect": "Accept a creation with no writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "child != 0 && epoch != 0",
+          "replace": "child != 0 && epoch != u64::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_contract_drops_predecessor": {
+      "defect": "Accept fresh creation over a predecessor in both the implementation and its contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "empty && database != 0",
+          "replace": "database != 0"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/placement.rs",
+          "find": "empty && child != 0",
+          "replace": "child != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "birth_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "lookahead_missing": {
       "defect": "Release a prefix that ends one frame early.",
       "mutate": [
