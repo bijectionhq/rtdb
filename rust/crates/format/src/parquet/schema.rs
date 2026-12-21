@@ -54,43 +54,12 @@ pub(crate) struct EventParquetSchema {
     pub(crate) has_redacted: bool,
     /// Index of `"op"` in `logical_schema`.
     pub(crate) op_column_index: usize,
-    /// Serialized JSON of `logical_schema` stored under [`RTDB_LOGICAL_SCHEMA_META_KEY`].
-    pub(crate) logical_schema_json: String,
 }
 
 impl EventParquetSchema {
     /// Validates `schema` as an `EventBatch` schema and derives its physical Parquet schema.
     pub(crate) fn from_logical_schema(schema: &Schema) -> Result<Self> {
-        let normalized = normalize_logical_schema(schema)?;
-        let logical_schema_json = serde_json::to_string(normalized.as_ref()).map_err(invalid)?;
-        Self::from_normalized_logical(normalized, logical_schema_json)
-    }
-
-    /// Restores the schema plan from a Parquet file's `rtdb.logical_schema` key-value metadata.
-    pub(crate) fn from_parquet_metadata(metadata: &ParquetMetaData) -> Result<Self> {
-        let json = metadata
-            .file_metadata()
-            .key_value_metadata()
-            .and_then(|kvs| {
-                kvs.iter()
-                    .find(|kv| kv.key == RTDB_LOGICAL_SCHEMA_META_KEY)
-                    .and_then(|kv| kv.value.as_deref())
-            })
-            .ok_or_else(|| {
-                invalid(format!(
-                    "Parquet event file is missing {RTDB_LOGICAL_SCHEMA_META_KEY} metadata"
-                ))
-            })?;
-        let parsed: Schema = serde_json::from_str(json).map_err(invalid)?;
-        let normalized = normalize_logical_schema(&parsed)?;
-        let logical_schema_json = json.to_owned();
-        Self::from_normalized_logical(normalized, logical_schema_json)
-    }
-
-    fn from_normalized_logical(
-        logical_schema: SchemaRef,
-        logical_schema_json: String,
-    ) -> Result<Self> {
+        let logical_schema = normalize_logical_schema(schema)?;
         let op_column_index = logical_schema
             .index_of("op")
             .map_err(|_| invalid("Event schema is missing op union column"))?;
@@ -131,8 +100,26 @@ impl EventParquetSchema {
             put_logical_field,
             has_redacted,
             op_column_index,
-            logical_schema_json,
         })
+    }
+
+    /// Restores the schema plan from a Parquet file's `rtdb.logical_schema` key-value metadata.
+    pub(crate) fn from_parquet_metadata(metadata: &ParquetMetaData) -> Result<(Self, usize)> {
+        let json = metadata
+            .file_metadata()
+            .key_value_metadata()
+            .and_then(|kvs| {
+                kvs.iter()
+                    .find(|kv| kv.key == RTDB_LOGICAL_SCHEMA_META_KEY)
+                    .and_then(|kv| kv.value.as_deref())
+            })
+            .ok_or_else(|| {
+                invalid(format!(
+                    "Parquet event file is missing {RTDB_LOGICAL_SCHEMA_META_KEY} metadata"
+                ))
+            })?;
+        let parsed: Schema = serde_json::from_str(json).map_err(invalid)?;
+        Ok((Self::from_logical_schema(&parsed)?, json.len()))
     }
 
     /// Computes the projected logical schema for `put_columns` (keeping all event system columns,
@@ -209,7 +196,7 @@ impl EventParquetSchema {
     /// Encodes a validated logical `EventBatch` `RecordBatch` into its physical Parquet `RecordBatch`.
     pub(crate) fn encode_batch(&self, batch: &RecordBatch) -> Result<RecordBatch> {
         EventBatch::new(batch.clone())?;
-        let input_schema = batch.schema();
+        let input_schema = batch.schema_ref();
         if input_schema.fields().len() != self.logical_schema.fields().len() {
             return Err(invalid("Event batch column count disagrees with Parquet writer schema"));
         }
@@ -251,19 +238,12 @@ impl EventParquetSchema {
     }
 
     /// Reconstructs a logical `EventBatch` `RecordBatch` from a decoded physical Parquet `RecordBatch`.
-    /// When `put_columns` is `Some`, only `_id` and the requested put fields are expected in `_put`.
     pub(crate) fn decode_batch(
-        &self,
         physical_batch: &RecordBatch,
-        put_columns: Option<&[String]>,
-        include_id: bool,
+        target_schema: SchemaRef,
     ) -> Result<RecordBatch> {
-        let target_schema = match put_columns {
-            Some(cols) => self.projected_logical_schema(cols, include_id)?,
-            None => Arc::clone(&self.logical_schema),
-        };
         let num_rows = physical_batch.num_rows();
-        let phys_schema = physical_batch.schema();
+        let phys_schema = physical_batch.schema_ref();
         let mut logical_columns: Vec<ArrayRef> =
             Vec::with_capacity(target_schema.fields().len());
 

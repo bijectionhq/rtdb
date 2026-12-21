@@ -579,15 +579,10 @@ impl PageReader {
                 )
             }
             rtdb_format::DataFormat::Parquet => {
-                let bytes = Bytes::from_owner(lease);
-                let mut cursor = Cursor::new(bytes.as_ref());
-                let (layout, _inspect) =
-                    rtdb_format::parquet::ParquetEventFile::inspect_reader_reserved(
-                        &mut cursor,
-                        |bound| memory.reserve(bound),
-                    )?;
-                let reservation = memory.reserve(layout.opening_allocation_bound()?)?;
-                let file = rtdb_format::parquet::ParquetEventFile::from_bytes(bytes)?;
+                let (file, reservation) = rtdb_format::parquet::ParquetEventFile::from_bytes_reserved(
+                    Bytes::from_owner(lease),
+                    memory,
+                )?;
                 Ok((rtdb_format::EventFile::Parquet(file), reservation))
             }
         }

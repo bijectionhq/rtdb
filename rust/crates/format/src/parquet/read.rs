@@ -158,6 +158,7 @@ impl ChunkReader for ParquetSource {
 pub struct ParquetFileLayout {
     metadata: Arc<ParquetMetaData>,
     plan: EventParquetSchema,
+    schema_bytes: usize,
     file_length: u64,
     footer_start: u64,
     row_group_ranges: Vec<Range<u64>>,
@@ -169,8 +170,7 @@ impl ParquetFileLayout {
     /// Conservative memory reservation bound for opening a [`ParquetEventFile`] from this layout.
     pub fn opening_allocation_bound(&self) -> Result<usize> {
         let meta = self.metadata.memory_size();
-        let schema_bytes = self.plan.logical_schema_json.len();
-        allocation_add(allocation_mul(allocation_add(meta, schema_bytes)?, 2)?, 16_384)
+        allocation_add(allocation_mul(allocation_add(meta, self.schema_bytes)?, 2)?, 16_384)
     }
 
     /// Number of Row Groups (RTDB data pages) in the Parquet file.
@@ -246,13 +246,14 @@ fn inspect_reader<R: Read + Seek + ?Sized>(
     let mut footer_bytes = vec![0u8; footer_usize];
     reader.read_exact(&mut footer_bytes).map_err(read_error)?;
 
-    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?);
-    let plan = EventParquetSchema::from_parquet_metadata(&metadata)?;
-    let layout = build_layout(metadata, plan, file_length, footer_start)?;
+    let layout = decode_layout(&footer_bytes, file_length, footer_start)?;
     Ok((layout, footer_charge))
 }
 
-fn inspect_bytes(bytes: &Bytes) -> Result<ParquetFileLayout> {
+fn inspect_bytes<T>(
+    bytes: &Bytes,
+    reserve: impl FnOnce(usize) -> Result<T>,
+) -> Result<(ParquetFileLayout, T)> {
     let file_length = bytes.len() as u64;
     if file_length < 12 {
         return Err(invalid("Parquet file shorter than its header and footer magic"));
@@ -272,17 +273,18 @@ fn inspect_bytes(bytes: &Bytes) -> Result<ParquetFileLayout> {
         return Err(invalid("Parquet footer overlaps the leading PAR1 header"));
     }
     let footer_bytes = &bytes[footer_start as usize..bytes.len() - 8];
-    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(footer_bytes).map_err(invalid)?);
-    let plan = EventParquetSchema::from_parquet_metadata(&metadata)?;
-    build_layout(metadata, plan, file_length, footer_start)
+    let charge = reserve(allocation_add(footer_bytes.len(), 4096)?)?;
+    let layout = decode_layout(footer_bytes, file_length, footer_start)?;
+    Ok((layout, charge))
 }
 
-fn build_layout(
-    metadata: Arc<ParquetMetaData>,
-    plan: EventParquetSchema,
+fn decode_layout(
+    footer_bytes: &[u8],
     file_length: u64,
     footer_start: u64,
 ) -> Result<ParquetFileLayout> {
+    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(footer_bytes).map_err(invalid)?);
+    let (plan, schema_bytes) = EventParquetSchema::from_parquet_metadata(&metadata)?;
     let spans = row_group_column_spans(&metadata, footer_start)?;
     let mut row_group_ranges = Vec::with_capacity(spans.len());
     let mut encoded_page_sizes = Vec::with_capacity(spans.len());
@@ -304,6 +306,7 @@ fn build_layout(
     Ok(ParquetFileLayout {
         metadata,
         plan,
+        schema_bytes,
         file_length,
         footer_start,
         row_group_ranges,
@@ -335,6 +338,12 @@ fn row_group_decode_bound(
     allocation_add(allocation_add(allocation_add(decoded, compressed)?, rows_overhead)?, 65_536)
 }
 
+#[derive(Clone)]
+struct Projection {
+    mask: ProjectionMask,
+    schema: SchemaRef,
+}
+
 /// Read-only Parquet event file reader supporting Row-Group random access, column projection
 /// pushdown (`ProjectionMask::leaves`), zero-copy dense `UnionArray` reconstruction on the all-put
 /// fast path, and `MemoryBudget` / `FundedBatch` admission matching [`crate::ipc::ArrowFile`].
@@ -342,8 +351,7 @@ pub struct ParquetEventFile {
     source: ParquetSource,
     arrow_metadata: ArrowReaderMetadata,
     layout: ParquetFileLayout,
-    projected_put_columns: Option<Vec<String>>,
-    projected_schema: SchemaRef,
+    projection: Projection,
 }
 
 impl ParquetEventFile {
@@ -365,8 +373,19 @@ impl ParquetEventFile {
 
     /// Opens a Parquet event file from [`Bytes`] without copying.
     pub fn from_bytes(bytes: Bytes) -> Result<Self> {
-        let layout = inspect_bytes(&bytes)?;
+        let (layout, ()) = inspect_bytes(&bytes, |_| Ok(()))?;
         Self::from_source_and_layout(ParquetSource::Bytes(bytes), layout)
+    }
+
+    /// Inspects the footer directly in the leased bytes and reserves the opened file's metadata.
+    pub fn from_bytes_reserved(
+        bytes: Bytes,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(Self, Arc<MemoryReservation>)> {
+        let (layout, _inspection) = inspect_bytes(&bytes, |bound| memory.reserve(bound))?;
+        let opening = memory.reserve(layout.opening_allocation_bound()?)?;
+        let file = Self::from_source_and_layout(ParquetSource::Bytes(bytes), layout)?;
+        Ok((file, opening))
     }
 
     /// Opens a Parquet event file over any seekable reader (including [`crate::ipc::SparseFile`]).
@@ -403,19 +422,21 @@ impl ParquetEventFile {
             ArrowReaderOptions::default(),
         )
         .map_err(invalid)?;
-        let projected_schema = Arc::clone(&layout.plan.logical_schema);
+        let projection = Projection {
+            mask: ProjectionMask::all(),
+            schema: Arc::clone(&layout.plan.logical_schema),
+        };
         Ok(Self {
             source,
             arrow_metadata,
             layout,
-            projected_put_columns: None,
-            projected_schema,
+            projection,
         })
     }
 
     /// Reconstructed logical `EventBatch` schema (reflecting any active [`Self::project_event_payload`]).
     pub fn schema(&self) -> SchemaRef {
-        Arc::clone(&self.projected_schema)
+        Arc::clone(&self.projection.schema)
     }
 
     /// Full unprojected logical `EventBatch` schema of this Parquet file.
@@ -427,9 +448,19 @@ impl ParquetEventFile {
     /// for subsequent [`Self::read_page`] calls, matching [`crate::ipc::ArrowFile::project_event_payload`].
     pub fn project_event_payload(&mut self, columns: &[String]) {
         if let Ok(schema) = self.layout.plan.projected_logical_schema(columns, true) {
-            self.projected_put_columns = Some(columns.to_vec());
-            self.projected_schema = schema;
+            self.projection = Projection {
+                mask: self.projection_mask(Some(columns), true),
+                schema,
+            };
         }
+    }
+
+    fn projection_mask(&self, columns: Option<&[String]>, include_id: bool) -> ProjectionMask {
+        self.layout.plan.projection_mask(
+            self.layout.metadata.file_metadata().schema_descr(),
+            columns,
+            include_id,
+        )
     }
 
     /// Number of Row Groups (RTDB data pages) in this file.
@@ -458,24 +489,16 @@ impl ParquetEventFile {
 
     /// Conservative allocation bound for decoding Row Group `page` (accounting for active projection).
     pub fn page_allocation_bound(&self, page: usize) -> Result<usize> {
-        if page >= self.page_count() {
-            return Err(invalid("Parquet page exceeds its file"));
+        self.decode_bound(page, &self.projection.mask)
+    }
+
+    fn decode_bound(&self, page: usize, mask: &ProjectionMask) -> Result<usize> {
+        let full = self.layout.page_decoding_bounds.get(page)
+            .ok_or_else(|| invalid("Parquet page exceeds its file"))?;
+        if mask == &ProjectionMask::all() {
+            return Ok(*full);
         }
-        match &self.projected_put_columns {
-            Some(cols) => {
-                let mask = self
-                    .layout
-                    .plan
-                    .projection_mask(self.layout.metadata.file_metadata().schema_descr(), Some(cols), true);
-                row_group_decode_bound(self.layout.metadata.row_group(page), &mask)
-            }
-            None => self
-                .layout
-                .page_decoding_bounds
-                .get(page)
-                .copied()
-                .ok_or_else(|| invalid("Parquet page exceeds its file")),
-        }
+        row_group_decode_bound(self.layout.metadata.row_group(page), mask)
     }
 
     /// Exact byte range of Row Group `page` in the underlying file.
@@ -486,8 +509,7 @@ impl ParquetEventFile {
     /// Reads Row Group `row_group_index` as a logical `EventBatch`-compatible [`RecordBatch`],
     /// applying any active [`Self::project_event_payload`] via Parquet leaf projection pushdown.
     pub fn read_page(&mut self, row_group_index: usize) -> Result<RecordBatch> {
-        let projected = self.projected_put_columns.clone();
-        self.read_row_group_inner(row_group_index, projected.as_deref(), true)
+        self.read_row_group_inner(row_group_index, self.projection.clone())
     }
 
     /// Reads Row Group `row_group_index` pushing `put_columns` down to [`ProjectionMask::leaves`]
@@ -498,7 +520,11 @@ impl ParquetEventFile {
         row_group_index: usize,
         put_columns: &[String],
     ) -> Result<RecordBatch> {
-        self.read_row_group_inner(row_group_index, Some(put_columns), false)
+        let projection = Projection {
+            mask: self.projection_mask(Some(put_columns), false),
+            schema: self.layout.plan.projected_logical_schema(put_columns, false)?,
+        };
+        self.read_row_group_inner(row_group_index, projection)
     }
 
     /// Reads Row Group `row_group_index` into a [`FundedBatch`] reserved from `memory`.
@@ -533,17 +559,13 @@ impl ParquetEventFile {
         include_id: bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<(RecordBatch, Arc<MemoryReservation>)> {
-        if row_group_index >= self.page_count() {
-            return Err(invalid("Parquet page exceeds its file"));
-        }
-        let mask = self.layout.plan.projection_mask(
-            self.layout.metadata.file_metadata().schema_descr(),
-            put_columns,
-            include_id,
-        );
-        let bound = row_group_decode_bound(self.layout.metadata.row_group(row_group_index), &mask)?;
-        let reservation = memory.reserve(bound)?;
-        let batch = self.read_row_group_inner(row_group_index, put_columns, include_id)?;
+        let mask = self.projection_mask(put_columns, include_id);
+        let reservation = memory.reserve(self.decode_bound(row_group_index, &mask)?)?;
+        let schema = match put_columns {
+            Some(cols) => self.layout.plan.projected_logical_schema(cols, include_id)?,
+            None => self.full_schema(),
+        };
+        let batch = self.read_row_group_inner(row_group_index, Projection { mask, schema })?;
         Ok((batch, reservation))
     }
 
@@ -558,57 +580,35 @@ impl ParquetEventFile {
     fn read_row_group_inner(
         &self,
         row_group_index: usize,
-        put_columns: Option<&[String]>,
-        include_id: bool,
+        Projection { mask, schema }: Projection,
     ) -> Result<RecordBatch> {
-        if row_group_index >= self.page_count() {
-            return Err(invalid("Parquet page exceeds its file"));
-        }
-        let rg = self.layout.metadata.row_group(row_group_index);
-        let num_rows = usize::try_from(rg.num_rows()).map_err(invalid)?;
+        let num_rows = self.page_rows(row_group_index)?;
         if num_rows == 0 {
-            let schema = match put_columns {
-                Some(cols) => self.layout.plan.projected_logical_schema(cols, include_id)?,
-                None => Arc::clone(&self.layout.plan.logical_schema),
-            };
             return Ok(RecordBatch::new_empty(schema));
         }
 
-        let mask = self.layout.plan.projection_mask(
-            self.layout.metadata.file_metadata().schema_descr(),
-            put_columns,
-            include_id,
-        );
         let mut reader = ParquetRecordBatchReaderBuilder::new_with_metadata(
             self.source.clone(),
             self.arrow_metadata.clone(),
         )
         .with_row_groups(vec![row_group_index])
         .with_projection(mask)
-        .with_batch_size(num_rows.max(1))
+        .with_batch_size(num_rows)
         .build()
         .map_err(invalid)?;
 
-        let mut batches = Vec::new();
-        for next in &mut reader {
-            batches.push(next.map_err(invalid)?);
-        }
-
-        let physical_batch = match batches.len() {
-            0 => {
-                let schema = match put_columns {
-                    Some(cols) => self.layout.plan.projected_logical_schema(cols, include_id)?,
-                    None => Arc::clone(&self.layout.plan.logical_schema),
-                };
-                return Ok(RecordBatch::new_empty(schema));
-            }
-            1 => batches.pop().expect("checked len == 1"),
-            _ => {
-                let schema = batches[0].schema();
-                arrow_select::concat::concat_batches(&schema, &batches).map_err(invalid)?
-            }
+        let Some(first) = reader.next().transpose().map_err(invalid)? else {
+            return Ok(RecordBatch::new_empty(schema));
         };
-
-        self.layout.plan.decode_batch(&physical_batch, put_columns, include_id)
+        let physical_batch = if let Some(second) = reader.next().transpose().map_err(invalid)? {
+            let mut batches = vec![first, second];
+            for next in reader {
+                batches.push(next.map_err(invalid)?);
+            }
+            arrow_select::concat::concat_batches(batches[0].schema_ref(), &batches).map_err(invalid)?
+        } else {
+            first
+        };
+        EventParquetSchema::decode_batch(&physical_batch, schema)
     }
 }

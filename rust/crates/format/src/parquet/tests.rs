@@ -451,6 +451,42 @@ fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
 }
 
 #[test]
+fn leased_parquet_open_charges_once_and_preserves_projection_across_pages() {
+    let fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("body".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let pages = [1u8, 2].map(|id| {
+        let event = put_event(id, 100, i64::from(id), "payload", None);
+        build_event_batch(&[event], Some(fields.clone()), None).unwrap()
+    });
+    let bytes = bytes::Bytes::from(write_parquet_file(pages[0].schema_ref(), &pages).unwrap());
+    let memory = MemoryBudget::new(1 << 24);
+    let limited = MemoryBudget::new(1);
+    assert!(ParquetEventFile::from_bytes_reserved(bytes.clone(), &limited).is_err());
+    assert_eq!(limited.used_bytes(), 0);
+    let truncated = bytes.slice(..bytes.len() - 8);
+    assert!(ParquetEventFile::from_bytes_reserved(truncated, &memory).is_err());
+    assert_eq!(memory.used_bytes(), 0);
+
+    let (mut reader, opening) = ParquetEventFile::from_bytes_reserved(bytes, &memory).unwrap();
+    assert_eq!(memory.used_bytes(), reader.layout().opening_allocation_bound().unwrap());
+    reader.project_event_payload(&[]);
+    for (index, page) in pages.iter().enumerate() {
+        let projected = reader.read_page(index).unwrap();
+        assert_eq!(projected.schema(), reader.schema());
+        let (selected, charge) = reader.read_row_group_reserved(index, Some(&[]), true, &memory).unwrap();
+        assert_eq!(charge.bytes(), reader.page_allocation_bound(index).unwrap());
+        assert_eq!(selected, projected);
+        let (full, full_charge) = reader.read_row_group_reserved(index, None, true, &memory).unwrap();
+        assert!(charge.bytes() < full_charge.bytes());
+        assert_batches_equivalent(page, &full);
+    }
+    drop((reader, opening));
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
 fn parquet_paging_tiles_header_row_groups_and_footer_and_refuses_malformed_files() {
     let put_fields = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),

@@ -80,7 +80,7 @@ fn build_writer_properties(
         .set_column_dictionary_enabled(ColumnPath::from(PHYSICAL_OP_FIELD), true)
         .set_key_value_metadata(Some(vec![KeyValue::new(
             RTDB_LOGICAL_SCHEMA_META_KEY.to_owned(),
-            Some(plan.logical_schema_json.clone()),
+            Some(serde_json::to_string(plan.logical_schema.as_ref()).map_err(invalid)?),
         )]));
 
     let phys = &plan.physical_schema;
@@ -402,8 +402,11 @@ impl<W: Write + Send> ParquetEventWriter<W> {
             let take = (max_rows.saturating_sub(buffered))
                 .max(1)
                 .min(physical.num_rows() - offset);
-            let slice = physical.slice(offset, take);
-            self.writer.write(&slice).map_err(invalid)?;
+            if take == physical.num_rows() {
+                self.writer.write(&physical).map_err(invalid)?;
+            } else {
+                self.writer.write(&physical.slice(offset, take)).map_err(invalid)?;
+            }
             offset += take;
             if self.writer.in_progress_rows() >= max_rows {
                 self.flush_row_group()?;
