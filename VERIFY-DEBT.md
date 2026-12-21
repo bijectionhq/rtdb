@@ -1260,6 +1260,9 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(session): charge each completed retry at its planned minimum.
   Run `cargo test --locked -p rtdb-session --lib txn::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_retry_budget`.
   The checked bound ranges over arbitrary samples, hints and completed waits. It does not bound a blocked send or imply that a real clock yields the least-cost schedule.
+- fix(log): admit exactly the requested packet members before opening.
+  Run `cargo test --locked -p rtdb-log --lib packet_`, `cargo test --locked -p rtdb-log --lib a_point_page_requires_one_record_and_evidence_for_the_whole_packet` and `cd verification/rtdb && python3 -B -m unittest shell_tests.protocols.ProtocolsShellTests.test_signed_packet_pages_preserve_the_member_bound shell_tests.protocols.ProtocolsShellTests.test_receipt_seals_follow_the_original_cut_until_its_pack_retires`.
+  The checked decision starts with the observed head and page, leaving the provider and live segment projection outside the proof.
 - refactor(writer): decide fenced probes from the segment opening.
   Run `cargo test --locked -p rtdb-writer --lib a_fenced_refresh_probes_only_at_the_exact_predecessor` and `cd verification/rtdb && python3 -B -m unittest shell_tests.native_decisions.NativeDecisions.test_failed_refresh`.
   The proof checks agreement with replay on the supplied seat. The live seat projection and asynchronous register read remain outside it.

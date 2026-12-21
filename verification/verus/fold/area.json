@@ -27,6 +27,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::packet::next": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::packet::page": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::packet::point": "rust/crates/log/src/segment_log/packet.rs",
+    "proof::journal_checkpoint::packet_point": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::packet_progress": "verification/verus/fold/journal_checkpoint.rs",
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
     "proof::anchor::readback": "rust/crates/tx/src/replay/anchor.rs",
     "proof::checkpoint::clip": "rust/crates/tx/src/replay/checkpoint.rs",
@@ -134,6 +139,140 @@
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "packet_final_request": {
+      "defect": "Require a successor after the last packet member.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "Some(count as u64) || opened > count {",
+          "replace": "Some(count as u64) || opened >= count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_overrequest": {
+      "defect": "Ask for all packet members again on a short read.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "limit: count - opened",
+          "replace": "limit: count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_confuses_weakness": {
+      "defect": "Classify an inconclusive page as an invalid opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "if committed < last { return Err(Issue::Weaker); }",
+          "replace": "if committed < last { return Err(Issue::Malformed); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_checks_first_only": {
+      "defect": "Ignore a later missing or duplicated position in the same page.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "if at != request.from + i as u64",
+          "replace": "if i == 0 && at != request.from + i as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "page",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "packet_point_surplus": {
+      "defect": "A point read accepts an extra record after the selected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "from: at, limit: 1",
+          "replace": "from: at, limit: 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_point_understates_end": {
+      "defect": "Treat a head covering only the selected point as confirmation of the signed packet.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "page(request, last, committed, records, position)?",
+          "replace": "page(request, at, committed, records, position)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packet_weak_contract": {
+      "defect": "Make both the shape contract and its implementation reject an exact packet head as weak.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "if committed < last { Err(Issue::Weaker) }\n            else if fits",
+          "replace": "if committed <= last { Err(Issue::Weaker) }\n            else if fits"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "if committed < last { return Err(Issue::Weaker); }",
+          "replace": "if committed <= last { return Err(Issue::Weaker); }"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "find": "            committed >= last,",
+          "replace": "            committed > last,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "packet_progress",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "charge_overflow": {
       "defect": "Accept a replay record whose byte charge exceeds the representable total.",
       "mutate": [
@@ -1517,6 +1656,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/packet.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "bounded_response",

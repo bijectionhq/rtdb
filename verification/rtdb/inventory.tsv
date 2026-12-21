@@ -2408,7 +2408,8 @@ rust/crates/history/src/frame_facts.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameC
 rust/crates/history/src/writer_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer evidence input	design	active
 rust/crates/log/src/seal_pack.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment seal pack input	design	active
 rust/crates/log/src/sealed_frame.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment sealed frame input	design	active
-rust/crates/log/src/segment_log/commitment.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment segment log commitment input	design	active
+rust/crates/log/src/segment_log/commitment.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment point and packet read callers	design	active
+rust/crates/log/src/segment_log/packet.rs	fold	verus	keep	r-w2-fold	Bounded signed packet reads, weak quorum priority, singleton member and strict progress (packet_point, packet_progress)	design	active
 rust/crates/reclaim-ledger/src/collection/retirement.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel collection retirement input	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer cut evidence input	design	active
 rust/crates/writer/src/pipeline/flush.rs	reclaim_kernel	verus	keep	r-w3-reclaim	RTDB.Reclaim.Kernel writer flush input	design	active

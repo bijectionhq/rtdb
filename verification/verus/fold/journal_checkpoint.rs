@@ -1,5 +1,6 @@
 use crate::checkpoint::{Announcement, Extent, Image, Scan, last};
 use crate::frame_index::{Admission, Backfill, Index, admit, empty, retain, window};
+use crate::packet;
 use crate::readback::{covered_head, names_publication, representable, same_image, sequence};
 use crate::resident::{Step, frames};
 use crate::replay_order::{admits_entry, following};
@@ -7,6 +8,51 @@ use crate::version_line::{alignment, earlier_cut, position, version};
 use vstd::prelude::*;
 
 verus! {
+
+/// A point read can rely only on a singleton at the selected ordinal.
+/// A page from a weaker quorum has priority even over invalid shape.
+fn packet_point<T>(at: u64, last: u64, head: u64, records: &[(u64, T)]) {
+    let position = |p: u64| -> (q: u64) ensures q == p { p };
+    let result = #[verus_spec(with Ghost(|p: u64| p))]
+        packet::point(at, last, head, records, position);
+    assert((result == Err(packet::Issue::Weaker)) == (head < last));
+    assert((result is Ok) == (head >= last && 0 < at <= last &&
+        records@.len() == 1 && records@[0].0 == at));
+    assert(result matches Ok(v) ==> *v == records@[0].1);
+}
+
+/// The request is derived from the count of completed openings. An
+/// arbitrary short page either fills the span or strictly shrinks the
+/// next request. Completion at the terminal ordinal needs no successor.
+fn packet_progress<T>(
+    previous: u64, last: u64, count: usize, opened: usize,
+    head: u64, records: &[(u64, T)],
+) {
+    let request = packet::next(previous, last, count, opened);
+    assert((request is Err) == (previous >= last || last != previous + count || opened > count));
+    assert((request == Ok(None)) == (previous < last && last == previous + opened && count == opened));
+    let Ok(Some(r)) = request else { return };
+    assert(r.from == previous + opened + 1 && r.limit == count - opened);
+    let position = |p: u64| -> (q: u64) ensures q == p { p };
+    let accepted = #[verus_spec(with Ghost(|p: u64| p))]
+        packet::page(r, last, head, records, position);
+    let ghost fit = 0 < records@.len() && opened + records@.len() <= count &&
+        forall |i: int| 0 <= i < records@.len() ==>
+            (#[trigger] records@[i]).0 == previous + opened + i + 1;
+    assert((accepted == Err(packet::Issue::Weaker)) == (head < last));
+    assert((accepted is Ok) == (head >= last && fit));
+    if let Ok(page) = accepted {
+        assert(page == records);
+        let held = opened + page.len();
+        let next = packet::next(previous, last, count, held);
+        assert(next is Ok);
+        assert((next == Ok(None)) == (page@[page@.len() - 1].0 == last));
+        if let Ok(Some(more)) = next {
+            assert(more.from == page@[page@.len() - 1].0 + 1);
+            assert(0 < more.limit < r.limit && more.limit + page@.len() == r.limit);
+        }
+    }
+}
 
 // Complete packets and single-frame proofs must address the same member
 // of the signed span. This direction starts with the path index. The reverse

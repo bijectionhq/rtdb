@@ -187,6 +187,7 @@ const PAGE_SIZE: usize = 128;
 const APPEND_RECORDS: usize = 4096;
 pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
 pub mod commitment;
+mod packet;
 mod record_frame;
 pub mod replay_order;
 mod retained;

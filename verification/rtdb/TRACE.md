@@ -1298,6 +1298,11 @@ For signed path membership, `member_iff` and `singleton_iff` relate point lookup
 `packet_version_iff` and `packet_slot_unique` carry the correspondence through signed version translation.
 Verus checks the [production scalar decisions](../../rust/crates/history/src/frame_header/placement.rs) in `signed_member` and `birth_identity`.
 The production certificate, point, packet and archival callers supply segment identity, header projection and the original seal.
+Verus `fold` checks the [packet reader](../../rust/crates/log/src/segment_log/packet.rs) in `packet_point` and `packet_progress`.
+The page must cover the signed end even for a request for one earlier member.
+A weaker head is inconclusive, and a malformed page never authorizes decoding.
+Every admitted batch page either ends the packet or moves the next request forward by exactly its length.
+Actual provider delivery and projection of the native ordinal remain outside this check.
 A filtered fork seals at the staged unit. An unfiltered point may have a positive offset.
 For catalog-free import at position one, `import_iff` accepts exactly predecessor versions from one through the signed maximum and `imported_successor` recovers the successor version.
 These are coordinate checks after validating the birth and any fork catalog and filter. The byte decoders and their arguments are separate obligations.

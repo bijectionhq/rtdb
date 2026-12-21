@@ -1318,6 +1318,8 @@ invariant DeclaredLossCoversSuffix {
 
 -- A full packet opening starts immediately above the signed predecessor and consumes exactly the ordered PlainBatch commitments.
 -- Each page must evidence the packet end and return a nonempty prefix of the outstanding positions.
+-- A point page contains exactly one record at the selected ordinal, even when the packet continues beyond it.
+-- Batch reads request exactly the positions still missing and stop without taking the successor of a terminal last position.
 -- A weaker quorum can withhold the packet, and no partial opening certifies a held tail.
 -- Timeline.writerMember carries the stored ordinal forward from the sending partition until a declared loss cuts below it.
 -- Equal endpoints alone do not identify a partition or its plaintext commitments.

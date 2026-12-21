@@ -718,6 +718,19 @@ class ProtocolsShellTests(ShellCase):
             fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
         )
 
+    def test_signed_packet_pages_preserve_the_member_bound(self):
+        law = "the signed count and predecessor bound every page before opening"
+        for original, changed in (
+            ("packet::Issue::Weaker => Self::Keeper(logkeeper_contract::Refusal::Busy),",
+             "packet::Issue::Weaker => Self::Opening(invalid()),"),
+            ("packet::next(seal.previous_last.0, seal.last.0, count, openings.len())",
+             "packet::next(seal.previous_last.0, seal.last.0, count, 0)"),
+            ("Lsn(request.from), request.limit", "Lsn(request.from), count"),
+            ("packet::page(request, seal.last.0, page.committed.0, &page.records, |position| position.0)",
+             "packet::page(request, seal.last.0, seal.last.0, &page.records, |position| position.0)"),
+        ):
+            self.check_rejected_replacements("standing", law, original, (changed,))
+
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
             ("hosted original evidence checks its nominated database and version",
@@ -747,7 +760,8 @@ class ProtocolsShellTests(ShellCase):
             ("an observed frame preserves loss and opens the requested position",
              "log.observed_frame(head, at).await?.into_option_or_loss()", "log.observed_frame(head, at).await?.into_option()"),
             ("the live point binds the selected packet and original record under the authorized genesis",
-             "require_packet_head(page.committed, seal.last)?;", ""),
+             "packet::point(at.0, seal.last.0, page.committed.0, &page.records, |position| position.0)",
+             "packet::point(at.0, at.0, page.committed.0, &page.records, |position| position.0)"),
             ("the live point binds the selected packet and original record under the authorized genesis",
              "if !seal.holds(at) || end.is_some_and(|end| seal.last > end)", "if !seal.holds(at)"),
             ("whole packets compare every opening with the shared commitment tree",
