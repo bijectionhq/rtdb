@@ -5,7 +5,7 @@ set_option autoImplicit false
 
 namespace RTDB.System.Multi.SuccessorRun
 
-open Compose Compose.SuccessorClaim
+open Compose
 open _root_.Logkeeper.Ideal
 open _root_.Logkeeper.Ideal.Export (WriterFaithfulTenure export_ideal_faithful)
 
@@ -22,7 +22,8 @@ theorem replacement_claim {V : Type} {backend : Backend V} {s : State backend}
     (prior : (backend.journal s.log db).view.history = (HistoryA.birthPage row).records)
     (live : s.nodes 0 = .running 2 apps) (follower : (apps db).writer = ⟨.follower, 1, 6⟩)
     (allocator : s.nextProposal = 1)
-    (turn : Turn) (delivery : Delivery) (observed : Observed turn 1 2 2)
+    (turn : SuccessorClaim.Turn) (delivery : SuccessorClaim.Delivery)
+    (observed : SuccessorClaim.Observed turn 1 2 2)
     (delivered : delivery db 2 2 turn.nonce = some 1) :
     (List.range 6).map (fun i => history (takeover row) (i + 1)) =
       (backend.journal s.log db).view.history ∧
@@ -31,7 +32,7 @@ theorem replacement_claim {V : Type} {backend : Backend V} {s : State backend}
     (∃ wf : WriterFaithfulTenure (takeover row),
       (export_ideal_faithful HistoryA.inj ((install_steps row).reachable (PriorWriter.reached row))
         wf id).claimed ⟨2, 2, 6⟩) ∧
-    Won (takeover row) turn delivery (emitted s (.replica db 0 (.claim .none none)))
+    SuccessorClaim.Won (takeover row) turn delivery (emitted s (.replica db 0 (.claim .none none)))
       2 2 2 db ⟨0, 2⟩ .none 2 6 1 := by
   have ticket : s.nextProposal ≤ maxProposal := by rw [allocator]; decide
   obtain ⟨step, issued, _⟩ := SuccessorClaim.issue (s := s) (db := db) (id := ⟨0, 2⟩) (v := 1) (a := 6)
