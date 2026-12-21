@@ -1260,6 +1260,9 @@ The `contributor_page` harness mounts `rtdb-typed`'s `count_contributors/cursor.
 `collect` appends precisely a readable, matching, in-fragment committed row paired with its supplied occurrence, or propagates the first required opening error.
 `in_fragment` compares the ordered row key against the inclusive lower and exclusive upper frontiers.
 `finish` checks the final projection, including the boundary with the previous page, and issues a successor only at its actual last coordinate.
+`admits_page` reuses `initial` and `finish` on the receiver's projection.
+It accepts exactly the bounded ordered pages that end at the count or echo all three fields of the actual continuation.
+The key and valid start must come from the supplied projection, and a different delivered count cannot stand in for the one computed from the page length.
 `strict_page` lifts the adjacent checks to distinctness and order at every pair of indices under the byte ordering with signed valid start as its only tie breaker.
 `link_initial` and `link_through` identify the two cursor count contracts with `RTDB.Read.Contributors.Cursor`, including overflow refusal.
 

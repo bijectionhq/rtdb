@@ -6,6 +6,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub const PAGE_OCCURRENCES: usize = 128;
+
+/// The last contributor a page delivered, in primary order: its storage key and effective valid start,
+/// with the number of contributors delivered through it.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub struct Position {
+    pub key: Vec<u8>,
+    pub valid_from: i64,
+    pub delivered: u64,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -273,5 +284,63 @@ where
     match last {
         Some((key, start)) => End::More(key, start, end),
         None => End::Invalid,
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub closed spec fn admitted<T>(
+    count: u64, after: Option<&Position>, page: Seq<T>, next: Option<&Position>, project: Projection<T>,
+) -> bool {
+    let n = match after { Some(at) => at.delivered, None => 0u64 };
+    let prior = match after { Some(at) => Some((at.key@, at.valid_from)), None => None };
+    &&& page.len() <= PAGE_OCCURRENCES
+    &&& (after is Some ==> 0 < n && n < count)
+    &&& ordered(prior, page, project, page.len() as int)
+    &&& match next {
+        None => n + page.len() == count,
+        Some(at) => page.len() > 0 && n + page.len() == at.delivered && at.delivered < count
+            && (at.key@, at.valid_from) == project(page.last()),
+    }
+}
+}
+
+/// Check a projected page against the sender's boundary rules. The reader
+/// separately checks each row's eligibility and the original selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(project): Ghost<Projection<T>>
+    requires
+        forall|item: &T| #[trigger] position.requires((item,)),
+        forall|item: &T, value: (Vec<u8>, i64)| #[trigger] position.ensures((item,), value)
+            ==> project(*item) == (value.0@, value.1),
+    ensures out == admitted(count, after, page@, next, project),
+))]
+pub fn admits_page<T, P>(
+    count: u64, after: Option<&Position>, page: &[T], next: Option<&Position>, position: P,
+) -> bool
+where
+    P: Fn(&T) -> (Vec<u8>, i64),
+{
+    if page.len() > PAGE_OCCURRENCES { return false; }
+    let (prior, reported) = match after {
+        Some(at) => (Some((at.key.as_slice(), at.valid_from)), Some(at.delivered)),
+        None => (None, None),
+    };
+    let Some(delivered) = initial(count, reported) else { return false };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(project) }
+    let end = finish(count, delivered, prior, page, next.is_some(), position);
+    match (end, next) {
+        (End::Complete, None) => true,
+        (End::More(key, start, n), Some(at)) => {
+            let same = key == at.key;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if same { assert(key@ =~= at.key@); }
+                assert(same == (key@ == at.key@));
+            }
+            n == at.delivered && start == at.valid_from && same
+        }
+        _ => false,
     }
 }

@@ -30,7 +30,7 @@ pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Req
 /// client of the earlier offset form, whose fields a peer would ignore, refuses instead of
 /// reading a first page as the whole count.
 pub const FEATURE: &str = "typed.count-contributor-cursor";
-pub const PAGE_OCCURRENCES: usize = 128;
+pub use cursor::{PAGE_OCCURRENCES, Position, admits_page};
 pub const PAGE_BYTES: usize = 1 << 20;
 /// Live storage keys one window of the redemption walk visits.
 const WALK_KEYS: NonZeroUsize = match NonZeroUsize::new(PAGE_OCCURRENCES + 1) { Some(keys) => keys, None => unreachable!() };
@@ -43,15 +43,6 @@ pub struct Request {
     pub columns: BTreeSet<String>,
     /// Absent for the first page. Echo [`Page::next`] thereafter.
     pub after: Option<Position>,
-}
-
-/// The last contributor a page delivered, in primary order: its storage key and effective valid start,
-/// with the number of contributors delivered through it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Position {
-    pub key: Vec<u8>,
-    pub valid_from: i64,
-    pub delivered: u64,
 }
 
 impl Position {
@@ -335,6 +326,22 @@ mod tests {
         let prior = Some((key.as_slice(), from));
         assert!(matches!(cursor::finish(2, delivered, prior, &[&earlier], false, project), cursor::End::Invalid));
         assert!(matches!(cursor::finish(2, delivered, prior, &[&later], false, project), cursor::End::Complete));
+    }
+
+    #[test]
+    fn projected_pages_echo_the_entire_sender_position() {
+        let first = row(&[3], &[4], -2);
+        let last = row(&[3], &[4], -1);
+        let other = row(&[3], &[5], -2);
+        let project = |r: &&Row| (r.key(), r.valid.from);
+        let after = at(&first, 1);
+        assert!(admits_page(2, None, &[&first], Some(&after), project));
+        assert!(admits_page(2, Some(&after), &[&last], None, project));
+        assert!(!admits_page(2, Some(&after), &[&first], None, project));
+        assert!(!admits_page(2, None, &[&first], None, project));
+        for wrong in [at(&last, 1), at(&other, 1), at(&first, 2)] {
+            assert!(!admits_page(2, None, &[&first], Some(&wrong), project));
+        }
     }
 
     #[test]

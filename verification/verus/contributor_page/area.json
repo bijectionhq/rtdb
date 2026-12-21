@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::cursor::admits_page": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::finish": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::first_difference": "rust/crates/typed/src/count_contributors/cursor.rs",
@@ -173,6 +174,125 @@
           "file": "rust/crates/typed/src/count_contributors/cursor.rs",
           "function": "finish",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "echo_key": {
+      "defect": "Admit the right valid start at a different storage key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "start == at.valid_from && same",
+          "replace": "start == at.valid_from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_start": {
+      "defect": "Admit a different valid start at the last storage key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "n == at.delivered && start == at.valid_from && same",
+          "replace": "n == at.delivered && same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_count": {
+      "defect": "Trust an invented number of delivered rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "n == at.delivered && start == at.valid_from && same",
+          "replace": "start == at.valid_from && same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_prior": {
+      "defect": "Skip the predecessor on receiver validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "finish(count, delivered, prior, page, next.is_some(), position)",
+          "replace": "finish(count, delivered, None, page, next.is_some(), position)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_limit": {
+      "defect": "Release a page over the row limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if page.len() > PAGE_OCCURRENCES { return false; }",
+          "replace": "if page.len() > PAGE_OCCURRENCES + 1 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_claim": {
+      "defect": "Trust an invalid incoming ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "initial(count, reported)",
+          "replace": "Some(reported.unwrap_or(0u64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "echo_complete": {
+      "defect": "Refuse a correct final page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "(End::Complete, None) => true,",
+          "replace": "(End::Complete, None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "admits_page",
+          "category": "postcondition not satisfied"
         }
       ]
     }
