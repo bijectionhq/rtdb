@@ -155,15 +155,18 @@ fn frozen_stored_receipt_bytes_always_carry_their_fingerprint() -> Result<()> {
     let mut original = stored(&[4; 16]);
     original.receipt.erasure = None;
     let frozen = hex_bytes(concat!(
-        "0a300a1004040404040404040404040404040404",
+        "0a310a110004040404040404040404040404040404",
         "12140a10070707070707070707070707070707071003183c22020a002800",
         "12200909090909090909090909090909090909090909090909090909090909090909",
         "1a200101010101010101010101010101010101010101010101010101010101010101",
     ));
     assert_eq!(original.encode()?, frozen);
     assert_eq!(StoredReceipt::decode(&frozen, original.anchor, &AlignedRecordFacts)?.receipt, original.receipt);
-    let mut fingerprintless = frozen;
-    fingerprintless.drain(50..84);
+    let mut message = crate::family::proto::StoredReceipt::decode(frozen.as_slice()).unwrap();
+    assert_eq!(message.receipt.as_ref().unwrap().key.as_deref(), Some(original.receipt.key.as_bytes()));
+    assert_eq!(message.encode_to_vec(), frozen);
+    message.fingerprint = None;
+    let fingerprintless = message.encode_to_vec();
     assert_eq!(StoredReceipt::decode(&fingerprintless, original.anchor, &AlignedRecordFacts).unwrap_err().code, invalid_record().code,
         "a body always carries its fingerprint: erasure redacts a receipt row whole, never a body's fingerprint alone");
     let redacted = super::receipts::Retained::<StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
