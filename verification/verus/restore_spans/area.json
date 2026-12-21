@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix. Compact cap timestamps survive the live marker projection exactly. For the acceptance bit on arbitrary projected restore attempts, prove the exact equivalence class of every prefix and a one-command distinguisher for every inequivalent pair.",
   "flags": [
     "--edition",
     "2024",
@@ -46,7 +46,14 @@
     "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::install": "verification/verus/restore_spans/proof.rs",
     "proof::cap_round_trip": "verification/verus/restore_spans/proof.rs",
-    "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs"
+    "proof::impossible_genesis": "verification/verus/restore_spans/proof.rs",
+    "proof::admission::observe": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::distinguish": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::added": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::congruent": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::suffix": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::exact_state": "verification/verus/restore_spans/admission.rs",
+    "proof::admission::checkpoint": "verification/verus/restore_spans/admission.rs"
   },
   "controls": {
     "hide_cap": {
@@ -419,6 +426,74 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_marker": {
+      "defect": "Only the previous time and masked versions survive.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "&&& name(rows) == name(other)",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "congruent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_moment": {
+      "defect": "The previous marker loses its commit time.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "&&& clock(rows) == clock(other)",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "congruent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_mask": {
+      "defect": "A fresh attempt may use a previously undone cap.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "&&& forall|p: u64| #[trigger] available(rows, p) == available(other, p)",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "congruent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "distinguish_blocked": {
+      "defect": "A terminal previous marker is retained even though every further attempt must fail.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "find": "||| terminal(rows) && terminal(other)",
+          "replace": "||| false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/admission.rs",
+          "function": "distinguish",
           "category": "postcondition not satisfied"
         }
       ]

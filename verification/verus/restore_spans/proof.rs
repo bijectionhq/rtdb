@@ -19,6 +19,8 @@ pub mod basis {
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
 mod chain;
 
+mod admission;
+
 use interval::{RestoreLink, RestoreMark, UndoneSpan, clear, covers, wins};
 use timestamp::Timestamp;
 use vstd::prelude::*;

@@ -866,6 +866,8 @@ rust/crates/cell/src/head_access/row_deadlines.rs	restore_spans	verus	keep	r-w1-
 rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
+verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/area.json	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/proof.rs	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
