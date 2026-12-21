@@ -74,7 +74,7 @@ theorem create {l : Ledger} {k : ObjectKey}
     Ledger.Next (some l) (.update l.version none (.create k.incarnation (.obj k) []))
       (some (leaf l k)) := by
   refine .update (before := l) (apply_of_draft rfl ?_ valid (keeps l k))
-  simp [draft, active, fresh, free, producer, leaf]
+  simp [draft, active, fresh, free, producer]
 
 theorem collision {l : Ledger} {k : ObjectKey} (born : l.image.born (.obj k))
     (other : DatabaseId) (active : l.image.ended (.session other) = none) :
