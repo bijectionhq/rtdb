@@ -447,6 +447,246 @@ theorem crossed_claims (a b : RetryKey) :
 #print axioms interrupted_guard
 #print axioms crossed_claims
 
+open RTDB.Core.Resolve.Retained
+
+/-- A relative request leaves the resulting balance open. -/
+theorem relative_primary_iff (n : Int64) :
+    (∃ next, reserve n = some next) ↔ 2 ≤ n.toInt := by
+  have high : n.toInt < 9223372036854775808 := n.toInt_lt
+  change (∃ next, (if (1 : Int) ≤ n.toInt + -1 ∧ n.toInt + -1 ≤ 9223372036854775807
+    then some (Int64.ofInt (n.toInt + -1)) else none) = some next) ↔ _
+  by_cases ok : (1 : Int) ≤ n.toInt + -1 ∧ n.toInt + -1 ≤ 9223372036854775807
+  · simp only [if_pos ok]
+    simp <;> omega
+  · simp only [if_neg ok]
+    simp <;> omega
+
+def allocation (i x : Bool) (balance charge : Int64) : List (Op Int64) :=
+  [.put stock (iid i) ⟨0, 1⟩ balance, .put claims (iid x) ⟨0, 1⟩ charge]
+
+def chargeNext (n : Int64) : Option Int64 :=
+  BoundedAdd.apply ⟨10, 0, 10⟩ n
+
+/-- Both reads refer to the same opening, including signed counters and absence.
+    This port already supplies successful reads, never a clearance failure. -/
+theorem allocation_result (rows : Rows) (i x : Bool) :
+    runProgram port rows (program i x) =
+      .ok (match reserve ((rows stock (iid i)).getD 0),
+          chargeNext ((rows claims (iid x)).getD 0) with
+        | some n, some m => allocation i x n m
+        | _, _ => []) := by
+  let finish (a b : Option Int64) : Except ProgramRefusal (List (Op Int64)) := do
+    let selected := [a.map (fun n => Op.put stock (iid i) ⟨0, 1⟩ n),
+                     b.map (fun m => Op.put claims (iid x) ⟨0, 1⟩ m)].mapM id
+    match selected with
+    | none => pure []
+    | some ops => pure (ops ++ [])
+  change finish (reserve ((rows stock (iid i)).getD 0))
+    (chargeNext ((rows claims (iid x)).getD 0)) = _
+  cases reserve ((rows stock (iid i)).getD 0) <;>
+    cases chargeNext ((rows claims (iid x)).getD 0) <;> rfl
+
+/-- Exact precondition for reusing a concrete pair, not just winning again.
+    The second counter need not be absent. A live zero selects the same put. -/
+theorem allocation_iff (rows : Rows) (i x : Bool) (balance charge : Int64) :
+    runProgram port rows (program i x) = .ok (allocation i x balance charge) ↔
+      1 ≤ balance.toInt ∧ 0 ≤ charge.toInt ∧ charge.toInt ≤ 10 ∧
+      ((rows stock (iid i)).getD 0).toInt = balance.toInt + 1 ∧
+      ((rows claims (iid x)).getD 0).toInt = charge.toInt - 10 := by
+  have selected :
+      runProgram port rows (program i x) = .ok (allocation i x balance charge) ↔
+        reserve ((rows stock (iid i)).getD 0) = some balance ∧
+        chargeNext ((rows claims (iid x)).getD 0) = some charge := by
+    rw [allocation_result]
+    cases reserve ((rows stock (iid i)).getD 0) <;>
+      cases chargeNext ((rows claims (iid x)).getD 0) <;> simp [allocation]
+  rw [selected, reserve, chargeNext, bounded_add_exact, bounded_add_exact]
+  have high : balance.toInt < 9223372036854775808 := balance.toInt_lt
+  simp only [show (-1 : Int64).toInt = -1 from rfl, show (1 : Int64).toInt = 1 from rfl,
+    show (0 : Int64).toInt = 0 from rfl, show (10 : Int64).toInt = 10 from rfl,
+    show Int64.maxValue.toInt = 9223372036854775807 from rfl]
+  omega
+
+/-- The loser is the complement of joint feasibility, not the complement
+    of matching any particular pair of after-values. -/
+theorem empty_iff (rows : Rows) (i x : Bool) :
+    runProgram port rows (program i x) = .ok [] ↔
+      ((rows stock (iid i)).getD 0).toInt < 2 ∨
+      ¬ (-10 ≤ ((rows claims (iid x)).getD 0).toInt ∧
+        ((rows claims (iid x)).getD 0).toInt ≤ 0) := by
+  have claim (n : Int64) : (∃ next, chargeNext n = some next) ↔
+      -10 ≤ n.toInt ∧ n.toInt ≤ 0 := by
+    change (∃ next, (if (0 : Int) ≤ n.toInt + 10 ∧ n.toInt + 10 ≤ 10
+      then some (Int64.ofInt (n.toInt + 10)) else none) = some next) ↔ _
+    by_cases ok : (0 : Int) ≤ n.toInt + 10 ∧ n.toInt + 10 ≤ 10
+    · simp only [if_pos ok]
+      simp <;> omega
+    · simp only [if_neg ok]
+      simp <;> omega
+  rw [allocation_result, ← claim, ← Int.not_le, ← relative_primary_iff]
+  cases reserve ((rows stock (iid i)).getD 0) <;>
+    cases chargeNext ((rows claims (iid x)).getD 0) <;> simp [allocation]
+
+def refusingPair (i x : Bool) : ProposedOp Int64 :=
+  .sequence (.boundedAdd (cell stock i) ⟨-1, 1, Int64.maxValue⟩)
+    (.boundedAdd (cell claims x) ⟨10, 0, 10⟩)
+
+/-- Substituting two standalone adds preserves the entire operation result
+    exactly on positive acquisitions. Neither failure yields a partial list. -/
+theorem sequence_iff (rows : Rows) (i x : Bool) :
+    runProgram port rows (refusingPair i x) = runProgram port rows (program i x) ↔
+      runProgram port rows (program i x) ≠ .ok [] := by
+  have debit := run_refusing_read port rows (cell stock i) ⟨-1, 1, Int64.maxValue⟩
+    (rows stock (iid i)) rfl (by decide)
+  have claim (n : Int64) := run_refusing_read port
+    (port.apply rows (.put (cell stock i).table (cell stock i).iid (cell stock i).valid
+      (port.counterValue rows (cell stock i) n))) (cell claims x) ⟨10, 0, 10⟩
+    (rows claims (iid x)) rfl (by decide)
+  unfold refusingPair
+  simp only [allocation_result, reserve, chargeNext]
+  rw [runProgram, debit]
+  cases BoundedAdd.apply ⟨-1, 1, Int64.maxValue⟩ ((rows stock (iid i)).getD 0) with
+  | none => simp [Bind.bind, Except.bind]
+  | some n =>
+    simp only [Bind.bind, Except.bind, List.foldl_cons, List.foldl_nil]
+    rw [claim n]
+    cases BoundedAdd.apply ⟨10, 0, 10⟩ ((rows claims (iid x)).getD 0) <;>
+      simp [Bind.bind, Except.bind, Pure.pure, Except.pure, allocation, port, cell]
+
+/-- Feed the exact predicate into the guarded, keyed submission. -/
+theorem submit_allocation_iff (bs : List (Batch Int64)) (key : RetryKey)
+    (i x : Bool) (gs : List Guard) (balance charge : Int64) :
+    submit bs key i x gs = recorded (bs.length + 2) key (allocation i x balance charge) ↔
+      Guard.admitWithEraseRanges projection (history bs) 0 gs = .ok () ∧
+      1 ≤ balance.toInt ∧ 0 ≤ charge.toInt ∧ charge.toInt ≤ 10 ∧
+      ((rowsAt bs stock (iid i)).getD 0).toInt = balance.toInt + 1 ∧
+      ((rowsAt bs claims (iid x)).getD 0).toInt = charge.toInt - 10 := by
+  rw [gated, ← allocation_iff]
+  apply and_congr_right
+  intro _
+  have gate : Guard.admitWithEraseRanges projection (history bs) 0 [] = .ok () :=
+    (guard_exact _ _ _ _).mpr (by simp)
+  have size : (history bs).length + 1 = bs.length + 2 := by simp [history]
+  unfold rowsAt
+  cases h : runProgram port (fold machine ((history bs).filterMap id)) (program i x) with
+  | error cause =>
+    simp [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate, h,
+      Except.mapError, Bind.bind, Except.bind, recorded]
+  | ok ops =>
+    have assembled : submit bs key i x [] = recorded (bs.length + 2) key ops := by
+      simp only [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate, h, size]
+      cases ops <;> rfl
+    rw [assembled]
+    constructor
+    · intro made
+      rw [Except.ok.injEq]
+      exact congrArg (fun result : Except SubmissionRefusal (PreparedSubmission Int64) =>
+        match result with
+        | .ok (.writes _ b) => b.val.ops
+        | _ => []) made
+    · intro eq
+      exact congrArg (recorded (bs.length + 2) key) (Except.ok.inj eq)
+
+/-- Two units above the floor permit shared stock. The first after-value
+    follows the position, not the caller. Compare rows and successful arms only. -/
+theorem shared_capacity_exchange (a b : RetryKey) :
+    let full : Batch Int64 := ⟨2, [.put stock (iid false) ⟨0, 1⟩ 3], none, none⟩
+    let l := record 3 a (allocation false false 2 10)
+    let r := record 3 b (allocation false true 2 10)
+    submit [full] a false false = recorded 3 a l.ops ∧
+    submit [full, l] b false true = recorded 4 b (writes false true) ∧
+    submit [full] b false true = recorded 3 b r.ops ∧
+    submit [full, r] a false false = recorded 4 a (writes false false) ∧
+    l.ops ≠ writes false false ∧
+    rowsAt [full, l, record 4 b (writes false true)] =
+      rowsAt [full, r, record 4 a (writes false false)] := by
+  intro full l r
+  refine ⟨?_, ?_, rfl, rfl, ?_, ?_⟩
+  · exact (submit_allocation_iff [full] a false false [] 2 10).mpr
+      ⟨rfl, by decide, by decide, by decide, rfl, rfl⟩
+  · exact (submit_allocation_iff [full, l] b false true [] 1 10).mpr
+      ⟨rfl, by decide, by decide, by decide, rfl, rfl⟩
+  · change allocation false false 2 10 ≠ writes false false
+    decide
+  funext t k
+  let before := rowsAt [full] t k
+  change (if t = claims ∧ k = iid true then some 10 else
+           if t = stock ∧ k = iid false then some 1 else
+           if t = claims ∧ k = iid false then some 10 else
+           if t = stock ∧ k = iid false then some 2 else before) =
+         (if t = claims ∧ k = iid false then some 10 else
+           if t = stock ∧ k = iid false then some 1 else
+           if t = claims ∧ k = iid true then some 10 else
+           if t = stock ∧ k = iid false then some 2 else before)
+  by_cases c : t = claims
+  · have away : t ≠ stock := fun eq => (show claims ≠ stock by decide) (c.symm.trans eq)
+    simp only [away, false_and, ite_false]
+    exact same_value _ _ _ _
+  · simp only [c, false_and, ite_false]
+
+/-- Keep the complete ordered puts as the symbolic answer. The receipt and
+    row projections consume exactly the same transactions. -/
+def jointMachine : Machine (State (List (Op Int64)) × Rows) (Event (List (Op Int64))) :=
+  ownerMachine (project ([] : List (Event (List (Op Int64)))))
+    ⟨rowsAt [], fun rows pair => port.apply rows pair.2⟩ id
+
+def jointTurn (request : Request) (cut : Predecessor) (pos : Pos) (time : Time)
+    (rows : Rows) (proposal : ProposedOp Int64) : Turn (List (Op Int64)) :=
+  ⟨request, cut, some ⟨cut, request.slot, [1, 2, 3]⟩, [1, 2, 3], [], time, 10, 10, pos,
+    time, (match runProgram port rows proposal with
+      | .ok ops => some (.applied ops)
+      | .error _ => none), []⟩
+
+/-- Two requests share stock but use different claims. Compare recording
+    the empty group with sequencing two refusing adds. The latter
+    stops at its failed bound. Refill occupies each next available position.
+    The proposed fresh arm is irrelevant at an occupied slot. -/
+theorem joint_retry :
+    let a := raceRequest 3
+    let b := raceRequest 4
+    let c := raceRequest 5
+    let ordinary := refusingPair false true
+    let win : Tx (List (Op Int64)) := ⟨a, 3, 3, .applied (writes false false), [], 3⟩
+    let lose : Tx (List (Op Int64)) := ⟨b, 4, 4, .applied [], [], 4⟩
+    let put : Op Int64 := .put stock (iid false) ⟨0, 1⟩ 2
+    let refill : Tx (List (Op Int64)) := ⟨c, 5, 5, .applied [put], [], 5⟩
+    let early := { refill with pos := 4, time := 4, admittedAt := 4 }
+    let first := jointMachine.run [.tx win]
+    let both := jointMachine.run [.tx win, .tx lose]
+    let held := jointMachine.run [.tx win, .tx lose, .tx refill]
+    let free := jointMachine.run [.tx win, .tx early]
+    let retry := jointTurn b ⟨1, 5, 5⟩ 6 6 held.2 (program false true)
+    let changed := { retry with request := { b with canonical := [2] } }
+    let won : Tx (List (Op Int64)) := ⟨b, 5, 5, .applied (writes false true), [], 5⟩
+    let spent := jointMachine.run [.tx win, .tx early, .tx won]
+    let expired := jointMachine.run [.tx win, .tx lose, .tx refill, .floor 14]
+    judge jointMachine.init.1
+      (jointTurn a ⟨1, 2, 2⟩ 3 3 jointMachine.init.2 (program false false)) = .append win ∧
+    judge first.1 (jointTurn b ⟨1, 3, 3⟩ 4 4 first.2 (program false true)) = .append lose ∧
+    judge first.1 (jointTurn b ⟨1, 3, 3⟩ 4 4 first.2 ordinary) = .unrecorded ∧
+    judge both.1 (jointTurn c ⟨1, 4, 4⟩ 5 5 both.2 (.write put)) = .append refill ∧
+    judge first.1 (jointTurn c ⟨1, 3, 3⟩ 4 4 first.2 (.write put)) = .append early ∧
+    held.2 = free.2 ∧
+    judge held.1 retry = .answer (.original 4 (.applied [])) ∧
+    judge held.1 changed = .answer .conflict ∧
+    observe held.1 (.retry a) 10 true true = .original 3 (.applied (writes false false)) ∧
+    judge free.1 (jointTurn b ⟨1, 4, 4⟩ 5 5 free.2 ordinary) = .append won ∧
+    observe expired.1 (.retry b) 10 true true = .expired ∧
+    observe (step spent.1 (.floor 14)) (.retry b) 10 true true =
+      .original 5 (.applied (writes false true)) ∧
+    expired.2 stock (iid false) = some 2 ∧ expired.2 claims (iid true) = none ∧
+    spent.2 stock (iid false) = some 1 ∧ spent.2 claims (iid true) = some 10 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+#print axioms relative_primary_iff
+#print axioms allocation_result
+#print axioms allocation_iff
+#print axioms empty_iff
+#print axioms sequence_iff
+#print axioms submit_allocation_iff
+#print axioms shared_capacity_exchange
+#print axioms joint_retry
+
 #print axioms serial_pair
 #print axioms original_winner
 #print axioms neither_point_suffices

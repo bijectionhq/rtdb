@@ -23,6 +23,13 @@
 -- At a cut before an original, its anchored slot contributes no arm.
 -- At a cut including it, that slot contributes one whole ordered arm, even if the arm is empty.
 -- Matching final rows and winner keys cannot identify which claim accompanied which debit.
+-- For these two successful counter reads the relative debit fits exactly at stock at least two.
+-- The joint primary additionally requires a claim opening from minus ten through zero, counting absence as zero.
+-- Reusing concrete puts requires stock one above the proposed balance and claim ten below the proposed charge, with both results in bounds.
+-- At stock three two different free claims can both win in either order, but the first balance is two and the second is one.
+-- Sequencing ordinary adds agrees on the positive writes and refuses on a bound miss instead of selecting the keyed empty arm.
+-- Refilling stock cannot turn a live recorded loss into a win or clear a payload conflict.
+-- Lapse ends retry disclosure without reversing either put.
 -- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
 -- Its capacity is 1 through 4095 and its zero byte must deny.
 -- The deployment owner authenticates the target and supplies bounded export answers for its exact domain.

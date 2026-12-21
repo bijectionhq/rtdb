@@ -32,6 +32,17 @@ The counter encoding requires a stable key per claim and no reset during the rac
 It supplies no correspondence to secondary-index `RequireUnique` or to a registered procedure.
 The signed range example projects only claim puts and holds payload and visibility fixed.
 
+`relative_primary_iff` leaves the balance open, so every stock value of at least two works.
+`submit_allocation_iff` fixes both put values and requires the declared guards at the ordered cut.
+Subtract the two deltas from the proposed values to recover the required numeric openings.
+Absence and a live zero agree for this arithmetic, though a separate absence guard can distinguish them.
+At stock three, `shared_capacity_exchange` preserves both acquisitions and final rows while exchanging who sees balance two.
+`sequence_iff` limits replacement by ordinary adds to successful acquisitions.
+In `joint_retry` the same stock refill leaves identical rows, yet the empty original at four blocks the retry that can win at five after an unrecorded failure.
+At floor fourteen only the latter answer remains live for that caller.
+The comparison uses symbolic slots and complete operation lists, with admission and canonical request binding supplied externally.
+This illustrates Bijection's request recovery rule (RG-215, `llm-wiki/wiki/kernel/writes.md`) without assigning a stock procedure to the notes route.
+
 `guarded_exchange_iff` requires admission on both sides of the exchange for each guard list.
 The row fold then agrees through any common replay suffix, but a reader whose basis splits the two turns can distinguish them.
 In `crossed_claims` both requests win in the same order and the full row images agree, yet the first debit receives a different claim.
