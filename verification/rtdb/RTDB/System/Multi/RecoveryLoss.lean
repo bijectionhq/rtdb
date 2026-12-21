@@ -18,7 +18,7 @@ open ThirdTenure (Keeper)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R D : Type}
 
@@ -146,6 +146,27 @@ variable (row : Nat → R) (boundary b : R) (suffix : Nat → R)
 the selected checkpoint. No conclusion about other deliveries follows. -/
 def partialState := removeSegment (trimMember (repair18 row boundary b suffix) 1 2 18) 1
 
+private theorem partialFrame :
+    let tip := controlState row boundary b suffix 22
+    let s := partialState row boundary b suffix
+    history s = history tip ∧ s.installed = tip.installed ∧ s.gen = tip.gen := by
+  have preserve (t : Keeper R) :
+      let u := removeSegment (trimMember t 1 2 18) 1
+      history u = history t ∧ u.installed = t.installed ∧ u.gen = t.gen :=
+    ⟨rfl, rfl, rfl⟩
+  have repair := PhysicalRetirement.repair_frame row boundary b suffix
+  have done := preserve (repair18 row boundary b suffix)
+  exact ⟨done.1.trans repair.1, done.2.1.trans repair.2.1, done.2.2.trans repair.2.2⟩
+
+private theorem wipeHistory (s : Keeper R) (k : Nat) : history (wipe s k) = history s := rfl
+
+private theorem bothHistory (s : Keeper R) : history (both s) = history s := rfl
+
+private theorem survivorFacts (s : Keeper R) (k : Nat) : s.facts = (wipe s k).facts := rfl
+
+private theorem wipeAck {s : Keeper R} {time : Nat} (k : Nat) (ack : AckedAt s 2 22 time) :
+    AckedAt (wipe s k) 2 22 time := ack
+
 /-- Packet alignment is independent of member availability. The same
 surviving voter supplies every position of the direct read. -/
 theorem single {start : Nat} {packets : List (BatchSeal D)}
@@ -170,7 +191,8 @@ theorem single {start : Nat} {packets : List (BatchSeal D)}
       rcases of_decide_eq_true yes with rfl | rfl
       · exact ⟨rfl, Nat.le_refl 19, Nat.le_refl 22⟩
       · exact ⟨rfl, (by decide : 7 ≤ 19), Nat.le_refl 22⟩)
-  refine ⟨.wipe _ k 2 liveGen rfl, rfl, ⟨j, hj, whole.holds⟩,
+  refine ⟨.wipe _ k 2 liveGen rfl,
+    (wipeHistory s k).trans (partialFrame row boundary b suffix).1, ⟨j, hj, whole.holds⟩,
     ⟨cut, open_suffix (s := t) (S := 2) (g := liveGen) rfl rfl ⟨2, rfl⟩ hj whole⟩, ?_⟩
   · intro other input
     change k ∈ [1,2,3] at member
@@ -200,7 +222,11 @@ theorem doubleLoss :
     · exact Bool.noConfusion (show true = false from alive)
     · exact Bool.noConfusion (show true = false from alive)
     · exact Nat.not_lt_of_ge (show p ≤ 18 from hi) lo
-  exact ⟨losses s rfl, rfl, rfl, ⟨rfl, rfl, (by decide : 7 ≤ 18), Nat.le_refl 18⟩,
+  have reported (u : Keeper R) (known : u.cseen 3 2 = 22) :
+      (both (removeSegment (trimMember u 1 2 18) 1)).cseen 3 2 = 22 := known
+  exact ⟨losses s rfl, bothHistory s, reported (repair18 row boundary b suffix)
+      (PhysicalRetirement.repair_observed row boundary b suffix),
+    ⟨rfl, rfl, (by decide : 7 ≤ 18), Nat.le_refl 18⟩,
     missing, fun _ _ direct => missing 19 (by decide) (direct.2 19 (by decide) (by decide))⟩
 
 /-- The second wipe changes neither the writer observation nor the key.
@@ -220,7 +246,7 @@ theorem reportedGap :
   have before := single row boundary b suffix (start := 18) (packets := ([] : List (BatchSeal Nat)))
     (.inl rfl) 1 (by decide)
   have after := doubleLoss (D := Nat) row boundary b suffix
-  exact ⟨.wipe u 2 2 liveGen rfl, rfl, ⟨time, ack, ack⟩, after.2.2.1, rfl, ⟨2, rfl⟩,
+  exact ⟨.wipe u 2 2 liveGen rfl, survivorFacts u 2, ⟨time, ack, wipeAck 2 ack⟩, after.2.2.1, rfl, ⟨2, rfl⟩,
     before.2.2.2.1.2 19 (by decide) (by decide), after.2.2.2.2.1 19 (by decide)⟩
 
 /-- Same losses, different delivery prefix. Recompute the witnesses after
@@ -246,7 +272,10 @@ theorem catchup {start : Nat} {packets : List (BatchSeal D)}
       ⟨rfl, rfl⟩ rfl rfl (by decide : 22 ≤ 22) rfl)
   have third : Whole (both t) 3 2 18 22 :=
     ⟨⟨rfl, rfl⟩, (by decide : 7 ≤ 19), Nat.le_refl 22⟩
-  refine ⟨t, path, losses t rfl, rfl,
+  have preserved (a : Keeper R) :
+      history (both (accept (accept (accept (accept a 2 3 19) 2 3 20) 2 3 21) 2 3 22)) =
+        history (both a) := rfl
+  refine ⟨t, path, losses t rfl, preserved s,
     (doubleLoss (D := D) row boundary b suffix).2.2.2.2.2 start packets,
     ⟨cut, open_suffix (g := liveGen) (s := both t) (S := 2) (k := 3)
       rfl rfl ⟨2, rfl⟩ (by decide) third⟩, ?_⟩
@@ -265,21 +294,15 @@ theorem inputAfter (path : Steps HistoryA.hash [] (controlState row boundary b s
     (partialState row boundary b suffix)) :
     ThirdTenure.Input (partialState row boundary b suffix) 22 := by
   let s := partialState row boundary b suffix
-  let old := ((SuccessorRun.line row boundary b suffix).prefixAt 6).tenure
+  have same := partialFrame row boundary b suffix
+  have prior := PublicationReentry.tenureAt row boundary b suffix 22 (t := s) same.2.1 same.2.2
   have reached := (PublicationReentry.steps22 row boundary b suffix).reachable
     (PublicationReentry.reachable18 row boundary b suffix)
   refine ⟨path.reachable reached, rfl, rfl, rfl, rfl, rfl, ?_, rfl, ⟨rfl, rfl⟩,
     ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, show 3 ∉ [2,1] by decide,
-    ThirdTenure.retain (t := s) old rfl rfl, rfl, ?_⟩
+    prior⟩
   · let time := (controlState row boundary b suffix 21).now + 3
     exact ⟨time, ⟨2, 22, HistoryA.votes, time, .writer⟩, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
-  · intro i time active
-    change upd (upd (fun _ => none) 1 (some 4)) 2 (some 39) i = some time at active
-    by_cases second : i = 2
-    · subst i; exact Nat.lt_succ_self 2
-    by_cases one : i = 1
-    · subst i; exact show 1 < 3 by decide
-    simp [upd, second, one] at active
 
 /-- Derive the new invocation on the actual repaired and retired keeper.
 The caller supplies the trim and Drop edges, including their release and
@@ -288,6 +311,14 @@ theorem input (retired : Steps HistoryA.hash [] (repair18 row boundary b suffix)
     (partialState row boundary b suffix)) :
     ThirdTenure.Input (partialState row boundary b suffix) 22 := by
   exact inputAfter row boundary b suffix ((repair_steps row boundary b suffix).trans retired)
+
+private theorem nonvoter {s : Keeper R} (h : ThirdTenure.Input s 22) :
+    Step HistoryA.hash [] s (wipe s 3) ∧ ThirdTenure.Input (wipe s 3) 22 := by
+  have loss : Step HistoryA.hash [] s (wipe s 3) := .wipe _ 3 2 liveGen h.header
+  obtain ⟨wf, key, prior⟩ := h.prior
+  exact ⟨loss, ⟨(Steps.tail .refl loss).reachable h.reached, h.hot, h.version, h.header, h.tip,
+    h.counted, h.ack, h.free, h.left, h.right, h.first, h.second, h.fresh, h.absent,
+    h.unused, ThirdTenure.retain (t := wipe s 3) wf rfl rfl, key, prior⟩⟩
 
 /-- The nonvoter loss preserves both fence responses and leaves the next
 segment ready at the exact same acknowledged predecessor. -/
@@ -302,12 +333,7 @@ theorem reentry (retired : Steps HistoryA.hash [] (repair18 row boundary b suffi
     ThirdTenure.Synchronized v 22 22 := by
   intro s t v
   have h := input row boundary b suffix retired
-  have loss : Step HistoryA.hash [] s t := .wipe _ 3 2 liveGen h.header
-  obtain ⟨wf, key, prior⟩ := h.prior
-  have next : ThirdTenure.Input t 22 :=
-    ⟨(Steps.tail .refl loss).reachable h.reached, h.hot, h.version, h.header, h.tip,
-      h.counted, h.ack, h.free, h.left, h.right, h.first, h.second, h.fresh, h.absent,
-      h.unused, ThirdTenure.retain (t := t) wf rfl rfl, key, prior⟩
+  obtain ⟨loss, next⟩ := nonvoter h
   exact ⟨loss, next, ThirdTenure.path next, ThirdTenure.opened next, ThirdTenure.initial next⟩
 
 open _root_.Logkeeper.ControlPackets (report)
