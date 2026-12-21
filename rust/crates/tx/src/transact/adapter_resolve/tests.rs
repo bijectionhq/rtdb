@@ -655,29 +655,40 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
 }
 
 #[test]
-fn a_staged_absence_cannot_narrow_the_present_rows_of_an_unchanged_guard() {
+fn mixed_present_guards_share_only_the_certified_reads_in_either_order() {
     use crate::publication::{self, Part};
     use rtdb_fold_persisted::history::StagedUnchangedPrefix;
     use rtdb_typed::filter::ValidSelect;
 
     let predicate = Predicate { places: [b"solo".to_vec()].into(), valid: ValidSelect::Present(20), ..every_place(None) };
-    let part = Part::new(vec![
-        adapter::Guard::Absent { predicate: predicate.clone() },
-        adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 },
-    ], vec![], None).unwrap();
-    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
-    let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [1].into(), absent_guards: [0].into() };
-    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
-        .reuse_staged_guards([(&part, &prefix)]).unwrap();
-    let mut keys = BTreeSet::new();
-    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
-    let (lo, hi) = index::place_rows(b"solo");
-    assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
-    assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
-    assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
-    assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
-    assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
+    let absent = adapter::Guard::Absent { predicate: predicate.clone() };
+    let unchanged = adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 };
+    let lineage = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+    for (guards, absence_index) in [(vec![absent.clone(), unchanged.clone()], 0), (vec![unchanged, absent], 1)] {
+        let part = Part::new(guards, vec![], None).unwrap();
+        for (absence, history) in [(true, true), (true, false), (false, true)] {
+            let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+            let submit = publication::join(LogId::from_bytes([1; 32]), key, None, [&part]).unwrap();
+            let prefix = StagedUnchangedPrefix {
+                through: 7, mask: [3; 32],
+                guards: history.then_some(1 - absence_index).into_iter().collect(),
+                absent_guards: absence.then_some(absence_index).into_iter().collect(),
+            };
+            let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+                .reuse_staged_guards([(&part, &prefix)]).unwrap();
+            let mut keys = BTreeSet::new();
+            read_keys(&lineage, &|_| rtdb_value::id::PlacementClass::Home,
+                request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+            let (lo, hi) = index::place_rows(b"solo");
+            assert_eq!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }), !absence);
+            assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
+            assert_eq!(keys.contains(&ReadKey::BatchTime { pos: 7 }), absence);
+            assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
+            for key in change_keys(&predicate, 3) {
+                assert_eq!(keys.contains(&key), !history);
+            }
+        }
+    }
 }
 
 #[test]

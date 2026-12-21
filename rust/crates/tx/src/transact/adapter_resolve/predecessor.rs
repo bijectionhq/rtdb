@@ -70,7 +70,9 @@ pub(in crate::transact) fn read_keys(
 }
 
 /// Current versions needed in addition to change history, using the resolved destinations for indexed guards.
-/// Only absence can use a certified empty prefix. A moving present needs stored versions even without edits.
+/// Stage excludes matches over the whole Present tail, including future starts. At a commit
+/// no earlier than the read, both a commit match and a moved endpoint lie in that tail.
+/// Thus either guard can fill the same predicate slot from revalidated suffix keys.
 enum GuardRows<'a> {
     None,
     Pinned(BTreeSet<Vec<u8>>),
@@ -80,11 +82,10 @@ enum GuardRows<'a> {
 impl<'a> GuardRows<'a> {
     fn of(request: &'a super::super::AdapterSubmission, guard: &adapter::Guard, predicate: &Predicate) -> Self {
         match guard {
-            adapter::Guard::Absent { .. } => predicate.pinned_keys()
+            adapter::Guard::Unchanged { .. } if !predicate.valid.is_present() => Self::None,
+            adapter::Guard::Absent { .. } | adapter::Guard::Unchanged { .. } => predicate.pinned_keys()
                 .map_or_else(|| Self::Seek(request.staged_absent.get(predicate)), Self::Pinned),
-            adapter::Guard::Unchanged { .. } if predicate.valid.is_present() =>
-                predicate.pinned_keys().map_or(Self::Seek(None), Self::Pinned),
-            adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
+            adapter::Guard::Witnessed { .. }
             | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => Self::None,
         }
     }
