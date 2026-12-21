@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_tx;
 
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
@@ -15,6 +16,11 @@ use ledger as retry_identity;
 
 #[path = "../../../rust/crates/tx/src/publication/address.rs"]
 mod address;
+
+use address as publication;
+
+#[path = "../../../rust/crates/writer/src/publication/stock.rs"]
+mod stock;
 
 #[path = "../../../rust/crates/value/src/unit_digest/stored.rs"]
 mod unit_digest;
@@ -358,6 +364,37 @@ proof fn shorter_scan_loses_a_publication(end: Seq<u8>)
     assert(ledger::is_bounded(receipt));
     assert(address::entry(address, 1));
     assert(!lex_before(address, end));
+}
+
+/// Compare the charge against the bytes actually emitted by the cell
+/// and custody codecs. The same derivation applies to a reconstructed
+/// entry when a part is replaced, erased, abandoned or restored.
+fn custody_charge(
+    raw: &[u8], limit: usize, unit: unit_digest::UnitDigest,
+    body: u64, units: usize, extensions: u64,
+) {
+    let Some((receipt, part)) = address::parse_entry(raw, limit) else { return; };
+    let cell = part.cell.encode();
+    let reverse = custody::unit_custody_key(unit, raw);
+    let charge = stock::part_charge(&part, raw, body, units, extensions);
+    let ghost base = body as int + extensions + cell@.len() + part.name@.len();
+    let ghost actual = base + units * (unit.0@.len() + reverse@.len());
+    assert(charge is Some <==> actual <= u64::MAX);
+    assert(charge matches Some(n) ==> n == actual);
+    proof {
+        let actual_width = unit.0@.len() + reverse@.len();
+        let assumed_width = 98 + cell@.len() + part.name@.len();
+        let constant_width = base + units * assumed_width;
+        if ledger::is_perpetual(receipt@) {
+            assert(units * actual_width == units * assumed_width + units)
+                by (nonlinear_arith) requires actual_width == assumed_width + 1;
+            assert(actual == constant_width + units);
+        } else {
+            assert(units * actual_width == units * assumed_width + 8 * units)
+                by (nonlinear_arith) requires actual_width == assumed_width + 8;
+            assert(actual == constant_width + 8 * units);
+        }
+    }
 }
 
 /// Reclamation at a reached deadline implies refusal at every successor

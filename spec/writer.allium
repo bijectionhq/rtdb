@@ -316,6 +316,9 @@ rule ReleaseAbandonedPublication {
 -- Both mutation arms and the condition's adds contribute row addresses to the check.
 -- The charge includes the canonical cell address, part name and body.
 -- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
+-- A reverse key consists of the 32-byte unit digest, one zero separator and the full directory address.
+-- Together with the descriptor digest this costs 99 bytes plus the cell and name for a perpetual receipt, or 106 bytes plus the cell and name for a bounded receipt.
+-- Stage, replacement, ordered release, scoped erasure and restore compute the same charge from the encoded key. Overflow refuses the edit.
 -- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
 -- A bound put contributes every sealed proposal as well as its explicit attachments, at its carrier's writing cell.
 -- Stage checks closure and registers custody for those bytes without judging or creating the binding; Publish judges the selected arm at its predecessor.

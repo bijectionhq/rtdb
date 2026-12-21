@@ -752,6 +752,10 @@ One [staging interval](../../rust/crates/fold-persisted/src/history/staging/cust
 `zero_interval` characterizes all keys in that half-open interval, including malformed ones.
 `directory_ownership` equates membership with receipt equality on valid rows, and `custody_lookup` equates membership with unit equality and recovers the complete original part address.
 Those are statements about byte order. The tree's scan, reverse index completeness and the authenticity of the selected root remain assumptions.
+`custody_charge` follows a parsed entry through the real cell and reverse key encoders and the writer's [part charge](../../rust/crates/writer/src/publication/stock.rs).
+It counts the descriptor digest and complete reverse key once per protected unit and refuses exactly when the total exceeds `u64::MAX`.
+The fixed-width formula used before this change omitted one byte per unit for a perpetual receipt and eight for a bounded receipt.
+The proof takes body bytes, unit count and extension bytes from the caller. It covers the specified stock, which excludes storage engine overhead.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.

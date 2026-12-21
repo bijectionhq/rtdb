@@ -15,6 +15,8 @@ use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlace
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
+use super::stock::part_charge;
+
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
     memory: &'a Arc<MemoryBudget>,
@@ -124,9 +126,10 @@ impl<'a> Directory<'a> {
         if previous.map(|part| part.digest) != expected {
             return Err(moved(PublicationMoveCause::Manifest));
         }
+        let key = entry_key(id, &address);
         let units = body.units();
         let old_charge = match previous {
-            Some(part) => part_charge(&address, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?,
+            Some(part) => part_charge(&address, &key, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?,
             None => 0,
         };
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
@@ -135,7 +138,7 @@ impl<'a> Directory<'a> {
         let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)
             + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes)
             + lease.map_or(0, |_| StagingPartRef::LEASE_BYTES);
-        let next_charge = part_charge(&address, body_bytes, units.len(), extensions)
+        let next_charge = part_charge(&address, &key, body_bytes, units.len(), extensions)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
             return Err(exhausted());
@@ -144,7 +147,6 @@ impl<'a> Directory<'a> {
         part.unchanged_prefix = unchanged_prefix;
         part.decision_fold_set = decision_fold_set;
         part.lease_until = lease.map(|(until, _)| until);
-        let key = entry_key(id, &address);
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, |part| &part.units);
         let custody = custody_edits(&key, previous_units, &part.units);
@@ -273,7 +275,7 @@ impl<'a> Directory<'a> {
         let mut keys = BTreeSet::new();
         let mut custody = BTreeSet::new();
         for (key, address, part) in parts {
-            let charge = part_charge(address, part.body_bytes, part.units.len(), part.extension_bytes())
+            let charge = part_charge(address, &key, part.body_bytes, part.units.len(), part.extension_bytes())
                 .ok_or_else(|| invalid("The staged part charge overflowed"))?;
             remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
             custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));
@@ -372,7 +374,7 @@ impl<'a> Directory<'a> {
             if !indexed.is_subset(&part.units) {
                 return Err(invalid("Staging custody names a part outside its units"));
             }
-            accumulate_release(&mut affected, receipt_key, &address, &part)?;
+            accumulate_release(&mut affected, receipt_key, &key, &address, &part)?;
             retired.push((key, address, part));
         }
         let mut records = Vec::with_capacity(affected.len());
@@ -397,7 +399,7 @@ impl<'a> Directory<'a> {
         for row in rows {
             let (receipt_key, address) = parse_entry(&row.key)?;
             let part = StagingPartRef::decode(&row.value)?;
-            accumulate_release(&mut affected, receipt_key, &address, &part)?;
+            accumulate_release(&mut affected, receipt_key, &row.key, &address, &part)?;
             manifests.entry(receipt_key.to_vec()).or_default().insert(address, part);
         }
         let mut released_total = 0u64;
@@ -464,13 +466,6 @@ fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Ti
     Ok(earliest)
 }
 
-fn part_charge(key: &PartKey, body_bytes: u64, units: usize, references: u64) -> Option<u64> {
-    let address_bytes = key.charged_bytes();
-    // Each unit contributes its digest to the part descriptor and a unit-prefixed directory key to the reverse tree.
-    let custody_bytes = (units as u64).checked_mul(98 + address_bytes)?;
-    body_bytes.checked_add(address_bytes)?.checked_add(custody_bytes)?.checked_add(references)
-}
-
 fn custody_edits(address: &[u8], previous: &BTreeSet<UnitDigest>, next: &BTreeSet<UnitDigest>) -> Vec<Edit> {
     let removed = previous.difference(next).map(|unit| {
         let key = custody_key(*unit, address);
@@ -491,9 +486,9 @@ fn release_fact(
 }
 
 fn accumulate_release(
-    affected: &mut BTreeMap<Vec<u8>, u64>, receipt_key: &[u8], address: &PartKey, part: &StagingPartRef,
+    affected: &mut BTreeMap<Vec<u8>, u64>, receipt_key: &[u8], key: &[u8], address: &PartKey, part: &StagingPartRef,
 ) -> Result<()> {
-    let charge = part_charge(address, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?;
+    let charge = part_charge(address, key, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?;
     let total = affected.entry(receipt_key.to_vec()).or_default();
     *total = total.checked_add(charge).ok_or_else(exhausted)?;
     Ok(())
@@ -713,7 +708,6 @@ mod tests {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
-        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
@@ -725,30 +719,41 @@ mod tests {
             }]).unwrap()),
             on_false: Vec::new(),
         })).unwrap();
-        let before = StagingRoot::EMPTY;
-        let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old"), 1024).await.unwrap();
-        let stage = stage.unwrap();
-        let old = UnitDigest::of(b"old");
-        let new = UnitDigest::of(b"new");
-        let entry = entry_key(&id, &key);
-        assert!(directory.part_keys_for_unit(&before, old).await.unwrap().is_empty());
-        assert_eq!(directory.part_keys_for_unit(&stage.next, old).await.unwrap(), [entry.clone()]);
-        let charge = stage.next.charged_bytes();
-        let body_bytes = body(b"old").encode().len() as u64;
-        assert_eq!(charge, body_bytes + 98 + 2 * key.charged_bytes() + StagingPartRef::charge_protected_references(body_bytes));
-        let (second, replacement) = directory.stage(
-            &stage.next, &id, key.clone(), Some(first.part), body(b"new"), charge
-        ).await.unwrap();
-        let held = replacement.unwrap().next;
-        assert!(directory.part_keys_for_unit(&held, old).await.unwrap().is_empty());
-        assert_eq!(directory.part_keys_for_unit(&held, new).await.unwrap(), [entry]);
-        let custody = ObjectKey::new(held.unit_custody().unwrap().object_key()).unwrap();
-        assert!(held.reachable_objects(&pages).await.unwrap().contains(&custody));
-        let (released, abandoned) = directory.abandon(&held, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
-        assert_eq!(released, charge);
-        let settled = abandoned.next;
-        assert!(settled.unit_custody().is_none());
-        assert!(!settled.reachable_objects(&pages).await.unwrap().contains(&custody));
+        for retry in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
+            let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: retry };
+            let before = StagingRoot::EMPTY;
+            let old = UnitDigest::of(b"old-unit");
+            let new = UnitDigest::of(b"new-unit");
+            let entry = entry_key(&id, &key);
+            let body_bytes = body(b"old-unit").encode().len() as u64;
+            let address = key.cell.encode().len() + key.name.len();
+            let charge = body_bytes + (address + old.0.len() + custody_key(old, &entry).len()) as u64
+                + StagingPartRef::charge_protected_references(body_bytes);
+            let short = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge - 1).await.unwrap_err();
+            assert_eq!(short.code, crate::errors::STAGING_EXHAUSTED);
+            let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old-unit"), charge).await.unwrap();
+            let stage = stage.unwrap();
+            assert_eq!(stage.next.charged_bytes(), charge);
+            assert!(directory.part_keys_for_unit(&before, old).await.unwrap().is_empty());
+            assert_eq!(directory.part_keys_for_unit(&stage.next, old).await.unwrap(), [entry.clone()]);
+            let (second, replacement) = directory.stage(
+                &stage.next, &id, key.clone(), Some(first.part), body(b"new-unit"), charge
+            ).await.unwrap();
+            let held = replacement.unwrap().next;
+            assert!(directory.part_keys_for_unit(&held, old).await.unwrap().is_empty());
+            assert_eq!(directory.part_keys_for_unit(&held, new).await.unwrap(), [entry]);
+            let custody = ObjectKey::new(held.unit_custody().unwrap().object_key()).unwrap();
+            assert!(held.reachable_objects(&pages).await.unwrap().contains(&custody));
+            let restored = directory.settle_restore(&held, 5, 1, Timestamp(1)).await.unwrap().unwrap();
+            assert_eq!(restored.next.charged_bytes(), 0);
+            let erased = directory.settle_erased_units(&held, &held, &[new].into(), 5, Timestamp(1)).await.unwrap().unwrap();
+            assert_eq!(erased.next.charged_bytes(), 0);
+            let (released, abandoned) = directory.abandon(&held, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
+            assert_eq!(released, charge);
+            let settled = abandoned.next;
+            assert!(settled.unit_custody().is_none());
+            assert!(!settled.reachable_objects(&pages).await.unwrap().contains(&custody));
+        }
     }
 
     /// SHARD-v2 R53, R37: a staging hold intersects the erase's units. An unrelated staged part holds no receipt; a part
@@ -864,7 +869,7 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: rtdb_value::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap() };
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
-        let limit = body(5).encode().len() as u64 + key.charged_bytes();
+        let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64;
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
         let held = edit.apply(&StagingRoot::EMPTY).unwrap();

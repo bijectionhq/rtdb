@@ -57,10 +57,6 @@ impl PartCell {
     }
 }
 
-impl PartKey {
-    pub fn charged_bytes(&self) -> u64 { (self.cell.encoded_len() + self.name.len()) as u64 }
-}
-
 /// An immutable part of one decision, optionally carrying request-local Stage admission.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Part {

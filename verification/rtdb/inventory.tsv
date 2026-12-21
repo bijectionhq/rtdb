@@ -800,6 +800,8 @@ rust/crates/fold-persisted/src/history/staging.rs	retry_identity	verus	keep	r-w1
 rust/crates/fold-persisted/src/history/staging/objects.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/value/src/unit_digest/stored.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/fold-persisted/src/history/staging/custody.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
+rust/crates/writer/src/publication.rs	retry_identity	verus	keep	r-w1-core	Exact stage stock from the part, unit descriptor and encoded custody address [P7-05]	design	active
+rust/crates/writer/src/publication/stock.rs	retry_identity	verus	keep	r-w1-core	Exact stage stock from the part, unit descriptor and encoded custody address [P7-05]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

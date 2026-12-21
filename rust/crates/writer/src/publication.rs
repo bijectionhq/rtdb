@@ -3,6 +3,7 @@
 use rtdb_typed::submit::{AdapterWriter, SubmitGrant};
 
 mod directory;
+mod stock;
 pub use directory::{Directory, PreparedStagePart, StagedPart};
 pub(crate) use directory::{ReleaseSlot, release_refusal};
 

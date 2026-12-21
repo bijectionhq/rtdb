@@ -25,7 +25,8 @@
     "rust/crates/writer/src/publication/directory.rs",
     "rust/crates/value/src/unit_digest.rs",
     "rust/crates/fold-persisted/src/history/staging.rs",
-    "rust/crates/fold-persisted/src/history/staging/objects.rs"
+    "rust/crates/fold-persisted/src/history/staging/objects.rs",
+    "rust/crates/writer/src/publication.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -108,7 +109,9 @@
     "proof::custody_lookup": "verification/verus/retry_identity/proof.rs",
     "proof::custody::unit_custody_key": "rust/crates/fold-persisted/src/history/staging/custody.rs",
     "proof::custody::staging_range": "rust/crates/fold-persisted/src/history/staging/custody.rs",
-    "proof::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs"
+    "proof::custody::unit_custody_address": "rust/crates/fold-persisted/src/history/staging/custody.rs",
+    "proof::custody_charge": "verification/verus/retry_identity/proof.rs",
+    "proof::stock::part_charge": "rust/crates/writer/src/publication/stock.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -871,6 +874,57 @@
         {
           "file": "rust/crates/fold-persisted/src/history/staging/custody.rs",
           "function": "unit_custody_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_custody_separator": {
+      "defect": "Dropping a separator undercharges every protected unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "find": "checked_add(32 + 1 + 32)?",
+          "replace": "checked_add(32 + 32)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "function": "part_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_single_unit": {
+      "defect": "One attachment receives no reverse or descriptor charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "find": "if units == 0 { return Some(base); }",
+          "replace": "if units <= 1 { return Some(base); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "function": "part_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "saturate_staging_charge": {
+      "defect": "An overflowing part charge is silently admitted as the largest amount.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "find": "body.checked_add(identity)?",
+          "replace": "body.saturating_add(identity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/publication/stock.rs",
+          "function": "part_charge",
           "category": "postcondition not satisfied"
         }
       ]
