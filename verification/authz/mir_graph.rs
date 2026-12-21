@@ -192,7 +192,7 @@ fn inspect<'tcx>(keys: &Keys<'tcx>, definition: DefId) -> Node {
         ..Node::default()
     };
     if node.implements.is_some() && let Some(implementation) = tcx.impl_of_assoc(definition) {
-        adts(keys, tcx.type_of(implementation).instantiate_identity(), &mut node.self_types);
+        adts(keys, tcx.type_of(implementation).instantiate_identity().skip_normalization(), &mut node.self_types);
     }
     for arg in body.args_iter() {
         let ty = body.local_decls[arg].ty;
@@ -298,7 +298,7 @@ fn destructors<'tcx>(
     open: &mut dyn FnMut(String),
 ) {
     let tcx = keys.tcx;
-    let ty = tcx.try_normalize_erasing_regions(env, ty).unwrap_or(ty);
+    let ty = tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new(ty)).unwrap_or(ty);
     if !ty.needs_drop(tcx, env) || !seen.insert(ty) {
         return;
     }
@@ -311,7 +311,7 @@ fn destructors<'tcx>(
                     next.extend(args.types());
                 }
             }
-            next.extend(adt.all_fields().map(|field| field.ty(tcx, args)));
+            next.extend(adt.all_fields().map(|field| field.ty(tcx, args).skip_normalization()));
         }
         ty::Tuple(elements) => next.extend(elements.iter()),
         ty::Array(element, _) | ty::Slice(element) => next.push(element),

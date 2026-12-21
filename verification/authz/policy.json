@@ -12,6 +12,7 @@
         "rtdb_adapter_api": [],
         "rtdb_adapter_server": [],
         "rtdb_auth": [],
+        "rtdb_azure": [],
         "rtdb_blob": [],
         "rtdb_budget": [],
         "rtdb_catalog": [],
@@ -34,6 +35,7 @@
         "rtdb_fold_core": [],
         "rtdb_fold_persisted": [],
         "rtdb_format": [],
+        "rtdb_gcs": [],
         "rtdb_geometry": [],
         "rtdb_grpc": [],
         "rtdb_history": [],
@@ -42,15 +44,15 @@
         ],
         "rtdb_identity": [],
         "rtdb_identity_aws": [],
-        "rtdb_index": [],
+        "rtdb_index": [
+          "token-sealing"
+        ],
         "rtdb_index_witness": [],
         "rtdb_keys": [],
         "rtdb_lang": [],
         "rtdb_layout": [],
         "rtdb_lineage": [],
-        "rtdb_log": [
-          "memory"
-        ],
+        "rtdb_log": [],
         "rtdb_maintenance": [],
         "rtdb_native_api": [],
         "rtdb_net": [],
@@ -93,7 +95,9 @@
         "rtdb_wire": [
           "grpc"
         ],
-        "rtdb_writer": []
+        "rtdb_writer": [],
+        "rtdb_xtdb_wire": [],
+        "rtdb_xtql": []
       },
       "entrypoints": {
         "<<rtdb_native_api::grpc::session_service::NativeService as tower_service::Service<http::request::Request<tonic::body::Body>>>::call::Method as tonic::server::service::ServerStreamingService<rtdb_wire::v1::ChangesRequest>>::call": "client",
@@ -108,6 +112,7 @@
         "<rtdb_cell::control::ControlHandler as rtdb_cell::peer::Handler>::handle": "host",
         "<rtdb_cell::peer::idle_owner::IdleOwnerMark as tonic::server::service::UnaryService<rtdb_wire::idle_owner::v1::MarkRequest>>::call": "host",
         "<rtdb_cell::peer::idle_owner::IdleOwnerProtocol as rtdb_cell::peer::ExtensionProtocol>::serve": "host",
+        "<rtdb_cell::peer::node::AnalyticalReaderHandler as rtdb_cell::peer::Handler>::handle": "host",
         "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::admit_adapter": "host",
         "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::handle": "host",
         "<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::admit_adapter": "host",
@@ -134,6 +139,18 @@
         "rtdb_pgwire::connection::ConnectionDriver::run": "client"
       },
       "boundaries": {
+        "<rtdb_azure::blob_store::AzureBlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
+          "effect": "read"
+        },
+        "<rtdb_azure::blob_store::AzureBlobStore as rtdb_blob::store::BlobStore>::read": {
+          "effect": "read"
+        },
+        "<rtdb_gcs::blob_store::GcsBlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
+          "effect": "read"
+        },
+        "<rtdb_gcs::blob_store::GcsBlobStore as rtdb_blob::store::BlobStore>::read": {
+          "effect": "read"
+        },
         "<rtdb_s3::blob_store::S3BlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
           "effect": "read"
         },
