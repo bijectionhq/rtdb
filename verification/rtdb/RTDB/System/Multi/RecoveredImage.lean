@@ -4166,6 +4166,42 @@ theorem checkpointA {front : List (Core.Framed V)}
     rfl, ⟨openedA row registration.observed xs⟩, .next (xs := []) .birth first,
     plainA codec producer xs (plainThree plain)⟩
 
+/-- Choose the register schedule explicitly. The first promotion uses the
+pages of this run, before the competing catalog is promoted. No independent
+winner or successful inquiry is supplied by the caller. -/
+theorem stagedA {front back : List (Core.Framed V)}
+    (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
+    (late : pageFrames HistoryA.basis HistoryA.openFrame 3 [row 4,row 5,row 6] = some back)
+    (decode₁ : front.mapM (codec.read HistoryA.basis) = some xs)
+    (decode₂ : back.mapM (codec.read HistoryA.basis) = some ys)
+    (valid₁ : Multi.Record.Valid producer (Retained.project []) xs)
+    (valid₂ : Multi.Record.Valid producer (Retained.project (events [xs])) ys)
+    (plain₁ : xs.map Multi.Record.Item.command = [none, none, none])
+    (plain₂ : ys.map Multi.Record.Item.command = [none, none, none])
+    (links₁ : linkedA 0 front = true) (links₂ : linkedA 3 back = true) :
+    ∃ w : Surviving row (sourceA codec producer) xs ys,
+      let tag := w.store.digest (writePages (initialA xs))
+      let staged := (Register.mk [] none []).add tag false
+      w.store.register 1 3 = (staged.add tag true).add [none, none] true ∧
+      tag ≠ [none, none] ∧ w.store.pages [none, none] ≠ some (writePages (initialA xs)) := by
+  let reg := sampleRegistration V
+  have first : Page (HistoryA.line row) (sourceA codec producer) [] 0 0 0 3 xs :=
+    .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early decode₁ valid₁
+  refine ⟨⟨storeA row reg.observed xs, bindingA row reg.observed xs, referenceA row,
+    publishedA row reg codec producer xs, rfl, ⟨front, early, links₁⟩, openedA row reg.observed xs,
+    .next (xs := []) .birth first, plainA codec producer xs (plainThree plain₁), valid₂,
+    ⟨back, late, links₂, decode₂⟩, ?_⟩, rfl, ?_, ?_⟩
+  · rw [(publishedA row reg codec producer xs).opened (bindingA row reg.observed xs)
+      (openedA row reg.observed xs)]
+    exact plainA codec producer ys (plainThree plain₂)
+  · intro eq
+    have bad : 1 = 2 := congrArg List.length eq
+    cases bad
+  · intro eq
+    change some (writePages (rivalA (A := A))) = some (writePages (initialA xs)) at eq
+    have bad : 41 = 0 := congrArg (fun p : Pages A => p.catalog.1.floor) (Option.some.inj eq)
+    cases bad
+
 theorem recoverA {front back : List (Core.Framed V)}
     (early : pageFrames HistoryA.basis HistoryA.openFrame 0 [row 1,row 2,row 3] = some front)
     (late : pageFrames HistoryA.basis HistoryA.openFrame 3 [row 4,row 5,row 6] = some back)

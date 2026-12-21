@@ -7,6 +7,13 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births and single-log coordinates.
 
+-- A reader retaining the verified delivery through three before trim can replay from birth to six.
+-- A reader opening the winning image through three needs only the complete linked delivery four through six.
+-- The two paths give the same directory for the same ordered records and interpretation.
+-- A partial response or a cursor inconsistent with the selected interval supplies no target image.
+-- Crash and restart preserve the named object projection, including absence.
+-- Neither a register entry nor a logical page opening establishes physical object availability.
+
 -- At genesis only erasures at or before an observed admission head apply, even at the first representable time.
 -- With an applied cut, an unmasked erase follows that head independently of the read cut and exclusive system cap.
 -- An ordinary event must also be through the read cut and strictly below the cap.
