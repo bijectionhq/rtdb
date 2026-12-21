@@ -242,18 +242,28 @@ theorem replay_piece_iff (a b : NativeOrdinal) (x y : Key) (s t lo hi : Int)
       have gap := unpositioned_first tx.property.1 x s i.val i.isLt j.val op next
       rw [Event.earlier_sound] at gap
       simp [positionedEvent, Event.time, Event.ordinal] at gap
-      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_lt gap, Nat.ne_of_gt gap]
+      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_lt gap]
   | operation tx i =>
     cases b with
     | commit j =>
       have gap := unpositioned_first tx.property.1 y t j.val j.isLt i.val next op
       rw [Event.earlier_sound] at gap
       simp [positionedEvent, Event.time, Event.ordinal] at gap
-      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_lt gap, Nat.ne_of_gt gap]
+      simp [NativeOrdinal.event, positionedEvent, Nat.ne_of_gt gap]
     | operation ty j =>
       have pair := positionedEvent_sound tx.property.1 ty.property.1 i.isLt j.isLt x y s t op next
       simp only [Event.ordinal, positionedEvent] at pair
       simp only [NativeOrdinal.event, positionedEvent, Prod.mk.injEq, Coord.mk.injEq,
         NativeOrdinal.operation.injEq, pair, Subtype.ext_iff, Fin.ext_iff, and_assoc]
+
+/-- Equality of event coordinates recovers both the time and the full
+tagged ordinal, even when the keys and operation payloads differ. -/
+theorem NativeOrdinal.event_sound (a b : NativeOrdinal) (x y : Key) (s t : Int)
+    (op next : Operation Value) :
+    (a.event x s op).coord = (b.event y t next).coord ↔ s = t ∧ a = b := by
+  have key : (b.event y t next).coord = (b.event x t next).coord := by cases b <;> rfl
+  rw [key]
+  simpa only [Prod.mk.injEq, true_and, and_true] using
+    replay_piece_iff a b x x s t 0 0 op next
 
 end RTDB.Core.Temporal

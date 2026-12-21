@@ -346,7 +346,7 @@ theorem missing_unpaid_blocks (current : BirthReleaseCheck) (stored settled : Na
     rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp paid key named) with present | done
     · exact .inl (List.mem_filter.mpr ⟨named, present⟩)
     · exact .inr done
-  · contradiction
+  · cases release
 
 theorem late_reader_blocks (stored settled : Nat → Bool) (recorded : List Nat) :
     reviewPending ⟨true, true, false, true⟩ stored settled recorded (.ok true) = .ok false := by
@@ -384,7 +384,7 @@ theorem pending_birth_custody (initial current : BirthReleaseCheck)
     rcases paid key named with kept | done
     · exact .inr (batch_kept_witnesses _ pages objects hits key kept)
     · exact .inl done
-  · contradiction
+  · cases released
 
 /-- `collect_disposal` reaches `disposal_pending`, `sweep_disposed` and `forget_ended` only when phase one left
 nothing pending or, short-circuited after it, the leaf's birth release holds. -/

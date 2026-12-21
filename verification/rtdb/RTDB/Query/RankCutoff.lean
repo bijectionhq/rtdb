@@ -896,7 +896,8 @@ theorem spatial_interval (key : Nat) (ranges : List (Nat × Nat))
         obtain ⟨s, member, inside⟩ := List.any_eq_true.mp hit
         exact (Nat.not_le_of_lt (Nat.lt_of_le_of_lt reaches (later s member)))
           (of_decide_eq_true inside).1
-      simp [List.dropWhile, before, reaches, miss]
+      rw [List.any_cons, miss]
+      simp [List.dropWhile, before, reaches]
 
 /-- The non-disjoint topology evaluator resolves empty operands before
 the nonempty matrix. Only equality accepts a pair of empty shapes. -/

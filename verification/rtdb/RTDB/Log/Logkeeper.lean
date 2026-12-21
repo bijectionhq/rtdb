@@ -988,12 +988,13 @@ section Physical
 open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Ideal.WalRestart
 
 /-- The selected active file comes from the manifest-relative interval.
-No independent name, scan result or promise of a successful open is needed.
+File sync and directory sync are the successful publication case. No independent
+name, scan result or promise of a successful open is needed.
 The singleton projection is used only after all predecessor checks. -/
 theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
     (files : List (WalNamespace.Segment State)) (f : WalNamespace.Segment State) (index : Nat) :
     let scan := WalNamespace.openInterval cut images (files ++ [f])
-    (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true index) =
+    (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true index) =
       scan.map (fun _ => Receipt.bodyAt f.codec f.disk index 24) := by
   dsimp only
   cases h : WalNamespace.openInterval cut images (files ++ [f]) with
@@ -1018,6 +1019,17 @@ theorem interval_open {State : Type} (cut : Nat) (images : List Nat)
         · contradiction
     obtain ⟨_, finalScan⟩ := tail files (cut + 1) (WalNamespace.interval_scan h)
     simp [Receipt.reopen_active, finalScan]
+
+/-- Even a successful manifest scan cannot expose a ticket if either
+publication barrier failed. The scan itself need not have succeeded. -/
+theorem interval_barrier_failed {State : Type} (cut : Nat) (images : List Nat)
+    (files : List (WalNamespace.Segment State)) (f : WalNamespace.Segment State) (index : Nat)
+    (syncOk directory : Bool) (lost : syncOk = false ∨ directory = false) :
+    let scan := WalNamespace.openInterval cut images (files ++ [f])
+    (scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f syncOk directory index) = none := by
+  dsimp only
+  cases WalNamespace.openInterval cut images (files ++ [f]) <;>
+    simp [Receipt.barrier_failed _ f index syncOk directory lost]
 
 /-- The claimant supplies the original Accepted event through the decoder.
 Its queue push determines the change at the recovered ordinal even when
@@ -1044,7 +1056,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (sent : (fact.seg, batch) ∈ accepted sentBody) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
     let scan := WalNamespace.openInterval cut images (files ++ [f])
-    let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
+    let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
     (∀ bytes, opened = some (some bytes) → (fact.seg, batch) ∈ accepted bytes) ∧
     Receipt.reload true none sentBody x opened =
       scan.map (fun _ => some (Receipt.read true x)) ∧
@@ -1060,7 +1072,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
           claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false)) := by
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
   let scan := WalNamespace.openInterval cut images (files ++ [f])
-  let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true (prior.length + n)
+  let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
   have exactBody := (Receipt.ticket_reload (expected := cut + 1 + files.length)
     f ordered earlier extent writes power released false x).2.1
   have physical : opened = scan.map (fun _ => some sentBody) := by

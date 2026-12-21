@@ -578,12 +578,13 @@ theorem escrow_replace_ceiling (table : Core.TableRef) (time : Core.Time) (span 
     (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V))
     (iid : Core.Iid) (value : V) (limit opening : Int) :
     let old := escrowTotal units (rows.filter (fun r => decide (r.1 = iid)))
-    let prefix := escrowTotal units rows - opening - old + units value
+    let delta := escrowTotal units rows - opening - old + units value
     (∃ next, (escrowEdit table time rows (.put table iid span value)).map (escrowTotal units) =
       some next ∧ escrowTotal units rows < next ∧ limit < next) ↔
-      old < units value ∧ limit - prefix < opening := by
-  dsimp only
-  rw [escrow_replace_crosses table time span live units rows iid value limit]
+      old < units value ∧ limit - delta < opening := by
+  have crosses := escrow_replace_crosses table time span live units rows iid value limit
+  dsimp only at crosses ⊢
+  rw [crosses]
   omega
 
 /-- The signed split written by judge_bound includes the minimum Int64.
