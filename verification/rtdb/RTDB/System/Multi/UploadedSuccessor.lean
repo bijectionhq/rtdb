@@ -186,6 +186,64 @@ theorem open_received {P : Type} (h : Decoded x)
     rw [found]
     exact missing
 
+/-- Refetch at the observed scope with the optional sealed pin. Read
+independently supplied page and file media, not a reconstruction from the
+winner. The surviving page bundle must correspond to this exact tree.
+A different generation at the right file name fails on digest mismatch.
+Equal digests alone do not identify a generation. -/
+theorem surviving_media {P : Type} (h : Decoded x)
+    (sample : _root_.Logkeeper.RegisterObservation.Scope Nat) (pin : Option (List R))
+    (current : sample = RegisterObservation.scope x)
+    (pinned : pin = none ∨ pin = some x.candidate.ref.root)
+    (admits : policy.admits x.db x.candidate.evidence 11 x.seal.chain)
+    (named : x.digest x.written ≠ noRoot) (received : x.candidate.ref ∈ keys)
+    (floor : Nat) (held : floor ≤ 11) (decode : Bytes → Option P)
+    (pages : Option (CheckpointPages Nat)) (objects : Nat → Option Bytes) :
+    let pointer := _root_.Logkeeper.RegisterObservation.observe
+      (RegisterObservation.scope x) sample (winner x)
+      (fun _ => RegisterObservation.carried x.object pin) x.candidate.ref
+    let d := receiver pointer (durable x mark₆ pending) keys
+    let t := tree x.db 11 1 x.file
+    let read := fun header => pages.bind fun media =>
+      RootOpening.openAt x.tag x.hash x.enc decode x.db 11 x.base.mask floor
+        (winner x) media objects header
+    Transfer d policy x.digest noRoot x.candidate x.object ∧
+    (pages = none → RootOpening.selected d x.candidate.ref read = none) ∧
+    (pages = some (checkpointPages x.hash x.enc t) →
+      ∀ bytes, objects x.file.name = some bytes →
+        (x.hash bytes ≠ x.file.digest → RootOpening.selected d x.candidate.ref read = none) ∧
+        (x.hash bytes = x.file.digest → ∀ p, decode bytes = some p →
+          Opens d policy x.digest noRoot x.candidate read (t, [p]))) := by
+  intro pointer d t read
+  have transfer : Transfer d policy x.digest noRoot x.candidate x.object :=
+    (RegisterObservation.refetch x h sample pin policy noRoot admits named
+      (firstStore x mark₆) [] [] pending (by simp) keys).2 ⟨current, pinned, received⟩
+  have selected : RootOpening.selected d x.candidate.ref read = read x.written := by
+    unfold RootOpening.selected
+    rw [transfer.selected] <;> rfl
+  refine ⟨transfer, ?_, ?_⟩
+  · intro missing
+    rw [selected]
+    simp [read, missing]
+  intro present bytes found
+  have one : required t = [x.file] := rfl
+  constructor
+  · intro stale
+    have restored := pages_roundtrip x.hash x.enc t
+    unfold rootDigest at restored
+    rw [selected]
+    simp [read, present, RootOpening.openAt, restored, one, RootOpening.readFile, found, stale]
+  · intro digest p decoded
+    have won : winner x = some x.written.catalog :=
+      (RegisterObservation.transition x h).2.2.2.2.2
+    apply transfer.opened
+    unfold read
+    rw [present]
+    exact RootOpening.read_written (tag := x.tag) (hash := x.hash) (enc := x.enc)
+      (h := x.written) (t := t) (f := x.file) (files := objects) (decode := decode)
+      (db := x.db) (through := 11) (mask := x.base.mask) (floor := floor)
+      rfl rfl (Nat.min_le_right x.mark 11) held won rfl rfl one digest.symm found decoded
+
 end
 
 end RTDB.System.Multi.UploadedSuccessor

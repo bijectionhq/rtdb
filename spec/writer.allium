@@ -961,6 +961,7 @@ rule FlushOnBytesOrAge {
     -- A replacement completes a root request only from the delivered object under the exact selected reference.
     -- The certified reference and fetched header carry the last masking position sampled at upload clipped to the cut, independently of the erase ledger refresh.
     -- With that same root and its pages, omission of a required file still prevents opening the catalog.
+    -- A replacement still needs surviving catalog pages and the file bytes must match the digest in the restored descriptor.
     -- A lost reply to that edit does not remove a durable winner, and a pending object cannot replace the incumbent.
     -- A tag conflict requires recomputing the projection against the newly read register, preserving a competing winner at the same required cut.
     -- A delayed success cannot replace the current publication check against the carried catalog and any sealed object identity in that register.
