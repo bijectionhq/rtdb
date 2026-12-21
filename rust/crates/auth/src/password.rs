@@ -48,11 +48,14 @@ impl PasswordHash {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
     }
 
-    /// Derives an Argon2id v19 PHC hash with 64 MiB, three iterations, one lane and a random 16-byte salt.
+    /// Derives an Argon2id v19 PHC hash with a 16-byte salt.
+    /// Only deterministic simulations use the smaller work factor and a seeded salt.
     pub fn argon2id(password: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let _reservation = memory.reserve(65536 * 1024)?;
-        let params = Params::new(65536, 3, 1, Some(32)).map_err(hash_error)?;
-        let salt = if is_deterministic_thread() {
+        let simulation = is_deterministic_thread();
+        let (memory_kib, iterations) = if simulation { (64, 1) } else { (65536, 3) };
+        let params = Params::new(memory_kib, iterations, 1, Some(32)).map_err(hash_error)?;
+        let _reservation = memory.reserve(params.m_cost() as usize * 1024)?;
+        let salt = if simulation {
             SaltString::encode_b64(&simulation_salt()).map_err(hash_error)?
         } else {
             SaltString::generate(&mut OsRng)
@@ -253,12 +256,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn production_argon2id_uses_64_mib_three_passes_and_one_lane() {
+        assert!(!is_deterministic_thread());
+        let memory = MemoryBudget::new(64 << 20);
+        let hash = PasswordHash::argon2id("pw", &memory).unwrap();
+        assert!(hash.encoded().starts_with("$argon2id$v=19$m=65536,t=3,p=1$"));
+        let parsed = argon2id_hash(hash.encoded()).unwrap();
+        assert_eq!(parsed.hash.unwrap().as_bytes().len(), 32);
+        assert_eq!(memory.peak_bytes(), 64 << 20);
+        assert_eq!(hash.verification_bytes().unwrap(), 64 << 20);
+    }
+
+    #[test]
     fn password_salts_and_cache_keys_replay_only_inside_the_seeded_scope() {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let draw = || {
             DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().block_on(async {
-                let argon = PasswordHash::argon2id("pw", &MemoryBudget::new(64 << 20)).unwrap();
+                let memory = MemoryBudget::new(64 << 10);
+                let argon = PasswordHash::argon2id("pw", &memory).unwrap();
+                assert!(argon.encoded().starts_with("$argon2id$v=19$m=64,t=1,p=1$"));
+                assert_eq!(argon.verification_bytes().unwrap(), 64 << 10);
+                assert!(argon.verify("pw", &memory).unwrap());
+                assert!(!argon.verify("wrong", &memory).unwrap());
                 let bcrypt = PasswordHash::bcrypt("pw").unwrap();
                 let first = PasswordAdmission::new([&argon]).unwrap();
                 let second = PasswordAdmission::new([&argon]).unwrap();
