@@ -2258,6 +2258,34 @@ theorem window_fresh (s : State A) (t : Turn A)
         simp only [Time, Int.ofNat_eq_natCast] at *
         omega
 
+/-- Once the writer has checked its window, a fresh lookup needs only
+the absence of a row at this predecessor. Retention cannot expire a
+nonexistent body. Unavailable or lagging readers are outside this rule. -/
+theorem miss_iff_vacant_of_window (s : State A) (t : Turn A)
+    (valid : checkWindow s t = .valid) (duration : Nat) :
+    observe s (.retry t.request) duration true true = .miss ↔
+      s.rows t.request.slot = none := by
+  constructor
+  · intro miss
+    have empty := (miss_vacant _ _ _ miss).2
+    cases row : s.rows t.request.slot with
+    | none => rfl
+    | some _ => simp [row] at empty
+  · intro empty
+    have live : reached s.floor t.request.slot.horizon = false := by
+      cases horizon : t.request.slot.horizon with
+      | none => cases s.floor <;> rfl
+      | some h =>
+        cases floor : s.floor with
+        | none => rfl
+        | some lo =>
+          have future : ¬ h ≤ lo := by
+            intro expired
+            have past : h ≤ max t.sample lo := Int.le_trans expired (Int.le_max_right _ _)
+            simp [checkWindow, horizon, floor, past] at valid
+          simp [reached, future]
+    simp [observe, Query.slot, live, empty]
+
 /-- The append boundary is a ready, unjoined miss with a valid window
 and a recorded result. The application patch is absent from this test.
 The producer still has to justify that result and its selected operations. -/
