@@ -24,6 +24,8 @@
 //! 5. Concurrent pipelined sessions racing healthy fragmented clients against resetting and
 //!    malformed clients, plus bit-for-bit deterministic replay verification.
 
+include!("support/allocator.rs");
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
