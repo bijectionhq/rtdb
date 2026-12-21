@@ -474,7 +474,8 @@ impl Replica {
                 let until = monotonic.now().saturating_add(LOG_POLL);
                 log.wait_after(applied, until).await
             };
-            tokio::select! {
+            // Only a verified push can request a specific LSN. Other wakeups ask for the log head.
+            let request = tokio::select! {
                 biased;
                 command = self.commands.recv() => match command {
                     None => return,
@@ -486,79 +487,69 @@ impl Replica {
                         let result = self.progress().await;
                         self.publish().await;
                         let _ = reply.send(result);
+                        continue;
                     }
                     Some(ReplicaCommand::CutEvidence { position, wait_acknowledged, reply }) => {
                         let result = self.services.archive.follower_cut_evidence(&self.follower, position, wait_acknowledged).await;
                         let _ = reply.send(result);
+                        continue;
                     }
                     Some(ReplicaCommand::AttachPush(subscription)) => {
                         self.push = Some(subscription);
+                        continue;
                     }
                 },
                 changed = self.certified.changed(), if following && retry_at.is_none() => {
                     if changed.is_err() { return; }
                     let position = *self.certified.borrow_and_update();
-                    // A read index is a basis, not a segment LSN. Only the normal
-                    // authenticated log fold can advance the published prefix.
-                    if !self.applied.borrow().admits(position) {
-                        self.catch_up_and_publish(None, &mut retry_at).await;
-                    }
+                    // A read index is a basis, not a segment LSN.
+                    if self.applied.borrow().admits(position) { continue; }
+                    Ok(None)
                 }
                 push_event = recv_push(&mut self.push), if following && self.push.is_some() => {
                     retry_at = None;
                     match push_event {
-                        PushRecv::Batch(notification) => {
-                            let coalesced = match &mut self.push {
-                                Some(sub) => sub.try_coalesce_after(notification),
-                                None => PushRecv::Batch(notification),
-                            };
-                            match coalesced {
-                                PushRecv::Batch(batch) => self.apply_push_notification(batch, &mut retry_at).await,
-                                PushRecv::Lagged { skipped } => {
-                                    tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
-                                    self.catch_up_and_publish(None, &mut retry_at).await;
+                        PushRecv::Batch(batch) => {
+                            let log = self.follower.db_log();
+                            let segment = log.seat().map(|seat| seat.segment().id);
+                            match batch.verify_for(DatabaseId::from(log.database), segment, applied) {
+                                PushVerdict::TargetFetch { lsn } => Ok(Some(lsn)),
+                                PushVerdict::SegmentChanged { .. } => Ok(None),
+                                PushVerdict::AlreadyApplied => continue,
+                                PushVerdict::Rejected(reason) => {
+                                    tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
+                                    continue;
                                 }
-                                PushRecv::Closed => self.push = None,
                             }
                         }
                         PushRecv::Lagged { skipped } => {
                             tracing::debug!(skipped, "Replica push stream lagged; falling back to Logkeeper catch-up");
-                            self.catch_up_and_publish(None, &mut retry_at).await;
+                            Ok(None)
                         }
-                        PushRecv::Closed => self.push = None,
-                    }
-                }
-                waited = next_record, if following => {
-                    retry_at = None;
-                    match waited {
-                        Ok(()) => self.catch_up_and_publish(None, &mut retry_at).await,
-                        Err(error) => {
-                            if self.handle_catch_up_error(error, &mut retry_at) {
-                                self.settle_served().await;
-                            }
-                            self.publish().await;
+                        PushRecv::Closed => {
+                            self.push = None;
+                            continue;
                         }
                     }
                 }
+                waited = next_record, if following => waited.map(|()| None),
+            };
+            let result = match request {
+                Ok(target) => self.catch_up(target).await,
+                Err(error) => Err(error),
+            };
+            // Only a following turn reaches here, so a fence ends this segment exactly once.
+            retry_at = None;
+            if let Err(error) = result {
+                if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
+                    self.ended = true;
+                    self.settle_served().await;
+                } else if self.follower.regressed().is_none() {
+                    tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+                    retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
+                }
             }
-        }
-    }
-
-    async fn apply_push_notification(&mut self, notification: PushBatchNotification, retry_at: &mut Option<Tick>) {
-        let expected_db = DatabaseId::from(self.follower.db_log().database);
-        let current_segment = self.follower.db_log().seat().map(|seat| seat.segment().id);
-        let applied = self.follower.position();
-        match notification.verify_for(expected_db, current_segment, applied) {
-            PushVerdict::TargetFetch { lsn } => {
-                self.catch_up_and_publish(Some(lsn), retry_at).await;
-            }
-            PushVerdict::SegmentChanged { .. } => {
-                self.catch_up_and_publish(None, retry_at).await;
-            }
-            PushVerdict::AlreadyApplied => {}
-            PushVerdict::Rejected(reason) => {
-                tracing::debug!(?reason, "Ignored unverified or mismatched replica push notification");
-            }
+            self.publish().await;
         }
     }
 
@@ -576,40 +567,18 @@ impl Replica {
         }
     }
 
-    async fn catch_up_and_publish(&mut self, target: Option<Lsn>, retry_at: &mut Option<Tick>) {
-        let caught_up = match target {
-            Some(lsn) => {
-                if rtdb_effects::buggify!("database::delay_target_fetch") {
-                    rtdb_effects::yield_now().await;
-                }
-                let targeted = self.follower.catch_up_to(lsn).await.map(drop);
-                match targeted {
-                    Ok(()) => Ok(()),
-                    Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) || self.follower.regressed().is_some() => Err(error),
-                    Err(_) => self.follower.catch_up_head().await.map(drop),
-                }
+    async fn catch_up(&mut self, target: Option<Lsn>) -> Result<()> {
+        if let Some(lsn) = target {
+            if rtdb_effects::buggify!("database::delay_target_fetch") {
+                rtdb_effects::yield_now().await;
             }
-            None => self.follower.catch_up_head().await.map(drop),
-        };
-        if let Err(error) = caught_up
-            && self.handle_catch_up_error(error, retry_at)
-        {
-            self.settle_served().await;
+            let targeted = self.follower.catch_up_to(lsn).await.map(drop);
+            let Err(error) = targeted else { return Ok(()) };
+            if error.is(&Kind::Conflict(ConflictKind::Fenced)) || self.follower.regressed().is_some() {
+                return Err(error);
+            }
         }
-        self.publish().await;
-    }
-
-    /// Answers whether the followed segment was fenced just now.
-    fn handle_catch_up_error(&mut self, error: Anomaly, retry_at: &mut Option<Tick>) -> bool {
-        if error.is(&Kind::Conflict(ConflictKind::Fenced)) {
-            let fenced_now = !self.ended;
-            self.ended = true;
-            return fenced_now;
-        } else if self.follower.regressed().is_none() {
-            tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
-            *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
-        }
-        false
+        self.follower.catch_up_head().await.map(drop)
     }
 
     /// Catches up to the log head now and answers the writer head's basis and stream version. A fenced log still
@@ -790,7 +759,10 @@ impl ReplicaHandle {
 
 async fn recv_push(push: &mut Option<PushSubscription>) -> PushRecv {
     match push.as_mut() {
-        Some(sub) => sub.recv().await,
+        Some(sub) => match sub.recv().await {
+            PushRecv::Batch(first) => sub.try_coalesce_after(first),
+            event @ (PushRecv::Lagged { .. } | PushRecv::Closed) => event,
+        },
         None => std::future::pending().await,
     }
 }
@@ -999,6 +971,21 @@ mod tests {
         let PushRecv::Batch(first) = sub.recv().await else { panic!("expected first batch") };
         assert_eq!(first.lsn, Lsn(1));
         assert_eq!(sub.try_coalesce_after(first), PushRecv::Batch(push_notification(db, 3, 2, 6)));
+    }
+
+    #[tokio::test]
+    async fn a_lag_wakes_replay_before_the_retained_burst_and_close() {
+        let db = DatabaseId::from_log_number(42);
+        let feed = ReplicaPushFeed::new(2);
+        let mut push = Some(feed.subscribe());
+        for lsn in [1, 4, 3] {
+            feed.publish(push_notification(db, 1, 1, lsn));
+        }
+        drop(feed);
+
+        assert_eq!(recv_push(&mut push).await, PushRecv::Lagged { skipped: 1 });
+        assert_eq!(recv_push(&mut push).await, PushRecv::Batch(push_notification(db, 1, 1, 4)));
+        assert_eq!(recv_push(&mut push).await, PushRecv::Closed);
     }
 
     #[test]
