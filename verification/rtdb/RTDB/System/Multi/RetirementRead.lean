@@ -159,5 +159,76 @@ theorem protected_read {P : Type} (auth : Authorization run db census)
   exact ⟨transfer, (authorized_path auth transfer).tail loss, absent, present,
     next, j, take, due, obj, hj, fun p lo hi => ⟨reached p lo hi, tail p lo hi⟩⟩
 
+open _root_.Logkeeper.Ideal.WalNamespace _root_.Logkeeper.Ideal.WalRestart
+open _root_.Logkeeper.Keeper.Checkpoint
+
+private theorem note_bound (notes : List Nat) (base : Nat) (start : base ≤ 14)
+    (bound : ∀ n ∈ notes, n ≤ 14) : seen base notes ≤ 14 := by
+  induction notes generalizing base with
+  | nil => exact start
+  | cons n rest ih =>
+    exact ih (max base n) (Nat.max_le.mpr ⟨start, bound n List.mem_cons_self⟩)
+      (fun m mem => bound m (List.mem_cons_of_mem _ mem))
+
+/-- Lose voter two and reopen voter one. Its last append at fifteen
+piggybacked fourteen. X-3 still has to identify the slot's captured and
+opened notes, including any complete extra frames. No correspondence
+between a WAL generation number and a database position is used. -/
+theorem surviving_restart {State : Type} (auth : Authorization run db census)
+    {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
+    {policy : RootPolicy Nat (List R)} {noRoot : List R}
+    (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object)
+    {files : List (Segment State)} {old live : Segment State}
+    (present : old ∈ files) (protectedName : live ∈ files)
+    (pins : Pins) (cut floor feed : Nat)
+    (lo : pins.base.bounds.1 < old.codec.generation) (hi : old.codec.generation ≤ cut)
+    (later : cut < live.codec.generation)
+    (floors : pins.edits.all (floorCovered pins.required) = true)
+    (orderedFiles : files.Pairwise (fun a b => a.codec.generation < b.codec.generation))
+    (noted : 14 ∈ files.flatMap Segment.synced)
+    (captured : ∀ n ∈ (covered cut files).flatMap Segment.synced, n ≤ 14)
+    (writes : protectedWrites (retained cut files))
+    (isFloor : Nat → Bool) (heads : List SelectedHead)
+    (check : Option (NamedCut × Nat × Nat))
+    (reply : Option (NamedCut × (Nat × Nat) × List SelectedHead)) :
+    let x := run.input
+    let s := wipe x 2
+    let reads := expectedReads pins (cut, floor, feed)
+    let dir := fun stage tail => afterCleanup pins.base.bounds.1 cut stage floor feed pins
+      (some reads) (keepUnconfirmed (.removed old.codec.generation tail)) files
+    let final := dir .parentSynced (.barrier true)
+    old ∈ dir .renamed (.barrier true) ∧ old ∈ dir .parentSynced .interrupted ∧
+    old ∈ dir .parentSynced (.barrier false) ∧ old ∉ final ∧ live ∈ final ∧
+    ∀ opened, reopenSelected isFloor reads.beforeUnlink.1 reads.beforeUnlink.2 heads check reply
+        final = some opened → (∀ n ∈ opened, n ≤ 14) →
+      let recovered := seen (seen 0 ((covered cut files).flatMap Segment.synced)) opened
+      let t := reopened s 1 2 recovered
+      Steps HistoryA.hash [] (through15 x.row x.first x.data x.suffix) t ∧
+      t.cseen 1 2 = 14 ∧ CheckpointCovers HistoryA.hash [] t 11 ∧
+      ¬ SegmentOpenable t 2 11 ∧ ∀ p, 12 ≤ p → p ≤ 15 →
+        MemberHolds t 1 2 p ∧ SegmentOpenable t 2 p := by
+  intro x s reads dir final
+  have stamp : 14 ≤ seen 0 (files.flatMap Segment.synced) := by
+    obtain ⟨left, right, eq⟩ := List.append_of_mem noted
+    rw [eq, seen, List.foldl_append, List.foldl_cons]
+    exact Nat.le_trans (Nat.le_max_right _ _)
+      (seen_extends (max (left.foldl max 0) 14) [] right)
+  obtain ⟨delay, interrupt, pending, gone, kept, boot⟩ :=
+    retired_restart (H := HistoryA.hash) (d0 := []) s 1 2 0 14 present protectedName
+      pins cut floor feed lo hi later floors orderedFiles stamp writes isFloor heads check reply
+  refine ⟨delay, interrupt, pending, gone, kept, ?_⟩
+  intro opened scan bounded recovered t
+  have upper : recovered ≤ 14 := note_bound opened _ (note_bound _ 0 (Nat.zero_le _) captured) bounded
+  have visible : s.cseen 1 2 = 14 := rfl
+  obtain ⟨restart, lower⟩ := boot opened scan (Nat.le_trans upper (Nat.le_of_eq visible.symm))
+  obtain ⟨loss, cover, direct, _⟩ := one_loss x auth.permission.handoff received 2 (by decide)
+  have read : t.cseen 1 2 = recovered := rfl
+  refine ⟨((authorized_path auth received).tail loss).tail restart,
+    Nat.le_antisymm (Nat.le_trans read.le upper) lower, cover.step restart,
+    fun bad => (direct.mp bad) rfl, ?_⟩
+  intro p low high
+  have holds : MemberHolds t 1 2 p := ⟨rfl, rfl, low, high⟩
+  exact ⟨holds, rfl, ⟨2, rfl⟩, liveGen, rfl, 1, by decide, holds⟩
+
 end
 end RTDB.System.Multi.PhysicalRetirement
