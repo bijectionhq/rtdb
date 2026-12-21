@@ -5,7 +5,7 @@ use rtdb_catalog::Admission;
 use rtdb_fold_persisted::index::sql::{captured_router_sections, captured_target};
 use rtdb_format::{derived::{IndexDeclaration, KindId}, vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components}};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext};
 use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};
 use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
 use rtdb_value::{
@@ -51,7 +51,8 @@ impl IndexReader for VectorReader {
         let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), partition.memory)?;
         let now = partition.index_clock();
 
-        let limits_match_cut = partition.bounds.system_time.is_point()
+        let limits_match_cut = matches!(partition.population, IndexPopulation::Unfiltered(_))
+            && partition.bounds.system_time.is_point()
             && partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower())
             && partition.bounds.valid_time.is_point()
             && !read.snapshot().has_overlays();
@@ -177,17 +178,25 @@ impl CalibratedProbe<'_> {
             }
             let range = prefix_range(vector_cell_prefix(&id.scope.place, id.staged_at.0, &cell.path));
             for entry in entries(&view, &range, partition.bounds, now) {
-                let distance = score(entry, self.exact)?;
-                let iid = Iid(entry.version.iid);
-                if !candidates.contains(iid) {
-                    first_page.observe(distance);
-                }
                 check_cancellation(partition)?;
-                candidates.insert(iid, distance_key(distance), 0)?;
+                observe_candidate(
+                    partition.population, candidates, &mut first_page, Iid(entry.version.iid), score(entry, self.exact)?,
+                )?;
             }
         }
         Ok(())
     }
+}
+
+fn observe_candidate(
+    population: IndexPopulation, candidates: &mut OrderedCandidates, first_page: &mut FirstPageRecall,
+    iid: Iid, distance: f64,
+) -> Result<()> {
+    // Keep ordered window boundaries stable even when resolution skips this IID.
+    if candidates.insert(iid, distance_key(distance), 0)? && population.may_contain(iid) {
+        first_page.observe(distance);
+    }
+    Ok(())
 }
 
 fn sql_lower_bound(router_bound: f64) -> f64 {
@@ -200,6 +209,28 @@ fn sql_lower_bound(router_bound: f64) -> f64 {
 mod tests {
     use super::*;
     use rtdb_index::{projection::{VersionId, binary_code}, section::{Sign, Summary}};
+
+    #[test]
+    fn only_distinct_in_range_nominations_pay_for_the_sql_prefix() {
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut candidates = OrderedCandidates::new(Direction::ASC_NULLS_LAST, &memory).unwrap();
+        let iid = |n| Iid([n; 16]);
+        let population = IndexPopulation::Unfiltered(Some((iid(2), iid(4))));
+        let mut page = FirstPageRecall::new(2);
+        for (id, distance) in [(1, 0.0), (5, 0.1), (2, 0.3), (2, 0.2)] {
+            observe_candidate(population, &mut candidates, &mut page, iid(id), distance).unwrap();
+        }
+        assert_eq!(candidates.len(), 3);
+        assert!(!page.certifies(0.5));
+        observe_candidate(population, &mut candidates, &mut page, iid(4), 0.25).unwrap();
+        assert!(!page.certifies(0.3));
+        assert!(page.certifies(0.31));
+        let IndexAnswer::Ordered(stream) = candidates.finish() else { panic!("expected ordered bounds") };
+        use futures::{TryStreamExt, executor::block_on};
+        let rows = block_on(stream.try_collect::<Vec<_>>()).unwrap();
+        assert_eq!(rows.iter().map(|row| row.iid).collect::<Vec<_>>(), [iid(1), iid(5), iid(2), iid(4)]);
+        assert_eq!(*rows[2].bound.key(), distance_key(0.2));
+    }
 
     #[test]
     fn signed_sql_vector_ranking_keeps_float64_precision_and_certifies_only_strict_bounds() {

@@ -1552,6 +1552,114 @@ theorem ProbeLeaves.covers {distance : α → Nat} {rows : List α} {bound : Nat
     · intro c hc
       exact (List.mem_append.mp hc).elim (lb c) (rb c)
 
+/-- A traversal cannot manufacture extra witnesses, even in a leaf
+disconnected from the probe's own branch. -/
+theorem ProbeLeaves.source {distance : α → Nat} {rows : List α} {bound : Nat}
+    {cells : List (Nat × List α)} (walk : ProbeLeaves distance rows bound cells) :
+    ∀ cell ∈ cells, ∀ x ∈ cell.2, x ∈ rows := by
+  induction walk with
+  | leaf rows bound =>
+    intro cell member
+    obtain rfl := List.mem_singleton.mp member
+    exact fun _ hx => hx
+  | split rows bound left right upper ls rs estimate lo hi ihl ihr =>
+    intro cell member x hx
+    rcases List.mem_append.mp member with l | r
+    · exact (List.mem_filter.mp (ihl cell l x hx)).1
+    · exact (List.mem_filter.mp (ihr cell r x hx)).1
+
+/-- The current probe order supplies the frontier. Rounding toward
+zero can only weaken this nonnegative lower bound. -/
+theorem current_probe_frontier (first : Nat × List α) (rest : List (Nat × List α))
+    (slack : Nat) (sorted : (first :: rest).Pairwise (fun a b => a.1 ≤ b.1)) :
+    ∀ cell ∈ first :: rest, first.1 - slack ≤ cell.1 := by
+  intro cell member
+  apply Nat.le_trans (Nat.sub_le _ _)
+  rcases List.mem_cons.mp member with rfl | later
+  · exact Nat.le_refl _
+  · exact (List.pairwise_cons.mp sorted).1 cell later
+
+/-- A changed schedule may use any lower bound common to its current
+pending cells. Count distinct witnessed IIDs only inside the scan slice.
+Resolution returns every occurrence of each nominated IID. -/
+theorem scoped_probe_page {β : Type} (iid distance : α → Nat) (scope : Nat → Bool)
+    (project : α → β) (offset fetch bound : Nat) (ordered : List α)
+    (cells visited pending : List (Nat × List α)) (witnesses : List Nat)
+    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
+    (walk : ProbeLeaves distance ordered 0 cells)
+    (schedule : cells.Perm (visited ++ pending))
+    (frontier : ∀ cell ∈ pending, bound ≤ cell.1)
+    (distinct : witnesses.Nodup)
+    (observed : ∀ i ∈ witnesses, ∃ cell ∈ visited, ∃ x ∈ cell.2,
+      iid x = i ∧ distance x < bound)
+    (enough : offset + fetch ≤ (witnesses.filter scope).length) :
+    let selected := ordered.filter fun x => scope (iid x)
+    let opened := fun x => (visited.flatMap fun cell => cell.2.map iid).contains (iid x)
+    (((selected.filter opened).take (offset + fetch)).drop offset).map project =
+      ((selected.take (offset + fetch)).drop offset).map project := by
+  intro selected opened
+  have seen : ∀ cell ∈ visited, ∀ x ∈ cell.2, opened x = true := by
+    intro cell hc x hx
+    exact List.contains_iff_mem.mpr (List.mem_flatMap.mpr
+      ⟨cell, hc, List.mem_map.mpr ⟨x, hx, rfl⟩⟩)
+  have lower : ∀ x ∈ selected, opened x = false → bound ≤ distance x := by
+    intro x hx miss
+    obtain ⟨coverage, bounds⟩ := walk.covers (fun _ _ => Nat.zero_le _)
+    obtain ⟨cell, hc, entry⟩ := coverage x (List.mem_filter.mp hx).1
+    rcases List.mem_append.mp (schedule.mem_iff.mp hc) with done | later
+    · have := seen cell done x entry
+      simp [miss] at this
+    · exact Nat.le_trans (frontier cell later) (bounds cell hc x entry)
+  let hits := selected.filter fun x => opened x && decide (distance x < bound)
+  have subset : witnesses.filter scope ⊆ hits.map iid := by
+    intro i member
+    obtain ⟨witness, inside⟩ := List.mem_filter.mp member
+    obtain ⟨cell, hc, x, hx, key, wins⟩ := observed i witness
+    have source := walk.source cell (schedule.mem_iff.mpr (List.mem_append.mpr (.inl hc))) x hx
+    exact List.mem_map.mpr ⟨x, List.mem_filter.mpr
+      ⟨List.mem_filter.mpr ⟨source, by rw [key]; exact inside⟩,
+       Bool.and_eq_true_iff.mpr ⟨seen cell hc x hx, decide_eq_true wins⟩⟩, key⟩
+  have unique : (witnesses.filter scope).Nodup := distinct.sublist (by apply List.filter_sublist)
+  have count := Nat.le_trans enough (unique.length_le_of_subset subset)
+  rw [List.length_map] at count
+  rw [sql_vector_prefix distance opened bound (offset + fetch) selected (sorted.filter _) lower count]
+
+/-- A cover can nominate one IID many times in either traversal order.
+The residual still runs over the original occurrences, including aliases. -/
+theorem scoped_posting_projection {β : Type} (iid : α → Nat) (scope : Nat → Bool)
+    (keep : α → Bool) (project : α → β) (rows : List α) (postings reordered : List Nat)
+    (slots : List Nat) (load : Nat → Option (Except RTDB.Core.Temporal.ReadFailure Unit))
+    (schedule : postings.Perm reordered)
+    (coverage : ∀ x ∈ rows, scope (iid x) = true → keep x = true → iid x ∈ postings) :
+    let accepted := fun x => scope (iid x) && keep x
+    let candidates := (reordered.filter scope).eraseDups
+    (SearchVisibility.slotsReady load slots).map (fun _ =>
+      ((rows.filter fun x => candidates.contains (iid x)).filter accepted).map project) =
+      .ok ((rows.filter accepted).map project) ↔ ∀ i ∈ slots, load i = some (.ok ()) := by
+  intro accepted candidates
+  have same : (rows.filter fun x => candidates.contains (iid x)).filter accepted =
+      rows.filter accepted := by
+    apply (SearchVisibility.filter_exact_iff _ _ _).mpr
+    intro x hx pass
+    obtain ⟨inside, hit⟩ := Bool.and_eq_true_iff.mp pass
+    exact List.contains_iff_mem.mpr (List.mem_eraseDups.mpr (List.mem_filter.mpr
+      ⟨schedule.mem_iff.mp (coverage x hx inside hit), inside⟩))
+  rw [← SearchVisibility.slotsReady_iff load slots]
+  cases SearchVisibility.slotsReady load slots with
+  | error failure => simp [Except.map]
+  | ok unit => cases unit; simp [Except.map, same]
+
+theorem scoped_probe_controls :
+    let inside := fun i : Nat => decide (2 ≤ i ∧ i ≤ 4)
+    let rows := [1, 2, 2, 4]
+    ((rows.take 1).filter inside) = [] ∧
+    (rows.filter inside).take 1 = [2] ∧
+    ([1, 2, 2].filter inside).eraseDups.length = 1 ∧
+    ((rows.filter inside).drop 1).take 1 = [2] ∧
+    ([4, 2, 2].filter inside).eraseDups.length = 2 ∧
+    (List.min? [7, 1]) = some 1 ∧
+    (List.head? [7, 1]) = some 7 := by decide
+
 /-- Empty pending lists discharge exclusion vacuously. A nonempty
 suffix needs strict exclusion, even if a tie would fill the page. -/
 theorem routed_vector_exact (distance : α → Nat) (opened : α → Bool)

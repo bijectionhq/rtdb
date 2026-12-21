@@ -25,6 +25,11 @@ Each posting is identified by its version, partition values and cover key.
 A null location contributes no posting, and a non-null location without a derivable cover contributes a candidate for exact evaluation.
 The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
+`nominate` applies the same inclusive IID confinement as resolution to both cover and residual postings.
+A miss followed by a seam hit must still nominate the IID, while two hits need only one lookup.
+`RTDB.Query.scoped_posting_projection` preserves repeated resolved rows under reordered nominations and non-injective projection given in-scope coverage.
+Success requires every planned read slot, including when the residual rejects every row.
+The scan still visits the posting ranges, with at most one candidate set entry per in-scope IID.
 Signed sections use the shared file repair and erasure path.
 
 `SpatialImage::Tagged` posts a dedicated empty key, unlike null, which has no SQL posting.

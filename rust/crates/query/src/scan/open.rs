@@ -5,12 +5,12 @@ use futures::StreamExt;
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath};
-use rtdb_columnar::ColumnBatch;
+use rtdb_columnar::{BatchCursor, ColumnBatch};
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
-use rtdb_query_scan::side_index::{IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedEntry, OrderedStream, PartitionReadContext};
 
 use crate::{
     point_read::{
@@ -117,7 +117,13 @@ impl ScanCursor {
                 let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
                     .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
+                let population = if pushdowns.is_some() || !scan.predicates.is_empty() || scan.access.points().is_some() {
+                    IndexPopulation::Residual(confined)
+                } else {
+                    IndexPopulation::Unfiltered(confined)
+                };
                 let read_context = PartitionReadContext {
+                    population,
                     partition,
                     storage,
                     bounds,
@@ -135,8 +141,7 @@ impl ScanCursor {
                             stream,
                             buffered: None,
                             stream_exhausted: false,
-                            current_bound: None,
-                            pending_batches: VecDeque::new(),
+                            pending: None,
                             snapshot: snapshot.clone(),
                             storage: Arc::clone(storage),
                             scan: scan.clone(),
@@ -281,8 +286,7 @@ struct OrderedPartitionHead {
     stream: OrderedStream,
     buffered: Option<OrderedEntry>,
     stream_exhausted: bool,
-    current_bound: Option<OrderBound>,
-    pending_batches: VecDeque<ColumnBatch>,
+    pending: Option<(OrderBound, std::vec::IntoIter<ColumnBatch>)>,
     snapshot: Snapshot,
     storage: Arc<BufferPool>,
     scan: Scan,
@@ -295,14 +299,22 @@ struct OrderedPartitionHead {
     canonical_entity_iids: bool,
 }
 
+// Publish the window only after all of its reads succeed.
+async fn resolve_window(part: &mut impl BatchCursor) -> Result<std::vec::IntoIter<ColumnBatch>> {
+    let mut resolved = Vec::new();
+    while let Some(batch) = part.next_batch().await? {
+        resolved.push(batch);
+    }
+    Ok(resolved.into_iter())
+}
+
 #[async_trait]
 impl OrderedHeadSource for OrderedPartitionHead {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        if let Some(batch) = self.pending_batches.pop_front() {
-            if self.pending_batches.is_empty() {
-                self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
-            }
-            return Ok(Some(batch));
+        if let Some((_, batches)) = &mut self.pending {
+            let batch = batches.next();
+            if batches.len() == 0 { self.pending = None; }
+            return Ok(batch);
         }
         while !self.stream_exhausted {
             let mut window = BTreeSet::new();
@@ -316,9 +328,7 @@ impl OrderedHeadSource for OrderedPartitionHead {
                     self.stream_exhausted = true;
                     break;
                 };
-                if window_bound.is_none() {
-                    window_bound = Some(entry.bound.clone());
-                }
+                window_bound.get_or_insert(entry.bound);
                 window.insert(entry.iid);
             }
             if !self.stream_exhausted && self.buffered.is_none() {
@@ -327,10 +337,7 @@ impl OrderedHeadSource for OrderedPartitionHead {
                     None => self.stream_exhausted = true,
                 }
             }
-            if window.is_empty() {
-                self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
-                continue;
-            }
+            let Some(bound) = window_bound else { break; };
             let candidates = CandidateIids::from_set(window, &self.execution.context.memory)?;
             let mut read = partition_read(
                 self.scan.clone(),
@@ -345,29 +352,24 @@ impl OrderedHeadSource for OrderedPartitionHead {
             let mut part = PartitionScan::projected(
                 read, Arc::clone(&self.observation), Some(candidates), self.join_filter.clone(),
             );
-            while let Some(batch) = part.next_batch().await? {
-                self.pending_batches.push_back(batch);
+            let mut batches = resolve_window(&mut part).await?;
+            if let Some(first) = batches.next() {
+                if batches.len() != 0 { self.pending = Some((bound, batches)); }
+                return Ok(Some(first));
             }
-            if let Some(batch) = self.pending_batches.pop_front() {
-                self.current_bound = if self.pending_batches.is_empty() {
-                    self.buffered.as_ref().map(|entry| entry.bound.clone())
-                } else {
-                    window_bound
-                };
-                return Ok(Some(batch));
-            }
-            self.current_bound = self.buffered.as_ref().map(|entry| entry.bound.clone());
         }
-        self.current_bound = None;
         Ok(None)
     }
 
     fn remaining(&self) -> Option<OrderBound> {
-        (!self.is_exhausted()).then(|| self.current_bound.clone()).flatten()
+        match &self.pending {
+            Some((bound, _)) => Some(bound.clone()),
+            None => self.buffered.as_ref().map(|entry| entry.bound.clone()),
+        }
     }
 
     fn is_exhausted(&self) -> bool {
-        self.stream_exhausted && self.pending_batches.is_empty()
+        self.stream_exhausted && self.pending.is_none()
     }
 }
 
@@ -392,4 +394,29 @@ async fn open_point_path(
     }
     let path = AccessPathSelection::primary_path(scan);
     Ok((path, OpenedPartition::Primary))
+}
+
+#[cfg(test)]
+mod ordered_window_tests {
+    use super::*;
+    use rtdb_budget::memory::MemoryBudget;
+
+    struct Pages(std::vec::IntoIter<Result<ColumnBatch>>);
+
+    #[async_trait]
+    impl BatchCursor for Pages {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { self.0.next().transpose() }
+    }
+
+    #[tokio::test]
+    async fn a_late_window_failure_discards_every_earlier_batch() {
+        let memory = MemoryBudget::new(1 << 16);
+        let page = |rows| ColumnBatch::settled(vec![], rows, memory.reserve(256).unwrap());
+        let failure = invalid(crate::errors::SCAN_SIZE, "Window allocation failed");
+        let mut partial = Pages(vec![page(2), Err(failure)].into_iter());
+        assert!(matches!(resolve_window(&mut partial).await, Err(error) if error.code == crate::errors::SCAN_SIZE));
+        let mut complete = Pages(vec![page(2), page(1)].into_iter());
+        let batches = resolve_window(&mut complete).await.unwrap();
+        assert_eq!(batches.map(|batch| batch.len).collect::<Vec<_>>(), [2, 1]);
+    }
 }

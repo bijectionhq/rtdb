@@ -65,8 +65,26 @@ pub enum IndexAnswer {
     Ordered(OrderedStream),
 }
 
+/// Which signed nominations can witness a rank before row resolution.
+#[derive(Clone, Copy)]
+pub enum IndexPopulation {
+    Unfiltered(Option<(Iid, Iid)>),
+    /// A later filter can discard any nomination. Keep the full candidate stream.
+    Residual(Option<(Iid, Iid)>),
+}
+
+impl IndexPopulation {
+    pub fn may_contain(self, iid: Iid) -> bool {
+        match self {
+            Self::Unfiltered(range) | Self::Residual(range) =>
+                range.is_none_or(|(first, last)| first <= iid && iid <= last),
+        }
+    }
+}
+
 /// Passive read-time context handed to [`IndexReader::read`] for one captured partition.
 pub struct PartitionReadContext<'a> {
+    pub population: IndexPopulation,
     pub partition: &'a Partition,
     pub storage: &'a Arc<BufferPool>,
     pub bounds: TemporalBounds,

@@ -42,6 +42,11 @@ Pattern scoring falls back to document candidates because expansions can share a
 For V scored versions and I candidate IIDs the two maps need O(V + I) entries, charged before insertion.
 A missing or stale projection cannot certify an empty suffix.
 The ordered partition head retains its window bound while it has undelivered batches, then exposes the buffered next entry.
+`resolve_window` accumulates a private window until exhaustion, so a late failure drops the whole partial read.
+`OrderedPartitionHead::remaining` reads the bound from that pending window or directly from the buffered nomination.
+A queued nine can beat a delivered eight even when the next window starts at seven.
+The 64-IID limit bounds distinct nominations per window, with potentially many resolved batches and repeated visible pieces.
+The reader needs all those batch reservations through resolution and can refuse before returning any row.
 Both heap and sorted run call `batches::cutoff_precedes` on occurrence offset plus fetch, counting only resolved residual matches.
 For a parallel batch, `TopKHeap::push_batch` cuts each worker at that same width under the full SQL key followed by original input position.
 A worker can reject against the previous full heap when its worst row already beats the candidate.

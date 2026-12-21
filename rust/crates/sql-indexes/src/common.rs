@@ -210,13 +210,13 @@ impl OrderedCandidates {
 
     pub(crate) fn len(&self) -> usize { self.keys.len() }
 
-    pub(crate) fn contains(&self, iid: Iid) -> bool { self.keys.contains_key(&iid) }
-
-    pub(crate) fn insert(&mut self, iid: Iid, key: OwnedOrderKey, key_bytes: u64) -> Result<()> {
+    /// Only a new nomination supplies an additional distinct rank witness.
+    pub(crate) fn insert(&mut self, iid: Iid, key: OwnedOrderKey, key_bytes: u64) -> Result<bool> {
         match self.keys.entry(iid) {
             Entry::Vacant(slot) => {
                 self.admission.charge((4 * size_of::<OrderedEntry>()) as u64 + key_bytes)?;
                 slot.insert((key, key_bytes));
+                Ok(true)
             }
             Entry::Occupied(mut slot) => {
                 let (prior, prior_bytes) = slot.get();
@@ -225,9 +225,9 @@ impl OrderedCandidates {
                     self.admission.release(prior_bytes.saturating_sub(key_bytes));
                     slot.insert((key, key_bytes));
                 }
+                Ok(false)
             }
         }
-        Ok(())
     }
 
     pub(crate) fn finish(self) -> IndexAnswer {

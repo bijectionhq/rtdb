@@ -18,6 +18,16 @@ An uncalibrated replacement falls back to flat SQL scoring.
 Calibration supplies a minimum probe budget.
 SQL returns no approximation marker, so `CalibratedProbe::collect` requires the entire offset plus fetch strictly below the next unopened bound after the small-population floor.
 Only distinct IIDs from the net positive, unmasked point selection contribute.
+`ScanCursor::open` supplies the intersection of partition ownership and the worker slice after normalization.
+A late point restriction, scan predicate or join pushdown selects the flat path even if the original claim carried a limit.
+For a worker owning IIDs 2 through 4, a closer IID 1 cannot pay for skipping the cell containing IID 2.
+`OrderedCandidates::insert` reports a new IID only after admission succeeds.
+Repeated nominations can improve the key without increasing the count.
+Keeping the entire visited nomination stream preserves the 64-IID resolution windows and the input ordinal of tied occurrences.
+The small-population floor still measures the visited population.
+`RTDB.Query.scoped_probe_page` uses both directions of leaf membership and counts distinct in-scope witnesses against residual occurrences before projecting the page.
+`current_probe_frontier` uses the sorted current suffix, so a schedule beginning at seven with a later bound of one cannot justify a cutoff at five.
+A missing leaf breaks the permutation premise even if every returned score is exact.
 For a two-row window a single nearer row can certify half recall while an unopened equal-distance row wins second place by ID.
 A tied bound therefore keeps the cell open.
 The bounded heap keeps at most 128 distances per probe, but all cells and all candidate IIDs can be needed.

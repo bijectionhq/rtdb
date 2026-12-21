@@ -11,7 +11,7 @@ use rtdb_geometry::GeometryWork;
 use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin};
+use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place, successor},
     numeric, time::TemporalBounds, value::Value,
@@ -336,6 +336,17 @@ fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geom
     }
 }
 
+fn nominate(
+    entry: &SignedEntry, population: IndexPopulation, partitions: usize,
+    cover: Option<&[rtdb_geometry::KeyRange]>, candidates: &mut Candidates,
+) -> Result<()> {
+    let iid = Iid(entry.version.iid);
+    if population.may_contain(iid) && !candidates.contains(iid) && meets_cover(entry, partitions, cover)? {
+        candidates.insert(iid)?;
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl IndexReader for SpatialReader {
     fn kind(&self) -> KindId { SPATIAL_KIND }
@@ -366,10 +377,7 @@ impl IndexReader for SpatialReader {
         let mut candidates = Candidates::new(partition.memory)?;
         for entry in spatial_entries(&read, held.places(), partition.bounds, partition.index_clock(), seek_cover) {
             check_cancellation(partition)?;
-            let iid = Iid(entry.version.iid);
-            if !candidates.contains(iid) && meets_cover(entry, partitions, filter_cover)? {
-                candidates.insert(iid)?;
-            }
+            nominate(entry, partition.population, partitions, filter_cover, &mut candidates)?;
         }
         candidates.finish()
     }
@@ -429,6 +437,22 @@ mod tests {
         assert!(meets_cover(&posting(&covering_key(16)), 1, None).unwrap());
         assert!(meets_cover(&posting(&[GEOMETRY_RESIDUAL]), 1, Some(&[])).unwrap());
         assert!(meets_cover(&posting(&[2]), 1, None).is_err());
+        let east = rtdb_geometry::spatial_index::point_key(&[180.0, 12.5], None).unwrap();
+        let west = rtdb_geometry::spatial_index::point_key(&[-180.0, 12.5], None).unwrap();
+        let seam = [rtdb_geometry::KeyRange { start: east, end: east }];
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut candidates = Candidates::new(&memory).unwrap();
+        let iid = Iid(version.iid);
+        let outside = IndexPopulation::Residual(Some((Iid([8; 16]), Iid([9; 16]))));
+        let inside = IndexPopulation::Residual(Some((iid, iid)));
+        nominate(&posting(&[GEOMETRY_RESIDUAL]), outside, 1, Some(&seam), &mut candidates).unwrap();
+        nominate(&posting(&covering_key(5)), inside, 1, Some(&seam), &mut candidates).unwrap();
+        assert!(!candidates.contains(iid));
+        nominate(&posting(&covering_key(west)), inside, 1, Some(&seam), &mut candidates).unwrap();
+        assert!(candidates.contains(iid));
+        nominate(&posting(&[GEOMETRY_RESIDUAL]), inside, 1, Some(&seam), &mut candidates).unwrap();
+        let IndexAnswer::Candidates(ids) = candidates.finish().unwrap() else { panic!("expected spatial candidates") };
+        assert_eq!(ids.len(), 1);
         let sparse = [cover[0], rtdb_geometry::KeyRange { start: 17, end: 17 }];
         for key in [4, 5, 15, 16, 17, 18] {
             assert_eq!(meets_cover(&posting(&covering_key(key)), 1, Some(&sparse)).unwrap(),

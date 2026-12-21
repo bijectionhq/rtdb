@@ -128,6 +128,10 @@ rule SortWithBoundStatistics {
     -- Reuse that contribution across the source's surviving pieces and refuse conflicting counts.
     -- Pattern expansion requires full document evaluation.
     -- Keep the best bound per IID over all selected versions, including zero and possible null scores.
+    -- Resolve each ordered IID window completely before exposing a batch.
+    -- While batches remain, its first nomination bounds the whole window regardless of resolution order.
+    -- Only after the last batch may the next buffered nomination replace that bound.
+    -- A failed window discards its partial batches and aborts the read.
     -- A page needs offset plus fetch residual occurrences, even if several share one IID.
     -- Worker cuts use this whole width after visibility, identity resolution and residual evaluation.
     -- Keep every SQL occurrence, including equal projected rows, and break complete key ties by input ordinal.

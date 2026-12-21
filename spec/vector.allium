@@ -89,6 +89,10 @@ rule StreamCoveredVectorPartition {
     -- A nonnormal squared direction norm contributes no additional pruning.
     -- Stop only after that budget and the small-population floor, with offset plus fetch distinct live IIDs strictly below the next conservative float32-adjusted bound, or exhaust the cells.
     -- Equality can still win on a secondary sort key.
+    -- Count only witnesses inside the intersection of partition ownership and the worker's inclusive IID interval.
+    -- Keep out-of-range nominations in ordered resolution windows so the grouping of tied occurrences stays fixed.
+    -- A repeated IID may improve its ordered key but supplies no further witness.
+    -- A point restriction, scan predicate or runtime join filter requires the full signed path before residual evaluation.
     -- A typed approximate page may omit rows outside its certified prefix and reports exact false whenever an omitted cell can still meet the ceiling.
     -- Probe stopping and delivery use the same charged window after the cursor, filter and distance ceiling.
     -- Require ceil(recall times limit) retained scores strictly below the least unopened bound for a recall stop.
