@@ -128,7 +128,9 @@ theorem sampled_ready {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R
       (UploadedSuccessor.files x bytes delivered))
     (freshHead (RegisterObservation.putScope x)).map (fun n => min n 11) =
       some x.candidate.ref.lastMasking ∧
-    ready (selected d x.candidate.ref reader) = some p := by
+    ready (selected d x.candidate.ref reader) = some p ∧
+    Published.Transfer d policy x.digest noRoot x.candidate x.object ∧
+    Published.Opens d policy x.digest noRoot x.candidate reader (t, [p]) := by
   intro t d reader
   obtain ⟨_, _, clipped, marker, resolved⟩ :=
     RegisterObservation.sampled x h freshHead atPut sample same pin pinned
@@ -137,6 +139,8 @@ theorem sampled_ready {R : Type} [DecidableEq R] (x : PublishedSuccessor.Input R
   have opened := (successor x mark₆ pending (RegisterObservation.resolveAt x sample pin) keys
     policy noRoot h resolved admits named received floor held bytes matchesFile decode p decoded
     delivered present access).2 terminal
-  exact ⟨clipped.trans (congrArg some marker), selected_ready opened⟩
+  have transfer := (UploadedSuccessor.transfer_iff x mark₆ pending
+    (RegisterObservation.resolveAt x sample pin) keys policy noRoot h resolved admits named).2 received
+  exact ⟨clipped.trans (congrArg some marker), selected_ready opened, transfer, opened⟩
 
 end RTDB.System.Multi.NativeCustody

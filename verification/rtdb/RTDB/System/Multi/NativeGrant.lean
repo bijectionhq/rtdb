@@ -112,4 +112,29 @@ theorem admitted (pool : DatabaseId → Nat) (read : ReadSeat)
   ServingAuthority.admitted ready w held
     ((exact_scope pool read ready.running).2 ⟨retired, found, fresh⟩)
 
+/-- Each slot reads the held seat anew. There is no equality premise
+relating the grants to the one at eight, or the machines at different
+slots. The caller must supply the actual states at the seven sends. -/
+theorem through_iff (states : Nat → Compose.State backend) (pool : DatabaseId → Nat)
+    (read : Nat → ReadSeat)
+    (occupant : Nat → DatabaseId → SessionId → Nat → Schedule.W)
+    (running : ∀ n, n < 7 → ∃ replicas, (states (9 + n)).nodes 0 = .running 2 replicas) :
+    ServingAuthority.Through
+      ⟨fun slot => current (states slot) pool (read slot), occupant⟩ db ↔
+    ∀ n, n < 7 →
+      (∃ r, read (9 + n) db 0 = some ⟨2, pool db, 2, .serving r⟩ ∧ r < 2) ∧
+      (occupant (9 + n) db ⟨0, 2⟩ 2).phase = .serving ∧
+      (occupant (9 + n) db ⟨0, 2⟩ 2).rs.lsn = 8 + n := by
+  constructor
+  · intro path n inside
+    obtain ⟨replicas, live⟩ := running n inside
+    have slot := path n inside
+    exact ⟨(exact_scope (id := ⟨0, 2⟩) (s := states (9 + n)) (db := db) (epoch := 2)
+      pool (read (9 + n)) live).mp slot.eligible, slot.serving, slot.tip⟩
+  · intro samples n inside
+    obtain ⟨replicas, live⟩ := running n inside
+    obtain ⟨grant, phase, tip⟩ := samples n inside
+    exact ⟨(exact_scope (id := ⟨0, 2⟩) (s := states (9 + n)) (db := db) (epoch := 2)
+      pool (read (9 + n)) live).mpr grant, phase, tip⟩
+
 end RTDB.System.Multi.NativeGrant
