@@ -1,4 +1,7 @@
 -- allium: 3
+-- A quiescent simulated keeper fork preserves live stores, stopped media, clock skews and pending fault observations.
+-- With independent effects at the same clock and entropy cursor, identical requests yield byte-identical replies.
+-- Process handles, disk writes and membership changes stay local to each branch.
 -- Scoped head writes and private restore envelopes draw independent write tags from the log node's entropy port.
 -- If the port fails, encoding fails before the register write.
 -- A shared tail waiter honours its deadline before processing another poll notification.

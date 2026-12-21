@@ -312,6 +312,17 @@ pub struct KeeperPorts {
 }
 
 impl KeeperPorts {
+    #[cfg(any(test, feature = "sim"))]
+    /// Fork a quiescent simulated keeper set with independent effects at the same clock and entropy cursor.
+    /// Drop all outstanding calls and advance waiters before taking the snapshot.
+    pub fn fork_snapshot(&self, effects: &Effects) -> Result<(KeeperSet, Self)> {
+        let KeeperBackend::Simulated(sim) = &self.backend else {
+            return Err(Anomaly::from_code(crate::errors::KEEPER_MEDIA, "Snapshot requires simulated keepers"));
+        };
+        let backend = KeeperBackend::Simulated(sim.fork_snapshot(effects)?);
+        Ok((KeeperSet { backend: backend.clone() }, Self { backend }))
+    }
+
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
         match &self.backend {
             KeeperBackend::Disk(shared) => shared.verifier.clone(),

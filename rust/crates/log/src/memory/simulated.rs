@@ -30,7 +30,7 @@ use crate::keeper::{KeeperBoundary, Placement};
 
 /// The first matching wire attempt, including refusals. Only a disk hit
 /// identifies a physical cut. A local sync says nothing about a quorum.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct AppendCut {
     pub member: Member,
     pub segment: SegmentId,
@@ -60,6 +60,7 @@ impl AppendCut {
     }
 }
 
+#[derive(Clone)]
 enum Schedule {
     Idle,
     Armed(SegmentId, Lsn, SimWalCut),
@@ -192,7 +193,7 @@ pub(super) struct SimulatedKeepers {
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry, as on the disk backend.
     members: RwLock<Vec<Member>>,
-    writer_authority: Signer,
+    writer_authority: Arc<Signer>,
     verifier: Arc<KeeperPublicKeys>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
@@ -247,7 +248,7 @@ impl SimulatedKeepers {
                 ))
             })
             .collect::<Result<_>>()?;
-        let writer_authority = signer_for(KeeperId(0))?;
+        let writer_authority = Arc::new(signer_for(KeeperId(0))?);
         let verifier = Arc::new(KeeperPublicKeys {
             keepers: members
                 .iter()
@@ -336,6 +337,48 @@ impl SimulatedKeepers {
                 Ok(signer)
             },
         )
+    }
+
+    /// Fork between simulation turns, with no outstanding calls or advance waiters.
+    /// The caller supplies independent clocks and entropy at the same instant and cursor.
+    pub(super) fn fork_snapshot(&self, effects: &Effects) -> Result<Arc<Self>> {
+        let mut slots = BTreeMap::new();
+        for (&keeper, slot) in &self.slots {
+            let slot = slot.lock();
+            let (running, disk) = match &slot.running {
+                Some(live) => {
+                    let store = live.store.fork_snapshot_with_entropy(effects.entropy().clone())
+                        .map_err(|err| Anomaly::from_code(
+                            crate::errors::KEEPER_OPEN,
+                            format!("Could not fork simulated keeper {}: {err}", keeper.0),
+                        ))?;
+                    let disk = store.disk().clone();
+                    let clock = Skewed::new(effects.wall().clone(), live.clock.skew());
+                    (Some(RunningKeeper { process: Arc::new(()), store, clock }), disk)
+                }
+                None => (None, Arc::new(slot.disk.fork_snapshot())),
+            };
+            slots.insert(keeper, Mutex::new(KeeperSlot {
+                running,
+                crashed_skew: slot.crashed_skew,
+                disk,
+                cfg: slot.cfg.clone(),
+            }));
+        }
+        Ok(Arc::new(Self {
+            cell: self.cell.clone(),
+            members: RwLock::new(self.members()),
+            writer_authority: self.writer_authority.clone(),
+            verifier: self.verifier.clone(),
+            monotonic: effects.monotonic().clone(),
+            wall: effects.wall().clone(),
+            origin: self.origin.clone(),
+            entropy: effects.entropy().clone(),
+            schedule: Mutex::new(self.schedule.lock().clone()),
+            isolated: Mutex::new(*self.isolated.lock()),
+            default_disk_faults: Mutex::new(*self.default_disk_faults.lock()),
+            slots,
+        }))
     }
 
     fn now_ms(&self) -> u64 {
@@ -737,6 +780,54 @@ fn clock_restart_replaces_only_the_faulted_unreadable_store() {
     assert_eq!(after[2], before[2]);
     assert!(!keepers.has_injected_disk_faults(keeper));
     assert!(sim.admit_process(keeper).is_ok());
+}
+
+#[tokio::test(start_paused = true)]
+async fn fork_snapshot_replays_signed_replies_and_isolates_media() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let cell = CellId::new("cell").unwrap();
+    let caller = Caller {
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+    };
+    let effects = || DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().effects();
+    let open = |effects: &Effects| {
+        super::in_process_simulated(cell.clone(), 3, 3, 1000, ClockBounds::DEFAULT, effects).unwrap()
+    };
+    let (_, ports) = open(&effects());
+    let KeeperBackend::Simulated(source) = &ports.backend else { unreachable!() };
+    let replay = |sim: &SimulatedKeepers, nonce| {
+        [KeeperId(1), KeeperId(2)].map(|keeper| {
+            let process = sim.admit_process(keeper).unwrap();
+            let request = SegRequest::Witness { cell: cell.clone(), nonce: [nonce; 32] };
+            let Held::Answer(reply @ SegReply::Witnessed(_)) = sim.step(&process, &caller, keeper, request, None).unwrap()
+                else { panic!("expected signed witness") };
+            logkeeper_proto::wire::encode_reply(&reply)
+        })
+    };
+    replay(source, 1);
+    assert!(source.stop(KeeperId(3)));
+    let branch = effects();
+    // Replay key generation and store initialization to align the independent entropy cursor.
+    drop(open(&branch));
+    let (_, fork_ports) = ports.fork_snapshot(&branch).unwrap();
+    let KeeperBackend::Simulated(fork) = &fork_ports.backend else { unreachable!() };
+    assert_eq!(source.disk_stats(), fork.disk_stats());
+    for nonce in [2, 3] {
+        tokio::time::advance(std::time::Duration::from_millis(1)).await;
+        assert_eq!(replay(source, nonce), replay(fork, nonce));
+    }
+    let before = source.disk_stats();
+    fork.start(KeeperId(3), KeeperMedia::Retained, Skew::NONE).unwrap();
+    assert!(source.admit_process(KeeperId(3)).is_err());
+    assert!(fork.stop(KeeperId(1)));
+    assert!(fork.slots[&KeeperId(1)].lock().disk.corrupt_witness());
+    assert!(fork.start(KeeperId(1), KeeperMedia::Retained, Skew::NONE).is_err());
+    fork.start(KeeperId(1), KeeperMedia::Fresh, Skew::NONE).unwrap();
+    assert_ne!(source.members()[0].store, fork.members()[0].store);
+    assert_eq!(source.disk_stats(), before);
+    assert!(source.stop(KeeperId(1)));
+    source.start(KeeperId(1), KeeperMedia::Retained, Skew::NONE).unwrap();
 }
 
 #[test]
