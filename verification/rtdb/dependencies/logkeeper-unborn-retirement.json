@@ -5,8 +5,8 @@
         "contract/src/head.rs"
       ],
       "require": {
-        "the retirement receipt is derived from the child, feed key, reservation and decision at head version one": "pub\\s+fn\\s+receipt\\(\\&self\\)\\s*\\->\\s*UnbornFenceReceipt\\s*\\{\\s*UnbornFenceReceipt\\s*\\{\\s*child:\\s*self\\.child\\.clone\\(\\),\\s*feed_key:\\s*self\\.feed_key\\.clone\\(\\),\\s*reservation:\\s*self\\.reservation,\\s*decision:\\s*self\\.decision,\\s*head_version:\\s*HeadVersion\\(1\\),\\s*\\}\\s*\\}",
-        "a stored receipt decodes only at head version one with nothing left over": "\\(receipt\\.head_version\\s*==\\s*HeadVersion\\(1\\)\\s*\\&\\&\\s*input\\.0\\.is_empty\\(\\)\\)\\.then_some\\(receipt\\)"
+        "the retirement receipt is derived from the child, feed key, reservation and decision alone": "pub\\s+fn\\s+receipt\\(\\&self\\)\\s*\\->\\s*UnbornFenceReceipt\\s*\\{\\s*UnbornFenceReceipt\\s*\\{\\s*child:\\s*self\\.child\\.clone\\(\\),\\s*feed_key:\\s*self\\.feed_key\\.clone\\(\\),\\s*reservation:\\s*self\\.reservation,\\s*decision:\\s*self\\.decision,\\s*\\}\\s*\\}",
+        "a stored receipt decodes its tagged fields with nothing left over": "(?s)pub fn decode\\(bytes: &\\[u8\\]\\) -> Option<Self> \\{\\s*let mut input = Cursor\\(bytes\\.strip_prefix\\(RETIRED_UNBORN_TAG\\)\\?\\);\\s*let receipt = Self \\{\\s*child: input\\.db\\(\\)\\?, feed_key: FeedKey::read\\(&mut input\\)\\?,\\s*reservation: input\\.array\\(\\)\\?, decision: input\\.array\\(\\)\\?,\\s*\\};\\s*input\\.0\\.is_empty\\(\\)\\.then_some\\(receipt\\)"
       }
     },
     {

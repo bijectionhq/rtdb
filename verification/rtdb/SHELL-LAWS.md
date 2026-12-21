@@ -6429,3 +6429,27 @@ These bindings and their mutation controls are unexecuted.
 | `witnessed-assignment` · a single witnessed write decides at its witnessed grant's frame | The frame now carries `with_witnessed_upper(witnessed.upper())`. `first_reads` takes the kernel request, as on main. | Unexecuted. |
 
 These bindings are unexecuted, and no mutation control was added.
+
+## Logkeeper dependency rebind at the native pin (`f8a2d88a`)
+
+Every dependency anchor that no longer located was rebound against Logkeeper `f8a2d88a`, the revision `Cargo.toml` and `Cargo.lock` select.
+31 anchors had already stopped locating at the previous native pin `2a42fc46`, and 33 did not locate at `f8a2d88a`.
+The two new ones come from the fence acceptance rewrite and the writer vote module.
+Every rebound law keeps its key, except the two unborn retirement laws, whose receipt no longer stores a head version.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Fence recovery checks identities under the predecessor segment and returns the certified quorum. | Rebound, with membership moved into the Verus law. | `FenceCertificate::check_for` passes a `FenceMember` roster (keeper, store, zone) and `FenceReply` values to `law::fence_end`, which returns the selected chain itself. The store incarnation and certified zone comparison, previously done by the caller through `member_of`, is now inside the law. A replacement store still never counts under a member's keeper id. |
+| Fence recovery counts only distinct verified members at or above the predecessor end, and the recovered chain agrees at the end. | Rebound to `is_member`, `fence_reply_eligible`, `seen_before` and the final chain pass of `fence_end`. | The bound text refuses a duplicate keeper, a reply below the predecessor end or off the base chain at it, a reply with another store or zone, and a second chain at the selected end. No mutation control was added. |
+| The signed path uses the original entire packet and exact position. | Rebound to `packet_matches`. | The claim checks span, content commitment and batch signature on the whole `PlainBatch`, whose construction already checked the ordered root. `authenticated_position` returns `batch.commit(pos)` and needs no detached path. |
+| An installed cut cannot split the packet or substitute a batch. A live claim is admitted only through a quorum-held packet and never excluded. Only an installed cut excludes. | Rebound to `law::AppendEvidence` and `law::LiveQuorum`. | `settle_append` takes one evidence value. `Installed { end, own_packet }` is the only case that can exclude, and `Live(Short)` is the only `Undecided`. The installed path walks signed links back from the tip before it accepts the claim's own packet. |
+| The opening checks signature position and signed root. | Split. | `verifies_plain_commitment_with_replication` requires `opens_plain_commitment` (index, path fold, root) and the genesis, bound, span and batch signature checks. |
+| Trim moves the original commitment before advancing the base. Trimmed and held commitments resolve at their original positions. | Rebound to `SegmentLog::advance_trim` and `batch_commits`. | The decided base still advances only after the chain at `to - 1` is taken. `advance_trim` pushes each original commitment before it advances `history_base` and releases the window, and publication defers that call until WAL sync. |
+| The move target uses the record identity and only Move changes its pool. A roll seal admits only its exact Hot predecessor. | Moved from `seal.rs` to `ClientScope::predecessor` in `src/seal_plan.rs`. | The scope derives the target from the record read, refuses a move to a foreign or the same pool, judges `seal_over` and `roll_admits`, and returns `SealBasis`. |
+| A counted stamp lands exactly on a writer endpoint with the same chain. | New dependency law. | `law::stamp_in_ends` and `stamp_endpoint` replace the writer's inline binary search, and each lane verifies the stamp against its own member only. |
+| Each attempt derives the recovered end from its own fenced quorum. | Rebound to the member-keyed certificate collection. | Each fenced state is signed for the member that answered it, and a held batch admits only `held_fence_reply` samples, before `certificate.check` selects the end. Logkeeper's later `collect_fences` (`d7774096`) will need this anchor moved again. |
+| An append acknowledges only after a quorum has accepted its batch. | Rebound to `votes::take_quorum` in `src/writer/votes.rs`. | Two new laws bind `votes::record` (one vote per member, at or above the batch end, within its wall ceiling) and `take_quorum` (nothing below a nonzero quorum). The writer still verifies the assembled `Appended` before it moves `commit`. |
+| The retirement receipt is derived from the child, feed key, reservation and decision. A stored receipt decodes with nothing left over. | Renamed, because the head version field is gone. | Only an absent-slot write installs the receipt, so it has no version to store or compare. |
+| The canonical envelope refuses changed parts under a pinned digest. | Rebound to `logkeeper/seal-envelope/v4`. | The digest also binds the optional held recovery seal. |
+
+These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.py --logkeeper-root` was not run.
