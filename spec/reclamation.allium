@@ -126,7 +126,8 @@
 -- Key deletion keeps every member's bytes, segment removal then drops the slot, and members other than the trimmed ones keep their copies.
 -- Custody of the replacement ends only when the register selects another reference, never because the keeper deleted the predecessor.
 -- The replacement catalog is protected by the published register winner, not by a native pin, so every sweep at its cut keeps its pages and its readers.
--- An earlier catalog stays a third copy while any register protects it, and the sweep at the replacement's cut removes it once only stale references of the same database cite it.
+-- An earlier catalog stays a third copy while any register or other independent hold protects it.
+-- A sweep removes it only once no such hold remains and either a checked replacement selected as newest supersedes it, or it has left the failover window and the restore floor covers it.
 -- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.
 -- At head fifteen with both winners, the graph after a matching release admits eleven exactly when projecting floor eleven preserves its invariant.
 -- A later writer installation fences the old writer while preserving the independent reader and its trim bound.

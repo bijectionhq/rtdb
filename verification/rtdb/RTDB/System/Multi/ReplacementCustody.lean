@@ -197,10 +197,23 @@ theorem servedDuring (x : Publication line src store i p image ref) (binding : B
   HistoryReclamation.viewDuring (published x) binding visited read
 
 /-- An earlier catalog, such as an image below the replacement's cut, is
-a third copy only while something protects it. Once no register protects
-it and every surviving lookup citing it is a reference of this database
-below the replacement's cut, the sweep at that cut removes its pages. The
-replacement's own catalog never meets this condition. -/
+kept by every sweep, complete or interrupted, while any register protects
+it. It therefore stays a third copy of the material it carries. -/
+theorem protectedKept {d : D} {owner n : Nat} (held : (store.register owner n).protects d)
+    (db cut : Nat) (visited : D → Prop) :
+    (HistoryReclamation.during store db cut visited).pages d = store.pages d :=
+  HistoryReclamation.shared held visited
+
+/-- Model simplification of the page sweep, not of production root
+retirement. In this model, once no register protects an earlier catalog
+and every surviving lookup citing it is a reference of this database below
+the replacement's cut, the sweep at that cut removes its pages; the
+replacement's own catalog never meets this condition. Production
+`rank_root_objects` (`kernel_step::root_may_retire`) additionally keeps
+such a root while any fork, birth, pin or claim holds it, and otherwise
+until either a checked replacement selected as newest supersedes it or it
+has left the failover window under a covering restore floor. Removal here
+is therefore not evidence that the production sweep removed it. -/
 theorem supersededCollected (x : Publication line src store i p image ref) {d : D}
     {page : Pages A} (before : store.pages d = some page)
     (old : ∀ r reply, store.lookup r = some reply → reply.fetched.bytes.catalog = d →
