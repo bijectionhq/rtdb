@@ -86,18 +86,40 @@ def writerAt : Nat → Schedule.W
   | 15 => SecondPublication.rooted
   | _ => Schedule.init.onWithdraw
 
+private def replaySamples (db : Compose.DatabaseId) (grants : Nat → Current) : Samples where
+  grants := grants
+  occupant n d id epoch :=
+    if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw
+
+private theorem replaySeat (db : Compose.DatabaseId) (grants : Nat → Current) (n : Nat) :
+    (replaySamples db grants).occupant n db ⟨0, 2⟩ 2 = writerAt n := by
+  simp [replaySamples]
+
+private theorem replayContinuation (db : Compose.DatabaseId) (grants : Nat → Current)
+    (retained : ∀ i, i < 7 → grants (9+i) db ⟨0, 2⟩ 2 = grants 8 db ⟨0, 2⟩ 2) :
+    Continuation (replaySamples db grants) db where
+  first := replaySeat db grants 9
+  retained := retained
+  phase := by
+    intro i pos hi
+    rw [replaySeat, replaySeat]
+    have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
+    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  applied := by
+    intro i pos hi
+    rw [replaySeat]
+    have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
+    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
 namespace Environment
 
 variable {m : Material R} {db : Compose.DatabaseId} (e : Environment m db)
 
 /-- Only this database, replacement session and epoch can see this writer. -/
-def samples : Samples where
-  grants := e.grants
-  occupant n d id epoch :=
-    if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw
+def samples : Samples := replaySamples db e.grants
 
 theorem occupant (n : Nat) : e.samples.occupant n db ⟨0, 2⟩ 2 = writerAt n := by
-  simp [samples]
+  exact replaySeat db e.grants n
 
 theorem atB :
     e.samples.occupant 8 db ⟨0, 2⟩ 2 = FrozenPredecessor.opened ∧
@@ -113,19 +135,8 @@ theorem outside (n : Nat) (d : Compose.DatabaseId) (id : Compose.SessionId) (epo
   change (if d = db ∧ id = ⟨0, 2⟩ ∧ epoch = 2 then writerAt n else Schedule.init.onWithdraw).phase = _
   rw [if_neg foreign] <;> rfl
 
-theorem continuation : Continuation e.samples db where
-  first := e.occupant 9
-  retained := e.retained
-  phase := by
-    intro i pos hi
-    rw [e.occupant, e.occupant]
-    have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
-    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  applied := by
-    intro i pos hi
-    rw [e.occupant]
-    have choices : i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 := by omega
-    rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+theorem continuation : Continuation e.samples db :=
+  replayContinuation db e.grants e.retained
 
 theorem through : Through e.samples db :=
   e.continuation.through ⟨e.retired, e.delivery, e.fresh⟩
