@@ -12,6 +12,8 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
+The actor record does not enumerate reclamation roots.
+Authorization requires a complete census at the same database and head matching the pre-release projection.
 In its single-image projection a reader starting at one blocks the sealed segment ending at six.
 After its release, a second such hold still blocks six.
 With only the recovery root left, completion advances the inclusive floor to eleven and preserves controls twelve through fifteen.

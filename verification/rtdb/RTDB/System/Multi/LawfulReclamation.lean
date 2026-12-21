@@ -75,6 +75,34 @@ theorem permit (run : ProducedSuffix.Run R) (db : Core.Incarnation) : Permission
     exact .seed (.inr (.inr ⟨0, recoveryRoot ⟨db, 11⟩ 11, live,
       .inr (.inr ⟨12, p, rfl, rfl, lo, hi⟩)⟩))
 
+/-- The actor model has no field enumerating reclamation roots.
+The consumer must bind the complete pre-operation census for the same
+database and head. A projection of the log alone cannot supply this equality. -/
+structure Authorization (run : ProducedSuffix.Run R) (db : Core.Incarnation)
+    (census : Reclaim.State) : Prop where
+  observed : census = heldGraph db
+  permission : Permission run db
+  held : ReaderDuty.Due census 1 db 0
+  release : Reclaim.apply census none (.release 1 .released) = .ok (releasedGraph db)
+  eligible : Eligible run.input (releasedGraph db) 11
+
+theorem authorize (run : ProducedSuffix.Run R) (db : Core.Incarnation)
+    (census : Reclaim.State) (observed : census = heldGraph db) :
+    Authorization run db census := by
+  subst census
+  have h := permit run db
+  exact ⟨rfl, h, h.reader.held, h.reader.release, (h.exactFloor 11).mpr (Nat.le_refl _)⟩
+
+/-- An independent pin in the observed census rules out this particular
+authorization even when the publication records are identical. -/
+theorem competing_reader {census : Reclaim.State} {i first : Nat} {root : Root}
+    (other : i ≠ 1) (live : census.live i root) (start : root.target.suffix = some first)
+    (positive : 0 < first) (early : first ≤ 11) : ¬ Authorization run db census := by
+  intro auth
+  have kept := ((ReaderDuty.cancel auth.held auth.release).2.1 i root other).mpr live
+  have limit := remaining_pin kept start positive (Nat.le_trans early (show 11 ≤ 15 by decide))
+  exact Nat.not_lt_of_ge (Nat.le_trans early auth.eligible.2.2.2.2.2) limit
+
 /-- Project completion onto the graph returned by cancellation, retaining epoch two.
 Authorization alone leaves the old floor in place.
 The application floor is inclusive, so the first retained control is twelve. -/
@@ -191,6 +219,8 @@ theorem segment_gate (h : Permission run db) (readThrough lease : Nat)
 end
 
 #print axioms permit
+#print axioms authorize
+#print axioms competing_reader
 #print axioms floor_projection
 #print axioms second_pin
 #print axioms delayed_upload
