@@ -33,7 +33,7 @@ pub trait Writer: Send + Sync {
     async fn tx_status_at(&self, key: &RetryIdentity, namespace: [u8; 32], anchor: Place, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 }
 
-/// Maximum number of claim-conflict re-resolutions for an unread transaction under the same key.
+/// Resolution rounds under one key, including any supplied first resolution.
 const MAX_UNREAD_RE_RESOLUTIONS: u32 = 16;
 
 /// An attempt's resolution, keyed when it is sent.
@@ -542,6 +542,34 @@ mod tests {
         assert_eq!(key, client_key().ledger_key());
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
+    }
+
+    #[tokio::test]
+    async fn a_supplied_unread_resolution_spends_the_first_of_sixteen_rounds() {
+        for conflicts in [15usize, 16] {
+            let writer = FakeWriter::default();
+            {
+                let mut state = writer.0.lock().unwrap();
+                state.decisions.extend((0..conflicts).map(|_| Outcome::Otherwise { failed: vec![0] }));
+                state.decisions.push_back(Outcome::Then);
+            }
+            let first = FirstAttempt::Unread(Resolutions::default().resolve().await.unwrap());
+            let mut fresh = Resolutions::default();
+            let result = decide(&writer, &mut submitting(client_key()), &ALICE, [9; 32], None, first,
+                &mut fresh, clocks(), &InteractiveConflicts::default(), &MemoryBudget::new(1 << 20),
+                &CancellationToken::new()).await;
+            assert_eq!(fresh.0, 15);
+            let state = writer.0.lock().unwrap();
+            assert_eq!(state.anchors.len(), 16);
+            if conflicts == 15 {
+                assert!(matches!(result, Ok((_, Decided::Receipt(_)))));
+                assert_eq!(state.applied, 1);
+            } else {
+                assert_eq!(result.err().unwrap().kind, Kind::Conflict(ConflictKind::SerializationFailure));
+                assert!(state.decided.is_empty());
+                assert_eq!(state.decisions.len(), 1);
+            }
+        }
     }
 
     #[tokio::test]

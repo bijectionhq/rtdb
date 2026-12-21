@@ -806,6 +806,35 @@ Nothing in this section was executed.
 | 6 Adopted units' keyring | `5ce2b273ee`; one owner since lane 14 (`release_rooted`) | reads after collection and restart in `sim_model.rs` fail if a referenced unit's keyring retired; `storage_law::KeyringWatch` checks `publication_names_only_what_it_sealed` and `retired_keyring_stays_retired` after every maintenance step | `RTDB.Erase.KeyringProvenance.adopted_units_keep_their_keyring` (06), `publication_names_only_what_it_sealed`, `retired_keyring_stays_retired` |
 | 7 Keeper clocks | `e5513a6add` | the chaos plan's skewed keepers, now inside X-7 | X-7 as narrowed by 03: Logkeeper `ProtocolBasis.headLeaseHoldsUs_excludes_silent_fence`, control `control_envelope_lease_outlives_a_signed_quiet_window` |
 
+### Transaction contention and callback progress
+
+`Transaction.Progress.renewal` projects `writer/src/pipeline/writer/submission.rs` intake after publication.
+The two limits are resident submissions and remaining turn budget.
+The `overtaken` control samples consecutive foreground turns with capacity two and depth two.
+After one publication a competitor consumes the available slot each time.
+This schedule concerns competition before queue ownership, without a FIFO claim on that slot.
+Hosted conflict redemption in `pipeline/turns.rs` is separate.
+A full book can refuse, a lost grant can outlive its waiter, a raised floor can preclude replay and a lease can lapse before the next attempt.
+
+`renewed_outcome` requires bounded competition and dispatch when room exists.
+For an already staged order, `eventual_outcome` counts fresh positive contiguous drains in `ResolvedGroup::drain_bounded` from `burst`.
+With N positions ahead this takes at most N+1 drains even if each group contains one write.
+Unclaimed batches, authority acquisition, preparation, retry and backpressure can delay the next drain indefinitely.
+`Packet.recorded` uses the original input position, rooted prefix and Logkeeper service traces for the authenticated voting set.
+The physical sync map, response delivery, chain and commitment binding, request decoding and correspondence to this database remain premises.
+Oldest-first confirmation and advancing local publication are additional assumptions.
+A replacement can yield unknown even with quorum commitment.
+The callback precedes per-waiter receipt validation and delivery.
+A failed preparation, storage outage, failed publication or missing receipt supplies no positive service guarantee.
+An unanswered poll can leave doubt through later definite refusals.
+Active roots independently exclude collection, even when a different reader holds the target each round.
+
+In `session/src/connection/write_retry.rs`, `decide` counts a supplied first resolution and stops a read conflict immediately.
+`send_budget` counts one initial send per started sending round and one per completed retry wait in `submit` under the charged horizon.
+Resumable status and taken-key lookups are separate reads.
+A selected-history miss does not settle a held send, and a hit still requires intent comparison.
+These costs do not bound elapsed time, repeat invocations or business success.
+
 ### Ordered instant edits
 
 `RTDB.Transaction.SeriesInstant` models one series projected at an arbitrary signed instant.
