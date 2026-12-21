@@ -341,6 +341,35 @@ structure ProgramPort (S V : Type) where
   counterValue : S → CounterCell → Int64 → V
   apply : S → Op V → S
 
+/-- Binding scales the signed delta before the predecessor is opened.
+A product outside the carrier refuses even when adding it to a particular stock would fit. -/
+def bindDelta (delta amount : Int64) : Option Int64 :=
+  let product := delta.toInt * amount.toInt
+  if 0 < amount.toInt ∧ Int64.minValue.toInt ≤ product ∧ product ≤ Int64.maxValue.toInt then
+    some (Int64.ofInt product)
+  else none
+
+theorem bound_delta_is_exact (delta amount scaled : Int64)
+    (bound : bindDelta delta amount = some scaled) :
+    0 < amount.toInt ∧ scaled.toInt = delta.toInt * amount.toInt := by
+  simp only [bindDelta] at bound
+  split at bound
+  · rename_i fits
+    rw [← Option.some.inj bound]
+    exact ⟨fits.1, Int64.toInt_ofInt_of_le
+      (Int.le_trans Int64.minValue.le_toInt fits.2.1)
+      (Int.lt_of_le_of_lt fits.2.2 Int64.maxValue.toInt_lt)⟩
+  · contradiction
+
+theorem registered_add_exact (spec : BoundedAdd) (amount scaled current result : Int64)
+    (bound : bindDelta spec.delta amount = some scaled) :
+    ({ spec with delta := scaled } : BoundedAdd).apply current = some result ↔
+      spec.min.toInt ≤ current.toInt + spec.delta.toInt * amount.toInt ∧
+      current.toInt + spec.delta.toInt * amount.toInt ≤ spec.max.toInt ∧
+      result.toInt = current.toInt + spec.delta.toInt * amount.toInt := by
+  rw [bounded_add_exact]
+  simp only [(bound_delta_is_exact _ _ _ bound).2]
+
 /-- The inventory image is indexed by the predecessor, while the bound tests the sum.
 An absent image point is a refusal, distinct from an installed false byte. -/
 def inventorySelection (cell : CounterCell) (table : List Bool) (capacity stock : Int64) :

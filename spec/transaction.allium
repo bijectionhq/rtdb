@@ -1,6 +1,7 @@
 -- allium: 3
 -- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.
--- The writer epoch or embedded incarnation guards ingress and the history window constrains assigned time.
+-- The scaled delta must itself fit signed 64 bits before any addition to a predecessor.
+-- The writer epoch or embedded incarnation guards fresh execution and the history window constrains assigned time.
 -- Each cell consumes one read and one write slot, three fuel units and eight bytes of input scratch beyond the argument, plan and dispatch cost.
 -- At the ordered predecessor only visible live values reach the predicate, with absent counters starting at zero.
 -- A failed bound or false predicate selects the empty alternative without changing any cell.
@@ -14,6 +15,8 @@
 -- Clear the support of an absent observation too, and check later evidence after a failed bound.
 -- A registered alternative occupies the key with no writes or condition results.
 -- A decoded procedure identity can compare a receipt but cannot execute a fresh request.
+-- Neither the live nor the decoded form may enter a staged publication fragment.
+-- Before evaluation each governed counter needs decision clearance and an admitted nonempty write label.
 -- Replay checks each selected signed delta and corresponding row in order, preserving read dependencies even for a denial.
 -- Witness invalidation tests for any unpaid family key without copying the unit sets.
 -- The table, admitted places and router footprint still determine which conflict is observable.

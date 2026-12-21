@@ -108,7 +108,7 @@ impl PartKey {
 pub struct Part {
     pub(crate) guards: Vec<Guard>,
     pub(crate) primary: Vec<Mutation>,
-    pub(crate) condition: Option<Condition>,
+    condition: Option<Condition>,
     pub(crate) on_false: Vec<Mutation>,
     fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
     expected_incarnation: Option<FenceIncarnation>,
@@ -169,6 +169,10 @@ impl Part {
     pub fn fragment(
         mut guards: Vec<Guard>, mut primary: Vec<Mutation>, mut condition: Option<Condition>, mut on_false: Vec<Mutation>,
     ) -> Result<Self, PartError> {
+        // A staged fragment cannot carry the registry authority needed at selection.
+        if matches!(&condition, Some(Condition::Adds(group)) if group.procedure_digest().is_some()) {
+            return Err(PartError::MixedConditions);
+        }
         let mutations = primary.iter().chain(&on_false);
         if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::Fence(_))) {
             return Err(PartError::WriterControl);
@@ -449,9 +453,6 @@ enum ConditionParts {
 
 impl ConditionParts {
     fn append(&mut self, condition: &Condition) -> Result<(), PartError> {
-        if matches!(condition, Condition::Adds(group) if group.procedure_digest().is_some()) {
-            return Err(PartError::MixedConditions);
-        }
         match (self, condition) {
             (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
             (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),

@@ -492,7 +492,8 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         if crate::bound::is_bound_table(&add.table) || !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
-        if live_plan.is_some() && let Some(column) = view.view.label_column(&add.table) {
+        let governed = live_plan.and_then(|_| view.view.label_column(&add.table));
+        if let Some(column) = governed {
             // Absence is an input too. Clear the point before observing its occupancy.
             if column == crate::model::PLACE {
                 view.visibility.require(true, Some(&add.place)).map_err(|_| Refusal::ProtectedRowUnreadable)?;
@@ -509,7 +510,17 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             }
         };
         let live = opening.as_ref();
-        if group.procedure.is_some() && let Some(row) = live {
+        if let Some(column) = governed {
+            let label = if column == crate::model::PLACE {
+                Some(add.place.as_slice())
+            } else {
+                live.and_then(|row| row.visibility_label(column))
+            };
+            if !label.is_some_and(|label| !label.is_empty() && view.visibility.admits_write_label(label)) {
+                return Err(Refusal::ProtectedRowUnreadable);
+            }
+        }
+        if live_plan.is_some() && let Some(row) = live {
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
         }
         let previous = counter_value(live, &add.column, mutation)?;

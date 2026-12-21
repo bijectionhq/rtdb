@@ -2312,7 +2312,9 @@ fn procedure_frame_replays_without_the_evaluator() {
     struct Gate(AtomicUsize);
     impl ShardProcedure for Gate {
         fn artifact(&self) -> &[u8] { b"zero-only/v1" }
-        fn accepts(&self, values: &[i64], amount: i64, _: Limits) -> bool {
+        fn accepts(&self, values: &[i64], amount: i64, remaining: Limits) -> bool {
+            assert_eq!((remaining.reads, remaining.writes, remaining.fuel), (0, 0, 96));
+            assert!(remaining.memory_bytes < 4096 - 16);
             self.0.fetch_add(1, Ordering::Relaxed);
             values == [0] && amount == 2
         }
@@ -2379,6 +2381,10 @@ fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() 
             Refusal::CounterBound { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
     }
     let decoded = crate::family::typed::submit_of(Some(crate::family::typed::submit(&request))).unwrap();
+    for submit in [&request, &decoded] {
+        assert_eq!(crate::publication::Part::new(vec![], vec![], submit.alternative.clone()),
+            Err(crate::publication::PartError::MixedConditions));
+    }
     assert_eq!(super::fingerprint(&decoded), super::fingerprint(&request));
     assert_eq!(decide(&holding(counter_row(2, None)), &decoded).unwrap_err(), Refusal::EvidenceUnavailable);
     let mut live = counter_row(2, None);
@@ -2398,6 +2404,9 @@ fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() 
     protected.label_columns.insert(table(), "label".to_owned());
     let visibility = rtdb_value::labels::ReaderScope::PublicOnly.for_decision();
     assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+    let read_only = DecisionVisibility::unrestricted()
+        .with_write_labels(rtdb_value::labels::WriteLabels::Only(BTreeSet::new()));
+    assert_eq!(judge_scoped(&protected, &read_only, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
     protected.rows.clear();
     assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
 }
@@ -2421,4 +2430,19 @@ fn a_failed_procedure_bound_does_not_hide_later_erasure() {
     view.erased.insert(unit.clone());
     assert_eq!(decide(&view, &request).unwrap_err(),
         Refusal::Erased { mutation: 1, unit }.at(rtdb_typed::submit::SubmitSite::Condition));
+}
+
+#[test]
+fn registered_delta_must_fit_before_an_opening_can_offset_it() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
+    let mut registry = Registry::default();
+    let delta = i64::MAX / 2 + 1;
+    let digest = registry.register(vec![counter(delta, None)],
+        Limits { fuel: 4, memory_bytes: 4096, reads: 1, writes: 1 }, None).unwrap();
+    let bind = |amount: i64| registry.bind(ExecProcedure {
+        digest, canonical_args: amount.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    });
+    for amount in [-1, 0, 2] { assert_eq!(bind(amount), Err(Rejected::InvalidArgs)); }
+    assert_eq!(bind(1).unwrap().selected_adds(Branch::Primary)[0].delta, delta);
 }
