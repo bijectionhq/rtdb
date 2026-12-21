@@ -48,6 +48,9 @@ impl Schema for RootCovered {
 }
 
 mod cut;
+mod cut_wire;
+pub(crate) mod head_wire;
+mod submessage;
 pub use cut::{BATCH_SEAL_BYTES, FlushCut};
 
 /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.
@@ -204,43 +207,16 @@ impl TryFrom<proto::Removed> for Removed {
     }
 }
 
-impl FlushCut {
-    pub(crate) fn to_proto(&self) -> proto::FlushCut {
-        use proto::flush_cut::Tip;
-        match self {
-            Self::Own { through_tx, seal } => proto::FlushCut { through_tx: Some(through_tx.0), tip: Some(Tip::Seal(seal.to_vec())) },
-            Self::Boundary { end, through_tx } => proto::FlushCut { through_tx: through_tx.map(|tx| tx.0), tip: Some(Tip::BoundaryEnd(end.0)) },
-        }
-    }
-}
-
 impl Schema for FlushCut {
     const NAME: &'static str = FLUSH_CUT_NAME;
     const ID: SchemaId = FLUSH_CUT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(self.to_proto().encode_to_vec())
+        Ok(self.payload())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::FlushCut::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::FlushCut> for FlushCut {
-    type Error = Anomaly;
-
-    fn try_from(cut: proto::FlushCut) -> Result<Self> {
-        use proto::flush_cut::Tip;
-        match cut.tip {
-            Some(Tip::Seal(seal)) => {
-                let through_tx = cut.through_tx.ok_or_else(|| invalid("A flush cut requires its through_tx version"))?;
-                let seal = seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?;
-                Ok(Self::Own { through_tx: Version(through_tx), seal })
-            }
-            Some(Tip::BoundaryEnd(end)) => Ok(Self::Boundary { end: Lsn(end), through_tx: cut.through_tx.map(Version) }),
-            None => Err(invalid("A flush cut names no tip")),
-        }
+        Self::read_payload(bytes).ok_or_else(|| invalid("A flush cut requires one canonical tip and its applicable version"))
     }
 }
 
@@ -323,6 +299,65 @@ mod tests {
             ..Default::default()
         }];
         PublishRecord::new(&pub_, files).unwrap()
+    }
+
+    #[test]
+    fn flush_cut_matches_the_declared_schema_and_consumes_one_complete_payload() {
+        use proto::flush_cut::Tip;
+
+        fn check(cut: FlushCut, through_tx: Option<u64>, tip: Tip) {
+            let at = proto::FlushCut { through_tx, tip: None }.encoded_len();
+            let wire = proto::FlushCut { through_tx, tip: Some(tip) }.encode_to_vec();
+            assert_eq!(cut.encode().unwrap(), wire);
+            assert_eq!(FlushCut::try_decode(&wire).unwrap(), cut);
+            for end in 0..wire.len() {
+                assert!(FlushCut::try_decode(&wire[..end]).is_err());
+            }
+            for index in [0, at] {
+                let mut changed = wire.clone();
+                for tag in 0..=u8::MAX {
+                    if tag == wire[index] { continue; }
+                    changed[index] = tag;
+                    assert!(FlushCut::try_decode(&changed).is_err(), "replaced byte {index} with {tag}");
+                }
+            }
+            for trailing in [&[0][..], &[24, 0], &[8, 1], &wire[at..]] {
+                assert!(FlushCut::try_decode(&[wire.as_slice(), trailing].concat()).is_err());
+            }
+        }
+
+        for n in [0, 1, 127, 128, 16_383, 16_384, u64::MAX] {
+            let seal = std::array::from_fn(|i| (i as u8).wrapping_add(n as u8));
+            check(FlushCut::Own { through_tx: Version(n), seal }, Some(n), Tip::Seal(seal.to_vec()));
+            for through_tx in [None, Some(0), Some(n), Some(u64::MAX)] {
+                let cut = FlushCut::Boundary { end: Lsn(n), through_tx: through_tx.map(Version) };
+                check(cut, through_tx, Tip::BoundaryEnd(n));
+            }
+        }
+    }
+
+    #[test]
+    fn flush_cut_refuses_noncanonical_numbers_and_inexact_seal_lengths() {
+        for malformed in [
+            &[8, 128, 0, 24, 1][..],
+            &[24, 128, 0],
+            &[24, 255, 255, 255, 255, 255, 255, 255, 255, 255, 2],
+            &[8, 1, 8, 1, 24, 1],
+            &[24, 1, 8, 1],
+        ] {
+            assert!(FlushCut::try_decode(malformed).is_err());
+        }
+        let seal = [0; BATCH_SEAL_BYTES];
+        for length in [&[183, 1][..], &[185, 1], &[184, 129, 0]] {
+            let wire = [&[8, 0, 18][..], length, &seal].concat();
+            assert!(FlushCut::try_decode(&wire).is_err());
+        }
+        for width in [BATCH_SEAL_BYTES - 1, BATCH_SEAL_BYTES + 1] {
+            let wire = proto::FlushCut {
+                through_tx: Some(0), tip: Some(proto::flush_cut::Tip::Seal(vec![0; width])),
+            }.encode_to_vec();
+            assert!(FlushCut::try_decode(&wire).is_err());
+        }
     }
 
     #[test]

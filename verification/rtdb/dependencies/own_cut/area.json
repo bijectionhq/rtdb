@@ -1,5 +1,5 @@
 {
-  "summary": "Prove exact own cut emission and recovery from the production Logkeeper seal bytes, through RTDB's segment placement, batch bound, committed span and matching local transaction clock.",
+  "summary": "Prove canonical flush cut and catalog head bytes, complete field consumption, precise refusals and exact boundary and own cut recovery with the production Logkeeper seal and independently selected local clock.",
   "flags": [
     "--edition",
     "2024",
@@ -17,7 +17,8 @@
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/fold-persisted/src/sections/catalog.rs"
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs"
   ],
   "required_functions": {
     "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
@@ -47,9 +48,220 @@
     "proof::cut::FrameSegment::restore_own": "rust/crates/tx/src/replay/evidence.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
-    "proof::sections::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs"
+    "proof::sections::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+    "proof::reopened": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::interrupted": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::trailing": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::wrong_through": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::wrong_end": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::wrong_seal": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::wrong_width": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::optional_zero": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::boundary_wire": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::varint::append": "rust/crates/value/src/varint.rs",
+    "proof::varint::take": "rust/crates/value/src/varint.rs",
+    "proof::varint::split": "rust/crates/value/src/varint.rs",
+    "proof::varint::prepend": "rust/crates/value/src/varint.rs",
+    "proof::varint::width": "rust/crates/value/src/varint.rs",
+    "proof::varint::canonical": "rust/crates/value/src/varint.rs",
+    "proof::sections::FlushCut::seal_width": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+    "proof::submessage::appended": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+    "proof::submessage::canonical": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+    "proof::submessage::interrupted": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+    "proof::submessage::append": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+    "proof::submessage::split": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+    "proof::cut_wire::with_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::cut_wire::read_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::sections::FlushCut::appended": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::sections::FlushCut::exact": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::sections::FlushCut::same_wire": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::sections::FlushCut::payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::sections::FlushCut::read_payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+    "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::Boundary::section": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::cut::SegmentStart::boundary": "rust/crates/tx/src/replay/cut.rs",
+    "proof::installed_head": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::bad_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::duplicate_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::torn_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::omitted_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
+    "proof::head_wire::with_rows": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+    "proof::head_wire::with_optional": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+    "proof::head_wire::installed": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+    "proof::head_wire::encode": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+    "proof::head_wire::take_optional": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+    "proof::head_wire::decode": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs"
   },
   "controls": {
+    "head_tail": {
+      "defect": "Allow an extra byte after the catalog head.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "if !tail.is_empty() { return None; }",
+          "replace": "if tail.len() > 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "head_slot": {
+      "defect": "Read a second pending cut as the last root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "take_optional(remaining, ROOT)?",
+          "replace": "take_optional(remaining, PENDING)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_tag": {
+      "defect": "Store a pending cut under the last root tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "submessage::append(&mut out, PENDING, &c.payload());",
+          "replace": "submessage::append(&mut out, ROOT, &c.payload());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "optional_key": {
+      "defect": "Treat another field as the expected optional field.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "if input.is_empty() || input[0] != tag",
+          "replace": "if input.is_empty() || input[0] == tag"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "take_optional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_puncture": {
+      "defect": "Emit a puncture as a pending flush cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "find": "submessage::append(&mut out, PUNCTURE, &punctures[i]);",
+          "replace": "submessage::append(&mut out, PENDING, &punctures[i]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
+          "function": "encode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "boundary_tail": {
+      "defect": "Ignore bytes following the boundary end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "if !tail.is_empty() { return None; }",
+          "replace": "if tail.len() > 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_payload",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "seal_tail": {
+      "defect": "Accept an extra byte after a complete seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "bytes.len() != BATCH_SEAL_BYTES || !tail.is_empty()",
+          "replace": "bytes.len() != BATCH_SEAL_BYTES || tail.len() > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_payload",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "seal_tag": {
+      "defect": "Decode a different field as a seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "submessage::split(tip, SEAL)?",
+          "replace": "submessage::split(tip, THROUGH)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_payload",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_payload",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "leading_tag": {
+      "defect": "Interpret an end tag as an optional transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "input[0] != THROUGH",
+          "replace": "input[0] != END"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_version",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_version",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "wrong_span": {
       "defect": "Use the batch end for the previous batch end when writing an own cut.",
       "mutate": [
@@ -182,6 +394,91 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_tag": {
+      "defect": "Allow another protobuf field to replace the length-delimited field.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "find": "input.is_empty() || input[0] != tag",
+          "replace": "input.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_exact": {
+      "defect": "Reject a field ending exactly at the end of the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "find": "if size > data.len() as u64",
+          "replace": "if size >= data.len() as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_suffix": {
+      "defect": "Leave the complete payload for the next field to parse.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "find": "&data[size as usize..]",
+          "replace": "data"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/submessage.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundary_tag": {
+      "defect": "Emit a seal tag in place of a physical boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "out.push(END);",
+          "replace": "out.push(SEAL);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seal_last": {
+      "defect": "Lose the final byte of a retained seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "find": "seal.copy_from_slice(bytes);",
+          "replace": "seal.copy_from_slice(bytes);\n        seal[183] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
+          "function": "read_payload",
           "category": "postcondition not satisfied"
         }
       ]

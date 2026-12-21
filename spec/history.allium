@@ -101,6 +101,13 @@
 -- A self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
 -- At the append site the current seat must still continue a sealed segment and its base must immediately follow the promised end.
 -- The live prefix must equal that end.
+-- A flush cut encodes its optional transaction before exactly one tip in canonical protobuf field order.
+-- A recorded transaction zero differs from an absent transaction.
+-- A boundary names its physical end, and an own cut requires its transaction and exactly 184 seal bytes.
+-- The reader refuses nonminimal numbers, wrong tags, duplicate fields, truncation and trailing bytes.
+-- A catalog head contains the ordered punctures, at most one pending cut and at most one last root, in that order.
+-- The pending field carries exactly the standalone cut payload and occupies its length plus two bytes for a boundary or three bytes for an own cut.
+-- The head refuses any incomplete field and any malformed nested cut, while the enclosing record establishes whether a whole optional field was lost.
 -- A segment continuing a checkpoint, root or empty birth cannot emit this boundary even at the same physical position.
 -- A seated reader refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
 -- Every reader checks physical adjacency to the named predecessor, including when a root covers the cut.

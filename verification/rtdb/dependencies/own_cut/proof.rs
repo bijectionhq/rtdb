@@ -15,6 +15,14 @@ pub use acceptance::digest_eq;
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 
+#[path = "../../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+#[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/submessage.rs"]
+mod submessage;
+#[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs"]
+mod cut_wire;
+#[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs"]
+mod head_wire;
 #[path = "../../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
@@ -43,9 +51,228 @@ use vstd::prelude::*;
 
 verus! {
 
+fn reopened(cut: FlushCut) -> (out: FlushCut)
+    ensures out == cut,
+{
+    let bytes = cut.payload();
+    proof { cut.exact(); }
+    assert(2 <= bytes@.len() <= 198);
+    let restored = FlushCut::read_payload(bytes.as_slice()).unwrap();
+    proof { restored.same_wire(&cut); }
+    restored
+}
+
+fn interrupted(cut: FlushCut, n: usize) {
+    let bytes = cut.payload();
+    if n >= bytes.len() { return; }
+    let short = &bytes[..n];
+    let answer = FlushCut::read_payload(short);
+    if let Some(part) = answer {
+        proof {
+            let tail = bytes@.skip(n as int);
+            cut.exact();
+            part.appended(tail);
+            assert(bytes@ =~= part.wire() + tail);
+            assert(false);
+        }
+    }
+    assert(answer.is_none());
+}
+
+fn trailing(cut: FlushCut, input: &[u8])
+    requires input@.len() > cut.wire().len(),
+        input@.take(cut.wire().len() as int) == cut.wire(),
+{
+    proof {
+        let extra = input@.skip(cut.wire().len() as int);
+        assert(input@ =~= cut.wire() + extra);
+        cut.appended(extra);
+    }
+    let answer = FlushCut::read_payload(input);
+    assert(answer.is_none());
+}
+
+// Changing the transaction tag to an end tag leaves an unconsumed
+// tip. Every other replacement fails before entering the tip.
+proof fn wrong_through(tag: u8, through: Version, tip: Seq<u8>)
+    requires tag != 8, tip.len() > 0,
+    ensures !cut_wire::complete(seq![tag] + varint::bytes(through.0) + tip),
+{
+    let input = seq![tag] + varint::bytes(through.0) + tip;
+    assert(input[0] == tag);
+    assert(input.skip(1) =~= varint::bytes(through.0) + tip);
+    varint::prepend(through.0, tip, u64::MAX);
+}
+
+// Even changing a boundary tag to a seal tag cannot work. The
+// canonical end takes at most ten bytes, far fewer than a seal.
+proof fn wrong_end(tag: u8, through: Option<Version>, end: Lsn)
+    requires tag != 24,
+    ensures !cut_wire::complete(cut_wire::prefix(through) + (seq![tag] + varint::bytes(end.0))),
+{
+    let tip = seq![tag] + varint::bytes(end.0);
+    let input = cut_wire::prefix(through) + tip;
+    assert(tip[0] == tag);
+    if through.is_none() && tag == 8 {
+        assert(input =~= tip);
+        assert(tip.skip(1) =~= varint::bytes(end.0) + Seq::<u8>::empty());
+        varint::prepend(end.0, Seq::empty(), u64::MAX);
+    } else {
+        cut_wire::with_version(through, tip);
+        varint::width(end.0);
+        submessage::canonical(tip, 18);
+    }
+}
+
+// Conversely, a boundary tag can consume the seal length, but the
+// seal itself would remain. This is a refusal even for length 184.
+proof fn wrong_seal(tag: u8, through: Version, seal: Seq<u8>)
+    requires tag != 18, seal.len() == 184,
+    ensures !cut_wire::complete(cut_wire::prefix(Some(through)) + submessage::bytes(tag, seal)),
+{
+    let tip = submessage::bytes(tag, seal);
+    assert(tip[0] == tag);
+    cut_wire::with_version(Some(through), tip);
+    assert(tip.skip(1) =~= varint::bytes(184) + seal);
+    varint::prepend(184, seal, u64::MAX);
+}
+
+proof fn wrong_width(through: Version, seal: Seq<u8>)
+    requires seal.len() <= u64::MAX, seal.len() != 184,
+    ensures !cut_wire::complete(cut_wire::prefix(Some(through)) + submessage::bytes(18, seal)),
+{
+    let tip = submessage::bytes(18, seal);
+    assert(tip[0] == 18);
+    cut_wire::with_version(Some(through), tip);
+    submessage::appended(18, seal, Seq::empty());
+    assert(tip + Seq::<u8>::empty() =~= tip);
+}
+
+fn optional_zero(end: Lsn) {
+    let absent = FlushCut::Boundary { end, through_tx: None };
+    let zero = FlushCut::Boundary { end, through_tx: Some(Version(0)) };
+    let empty = reopened(absent);
+    let recorded = reopened(zero);
+    proof {
+        empty.exact();
+        recorded.exact();
+        assert(varint::bytes(0).len() == 1);
+    }
+    assert(empty.wire().len() + 2 == recorded.wire().len());
+    assert(empty != recorded);
+}
+
+// An installed head returns every puncture and the last root as exact
+// submessage bytes. Decoding those two leaves is a separate obligation.
+fn installed_head(
+    punctures: &[Vec<u8>], pending: Option<FlushCut>, root: Option<&[u8]>,
+) -> (out: Option<FlushCut>)
+    ensures out == pending,
+{
+    let wire = head_wire::encode(punctures, pending, root);
+    let restored = head_wire::decode(wire.as_slice()).unwrap();
+    assert(head_wire::borrowed(restored.punctured@) == head_wire::owned(punctures@));
+    assert(head_wire::root(restored.last_root) == head_wire::root(root));
+    proof {
+        if let (Some(a), Some(b)) = (restored.pending, pending) { a.same_wire(&b); }
+    }
+    restored.pending
+}
+
+// A complete, canonically framed outer field must still pass the inner
+// reader. Otherwise the envelope cannot silently discard it.
+proof fn bad_pending(rows: Seq<Seq<u8>>, body: Seq<u8>)
+    requires
+        forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i].len() <= u64::MAX,
+        body.len() <= u64::MAX, !cut_wire::complete(body),
+    ensures head_wire::parse(head_wire::rows(rows) + submessage::bytes(18, body)) == None,
+{
+    let field = submessage::bytes(18, body);
+    assert(field[0] == 18);
+    head_wire::with_rows(rows, field);
+    head_wire::with_optional(18, Some(body), Seq::empty());
+    assert(field + Seq::<u8>::empty() =~= field);
+}
+
+proof fn duplicate_pending(first: FlushCut, second: FlushCut)
+    ensures head_wire::parse(submessage::bytes(18, first.wire()) +
+        submessage::bytes(18, second.wire())) == None,
+{
+    let tail = submessage::bytes(18, second.wire());
+    let both = submessage::bytes(18, first.wire()) + tail;
+    first.exact();
+    assert(both[0] == 18 && tail[0] == 18);
+    submessage::appended(18, first.wire(), tail);
+}
+
+proof fn torn_pending(rows: Seq<Seq<u8>>, pending: FlushCut, end: int)
+    requires
+        forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i].len() <= u64::MAX,
+        0 < end < submessage::bytes(18, pending.wire()).len(),
+    ensures head_wire::parse(head_wire::rows(rows) +
+        submessage::bytes(18, pending.wire()).take(end)) == None,
+{
+    let field = submessage::bytes(18, pending.wire()).take(end);
+    pending.exact();
+    submessage::interrupted(18, pending.wire(), end);
+    assert(field[0] == 18);
+    head_wire::with_rows(rows, field);
+}
+
+// A cut ending exactly before the optional slot is indistinguishable
+// from omission. Its enclosing authenticated length remains essential.
+fn omitted_pending(punctures: &[Vec<u8>], pending: FlushCut) {
+    let without = head_wire::encode(punctures, None, None);
+    let with = head_wire::encode(punctures, Some(pending), None);
+    proof {
+        let field = submessage::bytes(18, pending.wire());
+        assert(with@ =~= without@ + field);
+        assert(with@.take(without@.len() as int) =~= without@);
+        pending.exact();
+        varint::fits(pending.wire().len() as u64, 1);
+        varint::fits(pending.wire().len() as u64, 2);
+        reveal_with_fuel(varint::capacity, 3);
+    }
+    assert(without.len() < with.len());
+    assert((pending is Own) == (with@.len() == without@.len() + 3 + pending.wire().len()));
+    assert((pending is Boundary) == (with@.len() == without@.len() + 2 + pending.wire().len()));
+    let omitted = head_wire::decode(&with[..without.len()]).unwrap();
+    let retained = head_wire::decode(with.as_slice()).unwrap();
+    assert(omitted.pending.is_none() && retained.pending.is_some());
+}
+
+fn boundary_wire(
+    punctures: &[Vec<u8>], last: Option<&[u8]>,
+    base: Lsn, end: Lsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
+    frame: Version, root: Option<Version>, opened: bool,
+) {
+    let segment = cut::segment_start(base, true);
+    let selected = writer.select();
+    let Ok(boundary) = segment.boundary(end, end, selected) else {
+        assert(end.0 + 1 != base.0);
+        return;
+    };
+    let decoded = installed_head(punctures, Some(reopened(boundary)), last).unwrap();
+    let action = segment.locate(base).replay(&decoded, base, frame, root, opened);
+    let recorded = decoded.through_tx();
+    let local = reader.select();
+    let restored = local.replay(recorded);
+    assert(action == Ok(cut::decision(boundary, frame, root, opened)));
+    assert((recorded.is_none()) == (selected.frozen().is_none()));
+    assert(restored.is_some() == (
+        (local.frozen().is_none() && selected.frozen().is_none()) ||
+        (local.frozen() matches Some(r) && selected.frozen() matches Some(w) && r.tx_id == w.tx_id)
+    ));
+    assert(restored.is_some() ==> restored == Some(local.frozen()));
+    assert((restored == Some(selected.frozen())) == (local.frozen() == selected.frozen()));
+    assert(recorded == None && !(root matches Some(k) && frame.0 <= k.0) ==>
+        action == Ok(CutReplay::Pending));
+}
+
 // Writer and reader need not share a clock. The wire identifies the
 // transaction by version and retains the complete physical seal.
 fn roundtrip(
+    punctures: &[Vec<u8>], last: Option<&[u8]>,
     base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
     signed: &BatchSeal, reader: TransactionKey, frame: Version,
 )
@@ -63,7 +290,8 @@ fn roundtrip(
         signed.previous_last.0 < applied.0 <= signed.commit.0 &&
         applied.0 <= signed.previous_last.0 + MAX_APPEND_RECORDS
     ));
-    let Some(cut) = section else { return; };
+    let Some(written) = section else { return; };
+    let cut = installed_head(punctures, Some(reopened(written)), last).unwrap();
     let at = Lsn(replay_order::following(applied.0).unwrap());
     let place = segment.locate(at);
     let action = place.replay(&cut, at, frame, None, false);

@@ -1156,7 +1156,19 @@ The [own cut proof](dependencies/own_cut/proof.rs) also imports Logkeeper's batc
 `roundtrip` identifies that array with the bytes appended by `BatchSeal::put` and restores the entire input seal, preserving the reader's clock at the same version.
 `pending` characterizes success for every fixed-width input and `exact_bytes` proves that different accepted arrays yield different seals.
 `crossed_segment` exhibits the same bytes accepted without a seat and refused given a segment base that cuts the batch.
-Authentication, the enclosing catalog codec and the asynchronous transfer of the reply into the caller remain separate obligations.
+The [cut codec](../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs) accepts exactly the canonical protobuf payload for one tip.
+An empty boundary takes 2–11 bytes, a boundary freezing a transaction takes 4–22 and an own cut takes 189–198.
+Changing any field tag, even to another valid tag, invalidates a cut.
+So does every strict prefix, nonempty suffix or seal width other than 184.
+The [field reader](../../rust/crates/fold-persisted/src/sections/catalog/submessage.rs) consumes the key, the canonical unsigned length and exactly the declared body.
+The [catalog head](../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs) preserves any ordered puncture sequence, the optional pending cut and the optional last root.
+It checks the cut on the original nested bytes and consumes the entire input.
+`installed_head` checks that composition, `boundary_wire` carries it through placement and the local clock decision and `roundtrip` carries it through keeper seal restoration.
+`torn_pending` rejects any nonempty proper prefix of a pending field.
+`omitted_pending` shows that losing the entire field yields a valid shorter message.
+The difference is exactly the cut length plus two bytes for a boundary or three for a sealed cut.
+The enclosing record must authenticate its complete length and contents.
+Allocation success, protobuf agreement with the declared descriptors, the puncture and last-root leaf codecs, seal authentication and the asynchronous transfer into the caller remain separate obligations.
 `LiveIndex` uses one `BatchClock` for opening, applying one or many writes, absorbing cuts and selecting the boundary.
 `BatchClock::advance` checks the complete staged predecessor, including its time, and returns the position used by the batch tables.
 It rejects a negative transaction before changing the completed clock.

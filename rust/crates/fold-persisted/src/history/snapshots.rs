@@ -28,7 +28,7 @@ use crate::{
         LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
     },
     scoped_hold::{PublicationAddress, ScopedHold},
-    sections::{FlushCut, Punctured, RootPublish},
+    sections::{FlushCut, Punctured, RootPublish, catalog::head_wire},
 };
 use rtdb_value::labels::Visibility;
 
@@ -123,25 +123,17 @@ impl Schema for CatalogHead {
     const ID: SchemaId = CATALOG_HEAD_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let last_root_publish = self.last_root_publish.as_ref()
-            .map(|root| RootPublish(root.clone()).to_proto())
-            .transpose()?;
-        Ok(proto::CatalogHeadSnapshot {
-            punctured: self.punctured.iter().map(|entry| proto::Punctured {
-                issuer: Some(entry.issuer.0.to_vec()),
-                erase: Some(entry.erase.0),
-            }).collect(),
-            pending_flush_cut: self.pending_flush_cut.as_ref().map(FlushCut::to_proto),
-            last_root_publish,
-        }.encode_to_vec())
+        let punctures = self.punctured.iter().map(Punctured::encode).collect::<Result<Vec<_>>>()?;
+        let root = self.last_root_publish.as_ref().map(|root| RootPublish(root.clone()).encode()).transpose()?;
+        Ok(head_wire::encode(&punctures, self.pending_flush_cut, root.as_deref()))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::CatalogHeadSnapshot::decode(bytes).map_err(malformed)?;
+        let snapshot = head_wire::decode(bytes).ok_or_else(|| invalid("A catalog head requires canonical fields and a complete pending cut"))?;
         Ok(Self {
-            punctured: snapshot.punctured.into_iter().map(Punctured::try_from).collect::<Result<_>>()?,
-            pending_flush_cut: snapshot.pending_flush_cut.map(FlushCut::try_from).transpose()?,
-            last_root_publish: snapshot.last_root_publish.map(|root| Ok::<_, Anomaly>(RootPublish::try_from(root)?.0)).transpose()?,
+            punctured: snapshot.punctured.into_iter().map(Punctured::try_decode).collect::<Result<_>>()?,
+            pending_flush_cut: snapshot.pending,
+            last_root_publish: snapshot.last_root.map(RootPublish::try_decode).transpose()?.map(|value| value.0),
         })
     }
 }
@@ -1089,6 +1081,80 @@ mod tests {
     use rtdb_value::coord::TimedCut;
 
     use super::super::{KeptFork, RestoreRecord};
+
+    #[test]
+    fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
+        use crate::sections::BATCH_SEAL_BYTES;
+        use proto::flush_cut::Tip;
+        use rtdb_value::coord::DatabaseId;
+
+        let punctured = vec![
+            Punctured { issuer: DatabaseId([3; 16]), erase: Version(0) },
+            Punctured { issuer: DatabaseId([4; 16]), erase: Version(u64::MAX) },
+        ];
+        let root = rtdb_catalog::publish::RootPublish {
+            frontier: Version(9),
+            through: Lsn(8),
+            root: [1; 32],
+            codec: 2,
+            chain: [3; 32],
+            fold: [4; 32],
+            t_through: Timestamp(-5),
+            reader_lease_floor: Timestamp::MIN,
+            writer_history_floor: 0,
+        };
+        let seal = [6; BATCH_SEAL_BYTES];
+        for (cut, pending) in [
+            (None, None),
+            (Some(FlushCut::Boundary { end: Lsn(7), through_tx: None }),
+             Some(proto::FlushCut { through_tx: None, tip: Some(Tip::BoundaryEnd(7)) })),
+            (Some(FlushCut::Boundary { end: Lsn(7), through_tx: Some(Version(0)) }),
+             Some(proto::FlushCut { through_tx: Some(0), tip: Some(Tip::BoundaryEnd(7)) })),
+            (Some(FlushCut::Own { through_tx: Version(u64::MAX), seal }),
+             Some(proto::FlushCut { through_tx: Some(u64::MAX), tip: Some(Tip::Seal(seal.to_vec())) })),
+        ] {
+            let head = CatalogHead {
+                punctured: punctured.clone(), pending_flush_cut: cut, last_root_publish: Some(root.clone()),
+            };
+            let declared = proto::CatalogHeadSnapshot {
+                punctured: punctured.iter().map(|p| proto::Punctured {
+                    issuer: Some(p.issuer.0.to_vec()), erase: Some(p.erase.0),
+                }).collect(),
+                pending_flush_cut: pending,
+                last_root_publish: Some(RootPublish(root.clone()).to_proto()?),
+            }.encode_to_vec();
+            assert_eq!(head.encode()?, declared);
+            assert_eq!(CatalogHead::try_decode(&declared)?, head);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_head_rejects_torn_duplicate_and_malformed_pending_fields() -> Result<()> {
+        let only_cut = [18, 2, 24, 7];
+        assert_eq!(CatalogHead::try_decode(&only_cut)?.pending_flush_cut(),
+            Some(FlushCut::Boundary { end: Lsn(7), through_tx: None }));
+        // Dropping the entire optional field leaves a valid shorter message.
+        // The enclosing section must protect its length and contents.
+        assert_eq!(CatalogHead::try_decode(&[])?, CatalogHead::default());
+        for end in 1..only_cut.len() {
+            assert!(CatalogHead::try_decode(&only_cut[..end]).is_err());
+        }
+        for malformed in [
+            &[18, 0][..],
+            &[18, 2, 16, 7],
+            &[18, 2, 8, 7],
+            &[18, 130, 0, 24, 7],
+            &[18, 3, 24, 135, 0],
+            &[18, 4, 24, 7, 24, 9],
+            &[18, 2, 24, 7, 18, 2, 24, 8],
+            &[18, 2, 24, 7, 10, 0],
+            &[18, 2, 24, 7, 34, 0],
+        ] {
+            assert!(CatalogHead::try_decode(malformed).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn definitions_round_trip_declared_types_indexes_and_carried_runs() -> Result<()> {
