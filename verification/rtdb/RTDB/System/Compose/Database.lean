@@ -1,6 +1,7 @@
 import RTDB.Core.Fold
 import RTDB.Log.Port
 import RTDB.System.Compose.Resources
+import RTDB.System.Multi.RecoveredImage
 import RTDB.Writer.Session
 
 set_option autoImplicit false
@@ -59,10 +60,30 @@ structure Journal (Value : Type) where
   observed : SessionId → Observation → Prop
   replayError : Core.Pos → Core.Pos → Option ReplayError := fun _ _ => none
 
+open Multi.RecoveredImage in
+/-- Evidence for the cursor projection of an opened checkpoint.
+The history equality is a correspondence obligation, never a request to
+fetch trimmed slots. The serving path retains the particular decoded image. -/
+inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop where
+  | opened {A W D X : Type} {H : D → Slot V → D} {d0 : D} {key : W → Nat}
+      {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W (Slot V) X}
+      {line : Log.Logkeeper.Timeline H d0 key states}
+      {src : Source (Slot V) V A} {store : Multi.RecoveredImage.Store A D}
+      {i : Nat} {xs : List (Chunk V A)} {m : Material}
+      {ref : _root_.Logkeeper.Composition.RootRef Nat D}
+      (injective : _root_.Logkeeper.Ideal.ChainInjective H)
+      (prior : Multi.RecoveredImage.Run line src i through xs)
+      (folded : materialize src xs = some m)
+      (pub : Published line src store i through ⟨m, Core.Resolve.Retained.project (events xs)⟩ ref)
+      (binding : Binding store) (read : Opened store ref)
+      (same : journal.view.history.take through =
+        (historySlots (states i) 0 through).map Prod.fst) : Checkpoint journal through
+
 inductive Command where
   | claim (guard : Writer.Guard) (expect : Option Nat)
   | reply (observation : Observation)
   | installed (epoch : Nat)
+  | checkpoint (through : Nat)
   | replay (through : Nat)
   | submit (basis : Nat) (digest : Core.Digest)
   | head
@@ -72,7 +93,7 @@ def Command.event : Command → Option Writer.Session.Event
   | .claim guard expect => some (.claim guard expect)
   | .reply evidence => some evidence.event
   | .installed epoch => some (.ledgerInstalled epoch)
-  | .replay through => some (.applied through)
+  | .checkpoint through | .replay through => some (.applied through)
   | .submit basis _ => some (.submit basis)
   | .head => none
 
@@ -81,6 +102,9 @@ structure Replica where
   ballot : Option ClaimTicket
   writes : List (Nat × Core.Digest)
   nextHead : Nat
+  deriving DecidableEq
+
+def freshReplica : Replica := ⟨⟨.follower, 0, 0⟩, none, [], 0⟩
 
 def Replica.proposal (replica : Replica) : Option Nat := replica.ballot.map ClaimTicket.proposal
 
@@ -97,6 +121,9 @@ def Command.allows {Value : Type} (journal : Journal Value) (ledger : Option Led
   | .reply (.head epoch position atRequest linearizable invocation) =>
       invocation < replica.nextHead ∧ journal.observed id (.head epoch position atRequest linearizable invocation)
   | .installed epoch => ∃ current, ledger = some current ∧ Reclaim.Installed current.image epoch
+  | .checkpoint through =>
+      replica = freshReplica ∧
+      Checkpoint journal through ∧ journal.view.floor ≤ through ∧ through ≤ journal.view.head
   | .replay through =>
       (journal.view.floor ≤ replica.writer.applied ∧
         journal.replayError replica.writer.applied through = none) ∧
@@ -139,8 +166,6 @@ def ledgerAllows (session : Writer.Session.State) : Ledger.Action → Prop
   | .update _ _ (.install epoch) => ∃ cover, session.phase = .install epoch cover
   | .update _ epoch op => op.writerOnly = true →
       ∃ e cover, session.phase = .writable e cover ∧ epoch = some e
-
-def freshReplica : Replica := ⟨⟨.follower, 0, 0⟩, none, [], 0⟩
 
 structure State (Value : Type) where
   journal : Journal Value

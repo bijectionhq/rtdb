@@ -9,6 +9,7 @@ import RTDB.System.Assumptions.KeyLease
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Assumptions.RetryScope
 import RTDB.System.Compose
+import RTDB.System.Compose.Installation
 import RTDB.System.Controls
 import RTDB.System.Discharge.Trace
 import RTDB.System.Execution

@@ -16,6 +16,11 @@
 -- An event count is neither an action index nor proof that a waiter received an answer.
 -- Directory answers at that historical cut include unavailable and behind outcomes.
 -- A retry at a placed directory compares its target journal slot with the installed end.
+-- A fresh follower may install an opened winning checkpoint for that exact journal prefix.
+-- Ordinary replay cannot cross a trimmed gap from genesis.
+-- The new boot replays from the checkpoint through its own head before serving that head.
+-- A stopped session, a stale boot or a partial suffix supplies no such inquiry.
+-- The deployment cursor alone supplies neither a physical object read nor a durable served claim.
 -- Recovering the original also needs point service, a live retained floor and no intervening mask.
 -- A poll must sample that intersection after its order, even when both services recur indefinitely.
 -- Finite projection supplies no bound on stuttering and no eventual completion.

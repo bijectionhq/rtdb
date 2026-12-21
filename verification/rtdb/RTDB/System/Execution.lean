@@ -34,6 +34,9 @@ private theorem command_applied_bound {Value : Type} {journal : Database.Journal
     case reply observation =>
       cases observation <;> simp [Database.Observation.event] at observed <;>
         subst event <;> exact previous
+    case checkpoint through =>
+      subst event
+      exact Nat.max_le.mpr ⟨previous, allowed.2.2.2⟩
     case replay through =>
       subst event
       exact Nat.max_le.mpr ⟨previous, allowed.2.2⟩
