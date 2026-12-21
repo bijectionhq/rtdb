@@ -42,9 +42,61 @@
     "proof::charge::stored": "rust/crates/log/src/segment_log/charge.rs",
     "proof::charge::accepted": "rust/crates/log/src/segment_log/charge.rs",
     "proof::laws::split_exact": "verification/verus/codec/laws.rs",
-    "proof::laws::envelope_pair": "verification/verus/codec/laws.rs"
+    "proof::laws::envelope_pair": "verification/verus/codec/laws.rs",
+    "proof::charge::reopen": "rust/crates/log/src/segment_log/charge.rs"
   },
   "controls": {
+    "reopen_charge": {
+      "defect": "Charge the decoded plaintext instead of the full retained record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "let tag = prefix(record.len())?;",
+          "replace": "let tag = prefix(plain.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_identity": {
+      "defect": "Permit any different opening with the same encoded length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "if saved != opening",
+          "replace": "if saved.len() != opening.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "reopen",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reopen_budget": {
+      "defect": "Permit an opened record beyond the reader overhead limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "find": "pack(&tag, opening, plain, budget)\n}",
+          "replace": "pack(&tag, opening, plain, usize::MAX)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/charge.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "pair_zero": {
       "defect": "Charge every opened representation for a zero-length stored record.",
       "mutate": [

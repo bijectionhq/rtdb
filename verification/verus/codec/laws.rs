@@ -181,7 +181,7 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
         opening@.len() + 16 + sealed@.len() <= isize::MAX,
         opening@.len() + 20 + plain@.len() <= isize::MAX,
 {
-    let record = charge::pack(charge::RECORD, opening, sealed, budget).unwrap();
+    let (record, delivery) = charge::pair(opening, sealed, plain, budget).unwrap();
     assert(charge::RECORD@ =~= seq![82u8, 84u8, 68u8, 66u8, 45u8, 82u8, 69u8, 67u8, 79u8, 82u8, 68u8, 3u8]);
     assert(charge::RECORD@[5] != charge::OPENED@[5]);
     assert(record@.len() == 16 + opening@.len() + sealed@.len());
@@ -195,8 +195,12 @@ fn envelope_pair(opening: &[u8], sealed: &[u8], plain: &[u8], budget: usize)
     let misplaced = charge::accepted(record.as_slice());
     assert(misplaced is None);
     let admitted = charge::retained_charge(record.len());
-    let tag = charge::prefix(record.len()).unwrap();
-    let replay = charge::pack(&tag, a, plain, budget).unwrap();
+    proof {
+        let rest = record@.skip(12);
+        assert(a@ =~= rest.subrange(4, 4 + entry::number(rest) as int));
+    }
+    let replay = charge::reopen(record.as_slice(), a, plain, budget).unwrap();
+    assert(replay@ =~= delivery@);
     assert(replay@.len() == 20 + opening@.len() + plain@.len());
     proof {
         assert(replay@.take(12) =~= charge::OPENED@);
@@ -263,7 +267,13 @@ fn framed_replay<T, F: Fn(Witness) -> Option<T>, G: Fn(&[u8], usize) -> Option<V
     let from_keeper = charge::stored(stored.as_slice());
     assert(from_keeper matches Some((h, ciphertext)) && h@ == header@ && ciphertext@ == sealed@);
     let price = charge::retained_charge(stored.len());
-    let Some((charge, h, bytes)) = charge::accepted(opened.as_slice()) else { return None };
+    proof {
+        let rest = stored@.skip(12);
+        assert(header@ =~= rest.subrange(4, 4 + entry::number(rest) as int));
+    }
+    let readback = charge::reopen(stored.as_slice(), header, plain, limit)?;
+    assert(readback@ =~= opened@);
+    let Some((charge, h, bytes)) = charge::accepted(readback.as_slice()) else { return None };
     assert(h@ == header@ && bytes@ == plain@ && charge == price);
     let replayed = #[verus_spec(with Ghost(project), Ghost(expand))]
         entry::decode(bytes, restore, inflate);

@@ -174,3 +174,39 @@ pub(super) fn pair(
     };
     Some((stored, opened))
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn retains(record: Seq<u8>, opening: Seq<u8>) -> bool {
+        let rest = record.skip(12);
+        &&& record.len() >= 12
+        &&& record.take(12) == RECORD@
+        &&& well_framed(rest)
+        &&& opening == rest.subrange(4, 4 + record_frame::number(rest) as int)
+    }
+}
+
+/// Readback only accepts the same encoded opening. The payload still
+/// needs its independent commitment check before delivery.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (retains(record@, opening@) && record@.len() <= u32::MAX &&
+        20 + opening@.len() <= budget && 20 + opening@.len() + plain@.len() <= isize::MAX),
+    out matches Some(delivery) ==> delivery@ ==
+        OPENED@ + record_frame::word(record@.len() as u32) +
+        record_frame::word(opening@.len() as u32) + opening@ + plain@,
+))]
+pub(super) fn reopen(
+    record: &[u8], opening: &[u8], plain: &[u8], budget: usize,
+) -> Option<Vec<u8>> {
+    let (saved, _) = stored(record)?;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let rest = record@.skip(12);
+        assert(saved@ =~= rest.subrange(4, 4 + record_frame::number(rest) as int));
+    }
+    if saved != opening { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(saved@ =~= opening@); }
+    let tag = prefix(record.len())?;
+    pack(&tag, opening, plain, budget)
+}

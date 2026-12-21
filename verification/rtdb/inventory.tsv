@@ -442,7 +442,7 @@ verification/verus/checkpoint_discovery/laws.rs	-	verus	retire	r-w9-retire-docs	
 verification/verus/checkpoint_discovery/laws.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	-	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
 verification/verus/checkpoint_discovery/proof.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	listing removed (09abb30089, bd2a85c117), archived controls in W9-checkpoint-repair-coverage and current claims in RTDB.Recovery.Select / System.Execution	design	retired
-rust/crates/log/src/segment_log/charge.rs	codec	verus	keep	r-w2-fold	Exact budgets, disjoint tags, paired encoding and framed_replay with the original charge	design	active
+rust/crates/log/src/segment_log/charge.rs	codec	verus	keep	r-w2-fold	Exact budgets, disjoint tags, paired encoding, reopen with identical opening and framed_replay with the original charge	design	active
 rust/crates/log/src/segment_log/commitment.rs	codec	verus	keep	r-w2-fold	Caller encodes and decodes each envelope through the checked marker, opening and payload rules	design	active
 rust/crates/log/src/segment_log.rs	codec	verus	keep	r-w2-fold	Caller supplies both bodies or the retained record and returns the charge with the entry	design	active
 rust/crates/log/src/signed_time.rs	codec	verus	keep	r-w2-fold	Folded witness intervals supplied to and recovered from the journal entry	design	active

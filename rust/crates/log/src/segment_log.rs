@@ -1239,7 +1239,7 @@ impl SegmentLog {
     ) -> SegmentLogResult<Option<Bytes>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
         let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection, purpose).await? else { return Ok(None); };
-        commitment::StoredFrame { opening: frame.opening, ciphertext: &plain }.encode_opened(&record.bytes)
+        frame.reopen(&record.bytes, &plain)
             .map(Some).map_err(|_| SegmentLogError::Corrupted)
     }
 

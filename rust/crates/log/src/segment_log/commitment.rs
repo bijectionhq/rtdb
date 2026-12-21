@@ -96,9 +96,9 @@ impl<'a> StoredFrame<'a> {
         self.encode_as(charge::RECORD)
     }
 
-    pub(super) fn encode_opened(&self, retained: &[u8]) -> Result<Bytes> {
-        let prefix = charge::prefix(retained.len()).ok_or_else(invalid)?;
-        self.encode_as(&prefix)
+    pub(super) fn reopen(&self, retained: &[u8], plain: &[u8]) -> Result<Bytes> {
+        let opening = self.opening.encode()?;
+        charge::reopen(retained, &opening, plain, self.max_overhead()).map(Bytes::from).ok_or_else(invalid)
     }
 
     fn max_overhead(&self) -> usize {
@@ -576,7 +576,7 @@ mod tests {
         ] {
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [8; 32] }, ciphertext: b"payload" };
             let stored = frame.encode().unwrap();
-            let opened = frame.encode_opened(&stored).unwrap();
+            let opened = frame.reopen(&stored, frame.ciphertext).unwrap();
 
             assert_eq!(stored.len() - frame.ciphertext.len(), expected - 4);
             assert_eq!(opened.len() - frame.ciphertext.len(), expected);
@@ -600,11 +600,12 @@ mod tests {
             let mut short = stored.to_vec();
             short[12..16].copy_from_slice(&u32::MAX.to_be_bytes());
             assert!(StoredFrame::decode(&short).is_err());
-            let retained = [0; 97];
-            let opened = frame.encode_opened(&retained).unwrap();
-            let (reopened, charge) = StoredFrame::opened(&opened).unwrap();
-            assert_eq!(reopened.ciphertext, frame.ciphertext);
-            assert_eq!(charge, retained.len() as u64);
+            assert_eq!(accepted, frame.reopen(&sealed, b"clear").unwrap());
+            let mut foreign = sealed.to_vec();
+            foreign[16] ^= 1;
+            assert!(frame.reopen(&foreign, b"clear").is_err());
+            assert!(frame.reopen(&accepted, b"clear").is_err());
+            assert!(frame.reopen(&short, b"clear").is_err());
             for size in [0, 1, 2, u32::MAX as usize] {
                 let opened = frame.encode_as(&charge::prefix(size).unwrap()).unwrap();
                 let (reopened, retained) = StoredFrame::opened(&opened).unwrap();

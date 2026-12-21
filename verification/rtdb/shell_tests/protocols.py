@@ -730,7 +730,10 @@ class ProtocolsShellTests(ShellCase):
             ("retained byte charge travels with the exact opened frame",
              "Ok((header, coordinates, framed, charge))", "Ok((header, coordinates, framed, bytes.len() as u64))"),
             ("retained byte charge travels with the exact opened frame",
-             ".encode_opened(&record.bytes)", ".encode_opened(&plain)"),
+             "frame.reopen(&record.bytes, &plain)", "frame.reopen(&plain, &plain)"),
+            ("the two representations share a single encoded opening",
+             "charge::reopen(retained, &opening, plain, self.max_overhead())",
+             "charge::reopen(plain, &opening, plain, self.max_overhead())"),
             ("ordinary and priced decodes share one projection",
              "fork, sections, coordinates }, charge))", "fork, sections, coordinates }, 0))"),
         ):

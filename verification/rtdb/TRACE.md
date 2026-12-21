@@ -1522,11 +1522,14 @@ The [stored length prefix](../../rust/crates/log/src/segment_log/charge.rs) give
 The parser refuses truncated prefixes and different markers and returns the unchanged tail for the opening decoder.
 `StoredFrame::opened` returns the decoded frame and charge together so `RecordLog::decode_charged` does not parse the opening twice.
 The writer supplies both bodies to `charge::pair` with one encoded opening, and readback passes the retained record itself.
+`charge::reopen` inspects the retained envelope before delivering plaintext.
+It requires the canonical encoding supplied by the caller to agree byte for byte with the retained opening, including when a different opening has the same length.
 `pack` checks the entire header budget including the length fields and refuses a combined size beyond the buffer limit before allocating.
 `stored` and `accepted` recognize the exact version tags and reject an opening length extending beyond the available bytes.
 `envelope_pair` writes both forms with the same encoded opening and arbitrary, independently sized ciphertext and plaintext.
 It recovers the original opening bytes and respective payloads, excludes reading either form as the other, and identifies the charge with the entire length of the retained record.
-`framed_replay` checks the paired production write and both readers through the plaintext entry decoder.
+`framed_replay` checks the paired production write, readback and both readers through the plaintext entry decoder.
+Readback produces exactly the original delivery bytes when supplied the same canonical opening and plaintext.
 The proof characterizes success for arbitrary payloads, witness projections, inflation results and size limits.
 On success the original epoch, all restored witnesses, record and byte charge agree with direct plaintext replay and the stored size.
 Header encoding and validation, the caller's choice of budget, authentication and the relation between plaintext and ciphertext remain separate obligations.

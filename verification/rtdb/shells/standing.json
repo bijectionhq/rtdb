@@ -3,13 +3,13 @@
     {
       "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
       "require": {
-        "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"
+        "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn reopen\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*charge::reopen\\(retained, &opening, plain, self\\.max_overhead\\(\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"
       }
     },
     {
       "paths": ["rust/crates/log/src/segment_log.rs"],
       "require": {
-        "retained byte charge travels with the exact opened frame": "(?s)pub fn decode_record_frame\\(.*?let \\(stored, charge\\) = commitment::StoredFrame::opened\\(bytes\\)\\?;\\s*let header = stored\\.opening\\.header;\\s*let framed = unframe_frame_payload\\(stored\\.ciphertext, &header\\)\\?;.*?Ok\\(\\(header, coordinates, framed, charge\\)\\).*?async fn open_frame_for\\(.*?commitment::StoredFrame \\{ opening: frame\\.opening, ciphertext: &plain \\}\\.encode_opened\\(&record\\.bytes\\)"
+        "retained byte charge travels with the exact opened frame": "(?s)pub fn decode_record_frame\\(.*?let \\(stored, charge\\) = commitment::StoredFrame::opened\\(bytes\\)\\?;\\s*let header = stored\\.opening\\.header;\\s*let framed = unframe_frame_payload\\(stored\\.ciphertext, &header\\)\\?;.*?Ok\\(\\(header, coordinates, framed, charge\\)\\).*?async fn open_frame_for\\(.*?frame\\.reopen\\(&record\\.bytes, &plain\\)"
       }
     },
     {
