@@ -16,6 +16,9 @@ inductive Section where
   | table (t : Nat) (p : Repr.Catalog.Publication)
   | root (s : NativePublication.Positioned.Section)
   | own (throughTx : Nat)
+  /-- A claim's boundary cut, the first record of its segment: the sealed end it continues and the
+  transaction it freezes (`FlushCut::Boundary { end, through_tx }`). -/
+  | boundary (endLsn : Nat) (throughTx : Option Nat)
   deriving DecidableEq
 
 def project : Control (Slot V) → Section
@@ -25,11 +28,11 @@ def project : Control (Slot V) → Section
 
 def Section.carrier (e : Encoding V) (n : Nat) : Section → Core.Entry V
   | .table t p => .publish (publication e t p)
-  | .root _ | .own _ => .batch ⟨e.time n, [], none, none⟩
+  | .root _ | .own _ | .boundary _ _ => .batch ⟨e.time n, [], none, none⟩
 
 def Section.material : Section → Record.Control Command
   | .table _ p => .material (.catalog (.publication p))
-  | .root _ | .own _ => .noop
+  | .root _ | .own _ | .boundary _ _ => .noop
 
 /-- Authenticated opening of one physical Entry, before singleton selection.
 The external decoder must reject invalid families, schemas and payloads.

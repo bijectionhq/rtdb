@@ -17,8 +17,8 @@ No owner map, control list, served head, epoch or logical history is an argument
 
 The schedule it accepts is the one the third writer wrote and the fourth election closed:
 the Own cut through the image's last transaction, one or more tables, the publication of the image's
-root, its cover naming the publication's position, then the next tenure's empty boundary frame and its
-claim.
+root, its cover naming the publication's position, then the next tenure's boundary (the empty carrier
+with its boundary cut naming the sealed end, `FlushCut::Boundary`) and its claim.
 Every record must sit at the next position, carry the previous record's stored digest as its header
 link and belong to the database and tenure it claims; the claim must name an epoch above the image's.
 In this model stored digests are positional (`HistoryA.digest n`), so the link check proves contiguity
@@ -28,8 +28,8 @@ Content identity comes from the keeper's seal chain over the selected physical r
 (`RecoveredInterval.select` over stored entries; `tampered` refuses the forged table); the decoder adds
 the checks that the anchor and schedule can make.
 The result (`Decoded`) carries every control effect: the Own version, the tables in flush order, the
-published root and frontier, the publication and cover positions, the boundary, the new epoch and the
-head with its digest.
+published root and frontier, the publication and cover positions, the boundary and what it freezes, the
+new epoch and the head with its digest.
 
 `reacquire` turns a decoded suffix and the keeper's head reply into the next claim the rebooting writer
 submits: one epoch above the decoded claim, handing off at the decoded head with its digest.
@@ -58,7 +58,8 @@ trimmed section is a missing or trimmed page (`missingSection`, `trimmedSections
 `actual` decodes the actual 14–20 shape.
 The separators change one physical fact each and name the refusal: a broken link at 14, a foreign tenure
 at 15, a torn table at 16, cover before publication at 17, a foreign root at 17, a log ending at 17,
-a page missing across the roll at 19, a duplicate at 18, an older image's anchor, a stale claim at 20,
+a page missing across the roll at 19, a duplicate at 18, a boundary cut naming another end at 19, an
+older image's anchor, a stale claim at 20,
 a register that moved on and a lagging served head.
 `forgedTable` is the converse separator: what the decoder does not authenticate, which the seal chain
 refuses (`tampered`).
@@ -195,34 +196,37 @@ def claimed : Core.Entry V → Option Nat
   | .claim ⟨epoch, .writer⟩ => some epoch
   | _ => none
 
-/-- The empty carrier of a new tenure's boundary frame. -/
-def Boundary (e : Encoding V) (x : Stored V) : Prop :=
-  x.sections = [] ∧ x.record.stored.entry = .batch ⟨e.time x.record.pos, [], none, none⟩
-
 /-- The next tenure's boundary and claim, the last two records.
+The boundary's frame is the empty carrier and its one section is the boundary cut, which must name the
+sealed end it continues, the cover's position (`rtdb_tx::replay::cut`, `SegmentStart::boundary`).
 The new epoch is read from the claim frame and must lie above the image's. -/
 def opening (e : Encoding V) (a : Anchor) (c : Cursor) : List (Stored V) →
-    Except Refusal (Nat × Nat × Cursor)
+    Except Refusal (Nat × Option Nat × Nat × Cursor)
   | [] => .error (.missing .boundary)
   | x :: rest => match step c x with
     | .error r => .error r
     | .ok b =>
       if (claimed x.record.stored.entry).isSome then .error (.missing .boundary)
-      else if ¬ Boundary e x then .error (.malformed x.record.pos)
-      else match rest with
-      | [] => .error (.missing .claim)
-      | y :: more => match step b y with
-        | .error r => .error r
-        | .ok h => match claimed y.record.stored.entry, y.sections with
-          | some epoch, [] =>
-            if epoch ≤ a.epoch then .error (.epoch y.record.pos)
-            else match tenure a.db epoch x, tenure a.db epoch y with
-              | .ok (), .ok () => match more with
-                | [] => .ok (b.pos, epoch, h)
-                | z :: _ => .error (.trailing z.record.pos)
-              | .error r, _ => .error r
-              | _, .error r => .error r
-          | _, _ => .error (.missing .claim)
+      else if x.record.stored.entry ≠ .batch ⟨e.time x.record.pos, [], none, none⟩ then
+        .error (.malformed x.record.pos)
+      else match x.sections with
+      | [.boundary endLsn frozen] =>
+        if endLsn ≠ c.pos then .error (.identity x.record.pos)
+        else match rest with
+        | [] => .error (.missing .claim)
+        | y :: more => match step b y with
+          | .error r => .error r
+          | .ok h => match claimed y.record.stored.entry, y.sections with
+            | some epoch, [] =>
+              if epoch ≤ a.epoch then .error (.epoch y.record.pos)
+              else match tenure a.db epoch x, tenure a.db epoch y with
+                | .ok (), .ok () => match more with
+                  | [] => .ok (b.pos, frozen, epoch, h)
+                  | z :: _ => .error (.trailing z.record.pos)
+                | .error r, _ => .error r
+                | _, .error r => .error r
+            | _, _ => .error (.missing .claim)
+      | _ => .error (.malformed x.record.pos)
 
 /-- Every control effect of the surviving suffix. -/
 structure Decoded where
@@ -235,6 +239,8 @@ structure Decoded where
   /-- Position of the cover: the last record of the image's tenure, where the next election sealed it. -/
   coveredAt : Nat
   boundaryAt : Nat
+  /-- Transaction the boundary cut freezes. -/
+  frozen : Option Nat
   /-- Epoch of the claim above the cover. -/
   epoch : Nat
   head : Nat
@@ -249,8 +255,8 @@ def decode (e : Encoding V) (a : Anchor) (xs : List (Stored V)) : Except Refusal
       | .error r => .error r
       | .ok (c₃, xs₃) => match opening e a c₃ xs₃ with
         | .error r => .error r
-        | .ok (b, epoch, h) =>
-          .ok ⟨tx, ts, ⟨a.cut, a.root⟩, frontier, c₂.pos, c₃.pos, b, epoch, h.pos, h.digest⟩
+        | .ok (b, frozen, epoch, h) =>
+          .ok ⟨tx, ts, ⟨a.cut, a.root⟩, frontier, c₂.pos, c₃.pos, b, frozen, epoch, h.pos, h.digest⟩
 
 /-! ## Reacquisition -/
 
@@ -279,9 +285,10 @@ def control (e : Encoding V) (db epoch n : Nat) (prev : Slot V) (body : Control 
 def claimFrame (stop epoch : Nat) (first : Core.Framed V) : Core.Framed V :=
   ⟨stop + 2, ⟨first.stored.digest, none⟩, ⟨.claim ⟨epoch, .writer⟩, HistoryA.digest (stop + 2)⟩⟩
 
-/-- The next tenure's boundary at `stop + 1` (`NativeSegment.frame`), stored without sections. -/
-def boundary (e : Encoding V) (db epoch stop : Nat) (prev : Slot V) : Stored V :=
-  ⟨db, epoch, NativeSegment.frame e stop prev, []⟩
+/-- The next tenure's boundary at `stop + 1` (`NativeSegment.frame`), stored with its boundary cut
+continuing the sealed end `stop` (`FlushCut::Boundary`, `cut_boundary`). -/
+def boundary (e : Encoding V) (db epoch stop : Nat) (prev : Slot V) (frozen : Option Nat) : Stored V :=
+  ⟨db, epoch, NativeSegment.frame e stop prev, [.boundary stop frozen]⟩
 
 def claim (db epoch stop : Nat) (first : Core.Framed V) : Stored V :=
   ⟨db, epoch, claimFrame stop epoch first, []⟩
@@ -289,8 +296,8 @@ def claim (db epoch stop : Nat) (first : Core.Framed V) : Stored V :=
 theorem control_record (e : Encoding V) (db epoch n : Nat) (prev : Slot V) (body : Control (Slot V)) :
     (control e db epoch n prev body).record = frame e n prev body := rfl
 
-theorem boundary_record (e : Encoding V) (db epoch stop : Nat) (prev : Slot V) :
-    (boundary e db epoch stop prev).record = NativeSegment.frame e stop prev := rfl
+theorem boundary_record (e : Encoding V) (db epoch stop : Nat) (prev : Slot V) (frozen : Option Nat) :
+    (boundary e db epoch stop prev frozen).record = NativeSegment.frame e stop prev := rfl
 
 theorem claim_record (db epoch stop : Nat) (first : Core.Framed V) :
     (claim db epoch stop first).record = claimFrame stop epoch first := rfl
@@ -308,6 +315,8 @@ structure Suffix (V : Type) where
   frontier : Nat
   /-- Epoch of the next tenure's claim. -/
   next : Nat
+  /-- Transaction the next tenure's boundary cut freezes (`live.frozen()` at the claim). -/
+  frozen : Option Nat
 
 namespace Suffix
 
@@ -326,7 +335,7 @@ def e15 := control e a.db a.epoch 15 (some (s.f14 e)) (.table (s.t₁, s.p₁))
 def e16 := control e a.db a.epoch 16 (some (s.f15 e)) (.table (s.t₂, s.p₂))
 def e17 := control e a.db a.epoch 17 (some (s.f16 e)) (.sectionAt (.publish ⟨13, a.root⟩ s.frontier))
 def e18 := control e a.db a.epoch 18 (some (s.f17 e a)) (.sectionAt (.cover ⟨13, a.root⟩ 17))
-def e19 := boundary e a.db s.next 18 (some (s.f18 e a))
+def e19 := boundary e a.db s.next 18 (some (s.f18 e a)) s.frozen
 def e20 := claim a.db s.next 18 (s.f19 e a)
 
 /-- The seven stored entries, as the third and next writers stored them. -/
@@ -346,16 +355,17 @@ structure Fits : Prop where
   above : a.epoch < s.next
 
 def decoded : Decoded :=
-  ⟨a.through, [(s.t₁, s.p₁), (s.t₂, s.p₂)], ⟨13, a.root⟩, s.frontier, 17, 18, 19, s.next, 20,
+  ⟨a.through, [(s.t₁, s.p₁), (s.t₂, s.p₂)], ⟨13, a.root⟩, s.frontier, 17, 18, 19, s.frozen, s.next, 20,
     HistoryA.digest 20⟩
 
-/-- The section pages the writers stored with 14–20; the boundary and claim store none. -/
+/-- The sections the writers stored with 14–20; the boundary carries its cut, the claim none. -/
 def pages (p : Nat) : List Section :=
   if p = 14 then [.own s.tip.1]
   else if p = 15 then [.table s.t₁ s.p₁]
   else if p = 16 then [.table s.t₂ s.p₂]
   else if p = 17 then [.root (.publish ⟨13, a.root⟩ s.frontier)]
   else if p = 18 then [.root (.cover ⟨13, a.root⟩ 17)]
+  else if p = 19 then [.boundary 18 s.frozen]
   else []
 
 end Suffix
@@ -365,7 +375,7 @@ the image's root published at 17 and covered at 18, the boundary at 19, the new 
 theorem actual (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) :
     decode e a (s.stored e a) = .ok (s.decoded a) := by
   have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
-  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed, Boundary,
+  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed,
     Anchor.start, Suffix.stored, Suffix.decoded, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17,
     Suffix.e18, Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17,
     Suffix.f18, Suffix.f19, control, boundary, claim, claimFrame, frame, NativeControl.entry,
@@ -449,7 +459,7 @@ theorem fromSelection [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj :
 
 /-- Section custody, derived: every page a selection accepted holds exactly the sections the writer
 stored at its position, the Own at 14, the tables at 15 and 16, the publication at 17, the cover at
-18, and none at the boundary and claim. -/
+18, the boundary cut continuing 18 at 19, and none at the claim. -/
 theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
     (e : Encoding V) (a : Anchor) (s : Suffix V) {log₃ log₄ : Nat → Stored V}
     (written : s.Written e a log₃ log₄)
@@ -640,12 +650,23 @@ theorem gap (fits : s.Fits a) :
     NativeControl.entry, NativeSegment.frame, project, Section.carrier, fits.cut, fits.link,
     fits.through]
 
+/-- The boundary cut at 19 names an end other than the sealed end 18 it continues.
+Its Core frame is the actual boundary frame; only the section differs. -/
+theorem foreignBoundary (fits : s.Fits a) (other : Nat) (moved : other ≠ 18) :
+    decode e a [s.e14 e a, s.e15 e a, s.e16 e a, s.e17 e a, s.e18 e a,
+      ⟨a.db, s.next, s.f19 e a, [.boundary other s.frozen]⟩, s.e20 e a] = .error (.identity 19) := by
+  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed,
+    Anchor.start, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17, Suffix.e18,
+    Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17, Suffix.f18,
+    Suffix.f19, control, claim, claimFrame, frame, NativeControl.entry,
+    NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fits.through, moved]
+
 /-- The claim at 20 names an epoch not above the image's: the boot would copy authority. -/
 theorem staleClaim (cut : a.cut = 13)
     (linked : (s.prev.map fun f => f.stored.digest).getD (HistoryA.digest 0) = a.link)
     (tip : s.tip.1 = a.through) (stale : s.next ≤ a.epoch) :
     decode e a (s.stored e a) = .error (.epoch 20) := by
-  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed, Boundary,
+  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed,
     Anchor.start, Suffix.stored, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17, Suffix.e18,
     Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17, Suffix.f18,
     Suffix.f19, control, boundary, claim, claimFrame, frame, NativeControl.entry,
