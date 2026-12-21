@@ -1,3 +1,4 @@
+import Logkeeper.Ideal.Successor
 import Logkeeper.RecoveredPrefix
 import RTDB.System.Multi.AuthenticatedHistory
 import RTDB.System.Multi.PriorWriter
@@ -105,6 +106,34 @@ theorem member {p : Nat} (lo : 0 < p) (hi : p ≤ 6) :
     have choices : p = 1 ∨ p = 2 ∨ p = 3 ∨ p = 4 ∨ p = 5 ∨ p = 6 := by omega
     rcases choices with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   exact (packet_record row held).trans (congrArg some same)
+
+/-- Use the fence and copy observations as the seal guards. The transmitted
+page is read at the fence. Later history is used only for agreement,
+so later retention need not leave this page physically readable. -/
+theorem inherited (page : Log.Logkeeper.VerifiedPage HistoryA.hash [] (fenced row))
+    (birth : page.after = 0) (covered : 6 ≤ page.records.length)
+    {t : Sys Nat Nat R Nat}
+    (later : Steps HistoryA.hash []
+      (Successor.installed (fenced row) 1 2 6 58 2 2 votes) t) :
+    PacketRun HistoryA.hash [] (history t) 0 6 (packets row) ∧
+    ∃ out, select 6 (packets row) page.records = some out ∧
+      out = (birthPage row).records ∧ out.length = 6 ∧
+      ∀ i, i < 6 → out[i]? = some (history t (i + 1)) ∧
+        ∃ b, PacketRun.Holds (packets row) (i + 1) b ∧
+          ∀ c, PacketRun.Holds (packets row) (i + 1) c → b = c := by
+  obtain ⟨_, run, cert, copies⟩ := recoverSix row
+  have installed := Successor.inherited (T := 2) 58 2 2 inj (reached row)
+    rfl cert copies rfl rfl (show 2 ∉ ([1] : List Nat) by decide) run
+  have same := (installed.2.2.2.2.2 t later).1
+  have carried := transport run same.symm
+  have read : ∀ i, i < 6 → page.records[i]? = some (history t (i + 1)) := by
+    intro i hi
+    have inside := Nat.lt_of_lt_of_le hi covered
+    rw [List.getElem?_eq_getElem inside, readAt row page birth i inside,
+      same (i + 1) (Nat.succ_pos i) hi]
+  obtain ⟨out, selectedRows, size, positions⟩ := ordered carried covered read
+  have eq := Option.some.inj (selectedRows.symm.trans (unique row cert page birth covered))
+  exact ⟨carried, out, selectedRows, eq, size, positions⟩
 
 /-- Missing the final member cannot authorize a shorter end inside
 the packet, even when the first five rows all verify individually. -/
