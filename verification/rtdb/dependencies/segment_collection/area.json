@@ -1,5 +1,5 @@
 {
-  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external.",
+  "summary": "Prove expired settlement of every local position and every competing copy in a certified physical range using the actual Logkeeper deadline decision. Once the last identity and position have checked, judging the terminal maximum is equivalent to judging every row in the journal. If every signed point interval is observable, the earlier endpoint distinguishes every pair of unequal terminal deadlines. Keeper interval authenticity, complete journal enumeration, UUID conversion and the caller projections remain external. A scan with authentic per-key delivery histories before the first physical sweep supplies an actual settlement delivery for each expired segment. A candidate exists exactly for a strictly newer version and an admissible physical cut. Valid gaps preserve the preceding prefix even at the last representable position. An omitted empty pending rival changes the answer at exact expiry. The second clean pass applies a new keeper witness to the earlier head candidate. It releases at most that claim, arms a stronger one with the checked key lease and leaves the previous pair untouched on overflow. Authenticated fields, clock inputs, the async caller and successful head comparison remain external. The collection section uses zero, eight or twenty-four bytes in both head layouts. A restart recovers its exact fields with any bounded suffix. A clean pass at a signed point separates any two held claims if all such probes are permitted.",
   "flags": [
     "--edition",
     "2024",
@@ -61,7 +61,20 @@
     "proof::lease::Lease::grant": "verification/rtdb/dependencies/segment_collection/lease.rs",
     "proof::lease::checked_key_lease_wait_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
     "proof::lease::rate_max_elapsed_us": "verification/rtdb/dependencies/segment_collection/lease.rs",
-    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs"
+    "proof::witnessed_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::collection::append": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::collection::inline": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::collection::read": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::collection::peel": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::collection::recover": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::collection::masks": "rust/crates/log/src/head_annex/collection.rs",
+    "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
+    "proof::deadline::WitnessedDeadline::from_instant": "rust/crates/log/src/time/deadline.rs",
+    "proof::reopen": "verification/rtdb/dependencies/segment_collection/proof.rs",
+    "proof::claim_probe": "verification/rtdb/dependencies/segment_collection/proof.rs"
   },
   "controls": {
     "strict": {
@@ -350,11 +363,102 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "omit_zero_claim": {
+      "defect": "Omit the collected word when an armed claim has no prior release.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "find": "if before == 0 && pending.is_none() {",
+          "replace": "if before == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_claim": {
+      "defect": "Allow the pending position to equal the collected position.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "find": "if at <= before || at > floor {",
+          "replace": "if at < before || at > floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_deadline_sign": {
+      "defect": "Discard the sign of a persisted key deadline on reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "find": "WitnessedDeadline::from_micros(word as i64);",
+          "replace": "WitnessedDeadline::from_micros((word as i64) & i64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "function": "read",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_inline_claim": {
+      "defect": "Reject a complete inline claim as an unknown section length.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "find": "24 => COLLECTED | CANDIDATE,",
+          "replace": "24 => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/head_annex/collection.rs",
+          "function": "inline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_probe": {
+      "defect": "Wait for the later of two deadlines at the same held position.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "a.1.as_micros() < b.1.as_micros()",
+          "replace": "a.1.as_micros() > b.1.as_micros()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "claim_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   },
   "caller_sources": [
     "rust/crates/log/src/time.rs",
     "rust/crates/log/src/restorable_floor.rs",
+    "rust/crates/log/src/head_annex.rs",
     "rust/crates/log/src/head_annex/bounded.rs",
     "rust/crates/value/src/lapse.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",

@@ -201,6 +201,24 @@ A nondefault annex without a version ceiling or stamp namespaces starts with `rt
 An annex with a ceiling uses `rtdb/head-annex/v5\0` followed by the eight-byte big-endian ceiling and the same body.
 Head-annex prefixes `rtdb/head-annex/v8\0` and `rtdb/head-annex/v9\0` are reserved and refused.
 A nonempty ledger namespace set prefixes either encoding with `rtdb/head-annex/v6\0`, a two-byte big-endian count, and the 32-byte namespaces in strictly ascending order.
+
+Both layouts use [one collection section](../../rust/crates/log/src/head_annex/collection.rs).
+An empty section means no collected history or pending claim.
+A collected position alone occupies eight bytes.
+An armed claim always occupies twenty-four bytes, including a zero collected position if necessary.
+Its three big-endian words are the collected position, the higher claimed position and the signed lease deadline.
+The bounded flags select the section and the inline decoder infers it from length.
+Both reject claims crossing the committed floor.
+[Reopening](../../verification/rtdb/dependencies/segment_collection/proof.rs) recovers the exact pair and consumes no bytes from the next bounded section.
+The proof starts at that section, with the other flags and the optional retained digest already identified by the caller.
+
+The collected position can be read directly.
+To distinguish two different claims at the same collected position, choose the lower claim and then the earlier deadline for a tie.
+A clean pass for the chosen claim at that exact point advances only one side.
+The same probe separates a claim from its absence.
+This necessity result assumes every such candidate and interval is permitted.
+It places no lower bound on the number of bytes needed by a different encoding.
+
 RTDB's sole write fence is `SeatWriter` over pass C's per-database `WriterEpoch` and `handoff`: at most one writer epoch appends at any order point.
 The adapter admits the decoded database and optional predecessor for Handoff, then checks the returned cut and the authenticated predecessor's immediate successor.
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.

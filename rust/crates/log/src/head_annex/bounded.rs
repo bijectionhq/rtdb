@@ -8,8 +8,6 @@ const FLOOR_LSN: u16 = 1 << 1;
 const CEILING: u16 = 1 << 2;
 const SLOTS: u16 = 1 << 3;
 const FIRED: u16 = 1 << 4;
-const COLLECTED: u16 = 1 << 5;
-const CANDIDATE: u16 = 1 << 6;
 const RETAINED_SLOTS: u16 = 1 << 7;
 const NEUTRAL: u16 = 1 << 8;
 const CONTROL: u16 = 1 << 9;
@@ -76,26 +74,14 @@ pub(super) fn decode(mut input: &[u8]) -> Option<HeadAnnex> {
         slots: optional(&mut input, flags, SLOTS)?,
         fired: optional(&mut input, flags, FIRED)?,
     };
-    let collected = optional(&mut input, flags, COLLECTED)?.map(u64::from_be_bytes);
-    let collected_before = collected.unwrap_or(0);
-    let collection_candidate = optional::<16>(&mut input, flags, CANDIDATE)?
-        .map(|pair| {
-            let (at, until) = pair.split_at(8);
-            let at = u64::from_be_bytes(at.try_into().expect("eight bytes"));
-            let until = i64::from_be_bytes(until.try_into().expect("eight bytes"));
-            (at, WitnessedDeadline::from_micros(until))
-        });
+    let (collected_before, collection_candidate, mut input) = collection::read(input, position, flags)?;
     let retained_deadline_slots = optional(&mut input, flags, RETAINED_SLOTS)?;
     let neutral_digest = optional(&mut input, flags, NEUTRAL)?.map(|digest| NeutralDigest {
         digest, pending_append: flags & PENDING_APPEND != 0,
     });
     let [kind] = take(&mut input)?;
     let control_digest = Some(ControlDigest { kind: ControlKind::decode(kind)?, digest: take(&mut input)? });
-    if !input.is_empty() || position == 0 && (floor_lsn.is_some() || time_micros.is_some())
-        || collected != (collected_before != 0 || collection_candidate.is_some()).then_some(collected_before)
-        || collected_before > position
-        || collection_candidate.is_some_and(|(at, _)| at <= collected_before || at > position)
-    {
+    if !input.is_empty() || position == 0 && (floor_lsn.is_some() || time_micros.is_some()) {
         return None;
     }
     Some(HeadAnnex {
@@ -125,15 +111,7 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     write(&mut out, &mut flags, CEILING, annex.version_ceiling.map(|ceiling| ceiling.0.to_be_bytes()));
     write(&mut out, &mut flags, SLOTS, annex.row_deadlines.slots);
     write(&mut out, &mut flags, FIRED, annex.row_deadlines.fired);
-    if annex.collected_before != 0 || annex.collection_candidate.is_some() {
-        flags |= COLLECTED;
-        out.extend_from_slice(&annex.collected_before.to_be_bytes());
-    }
-    if let Some((at, deadline)) = annex.collection_candidate {
-        flags |= CANDIDATE;
-        out.extend_from_slice(&at.to_be_bytes());
-        out.extend_from_slice(&deadline.as_micros().to_be_bytes());
-    }
+    flags |= collection::append(&mut out, annex.collected_before, annex.collection_candidate);
     write(&mut out, &mut flags, RETAINED_SLOTS, annex.retained_deadline_slots);
     if let Some(neutral) = annex.neutral_digest {
         flags |= NEUTRAL;

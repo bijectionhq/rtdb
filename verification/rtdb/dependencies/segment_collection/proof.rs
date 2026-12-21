@@ -26,6 +26,12 @@ mod release;
 #[path = "../../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
+#[path = "../../../../rust/crates/value/src/big_endian.rs"]
+mod big_endian;
+
+#[path = "../../../../rust/crates/log/src/head_annex/collection.rs"]
+mod collection;
+
 #[path = "../../../../rust/crates/log/src/time/deadline.rs"]
 mod deadline;
 
@@ -199,16 +205,96 @@ fn record(
     (reply, collected, pending)
 }
 
-/// Annex edit proposed to the head comparison. The journal and head
+/// Either head layout reopens the exact pair, including a signed
+/// deadline. Bits and bytes for other sections survive the bounded read.
+fn reopen(
+    floor: u64, before: u64, pending: Pending, suffix: &[u8], other_flags: u16,
+) -> (decoded: (u64, Pending))
+    requires bounded(floor, before, pending), other_flags & 0x60u16 == 0,
+    ensures decoded == (before, pending),
+{
+    let mut data = Vec::new();
+    let bits = collection::append(&mut data, before, pending);
+    let flags = other_flags | bits;
+    proof {
+        collection::masks();
+        assert(bits == 0u16 || bits == 32u16 || bits == 96u16);
+        assert(bits & 96u16 == bits && (other_flags | bits) & 96u16 == bits)
+            by (bit_vector) requires
+                bits == 0u16 || bits == 32u16 || bits == 96u16, other_flags & 96u16 == 0;
+        collection::recover(before, pending, floor, Seq::empty(), bits);
+        assert(data@ =~= collection::body(before, pending) + Seq::<u8>::empty());
+    }
+    let inline = collection::inline(data.as_slice(), floor);
+    proof {
+        assert(inline == Some((before, pending))) by {
+            let from_length = if data@.len() == 0 { 0u16 } else if data@.len() == 8 {
+                collection::COLLECTED
+            } else {
+                collection::COLLECTED | collection::CANDIDATE
+            };
+            assert(from_length == bits);
+            assert(inline is Some);
+            let alternate = inline->0;
+            collection::recover(alternate.0, alternate.1, floor, Seq::empty(), bits);
+        }
+    }
+    data.extend_from_slice(suffix);
+    proof {
+        collection::recover(before, pending, floor, suffix@, flags);
+    }
+    let (position, claim, rest) = collection::read(data.as_slice(), floor, flags).unwrap();
+    proof { assert(rest@ == suffix@); }
+    (position, claim)
+}
+
+/// A caller that can submit every clean candidate and observe any
+/// signed point interval can distinguish any two held claims in one
+/// pass. A difference in the collected position is observable directly.
+/// The claim at the smaller position, then earlier time, needs no rearm.
+fn claim_probe(
+    floor: u64, before: u64, left: Pending, right: Pending, length: (u64, u32), rate: u32,
+) -> (probe: (u64, Timestamp, u64, u64))
+    requires
+        bounded(floor, before, left), bounded(floor, before, right), left != right,
+    ensures
+        before < probe.0 <= floor, probe.2 != probe.3,
+        (probe.2 == before && probe.3 == probe.0) || (probe.3 == before && probe.2 == probe.0),
+        probe.2 == release::step(floor, before, left, probe.0, Denial::InvalidBasis,
+            |until: WitnessedDeadline| until.instant().0 <= probe.1.0, arm_at(probe.1, length, rate)).1,
+        probe.3 == release::step(floor, before, right, probe.0, Denial::InvalidBasis,
+            |until: WitnessedDeadline| until.instant().0 <= probe.1.0, arm_at(probe.1, length, rate)).1,
+{
+    let (at, deadline) = match left {
+        None => right.unwrap(),
+        Some(a) => match right {
+            None => a,
+            Some(b) => {
+                proof {
+                    a.1.from_instant();
+                    b.1.from_instant();
+                }
+                if a.0 < b.0 || a.0 == b.0 && a.1.as_micros() < b.1.as_micros() { a } else { b }
+            }
+        },
+    };
+    let point = deadline.as_timestamp();
+    let x = record(floor, before, left, at, point, point, length, rate);
+    let y = record(floor, before, right, at, point, point, length, rate);
+    (at, point, x.1, y.1)
+}
+
+/// Reopen the proposed collection section before considering publication. The journal and head
 /// rounds are distinct. Neither success of that comparison nor complete
 /// enumeration of retirement names is required to characterize the edit.
 fn witnessed_receipt(
     entries: &[(u128, Row<WitnessedDeadline>)], journal_lower: Timestamp, journal_upper: Timestamp,
     floor: u64, before: u64, held: Pending, required: u64, archive_bound: u64,
     head_lower: Timestamp, head_upper: Timestamp, length: (u64, u32), rate: u32,
+    suffix: &[u8], other_flags: u16,
     Ghost(scan): Ghost<Scan<u128, WitnessedDeadline>>,
 ) -> (edit: Decision)
-    requires bounded(floor, before, held),
+    requires bounded(floor, before, held), other_flags & 0x60u16 == 0,
     ensures
         ({
             let past = |d: WitnessedDeadline| d.instant().0 <= journal_lower.0;
@@ -246,7 +332,13 @@ fn witnessed_receipt(
     ) else {
         return (Ok(false), before, held);
     };
-    record(floor, before, held, candidate, head_lower, head_upper, length, rate)
+    let (reply, collected, pending) = record(floor, before, held, candidate, head_lower, head_upper, length, rate);
+    if matches!(reply, Ok(true)) {
+        let (position, claim) = reopen(floor, collected, pending, suffix, other_flags);
+        (reply, position, claim)
+    } else {
+        (reply, before, held)
+    }
 }
 
 /// The local beginning at one forces the pass to release every

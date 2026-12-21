@@ -19,6 +19,9 @@ verus! {
 impl WitnessedDeadline {
     pub closed spec fn exact(instant: Timestamp) -> Self { Self(instant) }
     pub closed spec fn instant(self) -> Timestamp { self.0 }
+    pub proof fn from_instant(self)
+        ensures Self::exact(self.instant()) == self,
+    {}
 }
 }
 
@@ -29,7 +32,9 @@ impl WitnessedDeadline {
         Self(timestamp)
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.instant().0 == micros,))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == Self::exact(Timestamp(micros)), out.instant().0 == micros,
+    ))]
     pub const fn from_micros(micros: i64) -> Self {
         Self(Timestamp(micros))
     }

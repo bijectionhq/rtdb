@@ -216,6 +216,20 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_both_annexes_use_the_collection_section(self):
+        for law, original, changed in (
+            ("the bounded layout carries both collection positions and the deadline through the shared section",
+             "collection::read(input, position, flags)?", "collection::read(input, u64::MAX, flags)?"),
+            ("the bounded layout carries both collection positions and the deadline through the shared section",
+             "flags |= collection::append", "flags = collection::append"),
+            ("the inline layout opens the collection section at the committed floor",
+             "collection::inline(rest, position)?", "collection::inline(rest, u64::MAX)?"),
+            ("the inline layout opens the collection section at the committed floor",
+             "collection::append(&mut bytes, self.collected_before, self.collection_candidate)",
+             "collection::append(&mut bytes, self.collected_before, None)"),
+        ):
+            self.check_rejected_replacements("head-annex-budget", law, original, (changed,))
+
     def test_bounded_head_annex_rejects_an_oversized_prefix(self):
         self.check_rejected_replacements(
             "head-annex-budget",

@@ -9,6 +9,7 @@ use rtdb_value::coord::Version;
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
 mod bounded;
+mod collection;
 pub use bounded::{ControlDigest, ControlKind};
 pub(crate) use bounded::NeutralDigest;
 
@@ -120,23 +121,8 @@ impl HeadAnnex {
             }
             _ => (rest, None),
         };
-        let (collected_before, collection_candidate) = match rest {
-            [] => (0, None),
-            bytes if bytes.len() == 8 => {
-                let before = u64::from_be_bytes(bytes.try_into().ok()?);
-                if before == 0 { return None; }
-                (before, None)
-            }
-            bytes => {
-                let (before, bytes) = bytes.split_first_chunk::<8>()?;
-                let (candidate, until) = bytes.split_first_chunk::<8>()?;
-                let before = u64::from_be_bytes(*before);
-                let candidate = u64::from_be_bytes(*candidate);
-                if candidate <= before || candidate > position { return None; }
-                (before, Some((candidate, WitnessedDeadline::from_micros(i64::from_be_bytes(until.try_into().ok()?)))))
-            }
-        };
-        if collected_before > position || (floor_lsn.is_some() && position == 0) {
+        let (collected_before, collection_candidate) = collection::inline(rest, position)?;
+        if floor_lsn.is_some() && position == 0 {
             return None;
         }
         let value = Self {
@@ -240,13 +226,7 @@ impl HeadAnnex {
         }
         bytes.extend_from_slice(&control_len.to_be_bytes());
         bytes.extend_from_slice(&self.control);
-        if self.collected_before != 0 || self.collection_candidate.is_some() {
-            bytes.extend_from_slice(&self.collected_before.to_be_bytes());
-        }
-        if let Some((candidate, until)) = self.collection_candidate {
-            bytes.extend_from_slice(&candidate.to_be_bytes());
-            bytes.extend_from_slice(&until.as_micros().to_be_bytes());
-        }
+        collection::append(&mut bytes, self.collected_before, self.collection_candidate);
         if let Some(retained) = self.retained_deadline_slots {
             bytes.extend_from_slice(&retained);
         }
@@ -287,6 +267,27 @@ fn put_optional<const N: usize>(bytes: &mut Vec<u8>, value: Option<[u8; N]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_annexes_keep_signed_collection_deadlines_and_reject_invalid_claims() {
+        for control_digest in [None, Some(ControlDigest { kind: ControlKind::Move, digest: [1; 32] })] {
+            for micros in [i64::MIN, -1, 0, i64::MAX] {
+                let deadline = WitnessedDeadline::from_micros(micros);
+                let mut annex = HeadAnnex {
+                    floor: RestorableFloor { position: 9, time_micros: None },
+                    collection_candidate: Some((9, deadline)),
+                    retained_deadline_slots: Some([2; 32]),
+                    control_digest,
+                    ..HeadAnnex::default()
+                };
+                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), Some(annex.clone()));
+                annex.collected_before = 9;
+                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
+                annex.collection_candidate = Some((10, deadline));
+                assert_eq!(HeadAnnex::decode(&annex.encode().unwrap()), None);
+            }
+        }
+    }
 
     #[test]
     fn an_annex_whose_sections_exceed_their_length_field_refuses_to_encode() {
