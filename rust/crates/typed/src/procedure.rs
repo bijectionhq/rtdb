@@ -99,10 +99,23 @@ pub struct Registry(BTreeMap<ProcedureDigest, Arc<Plan>>);
 impl Registry {
     /// Register before sharing the immutable registry with the shard's authenticated ingress.
     pub fn register(&mut self, cells: Vec<BoundedAdd>, limits: Limits, evaluator: Option<Arc<dyn ShardProcedure>>) -> Result<ProcedureDigest, Refusal> {
-        self.install(cells, limits, evaluator.map_or(Evaluator::Bounds, Evaluator::Guest), &[])
+        self.install(cells, limits, |hash| match evaluator {
+            None => {
+                hash.update([0]);
+                Ok(Evaluator::Bounds)
+            }
+            Some(vm) => {
+                hash.update([1]);
+                hash.update(vm.artifact());
+                Ok(Evaluator::Guest(vm))
+            }
+        })
     }
 
-    fn install(&mut self, cells: Vec<BoundedAdd>, limits: Limits, evaluator: Evaluator, header: &[u8]) -> Result<ProcedureDigest, Refusal> {
+    fn install(
+        &mut self, cells: Vec<BoundedAdd>, limits: Limits,
+        specialize: impl FnOnce(&mut Sha256) -> Result<Evaluator, Refusal>,
+    ) -> Result<ProcedureDigest, Refusal> {
         let n = cells.len();
         if n > usize::from(limits.reads) { return Err(Refusal::Reads); }
         if n > usize::from(limits.writes) { return Err(Refusal::Writes); }
@@ -120,11 +133,7 @@ impl Registry {
         };
         let mut hash = Sha256::new_with_prefix(b"rtdb/shard-procedure/v1\0");
         hash.update(encoded);
-        match &evaluator {
-            Evaluator::Bounds => hash.update([0]),
-            Evaluator::Guest(vm) => { hash.update([1]); hash.update(vm.artifact()); }
-            Evaluator::Inventory(table) => { hash.update([2]); hash.update(header); hash.update(table); }
-        }
+        let evaluator = specialize(&mut hash)?;
         let digest = hash.finalize().into();
         self.0.entry(digest).or_insert_with(|| Arc::new(Plan { group, remaining, evaluator }));
         Ok(digest)
@@ -145,28 +154,39 @@ impl Registry {
     }
 }
 
-/// Installation format for an exhaustively specialized Tier-1 boolean export.
-/// Header, IR digest, runtime digest, export length (big endian), UTF-8 export,
-/// then one canonical boolean for each stock value starting at zero.
+/// Digest framing for the specialized Tier-1 boolean export.
 const HEADER: &[u8] = b"bijection/inventory/v1\0";
 
 impl Registry {
-    /// Trusted deployment installs a verified export for a single inventory cell.
-    pub fn register_inventory(&mut self, cell: BoundedAdd, limits: Limits, image: Vec<u8>) -> Result<ProcedureDigest, Refusal> {
-        let prefix = HEADER.len() + 64;
-        if !image.starts_with(HEADER) || image.len() < prefix + 2 || cell.delta != -1 || cell.min != 0 {
+    /// The trusted installer authenticates the target and supplies the admitted
+    /// export's answer at each stock. An unavailable answer must return an error.
+    pub fn register_inventory(
+        &mut self, cell: BoundedAdd, limits: Limits, ir: ProcedureDigest, runtime: ProcedureDigest,
+        export: &str, mut evaluate: impl FnMut(i64) -> Result<bool, Refusal>,
+    ) -> Result<ProcedureDigest, Refusal> {
+        let length = u16::try_from(export.len()).map_err(|_| Refusal::InvalidPlan)?;
+        if length == 0 || cell.delta != -1 || cell.min != 0 || !(1..=4095).contains(&cell.max) {
             return Err(Refusal::InvalidPlan);
         }
-        let length = usize::from(u16::from_be_bytes([image[prefix], image[prefix + 1]]));
-        let start = prefix + 2 + length;
-        if length == 0 || start >= image.len() || std::str::from_utf8(&image[prefix+2..start]).is_err()
-            || !(2..=4096).contains(&(image.len() - start)) || image[start] != 0 || image[start..].iter().any(|b| *b > 1)
-            || cell.max != (image.len() - start - 1) as i64 {
-            return Err(Refusal::InvalidPlan);
-        }
+        let capacity = cell.max;
+        let image_bytes = HEADER.len() as u32 + 64 + 2 + u32::from(length) + capacity as u32 + 1;
         let fuel = limits.fuel.checked_sub(1).ok_or(Refusal::Fuel)?;
-        let memory_bytes = limits.memory_bytes.checked_sub(image.len() as u32).ok_or(Refusal::Memory)?;
-        self.install(vec![cell], Limits { fuel, memory_bytes, ..limits },
-            Evaluator::Inventory(image[start..].into()), &image[..start])
+        let memory_bytes = limits.memory_bytes.checked_sub(image_bytes).ok_or(Refusal::Memory)?;
+        self.install(vec![cell], Limits { fuel, memory_bytes, ..limits }, |hash| {
+            let mut table = Vec::with_capacity(capacity as usize + 1);
+            for stock in 0..=capacity {
+                let accepted = evaluate(stock)?;
+                if stock == 0 && accepted { return Err(Refusal::InvalidPlan); }
+                table.push(u8::from(accepted));
+            }
+            hash.update([2]);
+            hash.update(HEADER);
+            hash.update(ir);
+            hash.update(runtime);
+            hash.update(length.to_be_bytes());
+            hash.update(export.as_bytes());
+            hash.update(&table);
+            Ok(Evaluator::Inventory(table.into_boxed_slice()))
+        })
     }
 }

@@ -2820,15 +2820,12 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     seats.adopt_and_replay(&put(2, 1), 2).await?;
     let mut registry = Registry::default();
     let mut install = |reserve| {
-        let mut image = b"bijection/inventory/v1\0".to_vec();
-        image.extend([7; 64]);
-        image.extend(b"\0\x04sell");
-        image.extend((0..=2).map(|stock| u8::from(stock > reserve)));
         registry.register_inventory(BoundedAdd {
             table: BoundedSeats::table(), place: b"home".to_vec(), id: vec![1], column: "note".into(),
             delta: -1, min: 0, max: 2, overflow: rtdb_index::total::Overflow::Refuse,
             expires: None, units_on_create: Default::default(), bindings: vec![], bound_debits: Default::default(),
-        }, Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 }, image).unwrap()
+        }, Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 },
+            [7; 32], [7; 32], "sell", |stock| Ok(stock > reserve)).unwrap()
     };
     let reserve = install(1);
     let changed = install(0);

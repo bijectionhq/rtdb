@@ -412,6 +412,77 @@ theorem inventory_domain (cell : CounterCell) (table : List Bool) (capacity stoc
   · have negative : stock.toInt < 0 := by omega
     simp [inventorySelection, nonnegative, negative]
 
+/-- The installer supplies partial answers. Missing evidence aborts registration. -/
+def specializeInventory (capacity : Int64) (answer : Nat → Option Bool) : Option (List Bool) := do
+  if 1 ≤ capacity.toInt ∧ capacity.toInt ≤ 4095 then
+    let table ← (List.range (capacity.toInt.toNat + 1)).mapM answer
+    if table[0]? = some false then some table else none
+  else none
+
+private theorem inventory_points {answer : Nat → Option Bool} {table : List Bool}
+    {indices : List Nat} (ok : indices.mapM answer = some table) :
+    table.length = indices.length ∧ ∀ i (h : i < indices.length), table[i]? = answer indices[i] := by
+  induction indices generalizing table with
+  | nil =>
+    simp at ok
+    subst table
+    simp
+  | cons x xs ih =>
+    cases head : answer x with
+    | none => simp [List.mapM_cons, head] at ok
+    | some b =>
+      cases tail : xs.mapM answer with
+      | none => simp [List.mapM_cons, head, tail] at ok
+      | some rest =>
+        simp [List.mapM_cons, head, tail] at ok
+        subst table
+        obtain ⟨len, points⟩ := ih tail
+        refine ⟨by simp [len], ?_⟩
+        intro i h
+        cases i with
+        | zero => exact head.symm
+        | succ i => exact points i (by simpa using h)
+
+theorem inventory_installed {capacity : Int64} {answer : Nat → Option Bool} {table : List Bool}
+    (installed : specializeInventory capacity answer = some table) :
+    (table.length : Int) = capacity.toInt + 1 ∧ table[0]? = some false ∧
+      ∀ i ≤ capacity.toInt.toNat, table[i]? = answer i := by
+  by_cases valid : 1 ≤ capacity.toInt ∧ capacity.toInt ≤ 4095
+  · cases collected : (List.range (capacity.toInt.toNat + 1)).mapM answer with
+    | none => simp [specializeInventory, valid, collected] at installed
+    | some result =>
+      by_cases zero : result[0]? = some false
+      · simp [specializeInventory, valid, collected, zero] at installed
+        subst table
+        obtain ⟨len, points⟩ := inventory_points collected
+        rw [List.length_range] at len
+        refine ⟨by omega, zero, ?_⟩
+        intro i inside
+        simpa only [List.getElem_range] using points i (by rw [List.length_range]; omega)
+      · simp [specializeInventory, valid, collected, zero] at installed
+  · simp [specializeInventory, valid] at installed
+
+theorem inventory_specialized_selection (cell : CounterCell) (capacity stock next : Int64)
+    (answer : Nat → Option Bool) (table : List Bool)
+    (installed : specializeInventory capacity answer = some table) :
+    (inventorySelection cell table capacity stock = .error (.counterOutOfBounds cell) ↔
+      stock.toInt < 0 ∨ capacity.toInt < stock.toInt) ∧
+    (inventorySelection cell table capacity stock = .ok (some next) ↔
+      0 ≤ stock.toInt ∧ stock.toInt ≤ capacity.toInt ∧ answer stock.toInt.toNat = some true ∧
+      BoundedAdd.apply ⟨-1, 0, capacity⟩ stock = some next) := by
+  obtain ⟨size, _, points⟩ := inventory_installed installed
+  have domain := inventory_domain cell table capacity stock size
+  refine ⟨domain, ?_⟩
+  by_cases inside : 0 ≤ stock.toInt ∧ stock.toInt ≤ capacity.toInt
+  · rw [inventorySelection, ite_eq_left inside.1, points stock.toInt.toNat (by omega)]
+    cases answer stock.toInt.toNat with
+    | none => simp
+    | some b => cases b <;> simp [inside.1, inside.2]
+  · rw [domain.mpr (by omega)]
+    apply iff_of_false (by simp)
+    intro accepted
+    exact inside ⟨accepted.1, accepted.2.1⟩
+
 /-- Charge dispatch, three units per cell and the inventory lookup, plus the encoded
 plan, image, argument and one signed input per cell. These are logical charges. -/
 def inventoryBudget (fuel memory plan image : Nat) : Option (Nat × Nat) :=

@@ -2349,23 +2349,64 @@ fn procedure_frame_replays_without_the_evaluator() {
 }
 
 #[test]
+fn inventory_installation_requires_every_point_and_preserves_holes_and_identity() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected};
+    let mut registry = Registry::default();
+    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
+    let call = |digest| ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    };
+    let mut seen = Vec::new();
+    let missing = registry.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell", |stock| {
+        seen.push(stock);
+        if stock == 10 { return Err(Rejected::Fuel); }
+        Ok(matches!(stock, 2 | 4))
+    });
+    assert_eq!(missing, Err(Rejected::Fuel));
+    assert_eq!(seen, (0..=10).collect::<Vec<_>>());
+
+    let mut complete = Registry::default();
+    let holes = |stock| Ok(matches!(stock, 2 | 4));
+    let digest = complete.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell", holes).unwrap();
+    assert_eq!(registry.bind(call(digest)), Err(Rejected::UnknownProcedure));
+    let request = complete.bind(call(digest)).unwrap();
+    let changed = complete.register_inventory(counter(-1, None), limits, [7; 32], [8; 32], "sell",
+        |stock| Ok((2..=4).contains(&stock))).unwrap();
+    let replaced = complete.register_inventory(counter(-1, None), limits, [7; 32], [9; 32], "sell", holes).unwrap();
+    for other in [changed, replaced] {
+        assert_ne!(super::fingerprint(&request).unwrap(), super::fingerprint(&complete.bind(call(other)).unwrap()).unwrap());
+    }
+    drop(complete);
+    for stock in [2, 4] {
+        assert!(matches!(outcome(&holding(counter_row(stock, None)), &request),
+            BatchOutcome::Writes { branch: Branch::Primary, condition_adds, .. }
+                if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
+    }
+    let view = holding(counter_row(3, None));
+    assert!(matches!(outcome(&view, &request),
+        BatchOutcome::Writes { branch: Branch::Alternative, writes, condition_adds, .. }
+            if writes.is_empty() && condition_adds.is_empty()));
+    let mut interval = counter(-1, None);
+    interval.min = 1;
+    interval.max = 3;
+    assert!(matches!(outcome(&view, &submit(vec![Mutation::Add(interval)])),
+        BatchOutcome::Writes { branch: Branch::Primary, .. }));
+}
+
+#[test]
 fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() {
     use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
     let mut registry = Registry::default();
-    let mut image = b"bijection/inventory/v1\0".to_vec();
-    image.extend([7; 64]);
-    image.extend(b"\0\x04sell");
-    image.extend((0..=10).map(|stock| u8::from(stock > 1)));
     let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
     use rtdb_typed::procedure::Refusal as Rejected;
-    let mut invalid = image.clone();
-    let zero = invalid.len() - 11;
-    invalid[zero] = 1;
-    assert_eq!(registry.register_inventory(counter(-1, None), limits, invalid), Err(Rejected::InvalidPlan));
-    assert_eq!(registry.register_inventory(counter(-1, None), Limits { fuel: 4, ..limits }, image.clone()), Err(Rejected::Fuel));
-    assert_eq!(registry.register_inventory(counter(-1, None),
-        Limits { memory_bytes: image.len() as u32, ..limits }, image.clone()), Err(Rejected::Memory));
-    let digest = registry.register_inventory(counter(-1, None), limits, image).unwrap();
+    let mut install = |budget, evaluate: fn(i64) -> Result<bool, Rejected>| {
+        registry.register_inventory(counter(-1, None), budget, [7; 32], [7; 32], "sell", evaluate)
+    };
+    assert_eq!(install(limits, |_| Ok(true)), Err(Rejected::InvalidPlan));
+    assert_eq!(install(Limits { fuel: 4, ..limits }, |_| unreachable!()), Err(Rejected::Fuel));
+    assert_eq!(install(Limits { memory_bytes: 128, ..limits }, |_| unreachable!()), Err(Rejected::Memory));
+    let digest = install(limits, |stock| Ok(stock > 1)).unwrap();
     assert_eq!(registry.bind(ExecProcedure {
         digest, canonical_args: 2_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
         retry_key: submit(vec![]).retry_key, epoch: 1, within: None,

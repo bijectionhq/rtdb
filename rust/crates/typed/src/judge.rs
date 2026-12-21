@@ -508,6 +508,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         None => None,
     };
     let guest = live_plan.and_then(|(plan, amount)| plan.guest().map(|(vm, limits)| (vm, amount, limits)));
+    let inventory = live_plan.and_then(|(plan, _)| plan.inventory());
     let mut inputs = Vec::with_capacity(if guest.is_some() { adds.len() } else { 0 });
     let mut passed = true;
     let mut writes = Vec::with_capacity(adds.len());
@@ -545,7 +546,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
         }
         let previous = counter_value(live, &add.column, mutation)?;
-        if let Some(table) = live_plan.and_then(|(plan, _)| plan.inventory()) {
+        if let Some(table) = inventory {
             let accepted = usize::try_from(previous).ok().and_then(|index| table.get(index))
                 .ok_or(Refusal::CounterBound { mutation })?;
             passed &= *accepted == 1;

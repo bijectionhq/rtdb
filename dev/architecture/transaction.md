@@ -26,12 +26,19 @@ Only successful output images share extensions across cells.
 
 ## Registered counter procedures
 
-The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or just the boolean suffix of an inventory image.
+The passive registry retains a checked group and either bounds alone, a trusted metered adapter, or the exhaustive boolean table of an inventory export.
 Its digest commits to the evaluator kind, entire artifact, ordered targets, signed deltas and limits.
 The deployment owner authenticates the export and target and supplies the current writer epoch, database, principal and visibility.
-Image parsing alone establishes neither authority nor correspondence to guest execution.
+The Tier-1 installer compares bounded VM and Wasm answers for the same export and domain before calling Registry::register_inventory.
+The registry charges the complete digest input and scratch space before collecting a canonical byte at every stock from zero through the target maximum.
+A missing answer or an accepting zero leaves the registry unchanged.
+The callback is trusted deployment input, and RTDB cannot authenticate the named runtime from its digest alone.
+This pass takes at most 4096 lookups and retains one byte per point, with no guest callback in the writer.
+The entry remains live for already bound calls after registry loss.
+A new bind requires registration, while a decoded request can only compare against an existing receipt.
 For inventory, lookup at stock two and stock one under a reserve of one yields a put of one and a recorded empty alternative respectively.
 A bounded mutation with a minimum result of one would instead refuse at stock one.
+An interval accepting two and four would also sell at three even if the installed export denies there.
 The condition opens a valid-time slice at the assigned instant and treats an absent, expired or null counter as zero.
 Unreadable or erased inputs refuse before guest execution.
 Fuel and byte limits charge each evaluation, excluding host row materialization, prefetch, retries, publication and physical storage.
