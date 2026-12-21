@@ -47,6 +47,7 @@ import RTDB.System.Multi.ReceiptReplay
 import RTDB.System.Multi.RecoveredA
 import RTDB.System.Multi.RecoveredImage
 import RTDB.System.Multi.RecoveredRetry
+import RTDB.System.Multi.Tombstone
 import RTDB.System.Multi.NativeControl
 import RTDB.System.Multi.MultiCatalog
 import RTDB.System.Multi.MultiClock
@@ -119,3 +120,6 @@ import RTDB.System.Multi.TwoFile
 import RTDB.System.Multi.OrdinaryReplay
 import RTDB.System.Multi.SecondImage
 import RTDB.System.Multi.SeatRecovery
+import RTDB.System.Multi.SuccessorFlush
+import RTDB.System.Multi.ReaderCensus
+import RTDB.System.Multi.DurableRegister
