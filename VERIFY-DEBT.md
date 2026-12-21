@@ -1186,3 +1186,5 @@ Written, not run (no cargo, no terraform under the owner rule):
   The new native case `cargo test --locked -p rtdb-tx --lib recovered_frames_cannot_shadow_or_displace_a_resident_digest` and writer publication, restore and recovery cases remain unrun.
   The caller mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_root_chain_requires_exact_resident_digests shell_tests.writer.WriterShellTests.test_publication_requires_checked_application_before_receipt_release`.
   Verus covers the run decisions and surviving bytes. The ordered map, buffer mutations, authenticated frame origin and asynchronous callers remain separate proof obligations.
+- test(replay): bind overlap controls to the live anchor caller.
+  The retired `AppliedLogHead` has no caller. The replacement controls await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_multi_replay_resume_checks_digest_epoch_and_payload`.

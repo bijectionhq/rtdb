@@ -2278,13 +2278,15 @@ class WriterShellTests(ShellCase):
         )
 
     def test_multi_replay_resume_checks_digest_epoch_and_payload(self):
-        shell = "multi-replay"
-        law = "overlap identity matches the recorded digest or the same epoch and decoded record"
-        for comparison in ("<[u8; 32]>::from(Sha256::digest(bytes)) == tail",
-                           "entry.epoch == self.epoch",
-                           "self.record == Some(&entry.record)",
-                           "self.sections.is_none_or(|sections| sections == &entry.sections)"):
-            self.check_rejected_replacements(shell, law, comparison, ("true",))
+        law = "replay uses the applied-record comparison"
+        for original, mutant in (
+            ("self.epoch.0, self.tail, Sha256::digest(bytes).into()", "self.epoch.0, None, Sha256::digest(bytes).into()"),
+            ("Sha256::digest(bytes).into()", "[0; 32]"),
+            ("entry.epoch.0,", "self.epoch.0,"),
+            ("self.records.last() == Some(&entry.record)", "true"),
+            ("db_log.decode(lsn, bytes)?", "db_log.decode(self.head, bytes)?"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
     def test_root_chain_requires_exact_resident_digests(self):
         for law, original, mutant in (
