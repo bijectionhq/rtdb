@@ -1160,6 +1160,153 @@ theorem directory_suffix (r : Retained.State A) (h : Coherent r) (es : List (Ret
     rw [List.foldl_cons, List.foldl_cons, directory_step _ h]
     exact ih _ (coherent_step h e)
 
+/-- Restore and erase keep the ordered coordinates even when comparison is lost.
+The maximum is over occupied slots, including recorded refusals. -/
+def Directory.stamp (d : Directory A) (k : Retained.Slot) :=
+  (d.lookup k).map fun row => (row.pos, row.time)
+
+def Directory.Latest (d : Directory A) (head : Option (Core.Pos × Core.Time)) : Prop :=
+  (∀ k p, d.stamp k = some p → ∃ q, head = some q ∧ (p = q ∨ p.1 < q.1)) ∧
+  (∀ q, head = some q → ∃ k, d.stamp k = some q)
+
+private theorem Directory.Latest.unique {d : Directory A} {a b : Option (Core.Pos × Core.Time)}
+    (left : d.Latest a) (right : d.Latest b) : a = b := by
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some q =>
+      obtain ⟨k, hit⟩ := right.2 q rfl
+      obtain ⟨_, bad, _⟩ := left.1 k q hit
+      cases bad
+  | some p =>
+    obtain ⟨k, hit⟩ := left.2 p rfl
+    obtain ⟨q, rfl, next⟩ := right.1 k p hit
+    obtain ⟨j, found⟩ := right.2 q rfl
+    obtain ⟨v, eq, prev⟩ := left.1 j q found
+    have same := Option.some.inj eq
+    subst v
+    rcases next with h | lt
+    · exact congrArg some h
+    rcases prev with h | gt
+    · exact congrArg some h.symm
+    exact False.elim (Nat.lt_asymm lt gt)
+
+private theorem latest_redact (r : Retained.State A) (f : Retained.Tx A → Bool)
+    (h : (directory r).Latest r.lastTx) :
+    (directory (Retained.redact r f)).Latest r.lastTx := by
+  have same : (directory (Retained.redact r f)).stamp = (directory r).stamp := by
+    funext k
+    simp only [Directory.stamp, directory, Retained.redact]
+    cases r.rows k <;> rfl
+  unfold Directory.Latest
+  rw [same]
+  exact h
+
+private theorem latest_fold {orders : Retained.Orders A} {r : Retained.State A}
+    {es : List (Retained.Event A)} (legal : Retained.Serialized orders r es)
+    (h : (directory r).Latest r.lastTx) :
+    (directory (es.foldl Retained.step r)).Latest (es.foldl Retained.step r).lastTx := by
+  induction es generalizing r with
+  | nil => exact h
+  | cons e es ih =>
+    apply ih (r := Retained.step r e) (And.right legal)
+    cases e with
+    | floor _ => exact h
+    | erase u => exact latest_redact r (fun tx => tx.units.contains u) h
+    | restore cap last =>
+      exact latest_redact r (fun tx => decide (cap < tx.pos ∧ tx.pos ≤ last)) h
+    | tx tx =>
+      obtain ⟨t, _, made, fresh⟩ := Retained.original_turn legal
+      have advance (q : Core.Pos × Core.Time) (prev : r.lastTx = some q) : q.1 < tx.pos := by
+        obtain ⟨pos, time⟩ := q
+        have ready := (Retained.judge_append _ _ _ made).1
+        obtain ⟨_, reads, _, _, _, after⟩ := Retained.ordered_read _ _ _ made
+        simp only [Retained.Turn.ready, reads, prev, Bool.and_eq_true, decide_eq_true_eq,
+          and_assoc] at ready
+        obtain ⟨_, _, _, _, _, _, le, _⟩ := ready
+        exact Nat.lt_of_le_of_lt le after
+      have stamp (k : Retained.Slot) :
+          (directory (Retained.step r (.tx tx))).stamp k =
+            if k = tx.request.slot then some (tx.pos, tx.time) else (directory r).stamp k := by
+        by_cases same : k = tx.request.slot <;>
+          simp [Directory.stamp, directory, Retained.step, fresh.1, same, keep]
+      have head : (Retained.step r (.tx tx)).lastTx = some (tx.pos, tx.time) := by
+        simp [Retained.step, fresh.1]
+      rw [head]
+      constructor
+      · intro k p hit
+        refine ⟨_, rfl, ?_⟩
+        rw [stamp] at hit
+        split at hit
+        · exact .inl (Option.some.inj hit).symm
+        · obtain ⟨q, prev, old⟩ := h.1 k p hit
+          right
+          rcases old with rfl | lt
+          · exact advance _ prev
+          · exact Nat.lt_trans lt (advance _ prev)
+      · intro q eq
+        cases eq
+        exact ⟨tx.request.slot, by rw [stamp, if_pos rfl]⟩
+
+/-- Mathematical selection on the complete directory, not a physical scan or
+a claim that a collected directory still contains every marker. -/
+noncomputable def Directory.resumeState (d : Directory A) : Retained.State A :=
+  { annotate d (Retained.project []) with lastTx := Classical.epsilon d.Latest }
+
+theorem directory_head {orders : Retained.Orders A} {es : List (Retained.Event A)}
+    (legal : Retained.Serialized orders (Retained.project []) es) :
+    (directory (Retained.project es)).resumeState.lastTx = (Retained.project es).lastTx := by
+  have h := latest_fold legal ⟨by intro k p hit; cases hit, by intro q hit; cases hit⟩
+  have existsHead : ∃ head, (directory (Retained.project es)).Latest head := ⟨_, h⟩
+  exact Directory.Latest.unique (Classical.epsilon_spec existsHead) h
+
+/-- Includes pending joins, unready reads, window failures and unrecorded
+turns. Only a fresh append carries the new turn's sample. -/
+theorem directory_judge {orders : Retained.Orders A} {es : List (Retained.Event A)}
+    (legal : Retained.Serialized orders (Retained.project []) es) (t : Retained.Turn A) :
+    Retained.judge (directory (Retained.project es)).resumeState t =
+      Retained.judge (Retained.project es) t := by
+  let s := Retained.project es
+  have ready : t.ready (directory s).resumeState = t.ready s := by
+    unfold Retained.Turn.ready
+    rw [directory_head legal]
+  have prior : Retained.observe (directory s).resumeState (.retry t.request) t.retention true true =
+      Retained.observe s (.retry t.request) t.retention true true :=
+    observe_directory s (coherent es) _ _ _ _
+  unfold Retained.judge
+  rw [ready, prior] <;> rfl
+
+/-- Recheck the existing producer guard on the summary at each cut.
+Slot admission alone would miss a wrong predecessor or selected operation. -/
+theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Event A)}
+    (legal : Retained.Serialized p.orders (Retained.project []) es) (items : Chunk V A) :
+    Logkeeper.Fold.guarded (fun d item => Multi.Record.Agrees p (Directory.resumeState d) item)
+      (fun d item => item.events.foldl Directory.step d) (directory (Retained.project es)) items ↔
+      Multi.Record.Valid p (Retained.project es) items := by
+  induction items generalizing es with
+  | nil => exact Iff.rfl
+  | cons item rest ih =>
+    have agree : Multi.Record.Agrees p (directory (Retained.project es)).resumeState item ↔
+        Multi.Record.Agrees p (Retained.project es) item := by
+      cases item with
+      | control => exact Iff.rfl
+      | tx tx ops =>
+        cases found : p.input tx.pos with
+        | none => simp [Multi.Record.Agrees, found]
+        | some input =>
+          simp only [Multi.Record.Agrees, found, directory_head legal, directory_judge legal]
+    simp only [Multi.Record.Valid, Logkeeper.Fold.guarded, agree]
+    apply and_congr_right
+    intro ok
+    have one : Multi.Record.Valid p (Retained.project es) [item] := ⟨ok, trivial⟩
+    have extended : Retained.Serialized p.orders (Retained.project []) (es ++ item.events) := by
+      apply (Retained.serialized_append _ _ _ _).mpr
+      exact ⟨legal, by simpa only [List.map_cons, List.map_nil, List.flatten_cons,
+        List.flatten_nil, List.append_nil] using one.serialized⟩
+    rw [directory_suffix _ (coherent es), ← Retained.checkpoint]
+    exact ih extended
+
 /-- A fresh reader and a follower stopping anywhere within the tail observe
     the same retained directory, including redaction and floor advances. -/
 theorem directory_restart (past warm delta : List (Retained.Event A)) :
@@ -2753,6 +2900,33 @@ theorem Placement.serial_history (placed : Placement line src store i n xs s)
   obtain ⟨pos, bytes, _⟩ := openSlot_exact read
   exact ⟨frame, item, pos, bytes, decoded, ordinal, run.valid, mat, receipts⟩
 
+/-- A placed prefix supplies serialization. No historical sample, last grant
+or positive answer is a separate input to the replacement.
+The empty suffix is the immediate turn, and every rejected extension fails
+the same item guard before any subsequent turn can be used. -/
+theorem Placement.transaction_suffix (placed : Placement line src store i n xs s)
+    (binding : Binding store) (items : Chunk V A) :
+    (Logkeeper.Fold.guarded
+      (fun d item => Multi.Record.Agrees src.producer (Directory.resumeState d) item)
+      (fun d item => item.events.foldl Directory.step d) (directory s.receipts) items ↔
+      Multi.Record.Valid src.producer s.receipts items) ∧
+    (Multi.Record.Valid src.producer s.receipts items → ∀ t,
+      Retained.judge ((events [items]).foldl Directory.step (directory s.receipts)).resumeState t =
+        Retained.judge ((events [items]).foldl Retained.step s.receipts) t) := by
+  obtain ⟨run, _, rows⟩ := placed.sound binding
+  rw [rows]
+  have prior : Retained.Serialized src.producer.orders (Retained.project []) (events xs) :=
+    run.valid.serialized
+  refine ⟨directory_valid _ prior items, ?_⟩
+  intro valid t
+  have next : Retained.Serialized src.producer.orders (Retained.project [])
+      (events xs ++ events [items]) := by
+    apply (Retained.serialized_append _ _ _ _).mpr
+    exact ⟨prior, by simpa only [events, List.flatten_cons, List.flatten_nil,
+      List.append_nil] using valid.serialized⟩
+  rw [directory_suffix _ (coherent _), ← Retained.checkpoint]
+  exact directory_judge next t
+
 /-- Replacement can use different pages, checkpoint stores and replica boots.
 Replay exactly the decoded difference, including controls that move no row.
 An earlier occupied slot cannot turn into a miss or answer another payload. -/
@@ -3678,6 +3852,21 @@ theorem Surviving.future {source : Source (Packet V) V A}
   rw [w.installed.2, directory_restart]
   exact directory_future _ (coherent _) duration available caughtUp
 
+/-- Start with the directory actually installed after trim.
+A successful summary guard supplies the historical legality of the extension
+and the entire next verdict, without another read of the absorbed packet. -/
+theorem Surviving.transaction {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) (items : Chunk V A) (t : Retained.Turn A) :
+    (Logkeeper.Fold.guarded
+      (fun d item => Multi.Record.Agrees source.producer (Directory.resumeState d) item)
+      (fun d item => item.events.foldl Directory.step d) w.rows items ↔
+      Multi.Record.Valid source.producer (Retained.project (events [xs,ys])) items ∧
+      Retained.judge ((events [items]).foldl Directory.step w.rows).resumeState t =
+        Retained.judge (Retained.project (events [xs,ys] ++ events [items])) t) := by
+  obtain ⟨guard, verdict⟩ := w.placements.2.1.transaction_suffix w.binding items
+  rw [w.installed.2, Retained.checkpoint]
+  exact ⟨fun ok => ⟨guard.mp ok, verdict (guard.mp ok) t⟩, fun h => guard.mpr h.1⟩
+
 /-- The order, not a received reply, excludes a fresh admission at the same slot.
     This also covers a decision inside the root and a later redaction in the suffix. -/
 theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
@@ -3806,6 +3995,36 @@ theorem recovered_example :
     (front := beforeFrames) (back := afterFrames) (xs := front Command) (ys := back Command)
     early late (read_front Command) (read_back Command) (first Command) (second Command)
     rfl rfl rfl rfl (sampleRegistration Nat)
+
+open Multi.Record.ExampleA in
+/-- Exchange just the owner of the empty application at version 43.
+Both decoded prefixes are legal for their own intake, with the same writes,
+material and predecessor. The identical next turn distinguishes them. -/
+theorem material_loses_turn :
+    let other : Chunk Nat Nat :=
+      [.control 41 .noop, .tx (issued 2 42 100 90) [effect 10], .tx (issued 7 43 120 90) []]
+    let rival := { Multi.Record.ExampleA.producer with input := fun v =>
+      if v = 43 then some (intake 7 43 42 42 100 90 120 []) else Multi.Record.ExampleA.producer.input v }
+    let a := Retained.project (events [front Command])
+    let b := Retained.project (events [other])
+    let t := (intake 3 44 43 43 120 150 160 []).turn
+    let bounded := { t.request with slot := { t.request.slot with horizon := some 150 } }
+    Multi.Record.Valid Multi.Record.ExampleA.producer (Retained.project []) (front Command) ∧
+    Multi.Record.Valid rival (Retained.project []) other ∧
+    applyChunk 1 1 noLedger (some emptyMaterial) (front Command) = some emptyMaterial ∧
+    applyChunk 1 1 noLedger (some emptyMaterial) other = some emptyMaterial ∧
+    a.lastTx = b.lastTx ∧
+    Retained.judge a t = .answer (.original 43 (.applied 43)) ∧
+    Retained.judge b t = .append (issued 3 44 160 150) ∧
+    Retained.judge a { t with request := { t.request with canonical := [9] } } = .answer .conflict ∧
+    Retained.judge a { t with reads := none } = .unavailable ∧
+    Retained.judge (Retained.step a (.floor 150)) { t with request := bounded, reads := none } =
+      .answer .expired ∧
+    Retained.judge (Retained.step a (.floor 150))
+      { t with request := bounded, reads := none, pending := [bounded.slot] } = .join ∧
+    Retained.judge (Retained.step a (.restore 42 43)) t = .answer (.unverifiable 43) := by
+  exact ⟨first Command, ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 open Multi.Record.ExampleA in
 /-- The first decision follows a claim.

@@ -38,6 +38,11 @@
 -- A conflicting comparison leaves the original response, including the selected arm, available to an authorized matching retry.
 -- A caught-up replacement reads that response through the retained prefix unless a covering erase or restore removed its body or expiry intervened.
 -- An absent row excludes a decision only through the inspected cut.
+-- In a serialized history from birth retaining every occupied slot, the greatest occupied version and its recorded time identify the last transaction.
+-- Erase and restore can hide the body without removing these coordinates.
+-- At every legal extension the complete directory and the same ordered turn determine the verdict, including pending joins before expiry and readiness checks.
+-- Equal application writes and equal predecessor coordinates alone do not identify the owner of a keyed empty application.
+-- This inference does not apply after collection of the greatest marker or to the physical stream cursor.
 -- A decoded procedure identity can compare a receipt but cannot execute a fresh request.
 -- Neither the live nor the decoded form may enter a staged publication fragment.
 -- Before evaluation each governed counter needs decision clearance and an admitted nonempty write label.
