@@ -79,6 +79,8 @@
 -- A retired-sources refusal is recognizable without a frame.
 -- A comparable body needs its own fingerprint and any installed receipt extension must validate at its recorded position.
 -- A successful structural opening alone does not bind that fingerprint to the submitted request.
+-- An ordinary guarded write carries the ordered failed guards on Otherwise and normalized error details on refusal.
+-- Its receipt body can agree across different admission samples even when the transaction records differ.
 -- Scoped evidence can be ordered only within its log.
 -- The staged decision and record replay both derive the row identity from the stored receipt namespace, key and anchor.
 -- ReceiptReplay.installed_row follows the first locally routed grant through the jointly installed suffix.

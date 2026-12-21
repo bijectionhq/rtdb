@@ -70,6 +70,7 @@ inductive Native where
   | otherwiseArm (failed : List Nat)
   | refused
   | retired
+  | plainRefusal (code : Nat) (details : Bytes)
 
 inductive Evidence (A : Type) where
   | applied (answer : A)
@@ -301,5 +302,117 @@ theorem split_without_validation (tx : Retained.Tx A) (fp : Core.Digest) (facts 
   have opened := record_roundtrip tx fp (some bs) facts split ordered
   refine ⟨opened, ?_⟩
   simp [recover, stage, opened, readStored, encodeStored, receipt, wrong]
+
+/-- Plain guarded writes have no submit frame. The refusal pair is the
+    normalized code and detail payload after the recorded-refusal leaf
+    codec, excluding the special firing refusal. -/
+inductive Plain where
+  | thenArm
+  | otherwiseArm (failed : List Nat)
+  | refused (code : Nat) (details : Bytes)
+
+def Plain.decision : Plain → Retained.Decision Plain
+  | .thenArm => .applied .thenArm
+  | .otherwiseArm failed => .applied (.otherwiseArm failed)
+  | .refused c details => .refused (.refused c details)
+
+def Plain.outcome : Plain → Native
+  | .thenArm => .thenArm
+  | .otherwiseArm failed => .otherwiseArm failed
+  | .refused c details => .plainRefusal c details
+
+def plainAnswer : Native → Option Plain
+  | .thenArm => some .thenArm
+  | .otherwiseArm failed => some (.otherwiseArm failed)
+  | .plainRefusal c details => some (.refused c details)
+  | .refused | .retired => none
+
+theorem plain_answer (a : Plain) : plainAnswer a.outcome = some a := by cases a <;> rfl
+
+def plainReceipt (tx : Retained.Tx Plain) (answer : Plain) : Receipt Plain :=
+  { receipt tx none with outcome := some answer.outcome }
+
+def encodePlainRecord (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (ext : Option Bytes) : RecordFields Plain :=
+  ⟨some tx.request, some tx.admittedAt, some fp, tx.request.slot.namespace,
+    some (plainReceipt tx answer), none, tx.units, ext⟩
+
+def decodePlainRecord (facts : Facts) (w : RecordFields Plain) :
+    Option (Retained.Tx Plain × Core.Digest × Option Bytes) :=
+  match w.request, w.admittedAt, w.fingerprint, w.receipt, w.frame with
+  | some q, some sample, some fp, some ⟨some k, some p, some t, some n, some _, none⟩, none =>
+    if facts.Splits w.extension ∧ k = ledgerKey q.slot ∧ w.receiptNamespace = q.slot.namespace ∧
+        sample ≤ t then
+      (plainAnswer n).map fun a => (⟨q, p, t, a.decision, w.units, sample⟩, fp, w.extension)
+    else none
+  | _, _, _, _, _ => none
+
+def encodePlainStored (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (ext : Option Bytes) : Stored Plain :=
+  ⟨some (plainReceipt tx answer), some fp, tx.request.slot.namespace, none, ext⟩
+
+/-- No direct adapter event check on this path. The basis in the body
+    is the source of the recorded position even when staged elsewhere. -/
+def readPlainStored (facts : Facts) (slot : Retained.Slot) (w : Stored Plain) :
+    Option (Body Plain) :=
+  match w.fingerprint, w.receipt with
+  | some fp, some ⟨some k, some p, some t, some n, some _, none⟩ =>
+    if facts.Splits w.extension ∧ facts.Valid w.extension p ∧ k = ledgerKey slot ∧
+        w.receiptNamespace = slot.namespace then
+      (plainAnswer n).map fun a => ⟨slot, p, t, fp, a.decision, w.extension, w.publicationIntent⟩
+    else none
+  | _, _ => none
+
+theorem plain_record (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (matchesAnswer : tx.decision = answer.decision) (ordered : tx.admittedAt ≤ tx.time) :
+    decodePlainRecord aligned (encodePlainRecord tx answer fp none) = some (tx, fp, none) := by
+  simp [decodePlainRecord, encodePlainRecord, plainReceipt, receipt, Facts.Splits, ordered,
+    plain_answer, ← matchesAnswer]
+
+theorem plain_stored (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (matchesAnswer : tx.decision = answer.decision) :
+    readPlainStored aligned tx.request.slot (encodePlainStored tx answer fp none) =
+      some (Body.ofTx tx fp none none) := by
+  simp [readPlainStored, encodePlainStored, plainReceipt, receipt, Facts.Splits, Facts.Valid,
+    plain_answer, ← matchesAnswer, Body.ofTx]
+
+/-- Every plain answer, including a failed guard vector or a definite
+    refusal, can be staged using only the decoded decision. -/
+def plainStage (w : RecordFields Plain) : Option (Stored Plain) := do
+  let (tx, fp, ext) ← decodePlainRecord aligned w
+  match tx.decision with
+  | .applied a | .refused a => some (encodePlainStored tx a fp ext)
+  | .sourcesRetired => none
+
+theorem plain_staged (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (matchesAnswer : tx.decision = answer.decision) (ordered : tx.admittedAt ≤ tx.time) :
+    plainStage (encodePlainRecord tx answer fp none) = some (encodePlainStored tx answer fp none) := by
+  unfold plainStage
+  rw [plain_record tx answer fp matchesAnswer ordered]
+  cases answer <;> simp [matchesAnswer, Plain.decision]
+
+theorem plain_recovered (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (matchesAnswer : tx.decision = answer.decision) (ordered : tx.admittedAt ≤ tx.time) :
+    (plainStage (encodePlainRecord tx answer fp none)).bind (readPlainStored aligned tx.request.slot) =
+      some (Body.ofTx tx fp none none) := by
+  rw [plain_staged tx answer fp matchesAnswer ordered]
+  exact plain_stored tx answer fp matchesAnswer
+
+/-- Same native receipt at two legal admission samples. Receipt-only
+    recovery cannot in general reconstruct the sample used for ordering. -/
+theorem sample_erased (tx : Retained.Tx Plain) (answer : Plain) (fp : Core.Digest)
+    (matchesAnswer : tx.decision = answer.decision) (early late : Core.Time)
+    (first : early ≤ tx.time) (second : late ≤ tx.time) (different : early ≠ late) :
+    let a := encodePlainRecord { tx with admittedAt := early } answer fp none
+    let b := encodePlainRecord { tx with admittedAt := late } answer fp none
+    a ≠ b ∧ plainStage a = plainStage b ∧
+      (plainStage a).bind (readPlainStored aligned tx.request.slot) =
+        some (Body.ofTx tx fp none none) := by
+  dsimp only
+  refine ⟨fun h => different (Option.some.inj (congrArg RecordFields.admittedAt h)), ?_, ?_⟩
+  · rw [plain_staged { tx with admittedAt := early } answer fp matchesAnswer first,
+      plain_staged { tx with admittedAt := late } answer fp matchesAnswer second]
+    <;> rfl
+  · exact plain_recovered { tx with admittedAt := early } answer fp matchesAnswer first
 
 end RTDB.System.Multi.DurableOutcome

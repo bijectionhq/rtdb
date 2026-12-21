@@ -31,6 +31,11 @@ The model assumes leaf codecs, including fixed widths, validated refusal codes a
 Database origin, replay selection, effects, erasure dependencies, disclosure, availability and byte integrity remain separate.
 The registered recovery rule belongs to Bijection `llm-wiki/wiki/kernel/writes.md` and `llm-wiki/wiki/rulings.md` RG-215.
 
+For ordinary guarded writes, `plain_recovered` uses the receipt outcome directly, preserving the ordered failed guards on Otherwise and the normalized refusal pair.
+This path takes the basis from the receipt without imposing the direct adapter event check.
+`sample_erased` separates two admissible sample values for one projected decision, as in `distinct_native_admission_samples_can_encode_the_same_receipt_row`.
+It makes no claim that the full guard evaluation is independent of the sample.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.
