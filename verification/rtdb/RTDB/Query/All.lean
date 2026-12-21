@@ -7,6 +7,7 @@ import RTDB.Query.LimitOpen
 import RTDB.Query.MemoryAdmission
 import RTDB.Query.OuterJoin
 import RTDB.Query.PartitionedTopK
+import RTDB.Query.Phantom
 import RTDB.Query.ProgressWait
 import RTDB.Query.RankCutoff
 import RTDB.Query.ReadAdmission
