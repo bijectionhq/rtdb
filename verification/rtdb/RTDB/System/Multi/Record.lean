@@ -1,5 +1,7 @@
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.Logkeeper
+import RTDB.Writer.AdapterWindow
+import RTDB.Writer.Sequencer
 
 set_option autoImplicit false
 
@@ -175,6 +177,48 @@ def Agrees (producer : Producer V A) (prior : Retained.State A) : Item V A C →
     | some i =>
       (i.turn.predecessor.pos, i.turn.predecessor.time) = prior.lastTx.getD producer.birth ∧
       i.globalThrough + 1 = t.pos ∧ Retained.judge prior i.turn = .append t ∧ i.selected = effects
+
+/-- One aligned, keyed adapter write with a single primary arm and no erasure units.
+The physical prefix includes controls, whereas the read round names the last transaction.
+The two partial encoders name evidence only. Neither chooses the arm.
+Missing encoding or a failed grant leaves this projection undefined.
+Only judge can turn a candidate into a new transaction. -/
+def Input.keyedWrites (basis : StreamBasis) (through : Nat) (prior : Retained.Predecessor)
+    (q : Retained.Request) (reads : Option Retained.Prefetch) (required : List Nat)
+    (pending : List Retained.Slot) (sample observed : Core.Time) (historyWindow retention : Nat)
+    (window : Writer.AdapterWindow.Window) (writes : List (Core.Op V))
+    (seal : Nat → Core.Time → Retained.Request → List (Core.Op V) → Option A)
+    (refusal : Writer.AdapterWindow.Side → Option A) : Option (Input V A) := do
+  let frontier := through + basis.offset
+  let .ok [g] := Writer.Sequencer.grant frontier ⟨basis.offset⟩
+    ⟨through + 1, some prior.time⟩ .owner [.observed observed false] | none
+  let .ok time := g.time | none
+  let candidate := fun (d : Retained.Decision A) (ops : List (Core.Op V)) =>
+    Input.mk ⟨q, prior, reads, required, pending, sample, historyWindow, retention,
+      g.version, time, some d, []⟩ ops frontier
+  match Writer.AdapterWindow.outside (some window) time with
+  | some side => return candidate (.refused (← refusal side)) []
+  | none => return candidate (.applied (← seal g.version time q writes)) writes
+
+/-- Project the journal contribution, without treating an answer or join as a write. -/
+def Input.append? (i : Input V A) (prior : Retained.State A) : Option (Retained.Tx A) :=
+  match Retained.judge prior i.turn with
+  | .append t => some t
+  | _ => none
+
+theorem Input.agrees_of_append {i : Input V A}
+    (issued : p.input tx.pos = some i)
+    (previous : (i.turn.predecessor.pos, i.turn.predecessor.time) = s.lastTx.getD p.birth)
+    (next : i.globalThrough + 1 = i.turn.grant)
+    (made : i.append? s = some tx) :
+    Agrees p s (Item.tx (C := C) tx i.selected) := by
+  have judged : Retained.judge s i.turn = .append tx := by
+    unfold Input.append? at made
+    cases h : Retained.judge s i.turn <;> rw [h] at made <;> cases made
+    rfl
+  obtain ⟨_, _, _, position, _⟩ := Retained.judge_append _ _ _ judged
+  rw [Agrees, issued]
+  exact ⟨previous, next.trans position, judged, rfl⟩
 
 /-- The guarded run of `Agrees` over items, each item stepping the retained
     state by its events (`Logkeeper.Fold.guarded`). -/
@@ -449,10 +493,26 @@ def intake (k : UInt8) (v through prior : Nat) (time sample assigned : Core.Time
   ⟨⟨req k, pred, some ⟨pred, (req k).slot, keys⟩, keys, [], sample, 3600, 1000, v, assigned,
     some (.applied v), []⟩, effects, through⟩
 
+/-- The first control advances the stream but leaves the row cut at birth.
+The example's success answer is the granted version, and refusal names the side. -/
+def firstInput (window : Writer.AdapterWindow.Window) : Option (Input Nat Nat) :=
+  let prior : Retained.Predecessor := ⟨1, basis.offset, 0⟩
+  let reads := [1, basis.offset + 1]
+  Input.keyedWrites basis 1 prior (req 2) (some ⟨prior, (req 2).slot, reads⟩) reads
+    [] 90 100 3600 1000 window [effect 10] (fun v _ _ _ => some v)
+    (fun side => some (match side with | .early => 1 | .late => 2))
+
+theorem first_window :
+    (firstInput (.notBefore 90)).bind (fun i => i.append? (Retained.project [])) =
+      some (issued 2 42 100 90) ∧
+    (firstInput (.between 90 100)).map (fun i => (i.append? (Retained.project []), i.selected)) =
+      some (some ⟨req 2, 42, 100, .refused 2, [], 90⟩, []) :=
+  ⟨rfl, rfl⟩
+
 def producer : Producer Nat Nat where
   birth := (40, 0)
   input := fun
-    | 42 => some (intake 2 42 41 40 0 90 100 [effect 10])
+    | 42 => firstInput (.notBefore 90)
     | 43 => some (intake 3 43 42 42 100 90 120 [])
     | 44 => some (intake 4 44 43 43 120 150 160 [])
     | 45 => some (intake 5 45 44 44 160 190 200 [effect 11])

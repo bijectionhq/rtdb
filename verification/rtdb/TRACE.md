@@ -665,6 +665,9 @@ Faithful sampling, timer service, writer completion and receipt retention remain
 `serialized_install` places the selected mutations between the actual earlier and later changes, and, `ownerMachine` being a `Logkeeper.Fold.machine`, `machine_checkpoint` carries both projections across a cut.
 `non_idempotent_application` demonstrates that an illegal second record would double the accumulator.
 `System.Multi.Record` uses one partial owner codec on the authenticated frame.
+`Input.keyedWrites` composes the aligned sequencer and assigned-time adapter window for a keyed primary arm.
+`ExampleA.first_window` changes the cutoff at the same grant and `Input.agrees_of_append` connects the retained judge to journal agreement.
+The operation list and evidence encoders come from the adapter, independently of acknowledgement.
 `transaction` binds the batch time, mapped version and actual operations, and `decoded` gives the event projection used by the journal.
 `SpeculativeHead::predecessor` supplies the read cut while `adapter_resolve/judgment.rs` sets global guard coverage through the preceding version.
 `Valid.serialized`, `original` and `Valid.writes` derive the replay order and the full operation list for the slot from the final historical input and the preceding fold.

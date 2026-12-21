@@ -171,6 +171,9 @@
 -- The final read round uses the predecessor row cut and time, including earlier speculative transactions.
 -- Point guards may share a predecessor lookup within a table while retaining every erasure dependency and the original verdict order.
 -- Global guard evaluation covers the preceding database version, including controls since the last row decision.
+-- For a keyed single-arm adapter write, the aligned grant follows all controls and assigns time against the last transaction.
+-- The assigned-time window selects either the ordered writes or a recorded refusal with no application writes.
+-- Only a fresh append at the retained predecessor contributes that selection to the journal.
 -- A mapped authenticated record determines the retained event, ordered application operations and affected catalog instruction together.
 -- Replay installs the operations of the selected arm in order, even when the answer alone cannot identify them.
 -- A recorded refusal occupies its slot without application writes and may carry internal retirement work.
