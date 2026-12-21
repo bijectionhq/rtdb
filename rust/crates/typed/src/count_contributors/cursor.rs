@@ -374,18 +374,32 @@ where
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// The arithmetic of a complete response, including the ordinal actually
+/// returned to the next reader. Coordinates are checked independently.
+pub open spec fn progress(
+    after: Option<u64>, returned: nat, count: u64, next: Option<u64>,
+) -> bool {
+    let start = match after { Some(n) => n, None => 0u64 };
+    let end = start as int + returned as int;
+    (after is None || (0 < start && start < count))
+        && match next {
+            None => end == count,
+            Some(n) => returned > 0 && end == n && n < count,
+        }
+}
+
 pub closed spec fn admitted<T>(
     count: u64, after: Option<&Position>, page: Seq<T>, next: Option<&Position>, project: Projection<T>,
 ) -> bool {
-    let n = match after { Some(at) => at.delivered, None => 0u64 };
     let prior = match after { Some(at) => Some((at.key@, at.valid_from)), None => None };
+    let start = match after { Some(at) => Some(at.delivered), None => None };
+    let resume = match next { Some(at) => Some(at.delivered), None => None };
     &&& page.len() <= PAGE_OCCURRENCES
-    &&& (after is Some ==> 0 < n && n < count)
+    &&& progress(start, page.len(), count, resume)
     &&& ordered(prior, page, project, page.len() as int)
     &&& match next {
-        None => n + page.len() == count,
-        Some(at) => page.len() > 0 && n + page.len() == at.delivered && at.delivered < count
-            && (at.key@, at.valid_from) == project(page.last()),
+        None => true,
+        Some(at) => (at.key@, at.valid_from) == project(page.last()),
     }
 }
 }

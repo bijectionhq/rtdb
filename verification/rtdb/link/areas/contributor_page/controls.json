@@ -26,5 +26,33 @@
     "find": "if cost <= remaining",
     "replace": "if cost < remaining",
     "theorem": "link_spend"
+  },
+  {
+    "name": "premature_close",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "&& match next {\n            None => end == count,",
+    "replace": "&& match next {\n            None => end <= count,",
+    "theorem": "link_progress"
+  },
+  {
+    "name": "displaced_cursor",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "Some(n) => returned > 0 && end == n && n < count,",
+    "replace": "Some(n) => returned > 0 && n < count,",
+    "theorem": "link_progress"
+  },
+  {
+    "name": "stall",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "Some(n) => returned > 0 && end == n && n < count,",
+    "replace": "Some(n) => end == n && n < count,",
+    "theorem": "link_progress"
+  },
+  {
+    "name": "exhausted_start",
+    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "find": "(after is None || (0 < start && start < count))",
+    "replace": "(after is None || (0 < start && start <= count))",
+    "theorem": "link_progress"
   }
 ]

@@ -38,6 +38,14 @@ theorem link_spend (remaining cost : Nat) (bounded : remaining < 2 ^ 64) :
     simp [fits, cast, clipUnsigned_nat 64 _ small]
   · simp [fits]
 
+theorem link_progress (after : Option Nat) (returned count : Nat) (next : Option Nat) :
+    progress after returned count next ↔
+      RTDB.Read.Contributors.Cursor.progress after returned count next := by
+  delta progress RTDB.Read.Contributors.Cursor.progress
+  cases after <;> cases next <;> simp [and_assoc] <;> omega
+
+#print axioms link_progress
+#print axioms RTDB.Read.Contributors.Cursor.progress_iff
 #print axioms link_spend
 #print axioms link_initial
 #print axioms link_through

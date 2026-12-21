@@ -434,6 +434,23 @@ theorem through_iff (count delivered taken : Nat) (more : Bool) :
       (more = false ∧ delivered + taken = count) := by
   cases more <;> simp [through] <;> omega
 
+/-- A resumed page names the ordinal through its actual last row. A
+terminal response consumes the rest, including the empty initial count. -/
+def progress (after : Option Nat) (returned count : Nat) (next : Option Nat) : Prop :=
+  (after = none ∨ 0 < after.getD 0 ∧ after.getD 0 < count) ∧
+    match next with
+    | none => after.getD 0 + returned = count
+    | some n => 0 < returned ∧ after.getD 0 + returned = n ∧ n < count
+
+theorem progress_iff (after : Option Nat) (returned count : Nat) (next : Option Nat) :
+    progress after returned count next ↔
+      initial count after = some (after.getD 0) ∧
+      through count (after.getD 0) returned next.isSome =
+        some (after.getD 0 + returned) ∧
+      ∀ n, next = some n → n = after.getD 0 + returned := by
+  rw [through_iff]
+  cases after <;> cases next <;> simp [progress, initial] <;> omega
+
 variable {T K : Type}
 
 /-- Check adjacent coordinates, starting with the predecessor's last

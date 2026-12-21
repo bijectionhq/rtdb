@@ -24,6 +24,7 @@
     "rust/crates/typed/src/count_contributors/cursor.rs": {
       "initial": "RTDB.Read.Contributors.Cursor.initial",
       "through": "RTDB.Read.Contributors.Cursor.through",
+      "progress": "RTDB.Read.Contributors.Cursor.progress",
       "spend": "RTDB.Read.Contributors.Cursor.spend"
     }
   },
