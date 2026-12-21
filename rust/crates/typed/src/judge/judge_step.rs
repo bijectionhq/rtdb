@@ -69,7 +69,7 @@ pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> 
 pub open spec fn agrees(retained: Option<[u8; 32]>, requested: [u8; 32]) -> bool {
     match retained {
         None => false,
-        Some(bytes) => forall|i: int| 0 <= i < 32 ==> #[trigger] bytes@[i] == requested@[i],
+        Some(bytes) => bytes@ =~= requested@,
     }
 }
 
