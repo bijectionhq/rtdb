@@ -155,11 +155,7 @@ theorem fresh (r : Reservation 3 24) (before : Schedule.RS) (kind : Schedule.Tim
     rw [Schedule.W.onFlush, ite_eq_left ready]
   refine ⟨?_, r.next, (selection r (by rw [timed] <;> exact clear)).mpr ready.2, ?_, ?_, ?_⟩
   · have lt : live.absorbed < 64 := by omega
-    have last (xs : List (Nat × Core.Time)) (x : Nat × Core.Time) :
-        (xs ++ [x]).getLast? = some x :=
-      List.getLast?_eq_some_iff.mpr ⟨xs, rfl⟩
-    simp [completed, FrozenPredecessor.completed, FrozenPredecessor.tick,
-      Repr.Flush.State.batch, head, last, lt]
+    simp [completed, FrozenPredecessor.completed_tick, head, lt]
   · rw [timed]
     simp only [Schedule.absorb, Schedule.Stamp.after, at23] <;> rfl
   · rw [emits]

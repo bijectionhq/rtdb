@@ -34,9 +34,31 @@ structure Cut where
 
 /-- Only the completed batch index matters here.
     A keyed empty decision still contributes a batch, unlike a control. -/
-def completed (s : Repr.Flush.State Core.Time) : Option Nat := do
-  let last ← s.live.getLast?
-  if s.absorbed < last.1 then some last.1 else none
+def boundaryKey (s : Repr.Flush.State Core.Time) : Option (Nat × Core.Time) :=
+  s.live.getLast?.filter (fun key => s.absorbed < key.1)
+
+def completed (s : Repr.Flush.State Core.Time) : Option Nat :=
+  (boundaryKey s).map Prod.fst
+
+/-- The section stores only the version. A successful empty cut is distinct
+from a version mismatch, which rejects the section. -/
+def replayBoundary (s : Repr.Flush.State Core.Time) (recorded : Option Nat) :
+    Option (Option (Nat × Core.Time)) :=
+  if recorded = completed s then some (boundaryKey s) else none
+
+/-- Publication can remove an arbitrary prefix. The remaining selection and
+every replay result still follow from the journal and the absorbed version. -/
+theorem boundary_exact {s : Repr.Flush.State Core.Time} {journal : List (Nat × Core.Time)}
+    (reached : Repr.Flush.Reached Core.Time s journal) (recorded : Option Nat) :
+    let key := journal.getLast?.filter (fun k => s.absorbed < k.1)
+    completed s = key.map Prod.fst ∧
+      replayBoundary s recorded = if recorded = key.map Prod.fst then some key else none := by
+  intro key
+  have last : boundaryKey s = key := by
+    simp [boundaryKey, Repr.Flush.live_boundary reached, key]
+  simp [replayBoundary, completed, last]
+
+#print axioms boundary_exact
 
 def cutBoundary (base head stop : Nat) (s : Repr.Flush.State Core.Time) : Option Cut :=
   if head = stop ∧ stop + 1 = base then some ⟨stop, completed s⟩ else none
@@ -67,8 +89,64 @@ def tick (s : Repr.Flush.State Core.Time) : Option Core.Time → Repr.Flush.Stat
   | none => s.note (s.head + 1)
   | some time => s.batch (s.head + 1) [time]
 
+theorem completed_tick (s : Repr.Flush.State Core.Time) (time : Core.Time) :
+    completed (tick s (some time)) =
+      if s.absorbed < s.head + 1 then some (s.head + 1) else none := by
+  by_cases fresh : s.absorbed < s.head + 1 <;>
+    simp [completed, boundaryKey, tick, Repr.Flush.State.batch, List.getLast?_append,
+      Option.filter_some, fresh]
+
 def live (xs : List (Option Core.Time)) :=
   xs.foldl tick (⟨source.basis.offset, 0, []⟩ : Repr.Flush.State Core.Time)
+
+theorem live_frontier (xs : List (Option Core.Time)) :
+    (live xs).head = xs.length + source.basis.offset ∧ (live xs).absorbed = 0 := by
+  have advance (s : Repr.Flush.State Core.Time) :
+      (xs.foldl tick s).head = xs.length + s.head ∧ (xs.foldl tick s).absorbed = s.absorbed := by
+    induction xs generalizing s with
+    | nil => simp
+    | cons time tail ih =>
+      rw [List.foldl_cons, (ih _).1, (ih _).2]
+      cases time <;> simp [tick, Repr.Flush.State.note, Repr.Flush.State.batch,
+        Nat.add_right_comm, ← Nat.add_assoc]
+  exact advance _
+
+def batches (base : Nat) (xs : List (Option Core.Time)) : List (Nat × Core.Time) :=
+  (xs.zipIdx (base + 1)).filterMap fun (time, pos) => time.map (pos, ·)
+
+/-- Every packet advances the version, even if it contributes no batch. -/
+theorem tick_reached {s : Repr.Flush.State Core.Time} {journal : List (Nat × Core.Time)}
+    (reached : Repr.Flush.Reached Core.Time s journal) (xs : List (Option Core.Time)) :
+    Repr.Flush.Reached Core.Time (xs.foldl tick s) (journal ++ batches s.head xs) := by
+  induction xs generalizing s journal with
+  | nil => simpa [batches] using reached
+  | cons time xs ih =>
+    cases time with
+    | none => exact ih (reached.note (s.head + 1) (Nat.lt_succ_self _))
+    | some t =>
+      have next := ih (reached.batch (s.head + 1) [t] (Nat.lt_succ_self _))
+      rw [List.append_assoc] at next
+      exact next
+
+theorem live_reached (xs : List (Option Core.Time)) :
+    Repr.Flush.Reached Core.Time (live xs) (batches source.basis.offset xs) :=
+  tick_reached (Repr.Flush.Reached.start.note source.basis.offset (by decide)) xs
+
+/-- Two reachable clocks can accept exactly the same section yet recover
+different keys. Agreement on the section cannot authenticate the time. -/
+theorem version_not_time (p q : Core.Time) (different : p ≠ q) :
+    let writer := live [some p]
+    let reader := live [some q]
+    completed writer = completed reader ∧
+      replayBoundary reader (completed writer) = some (some (41, q)) ∧
+      replayBoundary reader (completed writer) ≠ replayBoundary writer (completed writer) := by
+  intro writer reader
+  refine ⟨rfl, rfl, ?_⟩
+  change some (some (41, q)) ≠ some (some (41, p))
+  simp [Ne.symm different]
+
+#print axioms live_reached
+#print axioms version_not_time
 
 def six := live clocks
 def selected : Cut := ⟨clocks.length, completed six⟩

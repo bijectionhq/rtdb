@@ -79,7 +79,7 @@ theorem openFresh (e : Encoding V) (rows : List (Slot V)) (reach : Reachable His
   refine ⟨length, link, ?_, base, path, sync.slot _, ack, next, ⟨prior, counted⟩, installed, ?_, ?_⟩
   · intro live
     simp [select, sealedAt, sync.gen, startWriter, segmentOpening, FrozenPredecessor.cutBoundary,
-      length, base, stop, sync.tip]
+      length, base, stop, sync.tip, Nat.not_succ_le_self]
   · unfold after
     rw [next.tip, base]
     simp [segmentOpening]
@@ -97,14 +97,14 @@ theorem inspection (prior : FrozenPredecessor.Prior) (stop applied : Nat) :
   by_cases written : stop+1 ≤ applied
   · simp [segmentOpening, written, show ¬ applied < stop by omega]
   by_cases same : applied = stop
-  · cases prior <;> simp [segmentOpening, same]
+  · cases prior <;> simp [segmentOpening, same, Nat.not_succ_le_self]
   · simp [segmentOpening, written, same, show applied < stop by omega]
 
 theorem refused (n : Nat) (live : Repr.Flush.State Core.Time) :
     segmentOpening .segment (n+2) (n+1) n = none ∧
     startWriter .segment (n+1) n n (n+1) live = none ∧
     startWriter .segment (n+1) n (n+1) (n+1) live = none := by
-  simp [startWriter, segmentOpening, FrozenPredecessor.cutBoundary]
+  simp [startWriter, segmentOpening, FrozenPredecessor.cutBoundary, Nat.not_succ_le_self]
 
 variable (h : Opened e rows s S T epoch time n g votes)
 
@@ -121,6 +121,84 @@ theorem Opened.noRepeat (live : Repr.Flush.State Core.Time) :
   have length : replayed.length = n+1 := by simp [replayed, h.length]
   rw [length, h.base]
   simp [startWriter, segmentOpening]
+
+/-- The selected section and the counted carrier play different roles.
+Replay checks the exact optional version against its own clock. Matching
+history and absorbed frontier suffice to recover the writer's full key,
+even if the reply is lost. No second boundary can be opened. -/
+theorem Opened.boundary {writer reader : Repr.Flush.State Core.Time}
+    {journal : List (Nat × Core.Time)}
+    (written : Repr.Flush.Reached Core.Time writer journal)
+    (restored : Repr.Flush.Reached Core.Time reader journal)
+    (same : reader.absorbed = writer.absorbed) (recorded : Option Nat) :
+    let t := after e rows s T n votes
+    let replayed := rows ++ [t.log T (n+1)]
+    let key := journal.getLast?.filter (fun k => writer.absorbed < k.1)
+    select e rows s S T writer = some (⟨n, key.map Prod.fst⟩, t.log T (n+1)) ∧
+    FrozenPredecessor.observe (t.log T (n+1)) = some none ∧
+    FrozenPredecessor.replayBoundary reader recorded =
+      (if recorded = key.map Prod.fst then some key else none) ∧
+    FrozenPredecessor.replayBoundary reader (completed writer) = some key ∧
+    segmentOpening .segment g.base n replayed.length = some .written ∧
+    startWriter .segment g.base n replayed.length (t.wlen T)
+      (FrozenPredecessor.tick reader none) = none := by
+  intro t replayed key
+  have stamp : completed writer = key.map Prod.fst :=
+    (FrozenPredecessor.boundary_exact written recorded).1
+  have check (v : Option Nat) : FrozenPredecessor.replayBoundary reader v =
+      (if v = key.map Prod.fst then some key else none) := by
+    simpa only [key, same] using (FrozenPredecessor.boundary_exact restored v).2
+  refine ⟨?_, ?_, check _, by rw [check, stamp, ite_eq_left rfl], h.noRepeat _⟩
+  · dsimp only [t]
+    rw [h.selection, stamp, h.slot]
+  · dsimp only [t]
+    rw [h.slot]
+    rfl
+
+/-- At the History A offset, reading the actual predecessor packets supplies
+the journal and its length. A counted boundary contributes a control, hence
+one version and no new batch. This projection still requires the separate
+section bytes and evidence that the file publication covers its prefix. -/
+theorem Opened.fromPackets {times : List (Option Core.Time)}
+    (read : rows.mapM FrozenPredecessor.observe = some times)
+    (flushed : Nat) (bounded : flushed ≤ n + FrozenPredecessor.source.basis.offset)
+    (material : Core.Time → Nat)
+    (durable : ∀ key ∈ (FrozenPredecessor.live times).live, key.1 ≤ flushed → flushed ≤ material key.2)
+    (recorded : Option Nat) :
+    let t := after e rows s T n votes
+    let replayed := rows ++ [t.log T (n+1)]
+    let seen := (FrozenPredecessor.live times).absorb flushed
+    let restored := (FrozenPredecessor.live (times ++ [none])).absorb flushed
+    let journal := FrozenPredecessor.batches FrozenPredecessor.source.basis.offset times
+    let key := journal.getLast?.filter (fun k => flushed < k.1)
+    select e rows s S T seen = some (⟨n, key.map Prod.fst⟩, t.log T (n+1)) ∧
+    replayed.mapM FrozenPredecessor.observe = some (times ++ [none]) ∧
+    restored.head = n+1 + FrozenPredecessor.source.basis.offset ∧
+    FrozenPredecessor.replayBoundary seen recorded =
+      (if recorded = key.map Prod.fst then some key else none) ∧
+    FrozenPredecessor.replayBoundary seen (completed seen) = some key ∧
+    segmentOpening .segment g.base n replayed.length = some .written ∧
+    startWriter .segment g.base n replayed.length (t.wlen T) restored = none := by
+  intro t replayed seen restored journal key
+  have length := (RecoveredImage.opened_length _ read).trans h.length
+  have frontier := FrozenPredecessor.live_frontier times
+  have reached : Repr.Flush.Reached Core.Time seen journal :=
+    (FrozenPredecessor.live_reached times).absorb flushed
+      (by rw [frontier.2]; exact Nat.zero_le _)
+      (by rw [frontier.1, length]; exact bounded) material durable
+  obtain ⟨selected, control, checked, recovered, written, once⟩ :=
+    h.boundary reached reached rfl recorded
+  have advance : restored = FrozenPredecessor.tick seen none := by
+    simp only [restored, seen, FrozenPredecessor.live, List.foldl_append]
+    rfl
+  refine ⟨selected, ?_, ?_, checked, recovered, written, by rw [advance]; exact once⟩
+  · simp [replayed, t, read, control]
+  · change (FrozenPredecessor.live (times ++ [none])).head = _
+    rw [(FrozenPredecessor.live_frontier _).1, List.length_append, length]
+    rfl
+
+#print axioms Opened.fromPackets
+#print axioms Opened.boundary
 
 theorem Opened.foreign {other : Core.Framed V}
     (different : history s n ≠ some other) : rows.getLast? ≠ some (some other) := by
@@ -154,17 +232,14 @@ theorem Opened.keyed (basis : StreamBasis) (before : Repr.Flush.State Core.Time)
   obtain ⟨f, last, native⟩ := h.link
   rw [native] at batch
   rw [h.selection, last]
-  have latest (xs : List (Nat × Core.Time)) (x : Nat × Core.Time) :
-      (xs ++ [x]).getLast? = some x :=
-    List.getLast?_eq_some_iff.mpr ⟨xs, rfl⟩
   have stamp : completed replayed = hi := by
-    simp [completed, replayed, FrozenPredecessor.tick, Repr.Flush.State.batch, current, latest, hi]
+    simp only [replayed, FrozenPredecessor.completed_tick, current, hi]
   have atTip : replayed.head - basis.offset = n := by
     change before.head + 1 - basis.offset = n
     rw [current, Nat.add_sub_cancel]
   refine ⟨by rw [stamp], ?_, batch, rfl⟩
   rw [h.base, h.length, atTip]
-  simp [startWriter, segmentOpening, FrozenPredecessor.cutBoundary, stamp]
+  simp [startWriter, segmentOpening, FrozenPredecessor.cutBoundary, Nat.not_succ_le_self, stamp]
 
 /-- Serving requires the actual post-open calls and a current grant.
 A prior reservation can displace the next physical claim. -/

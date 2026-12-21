@@ -988,6 +988,15 @@ The source bindings do not establish signatures, WAL barrier ordering or receipt
 Only an unwritten segment continuing a sealed segment owes a boundary at the successor of its end.
 `FlushWriter::cut_boundary` samples both ends again and uses `segment_log::next` (`link_following`), so exhausted positions refuse.
 `Committed::apply_checked` runs `fold_entry` on a candidate.
+`Repr.Flush.live_boundary` and `FrozenPredecessor.boundary_exact` derive the optional version and local transaction key from the journal and the absorbed version.
+`NativeSegment.Opened.boundary` uses that result for two independently reached clocks with the same journal and absorbed version.
+`Opened.fromPackets` obtains the clock from predecessor packets at the History A offset, tracks the counted control and rules out a second boundary after a lost reply.
+`FrozenPredecessor.version_not_time` exhibits two reachable clocks that accept the same version but recover different times.
+The [production boundary proof](../verus/segment_boundary/laws.rs) covers selection, optional version comparison and local key recovery.
+The Lean clock uses natural versions.
+The Rust selector also rejects an unabsorbed negative position.
+The projection still assumes the supplied predecessor packets, publication coverage and a separate recorded section.
+It does not establish authentication, native decoding or the full caller correspondence.
 In the unrooted replay arm even a boundary with no unflushed transaction installs a pending cut.
 `flush_start` resumes it before sampling policy.
 A successful own cut needs a settled reservation, a completed transaction and a committed seal at the same post-erasure prefix.
