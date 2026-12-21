@@ -1,5 +1,6 @@
 import Std
 import Logkeeper.Fold
+import RTDB.Read.VisibleWindow
 
 namespace RTDB.Read.Visibility
 
@@ -374,6 +375,124 @@ theorem nominated_iff {K : Type} [DecidableEq K] (le : K → K → Bool)
   rw [nominate, List.mem_mergeSort, membership, List.flatten_append, List.mem_append,
     List.mem_flatten, List.mem_flatten]
 
+/- A retained cut is a newest-first sequence of complete replacements.
+H includes every valid slot, including deletes and purged positions.
+The sequence is a proof device, not a second retained log. -/
+section PointHistory
+variable {K H : Type} [DecidableEq K]
+
+def latest (key : K) : List (K × H) → Option H
+  | [] => none
+  | (k, h) :: rest => if k = key then some h else latest key rest
+
+/-- Use the *new* double-width hash slot on both sides.
+At a power of two, folding the upper half recovers the old narrow mask. -/
+def route (half count slot : Nat) : Nat :=
+  if slot < count then slot else slot - half
+
+theorem split_route (half count slot : Nat) :
+    route half (count + 1) slot =
+      (if slot = count then count else route half count slot) ∧
+    (slot = count → route half count slot = count - half) := by
+  constructor
+  · by_cases eq : slot = count
+    · simp [route, eq]
+    · by_cases lt : slot < count
+      · have next : slot < count + 1 := by omega
+        rw [route, if_pos next, if_neg eq, route, if_pos lt]
+      · have next : ¬ slot < count + 1 := by omega
+        rw [route, if_neg next, if_neg eq, route, if_neg lt]
+  · intro eq
+    simp [route, eq]
+
+/-- At any directory width, filtering to the routed bucket preserves the
+last replacement. Even a constant hash needs no collision assumption. -/
+theorem bucket_latest (bucket : K → Nat) (key : K) (writes : List (K × H)) :
+    latest key (writes.filter fun entry => decide (bucket entry.1 = bucket key)) =
+      latest key writes := by
+  induction writes with
+  | nil => rfl
+  | cons entry rest ih =>
+    obtain ⟨k, h⟩ := entry
+    by_cases same : k = key
+    · subst k
+      simp [latest]
+    · by_cases collision : bucket k = bucket key <;> simp [latest, same, collision, ih]
+
+theorem fetched_latest (fetch : K → H) (keys : List K) (key : K) (mem : key ∈ keys) :
+    latest key (keys.map fun k => (k, fetch k)) = some (fetch key) := by
+  induction keys with
+  | nil => simp at mem
+  | cons k rest ih =>
+    by_cases same : k = key
+    · subst k
+      simp [latest]
+    · have tail : key ∈ rest := (List.mem_cons.mp mem).resolve_left (Ne.symm same)
+      simp [latest, same, ih tail]
+
+/-- The outer option is lookup completion. A completed miss is some none.
+Each caller position observes its own key and full history before resolution,
+so mapping a mask, footprint, retained charge or aligned projection over the
+result preserves duplicates and negative witnesses in their original order. -/
+theorem batch_history (bucket : K → Nat) (le : K → K → Bool)
+    (writes : List (K × H)) (calls : List K) :
+    let probes := nominate le [calls] []
+    let fetched := probes.map fun key =>
+      (key, latest key (writes.filter fun entry => decide (bucket entry.1 = bucket key)))
+    calls.map (fun key => (key, latest key fetched)) =
+      calls.map (fun key => (key, some (latest key writes))) := by
+  dsimp only
+  apply List.map_congr_left
+  intro key mem
+  have selected : key ∈ nominate le [calls] [] :=
+    (nominated_iff le [calls] [] key).mpr (.inl ⟨calls, by simp, mem⟩)
+  rw [fetched_latest (fun k => latest k (writes.filter fun entry =>
+    decide (bucket entry.1 = bucket k))) _ key selected, bucket_latest]
+
+/-- A page has optional sealed bounds and rows in physical order.
+Keep every matching occurrence, since a later tombstone or masked winner
+can change the result even when an earlier page already supplied a put. -/
+theorem page_occurrences (calls : List K) (key : K) (requested : key ∈ calls)
+    (bounds : Option (K → Bool)) (rows : List (K × H))
+    (sound : ∀ test, bounds = some test → ∀ row ∈ rows, test row.1 = true) :
+    let read := bounds.all (fun test => calls.any test)
+    (if read then rows else []).filter (fun row => decide (row.1 = key)) =
+      rows.filter (fun row => decide (row.1 = key)) := by
+  cases bounds with
+  | none => rfl
+  | some test =>
+    by_cases hit : calls.any test = true
+    · simp [hit]
+    · have absent : ∀ row ∈ rows, row.1 ≠ key := by
+        intro row member eq
+        apply hit
+        exact List.any_eq_true.mpr ⟨key, requested, eq ▸ sound test rfl row member⟩
+      have empty : rows.filter (fun row => decide (row.1 = key)) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro row member kept
+        exact absent row member (of_decide_eq_true kept)
+      simp [hit, empty]
+
+open RTDB.Read.VisibleWindow in
+theorem point_at_cut {V Cell : Type} (bucket : K → Nat) (key : K)
+    (writes : List (K × List (Version V))) (cut : Nat) (t : Int)
+    (staged : Option (Option (Version V))) (visible : V → Bool) (pick : V → Option Cell) :
+    let point := (latest key (writes.filter fun e => decide (bucket e.1 = bucket key))).getD []
+    let ordered := (latest key writes).getD []
+    primaryAt t staged visible pick (show_ (point.filter fun e => decide (e.at_ ≤ cut))) =
+      primaryAt t staged visible pick ((history (V := V)).readCut Version.at_ cut ordered) := by
+  dsimp only
+  rw [bucket_latest]
+  simpa using primary_at_closure cut t ((latest key writes).getD []) (fun _ => true)
+    staged visible pick (by intros; rfl)
+
+theorem collision_replacement_control :
+    let writes : List (Nat × Option Nat) := [(1, none), (2, some 7), (1, some 8)]
+    latest 1 writes = some none ∧ latest 2 writes = some (some 7) ∧
+      latest 3 writes = none ∧ latest 1 writes.tail = some (some 8) := by decide
+
+end PointHistory
+
 /-- The source enumerates outstanding range openings, nomination work and
 uncounted keys as none, contributing keys as some (possibly empty after
 cursor selection). A range with no keys still needs its opening.
@@ -555,6 +674,13 @@ end Primary
 
 #print axioms Primary.observed_matches
 #print axioms Primary.nominated_iff
+#print axioms Primary.split_route
+#print axioms Primary.bucket_latest
+#print axioms Primary.fetched_latest
+#print axioms Primary.batch_history
+#print axioms Primary.page_occurrences
+#print axioms Primary.point_at_cut
+#print axioms Primary.collision_replacement_control
 #print axioms Primary.continuing_partition
 #print axioms Primary.reopen_suffix
 #print axioms Primary.scan_partition

@@ -133,6 +133,20 @@ impl<'a> Reader<'a> {
         self.snapshot.trie_entries(table)
     }
 
+    async fn open_history_files(
+        &self, table: &TableRef, tries: &[&CatalogTrie],
+    ) -> Result<Vec<super::super::page_reader::KeyedTrie>> {
+        let mut keyed = Vec::with_capacity(tries.len());
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            for trie in tries {
+                keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?);
+            }
+        } else if !tries.is_empty() {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
+        }
+        Ok(keyed)
+    }
+
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
     pub(super) async fn visit(&self, table: &TableRef, span: (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
         self.visit_selected(table, EventSelection::Span(span.0, span.1), None, visit).await
@@ -711,12 +725,7 @@ impl<'a> Reader<'a> {
                     .iter()
                     .any(|bounds| *bounds.start() <= trie_hi && trie_lo <= *bounds.end())
         });
-        let mut keyed = Vec::with_capacity(tries.len());
-        if let Some(entry) = self.snapshot.table_entry(table) {
-            for trie in &tries { keyed.push(super::super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
-        } else if !tries.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
-        }
+        let mut keyed = self.open_history_files(table, &tries).await?;
         let compiled_nomination: Vec<Option<rtdb_format::zone_map::CompiledZoneMapQuery>> = keyed
             .iter()
             .map(|opened| {
@@ -992,7 +1001,7 @@ impl<'a> Reader<'a> {
                     iids.sort();
                     iids.dedup();
                     let mut no_audit = super::super::page_reader::NoAudit;
-                    let mut histories = self.seek_histories_opened(
+                    let (mut histories, _) = self.seek_histories_opened(
                         table, &tries, &keyed, &iids, None, &mut decoded, versions, open, charge,
                         &mut no_audit, history_query.as_ref(), stats.as_deref_mut(),
                     ).await?;
@@ -1135,22 +1144,8 @@ impl<'a> Reader<'a> {
         }
         debug_assert!(iids.windows(2).all(|w| w[0] < w[1]), "seek_iids requires sorted, deduplicated IIDs");
         let erased = self.snapshot.lineage_erasures();
-        let effective_query: Option<std::borrow::Cow<'_, rtdb_format::zone_map::ZoneMapQuery>> =
-            match zone_map {
-                Some(q) if q.prune_closed_units && q.closed_unit_digests.is_empty() && erased.has_closed_units() => {
-                    let mut augmented = q.clone();
-                    augmented.closed_unit_digests = erased.closed_units().collect();
-                    Some(std::borrow::Cow::Owned(augmented))
-                }
-                Some(q) => Some(std::borrow::Cow::Borrowed(q)),
-                None if erased.has_closed_units() => Some(std::borrow::Cow::Owned(
-                    rtdb_format::zone_map::ZoneMapQuery::unrestricted()
-                        .with_closed_units(erased.closed_units().collect()),
-                )),
-                None => None,
-            };
-        let history_query = effective_query
-            .as_deref()
+        // No nomination pass here. Closed units still cover older versions.
+        let history_query = zone_map
             .map(rtdb_format::zone_map::ZoneMapQuery::for_history_resolution)
             .filter(|q| !q.is_unrestricted());
         let extra: Vec<_> = unit_mask_columns(erased, table)
@@ -1168,21 +1163,15 @@ impl<'a> Reader<'a> {
         let cold_tries = self.resolve_cold_files(table, None).await?;
         let mut tries = self.history_files(table);
         tries.extend(cold_tries.iter());
-        let mut keyed = Vec::with_capacity(tries.len());
-        if let Some(entry) = self.snapshot.table_entry(table) {
-            for trie in &tries {
-                let mut opened = super::super::page_reader::KeyedTrie::open(
-                    self.storage, &self.memory, &entry.slug, trie,
-                ).await?;
-                if !opened.pages.is_empty() {
-                    opened.ensure_open(&self.memory).await?;
-                }
-                keyed.push(opened);
+        let mut keyed = self.open_history_files(table, &tries).await?;
+        for opened in &mut keyed {
+            if !opened.pages.is_empty() {
+                opened.ensure_open(&self.memory).await?;
             }
         }
         let mut decoded = BTreeMap::<(usize, usize), u64>::new();
         let mut no_audit = super::super::page_reader::NoAudit;
-        let histories = self.seek_histories_opened(
+        let (histories, live_versions) = self.seek_histories_opened(
             table,
             &tries,
             &keyed,
@@ -1198,7 +1187,7 @@ impl<'a> Reader<'a> {
         ).await?;
         let work = OrderedWork {
             pages: decoded.len() as u64,
-            versions: decoded.values().copied().sum(),
+            versions: decoded.values().copied().fold(live_versions, u64::saturating_add),
         };
         Ok((histories, work))
     }
@@ -1531,7 +1520,8 @@ impl<'a> Reader<'a> {
         audit: &mut A,
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
-    ) -> Result<Vec<Vec<E>>> {
+    ) -> Result<(Vec<Vec<E>>, u64)> {
+        let mut live_versions = 0u64;
         let mut histories = iids.iter().map(|_| SoughtHistory::of(versions)).collect::<Vec<_>>();
         let admitted = |header: EventHeader| header.system_from <= self.cut.system_time
             && header.position.is_none_or(|position| position.transaction.0 <= self.position);
@@ -1540,6 +1530,7 @@ impl<'a> Reader<'a> {
                 let mut located = Vec::new();
                 for source in segment.iid_sources(iid, &self.memory)? {
                     located.push(source?);
+                    live_versions = live_versions.saturating_add(1);
                 }
                 located.sort_by(|(left, _), (right, _)| {
                     visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
@@ -1615,11 +1606,12 @@ impl<'a> Reader<'a> {
                 let (page, bounds, newest, est_bytes, maybe_events) = outcome?;
                 in_flight_bytes = in_flight_bytes.saturating_sub(est_bytes);
                 let Some((events, iids_sorted, _charge)) = maybe_events else { continue };
-                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 if let Some(s) = stats.as_deref_mut() {
                     s.record_decoded();
                 }
                 decoded.insert((trie, page), events.len() as u64);
+                // An earlier result may have settled this page while it was in flight.
+                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
                 held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
                 let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
@@ -1649,7 +1641,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        Ok(histories.into_iter().map(SoughtHistory::into_events).collect())
+        Ok((histories.into_iter().map(SoughtHistory::into_events).collect(), live_versions))
     }
 
     /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
@@ -2601,6 +2593,10 @@ mod batch_tests {
         assert_eq!(iid_histories.len(), NUM_PAGES);
         assert!(iid_histories.iter().all(|h| h.len() == 1));
         assert_eq!(iid_work.pages, NUM_PAGES as u64);
+        assert_eq!(iid_work.versions, NUM_PAGES as u64);
+        for (history, iid) in iid_histories.iter().zip(&all_iids) {
+            assert_eq!(history[0].put, Some(*iid));
+        }
         assert_eq!(iid_stats.pages_decoded, NUM_PAGES as u64);
         assert_eq!(
             iid_reads.load(Ordering::SeqCst),
@@ -2748,7 +2744,17 @@ mod batch_tests {
         let tables = TableCatalog::default().with_entries_for([table.clone()]).unwrap();
         let tries = TrieCatalog::default().with_live_tries(table.clone(), [trie]).unwrap();
         let live = LiveIndex::new(None, TrieConfig::default());
-        let snapshot = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live), lineage);
+        let tries = Arc::new(tries);
+        let live = Arc::new(live);
+        let incomplete = Snapshot::new(Arc::clone(&tries), Arc::default(), Arc::clone(&live), lineage.clone());
+        let reader = Reader::whole(incomplete, &storage, Arc::clone(&memory));
+        let open = reader.projection(&table, &|_| Ok(Some(())));
+        let result = reader.seek_iids_projecting_with_zone_map(
+            &table, &[Iid::MIN], None, SeekVersions::Visible, &open, None, None, &mut |_| Ok(()),
+        ).await;
+        assert_eq!(result.err().unwrap().code, crate::errors::CORRUPT_PAGE);
+
+        let snapshot = Snapshot::new(tries, Arc::new(tables), live, lineage);
 
         // Cold point reads across every IID bucket decode at most 1 leaf page.
         for (key, _) in all_keys.iter().step_by(61) {

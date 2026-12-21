@@ -184,6 +184,16 @@ async fn a_columnar_seek_keeps_hidden_put_coverage_without_a_document() {
     assert_eq!(history[0].header.system_from, Timestamp(2));
     assert_eq!(history[0].header.op, EventOp::Put);
     assert!(history[0].put.is_none());
+
+    let (direct, work) = reader.seek_iids_projecting_with_zone_map(
+        &table, &[Iid::MIN, make(1).iid, Iid::MAX], None, SeekVersions::Visible,
+        &open, None, None, &mut |_| Ok(()),
+    ).await.unwrap();
+    assert_eq!(work, OrderedWork { pages: 0, versions: 2 });
+    assert!(direct[0].is_empty() && direct[2].is_empty());
+    assert_eq!(direct[1].len(), history.len());
+    assert_eq!(direct[1][0].header.system_from, history[0].header.system_from);
+    assert_eq!(direct[1][0].put, history[0].put);
 }
 
 #[test]

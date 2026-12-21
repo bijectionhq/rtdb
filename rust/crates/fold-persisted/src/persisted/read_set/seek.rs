@@ -661,3 +661,17 @@ fn projected_permutation_preserves_duplicates_misses_and_retained_charges() {
         assert_eq!(charged, expected.iter().map(Vec::len).sum::<usize>());
     }
 }
+
+#[test]
+fn repeated_history_refuses_before_delivering_an_unfunded_copy() {
+    let iids = [Iid::MAX, Iid::MIN, Iid::MAX];
+    let order = rtdb_format::probe::permutation(&iids);
+    let mut charges = 0;
+    let result = restore_order(&iids, &order, vec![vec![], vec![1, 2]], |_| {
+        charges += 1;
+        if charges == 2 { return Err(row_window_exhausted()); }
+        Ok(())
+    });
+    assert_eq!(charges, 2);
+    assert_eq!(result.unwrap_err().code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+}

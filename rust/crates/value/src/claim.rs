@@ -94,6 +94,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nested_footprint_encoding_preserves_the_outer_point_and_the_next_miss() {
+        use crate::place::{row_key, with_row_key};
+
+        let region = ClaimRegion::Row { table: TableRef::new("app", "rows"), iid: Iid::MAX };
+        let expected = ClaimFootprint::from_regions([region.clone()]);
+        with_row_key(b"stock", b"item", |outer| {
+            assert_eq!(ClaimFootprint::from_regions([region.clone()]), expected);
+            with_row_key(b"other", b"item", |inner| {
+                assert_ne!(inner, outer);
+                assert_eq!(encoded_len(&region).unwrap(), serde_json::to_vec(&region).unwrap().len());
+            });
+            assert_eq!(outer, row_key(b"stock", b"item"));
+        });
+        with_row_key(b"", b"", |key| assert_eq!(key, &[0, 0]));
+        assert_eq!(ClaimFootprint::from_regions([region]), expected);
+    }
+
+    #[test]
     fn escaped_region_size_is_independent_of_previous_encodings() {
         for width in [256, 1, 200, 0] {
             let region = ClaimRegion::IndexRange {

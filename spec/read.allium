@@ -19,6 +19,9 @@
 -- After visibility resolution, UTF-8 equality and case-sensitive literal prefix scans may compare compressed put cells directly.
 -- A prefix ending inside a symbol matches that symbol when all bytes through the end of the prefix agree.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
+-- A replacement publishes one complete slot sequence under the full place and id in both indexes.
+-- Splitting a bucket changes no retained cut, and a hash match alone never identifies a row.
+-- Purging a put preserves its valid interval and position so a covered older put cannot reappear.
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.
 -- A predecessor probe includes earlier starts and a moving probe also seeks the next visible start.
@@ -427,6 +430,9 @@ entity TypedRead {
     -- Exact binary point seeks on typed tables derive their physical IID, prune non-matching tries and leaf pages by IID bounds and per-leaf membership blocks, and resolve directly without a nomination pass.
     -- A projected physical IID batch returns one history per caller position, including repeated identities and empty histories for misses.
     -- Duplicate positions share the lookup and each retained copy counts toward admission.
+    -- Count every located live version once per distinct physical IID and every distinct persisted page decoded for history, even if an earlier result settles it in flight.
+    -- A selected file without a table directory entry refuses the read, while absent optional page bounds keep the page eligible.
+    -- A refused lookup or copy never supplies an empty history to a caller.
     -- Batched directory decisions agree with individual page decisions in caller order, including for absent metadata.
     -- Range seeks take key nominations from the live key directory and from file blocks whose key and IID bounds meet the range.
     -- It reads histories for nominated identities from the blocks that can hold their IID, newest system-time bound first across runs.

@@ -212,6 +212,17 @@ A successful open cannot renew an expired grant.
 A narrowed SQL capture selects the admitted partition itself and retains its exact share, including when another share uses the same snapshot.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.
 The ordered row seek resolves nominated keys from their live and persisted histories.
+Embedded `RowMap::insert` publishes the same immutable `EventList` to the ordered tree and full-key point bucket, including after positional purge.
+A split redistributes only the old bucket that folds the new slot, under the retained hash seed.
+The old root still needs the applicable erasure mask.
+`Read.Visibility.Primary.batch_history` relates full-key replacement and distinct nominations to the original sequence of requests.
+This relies on complete publication at one cut, sound sealed bounds, and an unambiguous physical IID within its table and lineage.
+A hash bucket collision is harmless because the map compares full keys.
+Distinct entities sharing a physical IID would require independent identity evidence.
+`Reader::open_history_files` refuses an orphan file before a projected probe can report absence.
+Direct IID work counts located live headers and distinct decoded page rows, including pages settled in flight.
+`restore_order` charges each additional retained copy before cloning.
+The read keeps its authorization, witnesses and negative dependencies through aligned projection, including when a hidden winner yields no document.
 Typed live relations and their unit posting relations maintain an ordered binary identity directory at append.
 An ordered binary seek merges its live key ranges with candidate file bounds and stops at its requested limit.
 Unlimited seeks resolve settled histories in bounded batches.
