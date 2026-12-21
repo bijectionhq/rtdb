@@ -1414,6 +1414,16 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 
 ## Recovery after a retained checkpoint
 
+[Replay charges](../../rust/crates/tx/src/replay/charges.rs) store one byte count per applied frame in a deque and the exact sum as a checked `u64`.
+Verus proves that the empty queue has sum zero and that adding, rolling back or trimming charges preserves equality to the mathematical sum.
+The add operation reports failure exactly when the new sum exceeds `u64::MAX` and leaves the queue unchanged on that path.
+`replay_charges` applies these operations to any finite group and rolls back an uncommitted group or the accepted prefix of a group that overflows.
+`retained_after_retry` starts with an empty queue, processes a prefix, cancels and retries a suffix and removes an arbitrary prefix.
+It recovers the same capacity decision at retry and accounts for every byte as retained or released.
+Trimming pops only discarded entries from the front and rollback pops only tentative entries from the back.
+`ApplyCandidate` holds the original count through residency, transaction adoption and the final fold.
+The charge source, frame order, the caller's cancellation and drop paths, and allocation remain outside the deque proof.
+
 `checkpoint::prepare` runs `select` over the entire input vector, including announcements past the requested cut.
 Its checked postcondition fixes both the image and the exact admission basis using the original input, then `clip` truncates the same vector.
 A decoder error at any position takes precedence and leaves the vector untouched.

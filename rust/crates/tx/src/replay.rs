@@ -13,7 +13,7 @@
 //!   Delivery order is `segment_log::replay_order`, whose decisions are `Logkeeper.Fold.Fold.{admits, afterPage,
 //!   afterTrim}`.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::sync::Arc;
 
 use futures::StreamExt;
 
@@ -45,6 +45,7 @@ use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_r
 
 mod anchor;
 mod checkpoint;
+mod charges;
 mod cut;
 mod frame_index;
 pub use cut::{BoundaryError, SegmentOpening, SegmentStart};
@@ -139,8 +140,7 @@ pub struct Committed {
     pending_fork: Option<(ForkedBirth, ForkCatalog)>,
     pub records: Vec<Record>,
     pub entry_sections: Vec<rtdb_history::Entry>,
-    record_charges: VecDeque<u64>,
-    retained_bytes: u64,
+    charges: charges::Charges,
     pub stream: FrameCoordinates,
     /// Whether a root or an applied frame has fixed `stream`.
     stream_fixed: bool,
@@ -450,6 +450,7 @@ struct ApplyCandidate<'a> {
 }
 
 struct PreparedFold {
+    charges: usize,
     transactions: TransactState,
     prepared_census: Option<PreparedCensus>,
     stream: FrameCoordinates,
@@ -467,6 +468,7 @@ struct PreparedFold {
 impl<'a> ApplyCandidate<'a> {
     fn new(prefix: &'a mut Committed) -> Self {
         let previous = PreparedFold {
+            charges: prefix.charges.len(),
             transactions: prefix.transactions.clone(), prepared_census: prefix.prepared_census.clone(),
             stream: prefix.stream, stream_fixed: prefix.stream_fixed, forked: prefix.forked,
             pending_fork: prefix.pending_fork,
@@ -477,12 +479,19 @@ impl<'a> ApplyCandidate<'a> {
         };
         Self { prefix, previous: Some(previous) }
     }
+
+    /// Keep charges tentative until every fallible fold has succeeded.
+    fn charge(&mut self, bytes: u64) -> Result<()> {
+        if self.prefix.charges.add(bytes) { return Ok(()); }
+        Err(invalid("The retained log charge exceeds the representable byte count"))
+    }
 }
 
 impl Drop for ApplyCandidate<'_> {
     fn drop(&mut self) {
         let Some(previous) = self.previous.take() else { return; };
         let prefix = &mut self.prefix;
+        prefix.charges.rollback(previous.charges);
         prefix.transactions = previous.transactions;
         prefix.prepared_census = previous.prepared_census;
         prefix.stream = previous.stream;
@@ -833,8 +842,7 @@ impl Committed {
             pending_fork: None,
             records: Vec::new(),
             entry_sections: Vec::new(),
-            record_charges: VecDeque::new(),
-            retained_bytes: 0,
+            charges: charges::empty(),
             stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
             root,
@@ -1258,8 +1266,7 @@ impl Committed {
         self.records.drain(..removed);
         self.entry_sections.drain(..removed);
         self.root_history.trim(floor.0);
-        self.record_charges.drain(..removed);
-        self.retained_bytes = self.record_charges.iter().sum();
+        self.charges.trim(removed);
         self.floor = floor;
         self.log_floor = floor;
         self.resident_frames.trim(floor.0);
@@ -1287,7 +1294,7 @@ impl Committed {
 
     /// The charges of every record above the log floor: the bytes the keeper quota holds for this prefix.
     pub fn retained_bytes(&self) -> u64 {
-        self.retained_bytes
+        self.charges.bytes()
     }
 
     /// The ordered record and sections of every entry in an inclusive applied range, if it is resident.
@@ -1384,15 +1391,13 @@ impl Committed {
     }
 
     /// Moves the applied position past the record at `lsn`.
-    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, sections: rtdb_history::Entry, charge: u64) {
+    fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, sections: rtdb_history::Entry) {
         self.epoch = epoch;
         self.head = lsn;
         self.recorded_cut = None;
         self.tail = None;
         self.records.push(record);
         self.entry_sections.push(sections);
-        self.record_charges.push_back(charge);
-        self.retained_bytes += charge;
     }
 
     /// Whether a catalog record at `lsn` is already folded into the opened root.
@@ -1662,10 +1667,11 @@ impl Committed {
             (head, epoch) = (frame.at, entry.epoch);
         }
 
-        // Only the transaction fold can fail. Keep one rollback point until every adoption succeeds.
+        // One rollback point covers all charges, witnesses and transaction adoptions.
         let mut candidate = ApplyCandidate::new(self);
         let mut witness_lo = candidate.prefix.transactions.head().meta.witnessed_lo();
         for frame in frames.iter() {
+            candidate.charge(frame.charge)?;
             for folded in &frame.entry.witnessed {
                 let fact = folded.durable_fact();
                 candidate.prefix.witnessed = Some(match candidate.prefix.witnessed {
@@ -1692,7 +1698,7 @@ impl Committed {
         candidate.previous = None;
         for frame in frames {
             let sections = std::mem::take(&mut frame.entry.sections);
-            candidate.prefix.advance(frame.at, frame.entry.epoch, Record::Beacon, sections, frame.charge);
+            candidate.prefix.advance(frame.at, frame.entry.epoch, Record::Beacon, sections);
         }
         Ok(Some(receipts))
     }
@@ -1727,16 +1733,17 @@ impl Committed {
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         let mut candidate = ApplyCandidate::new(self);
+        candidate.charge(charge)?;
         if matches!(preparation, ReplayPreparation::LoadResidency) {
             candidate.prefix.make_resident(lsn, &entry, checked.batch.as_ref()).await?;
         }
-        let receipt = candidate.prefix.fold_entry(lsn, entry, charge, checked, resolve_version).await?;
+        let receipt = candidate.prefix.fold_entry(lsn, entry, checked, resolve_version).await?;
         candidate.previous = None;
         Ok(receipt)
     }
 
     async fn fold_entry(
-        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64, CheckedEntry { mut admission, mut batch, segment }: CheckedEntry,
+        &mut self, lsn: Lsn, entry: Entry<Record>, CheckedEntry { mut admission, mut batch, segment }: CheckedEntry,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         if self.prepared_census.as_ref().is_some_and(|prepared| prepared.predecessor != self.head || prepared.sections != entry.sections) {
@@ -2078,7 +2085,7 @@ impl Committed {
         {
             self.since_root.metadata = Some(frame_version);
         }
-        self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
+        self.advance(lsn, entry.epoch, entry.record, entry.sections);
         Ok(receipt)
     }
 }
@@ -2126,6 +2133,38 @@ mod schema_admission_tests {
         let end = u64::MAX;
         assert!(matches!(index.backfill(end - 4, end, &packet, end, end, |d| *d), Backfill::Done));
         assert_eq!(index.read(end, end), Some(vec![7; 32]));
+    }
+
+    #[tokio::test]
+    async fn retained_charges_follow_successful_frames_and_release_only_trimmed_bytes() -> Result<()> {
+        use super::*;
+
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(Uuid::from_u128(42), &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await?;
+        let beacon = || Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections: rtdb_history::Entry::default(), fork: None, witnessed: Vec::new(),
+        };
+        state.apply(Lsn(1), beacon(), u64::MAX - 7).await?;
+        {
+            let mut candidate = ApplyCandidate::new(&mut state);
+            candidate.charge(6)?;
+            assert_eq!(candidate.charge(2).unwrap_err().code, crate::errors::MULTI_REPLAY);
+        }
+        assert_eq!(state.retained_bytes(), u64::MAX - 7);
+        state.apply(Lsn(2), beacon(), 7).await?;
+        assert_eq!(state.retained_bytes(), u64::MAX);
+        assert_eq!(state.apply(Lsn(3), beacon(), 1).await.unwrap_err().code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(2));
+        assert_eq!(state.retained_bytes(), u64::MAX);
+        state.trim_to(Lsn(2));
+        assert_eq!(state.retained_bytes(), 7);
+        state.apply(Lsn(3), beacon(), 1).await?;
+        assert_eq!(state.retained_bytes(), 8);
+        state.trim_to(Lsn(4));
+        assert_eq!(state.retained_bytes(), 0);
+        Ok(())
     }
 
     #[tokio::test]

@@ -484,8 +484,8 @@ verification/verus/fold/journal_checkpoint.rs	-	verus	keep	r-w2-fold	Independent
 verification/verus/fold/journal_checkpoint.rs	fold	verus	keep	r-w2-fold	Independent admission basis after clipping, physical readback, publication coordinates and exact resident suffix (independent_admission_basis, physical_checkpoint_readback, link_resident_suffix)	design	active
 verification/verus/fold/journal_pages.rs	-	verus	keep	r-w2-fold	Retained pass, exact lookahead clipping, unsupported handoff and singleton tip reuse (bounded_response, retained_range, retained_retry_covers_partial_read, clipped_deliveries, unchanged_verifies_one_anchor)	design	active
 verification/verus/fold/journal_pages.rs	fold	verus	keep	r-w2-fold	Retained pass, exact lookahead clipping, unsupported handoff and singleton tip reuse (bounded_response, retained_range, retained_retry_covers_partial_read, clipped_deliveries, unchanged_verifies_one_anchor)	design	active
-verification/verus/fold/laws.rs	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/fold/laws.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+verification/verus/fold/laws.rs	-	verus	keep	r-w2-fold	Readiness, aligned acknowledgements, retry charge conservation and exact prefix release	design	active
+verification/verus/fold/laws.rs	fold	verus	keep	r-w2-fold	Readiness, aligned acknowledgements, retry charge conservation and exact prefix release	design	active
 verification/verus/fold/offset_coverage.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/offset_coverage.rs	fold	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/fold/projections.rs	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
@@ -2252,9 +2252,10 @@ rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller opens and absorbs the same clock, projecting stored orders for singleton and grouped writes	design	active
 rust/crates/fold-persisted/src/live/state/staged.rs	segment_boundary	verus	keep	r-w2-fold	Caller retains the checked order and requires the same order for prepared effects	design	active
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the shared genesis facts, uses the shared frontier and retains pending empty boundaries on replay	design	active
-rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan, reopens the prior admission basis and supplies the position, digest and decoded components for warm replay	design	active
+rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained announcements, reopens the prior basis, supplies position, digest and decoded components and rolls back uncommitted frame charges	design	active
 rust/crates/tx/src/replay/anchor.rs	fold	verus	keep	r-w2-fold	Production anchor identity, decoder error propagation and digest reuse (Recovery.Tail.anchorMatches, link_anchor_matches, warm_identity)	design	active
 rust/crates/tx/src/replay/anchor.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
+rust/crates/tx/src/replay/charges.rs	fold	verus	keep	r-w2-fold	Exact applied frame byte charges, overflow refusal, failed candidate rollback and prefix trim (replay_charges, retained_after_retry)	design	active
 rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Last eligible image and exact predecessor or first decoder error, exact truncation after selection and adjacent extension handoff (Recovery.Cover.Opening, Opening.advance_place, prepare, independent_admission_basis, clipped_deliveries)	design	active
 rust/crates/tx/src/replay/checkpoint.rs	checkpoint_readback	verus	merge	r-w2-fold	fold (checkpoint_readback is a link area, not a Verus area)	design	retired
 rust/crates/tx/src/replay/frame_index.rs	fold	verus	keep	r-w2-fold	Physical digest index initialization, ordered insertion, signed packet backfill, complete range read and exact trim (Recovery.FrameIndex, takeover_packet, backfilled_tail, resident_after_trim)	design	active

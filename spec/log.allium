@@ -81,6 +81,11 @@
 -- Simulation retains each wire record's stored byte charge at its original offset, independent of the fresh suffix.
 -- The writer observation uses the prepared charge at the same ordinal, before any acknowledgement.
 -- Matching aggregate sizes cannot establish per-member accounting or settlement.
+-- Replay retains one charge per applied record in physical order.
+-- The exact sum of the retained charges must fit an unsigned 64-bit byte count.
+-- An overflow refuses the candidate before advancing the applied prefix.
+-- A canceled or refused group releases every tentative charge, including charges of earlier frames in that group.
+-- Advancing the floor removes precisely the charges of the discarded prefix.
 -- A scheduled checkpoint turn requires the current member and may do no publication work.
 -- Polling for a reached append cut preserves the observation until taken, even before a client reply.
 -- Neither observation proves a quorum decision or an application identity.

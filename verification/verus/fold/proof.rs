@@ -13,6 +13,9 @@ mod replay_order;
 #[path = "../../../rust/crates/tx/src/replay/anchor.rs"]
 mod anchor;
 
+#[path = "../../../rust/crates/tx/src/replay/charges.rs"]
+mod charges;
+
 #[path = "../../../rust/crates/tx/src/replay/checkpoint.rs"]
 mod checkpoint;
 

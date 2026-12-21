@@ -1,5 +1,5 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, signed frame coordinates and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
@@ -119,9 +119,87 @@
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
-    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs"
+    "proof::version_line::version": "rust/crates/history/src/frame_header/version_line.rs",
+    "proof::charges::empty": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::front": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::add": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::bytes": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::len": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::trim": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::rollback": "rust/crates/tx/src/replay/charges.rs",
+    "proof::laws::split_charges": "verification/verus/fold/laws.rs",
+    "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
+    "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "charge_overflow": {
+      "defect": "Accept a replay record whose byte charge exceeds the representable total.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "let Some(next) = self.held.checked_add(charge) else { return false; };",
+          "replace": "let Some(next) = self.held.checked_add(charge) else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_ordinal": {
+      "defect": "Retain the cumulative total at each ordinal in place of the frame charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.rows.push_back(charge);",
+          "replace": "self.rows.push_back(next);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_leak": {
+      "defect": "Keep the tentative suffix after a failed group.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "while self.rows.len() > kept {",
+          "replace": "while self.rows.len() > kept && false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "rollback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_trim": {
+      "defect": "Skip the prefix release despite a positive trim count.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "let count = removed.min(self.rows.len());",
+          "replace": "let count = 0usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "function": "trim",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
     "unchanged_forgets_point": {
       "defect": "Replace the page member with the position requested.",
       "mutate": [

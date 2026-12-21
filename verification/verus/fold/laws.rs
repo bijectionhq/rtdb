@@ -1,7 +1,104 @@
 use crate::{ack::{acknowledges, acknowledges_version, may_acknowledge}, ready::{Readiness, aligned_version, expected_readiness, expected_readiness_at_log_head, readiness}};
+use crate::charges::{Charges, sum};
 use vstd::prelude::*;
 
 verus! {
+
+// The sum charges exactly the supplied bytes, including zero-sized inputs.
+proof fn split_charges(xs: Seq<u64>, ys: Seq<u64>)
+    ensures sum(xs + ys) == sum(xs) + sum(ys),
+    decreases ys.len(),
+{
+    if ys.len() == 0 {
+        assert(xs + ys =~= xs);
+    } else {
+        split_charges(xs, ys.drop_last());
+        assert((xs + ys).drop_last() =~= xs + ys.drop_last());
+        assert((xs + ys).last() == ys.last());
+    }
+}
+
+// Replay can stop at any point in a group. No suffix of charges is
+// visible after cancellation, a later refusal or a counter overflow.
+fn replay_charges(held: &mut Charges, group: &[u64], commit: bool) -> (fits: bool)
+    requires old(held).exact(),
+    ensures
+        final(held).exact(),
+        fits == (sum(old(held).records()) + sum(group@) <= u64::MAX),
+        final(held).records() == if fits && commit { old(held).records() + group@ }
+            else { old(held).records() },
+{
+    let kept = held.len();
+    let mut i = 0usize;
+    assert(held.records() =~= old(held).records() + group@.take(0));
+    while i < group.len()
+        invariant
+            kept == old(held).records().len(),
+            held.exact(),
+            i <= group@.len(),
+            held.records() == old(held).records() + group@.take(i as int),
+        decreases group@.len() - i,
+    {
+        if !held.add(group[i]) {
+            proof {
+                let prior = group@.take(i as int);
+                let rest = group@.skip(i as int);
+                split_charges(old(held).records(), prior);
+                split_charges(prior, rest);
+                assert(prior + rest =~= group@);
+                let one = rest.take(1);
+                split_charges(one, rest.skip(1));
+                assert(one + rest.skip(1) =~= rest);
+                assert(one.last() == group@[i as int]);
+                assert(sum(old(held).records()) + sum(group@) > u64::MAX);
+            }
+            held.rollback(kept);
+            assert(held.records() =~= old(held).records());
+            return false;
+        }
+        assert(held.records() =~= old(held).records() + group@.take(i as int + 1));
+        i += 1;
+    }
+    assert(held.records() =~= old(held).records() + group@);
+    let bytes = held.bytes();
+    proof { split_charges(old(held).records(), group@); }
+    assert(bytes == sum(old(held).records()) + sum(group@));
+    if !commit {
+        held.rollback(kept);
+        assert(held.records() =~= old(held).records());
+    }
+    true
+}
+
+// Start at the actual empty queue. Fail once, retry, then trim. The
+// surviving resource cost and order agree with the untrimmed suffix.
+pub fn retained_after_retry(prefix: &[u64], group: &[u64], removed: usize) {
+    let mut held = crate::charges::empty();
+    let prior = replay_charges(&mut held, prefix, true);
+    assert(prior == (sum(prefix@) <= u64::MAX));
+    let before = held.bytes();
+    let ghost start = held.records();
+    let attempted = replay_charges(&mut held, group, false);
+    let unchanged = held.bytes();
+    assert(unchanged == before && held.records() == start);
+    let retried = replay_charges(&mut held, group, true);
+    assert(retried == attempted);
+    let bytes = held.bytes();
+    proof { split_charges(start, group@); }
+    assert(bytes == if retried { before + sum(group@) } else { before as int });
+    let ghost all = held.records();
+    let count = held.len();
+    let trim = removed.min(count);
+    held.trim(removed);
+    let left = held.bytes();
+    assert(held.records() =~= all.skip(trim as int));
+    proof {
+        split_charges(all.take(trim as int), all.skip(trim as int));
+        assert(all.take(trim as int) + all.skip(trim as int) =~= all);
+    }
+    assert(left + sum(all.take(trim as int)) == bytes);
+    assert(removed >= count ==> left == 0);
+}
 
 /// With `d = 0` both forms equal the existing acknowledgement spec.
 pub proof fn acknowledgement_at_offset_zero_is_the_existing_spec(at: u64, durable: u64, applied: u64, readback: bool)
