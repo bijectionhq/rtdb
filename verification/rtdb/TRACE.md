@@ -962,3 +962,88 @@ No result implies eventual floor advancement or availability under a smaller dec
 The Rust owners are `fold-persisted/src/persisted/timeseries_store/sample_retention.rs`, the transaction delta fold and `tx/src/replay.rs` for inherited closure.
 The theorem assumes authenticated decoding of the kept slots, monotone closure and an admitted cut.
 It does not establish byte-codec correctness, the authenticity of ledger observations or physical provider deletion.
+
+## Native decisions at the writer and reader
+
+The maintained [caller bindings](shells/native-decisions.json) include [opening](shells/boundary-basis.json) and [publication](shells/staged-publication.json).
+The [mutations](shell_tests/native_decisions.py) exercise source substitutions.
+These are textual constraints on Rust callers.
+Only the registered scalar definitions have a Verus postcondition and a generated-term equivalence in the [fold area](link/areas/fold/Equivalences.lean).
+
+### From a packet to an applied cut
+
+Logkeeper's `WriterCore::answer` and `Appended::verify` require a signed endpoint on the packet or its authenticated continuation.
+`Composition.VerifiedAppendEvidence.reported_vote` and `HistoryA.Split.reported_readback` distinguish the signed vote, packet endpoint and later read extent.
+A single packet spanning (1,3] cannot acknowledge a packet ending at 2.
+In `log/src/seat.rs`, `Seat::send_on` refines the original expectation against the pending one and verifies the returned claim against the sending segment.
+`SeatedPending::poll` passes that result to `VerifiedGroupObservation::bind` in `log/src/segment_log.rs`.
+A mismatched start, header, database or segment marks the claim unknown, as does a different end.
+`Prepared::acknowledge` uses `SeatedLog::settle_prepared` to check the ordered partition, original inputs, ceiling and sending authority before binding the returned head to the prepared cut.
+A failed settlement is a possibly committed attempt.
+`publish_staged_with_evidence` rechecks the sending writer and packet authority across application and before acknowledgment.
+A cancellation during application drops the detached prefix and its occupant together.
+The source bindings do not establish signatures, WAL barrier ordering or receipt of the reply.
+
+`SegmentOpening::at` consumes the installed genesis and applied head.
+Only an unwritten segment continuing a sealed segment owes a boundary at the successor of its end.
+`FlushWriter::cut_boundary` samples both ends again and uses `segment_log::next` (`link_following`), so exhausted positions refuse.
+`Committed::apply_checked` runs `fold_entry` on a candidate.
+In the unrooted replay arm even a boundary with no unflushed transaction installs a pending cut.
+`flush_start` resumes it before sampling policy.
+A successful own cut needs a settled reservation, a completed transaction and a committed seal at the same post-erasure prefix.
+`append_section_group` checks the epoch again after suspension.
+See `FreshFlush.same_writer`, `own_sample`, `resume_file` and `interrupted_file`.
+The admission projection `Schedule.verify` alone admits more than the writer, as witnessed by `Schedule.Control.replay_not_writer`.
+At head 30 a boundary occupies 31.
+With only a claim and a transaction at 32 and 33, the unpublished boundary still blocks Own at 34 (`NativeSegment.Opened.pending`).
+Successful publication requires its own records, and interrupted publication leaves work pending.
+A matching head or report count supplies no discharge.
+
+### Opening after trim
+
+`WriterCore::replay` calls `Committed::read_through` or `read_head`.
+In `read_prefix` the linked `after_trim` verdict can preserve a prefix, restart with the fixed stream when known, or refuse.
+On ordinary cold open, `Committed::open` validates singleton beacon announcements and their stream versions, filters by image cut, then chooses the last surviving announcement in scan order.
+It never searches backward to evade the floor check.
+`link_admits_checkpoint` compares the checked predecessor of the first retained position with the selected image cut.
+`Recovery.Cover.selected_coverage` separates this condition from application of the announcement.
+At target 27 a cut through 24 published at 28 can supply an image, but the publication is still future.
+At first retained position 26 that image leaves a hole at 25.
+Genesis, imported birth and fork pins have separate openings.
+
+`LedgerProtects.admitted` derives the trim inequality from `active_recovery_survives_trim`.
+`System.Execution.selected_recovery_from_execution` supplies the exact selected page, object presence and open keys at matched ledger and journal coordinates.
+Bijection's `Laws.Keyed.selectedCheckpointRead` consumes this result with a create, a read, a codec law and a per-slot projection.
+The selected image's actual encoding, authenticated root identity, stream alignment, completeness of the scan and application of the publication remain correspondence obligations.
+A create interrupted before the second object cannot satisfy custody of the missing object.
+An extension may carry a resumable state and a short cold read fails before installation.
+The writer rechecks quarantine before installing a returned state.
+
+### From selection to later disclosure
+
+`prepare_publish` joins the manifest and carries staged prefixes into a guarded write.
+`DecisionSnapshot::prefetch` dispatches `tx::decide::read_keys` and `read_keys_for_write`.
+The selection plan includes ordinary seeks even when a certified absence for the same predicate is visited first.
+`resolve_adapter` requests unread observations of the chosen arm through `read_arm`.
+`ReadSet::dependencies` counts sought histories as well as ranges and points.
+`state::prepare` binds those dependencies to the stored publication row with its intent.
+For a non-erasing publication without widening, `Transaction.GuardCorrespondence.mixed_publication` distinguishes a later closure of a seek-only dependency from an incomplete attachment that would still expose the decision.
+The premise is a complete first-round read set.
+The injected `tx.decide.defer_prefetch_to_need_reads` branch can start empty and a suffix cache hit need not recover the ordinary seek.
+Equality of guard answers alone cannot discharge that premise.
+
+`closes_any` uses the recorded transaction version for receipt dependencies.
+`ReceiptRead::visible` and `Reads::receipt_at` keep redacted occupancy.
+`lookup` prioritizes missing reads over a tentative answer.
+`retry_publication` compares the retained row via `publication_step` and `decide_receipt`.
+Only absence can proceed, while redaction within retention returns the original position as unverifiable even under a different intent.
+`publish_publication_ordered` rechecks admission and finishes owed erasure before returning a retained result.
+The direct adapter route uses `retry_adapter`, `check_slot` and `SubmitJudge::compare_receipt`.
+An impossible empty comparison fails closed.
+
+A retained RTDB result alone cannot authorize a Bijection response.
+`confirm_bound_recorded` and the registered host path separately require the installation, session, invocation, slot, sender and applicable release horizon.
+A status-only credential cannot form a new application frame.
+Pending status can enter the absence handler without authorizing execution.
+`registeredFreshArm` and `AuthorizedReplay.neverFresh` depend on the bound lookup and disclosure evidence.
+Neither a missing session page nor read-only change delivery supplies a complete negative lookup.

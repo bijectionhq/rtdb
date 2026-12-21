@@ -2345,8 +2345,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a redacted receipt occupies its key and returns the original position as unverifiable",
-            "Retained::Redacted { position, .. } => ReceiptState::Redacted { position },",
-            ("Retained::Redacted { .. } => ReceiptState::Absent,",),
+            "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",
+            ("Some(Retained::Redacted { .. }) => ReceiptState::Absent,",),
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):

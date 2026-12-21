@@ -1,0 +1,95 @@
+"""Mutate the Rust callers independently of the scalar fold links."""
+
+from shell_tests.base import ShellCase
+
+
+class NativeDecisions(ShellCase):
+    def test_opening_and_reservation(self):
+        self.check_rejected_replacements(
+            "boundary-basis", "the applied prefix selects the segment opening",
+            "if head != genesis.predecessor_end() {", ("if head > genesis.predecessor_end() {",))
+        self.check_rejected_replacements(
+            "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
+            "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))
+
+    def test_native_callers(self):
+        cases = (
+            ("the reply is verified against the sending segment",
+             "appended.verify(&sent_segment, &bound, verifier.as_ref())",
+             "appended.verify(&stand.segment, &bound, verifier.as_ref())"),
+            ("the captured writer is locally clear and serving",
+             "fn authorized_writer(&self) -> Result<&Speculation> {\n        self.require_locally_clear()?;",
+             "fn authorized_writer(&self) -> Result<&Speculation> {"),
+            ("verified packet ends exactly at the expected record",
+             "if verified.end() != expected {", "if verified.end() < expected {"),
+            ("historical packets and sibling origins have no sending authority",
+             "packet.authority == ObservedAuthority::HistoricalOnly", "false"),
+            ("coverage precedes current sending authority",
+             "self.require_sending_authority(packets, self.stand())?;", ""),
+            ("the successor uses checked replay order",
+             "replay_order::following(lsn.0)", "Some(lsn.0.wrapping_add(1))"),
+            ("unknown settlement cannot publish prepared effects",
+             "seat.settle_prepared(&packets, &self.records, self.witness_ceiling)",
+             "seat.settle_prepared(&packets, &self.records, None)"),
+            ("the sending writer and packet authority survive application",
+             " || seat.require_settlement(&packets).is_err()", ""),
+            ("boundary checks both ends before appending",
+             "if state.head != end || next(end)? != base {", "if next(end)? != base {"),
+            ("unsettled cuts defer policy and refuse park",
+             "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
+            ("pending precedes the fresh due decision",
+             "if state.cut.is_some() {", "if state.cut.as_ref().is_some_and(|cut| cut.hi.is_some()) {"),
+            ("only fresh cuts sample a seal",
+             "if let FlushStart::Fresh = start {", "if let FlushStart::Resume = start {"),
+            ("own seal and completed version share the sampled prefix",
+             "seat.writer.committed_seal(head).await", "seat.writer.committed_seal(next(head)?).await"),
+            ("section append rechecks the supplied authority",
+             "self.database.require_settled_epoch(writer_epoch)?;", ""),
+            ("an empty boundary still installs pending state",
+             "self.cut = Some(PendingCut { at: position, hi,", "self.cut = hi.map(|_| PendingCut { at: position, hi,"),
+            ("unpublished cuts block own and the seal must be adjacent",
+             "if next(seal.last)? != lsn {", "if next(seal.last)? > lsn {"),
+            ("selection precedes the checked trim comparison",
+             "!replay_order::admits_checkpoint(predecessor.0, root.root_publish.through.0)",
+             "!replay_order::admits_checkpoint(predecessor.0, root.at.0)"),
+            ("selection precedes the checked trim comparison",
+             "let before_publish = publications.last().is_some_and(|root| root.at > end);",
+             "let before_publish = false;"),
+            ("short recovery cannot install", "if state.head < end {", "if false {"),
+            ("quarantine precedes installation of the returned state",
+             "if let Err(error) = self.require_quarantine_clear().await {", "if let Err(error) = Ok(()) {"),
+            ("first prefetch and repair consume the write read plan",
+             "let mut keys = dispatch_read_keys(&self.head, &kernel, authority)?;", "let mut keys = BTreeSet::new();"),
+            ("selection requests both change evidence and ordinary seeks",
+             "GuardRows::Seek(None) => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),",
+             "GuardRows::Seek(None) => {},"),
+            ("selection reads precede arm reads",
+             "request.submit.arm_observations(branch)", "request.submit.selection_guards()"),
+            ("the judge supplies the unread arm",
+             "predecessor.read_arm(adapter, branch, assigned, answer_replays)?;", ""),
+            ("a retained adapter request bypasses fresh judgment",
+             "return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);", ""),
+            ("adapter retry checks the slot before comparison and refuses an impossible miss",
+             "check_slot(cut, adapter, &request.key).and_then", "Ok(()).and_then"),
+            ("receipt history includes sought rows", "self.ranges.iter().chain(&self.seeks)", "self.ranges.iter()"),
+            ("unread receipt is a miss in the read set",
+             ".map(ReceiptRead::visible).ok_or_else(miss)", ".map(ReceiptRead::visible).or(Some(None)).ok_or_else(miss)"),
+            ("the publication row carries the bound units", "tx.bind_receipt_units(set)?;", ""),
+            ("receipt closure uses the recorded position",
+             "masks.closes_dependency(&unit.0, recorded)", "masks.closes_dependency(&unit.0, 0)"),
+            ("a redacted receipt remains occupied at its recorded time",
+             "StoredOperation::Redacted => Some(ReceiptVersion::Redacted {\n"
+             "                position: event.header().version().transaction_version().0, system_time: event.system_from,\n"
+             "            }),", "StoredOperation::Redacted => None,"),
+            ("repair precedes disclosure or absence",
+             "if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }", ""),
+            ("the read footprint seeds the attachment", "let mut entries = set.dependencies();", "let mut entries = BTreeSet::new();"),
+            ("redaction cannot enter the absent arm",
+             "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",
+             "Some(Retained::Redacted { .. }) => ReceiptState::Absent,"),
+            ("retained publication settles erasure before returning",
+             "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
+        )
+        for law, original, mutant in cases:
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("native-decisions", law, original, (mutant,))
