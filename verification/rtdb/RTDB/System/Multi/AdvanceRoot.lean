@@ -17,7 +17,7 @@ open RecoveredImage (Header)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (r : L0 R) (codec : Codec FrozenClock.Clock)
 
@@ -109,7 +109,9 @@ theorem writer :
   intro log old tail work s d submit send
   have incomplete : FrozenClock.request old tail work [] = .incomplete := by
     have plan : FrozenGroup.plan 48 (FrozenGroup.tail old tail) =
-        some [FrozenClock.clockFile tail] := rfl
+        some [FrozenClock.clockFile tail] := by
+      simp only [FrozenGroup.plan, FrozenGroup.inputs, FrozenGroup.tail, List.mergeSort_nil]
+      rfl
     unfold FrozenClock.request FrozenGroup.submit
     rw [plan, work.same]
     change FrozenGroup.commit work.scope (some work.scope.basis) work.checked
@@ -196,8 +198,9 @@ theorem head_replay :
       .beacon) .beacon) (.file .batches)
     rs.lsn = 18 ∧ rs.stamp.row = 8 ∧ SecondFlush.beginCut rs = none ∧
     Schedule.replay Schedule.verify rs [.publish rs.current, .beacon, .beacon, .beacon] =
-      some { rs with lsn := 22, stored := some rs.current } :=
-  ⟨rfl, rfl, rfl, rfl⟩
+      some { rs with lsn := 22, stored := some rs.current } := by
+  rw [SecondFlush.replay.2.2.2.2.2.2, SecondFlush.replay.2.2.2.1]
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- Example local lease ticks. The ledger survey and its completeness
 are observations, independent of packet positions and application time. -/
@@ -237,22 +240,46 @@ theorem readback :
         some (.sectionAt (cover r codec)) :=
       r.codec.read_emit (owner r codec control) 20 (nineteen r codec control) (.sectionAt (cover r codec)) rfl
     rw [sectionAt, got] <;> rfl
-  exact (plan r codec).readback_exact (written r codec mark).frontier
+  exact RegisterObservation.registeredSlot (plan r codec) (written r codec mark).frontier
     (written r codec mark).catalog (MultiRoot.book r) (u.checks issued checked)
     (rows r codec control) (fun row => (r.readTable row).map Prod.fst)
-    (sectionAt r codec control) rfl pub cov
+    (sectionAt r codec control) 18 (book r codec mark u issued checked) rfl rfl rfl pub cov
+
+open NativePublication (Tagged)
+open RootPublication (Checks single boundary)
+
+/-- The first two committed publications leave the later rewrite slot vacant. -/
+private theorem beforeRewrite (a b : Nat) (old current : List R) (u v : Checks)
+    (early : u.accepts = true) (late : v.accepts = true)
+    (prior done : Tagged (List R))
+    (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
+    (finish : done = (single b).finish current prior v) :
+    done.value.epoch = 2 ∧ (done.value.roots 18).winner = none := by
+  have first : (boundary a).closed = true :=
+    (RootPublication.covered_iff (boundary a) (by decide : 6 ≤ 8)).2 rfl
+  have second : (single b).closed = true :=
+    (RootPublication.covered_iff (single b) (by decide : 11 ≤ 12)).2 rfl
+  rw [finish, start]
+  simp only [Plan.finish, early, late, Plan.registered, first, second, ite_true]
+  exact ⟨rfl, rfl⟩
 
 theorem vacant :
     (MultiRoot.book r).value.epoch = 2 ∧
-    ((MultiRoot.book r).value.roots 18).winner = none := by
-  unfold MultiRoot.book MultiRoot.prior RootAppend.Request.register
-  simp only [Plan.finish, r.earlyFences.accepts, r.lateFences.accepts, ite_true]
-  have first : r.initial.plan.closed = true :=
-    (RootPublication.covered_iff r.initial.plan (by decide : 6 ≤ 8)).2 rfl
-  have second : (MultiRoot.plan r).closed = true :=
-    (RootPublication.covered_iff (MultiRoot.plan r) (by decide : 11 ≤ 12)).2 rfl
-  simp only [Plan.registered, first, second, ite_true]
-  exact ⟨rfl, rfl⟩
+    ((MultiRoot.book r).value.roots 18).winner = none :=
+  beforeRewrite r.initial.id.digest (MultiRoot.base r).catalog
+    (r.material.tag r.initial.id.digest) (MultiRoot.written r).catalog r.earlier r.later
+    r.earlyFences.accepts r.lateFences.accepts (MultiRoot.prior r) (MultiRoot.book r) rfl rfl
+
+private theorem wonAt {D : Type} (p : Plan) (prior done : Tagged D) (catalog : D)
+    (checks : Checks) (n : Nat) (formed : done = p.finish catalog prior checks)
+    (atSlot : p.id.through = n)
+    (accepted : checks.accepts = true) (fresh : prior.value.epoch ≤ p.epoch)
+    (free : (prior.value.roots n).winner = none)
+    (ready : p.unrooted = none) (ordered : n ≤ p.start) :
+    (done.value.roots n).winner = some catalog := by
+  subst n
+  rw [formed, Plan.finish, ite_eq_left accepted]
+  exact RootPublication.winner fresh free ready ordered
 
 theorem selected (room : margin issued checked = true) :
     let p := plan r codec
@@ -262,13 +289,39 @@ theorem selected (room : margin issued checked = true) :
   constructor
   · unfold Plan.afterPass
     rw [ite_eq_left u.done] <;> rfl
-  · unfold winner
-    rw [readback]
-    change ((book r codec mark u issued checked).value.roots 18).winner = _
-    rw [book, Plan.finish, ite_eq_left (u.fences room).accepts]
-    exact RootPublication.winner (p := plan r codec) (prior := MultiRoot.book r)
-      (catalog := (written r codec mark).catalog) (vacant r).1.le (vacant r).2 rfl
-      (Nat.le_refl 18)
+  · exact RegisterObservation.readWinner (readback r codec control mark u issued checked)
+      (wonAt p (MultiRoot.book r) (book r codec mark u issued checked)
+        (written r codec mark).catalog (u.checks issued checked) 18 rfl rfl
+        (u.fences room).accepts (Nat.le_of_eq (vacant r).1) (vacant r).2 rfl (Nat.le_refl 18))
+
+/-- Compare the two outcomes at one slot with the same predecessor, catalog and issuer
+walk. Only the refreshed ledger sample changes. -/
+def Refresh {D : Type} (p : Plan) (prior done : Tagged D) (catalog : D)
+    (checks : Checks) (n : Nat) (ends : List (Nat × Nat)) : Prop :=
+  let staged := (p.finish catalog prior { checks with refreshed := ends }).value.roots n
+  staged.protects catalog ∧ staged.winner = none ∧ (done.value.roots n).winner = some catalog
+
+private theorem movedAt {D : Type} (p : Plan) (prior done : Tagged D) (catalog : D)
+    (checks : Checks) (n : Nat) (formed : done = p.finish catalog prior checks)
+    (atSlot : p.id.through = n)
+    (accepted : checks.accepts = true) (fresh : prior.value.epoch ≤ p.epoch)
+    (free : (prior.value.roots n).winner = none)
+    (ready : p.unrooted = none) (ordered : n ≤ p.start)
+    (ends : List (Nat × Nat)) (different : checks.planned ≠ ends) :
+    Refresh p prior done catalog checks n ends := by
+  subst n done
+  exact RootPublication.orphan_or_lost_reply checks fresh free ready ordered accepted ends different
+
+/-- A changed issuer observation prevents promotion even after staging.
+Neither the header digest nor the recorded file changes. -/
+theorem moved (room : margin issued checked = true) (ends : List (Nat × Nat))
+    (different : u.planned ≠ ends) :
+    Refresh (plan r codec) (MultiRoot.book r) (book r codec mark u issued checked)
+      (written r codec mark).catalog (u.checks issued checked) 18 ends :=
+  movedAt (plan r codec) (MultiRoot.book r) (book r codec mark u issued checked)
+    (written r codec mark).catalog (u.checks issued checked) 18 rfl rfl
+    (u.fences room).accepts (Nat.le_of_eq (vacant r).1) (vacant r).2 rfl
+    (Nat.le_refl 18) ends different
 
 variable [DecidableEq R]
 
@@ -315,6 +368,7 @@ theorem checkpoint :
     (PublicationReentry.reachable18 r.row r.first r.data (suffix r codec control))
     (PublicationReentry.installed18 r.row r.first r.data (suffix r codec control))
 
+include u in
 /-- The survivor consumes a derived transfer. No receipt directory,
 local-reader release or all-member native trim is implied. -/
 theorem handoff (room : margin issued checked = true)
@@ -349,20 +403,6 @@ theorem retained :
     exact (by decide : (11 : Nat) ≠ 18)
       (congrArg (fun ref : RootRef Nat (List R) => ref.through) same)
   exact ⟨pair.2.2 different (by simp), pair.2.1⟩
-
-/-- A changed issuer observation prevents promotion even after staging.
-Neither the header digest nor the recorded file changes. -/
-theorem moved (room : margin issued checked = true) (ends : List (Nat × Nat))
-    (different : u.planned ≠ ends) :
-    let p := plan r codec
-    let name := (written r codec mark).catalog
-    let staged := (p.finish name (MultiRoot.book r)
-      { u.checks issued checked with refreshed := ends }).value.roots 18
-    staged.protects name ∧ staged.winner = none ∧
-      ((book r codec mark u issued checked).value.roots 18).winner = some name :=
-  RootPublication.orphan_or_lost_reply (p := plan r codec) (prior := MultiRoot.book r)
-    (catalog := (written r codec mark).catalog) (u.checks issued checked)
-    (vacant r).1.le (vacant r).2 rfl (Nat.le_refl 18) (u.fences room).accepts ends different
 
 def files (delivered : List (Nat × Nat)) (name : Nat) : Option Bytes :=
   receiveMany (barrier (fun _ => none) (r.material.db, 3) (codec.encode GuardedClock.payload)
@@ -550,7 +590,7 @@ open RecoveredImage (Header Register)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (r : ProducedSuffix.L0 R) (codec : Codec FrozenClock.Clock)
   (control : Nat → R → R) (mark : Nat)
@@ -571,7 +611,7 @@ def object20 : Object Nat (List R) (Header (List R)) :=
 A legal publication opportunity and a faithful register sample remain external. -/
 def register20 := (Register.mk [] none []).add (header20 r codec mark).catalog true
 
-theorem checkpoint20 :
+theorem checkpoint20 [DecidableEq R] :
     let w := candidate20 r codec control mark
     (_root_.Logkeeper.Ideal.Checkpoint.mk 20 w.ref.chain (history (state r codec control 20))
       w.evidence).Verified HistoryA.hash [] (state r codec control 20) := by
