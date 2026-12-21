@@ -566,10 +566,8 @@ impl ErasureView<'_> {
         let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
         let catalog = state.transactions.head().catalog();
         let earliest_receipt_reclamation_micros = if catalog.table_catalog().entry(&receipts).is_some() {
-            catalog.tries(&receipts).await?
-                .files().iter()
-                .filter_map(|file| file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon))
-                .min()
+            let tries = catalog.tries(&receipts).await?;
+            rtdb_maintenance::jobs::ReceiptWork::from_files(&tries, None).next_witness.map(|h| h.0)
         } else {
             None
         };

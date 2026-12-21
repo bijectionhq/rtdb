@@ -5,7 +5,15 @@
         "rust/crates/maintenance/src/jobs.rs"
       ],
       "require": {
-        "reached files cannot hide a later witness": "(?s)fn from_files.*?for file in tries\\.files\\(\\).*?summary\\.earliest_retry_horizon.*?if floor\\.is_some_and\\(\\|lo\\| horizon <= lo\\) \\{\\s+work\\.rewrite_pending = true;\\s+\\} else \\{\\s+work\\.next_witness = Some\\(work\\.next_witness\\.map_or\\(horizon, \\|prior\\| prior\\.min\\(horizon\\)\\)\\);"
+        "reached files cannot hide a later witness": "(?s)fn file_horizon\\(file: &rtdb_fold_persisted::catalog::CatalogFile\\) -> Option<Timestamp> \\{\\s*file\\.descriptor\\.summary\\.as_ref\\(\\)\\.and_then\\(\\|summary\\| summary\\.earliest_retry_horizon\\)\\.map\\(Timestamp\\)\\s*\\}.*?pub fn from_files\\(.*?\\) -> Self \\{\\s*receipt::from_summaries\\(tries\\.files\\(\\), floor, file_horizon\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "the first receipt wake uses every published file without an assumed clock floor": "(?s)let earliest_receipt_reclamation_micros = if catalog\\.table_catalog\\(\\)\\.entry\\(&receipts\\)\\.is_some\\(\\) \\{\\s*let tries = catalog\\.tries\\(&receipts\\)\\.await\\?;\\s*rtdb_maintenance::jobs::ReceiptWork::from_files\\(&tries, None\\)\\.next_witness\\.map\\(\\|h\\| h\\.0\\)\\s*\\} else \\{\\s*None\\s*\\};.*?let extra = crate::due::DeriveInput \\{.*?earliest_receipt_reclamation_micros,"
       }
     },
     {
@@ -21,7 +29,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor;.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?file\\.meta\\.level >= 1.*?!taken\\.contains.*?witness\\.is_some\\(\\) \\|\\| !file\\.tainted.*?retry_floor >= Timestamp\\(horizon\\).*?take\\(RECEIPT_RECLAMATION_REWRITES_PER_PLAN\\)"
+        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor;.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?file\\.meta\\.level >= 1.*?!taken\\.contains.*?witness\\.is_some\\(\\) \\|\\| !file\\.tainted.*?rtdb_value::retry_identity::expired\\(crate::jobs::file_horizon\\(file\\), Some\\(retry_floor\\)\\).*?take\\(RECEIPT_RECLAMATION_REWRITES_PER_PLAN\\)"
       }
     },
     {

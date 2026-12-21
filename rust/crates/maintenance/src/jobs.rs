@@ -31,32 +31,23 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 
 mod dispatch;
 mod domain;
+mod receipt;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobWriter, SectionPlan, SuccessorSource, lineage_chain};
+pub use receipt::ReceiptWork;
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
 
-/// Independent obligations visible in one published receipt catalog.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ReceiptWork {
-    pub rewrite_pending: bool,
-    pub next_witness: Option<Timestamp>,
+pub(crate) fn file_horizon(file: &rtdb_fold_persisted::catalog::CatalogFile) -> Option<Timestamp> {
+    file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon).map(Timestamp)
 }
 
 impl ReceiptWork {
-    pub(crate) fn from_files(tries: &rtdb_fold_persisted::catalog::TableTries, floor: Option<Timestamp>) -> Self {
-        let mut work = Self::default();
-        for file in tries.files() {
-            let Some(horizon) = file.descriptor.summary.as_ref().and_then(|summary| summary.earliest_retry_horizon)
-                .map(Timestamp) else { continue; };
-            if floor.is_some_and(|lo| horizon <= lo) {
-                work.rewrite_pending = true;
-            } else {
-                work.next_witness = Some(work.next_witness.map_or(horizon, |prior| prior.min(horizon)));
-            }
-        }
-        work
+    /// With no folded floor this gives the earliest wake for the whole catalog.
+    /// Otherwise it separates immediately due files from the next future wake.
+    pub fn from_files(tries: &rtdb_fold_persisted::catalog::TableTries, floor: Option<Timestamp>) -> Self {
+        receipt::from_summaries(tries.files(), floor, file_horizon)
     }
 }
 

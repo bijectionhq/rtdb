@@ -778,6 +778,10 @@ rust/crates/maintenance/src/merge.rs	retry_identity	verus	keep	r-w1-core	Physica
 rust/crates/maintenance/src/merge/layout.rs	retry_identity	verus	keep	r-w1-core	Physical receipt horizon projection into Retained.expired_without_row [P6-08]	design	active
 rust/crates/writer/src/flush_cut.rs	retry_identity	verus	keep	r-w1-core	Physical receipt horizon projection into Retained.expired_without_row [P6-08]	design	active
 rust/crates/writer/src/flush_cut/receipt.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached, minimal summary for receipt reclamation and failure on invalid columns [P6-08, P7-06]	design	active
+rust/crates/maintenance/src/jobs.rs	retry_identity	verus	keep	r-w1-core	Quiet receipt work separates pending files and the next witnessed deadline [P7-06]	design	active
+rust/crates/maintenance/src/job.rs	retry_identity	verus	keep	r-w1-core	Quiet receipt work separates pending files and the next witnessed deadline [P7-06]	design	active
+rust/crates/writer/src/pipeline/erasure.rs	retry_identity	verus	keep	r-w1-core	Quiet receipt work separates pending files and the next witnessed deadline [P7-06]	design	active
+rust/crates/maintenance/src/jobs/receipt.rs	retry_identity	verus	keep	r-w1-core	Quiet receipt work separates pending files and the next witnessed deadline [P7-06]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

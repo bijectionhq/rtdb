@@ -13,6 +13,9 @@ use ledger as retry_identity;
 #[path = "../../../rust/crates/writer/src/flush_cut/receipt.rs"]
 mod flush;
 
+#[path = "../../../rust/crates/maintenance/src/jobs/receipt.rs"]
+mod jobs;
+
 use ledger::{ReceiptKey, RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
     is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix, receipt_horizon};
 use timestamp::Timestamp;
@@ -390,6 +393,90 @@ fn summary_drives_filter(values: &mut Vec<Option<Timestamp>>, floor: Option<Time
         filter_changes(values@, floor);
     }
     assert(!again);
+}
+
+spec fn newly_due(files: Seq<Option<Timestamp>>, now: Option<Timestamp>, later: Option<Timestamp>) -> bool {
+    exists|i: int| 0 <= i < files.len() && !ledger::reached(#[trigger] files[i], now)
+        && ledger::reached(files[i], later)
+}
+
+fn catalog(files: &[Option<Timestamp>], floor: Option<Timestamp>) -> (out: jobs::ReceiptWork)
+    ensures
+        out.rewrite_pending == eligible(files@, floor),
+        !ledger::reached(out.next_witness, floor),
+        forall|w: Option<Timestamp>| #[trigger] ledger::reached(out.next_witness, w)
+            == newly_due(files@, floor, w),
+{
+    let read = |t: &Option<Timestamp>| -> (answer: Option<Timestamp>)
+        ensures answer == *t,
+    { *t };
+    let ghost view = |t: Option<Timestamp>| t;
+    assert(ledger::column(read, view));
+    let work = jobs::from_summaries(files, floor, read, Ghost(view));
+    assert forall|w: Option<Timestamp>| ledger::reached(work.next_witness, w)
+        == #[trigger] newly_due(files@, floor, w) by {
+        if newly_due(files@, floor, w) {
+            let i = choose|i: int| 0 <= i < files@.len() && !ledger::reached(#[trigger] files@[i], floor)
+                && ledger::reached(files@[i], w);
+            assert(files@[i] is Some);
+        }
+    }
+    work
+}
+
+/// Before the first witnessed floor, the writer's due report can reuse
+/// the same scan. Every bounded horizon is then a future horizon.
+fn catalog_wake(files: &[Option<Timestamp>]) {
+    let work = catalog(files, None);
+    let earliest = summarize(None, files);
+    let test = ledger::earlier_horizon(work.next_witness, earliest);
+    assert(ledger::reached(work.next_witness, test) == ledger::reached(earliest, test));
+    assert(!work.rewrite_pending && work.next_witness == earliest);
+}
+
+/// At a fixed planning root, the two fields are the exact quotient for
+/// current work and newly due files at every possible stronger floor.
+fn catalog_quotient(left: &[Option<Timestamp>], right: &[Option<Timestamp>], floor: Option<Timestamp>) {
+    let a = catalog(left, floor);
+    let b = catalog(right, floor);
+    let test = ledger::earlier_horizon(a.next_witness, b.next_witness);
+    assert(a.next_witness != b.next_witness ==> covers(test, floor));
+    assert(a.next_witness != b.next_witness ==>
+        ledger::reached(a.next_witness, test) != ledger::reached(b.next_witness, test));
+    assert(a.next_witness != b.next_witness ==> newly_due(left@, floor, test) != newly_due(right@, floor, test));
+    assert forall|w: Option<Timestamp>| a == b && covers(w, floor) implies
+        #[trigger] newly_due(left@, floor, w) == newly_due(right@, floor, w) by {
+        assert(ledger::reached(a.next_witness, w) == newly_due(left@, floor, w));
+        assert(ledger::reached(b.next_witness, w) == newly_due(right@, floor, w));
+    }
+    assert((a == b) <==> (eligible(left@, floor) == eligible(right@, floor)
+        && forall|w: Option<Timestamp>| covers(w, floor) ==>
+            #[trigger] newly_due(left@, floor, w) == newly_due(right@, floor, w)));
+}
+
+/// Keeping only the minimum file horizon loses the future wake.
+fn pending_does_not_hide_the_next_wake(now: Timestamp, later: Timestamp)
+    requires 0 <= now.0 < later.0,
+{
+    let due = [Some(now)];
+    let future = [Some(later)];
+    let both = [Some(now), Some(later)];
+    let a = catalog(&due, Some(now));
+    let b = catalog(&future, Some(now));
+    let c = catalog(&both, Some(now));
+    let first = summarize(None, &due);
+    let second = summarize(None, &both);
+    assert(due@[0] == Some(now) && future@[0] == Some(later));
+    assert(both@[0] == Some(now) && both@[1] == Some(later));
+    assert(ledger::reached(first, Some(now)) && ledger::reached(second, Some(now)));
+    assert(ledger::reached(first, first) && ledger::reached(second, second));
+    assert(!ledger::reached(a.next_witness, a.next_witness));
+    assert(ledger::reached(b.next_witness, Some(later)) && ledger::reached(c.next_witness, Some(later)));
+    assert(ledger::reached(b.next_witness, b.next_witness) && ledger::reached(c.next_witness, c.next_witness));
+    assert(first == second && first == Some(now));
+    assert(a.rewrite_pending && a.next_witness is None);
+    assert(!b.rewrite_pending && b.next_witness == Some(later));
+    assert(c.rewrite_pending && c.next_witness == Some(later));
 }
 
 /// A recovered root has folded every planning root still visible to it.

@@ -2367,11 +2367,14 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_quiet_receipt_maintenance_keeps_its_invitation(self):
         for law, original, mutant in (
-            ("reached files cannot hide a later witness", "prior.min(horizon)", "prior.max(horizon)"),
+            ("reached files cannot hide a later witness",
+             "receipt::from_summaries(tries.files(), floor, file_horizon)", "receipt::from_summaries(tries.files(), None, file_horizon)"),
+            ("the first receipt wake uses every published file without an assumed clock floor",
+             "ReceiptWork::from_files(&tries, None)", "ReceiptWork::from_files(&tries, Some(Timestamp::MAX))"),
             ("unavailable named roots cannot certify an empty receipt catalog",
              "Ok(Some(super::ReceiptWork::from_files(&tries, floor)))", "Ok(None)"),
             ("quiet receipt rewriting uses the planning floor and four-file limit",
-             "retry_floor >= Timestamp(horizon)", "retry_floor > Timestamp(horizon)"),
+             "expired(crate::jobs::file_horizon(file), Some(retry_floor))", "expired(crate::jobs::file_horizon(file), None)"),
             ("the seated pass rechecks the root and tenure before settling",
              "let more = owed || work.rewrite_pending;", "let more = owed;"),
             ("future horizons rearm above the pacing floor", "at: target.max(floor)", "at: floor"),

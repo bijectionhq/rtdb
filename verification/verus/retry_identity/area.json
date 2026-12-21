@@ -15,7 +15,10 @@
     "rust/crates/fold-persisted/src/live/state/table.rs",
     "rust/crates/maintenance/src/merge.rs",
     "rust/crates/maintenance/src/merge/layout.rs",
-    "rust/crates/writer/src/flush_cut.rs"
+    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/maintenance/src/jobs.rs",
+    "rust/crates/maintenance/src/job.rs",
+    "rust/crates/writer/src/pipeline/erasure.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -66,7 +69,12 @@
     "proof::summary_drives_filter": "verification/verus/retry_identity/proof.rs",
     "proof::split_file": "verification/verus/retry_identity/proof.rs",
     "proof::singleton_threshold": "verification/verus/retry_identity/proof.rs",
-    "proof::flush::observe": "rust/crates/writer/src/flush_cut/receipt.rs"
+    "proof::flush::observe": "rust/crates/writer/src/flush_cut/receipt.rs",
+    "proof::catalog": "verification/verus/retry_identity/proof.rs",
+    "proof::catalog_wake": "verification/verus/retry_identity/proof.rs",
+    "proof::catalog_quotient": "verification/verus/retry_identity/proof.rs",
+    "proof::pending_does_not_hide_the_next_wake": "verification/verus/retry_identity/proof.rs",
+    "proof::jobs::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -214,6 +222,21 @@
         {
           "file": "verification/verus/retry_identity/proof.rs",
           "function": "split_file",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "catalog_quotient",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "catalog_wake",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/retry_identity/proof.rs",
+          "function": "pending_does_not_hide_the_next_wake",
           "category": "assertion failed"
         }
       ]
@@ -503,6 +526,57 @@
         {
           "file": "rust/crates/writer/src/flush_cut/receipt.rs",
           "function": "observe",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "forget_due_file": {
+      "defect": "Maintenance reports done while a receipt file is due.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "work.rewrite_pending = true;",
+          "replace": "work.rewrite_pending = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "function": "from_summaries",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "discard_future_wake": {
+      "defect": "A due file hides another file's future witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "work.rewrite_pending = true;",
+          "replace": "work.rewrite_pending = true; work.next_witness = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "function": "from_summaries",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "catalog_last_future_wins": {
+      "defect": "The last future file wins over an earlier wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "work.next_witness = earlier_horizon(work.next_witness, horizon);",
+          "replace": "work.next_witness = horizon;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "function": "from_summaries",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

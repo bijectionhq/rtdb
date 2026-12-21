@@ -3577,7 +3577,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - The [Verus area](verification/verus/retry_identity/proof.rs) checks the production writer page fold, the combiner used by the compactor and the complete expiration filter.
   At every witnessed floor a valid file summary reports exactly whether the filter shortens the file. The resulting summary is never due at that floor.
   Equal summaries are necessary and sufficient for all such answers, and every bounded horizon plus the perpetual case occurs on a singleton file.
-  The proof assumes a faithful projection from the physical pages. File selection, publication of empty outputs and eventual scheduling need separate arguments.
+  At a fixed root the [maintenance scan](rust/crates/maintenance/src/jobs/receipt.rs) reports exactly the due files' existence and the minimum future file deadline.
+  Keeping only the minimum over the whole catalog would forget the future wake when earlier files are due. With no assumed floor the same scan gives the writer's initial wake.
+  The proof assumes faithful physical and catalog projections. File selection, publication of empty outputs and eventual scheduling need separate arguments.
 - files: `rust/crates/catalog/proto/publication.proto` (`Summary.earliest_retry_horizon`), `rust/crates/writer/src/flush_cut.rs`, `rust/crates/maintenance/src/merge/layout.rs`, `rust/crates/maintenance/src/job.rs` (`plan_receipt_reclamation_jobs`, `JobRank::ReceiptReclamation`), `rust/crates/maintenance/src/key_tables.rs` (`publish_outputs`), `rust/crates/maintenance/src/jobs/domain.rs` (`receipt_work`), `rust/crates/writer/src/due.rs`, `rust/crates/writer/src/pipeline/{erasure.rs, writer.rs}`, `rust/crates/cell-due/src/due.rs`, `rust/crates/cell/src/agent/residency.rs`.
 - model: `FileSummary.earliest_h = min { h | row ∈ file ∧ row.col_h = Some h }`. Planner selects untaken `rtdb$receipts` files at `level ≥ 1` with `earliest_h ≤ lo` (and `masked ∨ ¬tainted`), capped by `RECEIPT_RECLAMATION_REWRITES_PER_PLAN`.
 - obligation:

@@ -554,9 +554,7 @@ pub fn plan_receipt_reclamation_jobs(
             file.meta.level >= 1
                 && !taken.contains(&file.meta.object.name)
                 && (witness.is_some() || !file.tainted)
-                && file.descriptor.summary.as_ref()
-                    .and_then(|summary| summary.earliest_retry_horizon)
-                    .is_some_and(|horizon| retry_floor >= Timestamp(horizon))
+                && rtdb_value::retry_identity::expired(crate::jobs::file_horizon(file), Some(retry_floor))
         })
         .take(RECEIPT_RECLAMATION_REWRITES_PER_PLAN)
         .map(|file| {

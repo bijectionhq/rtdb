@@ -758,6 +758,11 @@ The [writer page fold](../../rust/crates/writer/src/flush_cut/receipt.rs) either
 The earlier of two distinct summaries gives a distinguishing floor, and `singleton_threshold` realizes every nonnegative threshold and the perpetual case with one key.
 `summary_drives_filter` connects this decision to a strict decrease in the production filter's output length.
 Folding that output again rules out a second receipt rewrite at the same floor.
+The [maintenance scan](../../rust/crates/maintenance/src/jobs/receipt.rs) takes the minimum for each file.
+At a fixed floor, `catalog_quotient` proves that immediate work and the next future threshold are necessary and sufficient for current work and newly due files at every stronger bound.
+`pending_does_not_hide_the_next_wake` gives catalogs with equal minima and different future wakes.
+`catalog_wake` proves that the writer's initial due report is the same scan with no assumed floor.
+The `authz-receipt-birth` shell binds that scan to the published catalog, the quiet planner and the writer's due report.
 The proof still needs faithful event decoding, preservation of the checked column across physical redaction, and a nondecreasing recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
