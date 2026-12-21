@@ -183,11 +183,22 @@ impl Retention {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
     }
 
-    fn oldest(&mut self) -> Option<u64> {
+    fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> u64 {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);
-        self.holds.values().filter_map(|hold| hold.after).chain(forks.iter().map(|(at, _)| *at)).min()
+        retained_floor(self.floor, requested, self.holds.values().filter_map(|pin| pin.after),
+            forks.iter().map(|(at, _)| *at), reaction)
     }
+}
+
+/// Both collectors use the captured positions without taking a new expiry witness.
+/// Only the live family contributes linked children.
+fn retained_floor(
+    old: u64, requested: u64, holds: impl Iterator<Item = u64>, forks: impl Iterator<Item = u64>,
+    reaction: Option<Version>,
+) -> u64 {
+    let limit = reaction.map_or(requested, |after| requested.min(after.0));
+    old.max(holds.chain(forks).fold(limit, u64::min))
 }
 
 impl MemoryDatabase {
@@ -513,10 +524,7 @@ impl MemoryDatabase {
         }
         let family = Arc::clone(&self.erasures);
         let _family = family.lock().expect("memory erase ledger");
-        let raised_to = self.retention.oldest().into_iter()
-            .chain(self.state.reaction_history_after().map(|after| after.0))
-            .fold(requested.0, u64::min);
-        let next_floor = self.retention.floor.max(raised_to);
+        let next_floor = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
         if next_floor == self.retention.floor {
             return Ok(self.timed_cut(next_floor, &self.history[&next_floor].state));
         }
@@ -582,14 +590,31 @@ impl Retention {
 
 impl FrozenPins {
     pub(super) fn floor(&self, head: u64, state: &super::State) -> u64 {
-        self.holds.values().filter_map(|pin| pin.after)
-            .chain(state.reaction_history_after().map(|version| version.0))
-            .fold(head, u64::min).max(self.floor)
+        retained_floor(self.floor, head, self.holds.values().filter_map(|pin| pin.after),
+            std::iter::empty(), state.reaction_history_after())
     }
 
     pub(super) fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
         let closed: BTreeMap<_, _> = self.closed.entries().collect();
         snapshot_write!(out, (&*self.holds, self.witnessed_lo, &*self.refused, closed));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::{Version, retained_floor};
+
+    #[test]
+    fn collection_uses_the_earliest_blocker_without_reopening_retired_cuts() {
+        let collect = |requested, child: Option<u64>| {
+            retained_floor(40, requested, [46, 47].into_iter(), child.into_iter(), Some(Version(45)))
+        };
+        assert_eq!(collect(47, Some(43)), 43);
+        assert_eq!(collect(47, None), 45);
+        assert_eq!(collect(42, None), 42);
+        assert_eq!(collect(39, None), 40);
+        assert_eq!(retained_floor(40, 47, [42].into_iter(), std::iter::empty(), None), 42);
+        assert_eq!(retained_floor(40, 47, std::iter::empty(), std::iter::empty(), None), 47);
     }
 }

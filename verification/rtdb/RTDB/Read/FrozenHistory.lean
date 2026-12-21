@@ -23,7 +23,7 @@ structure Pins where
 def Pins.frozenFloor (p : Pins) : Nat :=
   max p.floor (((p.holds.map Prod.snd) ++ p.reaction.toList).foldr min p.head)
 
-/-- Retention.oldest also sees live linked children. Requested position is head. -/
+/-- Retention.collection_floor also sees live linked children. Requested position is head. -/
 def Pins.liveFloor (p : Pins) (forks : List Nat) : Nat :=
   max p.floor (((p.holds.map Prod.snd) ++ forks).foldr min
     (min (p.reaction.getD p.head) p.head))
@@ -32,6 +32,36 @@ theorem independent_floor (p : Pins) : p.liveFloor [] = p.frozenFloor := by
   unfold Pins.liveFloor Pins.frozenFloor
   rw [List.foldr_append, List.foldr_append]
   cases p.reaction <;> simp
+
+/-- The shared Rust fold seeds with the requested cut capped by the reaction.
+The former live reduction first took the minimum of all feed and fork positions. -/
+def Pins.collectThrough (p : Pins) (forks : List Nat) (request : Nat) : Nat :=
+  max p.floor (((p.holds.map Prod.snd) ++ forks).foldl min
+    (min request (p.reaction.getD request)))
+
+private theorem reduce_min (xs : List Nat) (seed : Nat) :
+    xs.foldl min seed = xs.foldr min seed := by
+  induction xs generalizing seed with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.foldl_cons, List.foldr_cons, ← ih seed]
+    suffices ∀ ys : List Nat, ∀ b : Nat, ys.foldl min (min b a) = min a (ys.foldl min b) from
+      this xs seed
+    intro ys
+    induction ys with
+    | nil => intro b; simp [Nat.min_comm]
+    | cons c ys rest =>
+      intro b
+      simp only [List.foldl_cons]
+      rw [show min (min b a) c = min (min b c) a by omega, rest]
+
+theorem live_collection (p : Pins) (forks : List Nat) (request : Nat) :
+    p.collectThrough forks request = { p with head := request }.liveFloor forks := by
+  unfold Pins.collectThrough Pins.liveFloor
+  rw [reduce_min, Nat.min_comm request]
+
+theorem frozen_collection (p : Pins) : p.collectThrough [] p.head = p.frozenFloor :=
+  (live_collection p [] p.head).trans (independent_floor p)
 
 private theorem blocker (xs : List Nat) (head c : Nat) :
     xs.foldr min head ≤ c ↔ head ≤ c ∨ ∃ x ∈ xs, x ≤ c := by
@@ -55,6 +85,17 @@ theorem floor_bounds (p : Pins) (legal : p.floor ≤ p.head) :
     p.floor ≤ p.frozenFloor ∧ p.frozenFloor ≤ p.head := by
   refine ⟨Nat.le_max_left _ _, Nat.max_le.mpr ⟨legal, ?_⟩⟩
   exact (blocker _ _ _).mpr (.inl (Nat.le_refl _))
+
+/-- Exact supported interval for a legal request, including requests below
+the existing floor. A blocker never resurrects an already retired cut. -/
+theorem collection_interval (p : Pins) (forks : List Nat) (request c : Nat) :
+    (p.collectThrough forks request ≤ c ∧ c ≤ p.head) ↔
+      p.floor ≤ c ∧ c ≤ p.head ∧ (request ≤ c ∨ p.reaction.getD request ≤ c ∨
+        ∃ x ∈ p.holds.map Prod.snd ++ forks, x ≤ c) := by
+  rw [Pins.collectThrough, reduce_min, Nat.max_le, blocker]
+  have h : min request (p.reaction.getD request) ≤ c ↔
+      request ≤ c ∨ p.reaction.getD request ≤ c := by omega
+  rw [h, or_assoc, and_assoc, and_comm _ (c ≤ p.head)]
 
 /-- Above the old floor a cut survives exactly when some blocker is at
 or below it, or it is the head. -/
