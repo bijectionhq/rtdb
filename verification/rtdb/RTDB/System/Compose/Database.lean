@@ -59,6 +59,8 @@ structure Journal (Value : Type) where
   view : Log.View (Slot Value)
   observed : SessionId → Observation → Prop
   replayError : Core.Pos → Core.Pos → Option ReplayError := fun _ _ => none
+  /-- The recovery store's name for this incarnation, when configured. -/
+  recoveryDb : Option Nat := none
 
 open Multi.RecoveredImage in
 /-- Evidence for the cursor projection of an opened checkpoint.
@@ -72,12 +74,18 @@ inductive Checkpoint {V : Type} (journal : Journal V) (through : Nat) : Prop whe
       {i : Nat} {xs : List (Chunk V A)} {m : Material}
       {ref : _root_.Logkeeper.Composition.RootRef Nat D}
       (injective : _root_.Logkeeper.Ideal.ChainInjective H)
+      (scope : journal.recoveryDb = some src.db)
       (prior : Multi.RecoveredImage.Run line src i through xs)
       (folded : materialize src xs = some m)
       (pub : Published line src store i through ⟨m, Core.Resolve.Retained.project (events xs)⟩ ref)
       (binding : Binding store) (read : Opened store ref)
       (same : journal.view.history.take through =
         (historySlots (states i) 0 through).map Prod.fst) : Checkpoint journal through
+
+theorem Checkpoint.named {V : Type} {journal : Journal V} {through : Nat}
+    (cert : Checkpoint journal through) : journal.recoveryDb ≠ none := by
+  cases cert with
+  | opened _ scope _ _ _ _ _ _ => simp [scope]
 
 inductive Command where
   | claim (guard : Writer.Guard) (expect : Option Nat)
