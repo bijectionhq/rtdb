@@ -353,6 +353,255 @@ private theorem committed_prefix {state : Sys Nat W R X} {seg p last : Nat}
   exact ⟨gen, present, votes, quorum, fun k member vote =>
     Nat.le_trans covered (accepted k member vote)⟩
 
+section Journal
+
+variable {a b : Sys Nat W R X}
+
+/-- A seal can install more than the writer learned.
+On the hot segment count append admissions only, excluding repair copies. -/
+def journalCovered (a : Sys Nat W R X) (p : Nat) : Prop :=
+  p ≤ a.frontier ∨ ∃ S, a.head = .hot S ∧ Committed a S p
+
+private theorem greatestCovered (a : Sys Nat W R X) (limit : Nat) :
+    ∃ n, journalCovered a n ∧ n ≤ limit ∧ ∀ p, journalCovered a p → p ≤ limit → p ≤ n := by
+  induction limit with
+  | zero => exact ⟨0, .inl (Nat.zero_le _), Nat.le_refl _, fun _ _ h => h⟩
+  | succ limit ih =>
+    by_cases h : journalCovered a (limit + 1)
+    · exact ⟨_, h, Nat.le_refl _, fun _ _ hp => hp⟩
+    obtain ⟨n, hn, bound, greatest⟩ := ih
+    refine ⟨n, hn, Nat.le_succ_of_le bound, fun p hp le => greatest p hp ?_⟩
+    have ne : p ≠ limit + 1 := fun eq => h (eq ▸ hp)
+    omega
+
+private def limitAt (a : Sys Nat W R X) : Nat :=
+  match a.head with
+  | .hot S => max a.frontier (a.wlen S)
+  | _ => a.frontier
+
+/-- Logical history only. Floor zero grants no permission to fetch trimmed bytes. -/
+noncomputable def journal (a : Sys Nat W R X) : View R :=
+  view a (Classical.choose (greatestCovered a (limitAt a))) 0 (Nat.zero_le _)
+
+theorem journal_head_iff (inv : Inv a) (p : Nat) :
+    p ≤ (journal a).head ↔ p ≤ a.frontier ∨ ∃ S, a.head = .hot S ∧ Committed a S p := by
+  unfold journal
+  rw [view_head]
+  obtain ⟨tip, _, greatest⟩ := Classical.choose_spec (greatestCovered a (limitAt a))
+  constructor
+  · intro le
+    rcases tip with below | ⟨S, hot, effective⟩
+    · exact .inl (Nat.le_trans le below)
+    · exact .inr ⟨S, hot, committed_prefix effective le⟩
+  · intro hp
+    apply greatest p hp
+    unfold limitAt
+    rcases hp with below | ⟨S, hot, effective⟩
+    · cases a.head with
+      | hot S => exact Nat.le_trans below (Nat.le_max_left _ _)
+      | cold | done => exact below
+    · rw [hot]
+      exact Nat.le_trans (inv.effective_written effective) (Nat.le_max_right _ _)
+
+theorem journal_loss (inv : Inv a) {S : Nat} {loss}
+    (lost : a.lost S = some loss) : (journal a).head = loss.through := by
+  obtain ⟨done, _, _, _, _, cut, _⟩ := inv.lost_ok _ _ lost
+  apply Nat.le_antisymm
+  · rcases (journal_head_iff inv _).mp (Nat.le_refl (journal a).head) with h | ⟨_, hot, _⟩
+    · exact Nat.le_trans h (Nat.le_of_eq cut)
+    · rw [done] at hot
+      contradiction
+  · exact (journal_head_iff inv _).mpr (.inl (Nat.le_of_eq cut.symm))
+
+theorem journal_committed (inj : ChainInjective H) (reach : Reachable H d0 a)
+    {S p t : Nat} (installed : a.installed S = some t) (effective : Committed a S p) :
+    p ≤ (journal a).head ∨
+      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
+  have inv := reachable_inv inj reach
+  rcases inv.current_or_sealed installed with hot | ⟨_, sealedAt⟩ | ⟨loss, lost⟩
+  · exact .inl ((journal_head_iff inv p).mpr (.inr ⟨_, hot, effective⟩))
+  · exact .inl ((journal_head_iff inv p).mpr (.inl
+      (Nat.le_trans (inv.committed_le_E sealedAt effective) (inv.history_agree sealedAt).2)))
+  · have cut := journal_loss inv lost
+    rcases Nat.le_or_lt p loss.through with kept | short
+    · exact .inl (Nat.le_trans kept (Nat.le_of_eq cut.symm))
+    · exact .inr ⟨_, lost, cut, short⟩
+
+theorem journal_ack (inj : ChainInjective H) (reach : Reachable H d0 a)
+    {S p t : Nat} (ack : AckedAt a S p t) :
+    p ≤ (journal a).head ∨
+      ∃ loss, a.lost S = some loss ∧ (journal a).head = loss.through ∧ loss.through < p := by
+  obtain ⟨f, member, _, rfl, rfl, _⟩ := ack
+  have inv := reachable_inv inj reach
+  obtain ⟨_, _, _, installed, _⟩ := inv.facts_ok f member
+  exact journal_committed inj reach installed (inv.fact_committed member)
+
+private theorem frontier_interval (inj : ChainInjective H) (reach : Reachable H d0 a)
+    (run : Steps H d0 a b) :
+    a.frontier ≤ b.frontier ∧ Agree (history a) (history b) a.frontier := by
+  have inv := reachable_inv inj reach
+  rcases inv.frontier_src with empty | ⟨S, sr, sealedAt, cut, _⟩ | done
+  · rw [empty]
+    exact ⟨Nat.zero_le _, fun _ pos le => False.elim (by omega)⟩
+  · obtain ⟨kept, _, same⟩ := sealed_prefix_is_history inj reach sealedAt run
+    rw [← cut]
+    exact ⟨((reachable_inv inj (run.reachable reach)).history_agree kept).2,
+      (inv.history_agree sealedAt).1.trans same.symm⟩
+  · have fixed : b.head = .done ∧ b.frontier = a.frontier ∧ b.hist = a.hist := by
+      induction run with
+      | refl => exact ⟨done, rfl, rfl⟩
+      | tail _ step ih =>
+        obtain ⟨last, _, cut, same, _⟩ := done_has_no_successor_step step ih.1
+        exact ⟨last, cut.trans ih.2.1, same.trans ih.2.2⟩
+    unfold history
+    rw [fixed.1, done, fixed.2.1, fixed.2.2]
+    exact ⟨Nat.le_refl _, Agree.refl _ _⟩
+
+private theorem journal_prefix (le : (journal a).head ≤ (journal b).head)
+    (same : Agree (history a) (history b) (journal a).head) :
+    (journal a).history <+: (journal b).history := by
+  refine List.prefix_iff_getElem.mpr ⟨le, ?_⟩
+  intro i hi
+  have eq := same (i + 1) (Nat.succ_pos _) hi
+  simpa [journal, view] using eq
+
+/-- An interval may contain no writer return, arbitrarily many retries, or a terminal cut. -/
+theorem journal_interval (inj : ChainInjective H) (reach : Reachable H d0 a)
+    (run : Steps H d0 a b) :
+    (journal a).Grows (journal b) ∨
+      ∃ S loss, b.lost S = some loss ∧ (journal b).head = loss.through ∧
+        (journal b).history <+: (journal a).history ∧ loss.through < (journal a).head := by
+  have inv := reachable_inv inj reach
+  have later := run.reachable reach
+  have last := reachable_inv inj later
+  rcases (journal_head_iff inv _).mp (Nat.le_refl (journal a).head) with below | ⟨S, hot, eff⟩
+  · obtain ⟨bound, same⟩ := frontier_interval inj reach run
+    exact .inl ⟨journal_prefix ((journal_head_iff last _).mpr (.inl (Nat.le_trans below bound)))
+      (same.mono below), Nat.le_refl _⟩
+  have ok := inv.head_ok
+  unfold HeadOk at ok
+  rw [hot] at ok
+  obtain ⟨t, installed⟩ := ok.1
+  have kept := run.keeps_installed installed
+  have effective := run.keeps_commit inj reach eff
+  obtain ⟨g, gen⟩ := inv.inst_gen S t installed
+  have same : Agree (history a) (b.log S) (journal a).head := by
+    unfold history
+    rw [hot]
+    intro p _ hp
+    exact (run.keeps_written gen (Nat.le_trans hp (inv.effective_written eff))).1.symm
+  rcases last.current_or_sealed kept with current | ⟨sr, sealedAt⟩ | ⟨loss, lost⟩
+  · have bound := (journal_head_iff last _).mpr (.inr ⟨S, current, effective⟩)
+    refine .inl ⟨journal_prefix bound ?_, Nat.le_refl _⟩
+    unfold history
+    rw [current]
+    exact same
+  · have bound := last.committed_le_E sealedAt effective
+    obtain ⟨agree, through⟩ := last.history_agree sealedAt
+    exact .inl ⟨journal_prefix ((journal_head_iff last _).mpr (.inl (Nat.le_trans bound through)))
+      (same.trans (agree.symm.mono bound)), Nat.le_refl _⟩
+  · obtain ⟨done, _, _, _, _, _, agree, _⟩ := last.lost_ok S loss lost
+    have cut := journal_loss last lost
+    have records : Agree (b.log S) (history b) loss.through := by
+      unfold history
+      rw [done]
+      exact agree
+    rcases Nat.le_or_lt (journal a).head loss.through with within | short
+    · exact .inl ⟨journal_prefix (Nat.le_trans within (Nat.le_of_eq cut.symm))
+        (same.trans (records.mono within)), Nat.le_refl _⟩
+    · refine .inr ⟨S, loss, lost, cut,
+        journal_prefix (Nat.le_trans (Nat.le_of_eq cut) (Nat.le_of_lt short)) ?_, short⟩
+      rw [cut]
+      exact ((same.mono (Nat.le_of_lt short)).trans records).symm
+
+theorem Timeline.journal_step (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j) :
+    (journal (states i)).Grows (journal (states j)) ∨
+      ∃ S loss, (states j).lost S = some loss ∧ (journal (states j)).head = loss.through ∧
+        (journal (states j)).history <+: (journal (states i)).history ∧
+          loss.through < (journal (states i)).head :=
+  journal_interval inj (line.prefixAt i).rooted.syncTrace.reachable (line.interval le).steps
+
+/-- Test the next slot against the installed roster itself.
+A growing writer buffer, duplicate replies or an increased repair watermark
+without append admissions cannot satisfy the second alternative. -/
+theorem Timeline.journal_advance_iff (line : Timeline H d0 key states)
+    (inj : ChainInjective H) (i : Nat) :
+    (journal (states i)).head < (journal (states (i+1))).head ↔
+      (journal (states i)).head < (states (i+1)).frontier ∨
+      ∃ S g, (states (i+1)).head = .hot S ∧ (states (i+1)).gen S = some g ∧
+        Quorum g.members (fun k => decide ((journal (states i)).head < (states (i+1)).aacc k S)) := by
+  have inv := reachable_inv inj (line.prefixAt (i+1)).rooted.syncTrace.reachable
+  have next := journal_head_iff inv ((journal (states i)).head + 1)
+  constructor
+  · intro advance
+    rcases next.mp advance with installed | ⟨S, hot, g, gen, A, votes, accepted⟩
+    · exact .inl installed
+    · exact .inr ⟨S, g, hot, gen, votes.mono fun k member yes =>
+        decide_eq_true (show (journal (states i)).head < (states (i+1)).aacc k S from
+          accepted k member yes)⟩
+  · rintro (installed | ⟨S, g, hot, gen, votes⟩)
+    · exact next.mpr (.inl installed)
+    · exact next.mpr (.inr ⟨S, hot, g, gen, _, votes, fun _ _ yes => of_decide_eq_true yes⟩)
+
+/-- The first uncovered position distinguishes growth from a retry that leaves
+the logical journal unchanged. A terminal loss can instead remove the old tip. -/
+theorem journal_stutter_iff (inj : ChainInjective H) (reach : Reachable H d0 a)
+    (run : Steps H d0 a b) :
+    (journal a).history = (journal b).history ↔
+      journalCovered b (journal a).head ∧ ¬ journalCovered b ((journal a).head + 1) := by
+  have inv := reachable_inv inj (run.reachable reach)
+  unfold journalCovered
+  rw [← journal_head_iff inv, ← journal_head_iff inv]
+  constructor
+  · intro same
+    have eq : (journal a).head = (journal b).head := congrArg List.length same
+    omega
+  · rintro ⟨le, noNext⟩
+    rcases journal_interval inj reach run with ⟨⟨suffix, same⟩, _⟩ | ⟨_, _, _, cut, _, short⟩
+    · have length := congrArg List.length same
+      rw [List.length_append] at length
+      unfold View.head at le noNext
+      have empty : suffix.length = 0 := by omega
+      simpa [List.eq_nil_of_length_eq_zero empty] using same
+    · omega
+
+/-- Even when delivery failed, the writer fact fixes a lower bound through
+any later retry, with the precise exception of a cut on that segment. -/
+theorem Timeline.journal_retry (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j) {S p t : Nat}
+    (ack : AckedAt (states i) S p t) :
+    p ≤ (journal (states j)).head ∨
+      ∃ loss, (states j).lost S = some loss ∧ (journal (states j)).head = loss.through ∧
+        loss.through < p := by
+  obtain ⟨f, member, _, rfl, rfl, _⟩ := ack
+  have reach := (line.prefixAt i).rooted.syncTrace.reachable
+  have inv := reachable_inv inj reach
+  obtain ⟨_, _, _, installed, _⟩ := inv.facts_ok f member
+  have run := (line.interval le).steps
+  exact journal_committed inj (run.reachable reach) (run.keeps_installed installed)
+    (run.keeps_commit inj reach (inv.fact_committed member))
+
+end Journal
+
+/-- The authenticated page selects the same slots in the logical journal.
+The physical retention condition stays with the request. -/
+theorem Timeline.journal_page (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i : Nat} (response : VerifiedPage H d0 (states i)) :
+    response.checkpoint.through ≤ (journal (states i)).head ∧
+      ((journal (states i)).history.drop response.after).take response.records.length =
+        response.records := by
+  have reach := (line.prefixAt i).rooted.syncTrace.reachable
+  have inv := reachable_inv inj reach
+  have bound := (journal_head_iff inv _).mpr (inv.verified_history response.verified).2
+  have growth : (response.view 0 (Nat.zero_le _)).Grows (journal (states i)) := by
+    unfold journal at bound ⊢
+    rw [view_head] at bound
+    exact view_grows _ _ bound (Nat.le_refl _)
+  have stable := (page_stable growth (response.page (Nat.zero_le _))).trans
+    (page_records inj reach response (Nat.zero_le _))
+  exact ⟨bound, by simpa [VerifiedPage.page] using stable⟩
+
 /-- A single writer fact at the end of a group covers interior records of
 that segment. Each member that accepted the end accepted those positions
 too. The lower bound excludes positions belonging to an earlier segment. -/

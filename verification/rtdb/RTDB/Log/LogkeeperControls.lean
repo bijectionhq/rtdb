@@ -85,7 +85,13 @@ theorem committed_position_survives_port_projection :
       (response.page (floor := 0) (Nat.zero_le _)).records = [7] ∧
         AckedBefore s 9 1 ∧
         1 ≤ (linearizableHead chain_injective reached started answered (floor := 0)
-          (Nat.zero_le _)).view.head := by
+          (Nat.zero_le _)).view.head ∧
+        ∃ minority admitted recorded : Sys Nat Unit Nat Nat,
+          Reachable chain [] minority ∧ Step chain [] minority admitted ∧
+          Step chain [] admitted recorded ∧ minority.wlen 1 = 1 ∧
+          (journal minority).head = 0 ∧ admitted.facts = [] ∧
+          1 ≤ (journal admitted).head ∧ AckedAt recorded 1 1 8 ∧
+          (journal admitted).history = (journal recorded).history := by
   have initial := Reachable.init (H := chain) (d0 := []) (K := Nat) (W := Unit) (X := Nat)
     (fun _ => 0) (fun _ _ => 0)
   have keyed := initial.step (Step.createKey _ 1 0 (some 0) rfl (by decide))
@@ -97,17 +103,22 @@ theorem committed_position_survives_port_projection :
   have written := installed.step (Step.write _ 1 7 genesis 4 rfl rfl (by decide))
   have first := written.step (Step.accept _ 0 1 () 1 7 genesis rfl (by decide) rfl ⟨rfl, rfl⟩
     rfl rfl (by decide) rfl)
-  have second := first.step (Step.accept _ 1 1 () 1 7 genesis rfl (by decide) rfl ⟨rfl, rfl⟩
-    rfl rfl (by decide) rfl)
-  have committed := second.step (Step.commit _ 1 1 quorum genesis 4 rfl rfl two_of_three
-    (by
-      intro k member votes
-      simp [genesis] at member
-      rcases member with rfl | rfl | rfl
-      · exact Nat.le_refl 1
-      · exact Nat.le_refl 1
-      · simp [quorum] at votes)
-    (by decide) (by decide))
+  let stateOf {s : Sys Nat Unit Nat Nat} (_ : Reachable chain [] s) := s
+  let minority := stateOf first
+  have vote := Step.accept (H := chain) (d0 := []) minority 1 1 () 1 7 genesis rfl
+    (by decide) rfl ⟨rfl, rfl⟩ rfl rfl (by decide) rfl
+  have second := first.step vote
+  let admitted := stateOf second
+  have votes : ∀ k ∈ genesis.members, quorum k = true → 1 ≤ admitted.aacc k 1 := by
+    intro k member votes
+    simp [genesis] at member
+    rcases member with rfl | rfl | rfl
+    · exact Nat.le_refl 1
+    · exact Nat.le_refl 1
+    · simp [quorum] at votes
+  have record := Step.commit (H := chain) (d0 := []) admitted 1 1 quorum genesis 4
+    rfl rfl two_of_three votes (by decide) (by decide)
+  have committed := second.step record
   have invoked := committed.step (Step.invoke _ 42 rfl)
   have firstReply := invoked.step (Step.respond _ 42 0 1 genesis 9 rfl rfl (by decide) ⟨rfl, rfl⟩)
   have secondReply := firstReply.step (Step.respond _ 42 1 1 genesis 9 rfl rfl (by decide) ⟨rfl, rfl⟩)
@@ -119,12 +130,11 @@ theorem committed_position_survives_port_projection :
       · exact ⟨_, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, rfl, rfl, rfl, rfl⟩
       · simp [quorum] at votes))
-  let stateOf {s : Sys Nat Unit Nat Nat} (_ : Reachable chain [] s) := s
   let state := stateOf reached
   let writerFact : Fact Nat := ⟨1, 1, quorum, 8, .writer⟩
   have writerFactPresent : writerFact ∈ state.facts := List.Mem.tail _ List.mem_cons_self
   let batchSeal : BatchSeal (List Nat) := ⟨1, 0, [], [7], [7], 1⟩
-  refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_⟩
+  refine ⟨state, reached, ?_, rfl, rfl, ?_, ?_, ?_, ?_⟩
   · refine ⟨⟨1, [7], fun _ => 7, .committed 1 batchSeal⟩, ?_, 0, [7], by decide, ?_⟩
     · exact ⟨rfl, rfl, by decide, rfl,
         ⟨⟨genesis, rfl, by decide⟩, rfl, .inr ⟨writerFact, writerFactPresent, rfl, rfl, by decide⟩⟩,
@@ -137,6 +147,34 @@ theorem committed_position_survives_port_projection :
   · exact ⟨1, 8, ⟨writerFact, writerFactPresent, rfl, rfl, rfl, rfl⟩, by decide⟩
   · change (1 : Nat) ≤ 1
     decide
+  · have inv := reachable_inv chain_injective second
+    have effective : Committed admitted 1 1 := ⟨genesis, rfl, quorum, two_of_three, votes⟩
+    have lower := (journal_head_iff inv 1).mpr (.inr ⟨1, rfl, effective⟩)
+    refine ⟨minority, admitted, stateOf committed, first, vote, record, rfl, ?_, rfl,
+      lower, ⟨writerFact, List.mem_cons_self, rfl, rfl, rfl, rfl⟩, ?_⟩
+    · have before := reachable_inv chain_injective first
+      suffices h : ¬ 1 ≤ (journal minority).head by omega
+      intro pos
+      rcases (journal_head_iff before 1).mp pos with empty | ⟨S, hot, g, gen, A, q, held⟩
+      · exact Nat.not_succ_le_zero 0 empty
+      · change _root_.Logkeeper.Ideal.Head.hot (R := Nat) 1 = .hot S at hot
+        cases hot
+        change some genesis = some g at gen
+        cases gen
+        have others : Quorum genesis.members (fun k => decide (k ≠ 0)) := by
+          unfold Quorum
+          decide
+        obtain ⟨k, member, yes, other⟩ := quorum_intersect q others
+        have bound := held k member yes
+        simp [genesis] at member
+        rcases member with rfl | rfl | rfl
+        · simp at other
+        · exact Nat.not_succ_le_zero 0 bound
+        · exact Nat.not_succ_le_zero 0 bound
+    · apply (journal_stutter_iff chain_injective second (.tail .refl record)).mpr
+      have tip := (journal_head_iff inv _).mp (Nat.le_refl (journal admitted).head)
+      refine ⟨tip, fun next => ?_⟩
+      exact Nat.not_succ_le_self _ ((journal_head_iff inv _).mpr next)
 
 /-- A terminal reply can be identical with or without the interior one.
 A loss covering the slot still supplies no affirmative packet verdict. -/

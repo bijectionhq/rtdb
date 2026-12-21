@@ -17,6 +17,11 @@
 -- A suffix as long as the final packet places the caller outside that packet.
 -- Acceptance votes and a later takeover may cover positions beyond that end.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.
+-- The logical journal ends at the installed frontier or the highest hot append quorum, whichever is later.
+-- A minority append or repair copy alone cannot advance it, even when the writer has already prepared the suffix.
+-- A quorum can advance it before a writer fact or client reply, and recording the fact alone leaves the journal unchanged.
+-- Across retries only declared loss can shorten that journal, preserving every position through the certified cut.
+-- Logical coverage grants no permission to fetch trimmed bytes and does not attest to a caller receiving a response.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.
 -- A declared loss below the position reports the certified frontier and cannot serve as a terminal seal.
 
