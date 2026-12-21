@@ -18,8 +18,14 @@ The schedule it accepts is the one the third writer wrote and the fourth electio
 the Own cut through the image's last transaction, one or more tables, the publication of the image's
 root, its cover naming the publication's position, then the next tenure's empty boundary frame and its
 claim.
-Every record must sit at the next position, link to the previous stored digest and belong to the
-database and tenure it claims; the claim must name an epoch above the image's.
+Every record must sit at the next position, carry the previous record's stored digest as its header
+link and belong to the database and tenure it claims; the claim must name an epoch above the image's.
+In this model stored digests are positional (`HistoryA.digest n`), so the link check proves contiguity
+of positions, not content identity: a table replaced consistently in frame and page still decodes
+(`forgedTable`).
+Content identity of the frames comes from the keeper's seal chain over the selected records (the
+Logkeeper interval selection that produces the frames); the decoder adds the checks that the anchor and
+schedule can make.
 The result (`Decoded`) carries every control effect: the Own version, the tables in flush order, the
 published root and frontier, the publication and cover positions, the boundary, the new epoch and the
 head with its digest.
@@ -29,6 +35,14 @@ submits: one epoch above the decoded claim, handing off at the decoded head with
 It refuses a register that has moved past the decoded epoch or a served head other than the decoded one.
 The register write that makes the claim win is the keeper's (`Logkeeper.RegisterElection`); a second boot
 computing the same claim is refused there, not here.
+The head digest does not bind the claimed epoch, so `Next.link` cannot separate rival claims; the
+register's conditional write is the only arbiter.
+
+Production counterparts (rust/crates/log, tx): `predecessor` at the roll is the seal envelope's
+`rolling_from` check (`Refusal::InvalidBasis`, definite), not the tenure's `epoch_predecessor`;
+`epoch` on a claim is a fenced conflict; `staleRegister` and `otherHead` are a moved head, re-observed
+and retried, then busy. `ordering`, `identity`, `malformed`, `missing` and `trailing` are entry decode
+refusals of replay; within this model they have no separate production class (model-only labels).
 
 Keeper frames alone cannot carry these effects (`frames_lose`, `no_frame_reader`): a publication, its cover
 and the Own cut at one position and predecessor are the same Core frame, because Core has no arm for them.
@@ -43,6 +57,7 @@ The separators change one physical fact each and name the refusal: a broken link
 at 15, a torn table at 16, cover before publication at 17, a foreign root at 17, a log ending at 17,
 a page missing across the roll at 19, a duplicate at 18, an older image's anchor, a stale claim at 20,
 a register that moved on and a lagging served head.
+`forgedTable` is the converse separator: what the decoder does not authenticate.
 -/
 
 namespace RTDB.System.Multi.SecondDecode
@@ -235,7 +250,9 @@ def decode (e : Encoding V) (a : Anchor) (xs : List (Stored V)) : Except Refusal
 
 /-! ## Reacquisition -/
 
-/-- The claim the rebooting writer submits to the register. -/
+/-- The claim the rebooting writer submits to the register.
+`link` names the head it hands off from; it does not bind `epoch`, and rivals with the same `Next` are
+told apart only by the register's conditional write. -/
 structure Next where
   epoch : Nat
   handoff : Nat
@@ -452,6 +469,14 @@ theorem torn (fits : s.Fits a) (q : Repr.Catalog.Publication)
   simp [decode, own, tables, link, step, tenure, single, Anchor.start, Suffix.e14, Suffix.e15,
     Suffix.f14, Suffix.f15, Suffix.f16, control, frame, NativeControl.entry, project,
     Section.carrier, fits.cut, fits.link, fits.through, changed]
+
+/-- What `decode` does not authenticate: the table at 15 replaced consistently in frame and page.
+The forged suffix decodes, and the next frame's header is unchanged because stored digests are positional.
+Content identity must come from the keeper's seal chain over the selected frames. -/
+theorem forgedTable (fits : s.Fits a) (t : Nat) (q : Repr.Catalog.Publication) :
+    decode e a (({ s with t₁ := t, p₁ := q }).stored e a) = .ok (({ s with t₁ := t, p₁ := q }).decoded a) ∧
+      (({ s with t₁ := t, p₁ := q }).f16 e).header = (s.f16 e).header :=
+  ⟨actual e a { s with t₁ := t, p₁ := q } ⟨fits.cut, fits.link, fits.through, fits.above⟩, rfl⟩
 
 /-- The cover is stored at 17, before the publication. -/
 theorem swapped (fits : s.Fits a) :
