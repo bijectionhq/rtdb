@@ -147,7 +147,8 @@ theorem advance_place (p t : Nat) (s : Scan D K) (b : AnnouncedBase D K) :
   by_cases behind : b.edges.through < p
   · simp [gt_iff_lt, beyond, behind, Placement.apply]
   by_cases same : b.edges.through = p
-  · simp [gt_iff_lt, beyond, behind, same, Placement.apply]
+  · subst p
+    simp [gt_iff_lt, beyond, Placement.apply]
   · simp [gt_iff_lt, beyond, behind, same, Placement.apply]
 
 theorem scan_snoc (p t : Nat) (roots : List (AnnouncedBase D K)) (b : AnnouncedBase D K) :
