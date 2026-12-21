@@ -300,12 +300,12 @@ theorem frontier (rs : RS) (time : Nat) (pre : List Decision) (kind : Timed) (at
       some (rs.lsn + pre.length + 7 + basis.offset) := by
     rw [head]
     unfold StreamBasis.version
-    rw [if_pos room]
+    rw [ite_eq_left room]
   have lo : basis.version (released rs time (pre ++ [.at kind at_])).stamp.row =
       some (rs.lsn + pre.length + 3 + basis.offset) := by
     rw [row]
     unfold StreamBasis.version
-    rw [if_pos low]
+    rw [ite_eq_left low]
   refine ⟨head, row, by rw [frozen], hi, lo, fun same => ?_⟩
   have eq := Option.some.inj (hi.symm.trans (same.trans lo))
   omega

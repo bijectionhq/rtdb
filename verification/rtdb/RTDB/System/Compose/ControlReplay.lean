@@ -99,7 +99,7 @@ def journal (s : Keeper V W X) (db : DatabaseId) (floor head : Nat) (le : floor 
 theorem journal_self (s : Keeper V W X) (db : DatabaseId) {floor head : Nat} (le : floor ≤ head)
     (recovery : Nat) (observed : SessionId → Observation → Prop) :
     journal s db floor head le recovery observed db = served s floor head le recovery observed :=
-  if_pos rfl
+  ite_eq_left rfl
 
 theorem journal_other (s : Keeper V W X) {db target : DatabaseId} {floor head : Nat}
     (le : floor ≤ head) (recovery : Nat) (observed : SessionId → Observation → Prop)
@@ -108,7 +108,7 @@ theorem journal_other (s : Keeper V W X) {db target : DatabaseId} {floor head : 
       (journal s db floor head le recovery observed target).recoveryDb = none ∧
       ∀ id o, ¬ (journal s db floor head le recovery observed target).observed id o := by
   unfold journal
-  rw [if_neg other]
+  rw [ite_eq_right other]
   exact ⟨rfl, rfl, fun _ _ absurd => absurd⟩
 
 theorem served_head (s : Keeper V W X) {floor head : Nat} (le : floor ≤ head) (recovery : Nat)

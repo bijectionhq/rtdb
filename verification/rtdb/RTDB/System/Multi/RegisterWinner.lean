@@ -63,28 +63,28 @@ theorem Admitted.fields {s t : Tagged D} {a : Attempt D} (h : Admitted s a t) :
       t = ⟨s.tag + 1, s.value.edit a.epoch a.op⟩ := by
   unfold Admitted cas at h
   by_cases tag : a.sampled = s.tag
-  · rw [if_neg (fun ne => ne tag)] at h
+  · rw [ite_eq_right (fun ne => ne tag)] at h
     by_cases old : a.epoch < s.value.epoch
-    · rw [if_pos old] at h
+    · rw [ite_eq_left old] at h
       cases (Prod.mk.inj h).1
-    · rw [if_neg old] at h
+    · rw [ite_eq_right old] at h
       exact ⟨tag, Nat.le_of_not_lt old, (Prod.mk.inj h).2.symm⟩
-  · rw [if_pos tag] at h
+  · rw [ite_eq_left tag] at h
     cases (Prod.mk.inj h).1
 
 theorem admit (s : Tagged D) (a : Attempt D) (tag : a.sampled = s.tag)
     (fresh : s.value.epoch ≤ a.epoch) :
     Admitted s a ⟨s.tag + 1, s.value.edit a.epoch a.op⟩ := by
   unfold Admitted cas
-  rw [if_neg (fun ne => ne tag), if_neg (Nat.not_lt.mpr fresh)]
+  rw [ite_eq_right (fun ne => ne tag), ite_eq_right (Nat.not_lt.mpr fresh)]
 
 /-- A refused attempt returns the durable value it found. -/
 theorem refused_unchanged (s : Tagged D) (a : Attempt D)
     (refused : a.sampled ≠ s.tag ∨ a.epoch < s.value.epoch) : a.step s = s := by
   unfold Attempt.step cas
   by_cases tag : a.sampled ≠ s.tag
-  · rw [if_pos tag]
-  · rw [if_neg tag, if_pos (refused.resolve_left tag)]
+  · rw [ite_eq_left tag]
+  · rw [ite_eq_right tag, ite_eq_left (refused.resolve_left tag)]
 
 /-- A stale revision is refused and changes nothing, whatever it proposes. -/
 theorem stale_revision (s t : Tagged D) (a : Attempt D) (changed : a.sampled ≠ s.tag) :
@@ -248,7 +248,7 @@ theorem carried_iff (obj : Obj R) (pin : Option (List R)) (catalog : List R) :
 theorem carried_none (obj : Obj R) (pin : Option (List R)) (catalog : List R)
     (differs : obj.bytes.catalog ≠ catalog) : carried obj pin catalog = none := by
   unfold RegisterObservation.carried
-  rw [if_neg (fun ok => differs ok.1)]
+  rw [ite_eq_right (fun ok => differs ok.1)]
 
 private theorem resolved (obj : Obj R) (pin : Option (List R)) (candidate : RootWitness Nat (List R))
     (same : obj.witness.ref = candidate.ref) (slot : Option (List R)) :

@@ -225,22 +225,22 @@ theorem counted_widen {small big : Lineage} (cut : Truncates small big) (readers
   | otherThan excluded =>
     simp only [counted] at held ⊢
     by_cases same : member = excluded
-    · rw [if_pos same] at held
-      rw [if_pos same, ← cut.pins]
+    · rw [ite_eq_left same] at held
+      rw [ite_eq_left same, ← cut.pins]
       exact held
-    · rw [if_neg same] at held
-      rw [if_neg same]
+    · rw [ite_eq_right same] at held
+      rw [ite_eq_right same]
       exact cut.roots member root held
   | live =>
     simp only [counted] at held ⊢
     by_cases gone : small.disposed member = true
-    · rw [if_pos gone] at held
+    · rw [ite_eq_left gone] at held
       simp at held
-    · rw [if_neg gone] at held
+    · rw [ite_eq_right gone] at held
       have fresh : ¬ big.disposed member = true := by
         rw [← cut.disposed]
         exact gone
-      rw [if_neg fresh]
+      rw [ite_eq_right fresh]
       exact cut.roots member root held
 
 /-- A reader found on a truncated closure still reads on the complete one: partial evidence may keep. -/

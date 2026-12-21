@@ -351,7 +351,7 @@ theorem interrupted_ended (o : Reclaim.Owner) (other : o ≠ .session fresh) :
   show put (Reclaim.Owner.session fresh) (some Reclaim.Reason.sessionExpired)
     (successor db fresh).ended o = _
   simp only [put]
-  rw [if_neg other]
+  rw [ite_eq_right other]
 
 /-- Interrupted reacquisition. The new session expires after enrolment. Its
 reader stops counting, it cannot enrol again under any ID, and a successor
