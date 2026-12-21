@@ -24,7 +24,7 @@ use crate::{
     seek,
 };
 
-use super::{AccessPath, AdapterRow, QueryWork, SectionSource};
+use super::{AccessPath, AdapterRow, QueryWork, SectionSource, primary_cmp};
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
 pub const ARROW_TYPED_KEY: &str = "rtdb.typed";
@@ -815,15 +815,6 @@ pub fn primary_order(predicate: &Predicate, order: &[OrderKey]) -> bool {
         && predicate.row_filter().and_then(seek::sought_unit).is_none()
 }
 
-/// Compare a candidate with a row or exclusive cursor. A key-only bound
-/// covers the whole key. Reversing keys never reverses slices within a key.
-pub fn primary_cmp(
-    reverse: bool, key: &[u8], from: i64, (bound, start): (&[u8], Option<i64>),
-) -> std::cmp::Ordering {
-    let keys = if reverse { bound.cmp(key) } else { key.cmp(bound) };
-    keys.then_with(|| start.map_or(std::cmp::Ordering::Equal, |at| from.cmp(&at)))
-}
-
 /// Validates the shared physical cursor against the query's selected places.
 pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, temporal: bool) -> std::result::Result<(), String> {
     let Some(after) = after else { return Ok(()) };
@@ -988,6 +979,22 @@ impl PrimaryProgress {
     fn project(self, rows: Vec<AdapterRow>, erasure: AnswerErasure) -> (Answer<AdapterRow>, Option<AnswerErasure>) {
         let (resume, evidence) = self.parts(Some(erasure));
         (Answer::Rows { rows, resume }, evidence)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn primary_order_reverses_keys_but_preserves_the_whole_valid_timeline() {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    for reverse in [false, true] {
+        let outward = if reverse { Less } else { Greater };
+        assert_eq!(primary_cmp(reverse, b"ab", i64::MIN, (b"a", Some(i64::MAX))), outward);
+        assert_eq!(primary_cmp(reverse, b"a\xff", 0, (b"a\x80", None)), outward);
+        assert_eq!(primary_cmp(reverse, b"a", i64::MIN, (b"a", Some(i64::MAX))), Less);
+        assert_eq!(primary_cmp(reverse, b"a", 0, (b"a", Some(-1))), Greater);
+        assert_eq!(primary_cmp(reverse, b"a", -1, (b"a", Some(-1))), Equal);
+        assert_eq!(primary_cmp(reverse, b"a", i64::MAX, (b"a", None)), Equal);
     }
 }
 

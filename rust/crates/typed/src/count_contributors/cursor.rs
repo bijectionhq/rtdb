@@ -5,6 +5,10 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use crate::primary_order::{Coordinate, before};
+
+use crate::primary_order::primary_cmp;
 
 pub const PAGE_OCCURRENCES: usize = 128;
 
@@ -17,66 +21,11 @@ pub struct Position {
     pub delivered: u64,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub(super) type Coordinate = (Seq<u8>, i64);
-
-pub(super) open spec fn shared(a: Seq<u8>, b: Seq<u8>, stop: int) -> bool {
-    0 <= stop <= a.len() && stop <= b.len()
-        && forall|i: int| 0 <= i < stop ==> a[i] == b[i]
-}
-
-pub(super) open spec fn smaller(a: Coordinate, b: Coordinate, i: int) -> bool {
-    if i == a.0.len() {
-        i < b.0.len() || (i == b.0.len() && a.1 < b.1)
-    } else {
-        i < b.0.len() && a.0[i] < b.0[i]
-    }
-}
-
-pub(super) open spec fn before(a: Coordinate, b: Coordinate) -> bool {
-    exists|i: int| #[trigger] shared(a.0, b.0, i) && smaller(a, b, i)
-}
-
-proof fn first_difference(a: Coordinate, b: Coordinate, i: int)
-    requires
-        shared(a.0, b.0, i),
-        i == a.0.len() || i == b.0.len() || a.0[i] != b.0[i],
-    ensures before(a, b) == smaller(a, b, i),
-{
-    if before(a, b) {
-        let j = choose|j: int| #[trigger] shared(a.0, b.0, j) && smaller(a, b, j);
-        if j < i { assert(a.0[j] == b.0[j]); }
-        if i < j { assert(a.0[i] == b.0[i]); }
-        assert(i == j);
-    }
-}
-
-}
-
-/// Compare bytes through the first unequal byte. For equal keys the
-/// signed valid start is the only tie breaker.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == before((previous@, prior_start), (key@, start)),
 ))]
 pub(super) fn precedes(previous: &[u8], prior_start: i64, key: &[u8], start: i64) -> bool {
-    let mut i = 0usize;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant shared(previous@, key@, i as int),
-        decreases previous@.len() - i,
-    ))]
-    while i < previous.len() && i < key.len() {
-        if previous[i] != key[i] {
-            #[cfg(verus_keep_ghost)]
-            proof! { first_difference((previous@, prior_start), (key@, start), i as int); }
-            return previous[i] < key[i];
-        }
-        i += 1;
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! { first_difference((previous@, prior_start), (key@, start), i as int); }
-    previous.len() < key.len() || (previous.len() == key.len() && prior_start < start)
+    matches!(primary_cmp(false, previous, prior_start, (key, Some(start))), std::cmp::Ordering::Less)
 }
 
 /// A Count fragment is half-open even though the primary page boundary

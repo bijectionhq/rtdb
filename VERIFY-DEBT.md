@@ -1342,3 +1342,7 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(tx): verify typed grant assignment and exact time window judgments.
   Run `cargo test --locked -p rtdb-tx --lib time_window::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind`.
   Verus checked the typed methods on supplied inputs and all 14 system_time controls. Native behavior and witness selection still require separate evidence.
+- refactor(typed): share verified primary order between row queries and Count cursors.
+  The native regression awaits `cargo test --locked -p rtdb-typed --lib primary_order_reverses_keys_but_preserves_the_whole_valid_timeline`.
+  Verus checked primary comparison, the single-key future-slice law and all 32 contributor page controls.
+  Projection and traversal of every eligible row, completion of the search and native performance on long common prefixes remain unmeasured or unproved.

@@ -1,12 +1,35 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/typed/src/primary_order.rs"]
+mod primary_order;
 #[path = "../../../rust/crates/typed/src/count_contributors/cursor.rs"]
 mod cursor;
 
-use cursor::{Coordinate, Projection, advances, before, ordered, shared, smaller};
+use cursor::{Projection, advances, ordered};
+use primary_order::{Coordinate, before, first_difference, precedes_in, shared, smaller};
 use vstd::prelude::*;
 
 verus! {
+
+// Only adjacent primary comparisons are given. At a single key a future
+// first slice rules out every later start, even in reverse key order.
+proof fn future_slice(reverse: bool, key: Seq<u8>, starts: Seq<i64>, now: i64, i: int)
+    requires
+        0 <= i < starts.len(),
+        now < starts[0],
+        forall|j: int| 0 < j < starts.len() ==>
+            #[trigger] precedes_in(reverse, (key, starts[j - 1]), (key, starts[j])),
+    ensures
+        now < starts[i],
+        i > 0 ==> starts[0] < starts[i],
+    decreases i,
+{
+    if i > 0 {
+        future_slice(reverse, key, starts, now, i - 1);
+        assert(precedes_in(reverse, (key, starts[i - 1]), (key, starts[i])));
+        first_difference((key, starts[i - 1]), (key, starts[i]), key.len() as int);
+    }
+}
 
 proof fn transitive(a: Coordinate, b: Coordinate, c: Coordinate)
     requires before(a, b), before(b, c),

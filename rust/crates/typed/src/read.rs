@@ -78,10 +78,11 @@ pub struct ReadIndexScope {
     pub pool: Option<String>,
 }
 
+pub use crate::primary_order::primary_cmp;
 pub use primary::{
     ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, ARROW_TYPED_KEY, ColumnarRows, PrimaryColumnarPlan, PrimaryPrefix, PrimaryWalk,
     RowRange, RowWindow, arrow_data_type, arrow_field, arrow_read_schema, empty_columnar_batch,
-    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_cmp, primary_keyset, primary_order, primary_position, require_primary_ranges,
+    evaluate_filter_mask, filter_columnar_batch, filter_supports_vectorized, primary_keyset, primary_order, primary_position, require_primary_ranges,
 };
 pub use page_cuts::{CursorCut, CursorCuts};
 pub(crate) use primary::check_cursor as check_primary_cursor;

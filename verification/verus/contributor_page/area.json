@@ -1,7 +1,8 @@
 {
-  "summary": "Count contributor selection, measured prefix and charge, half-open fragment membership, signed valid-time ordering and exact cursor advancement through the delivered page.",
+  "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, Count contributor selection, measured prefix and charge, half-open fragment membership and exact cursor advancement through the delivered page.",
   "caller_sources": [
-    "rust/crates/typed/src/count_contributors.rs"
+    "rust/crates/typed/src/count_contributors.rs",
+    "rust/crates/typed/src/read/primary.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,12 +12,15 @@
     "proof::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::fill": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::finish": "rust/crates/typed/src/count_contributors/cursor.rs",
-    "proof::cursor::first_difference": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::in_fragment": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::initial": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::precedes": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::spend": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::future_slice": "verification/verus/contributor_page/proof.rs",
+    "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
+    "proof::primary_order::first_difference": "rust/crates/typed/src/primary_order.rs",
+    "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
     "proof::strict_page": "verification/verus/contributor_page/proof.rs",
     "proof::transitive": "verification/verus/contributor_page/proof.rs"
   },
@@ -25,15 +29,83 @@
       "defect": "Treat the same row and valid start as a second position.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
-          "find": "prior_start < start)",
-          "replace": "prior_start <= start)"
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "find": "from.cmp(&at)",
+          "replace": "if from == at { Ordering::Less } else { from.cmp(&at) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
-          "function": "precedes",
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsigned_valid_start": {
+      "defect": "Order a negative start after zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "find": "from.cmp(&at)",
+          "replace": "(from as u64).cmp(&(at as u64))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_slices": {
+      "defect": "Reverse the valid starts as well as the keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "find": "compare(bound, from, key, at)",
+          "replace": "compare(bound, at, key, from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "function": "primary_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_only_midnight": {
+      "defect": "Resolve a key-only bound to a single timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "find": "None => from",
+          "replace": "None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "function": "primary_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_byte_order": {
+      "defect": "Order by the second unequal key before the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "find": "left[i].cmp(&right[i])",
+          "replace": "right[i].cmp(&left[i])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/primary_order.rs",
+          "function": "compare",
           "category": "postcondition not satisfied"
         }
       ]

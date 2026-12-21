@@ -1501,7 +1501,12 @@ Neither a missing session page nor read-only change delivery supplies a complete
 
 ## Held Count contributor pages
 
-The `contributor_page` harness mounts `rtdb-typed`'s `count_contributors/cursor.rs`.
+The `contributor_page` harness mounts `rtdb-typed`'s `primary_order.rs` and `count_contributors/cursor.rs`.
+`primary_cmp` compares the first unequal byte or key length, reversing only the keys when requested.
+Equal keys compare by ascending signed valid start in both directions, and a key-only bound compares equal to every start at that key.
+The cursor's `precedes` uses that same function in forward order.
+`future_slice` proves that when the first slice of a single key starts after the effective instant, every later slice also starts after it, given only adjacent strict primary comparisons.
+The proof leaves the choice of key, projection of starts, order of the actual walk, first match and evidence of exhaustion to the callers.
 `collect` appends precisely a readable, matching, in-fragment committed row paired with its supplied occurrence, or propagates the first required opening error.
 `in_fragment` compares the ordered row key against the inclusive lower and exclusive upper frontiers.
 `finish` checks the final projection, including the boundary with the previous page, and issues a successor only at its actual last coordinate.
