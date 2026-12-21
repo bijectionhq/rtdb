@@ -1,4 +1,6 @@
 import RTDB.System.Multi.RecoveredImage
+import RTDB.System.Multi.ReceiptReplay
+import RTDB.System.Multi.DurableOutcome
 
 set_option autoImplicit false
 
@@ -42,7 +44,7 @@ theorem Directory.occupied_judge (d : Directory A) (t : Retained.Turn A) (e : En
   have row : d.resumeState.rows t.request.slot =
       some ⟨e.pos, e.time, e.body.map fun b =>
         ⟨b.fingerprint, e.pos, e.time, b.decision, b.units, 0⟩⟩ := by
-    simp [resumeState, annotate, hit, Retained.project]
+    simp [Directory.resumeState, annotate, hit, Retained.project]
   cases pending : t.pending.any (Retained.joins t.request.slot) with
   | true => simp [Retained.judge, pending]
   | false =>
@@ -126,6 +128,92 @@ theorem focus_loses_append :
   · unfold Multi.Record.Input.append?
     rw [appended]
 
+namespace ReceiptReplay
+
+variable {B : Type} {src : Source B V A} {base out : Material × Directory A}
+  {chunks : List (Chunk V A)} {front back : List (Retained.Event A)} {tx : Retained.Tx A}
+
+/-- The replayed occurrence supplies the lookup, including undo and erasure.
+No current result, grant, or read success is needed to exclude an append. -/
+theorem installed_retry
+    (installed : replay src base chunks = some out)
+    (splitEvents : events chunks = front ++ .tx tx :: back)
+    (fresh : (front.foldl Directory.step base.2).permits (.tx tx))
+    (input : Multi.Record.Input V A) (slot : input.turn.request.slot = tx.request.slot) :
+    input.append? out.2.resumeState = none ∧
+    Retained.judge out.2.resumeState input.turn =
+      if input.turn.pending.any (Retained.joins input.turn.request.slot) then .join
+      else if Retained.reached out.2.floor input.turn.request.slot.horizon then .answer .expired
+      else if !input.turn.ready out.2.resumeState then .unavailable
+      else if Retained.lapsed out.2.floor input.turn.request.slot tx.time input.turn.retention
+        then .answer .expired
+      else if back.any (masks tx) then .answer (.unverifiable tx.pos)
+      else if input.turn.request = tx.request then .answer (.original tx.pos tx.decision)
+      else .answer .conflict := by
+  have hit := installed_row installed splitEvents fresh
+  rw [← slot] at hit
+  refine ⟨out.2.occupied_no_append input _ hit, ?_⟩
+  rw [out.2.occupied_judge input.turn _ hit]
+  cases back.any (masks tx) <;> rfl
+
+/-- At birth, the ordered event fold supplies the predecessor guard.
+The occurrence can be in any packet and may already be masked. -/
+theorem full_no_append
+    (installed : full src chunks = some out)
+    (legal : orderedEvents (Retained.project []) (events chunks))
+    (member : Retained.Event.tx tx ∈ events chunks)
+    (input : Multi.Record.Input V A) (slot : input.turn.request.slot = tx.request.slot) :
+    input.append? out.2.resumeState = none := by
+  obtain ⟨before, after, splitEvents⟩ := List.append_of_mem member
+  rw [splitEvents] at legal
+  have rest := ((ordered_append _ before (.tx tx :: after)).mp legal).2
+  change Retained.admissible (Retained.project before) tx.request.slot ∧ _ at rest
+  have fresh : (before.foldl Directory.step (directory (Retained.project []))).permits (.tx tx) := by
+    rw [directory_suffix _ (coherent []), directory_permits]
+    exact rest.1
+  unfold full at installed
+  exact (installed_retry installed splitEvents fresh input slot).1
+
+open DurableOutcome in
+/-- Compare the typed StoredReceipt projection with the installed symbolic
+judgment for direct Submit. Agreement needs separation only for this pair,
+and only when the two requests differ. No inversion of the digest. -/
+theorem stored_retry_iff
+    (installed : replay src base chunks = some out)
+    (splitEvents : events chunks = front ++ .tx tx :: back)
+    (fresh : (front.foldl Directory.step base.2).permits (.tx tx))
+    (input : Multi.Record.Input V A) (slot : input.turn.request.slot = tx.request.slot)
+    (alone : input.turn.pending.any (Retained.joins input.turn.request.slot) = false)
+    (ready : input.turn.ready out.2.resumeState = true)
+    (live : Retained.reached out.2.floor input.turn.request.slot.horizon = false)
+    (held : Retained.lapsed out.2.floor input.turn.request.slot tx.time input.turn.retention = false)
+    (visible : back.any (masks tx) = false) (c : Retained.RetryCodec)
+    (wire : RecordFields A)
+    (decoded : decodeRecord aligned wire = some (tx, Retained.submitFingerprint c tx.request, none)) :
+    (recover aligned input.turn.request.slot tx.pos tx.time wire).map
+        (fun b => Retained.Verdict.answer (b.retry (Retained.submitFingerprint c input.turn.request))) =
+      some (Retained.judge out.2.resumeState input.turn) ↔
+    (input.turn.request ≠ tx.request →
+      Retained.submitFingerprint c input.turn.request ≠ Retained.submitFingerprint c tx.request) := by
+  have verdict := (installed_retry installed splitEvents fresh input slot).2
+  rw [alone, live, ready, held, visible] at verdict
+  rw [← Retained.comparison_iff (Retained.submitFingerprint c) tx input.turn.request slot,
+    verdict, slot]
+  have opened : recover aligned tx.request.slot tx.pos tx.time wire =
+      some (Body.ofTx tx (Retained.submitFingerprint c tx.request) none none) := by
+    unfold recover stage
+    rw [decoded]
+    exact stored_roundtrip tx _ none none aligned rfl rfl
+  rw [opened]
+  by_cases same : input.turn.request = tx.request <;>
+    simp [Body.retry, Body.compare, Body.ofTx, Retained.compareFingerprint,
+      Retained.compareBody, same, eq_comm]
+
+end ReceiptReplay
+
+#print axioms ReceiptReplay.installed_retry
+#print axioms ReceiptReplay.full_no_append
+#print axioms ReceiptReplay.stored_retry_iff
 #print axioms Directory.retry_ready
 #print axioms Directory.occupied_judge
 #print axioms Directory.occupied_no_append
