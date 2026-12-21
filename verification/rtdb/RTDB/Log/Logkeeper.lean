@@ -1130,6 +1130,62 @@ theorem Timeline.recorded (line : Timeline H d0 key states)
       exact hn
     exact (kept (expected.atPos + n) (by omega)).trans (ev.logMatchesEncrypted n hn)
 
+/-- Even if the writer never records the advance, the verified reports
+already locate the packet in the logical journal. Recording changes facts,
+not the installation, log or accepted prefixes used below. Only a declared
+loss removes such a position from the journal, independently of access. -/
+theorem Timeline.packet_journal (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
+    (next : Prefix H d0 key (recordBatch (states i) expected acks))
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+      (recordBatch (states i) expected acks) next.tenure next.sync clock expected inputs batch
+      links acks (writerFact (states i) expected acks)) :
+    (Nonempty (VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+      (states j) (line.prefixAt j).tenure (line.prefixAt j).sync clock
+      expected inputs batch links acks (writerFact (states i) expected acks)) ↔
+      writerFact (states i) expected acks ∈ (states j).facts) ∧
+    ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+      ∃ h : p - expected.atPos < inputs.length,
+        ((journal (states j)).history[p-1]? =
+            some (sealPayload p (inputs[p - expected.atPos]'h).message) ∧
+          ∀ loss, (states j).lost expected.segment = some loss → p ≤ loss.through) ∨
+        (∃ loss, (states j).lost expected.segment = some loss ∧ loss.through < p ∧
+          (journal (states j)).head = loss.through ∧
+          (journal (states j)).history[p-1]? = none) := by
+  refine ⟨line.recorded inj le next ev, ?_⟩
+  intro p lo hi
+  have reach := (line.prefixAt i).rooted.syncTrace.reachable
+  have run := (line.interval le).steps
+  have later := run.reachable reach
+  let ack := ev.toOperationAckBinding p lo hi
+  obtain ⟨t, installed⟩ := ack.installed inj
+  have sent : (states i).installed expected.segment = some t := installed
+  have positive : 0 < p := ack.pos_pos
+  obtain ⟨committed, _, ⟨h, bytes⟩, _⟩ :=
+    ev.interior_record_and_commitment inj collisionFree lo hi
+  have effective : Committed (states i) expected.segment p := committed
+  refine ⟨h, ?_⟩
+  rcases replacement_outcome inj reach sent effective positive run with
+    ⟨same, bound⟩ | ⟨loss, lost, short, _⟩
+  · have covered : p ≤ (journal (states j)).head := by
+      rcases journal_committed inj later (run.keeps_installed sent)
+        (run.keeps_commit inj reach effective) with inside | ⟨loss, lost, _, short⟩
+      · exact inside
+      · exact False.elim (Nat.not_lt_of_ge (bound loss lost) short)
+    refine .inl ⟨?_, bound⟩
+    unfold View.head at covered
+    have inside : p - 1 < (journal (states j)).history.length := by omega
+    rw [List.getElem?_eq_getElem inside]
+    have exactBytes : history (states j) p = sealPayload p (inputs[p - expected.atPos]'h).message :=
+      same.trans bytes
+    simp [journal, view, Nat.sub_add_cancel positive, exactBytes]
+  · have cut := journal_loss (reachable_inv inj later) lost
+    refine .inr ⟨loss, lost, short, cut, List.getElem?_eq_none ?_⟩
+    unfold View.head at cut
+    omega
+
 /-- At every continuation the original roster still defines durability.
 The writer acknowledges only the packet end. Every interior has its own
 sync quorum, even if a subsequent declaration cuts the packet in two.

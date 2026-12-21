@@ -29,6 +29,8 @@
 -- A later completed head covers the recorded end, but its logical history identifies bytes only through the surviving cut.
 -- Neither a missing settlement read nor a loss verdict releases the retained packet.
 -- A split loss blocks release of the whole verified packet, including when its first position survives.
+-- The logical journal can already contain the packet before the writer records its fact.
+-- Loss removes exactly the positions beyond its cut from that journal, independently of present read access.
 
 -- Only clones of one seat share a long poll.
 -- Reseating detaches all earlier notifications and uses the new verifier for replication, while a cold log uses its installed profile.
