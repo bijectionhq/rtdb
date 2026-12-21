@@ -562,6 +562,67 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
   rw [counted] at quorum
   exact ⟨quorum, committed, synced, cancelled, interrupted, delivered⟩
 
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Keeper.Checkpoint
+  _root_.Logkeeper.Ideal.WalNamespace _root_.Logkeeper.Ideal.WalRestart
+  _root_.Logkeeper.WalPrefix in
+/-- Keep the reporting queue and ticket under the same existential.
+A selected manifest can consume that ticket through the checkpoint or read it from a retained file.
+The physical projection of the completed groups into this file remains an input. -/
+theorem Reported3.selected {encode : Nat → SignedAcceptance (List R) → List UInt8}
+    (reported : Reported3 row encode) {a : SignedAcceptance (List R)}
+    (voter : a ∈ reports (batch3 row)) :
+    let b := batch3 row
+    let g := Receipt.pairFlight (stamp b 1) (stamp b 2) encode a.keeper
+    let sent := encode 1 a
+    ∃ (t : Nat) (q : Queue) (i : Nat),
+      ((line row).prefixAt 12).sync ⟨1, 2, [row 2, row 1]⟩ a.keeper = some t ∧ t < fact3.time ∧
+      q.origin = a.keeper ∧ q.durable ≤ i ∧ g.visible[i - q.durable]? = some sent ∧
+      let out := q.finishFlight g
+      Receipt.Ordered 1 sent i out ∧ i + 1 ≤ out.durable ∧
+      ∀ {State : Type} (f : Segment State) {initialEnd : Nat} {prior : List Nat},
+        Frames (readTicket f.codec f.old) 24 prior initialEnd →
+        f.cut = frameEnd initialEnd (Receipt.bodies out 0) (out.durable - 0) →
+        f.cut ≤ f.codec.extent →
+        f.synced = ticketNotes f.codec prior (Receipt.bodies out 0) (out.durable - 0) →
+        Receipt.Writes out 0 initialEnd f.codec f.old →
+        ∀ {files directory : List (Segment State)}, f ∈ files →
+          files.Pairwise (fun x y => x.codec.generation < y.codec.generation) →
+          ∀ {base : NamedCut} {visible readback : Option NamedCut} {barrier : ParentResult},
+            stabilized visible barrier readback = some base →
+            retained base.bounds.1 directory = retained base.bounds.1 files →
+            protectedWrites (retained base.bounds.1 files) →
+            ∀ {isFloor : Nat → Bool} {rootEnd : Nat × Nat} {heads : List SelectedHead}
+              {priorRepair : Option (NamedCut × Nat × Nat)}
+              {returned : Option (NamedCut × (Nat × Nat) × List SelectedHead)} {opened : List Nat},
+              reopenSelected isFloor base rootEnd heads priorRepair returned directory = some opened →
+              barrier = .returned ∧ rootEnd.2 = base.predecessorEnd ∧
+              ((f ∈ covered base.bounds.1 files ∧ (installedBodies f)[prior.length + i]? = some sent) ∨
+               (f ∈ retained base.bounds.1 directory ∧
+                 Receipt.bodyAt f.codec f.disk (prior.length + i) 24 = some sent)) := by
+  intro b g sent
+  obtain ⟨t, sync, early, q, i, push, active, moved, countedVote, owns⟩ :=
+    reported.2.2.1 a voter
+  obtain ⟨staged, _, _, _, body, got⟩ := push.reported_member active moved countedVote
+  have ordered := push.later (finish_step (b := g) staged active moved)
+  have released : i + 1 ≤ (q.finishFlight g).durable := by
+    unfold learned at got
+    split at got
+    · rename_i h
+      exact ((_root_.Logkeeper.Keeper.GroupCommit.reply_iff_release
+        (reach_inv ordered.position.1).durable_le).mp h.2).2.2.1
+    · contradiction
+  refine ⟨t, q, i, sync, early, (Prod.mk.inj owns).1,
+    (Receipt.reports_iff.mp countedVote).2.1, body, ordered, released, ?_⟩
+  intro State f initialEnd prior earlier cut extent notes writes files directory member sorted
+    base visible readback barrier pin names protectedFiles isFloor rootEnd heads priorRepair
+    returned opened ok
+  obtain ⟨parent, link, _, _, located⟩ := Receipt.Ordered.selected_member f
+    (seg := 1) (sent := sent) (q := q.finishFlight g) (priorTickets := 0) (n := i)
+    (by rw [Nat.zero_add]; exact ordered)
+    earlier cut extent notes writes (by rw [Nat.zero_add]; exact released)
+    member sorted pin names protectedFiles ok
+  exact ⟨parent, link, located⟩
+
 end Packets
 
 /-- The later observation can still select the old writer occurrence.
