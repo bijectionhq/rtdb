@@ -32,7 +32,7 @@ theorem ReplayAtNine.state {w : Schedule.W} (h : ReplayAtNine w) : w.rs = writer
   rw [h.base, h.entries] at observed
   exact Option.some.inj (observed.symm.trans pending.2.1)
 
-def atNine (h : ReplayAtNine (x.occupant 9 db ⟨0, 2⟩ 2))
+theorem atNine (h : ReplayAtNine (x.occupant 9 db ⟨0, 2⟩ 2))
     (current : Eligible (x.grants 9) db ⟨0, 2⟩ 2)
     (serving : (x.occupant 9 db ⟨0, 2⟩ 2).phase = .serving) : Live x db 0 :=
   ⟨current, serving, (congrArg Schedule.RS.lsn h.state).trans writer_tip⟩
@@ -40,7 +40,7 @@ def atNine (h : ReplayAtNine (x.occupant 9 db ⟨0, 2⟩ 2))
 /-- Apply the handler on the sampled occupant, preserving all other writer fields.
     The file here is the one-table projection. Admission of its actual object
     and the lease, catalog and erasure checks remain with the upload owner. -/
-theorem batches {w : Schedule.W} (h : ReplayAtNine w) (serving : w.phase = .serving) :
+theorem ReplayAtNine.batches {w : Schedule.W} (h : ReplayAtNine w) (serving : w.phase = .serving) :
     Schedule.Appends w (.file .batches) ∧
     (Schedule.advance w (.file .batches)).rs = Schedule.absorb writer.rs (.file .batches) ∧
     w.rs.cut = some ⟨selected.stop, recovered.stamp, true⟩ := by
@@ -123,7 +123,7 @@ theorem reserved (row : Nat → Packet V) (first : Packet V) (data : Core.Framed
   intro seat r s
   obtain ⟨batch, settled⟩ := decision parsed key version time answer
   obtain ⟨ack, records, _, next⟩ := throughB row first (some data) prior control batch
-  obtain ⟨appends, _, cut⟩ := batches h serving
+  obtain ⟨appends, _, cut⟩ := h.batches serving
   exact ⟨won.leased, (opening row).2.2, ack, records, r.next.trans next.symm,
     by rw [settled]; exact r.held, h.state, appends, cut, current.publication⟩
 
@@ -140,7 +140,7 @@ theorem commit {digest : Nat} (job : TableCommit.First digest)
   have current : Eligible (x.grants 9) job.work.db ⟨0, 2⟩ 2 := by
     rw [grant]
     exact job.work.grant
-  refine ⟨atNine h current serving, h.state, (batches h serving).1, ?_⟩
+  refine ⟨atNine h current serving, h.state, (h.batches serving).1, ?_⟩
   rw [TableCommit.Work.prepared]
   have first := job.committed
   rw [TableCommit.Work.prepared] at first

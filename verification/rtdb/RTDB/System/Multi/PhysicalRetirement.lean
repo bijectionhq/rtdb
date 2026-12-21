@@ -299,6 +299,20 @@ theorem repair_frame :
     history t = history s ∧ t.installed = s.installed ∧ t.gen = s.gen :=
   repair_fixed row boundary b suffix 12
 
+/-- The last repair acceptance records the writer's reported tip, even
+though the repairing member has received only positions through eighteen. -/
+theorem repair_observed :
+    (repair18 row boundary b suffix).cseen 3 2 = 22 := by
+  have reached : Reachable HistoryA.hash [] (controlState row boundary b suffix 22) :=
+    ((SuccessorRun.readyAt row boundary b suffix 8 (Nat.le_refl _)).steps
+      HistoryA.hash [] suffix 14 (by decide)).reachable (SuccessorRun.reachable row boundary b)
+  have before := (repair_prefix row boundary b suffix 11 (by decide)).1.reachable reached
+  have observed (t : Sys Nat Nat R Nat) (reach : Reachable HistoryA.hash [] t)
+      (commit : t.wcommit 2 = 22) :
+      (_root_.Logkeeper.ControlPackets.accept t 2 3 18).cseen 3 2 = 22 :=
+    (Nat.max_eq_right ((reachable_inv HistoryA.inj reach).cseen_le 3 2)).trans commit
+  exact observed (repair row boundary b suffix 11) before rfl
+
 theorem repair_steps :
     Steps HistoryA.hash [] (controlState row boundary b suffix 22)
       (repair18 row boundary b suffix) :=
