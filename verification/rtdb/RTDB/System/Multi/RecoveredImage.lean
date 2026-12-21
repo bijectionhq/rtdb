@@ -3453,7 +3453,7 @@ theorem serial_reserve_reachable :
       (a b : Retained.Tx (Option Int64)) (trace : List (Action (Option Int64))),
       Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items] (initialA items) ∧
       Binding store ∧
-      Multi.Record.ReserveInputs source.producer (Retained.project []) 2 cell encode [items].flatten ∧
+      Nonempty (Multi.Record.ReserveInputs source.producer (Retained.project []) 2 cell encode [items].flatten) ∧
       Execution.Concurrent.Valid trace ∧ Execution.Concurrent.events trace = events [items] ∧
       events [items] = [.tx a, .tx b] ∧ a.request.slot ≠ b.request.slot ∧
       a.decision = .applied (some 1) ∧ b.decision = .applied none ∧
@@ -3493,7 +3493,9 @@ theorem serial_reserve_reachable :
   have placed : Placement (HistoryA.line Multi.Record.ExampleA.row) source store 0 3 [items]
       (initialA items) := .next .birth page rfl
   have route : Multi.Record.ReserveInputs producer (Retained.project []) 2 cell encode items := by
-    refine ⟨1, 2, fun _ pred _ _ => .ok (some (if pred.pos = 40 then 2 else 1)), by decide, ?_⟩
+    refine ⟨1, 2, (fun key => if key = 1 then some (.inl ()) else
+      if key = 2 then some (.inr (cell.table, cell.iid)) else none),
+      rfl, rfl, fun _ pred _ _ => .ok (some (if pred.pos = 40 then 2 else 1)), ?_⟩
     intro left tx ops right input split issued
     cases left with
     | nil => simp [items] at split
@@ -3506,7 +3508,7 @@ theorem serial_reserve_reachable :
         change some one = some input at issued
         cases issued
         refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
-        · intro value opened
+        · intro key value _ opened
           cases opened
           rfl
         · intro r found _ _
@@ -3522,7 +3524,7 @@ theorem serial_reserve_reachable :
           change some two = some input at issued
           cases issued
           refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
-          · intro value opened
+          · intro key value _ opened
             cases opened
             rfl
           · intro r found _ _
@@ -3546,7 +3548,7 @@ theorem serial_reserve_reachable :
   have race := placed.serial_reserve binding (cell := cell) (encode := encode)
     (by simpa using route) lifecycle rfl (front := []) (middle := []) (tail := [])
     (first := a) (second := b) rfl (by simp)
-  exact ⟨source, store, items, cell, encode, a, b, trace, placed, binding, by simpa using route,
+  exact ⟨source, store, items, cell, encode, a, b, trace, placed, binding, ⟨by simpa using route⟩,
     lifecycle, rfl, rfl, (by decide : (req 2).slot ≠ (req 3).slot), race.1, race.2.1,
     by simp [trace], by simp [trace], by simp [trace], rfl, rfl⟩
 
