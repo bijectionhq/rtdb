@@ -205,5 +205,38 @@ theorem scoped_close (same : r.gates.db = session) (fresh : Core.Incarnation)
   exact ⟨grant.publication, cessation.2.2.2.1, path.release, path.releasedBound,
     fun f input => (files f input).1, (path.successor (by decide) fresh).2.2.2.2.1⟩
 
+def successorSession : Core.Incarnation := ⟨Vector.replicate 32 8⟩
+
+def resumed := ceased ++ [cas 15 7 22 (.trimReplica 18),
+  cas 16 8 22 (.session successorSession (.register ⟨9, [⟨18, none⟩]⟩)),
+  Observation.localSlot "ordinary" ⟨17, ⟨successorSession, 2⟩, .admitSlot, some ⟨9, 18⟩⟩]
+
+/-- The same samples as the two table commits, extended through the
+rewrite attempt. No inference from eligibility to a delivered edit.
+The acquisition in survivors alone is a replay projection only. -/
+theorem fresh_reader (same : r.gates.db = session)
+    (continued : ∀ i, 7 ≤ i → i ≤ 9 → ServingAuthority.Live r.gates.samples r.gates.db i) :
+    let image := Core.ObjectName.mk session 18
+    (∀ i, i ≤ 9 → ServingAuthority.Live r.gates.samples r.gates.db i) ∧
+    successorSession ≠ session ∧ Native.verifyLedger resumed = .ok () ∧
+    (∀ f ∈ required (MultiRoot.catalog r), f ∉ required (replacement r codec)) ∧
+    Reclaim.apply (installed image 11 18 22) none
+      (.retain (.session successorSession) 2 (replayTarget 11)) = .error .belowFloor ∧
+    ∃ next, Reclaim.apply (installed image 11 18 22) none
+      (.retain (.session successorSession) 2 (replayTarget 18)) = .ok next ∧
+      next.live 2 ⟨.session successorSession, replayTarget 18⟩ ∧
+      next.reach (.obj image) ∧ ∀ p, 18 < p → p ≤ 22 → next.reach (.pos p) := by
+  intro image
+  have live := continued 9 (by decide) (Nat.le_refl _)
+  obtain ⟨_, _, _, _, files, refused⟩ :=
+    scoped_close r codec same successorSession (r.gates.samples.grants 18) live.eligible
+  obtain ⟨_, _, _, _, _, next, take, _, _, _, held, reached, _, tail⟩ :=
+    (handoff session).successor (by decide) successorSession
+  refine ⟨?_, by decide, rfl, files, refused, next, take, held, reached, tail⟩
+  intro i hi
+  by_cases early : i < 7
+  · exact r.gates.through i early
+  · exact continued i (Nat.le_of_not_gt early) hi
+
 end
 end RTDB.System.Multi.RewriteDrain
