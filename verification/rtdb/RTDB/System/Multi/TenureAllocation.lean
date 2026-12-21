@@ -232,7 +232,7 @@ theorem grantPair {D V : Type} {H : D → R → D} {d0 : D}
     have mono := proposal_monotone run ordered
     rw [atIssue] at mono
     obtain ⟨same, _, legal⟩ := (run.next j).emitted_claim_ticket claim
-    have empty : Allocation.proposals issued = 0 := by omega
+    have empty : Allocation.proposals issued = 0 := Nat.succ.inj (spent.trans last)
     unfold Allocation.proposals at empty
     omega
 
