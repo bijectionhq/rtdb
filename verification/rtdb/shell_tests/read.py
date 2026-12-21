@@ -188,7 +188,7 @@ class ReadShellTests(ShellCase):
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
             ("only actual readable nonredacted events project stored admission",
-             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete)", "visible"),
+             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete | AdapterChange::ErasedRemoval)", "visible"),
             ("the feed exposes exact admission only when the selected event remains visible",
              "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
             ("erased address markers never read stored admission",

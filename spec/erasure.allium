@@ -141,6 +141,8 @@ entity MaskedVersion {
     -- A delete's units find it for an erasure and never let a read skip its page.
     -- Every consumer keeps a masked version in its row's order; only an erase of the whole entity removes versions from that order.
     -- A change feed shows a masked delete at its own position as an id-only erasure to a reader of an image it ended.
+    -- A delete that also ended a masked image is shown the same way to an unrestricted reader of another image it ended.
+    -- A scoped reader sees the delete over only the images it reads, so the feed never tells it of a masked one.
     version: ErasedVersion
     slot: Slot
     value_readable: Boolean

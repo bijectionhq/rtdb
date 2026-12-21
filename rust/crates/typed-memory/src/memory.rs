@@ -1612,7 +1612,7 @@ impl StoredChange {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
-        let (mut change, ended) = self.masked(erased, admitted);
+        let (mut change, ended) = self.masked(erased, access == RowAccess::All, admitted);
         let visible = match &change.action {
             ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility),
             ChangeAction::Put(row) => admitted(row),
@@ -1629,7 +1629,10 @@ impl StoredChange {
 
     /// The change under the closed units, and whether it names a masked removal to a reader of an image it ended.
     /// A masked removal names its row only to such a reader, who otherwise would hold the row as live.
-    fn masked(&self, erased: &BTreeSet<UnitDigest>, admitted: impl Fn(&Row) -> bool) -> (RowChange<&Row>, bool) {
+    /// A scoped reader keeps the plain delete over the images it reads: only an unrestricted one learns of a masked image.
+    fn masked(
+        &self, erased: &BTreeSet<UnitDigest>, unrestricted: bool, admitted: impl Fn(&Row) -> bool,
+    ) -> (RowChange<&Row>, bool) {
         let mut change = self.change.as_ref();
         if let ChangeAction::InstantSeries(edit) = &mut change.action {
             rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
@@ -1642,15 +1645,14 @@ impl StoredChange {
             ChangeAction::Delete => {
                 let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
                 change.before.retain(|row| !row_erased(row, erased));
-                if self.removal.masked || !self.removal.units.is_disjoint(erased) {
+                let masks_delete = self.removal.masked || !self.removal.units.is_disjoint(erased);
+                if masks_delete || masks_image {
                     let ended = change.before.iter().any(|row| admitted(row));
-                    change.action = if ended { ChangeAction::Erased } else { ChangeAction::ErasedAddress };
-                    change.before.clear();
+                    if masks_delete || unrestricted || !ended {
+                        change.action = if ended { ChangeAction::Erased } else { ChangeAction::ErasedAddress };
+                        change.before.clear();
+                    }
                     return (change, ended);
-                }
-                if masks_image {
-                    change.action = ChangeAction::ErasedAddress;
-                    change.before.clear();
                 }
             }
             _ => change.before.retain(|row| !row_erased(row, erased)),

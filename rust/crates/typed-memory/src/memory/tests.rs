@@ -6199,6 +6199,47 @@ fn a_masked_prior_cannot_prove_a_projected_insertion_even_after_purge() {
 }
 
 #[test]
+fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
+    use rtdb_typed::submit::Instant;
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.valid_mode = (true).into();
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    for (time, text, unit, from, to) in [(2, "masked", &b"unit/erase"[..], 1, 20), (3, "kept", &b"unit/keep"[..], 20, 40)] {
+        let Mutation::Put { table: written, mut row } = put(1, text, unit) else { panic!("a put") };
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        apply(&mut db, time, vec![Mutation::Put { table: written, row }]);
+    }
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() }]);
+    let scoped = |place: &[u8]| ReaderScope::scoped(LabelScope { read: BTreeSet::from([place.to_vec()]), ..LabelScope::default() });
+    let removal = |db: &MemoryDatabase, scope: &ReaderScope| {
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Full };
+        let Changes::Page { groups, .. } = db.changes(
+            ChangeCursor::Commit(Version(3)), Some(4), ChangeLimits::default(), &selection, scope,
+        ).unwrap() else { panic!("a change page") };
+        groups.iter().flat_map(|group| group.events.iter().map(|event| {
+            let bodies = event.change.before.iter().map(|row| row.columns["body"].clone()).collect::<Vec<_>>();
+            (event.change.action.clone(), event.change.id.clone(), bodies)
+        })).collect::<Vec<_>>()
+    };
+    let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [9; 32], hold: None });
+
+    apply(&mut db, 5, vec![erase(b"unit/erase")]);
+    for purged in [false, true] {
+        if purged { db.purge(Timestamp(6)).unwrap(); }
+        assert_eq!(removal(&db, &ReaderScope::Unrestricted), [(ChangeAction::Erased, vec![1], vec![])]);
+        assert_eq!(removal(&db, &scoped(b"one")), [(ChangeAction::Delete, vec![1], vec![Value::Utf8("kept".into())])]);
+        assert!(removal(&db, &scoped(b"two")).is_empty());
+    }
+    apply(&mut db, 7, vec![erase(b"unit/keep")]);
+    assert_eq!(removal(&db, &ReaderScope::Unrestricted), [(ChangeAction::ErasedAddress, vec![], vec![])]);
+    assert!(removal(&db, &scoped(b"one")).is_empty());
+}
+
+#[test]
 fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
     use rtdb_typed::changes::lanes::Lane;
     use rtdb_value::{labels::LabelScope};

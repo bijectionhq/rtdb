@@ -1318,3 +1318,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - fix(log): reject unclaimable positions before a split append.
   Empty input, gaps, endpoint exhaustion beyond the first group and the largest valid final group await `cargo test --locked -p rtdb-log --lib keeper_limits_`.
   The handoff to the verified loop awaits `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_group_ranges_are_validated_before_the_first_send`.
+- fix(erasure): name a removal to a reader of a slice it ended beside a masked one.
+  Native cases await `cargo test --locked -p rtdb-database --lib a_removal_over_a_masked_and_a_readable_slice` and `cargo test --locked -p rtdb-typed-memory --lib a_removal_over_a_masked_and_a_readable_slice`.
+  The admission mutant awaits `cd verification/rtdb && python3 -B -m unittest shell_tests.read`; its law pattern in `shells/authz-feed-admission.json` had already drifted from the shipped projection elsewhere and is changed only where this commit moves it.

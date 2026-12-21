@@ -40,7 +40,7 @@ pub enum AdapterChange {
     ErasedImage,
     /// A delete whose event or predecessor was erased. The storage key is used only to route the receipt.
     ErasedDelete,
-    /// A delete whose own evidence was erased, over an image this reader could read.
+    /// A delete whose own evidence or an image it ended was erased, over another image this reader can read.
     /// It names the row so that a replay ends it at the removal's own position.
     ErasedRemoval,
     /// An erase of `[key, end)`: of the key alone, or with no key and no end of the whole table.
@@ -1118,6 +1118,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells));
                 }
                 visible |= deleting && !before.is_empty();
+            } else if images.readable.iter().any(|(_, image)| image.is_some()) {
+                // This reader still reads a slice that ended here, so it must learn which row ended.
+                change = AdapterChange::ErasedRemoval;
+                visible = true;
             } else {
                 change = AdapterChange::ErasedDelete;
                 visible = admits_marker();
@@ -1136,7 +1140,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 visible = true;
             }
         }
-        let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete))
+        let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete | AdapterChange::ErasedRemoval))
             .then_some(event.admission.as_ref()).flatten();
         if let Some(admission) = admission { budget.charge(admission.encoded().len() as u64)?; }
         let admission = admission.cloned();
@@ -1793,6 +1797,60 @@ mod tests {
             let [touch] = touches.as_slice() else { panic!("the delete receipt") };
             assert_eq!((touch.at, &touch.key, &touch.change, touch.visible), (2, &key, &change, visible));
             assert!(touch.before.is_empty() && touch.admission.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_removal_over_a_masked_and_a_readable_slice_names_its_row_to_the_reader_of_the_readable_one() {
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
+        use rtdb_value::{labels::LabelScope, position::TxId, time::EventPosition as RowPosition};
+
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("sys", "held");
+        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let row = |version, valid_time, operation| StoredEvent {
+            admission: Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap()),
+            position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
+            origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
+            system_from: Timestamp(50), valid_time, recency: None, operation,
+        };
+        let put = || StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))]));
+        let slice = |from, to| Interval::from_micros(from, to).unwrap();
+        let events = [
+            row(3, Interval::ALL, StoredOperation::DELETE), row(2, slice(20, 40), put()), row(1, slice(1, 20), put()),
+        ];
+        let key = row_key(b"queue", b"job");
+        let scoped = |label| ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![label]]), ..LabelScope::default() });
+        for (erased, scope, change, visible, before) in [
+            (&[][..], ReaderScope::Unrestricted, AdapterChange::Delete, true, 2),
+            (&[1][..], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
+            (&[2][..], ReaderScope::Unrestricted, AdapterChange::ErasedRemoval, true, 0),
+            (&[1][..], scoped(7), AdapterChange::Delete, true, 1),
+            (&[1][..], scoped(8), AdapterChange::Delete, false, 0),
+            (&[1, 2][..], ReaderScope::Unrestricted, AdapterChange::ErasedDelete, true, 0),
+        ] {
+            let mut masks = LineageErasures::default();
+            for &version in erased {
+                masks.erase_version(&table, Iid([1; 16]), EraseMark { time: Timestamp(50), version, ordinal: 1 }, (Timestamp(60), 4));
+            }
+            let head = CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)));
+            let request = AdapterChangesRequest {
+                columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
+                pinned_rows: Default::default(), scan_events: None, through: Some(3), scope,
+            };
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let mut touches = Vec::new();
+            project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
+                &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
+                3, &|at| at == 3, &|_| false, &|_, _| true,
+                &|_| async { Ok(Timestamp(50)) }, &mut touches,
+            ).await.unwrap();
+            let [touch] = touches.as_slice() else { panic!("the delete receipt") };
+            assert_eq!((touch.at, &touch.key, &touch.change, touch.visible, touch.before.len()), (3, &key, &change, visible, before));
+            assert_eq!(touch.admission.is_some(), visible && change == AdapterChange::Delete);
+            assert!(!touch.masked_before && touch.transition_cut.is_none());
         }
     }
 
