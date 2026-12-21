@@ -4,7 +4,7 @@
 //! time or budget type, and walks no ordered-collection range. Opaque readers, successors and hold deadlines
 //! are type parameters. Callers project evidence and translate verdicts:
 //! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
-//! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s publication scan and own-root withholding,
+//! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s checkpoint selection and root verdict,
 //! [`crate::disposal::retention_hold_active`],
 //! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
 //!
@@ -142,6 +142,69 @@ pub(crate) open spec fn latest_anchor(
     }
     &&& forall|i: int| #[trigger] candidate(points, publications, claims, roots, floor, i)
         ==> (anchor matches Some(at) && i <= at)
+}
+
+pub(crate) open spec fn replaced(point: RootPoint, through: u64, replacement: Option<Replacement>) -> bool {
+    replacement matches Some(r) && (if point.birth_or_empty { r.materialized_birth } else { through < r.through })
+}
+
+pub(crate) open spec fn independent_hold(holds: RootHolds) -> bool {
+    holds.registered || holds.fork || holds.birth || holds.pinned || holds.claimed
+}
+
+/// A deletion requires discharge of both independent and local obligations.
+/// Supersession releases only the predecessor and restore obligations.
+pub(crate) open spec fn root_may_retire(
+    policy: RootRetention, index: usize, point: RootPoint, through: u64, replacement: Option<Replacement>,
+    holds: RootHolds,
+) -> bool {
+    &&& !independent_hold(holds)
+    &&& policy.withheld || (policy.published matches Some(w)
+        && index < w.newest
+        && (replaced(point, through, replacement)
+            || (!(w.previous matches Some(p) && p <= index)
+                && policy.anchor != Some(index)
+                && covered_by(point, policy.floor))))
+}
+
+/// Reason precedence is observable separately from the permission bit.
+/// Start with restore coverage, then layer independent custody and the
+/// failover window. The checked replacement affects only local coverage.
+pub(crate) open spec fn root_reason(
+    policy: RootRetention, index: usize, point: RootPoint, through: u64,
+    replacement: Option<Replacement>, holds: RootHolds,
+) -> RootDecision {
+    let own = !policy.withheld && !replaced(point, through, replacement);
+    let restore = if !own {
+        RootDecision::Delete
+    } else if policy.anchor == Some(index) {
+        RootDecision::RestorableFloor
+    } else if covered_by(point, policy.floor) {
+        RootDecision::Delete
+    } else if point.time matches Some(t) && (policy.floor.hold matches Some(h) && t > h) {
+        RootDecision::ScopedHold
+    } else if point.time matches Some(t) && (policy.floor.pin matches Some(p) && t > p) {
+        RootDecision::Pinned
+    } else {
+        RootDecision::RestorableFloor
+    };
+    let protected = if holds.registered { RootDecision::RegisteredRoot }
+        else if holds.fork { RootDecision::ForkEdge }
+        else if holds.birth { RootDecision::BirthReference }
+        else if holds.pinned { RootDecision::Pinned }
+        else if holds.claimed { RootDecision::LiveClaim }
+        else { restore };
+    if policy.withheld {
+        protected
+    } else {
+        match policy.published {
+            None => RootDecision::AboveNewestRoot,
+            Some(w) => if index == w.newest { RootDecision::NewestRoot }
+                else if w.newest < index { RootDecision::AboveNewestRoot }
+                else if own && (w.previous matches Some(p) && p <= index) { RootDecision::PreviousRoot }
+                else { protected },
+        }
+    }
 }
 
 /// `claim_collectable`: the end releases every claim; otherwise an older writer epoch (a fork child's birth epoch
@@ -439,7 +502,7 @@ pub(crate) fn below_restorable(point: RootPoint, floor: RestoreFloor) -> bool {
 }
 
 /// Find the last usable restore basis at or below all four bounds.
-/// A root without publication evidence can supply a historical basis
+/// A non-birth checkpoint without publication evidence can supply a basis
 /// only before the oldest known publication and without an upload claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
@@ -475,6 +538,118 @@ pub(crate) fn restore_anchor<H: Fn(usize) -> RootPoint, P: Fn(usize) -> bool, C:
         }
         i -= 1;
     }
+}
+
+/// A single root object in the ordered listing can have several protections.
+/// The verdict records the first applicable reason.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum RootDecision {
+    NewestRoot,
+    PreviousRoot,
+    AboveNewestRoot,
+    RegisteredRoot,
+    ForkEdge,
+    BirthReference,
+    Pinned,
+    LiveClaim,
+    RestorableFloor,
+    ScopedHold,
+    Delete,
+}
+
+impl RootDecision {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (self is Delete),
+    ))]
+    pub fn may_delete(self) -> bool {
+        matches!(self, Self::Delete)
+    }
+}
+
+/// Common recovery obligations for one ranking pass.
+#[derive(Clone, Copy)]
+pub(crate) struct RootRetention {
+    pub published: Option<PublishedRoots>,
+    pub anchor: Option<usize>,
+    pub floor: RestoreFloor,
+    pub withheld: bool,
+}
+
+/// Independent evidence specific to one candidate's identity and key.
+#[derive(Clone, Copy)]
+pub(crate) struct RootHolds {
+    pub registered: bool,
+    pub fork: bool,
+    pub birth: bool,
+    pub pinned: bool,
+    pub claimed: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Replacement {
+    pub through: u64,
+    pub materialized_birth: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        call_requires(inspect, ()),
+        forall|observed: RootHolds| #[trigger] call_ensures(inspect, (), observed) ==> observed == evidence@,
+    ensures
+        (out is Delete) == root_may_retire(policy, index, point, through, replacement, evidence@),
+        out == root_reason(policy, index, point, through, replacement, evidence@),
+))]
+pub(crate) fn rank_root<H: Fn() -> RootHolds>(
+    policy: RootRetention, index: usize, point: RootPoint, through: u64, replacement: Option<Replacement>,
+    inspect: H, #[cfg(verus_keep_ghost)] evidence: Ghost<RootHolds>,
+) -> RootDecision {
+    let superseded = match replacement {
+        None => false,
+        Some(r) if point.birth_or_empty => r.materialized_birth,
+        Some(r) => through < r.through,
+    };
+    if !policy.withheld {
+        let Some(window) = policy.published else { return RootDecision::AboveNewestRoot };
+        if index >= window.newest {
+            return if index == window.newest { RootDecision::NewestRoot } else { RootDecision::AboveNewestRoot };
+        }
+        if !superseded && matches!(window.previous, Some(p) if p <= index) {
+            return RootDecision::PreviousRoot;
+        }
+    }
+
+    let holds = inspect();
+    if holds.registered {
+        return RootDecision::RegisteredRoot;
+    }
+    if holds.fork {
+        return RootDecision::ForkEdge;
+    }
+    if holds.birth {
+        return RootDecision::BirthReference;
+    }
+    if holds.pinned {
+        return RootDecision::Pinned;
+    }
+    if holds.claimed {
+        return RootDecision::LiveClaim;
+    }
+    if !policy.withheld && !superseded {
+        if matches!(policy.anchor, Some(anchor) if anchor == index) {
+            return RootDecision::RestorableFloor;
+        }
+        if !below_restorable(point, policy.floor) {
+            if matches!((point.time, policy.floor.hold), (Some(t), Some(hold)) if t > hold) {
+                return RootDecision::ScopedHold;
+            }
+            if matches!((point.time, policy.floor.pin), (Some(t), Some(pin)) if t > pin) {
+                return RootDecision::Pinned;
+            }
+            return RootDecision::RestorableFloor;
+        }
+    }
+    RootDecision::Delete
 }
 
 /// What holds one upload claim, as the collectability rule sees it.

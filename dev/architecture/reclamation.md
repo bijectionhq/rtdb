@@ -11,6 +11,13 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 `rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
+[`rank_root_objects`](../../rust/crates/reclaim/src/removal.rs) orders a listing by physical position, epoch and key.
+The [production scan](../../rust/crates/reclaim/src/kernel_step.rs) finds the failover window and the latest usable restore anchor under the logical frontier and all time bounds.
+The [Verus laws](../../verification/verus/reclaim_kernel_step/laws.rs) compose these scans with the per-root decision and its deletion bit.
+An independent hold survives a checked ending or replacement.
+The proof assumes stable lookup for each ordered identity, history point and hold.
+Listing completeness, ordering by the caller, the replacement certificate and the collector’s revalidation before physical retirement remain separate obligations.
+
 The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
 The journal and the versioned [ledger image](../../verification/rtdb/RTDB/System/Compose/Resources.lean) record their heads separately.
 The [single-reader projection](../../verification/rtdb/RTDB/System/Multi/LiveProtection.lean) pairs a session registered at zero with replay root one.

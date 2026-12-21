@@ -5,7 +5,8 @@
 // on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
-    RootPoint, RestoreFloor, below_restorable, candidate, restore_anchor,
+    Replacement, RootDecision, RootHolds, RootPoint, RootRetention, RestoreFloor,
+    below_restorable, candidate, rank_root, restore_anchor,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
     index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
@@ -77,6 +78,8 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
 /// anchor. A claimed unpublished upload cannot displace it.
 pub(crate) fn restore_selects_the_latest_usable_checkpoint(
     points: &[RootPoint], published: &[bool], claims: &[bool], floor: RestoreFloor, target: usize,
+    through: u64, replacement: Option<Replacement>, holds: RootHolds,
+    final_retirement: bool, matching_ending: bool,
 )
     requires points@.len() == published@.len() == claims@.len(),
 {
@@ -99,7 +102,7 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
         points[i]
     };
     let window = published_roots(published.len(), is_published, Ghost(published@));
-    if let Some(roots) = window {
+    let anchor = if let Some(roots) = window {
         let anchor = restore_anchor(roots, floor, point_at, is_published, is_claimed,
             Ghost(points@), Ghost(published@), Ghost(claims@));
         if let Some(i) = anchor {
@@ -119,8 +122,46 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
             assert(candidate(points@, published@, claims@, roots, floor, target as int));
             assert(anchor matches Some(i) && target <= i);
         }
+        anchor
     } else {
         assert(forall|i: int| 0 <= i < published@.len() ==> !#[trigger] published@[i]);
+        None
+    };
+    if target < points.len() {
+        let withheld = own_roots_withheld(final_retirement, matching_ending);
+        let policy = RootRetention { published: window, anchor, floor, withheld };
+        let observed = RootHolds { claimed: claims[target], ..holds };
+        let inspect = || -> (out: RootHolds)
+            ensures out == observed,
+        {
+            observed
+        };
+        let point = points[target];
+        let decision = rank_root(policy, target, point, through, replacement, inspect, Ghost(observed));
+        let delete = decision.may_delete();
+        if delete {
+            assert(!holds.registered && !holds.fork && !holds.birth && !holds.pinned && !claims@[target as int]);
+            if !final_retirement || !matching_ending {
+                assert(window matches Some(w) && target < w.newest);
+                let w = window.unwrap();
+                if (matches!(anchor, Some(a) if target == a)
+                    || matches!(w.previous, Some(p) if p <= target)
+                    || !below_restorable(point, floor))
+                {
+                    assert(replacement matches Some(r)
+                        && if point.birth_or_empty { r.materialized_birth } else { through < r.through });
+                }
+            }
+        }
+        if !withheld {
+            if let Some(w) = window {
+                if w.newest == target {
+                    assert(decision is NewestRoot);
+                }
+            } else {
+                assert(decision is AboveNewestRoot);
+            }
+        }
     }
 }
 

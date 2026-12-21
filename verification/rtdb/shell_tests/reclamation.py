@@ -982,7 +982,7 @@ class ReclamationShellTests(ShellCase):
              "ReachReaders::OtherThan(excluded) if member == excluded => evidence.fork_pins.get(&member),",
              "ReachReaders::OtherThan(excluded) if member == excluded => None,"),
             ("rank_root_objects withholds own-root keep reasons only when both FinalRetirement and CheckedEnding hold",
-             "previous_index.is_some_and(|previous| previous <= idx)", "previous_index == Some(idx)"),
+             "point_at(idx), info.through.0, replacement,", "point_at(idx), 0, replacement,"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         literal = "no production erasure code constructs Known coverage from a literal"
@@ -1016,12 +1016,13 @@ class ReclamationShellTests(ShellCase):
         )
         ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and pinned roots"
         for original in (
-            "} else if coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))) {",
-            "} else if coord.is_some_and(|c| input.fork_edge_roots.contains(&c)) {",
-            "} else if coord.is_some_and(|c| input.birth_roots.contains(&c)) {",
-            "} else if coord.is_some_and(|c| input.pinned_roots.contains(&c)) {",
+            "coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest)))",
+            "coord.is_some_and(|c| input.fork_edge_roots.contains(&c))",
+            "coord.is_some_and(|c| input.birth_roots.contains(&c))",
+            "coord.is_some_and(|c| input.pinned_roots.contains(&c))",
+            "input.claimed_keys.contains(&info.key)",
         ):
-            self.check_rejected_replacements("reverse-birth", ranking_keeps, original, ("} else if false {",))
+            self.check_rejected_replacements("reverse-birth", ranking_keeps, original, ("false",))
         for original, replacement in (
             ("roots: cut,", "roots: RootSet::default(),"),
             ("        fork_edge_roots,\n        birth_roots,\n", "        fork_edge_roots: BTreeSet::new(),\n        birth_roots: BTreeSet::new(),\n"),
@@ -1334,8 +1335,8 @@ class ReclamationShellTests(ShellCase):
             "forks protect only by reachability in removal",
             "    Ok(match kernel_step::removal_step(",
             (
-                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(match kernel_step::removal_step(",
-                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::ForkEdge)); }\n    Ok(match kernel_step::removal_step(",
+                "    if has_live_children { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match kernel_step::removal_step(",
+                "    if has_forks { return Ok(RemovalDecision::Keep(KeepReason::LiveClaim)); }\n    Ok(match kernel_step::removal_step(",
             ),
         )
 
@@ -1414,7 +1415,7 @@ class ReclamationShellTests(ShellCase):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         for law, original, replacement in (
             ("root ranking scans the ordered register and checked head for its published bounds",
-             "published.and_then(|roots| roots.previous)", "published.map(|roots| roots.oldest)"),
+             "kernel_step::published_roots(ordered.len(), is_published)", "None"),
             ("root ranking scans the ordered register and checked head for its published bounds",
              "input.roots.checked_head_root == Some((input.database, at, digest))", "false"),
             ("removal_step keeps in order and deletes only with nothing holding the object",

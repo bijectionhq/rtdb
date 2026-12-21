@@ -660,7 +660,7 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             ("every pack at the inclusive floor stays", "pack.range.last < position", "pack.range.last <= position"),
             ("root retirement excludes the restore basis at the floor",
-             "} else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {", "} else if false {"),
+             "anchor: restorable_anchor_index,", "anchor: None,"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",
              "&& present_recovery_basis(head, newest)?", "&& true"),
             ("replacing the prior root requires a pruned recovery basis and archived floor seal",

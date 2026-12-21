@@ -1,4 +1,4 @@
-//! Pure removal decisions and root-object ranking with closed `KeepReason` (Pass D §2, §3.3, §3.5, N8, N16).
+//! Pure removal decisions and root-object ranking (Pass D §2, §3.3, §3.5, N8, N16).
 
 use std::collections::BTreeSet;
 
@@ -9,23 +9,14 @@ use uuid::Uuid;
 
 use crate::{
     evidence::{CheckedEnding, ClaimEvidence, ClaimantKind, Claims, Coverage, RootObjectInfo, RootSet},
-    kernel_step,
+    kernel_step::{self, RootDecision},
     reach::{MissingEvidence, ReachEvidence, ReachReaders, reach},
 };
 
-/// Closed set of reasons a candidate object or root object must be kept.
+/// Reasons a retired or orphaned object must be kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum KeepReason {
     UnknownCoverage,
-    NewestRoot,
-    PreviousRoot,
-    AboveNewestRoot,
-    RegisteredRoot,
-    Pinned,
-    ScopedHold,
-    ForkEdge,
-    BirthReference,
-    RestorableFloor,
     LiveClaim,
     ReachableBy(Uuid),
     UnsettledRetirement,
@@ -36,12 +27,6 @@ pub enum KeepReason {
 pub enum RemovalDecision {
     Keep(KeepReason),
     Delete,
-}
-
-impl RemovalDecision {
-    pub fn may_delete(self) -> bool {
-        matches!(self, Self::Delete)
-    }
 }
 
 /// Decides whether one retired or orphaned candidate object of `database` may be deleted.
@@ -160,12 +145,12 @@ pub struct RetainedRootReplacement {
     pub materialized_birth: Option<ObjectKey>,
 }
 
-/// Ranks `input.listed` ordered by `(through, epoch)` and returns a [`RemovalDecision`] for each root object.
+/// Rank listed objects by physical position, epoch and key, keeping independent holds even on superseded roots.
 ///
 /// Own-root keep reasons (`NewestRoot`, `PreviousRoot`, `AboveNewestRoot`) are computed over the listed root
 /// objects plus any checked head root, and are withheld ONLY when both `has_final_retirement` and
-/// `checked_ending.is_some()` hold (Pass D §3.5, N7a, N16).
-pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDecision)> {
+/// a checked ending for this database hold (Pass D §3.5, N7a, N16).
+pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecision)> {
     let mut ordered = input.listed.clone();
     ordered.sort_by(|a, b| (a.through, a.epoch, a.key.as_str()).cmp(&(b.through, b.epoch, b.key.as_str())));
 
@@ -181,8 +166,6 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         })
     };
     let published = kernel_step::published_roots(ordered.len(), is_published);
-    let newest_index = published.map(|roots| roots.newest);
-    let previous_index = published.and_then(|roots| roots.previous);
 
     let floor = kernel_step::RestoreFloor {
         version: input.restorable_version.0,
@@ -202,49 +185,28 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         kernel_step::restore_anchor(roots, floor, point_at, is_published, |i| input.claimed_keys.contains(&ordered[i].key))
     });
 
+    let policy = kernel_step::RootRetention {
+        published,
+        anchor: restorable_anchor_index,
+        floor,
+        withheld: own_roots_withheld,
+    };
     let mut decisions = Vec::with_capacity(ordered.len());
     for (idx, info) in ordered.iter().enumerate() {
-        let coord = info.coord();
-        let replaced = input.replacement.as_ref().is_some_and(|replacement| {
-            if info.is_birth_or_empty {
-                replacement.materialized_birth.as_ref() == Some(&info.key)
-            } else {
-                info.through < replacement.through
+        let replacement = input.replacement.as_ref().map(|basis| kernel_step::Replacement {
+            through: basis.through.0,
+            materialized_birth: basis.materialized_birth.as_ref() == Some(&info.key),
+        });
+        let decision = kernel_step::rank_root(policy, idx, point_at(idx), info.through.0, replacement, || {
+            let coord = info.coord();
+            kernel_step::RootHolds {
+                registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
+                fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
+                birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
+                pinned: coord.is_some_and(|c| input.pinned_roots.contains(&c)),
+                claimed: input.claimed_keys.contains(&info.key),
             }
         });
-        let decision = if !own_roots_withheld && newest_index == Some(idx) {
-            RemovalDecision::Keep(KeepReason::NewestRoot)
-        } else if !own_roots_withheld && !replaced && previous_index.is_some_and(|previous| previous <= idx)
-            && newest_index.is_some_and(|newest| idx < newest)
-        {
-            RemovalDecision::Keep(KeepReason::PreviousRoot)
-        } else if !own_roots_withheld && newest_index.is_some_and(|newest| idx > newest) {
-            RemovalDecision::Keep(KeepReason::AboveNewestRoot)
-        } else if !own_roots_withheld && newest_index.is_none() {
-            RemovalDecision::Keep(KeepReason::AboveNewestRoot)
-        } else if coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))) {
-            RemovalDecision::Keep(KeepReason::RegisteredRoot)
-        } else if coord.is_some_and(|c| input.fork_edge_roots.contains(&c)) {
-            RemovalDecision::Keep(KeepReason::ForkEdge)
-        } else if coord.is_some_and(|c| input.birth_roots.contains(&c)) {
-            RemovalDecision::Keep(KeepReason::BirthReference)
-        } else if coord.is_some_and(|c| input.pinned_roots.contains(&c)) {
-            RemovalDecision::Keep(KeepReason::Pinned)
-        } else if input.claimed_keys.contains(&info.key) {
-            RemovalDecision::Keep(KeepReason::LiveClaim)
-        } else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {
-            RemovalDecision::Keep(KeepReason::RestorableFloor)
-        } else if !own_roots_withheld && !replaced && !kernel_step::below_restorable(point_at(idx), floor) {
-            if input.scoped_hold_floor.is_some_and(|hold| info.system_time_through.is_some_and(|t| t > hold)) {
-                RemovalDecision::Keep(KeepReason::ScopedHold)
-            } else if input.pin_floor.is_some_and(|pin| info.system_time_through.is_some_and(|t| t > pin)) {
-                RemovalDecision::Keep(KeepReason::Pinned)
-            } else {
-                RemovalDecision::Keep(KeepReason::RestorableFloor)
-            }
-        } else {
-            RemovalDecision::Delete
-        };
         decisions.push((info.key.clone(), decision));
     }
     decisions
@@ -302,8 +264,8 @@ mod tests {
             ..RootRankingInput::default()
         });
         assert_eq!(rank, vec![
-            (first.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
-            (second.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
+            (first.key, RootDecision::AboveNewestRoot),
+            (second.key, RootDecision::AboveNewestRoot),
         ]);
         assert!(rank_root_objects(&RootRankingInput::default()).is_empty());
     }
@@ -322,10 +284,10 @@ mod tests {
             ..RootRankingInput::default()
         });
         assert_eq!(ranked, vec![
-            (older.key, RemovalDecision::Delete),
-            (adjacent.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (head.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
-            (later.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
+            (older.key, RootDecision::Delete),
+            (adjacent.key, RootDecision::PreviousRoot),
+            (head.key, RootDecision::NewestRoot),
+            (later.key, RootDecision::AboveNewestRoot),
         ]);
     }
 
@@ -346,10 +308,10 @@ mod tests {
             ..RootRankingInput::default()
         });
         assert_eq!(ranked, vec![
-            (older.key, RemovalDecision::Delete),
-            (anchor.key, RemovalDecision::Keep(KeepReason::RestorableFloor)),
-            (previous.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+            (older.key, RootDecision::Delete),
+            (anchor.key, RootDecision::RestorableFloor),
+            (previous.key, RootDecision::PreviousRoot),
+            (newest.key, RootDecision::NewestRoot),
         ]);
     }
 
@@ -375,11 +337,11 @@ mod tests {
             ..RootRankingInput::default()
         };
         assert_eq!(rank_root_objects(&input), vec![
-            (anchor.key, RemovalDecision::Keep(KeepReason::RestorableFloor)),
-            (upload.key, RemovalDecision::Keep(KeepReason::LiveClaim)),
-            (oldest.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (middle.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+            (anchor.key, RootDecision::RestorableFloor),
+            (upload.key, RootDecision::LiveClaim),
+            (oldest.key, RootDecision::PreviousRoot),
+            (middle.key, RootDecision::PreviousRoot),
+            (newest.key, RootDecision::NewestRoot),
         ]);
     }
 
@@ -401,10 +363,10 @@ mod tests {
             ..RootRankingInput::default()
         };
         let ranked = rank_root_objects(&input);
-        assert_eq!(ranked[0], (r1.key, RemovalDecision::Delete));
-        assert_eq!(ranked[1], (r2.key, RemovalDecision::Keep(KeepReason::RestorableFloor)));
-        assert_eq!(ranked[2], (r3.key, RemovalDecision::Keep(KeepReason::PreviousRoot)));
-        assert_eq!(ranked[3], (r4.key, RemovalDecision::Keep(KeepReason::NewestRoot)));
+        assert_eq!(ranked[0], (r1.key, RootDecision::Delete));
+        assert_eq!(ranked[1], (r2.key, RootDecision::RestorableFloor));
+        assert_eq!(ranked[2], (r3.key, RootDecision::PreviousRoot));
+        assert_eq!(ranked[3], (r4.key, RootDecision::NewestRoot));
     }
 
     #[test]
@@ -419,14 +381,14 @@ mod tests {
         };
         // Final retirement alone does NOT withhold own-root reasons.
         let only_final = RootRankingInput { has_final_retirement: true, ..base.clone() };
-        assert_eq!(rank_root_objects(&only_final)[0].1, RemovalDecision::Keep(KeepReason::NewestRoot));
+        assert_eq!(rank_root_objects(&only_final)[0].1, RootDecision::NewestRoot);
 
         // Checked ending alone does NOT withhold own-root reasons.
         let only_ending = RootRankingInput {
             checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
             ..base.clone()
         };
-        assert_eq!(rank_root_objects(&only_ending)[0].1, RemovalDecision::Keep(KeepReason::NewestRoot));
+        assert_eq!(rank_root_objects(&only_ending)[0].1, RootDecision::NewestRoot);
 
         // Both together withhold own-root reasons, while fork-edge/birth reasons still hold.
         let both = RootRankingInput {
@@ -434,13 +396,13 @@ mod tests {
             checked_ending: Some(CheckedEnding::dropped(DB, 1, None)),
             ..base.clone()
         };
-        assert_eq!(rank_root_objects(&both)[0].1, RemovalDecision::Delete);
+        assert_eq!(rank_root_objects(&both)[0].1, RootDecision::Delete);
 
         let with_birth = RootRankingInput {
             birth_roots: BTreeSet::from([(1, [1; 32])]),
             ..both
         };
-        assert_eq!(rank_root_objects(&with_birth)[0].1, RemovalDecision::Keep(KeepReason::BirthReference));
+        assert_eq!(rank_root_objects(&with_birth)[0].1, RootDecision::BirthReference);
     }
 
     #[test]
@@ -601,6 +563,33 @@ mod tests {
     }
 
     #[test]
+    fn replacement_keeps_equal_position_predecessor_and_independent_holds() {
+        let claimed = root(8, 0, 1, 80);
+        let shared = root(9, 0, 2, 90);
+        let prior = root(10, 1, 3, 100);
+        let head = root(10, 2, 4, 100);
+        let listed = vec![claimed.clone(), shared.clone(), prior.clone(), head.clone()];
+        let published = listed.iter().filter_map(RootObjectInfo::coord).collect();
+        let held = shared.coord().unwrap();
+        let input = RootRankingInput {
+            database: DB,
+            listed,
+            roots: RootSet { published, ..RootSet::default() },
+            claimed_keys: BTreeSet::from([claimed.key.clone()]),
+            fork_edge_roots: BTreeSet::from([held]),
+            birth_roots: BTreeSet::from([held]),
+            replacement: Some(RetainedRootReplacement { through: head.through, materialized_birth: None }),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(rank_root_objects(&input), vec![
+            (claimed.key, RootDecision::LiveClaim),
+            (shared.key, RootDecision::ForkEdge),
+            (prior.key, RootDecision::PreviousRoot),
+            (head.key, RootDecision::NewestRoot),
+        ]);
+    }
+
+    #[test]
     fn every_root_object_from_the_previous_published_root_up_to_the_newest_is_kept() {
         let previous = root(10, 0, 1, 100);
         let tagged = root(20, 0, 2, 200);
@@ -621,10 +610,10 @@ mod tests {
         assert_eq!(
             rank_root_objects(&input),
             vec![
-                (previous.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-                (tagged.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-                (untagged.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
-                (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+                (previous.key, RootDecision::PreviousRoot),
+                (tagged.key, RootDecision::PreviousRoot),
+                (untagged.key, RootDecision::PreviousRoot),
+                (newest.key, RootDecision::NewestRoot),
             ],
         );
     }
