@@ -119,6 +119,11 @@
 -- A release against a stale version leaves the reservation in force.
 -- A surviving hold starting at seven can allow trimming through six while still blocking eleven.
 -- A pending upload at the append lease margin cannot supply the replacement winner.
+-- A sealed predecessor whose positions the reader census still needs is retired only through custody of an installed replacement: the register selects the publication's own reference, the delivery completed, and the keeper retains the publication's own evidence.
+-- That replacement's cut reaches the sealed end; with the predecessor's fence as evidence the reach is derived, never supplied.
+-- An upload the register does not select, a selected reference whose durable name is missing, and a citation whose cut stops below the sealed end each refuse that retirement.
+-- Key deletion keeps every member's bytes, segment removal then drops the slot, and members other than the trimmed ones keep their copies.
+-- Custody of the replacement ends only when the register selects another reference, never because the keeper deleted the predecessor.
 -- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.
 -- At head fifteen with both winners, the graph after a matching release admits eleven exactly when projecting floor eleven preserves its invariant.
 -- A later writer installation fences the old writer while preserving the independent reader and its trim bound.
