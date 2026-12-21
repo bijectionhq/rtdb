@@ -522,6 +522,239 @@ theorem substitutions (C : Type) :
 end
 end ExampleA
 
+section Reserve
+
+variable {V C : Type}
+
+/-- The fixed, nonexpiring Int64 field projection. The opening is the
+    result of the protected read, including absence and refusal. There is
+    no second mutation that could read the state after the conditional put. -/
+private def stockPort : ProgramPort (Except ProgramRefusal (Option Int64)) Int64 where
+  holds _ predicate := .error (.assertionUnavailable predicate)
+  counter opening _ := opening
+  counterValue _ _ next := next
+  apply opening _ := opening
+
+/-- Project the actual selected put to the after-value and its encoded
+    row. The after-value is a proof projection, not a wire receipt field. -/
+def selectReserve (cell : CounterCell) (encode : Int64 → V)
+    (opening : Except ProgramRefusal (Option Int64)) :
+    Except ProgramRefusal (Option Int64 × List (Core.Op V)) :=
+  match runProgram stockPort opening
+      (.assertElse (.boundedAdd cell ⟨-1, 1, Int64.maxValue⟩) .empty .empty) with
+  | .error cause => .error cause
+  | .ok [] => .ok (none, [])
+  | .ok [.put table iid span value] => .ok (some value, [.put table iid span (encode value)])
+  | .ok _ => .error (.counterUnavailable cell)
+
+def reserveOps (cell : CounterCell) (encode : Int64 → V) (stock : Int64) : List (Core.Op V) :=
+  ((Retained.reserve stock).map fun next =>
+    Core.Op.put cell.table cell.iid cell.valid (encode next)).toList
+
+theorem select_opening (cell : CounterCell) (encode : Int64 → V) (current : Option Int64) :
+    selectReserve cell encode (.ok current) =
+      .ok (Retained.reserve (current.getD 0), reserveOps cell encode (current.getD 0)) := by
+  unfold selectReserve reserveOps
+  rw [run_single_add_condition _ _ _ ⟨-1, 1, Int64.maxValue⟩ (by decide)]
+  simp only [stockPort, Except.map, Retained.reserve]
+  cases BoundedAdd.apply ⟨-1, 1, Int64.maxValue⟩ (current.getD 0) <;> rfl
+
+theorem select_refusal (cell : CounterCell) (encode : Int64 → V) (cause : ProgramRefusal) :
+    selectReserve cell encode (.error cause) = .error cause := by
+  unfold selectReserve
+  rw [run_single_add_condition _ _ _ ⟨-1, 1, Int64.maxValue⟩ (by decide)]
+  rfl
+
+/-- Only the final round may feed selection. The definition and row are
+    distinct ReadKeys (adapter_resolve/predecessor.rs read_keys). Their
+    ordinals are fixed across this run. The opening at the order point
+    must faithfully project that cell when the protected read succeeds.
+    This is the representation premise, independent of the program result.
+    The live request, authority check, fixed schema and units, and absence
+    of restores or erasures affecting this stock are source obligations. -/
+def ReserveInputs (p : Producer V (Option Int64)) (root : Retained.State (Option Int64))
+    (initial : Int64) (cell : CounterCell) (encode : Int64 → V)
+    (rs : List (Item V (Option Int64) C)) : Prop :=
+  ∃ (catalog point : Nat)
+    (read : Retained.Request → Retained.Predecessor → Core.Time → CounterCell →
+      Except ProgramRefusal (Option Int64)),
+    catalog ≠ point ∧ ∀ xs tx ops ys i, rs = xs ++ .tx tx ops :: ys → p.input tx.pos = some i →
+      catalog ∈ i.turn.required ∧ point ∈ i.turn.required ∧
+      (∀ value, read i.turn.request i.turn.predecessor i.turn.assigned cell = .ok value →
+        value.getD 0 = ((Retained.stockMachine root initial).run (xs.map Item.events).flatten).2) ∧
+      ∀ r, i.turn.reads = some r → catalog ∈ r.dependencies → point ∈ r.dependencies →
+        match selectReserve cell encode (read i.turn.request r.cut i.turn.assigned cell) with
+        | .error _ => i.turn.result = none
+        | .ok (answer, writes) => i.turn.result = some (.applied answer) ∧ i.selected = writes
+
+variable {p : Producer V (Option Int64)} {root : Retained.State (Option Int64)}
+  {initial : Int64} {cell : CounterCell} {encode : Int64 → V}
+  {rs xs ys : List (Item V (Option Int64) C)} {tx : Retained.Tx (Option Int64)}
+  {ops : List (Core.Op V)}
+
+/-- Invert the retained judge and revalidate the opening before computing
+    either projection. Controls need not emit events or advance lastTx. -/
+theorem Valid.reserve_step (valid : Valid p root (xs ++ .tx tx ops :: ys))
+    (route : ReserveInputs p root initial cell encode (xs ++ .tx tx ops :: ys)) :
+    let stock := ((Retained.stockMachine root initial).run (xs.map Item.events).flatten).2
+    tx.decision = Retained.reserveDecision stock ∧ ops = reserveOps cell encode stock := by
+  intro stock
+  obtain ⟨i, input, _, _, made, _, _, selected, _⟩ := original valid
+  obtain ⟨catalog, point, read, _, inputs⟩ := route
+  obtain ⟨definition, row, faithful, produce⟩ := inputs xs tx ops ys i rfl input
+  obtain ⟨round, reads, cut, _, complete, _⟩ := Retained.ordered_read _ _ _ made
+  have ran := produce round reads (complete catalog definition) (complete point row)
+  rw [cut] at ran
+  obtain ⟨_, _, _, _, _, decision, _⟩ := Retained.judge_append _ _ _ made
+  cases opened : read i.turn.request i.turn.predecessor i.turn.assigned cell with
+  | error cause => simp [opened, select_refusal, decision] at ran
+  | ok value =>
+    have current : value.getD 0 = stock := faithful value opened
+    rw [opened, select_opening, current] at ran
+    exact ⟨Option.some.inj (decision.symm.trans ran.1), selected.symm.trans ran.2⟩
+
+/-- Recover an item split from an event split without identifying the
+    event index with a physical slot. In particular a noop emits nothing. -/
+private theorem locate_tx {before after : List (Retained.Event (Option Int64))}
+    (split : (rs.map Item.events).flatten = before ++ .tx tx :: after) :
+    ∃ left writes right, rs = left ++ .tx tx writes :: right ∧
+      (left.map Item.events).flatten = before := by
+  induction rs generalizing before with
+  | nil => simp at split
+  | cons item rest ih =>
+    simp only [List.map_cons, List.flatten_cons] at split
+    have skip (empty : item.events = []) :
+        ∃ left writes right, item :: rest = left ++ .tx tx writes :: right ∧
+          (left.map Item.events).flatten = before := by
+      rw [empty, List.nil_append] at split
+      obtain ⟨l, w, r, eq, pre⟩ := ih split
+      exact ⟨item :: l, w, r, congrArg (List.cons item) eq, by simp only [List.map_cons, List.flatten_cons, empty, List.nil_append, pre]⟩
+    have one (e : Retained.Event (Option Int64)) (single : item.events = [e])
+        (head : e = .tx tx → ∃ w, item = .tx tx w) :
+        ∃ left writes right, item :: rest = left ++ .tx tx writes :: right ∧
+          (left.map Item.events).flatten = before := by
+      rw [single, List.cons_append, List.nil_append] at split
+      cases before with
+      | nil =>
+        obtain ⟨w, eq⟩ := head (List.cons.inj split).1
+        exact ⟨[], w, rest, congrArg (fun x => x :: rest) eq, rfl⟩
+      | cons first tail =>
+        obtain ⟨eq, more⟩ := List.cons.inj split
+        obtain ⟨l, w, r, found, pre⟩ := ih more
+        exact ⟨item :: l, w, r, congrArg (List.cons item) found, by simp only [List.map_cons, List.flatten_cons, single, List.cons_append, List.nil_append, pre, eq]⟩
+    cases item with
+    | tx t writes =>
+      apply one (.tx t) rfl
+      intro eq
+      cases eq
+      exact ⟨writes, rfl⟩
+    | control v c =>
+      cases c with
+      | noop | material => exact skip rfl
+      | floor t => exact one (.floor t) rfl (by intro eq; cases eq)
+      | erase u _ => exact one (.erase u) rfl (by intro eq; cases eq)
+      | restore a b => exact one (.restore a b) rfl (by intro eq; cases eq)
+
+theorem Valid.reserve_history (valid : Valid p root rs)
+    (route : ReserveInputs p root initial cell encode rs) :
+    Retained.ReserveHistory p.orders root initial (rs.map Item.events).flatten := by
+  refine ⟨valid.serialized, ?_⟩
+  intro before t after turn split order
+  obtain ⟨left, writes, right, found, pre⟩ := locate_tx split
+  subst rs
+  obtain ⟨i, input, _, _, made, _⟩ := original valid
+  have same : i.turn = turn := by simpa [Producer.orders, input] using order
+  obtain ⟨_, _, _, _, _, decision, _⟩ := Retained.judge_append _ _ _ made
+  have chosen := (valid.reserve_step route).1
+  rw [← same, decision, chosen, pre]
+
+/-- A pending opening from a previous generation, position or timestamp
+    cannot be used directly, even if the answer happens to be unchanged. -/
+theorem stale_round {s : Retained.State (Option Int64)} {t : Retained.Turn (Option Int64)}
+    {r : Retained.Prefetch} (reads : t.reads = some r) (changed : r.cut ≠ t.predecessor) :
+    Retained.judge s t ≠ .append tx := by
+  intro made
+  obtain ⟨actual, used, cut, _⟩ := Retained.ordered_read _ _ _ made
+  exact changed ((congrArg Retained.Prefetch.cut (Option.some.inj (reads.symm.trans used))).trans cut)
+
+/-- Re-execution across arbitrarily many puts to other rows. The
+    single-put frame law belongs to the store. It must include visibility
+    and authority, so a catalog change or an expiry cannot use this rule. -/
+theorem unrelated_puts {S : Type} (port : ProgramPort S V) (cell : CounterCell)
+    (encode : Int64 → V) (start : S) (writes : List (Core.Op V))
+    (frame : ∀ (s : S) table iid span value, (table, iid) ≠ (cell.table, cell.iid) →
+      port.counter (port.apply s (.put table iid span value)) cell = port.counter s cell)
+    (away : ∀ op ∈ writes, ∃ table iid span value,
+      op = .put table iid span value ∧ (table, iid) ≠ (cell.table, cell.iid)) :
+    selectReserve cell encode (port.counter (writes.foldl port.apply start) cell) =
+      selectReserve cell encode (port.counter start cell) := by
+  induction writes generalizing start with
+  | nil => rfl
+  | cons op rest ih =>
+    obtain ⟨table, iid, span, value, rfl, different⟩ := away op (List.mem_cons_self ..)
+    rw [List.foldl_cons, ih _ (fun x hx => away x (List.mem_cons_of_mem _ hx)),
+      frame _ _ _ _ _ different]
+
+theorem stale_selection_changes (cell : CounterCell) (encode : Int64 → V) :
+    selectReserve cell encode (.ok (some 2)) =
+      .ok (some 1, [.put cell.table cell.iid cell.valid (encode 1)]) ∧
+    selectReserve cell encode (.ok (some 1)) = .ok (none, []) ∧
+    selectReserve cell encode (.error (.counterUnavailable cell)) =
+      .error (.counterUnavailable cell) := by
+  rw [select_opening, select_opening, select_refusal]
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- The generic producer can pair a retained empty answer with a put.
+    Only the real empty arm has reserve provenance at the floor. -/
+theorem empty_arm_control :
+    let cell : CounterCell := ⟨⟨"public", "stock"⟩, Vector.replicate 16 1, ⟨0, 1000⟩⟩
+    let pred : Retained.Predecessor := ⟨1, 42, 100⟩
+    let turn : Retained.Turn (Option Int64) :=
+      ⟨request, pred, some ⟨pred, request.slot, [1, 2]⟩, [1, 2], [], 100, 3600, 1000, 45, 120,
+        some (.applied none), []⟩
+    let record : Retained.Tx (Option Int64) := ⟨request, 45, 120, .applied none, [], 100⟩
+    let producer : List (Core.Op Int64) → Producer Int64 (Option Int64) :=
+      fun writes => ⟨(42, 100), fun v => if v = 45 then some ⟨turn, writes, 44⟩ else none⟩
+    let items : List (Core.Op Int64) → List (Item Int64 (Option Int64) Nat) :=
+      fun writes => [.tx record writes]
+    let forged : List (Core.Op Int64) := [.put cell.table cell.iid cell.valid 0]
+    let start : Retained.State (Option Int64) := Retained.project []
+    Valid (producer []) start (items []) ∧ ReserveInputs (producer []) start 1 cell id (items []) ∧
+    Valid (producer forged) start (items forged) ∧
+    ¬ ReserveInputs (producer forged) start 1 cell id (items forged) := by
+  intro cell pred turn record producer items forged start
+  have valid (writes : List (Core.Op Int64)) : Valid (producer writes) start (items writes) :=
+    ⟨⟨rfl, rfl, rfl, rfl⟩, trivial⟩
+  refine ⟨valid [], ?_, valid forged, ?_⟩
+  · refine ⟨1, 2, fun _ _ _ _ => .ok (some 1), by decide, ?_⟩
+    intro left t effects right i split found
+    cases left with
+    | cons =>
+      have size := congrArg List.length split
+      simp only [items, List.length_cons, List.length_nil, List.length_append] at size
+      omega
+    | nil =>
+      change [Item.tx record []] = Item.tx t effects :: right at split
+      cases split
+      change some (Input.mk turn [] 44) = some i at found
+      cases found
+      refine ⟨List.mem_cons_self .., List.mem_cons_of_mem _ (List.mem_cons_self ..), ?_, ?_⟩
+      · intro value opened
+        cases opened
+        rfl
+      · intro r _ _ _
+        rw [select_opening]
+        exact ⟨rfl, rfl⟩
+  · intro route
+    have wrong := (Valid.reserve_step (xs := []) (ys := []) (tx := record)
+      (ops := forged) (valid forged) route).2
+    change forged = [] at wrong
+    cases wrong
+
+end Reserve
+
+#print axioms Valid.reserve_step
+#print axioms Valid.reserve_history
 #print axioms transaction
 #print axioms decoded
 #print axioms Valid.serialized

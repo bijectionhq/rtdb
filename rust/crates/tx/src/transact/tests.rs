@@ -2742,6 +2742,47 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
 }
 
 #[tokio::test]
+async fn registered_add_reselects_after_an_intervening_commit() -> Result<()> {
+    use rtdb_typed::{
+        procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected},
+        submit::{BoundedAdd, Branch, Evidence},
+    };
+
+    let mut seats = BoundedSeats::new().await?;
+    let put = |tag, id| BoundedSeats::request(tag, vec![BoundedSeats::put(id, None, 2)], DecisionVisibility::unrestricted());
+    seats.adopt_and_replay(&put(2, 1), 2).await?;
+    let mut registry = Registry::default();
+    let digest = registry.register(vec![BoundedAdd {
+        table: BoundedSeats::table(), place: b"home".to_vec(), id: vec![1], column: "note".into(),
+        delta: -1, min: 1, max: i64::MAX, overflow: rtdb_index::total::Overflow::Refuse,
+        expires: None, units_on_create: Default::default(), bindings: vec![], bound_debits: Default::default(),
+    }], Limits { fuel: 4, memory_bytes: 4096, reads: 1, writes: 1 }, None).unwrap();
+    let bind = |tag, amount: i64| registry.bind(ExecProcedure {
+        digest, canonical_args: amount.to_be_bytes(), database_id: rtdb_value::coord::LogId::of(BoundedSeats::DATABASE).bytes(),
+        retry_key: test_key(&[tag; 16]), epoch: 1, within: None,
+    });
+    assert!(matches!(bind(5, 0), Err(Rejected::InvalidArgs)));
+    let reserve = |tag| GuardedWrite::adapter_admitted([8; 32], bind(tag, 1).unwrap(), DecisionVisibility::unrestricted());
+    let pending = reserve(5);
+    for position in [3, 4] {
+        let (candidate, _) = prepare_typed(&seats.author, &seats.buffers, &pending, position, None).await?;
+        let TransactionRecord::Tx(tx) = candidate.record();
+        assert!(matches!(&tx.receipt.adapter, Some(Evidence::Applied { branch: Branch::Primary, condition_adds, .. })
+            if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
+        drop(candidate);
+        if position == 3 {
+            seats.adopt_and_replay(&put(3, 2), 3).await?;
+        }
+    }
+    let winner = seats.adopt_and_replay(&reserve(4), 4).await?;
+    assert!(matches!(winner.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
+    let loser = seats.adopt_and_replay(&pending, 5).await?;
+    assert!(matches!(loser.adapter, Some(Evidence::Applied { branch: Branch::Alternative, condition_adds, .. })
+        if condition_adds.is_empty()));
+    Ok(())
+}
+
+#[tokio::test]
 async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> {
     use rtdb_fold_persisted::persisted::{prefetch, read_admission};
     use rtdb_typed::{

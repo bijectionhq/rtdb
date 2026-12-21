@@ -477,6 +477,21 @@ def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except Progra
   | .reject => .error .assertionFailed
   | .empty => .ok []
 
+/-- The singleton condition of a live registered add, with neither arm
+    carrying extra mutations. A failed opening is never a false condition. -/
+theorem run_single_add_condition (port : ProgramPort S V) (s : S) (cell : CounterCell)
+    (spec : BoundedAdd) (bounds : spec.min.toInt ≤ spec.max.toInt) :
+    runProgram port s (.assertElse (.boundedAdd cell spec) .empty .empty) =
+      (port.counter s cell).map (fun current =>
+        ((spec.apply (current.getD 0)).map fun next =>
+          Op.put cell.table cell.iid cell.valid (port.counterValue s cell next)).toList) := by
+  rw [runProgram, boundedWrite]
+  cases read : port.counter s cell with
+  | error => rfl
+  | ok current =>
+    simp only [Bind.bind, Except.bind, if_neg (not_lt.mpr bounds), Pure.pure, Except.pure, Except.map]
+    cases spec.apply (current.getD 0) <;> rfl
+
 theorem assertion_selects_fallback_at_predecessor (port : ProgramPort S V) (s : S) (predicate : Digest)
     (primary fallback : ProposedOp V) (refused : port.holds s predicate = .ok false) :
     runProgram port s (.assertElse (.assertion predicate) primary fallback) = runProgram port s fallback := by
