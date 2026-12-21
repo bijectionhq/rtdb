@@ -432,6 +432,21 @@ theorem expired_stale :
     Reclaim.apply (expired c) none (.release 1 .released) = .ok (expired c) :=
   ReaderDuty.stale_release (apply_sound (expire_hold c)).1 (.inr (by intro h; cases h))
 
+/-- Released, lapsed and completed, the census keeps a complete recovery
+root at the cut. Its target is known over the receipt's own graph, so a
+caller derives the exact bound by `replacement_bound` rather than reading it. -/
+theorem vacated_complete : ClosureComplete (vacated c) 0 c.cut :=
+  ⟨⟨basis c, c.cut, ⟨rfl, rfl, rfl⟩, rfl, rfl,
+    Replacement.recovery_known c.image c.cut c.head⟩⟩
+
+theorem expired_complete : ClosureComplete (expired c) 0 c.cut :=
+  ⟨⟨basis c, c.cut, (expired_live_iff c 0 (basis c)).mpr (.inl ⟨rfl, rfl⟩), rfl, rfl,
+    Replacement.recovery_known c.image c.cut c.head⟩⟩
+
+theorem successor_complete : ClosureComplete (successor c) 0 c.cut :=
+  ⟨⟨basis c, c.cut, ⟨rfl, rfl, rfl⟩, rfl, rfl,
+    Replacement.recovery_known c.image c.cut c.head⟩⟩
+
 /-- Rights an observer holds in the census. -/
 inductive Observer where
   | previous
@@ -695,6 +710,9 @@ end
 #print axioms expired_bound
 #print axioms expired_live_iff
 #print axioms expired_stale
+#print axioms vacated_complete
+#print axioms expired_complete
+#print axioms successor_complete
 #print axioms Offsets.gate
 
 end RTDB.System.Multi.ReaderCensus

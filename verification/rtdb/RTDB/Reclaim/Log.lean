@@ -248,6 +248,15 @@ private theorem cleared : TrimSafe (dropReader (atHead image cut head)) cut := b
   · cases eq
     exact Nat.not_lt_of_ge hi lo
 
+/-- The recovery root's target is known over this graph. Reader censuses
+built on the same graph inherit it, so their recovery root is complete. -/
+theorem recovery_known :
+    (dropReader (atHead image cut head)).known (recoveryRoot image cut).target := by
+  obtain ⟨r, _, live, _, _, k⟩ := (complete image cut head).root
+  have same : recoveryRoot image cut = r := Option.some.inj live.1
+  subst r
+  exact k
+
 /-- Release changes only the reader record. Any control records appended
 after publication are still in the live recovery range. -/
 theorem retirement_tail (positive : 0 < cut) (applied : cut ≤ head) :
