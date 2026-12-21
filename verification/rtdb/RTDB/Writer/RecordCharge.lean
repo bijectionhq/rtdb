@@ -1,0 +1,341 @@
+import RTDB.Writer.LogHeadroom
+
+/-!
+# The native byte charge of one log record
+
+`LogBudget::admit` (rust/crates/writer/src/pipeline.rs) charges each sealed record of a group
+`retained_charge(record.bytes.len())` (`record_charges`, rust/crates/writer/src/pipeline/writer/append.rs), and
+`retained_charge` (rust/crates/log/src/segment_log/charge.rs) is the length, or 1 for an empty record.
+The record is the stored form `charge::pack(RECORD, opening, sealed)`, read back by `charge::stored`, so its length is
+fixed by four encoders,
+transcribed here for a continuing frame that is neither an idle beacon, a genesis frame nor an extension:
+
+* the stored record (`charge::pack`, read by `charge::stored`): the 12-byte `RTDB-RECORD` mark, a 4-byte opening
+  length, the opening and the sealed unit;
+* the opening (`FrameOpening::encode`, rust/crates/history/src/frame_header.rs): the 32-byte record leaf, then
+  `FrameHeader::encode`: version, variant, segment (16), hiding digest (32) and tag byte, 51 bytes, then 8 for a
+  committed time, 8 for a nonzero version offset, and 33 for a restore commitment (untimed only);
+* the sealed unit (`RecordPayload::seal`, rust/crates/unit-store/src/record_payload.rs; `unit::seal`,
+  rust/crates/unit-store/src/unit.rs; `Frames`, rust/crates/seal/src/frames.rs): a 34-byte key locator, the 38-byte
+  fixed frame header, 7 bytes and a 16-byte GCM tag per chunk, and the payload wire.
+  The wire is the 32-byte salt and the entry in one chunk, or, when the entry is 64 bytes to 16 MiB and its LZ4 block
+  is more than 36 bytes smaller, the salt in one chunk and a 4-byte size and the block in another;
+* the entry (`record_frame::encode`, rust/crates/log/src/segment_log/record_frame.rs): a 4-byte codec tag, the 8-byte
+  writer epoch, a 4-byte witness count and 24 bytes per folded witness, then the record body: raw, or, when the
+  record is at least `APPEND_BYTES / 2` and its zstd block is more than 4 bytes smaller, a 4-byte length and the block.
+
+Uncompressed, a frame charges `242 + 8·timed + 8·placed + 33·restore + 24·witnesses + r` bytes for a record body of
+`r` bytes (`charge_whole`), and every frame charges at least 242 (`charge_floor`): the `max 1` branch of
+`retained_charge` is unreachable for a framed record (`charge_stored`). Either codec only lowers the charge
+(`lz4_lowers`, `zstd_lowers`, `charge_le_plain`); its outcome is not decided here, since no encoder is run.
+
+Four quantities stay apart.
+Positions: one per record, whatever its size (`group_floor` bounds bytes by positions).
+Budget charge: the stored length above.
+Read-back bytes: the opened form the writer hashes (`opened`), 123 bytes shorter than the charge (`opened_apart`).
+On-disk bytes: the keeper's own framing and sector rounding (Logkeeper `WalPacking`), not modelled here.
+
+A group is charged its sum and admitted or refused whole (`admit_whole`); on a nonempty group the saturating Rust
+comparison is `LogHeadroom.run` (`admit_run`), and only an empty group separates them (`admit_empty`).
+`LogBudget::admit` also refuses when the group's sum or the new stock overflows `u64` (`checked_add`); over `Nat`
+`admit` has no such refusal, a bounded-width divergence unreachable below `2^64` bytes.
+Grouping alone can refuse a record that fits by itself (`grouping`).
+Replay recharges each record from the length its opened tag carries (`charge::opened`), the same charge (`replayed`).
+After an unknown outcome the stock keeps the group's charge until recovery reads the retained prefix back and
+`refresh_published` takes the replayed stock (rust/crates/tx/src/replay.rs `retained_bytes`), which keeps exactly the
+charges of the records that landed (`unknown_refresh`). A trim below the floor frees exactly the trimmed rows' charges
+(`replay/charges.rs` `Charges::trim`, `trim_frees`).
+-/
+
+set_option linter.unusedSimpArgs false
+
+namespace RTDB.Writer.RecordCharge
+
+/-- `retained_charge`. -/
+def retained (len : Nat) : Nat := if len = 0 then 1 else len
+
+def bit (b : Bool) (n : Nat) : Nat := if b then n else 0
+
+/-- The variable parts of a continuing `FrameHeader::encode`: a committed time, a nonzero version offset
+(`FrameCoordinates::offset`), and a restore commitment. -/
+structure Header where
+  timed : Bool
+  placed : Bool
+  restore : Bool
+  deriving DecidableEq, Repr
+
+/-- `FrameHeader::encode` refuses a restore commitment on a timed frame. -/
+def Header.Lawful (h : Header) : Prop := h.restore = true → h.timed = false
+
+def Header.len (h : Header) : Nat := 51 + bit h.timed 8 + bit h.placed 8 + bit h.restore 33
+
+/-- `FrameOpening::encode`: the record leaf, then the header. -/
+def opening (h : Header) : Nat := 32 + h.len
+
+/-- The record body of the entry: raw, or the zstd block of a record of `r` bytes. -/
+inductive Body where
+  | raw (r : Nat)
+  | packed (r z : Nat)
+  deriving DecidableEq, Repr
+
+/-- `APPEND_BYTES / 2`. -/
+def appendHalf : Nat := 2 * 1024 * 1024
+
+def Body.len : Body → Nat
+  | .raw r => r
+  | .packed _ z => 4 + z
+
+def Body.record : Body → Nat
+  | .raw r => r
+  | .packed r _ => r
+
+/-- `PreparedPlain::new` tries zstd only from `APPEND_BYTES / 2`, and `record_frame::encode` keeps it only when
+more than 4 bytes smaller. -/
+def Body.Lawful : Body → Prop
+  | .raw _ => True
+  | .packed r z => appendHalf ≤ r ∧ z + 4 < r
+
+/-- The payload wire of the sealed unit. -/
+inductive Wire where
+  | whole
+  | lz4 (s : Nat)
+  deriving DecidableEq, Repr
+
+/-- `MAX_COMPRESSED_INPUT`. -/
+def lz4Limit : Nat := 16 * 1024 * 1024
+
+/-- `RecordPayload::compressed`: an entry of 64 bytes to 16 MiB whose block, with its 4-byte size and the
+32-byte chunk budget, is smaller than the entry. -/
+def Wire.Lawful (p : Nat) : Wire → Prop
+  | .whole => True
+  | .lz4 s => 64 ≤ p ∧ p ≤ lz4Limit ∧ s + 4 + 32 < p
+
+/-- `LOCATOR_BYTES`. -/
+def locator : Nat := 34
+/-- `FIXED_HEADER_BYTES`. -/
+def fixedHeader : Nat := 38
+/-- `ENTRY_BYTES` of the chunk table. -/
+def chunkEntry : Nat := 7
+/-- `GCM_TAG_BYTES`. -/
+def tag : Nat := 16
+def salt : Nat := 32
+
+/-- The sealed unit of an entry of `p` bytes. -/
+def sealed (p : Nat) : Wire → Nat
+  | .whole => locator + fixedHeader + (chunkEntry + tag) + salt + p
+  | .lz4 s => locator + fixedHeader + 2 * (chunkEntry + tag) + salt + 4 + s
+
+structure Frame where
+  header : Header
+  witnesses : Nat
+  body : Body
+  wire : Wire
+  deriving DecidableEq, Repr
+
+/-- `record_frame::encode`: tag, epoch, witness count, witnesses, body. -/
+def Frame.entry (f : Frame) : Nat := 16 + 24 * f.witnesses + f.body.len
+
+/-- The stored record `charge::pack(RECORD, opening, sealed)`, read by `charge::stored`. -/
+def Frame.stored (f : Frame) : Nat := 12 + 4 + opening f.header + sealed f.entry f.wire
+
+/-- The charge `LogBudget::admit` and replay give the record. -/
+def Frame.charge (f : Frame) : Nat := retained f.stored
+
+def Frame.Lawful (f : Frame) : Prop := f.header.Lawful ∧ f.body.Lawful ∧ f.wire.Lawful f.entry
+
+/-- The same frame with neither codec. -/
+def Frame.plain (f : Frame) : Frame := ⟨f.header, f.witnesses, .raw f.body.record, .whole⟩
+
+/-- The opened form `charge::pair` returns beside the stored one, for read-back: the 16-byte opened tag, the opening length, the opening and
+the plaintext entry. -/
+def opened (f : Frame) : Nat := 16 + 4 + opening f.header + f.entry
+
+/-! ## One record -/
+
+theorem charge_stored (f : Frame) : f.charge = f.stored := by
+  have pos : f.stored ≠ 0 := by
+    unfold Frame.stored
+    omega
+  exact if_neg pos
+
+theorem charge_whole (h : Header) (w : Nat) (b : Body) :
+    (Frame.mk h w b .whole).charge =
+      242 + bit h.timed 8 + bit h.placed 8 + bit h.restore 33 + 24 * w + b.len := by
+  rw [charge_stored]
+  simp only [Frame.stored, Frame.entry, sealed, opening, Header.len, locator, fixedHeader, chunkEntry, tag, salt]
+  omega
+
+/-- Every framed record charges at least 242 bytes. -/
+theorem charge_floor (f : Frame) : 242 ≤ f.charge := by
+  rw [charge_stored]
+  obtain ⟨_, _, _, wire⟩ := f
+  cases wire <;>
+    simp only [Frame.stored, Frame.entry, sealed, opening, Header.len, locator, fixedHeader, chunkEntry, tag, salt] <;>
+    omega
+
+/-- LZ4 only lowers the charge of the same entry. -/
+theorem lz4_lowers (h : Header) (w : Nat) (b : Body) (s : Nat)
+    (lawful : Wire.Lawful (Frame.entry ⟨h, w, b, .whole⟩) (.lz4 s)) :
+    (Frame.mk h w b (.lz4 s)).charge < (Frame.mk h w b .whole).charge := by
+  rw [charge_stored, charge_stored]
+  obtain ⟨_, _, smaller⟩ := lawful
+  revert smaller
+  simp only [Frame.stored, Frame.entry, sealed, locator, fixedHeader, chunkEntry, tag, salt]
+  intro smaller
+  omega
+
+/-- zstd only shortens the entry of the same record. -/
+theorem zstd_lowers (r z : Nat) (lawful : Body.Lawful (.packed r z)) :
+    (Body.packed r z).len < (Body.raw r).len := by
+  obtain ⟨_, smaller⟩ := lawful
+  show 4 + z < r
+  omega
+
+/-- A lawful frame charges at most its plain charge. -/
+theorem charge_le_plain (f : Frame) (lawful : f.Lawful) : f.charge ≤ f.plain.charge := by
+  obtain ⟨_, _, b, wire⟩ := f
+  obtain ⟨_, lb, lw⟩ := lawful
+  rw [charge_stored, charge_stored]
+  revert lb lw
+  cases b <;> cases wire <;>
+    simp only [Frame.plain, Frame.stored, Frame.entry, Body.len, Body.record, Body.Lawful, Wire.Lawful, sealed,
+      locator, fixedHeader, chunkEntry, tag, salt] <;>
+    intros <;> omega
+
+/-- Positions do not determine bytes: one more body byte is one more charged byte. -/
+theorem charge_apart (h : Header) (w r : Nat) :
+    (Frame.mk h w (.raw (r + 1)) .whole).charge = (Frame.mk h w (.raw r) .whole).charge + 1 := by
+  rw [charge_whole, charge_whole]
+  simp only [Body.len]
+  omega
+
+/-- Replay recharges a record from the stored length its opened tag carries (`charge::opened`). -/
+def replayed (f : Frame) : Nat := retained f.stored
+
+theorem replay_eq (f : Frame) : replayed f = f.charge := rfl
+
+/-- The bytes the writer reads back are not the bytes it is charged. -/
+theorem opened_apart (h : Header) (w : Nat) (b : Body) :
+    (Frame.mk h w b .whole).charge = opened (Frame.mk h w b .whole) + 123 := by
+  rw [charge_stored]
+  simp only [Frame.stored, opened, sealed, locator, fixedHeader, chunkEntry, tag, salt]
+  omega
+
+/-! ## Groups -/
+
+def total : List Nat → Nat
+  | [] => 0
+  | x :: xs => x + total xs
+
+theorem total_append : ∀ xs ys : List Nat, total (xs ++ ys) = total xs + total ys
+  | [], ys => by simp [total]
+  | x :: xs, ys => by
+      simp only [List.cons_append, total]
+      rw [total_append xs ys]
+      omega
+
+/-- The charges of a sealed group, in position order. -/
+def group (fs : List Frame) : Nat := total (fs.map Frame.charge)
+
+def Frame.positions (_ : Frame) : Nat := 1
+
+/-- A group of `n` positions charges at least `242 n` bytes. -/
+theorem group_floor : ∀ fs : List Frame, 242 * fs.length ≤ group fs
+  | [] => by simp [group, total]
+  | f :: fs => by
+      have ih := group_floor fs
+      have hf := charge_floor f
+      simp only [group, List.map_cons, total, List.length_cons] at ih ⊢
+      omega
+
+/-- `LogBudget::admit`: the group's sum against the class ceiling less the stock, saturating; no quota admits all.
+The `u64` overflow refusals of `checked_add` are not modelled. -/
+def admit (limit : Option Nat) (held : Nat) (charges : List Nat) (c : LogHeadroom.Class) : Option Nat :=
+  match limit with
+  | none => some (held + total charges)
+  | some T =>
+    if total charges ≤ LogHeadroom.ceiling T c - held then some (held + total charges) else none
+
+/-- A group is charged whole or refused whole. -/
+theorem admit_whole (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) :
+    admit (some T) held cs c = some (held + total cs) ∨ admit (some T) held cs c = none := by
+  by_cases fits : total cs ≤ LogHeadroom.ceiling T c - held
+  · left
+    simp only [admit, if_pos fits]
+  · right
+    simp only [admit, if_neg fits]
+
+/-- On a group of positive charge the Rust comparison is `LogHeadroom.run`. -/
+theorem admit_run (T held : Nat) (cs : List Nat) (c : LogHeadroom.Class) (pos : 0 < total cs) :
+    admit (some T) held cs c = LogHeadroom.run T held [(c, total cs)] := by
+  simp only [admit, LogHeadroom.run]
+  by_cases fits : held + total cs ≤ LogHeadroom.ceiling T c
+  · have g : total cs ≤ LogHeadroom.ceiling T c - held := by omega
+    rw [if_pos g, if_pos fits]
+  · have g : ¬ total cs ≤ LogHeadroom.ceiling T c - held := by omega
+    rw [if_neg g, if_neg fits]
+
+/-- Every sealed group has positive charge. -/
+theorem group_pos (fs : List Frame) (nonempty : fs ≠ []) : 0 < group fs := by
+  cases fs with
+  | nil => exact absurd rfl nonempty
+  | cons f rest =>
+    have hf := charge_floor f
+    simp only [group, List.map_cons, total]
+    omega
+
+/-- So `admit` is `run` on every group the writer prepares. -/
+theorem admit_frames (T held : Nat) (fs : List Frame) (c : LogHeadroom.Class) (nonempty : fs ≠ []) :
+    admit (some T) held (fs.map Frame.charge) c = LogHeadroom.run T held [(c, group fs)] :=
+  admit_run T held _ c (group_pos fs nonempty)
+
+/-- Only an empty group separates the saturating comparison from `run`: above the ceiling it is admitted. -/
+theorem admit_empty :
+    admit (some 65536) 60000 [] .client = some 60000 ∧
+    LogHeadroom.run 65536 60000 [(.client, 0)] = none := by
+  decide
+
+/-- The least timed frame charges 250 and the least untimed one 242. -/
+theorem least :
+    (Frame.mk ⟨true, false, false⟩ 0 (.raw 0) .whole).charge = 250 ∧
+    (Frame.mk ⟨false, false, false⟩ 0 (.raw 0) .whole).charge = 242 := by
+  decide
+
+/-- Grouping alone refuses: a 250-byte record fits the client stock by itself, and the same record behind a
+242-byte record in one group is refused whole. -/
+theorem grouping :
+    admit (some 65536) 48900 [250] .client = some 49150 ∧
+    admit (some 65536) 48900 [242, 250] .client = none := by
+  decide
+
+/-! ## Unknown outcomes and trims -/
+
+/-- `refresh_published`: the stock becomes the replayed charges of the acknowledged prefix above the floor. -/
+def refresh (acked : List Nat) : Nat := total acked
+
+/-- A prepared group's charge is committed with the cursor before the send. After an unknown outcome the stock holds
+it whatever landed. Recovery keeps the first `k` records of the group in the acknowledged prefix (`k = 0` when none
+landed, `k = cs.length` when all did), and the refreshed stock keeps exactly their charges. -/
+theorem unknown_refresh (acked cs : List Nat) (k : Nat) :
+    refresh acked + total cs = total acked + total cs ∧
+    refresh (acked ++ cs.take k) = total acked + total (cs.take k) ∧
+    total (cs.take k) ≤ total cs ∧
+    refresh (acked ++ cs.take 0) = refresh acked ∧
+    refresh (acked ++ cs.take cs.length) = refresh acked + total cs := by
+  have split := total_append (cs.take k) (cs.drop k)
+  rw [List.take_append_drop] at split
+  refine ⟨rfl, total_append _ _, by omega, ?_, ?_⟩
+  · simp [refresh]
+  · simp [refresh, total_append]
+
+/-- `Charges::trim`: the rows after a trim of the first `k`. -/
+def trimmed (rows : List Nat) (k : Nat) : List Nat := rows.drop k
+
+/-- A trim frees exactly the charges of the rows it removes. -/
+theorem trim_frees (rows : List Nat) (k : Nat) :
+    total rows = total (rows.take k) + total (trimmed rows k) := by
+  have split := total_append (rows.take k) (rows.drop k)
+  rw [List.take_append_drop] at split
+  exact split
+
+end RTDB.Writer.RecordCharge
