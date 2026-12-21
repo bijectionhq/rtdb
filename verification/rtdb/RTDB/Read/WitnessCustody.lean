@@ -1,3 +1,4 @@
+import RTDB.Read.AlignedFrame
 import Logkeeper.Admission
 import Std
 
@@ -348,5 +349,98 @@ theorem lost_reply_distinguishes_reloads (body : Nat) :
     redeem body 3 4 7 7 (some body) = none ∧
     redeem body 3 3 8 7 (some body) = none := by
   simp [redeem]
+
+namespace BinaryPage
+
+open RTDB.Read.AlignedFrame
+
+/-- Only cells exposed by the ordinary projection are available here.
+A missing, null or nonbinary cell has no binary observation. -/
+inductive Origin where
+  | staged
+  | committed (database : Option Bytes) (position : Nat)
+
+structure Hit where
+  id : Bytes
+  place : Bytes
+  binary : String → Option Bytes
+  origin : Origin
+
+def cell (column : String) (hit : Hit) : Option Row :=
+  match hit.origin, hit.binary column with
+  | .committed none position, some value => some ⟨hit.id, value, hit.place, position⟩
+  | _, _ => none
+
+/-- All-or-nothing iteration after the ordinary query slot, row shape and
+declared binary column have been selected. No skipping on late refusal. -/
+def project (column : String) : List Hit → Option (List Row)
+  | [] => some []
+  | hit :: rest =>
+    match cell column hit with
+    | none => none
+    | some row => (project column rest).map (row :: ·)
+
+/-- Compare with independent per-occurrence observations, including
+duplicates. Equality of sets or a successful prefix would not suffice. -/
+theorem project_exact (column : String) (hits : List Hit) (rows : List Row) :
+    project column hits = some rows ↔ hits.map (cell column) = rows.map some := by
+  induction hits generalizing rows with
+  | nil => cases rows <;> simp [project]
+  | cons hit rest ih =>
+    cases h : cell column hit with
+    | none => cases rows <;> simp [project, h]
+    | some row =>
+      cases rows with
+      | nil => cases e : project column rest <;> simp [project, h, e]
+      | cons first tail =>
+        rw [List.map_cons, List.map_cons, List.cons.injEq, ← ih tail]
+        cases e : project column rest <;> simp [project, h, e]
+
+/-- Supply the same ordinary context to every later observer, including
+the query slot, table, cut, cursor and exact optional erasure witness.
+The codec provides no replacement for a missing witness. -/
+theorem borrowed_observation {Context Result : Type} (context : Context)
+    (observe : Context → String → List (Option Row) → Result)
+    (column : String) (hits : List Hit) (rows : List Row) (base : Nat)
+    (built : project column hits = some rows) (aligned : base % 8 = 0) (fits : Fits rows) :
+    (decode base (encode rows)).map (fun decoded => observe context column (decoded.map some)) =
+      some (observe context column (hits.map (cell column))) := by
+  rw [roundtrip rows base aligned fits, (project_exact column hits rows).mp built] <;> rfl
+
+/-- Select once by request ordinal. All fields outside the binary cells
+come from that slot, even if a different slot projects to identical bytes. -/
+theorem selected_slot {Answer Result : Type} (answers : List Answer) (query : Nat)
+    (hits : Answer → List Hit) (column : String) (rows : List Row) (base : Nat)
+    (observe : Nat → Answer → String → List (Option Row) → Result)
+    (built : (answers[query]?).bind (fun a => project column (hits a)) = some rows)
+    (aligned : base % 8 = 0) (fits : Fits rows) :
+    (answers[query]?).bind (fun a => (decode base (encode rows)).map
+      (fun decoded => observe query a column (decoded.map some))) =
+    (answers[query]?).map (fun a => observe query a column ((hits a).map (cell column))) := by
+  cases selected : answers[query]? with
+  | none => simp [selected] at built
+  | some answer =>
+    rw [selected] at built
+    exact borrowed_observation answer (observe query) column (hits answer) rows base built aligned fits
+
+theorem late_foreign_refuses (column : String) (prior : List Hit)
+    (key place database value : Bytes) (position : Nat) :
+    project column (prior ++ [⟨key, place, fun _ => some value,
+      .committed (some database) position⟩]) = none := by
+  induction prior with
+  | nil => rfl
+  | cons hit rest ih => cases h : cell column hit <;> simp [project, h, ih]
+
+/-- Even the entire encoded list cannot decide a subsequent unit closure.
+The second history examined a successor in a separate unit before stopping. -/
+theorem lookahead_not_recoverable (rows : List Row) (returned successor : Bytes)
+    (distinct : successor ≠ returned) :
+    ¬ ∃ closed : Bytes → Prop,
+      (closed (encode rows) ↔ successor ∈ [returned]) ∧
+      (closed (encode rows) ↔ successor ∈ [returned, successor]) := by
+  rintro ⟨closed, terminal, more⟩
+  exact distinct (by simpa using terminal.mp (more.mpr (by simp)))
+
+end BinaryPage
 
 end RTDB.Read.WitnessCustody
