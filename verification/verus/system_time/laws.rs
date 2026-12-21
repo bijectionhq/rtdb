@@ -1,4 +1,7 @@
 use crate::production::{TimeRefusal, TimeReq, assign, after, step_past, advances, automatic_time};
+use crate::time_window::{TimeWindow, WindowFit};
+use crate::timestamp::Timestamp;
+use crate::transact::GrantedTime;
 use vstd::prelude::*;
 
 verus! {
@@ -130,15 +133,26 @@ pub fn a_witness_behind_the_speculative_predecessor_steps_one_past_it() {
 // the keepers' witnessed lower bound reaches it, and the grant assigns this time over the same witness's upper bound, so
 // a committed write is never before `not_before`: `t >= hi >= lo >= not_before`.
 pub fn a_write_admitted_at_its_window_is_never_before_not_before(
-    previous: Option<i64>, lower: i64, upper: i64, not_before: i64,
+    previous: Option<Timestamp>, lower: i64, upper: i64, not_before: i64, before: Option<Timestamp>,
 )
     requires not_before <= lower, lower <= upper,
 {
-    let assigned = assign(None, previous, TimeReq::Observed(upper));
-    if let Ok(time) = assigned {
-        assert(time as int == step_past(previous, upper as int));
-        assert(upper <= time);
-        assert(not_before <= time);
+    let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(upper), lead: None };
+    let window = TimeWindow { not_before: Some(Timestamp(not_before)), before };
+    let ghost predecessor = match previous { Some(t) => Some(t.0), None => None };
+    match time.assigned() {
+        Ok(at) => {
+            assert(at.0 as int == step_past(predecessor, upper as int));
+            assert(upper <= at.0);
+            assert(not_before <= at.0);
+            let fit = window.fit(at);
+            assert(fit != WindowFit::Early);
+            assert((fit == WindowFit::Inside) == !(before matches Some(end) && end.0 <= at.0));
+        }
+        Err(fault) => {
+            assert(fault == TimeRefusal::Exhausted);
+            assert(step_past(predecessor, upper as int) >= i64::MAX as int);
+        }
     }
 }
 

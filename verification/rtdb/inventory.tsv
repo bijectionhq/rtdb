@@ -265,6 +265,9 @@ rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	retire	r-w4-
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	area owned_flight_decision deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
+rust/crates/tx/src/model/granted.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time typed predecessor and assignment preservation (GrantedTime::assigned)	design	active
+rust/crates/tx/src/time_window/fit.rs	system_time	verus	keep	r-w4-temporal	RTDB.Writer.Sequencer half-open time window with late verdict priority (TimeWindow::fit)	design	active
+rust/crates/value/src/timestamp.rs	system_time	verus	keep	r-w4-temporal	Typed timestamps consumed by GrantedTime::assigned and TimeWindow::fit	design	active
 rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active
 rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase exact marker emission (cff9edd80d)	design	retired
 rust/crates/tx/src/transact/address_close/presence_fold/admission.rs	erase_kernel	verus	retire	r-w4-temporal	input deleted at cfe4648e61; was: RTDB.Erase exact presence fold and corrected count (c116f0ef6b)	design	retired

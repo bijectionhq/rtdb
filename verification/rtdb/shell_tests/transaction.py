@@ -2050,8 +2050,8 @@ class TransactionShellTests(ShellCase):
         shell = "time-window"
         half_open = "a window is half-open: an instant at or past before is late, and one below not_before is early"
         for law, original, replacement in (
-            (half_open, "at >= before", "at > before"),
-            (half_open, "at < not_before", "at <= not_before"),
+            (half_open, "at.0 >= before.0", "at.0 > before.0"),
+            (half_open, "at.0 < not_before.0", "at.0 <= not_before.0"),
             ("a typed submission's window is its within, and a plain write's is its before only: not_before stays the witnessed bound's",
              "None => Self { not_before: None, before: request.window.before },",
              "None => Self { not_before: request.window.not_before, before: request.window.before },"),

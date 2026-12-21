@@ -3,6 +3,18 @@
 #[path = "../../../rust/crates/tx/src/system_time.rs"]
 mod production;
 
+extern crate self as rtdb_value;
+use production as system_time;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+
+#[path = "../../../rust/crates/tx/src/model/granted.rs"]
+mod transact;
+
+#[path = "../../../rust/crates/tx/src/time_window/fit.rs"]
+mod time_window;
+
 mod laws;
 mod link_projection;
 

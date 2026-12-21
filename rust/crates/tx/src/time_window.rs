@@ -75,29 +75,10 @@ pub fn erase_by(t_e: Timestamp, bound: Duration) -> Result<Timestamp, Anomaly> {
     ))
 }
 
-/// How an instant sits against a window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WindowFit {
-    /// The instant lies in the window: the grant stands.
-    #[default]
-    Inside,
-    /// The instant lies before `not_before`: the window has not opened on the line.
-    Early,
-    /// The instant lies at or past `before`: no instant of the window is possible any more.
-    Late,
-}
-
-/// The half-open window `[not_before, before)` of a submission; an absent bound is open.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TimeWindow {
-    pub not_before: Option<Timestamp>,
-    pub before: Option<Timestamp>,
-}
+mod fit;
+pub use fit::{TimeWindow, WindowFit};
 
 impl TimeWindow {
-    /// No bound: every instant fits.
-    pub const OPEN: Self = Self { not_before: None, before: None };
-
     /// The window `request` is granted within. A typed submission's `within` is judged at the granted instant, both
     /// bounds. A plain write's `before` is judged at it too; its `not_before` is judged on the keepers' witnessed lower
     /// bound by the decision (Pass E-window, `NotYet`), not on the instant, so it is left out here.
@@ -109,18 +90,6 @@ impl TimeWindow {
             None => Self { not_before: None, before: request.window.before },
         }
     }
-
-    /// Where `at` sits against the window. The late side wins where the bounds cross: no instant of an empty window
-    /// is possible.
-    pub fn fit(self, at: Timestamp) -> WindowFit {
-        if self.before.is_some_and(|before| at >= before) {
-            WindowFit::Late
-        } else if self.not_before.is_some_and(|not_before| at < not_before) {
-            WindowFit::Early
-        } else {
-            WindowFit::Inside
-        }
-    }
 }
 
 #[cfg(test)]
@@ -129,6 +98,23 @@ mod tests {
     use crate::transact::{Effects, Window};
 
     const WINDOW: TimeWindow = TimeWindow { not_before: Some(Timestamp(100)), before: Some(Timestamp(200)) };
+
+    #[test]
+    fn a_typed_grant_observes_the_predecessor_and_excludes_the_upper_endpoint() {
+        use crate::system_time::{TimeRefusal, TimeReq};
+        use crate::transact::GrantedTime;
+
+        let grant = GrantedTime {
+            predecessor: Some(Timestamp(199)),
+            request: TimeReq::Observed(100),
+            lead: None,
+        };
+        let assigned = grant.assigned().unwrap();
+        assert_eq!(assigned, Timestamp(200));
+        assert_eq!(WINDOW.fit(assigned), WindowFit::Late);
+        let last = GrantedTime { predecessor: Some(Timestamp(i64::MAX - 1)), ..grant };
+        assert_eq!(last.assigned(), Err(TimeRefusal::Exhausted));
+    }
 
     #[test]
     fn pending_window_names_the_exact_delay_across_the_epoch() {

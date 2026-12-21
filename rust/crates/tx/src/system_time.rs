@@ -32,7 +32,8 @@ pub(crate) fn automatic_time(previous: Option<i64>, candidate: i64) -> Option<i6
 
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum TimeReq {
     Observed(i64),
     Hint { hint: i64, observed: i64 },

@@ -1,5 +1,5 @@
 {
-  "summary": "Addressable system-time assignment and witnessed write timing.",
+  "summary": "Addressable system-time assignment, typed grants and half-open window judgments at a witnessed write.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -7,9 +7,17 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "link_projection"
+    "link_projection",
+    "--verify-module",
+    "transact",
+    "--verify-module",
+    "time_window",
+    "--verify-module",
+    "timestamp"
   ],
   "required_functions": {
+    "proof::transact::GrantedTime::assigned": "rust/crates/tx/src/model/granted.rs",
+    "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
     "proof::production::assign": "rust/crates/tx/src/system_time.rs",
     "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
     "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
@@ -22,6 +30,118 @@
     "proof::laws::a_write_admitted_at_its_window_is_never_before_not_before": "verification/verus/system_time/laws.rs"
   },
   "controls": {
+    "grant_drops_predecessor": {
+      "defect": "A typed assignment silently steps over the pipeline predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "assign(self.lead, previous, self.request)?",
+          "replace": "assign(self.lead, None, self.request)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "assigned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_drops_lead": {
+      "defect": "A hint escapes its supplied lead bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "assign(self.lead, previous, self.request)?",
+          "replace": "assign(None, previous, self.request)?"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "function": "assigned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_open_end": {
+      "defect": "The excluded upper endpoint is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "at.0 >= before.0",
+          "replace": "at.0 > before.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "function": "fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_closed_start": {
+      "defect": "The included lower endpoint is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "at.0 < not_before.0",
+          "replace": "at.0 <= not_before.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "function": "fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_empty_precedence": {
+      "defect": "A crossed window reports Early where Late must win.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "(Some(before), _) if at.0 >= before.0 => WindowFit::Late,\n            (_, Some(not_before)) if at.0 < not_before.0 => WindowFit::Early,",
+          "replace": "(_, Some(not_before)) if at.0 < not_before.0 => WindowFit::Early,\n            (Some(before), _) if at.0 >= before.0 => WindowFit::Late,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "function": "fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_endpoint_contract": {
+      "defect": "Even a jointly opened endpoint and weakened contract must fail at the typed grant caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "at.0 >= before.0",
+          "replace": "at.0 > before.0"
+        },
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "(out == WindowFit::Late) == (self.before matches Some(b) && b.0 <= at.0)",
+          "replace": "(out == WindowFit::Late) == (self.before matches Some(b) && b.0 < at.0)"
+        },
+        {
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "(out == WindowFit::Early) == (!(self.before matches Some(b) && b.0 <= at.0)",
+          "replace": "(out == WindowFit::Early) == (!(self.before matches Some(b) && b.0 < at.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_write_admitted_at_its_window_is_never_before_not_before",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reuse_the_previous_tick": {
       "mutate": [
         {

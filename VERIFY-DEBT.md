@@ -1339,3 +1339,6 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(log): check each held sender position and reconstruct its claim at settlement.
   Direct submission with a gap, descriptor order, shared backing bytes and ceiling agreement await `cargo test --locked -p rtdb-log --lib keeper_limits_`.
   Held dispatch and refinement wiring await `cd verification/rtdb && python3 -B -m unittest shell_tests.log.LogShellTests.test_held_sender_binds_the_original_descriptors_and_ceiling`.
+- refactor(tx): verify typed grant assignment and exact time window judgments.
+  Run `cargo test --locked -p rtdb-tx --lib time_window::tests` and `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind`.
+  Verus checked the typed methods on supplied inputs and all 14 system_time controls. Native behavior and witness selection still require separate evidence.

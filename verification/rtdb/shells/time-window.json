@@ -2,10 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/time_window.rs"
+        "rust/crates/tx/src/time_window.rs",
+        "rust/crates/tx/src/time_window/fit.rs"
       ],
       "require": {
-        "a window is half-open: an instant at or past before is late, and one below not_before is early": "if\\s+self\\.before\\.is_some_and\\(\\|before\\|\\s+at\\s+>=\\s+before\\)\\s+\\{\\s+WindowFit::Late\\s+\\}\\s+else\\s+if\\s+self\\.not_before\\.is_some_and\\(\\|not_before\\|\\s+at\\s+<\\s+not_before\\)\\s+\\{\\s+WindowFit::Early\\s+\\}\\s+else\\s+\\{\\s+WindowFit::Inside\\s+\\}",
+        "a window is half-open: an instant at or past before is late, and one below not_before is early": "match \\(self\\.before, self\\.not_before\\) \\{\\s*\\(Some\\(before\\), _\\) if at\\.0 >= before\\.0 => WindowFit::Late,\\s*\\(_, Some\\(not_before\\)\\) if at\\.0 < not_before\\.0 => WindowFit::Early,\\s*_ => WindowFit::Inside,\\s*\\}",
         "a typed submission's window is its within, and a plain write's is its before only: not_before stays the witnessed bound's": "None\\s+=>\\s+Self\\s+\\{\\s+not_before:\\s+None,\\s+before:\\s+request\\.window\\.before\\s+\\},"
       }
     },
