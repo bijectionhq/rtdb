@@ -580,6 +580,12 @@ rule CommitTransaction {
 -- A retained slot still requires the native receipt comparison under the current family erase mask.
 -- For a local erase, a receipt that read a bound parent or owner block depends on the originating table identified by the bound prefix.
 -- A ledger dependency with no identifiable table remains sensitive to every erase.
+-- An independent embedded checkpoint requires settled family erases and rejects a linked family.
+-- At the frozen cut a covered receipt keeps its principal, retry identity and position without a comparison body.
+-- Other comparable receipts keep the recorded outcome, fingerprint, units, folded table dependencies and erase epoch.
+-- Reopening numbers local erases in cut order, so only a later erase can reach a retained fold.
+-- The history floor filters held answers strictly below it and does not collect receipt slots.
+-- The reservation book resumes above the issued sequence even if every turn has left the queue.
 -- A recorded refusal returns its original head on replay, even after the response is lost and another submission advances the head.
 -- The original admitted request replays at its recorded cut, and a different request under the same retained key conflicts even after the turn lapses.
 -- A dedicated Submit or Publish can carry the database's ticket or ask for one turn on a guard conflict by a stated deadline.

@@ -5,6 +5,7 @@ import RTDB.Core.ChangePosting
 import RTDB.Core.Fold
 import RTDB.Core.Control
 import RTDB.Core.Resolve
+import RTDB.Core.EmbeddedSnapshot
 import RTDB.Core.Values
 import RTDB.Core.Controls
 import RTDB.Core.PinSettlement

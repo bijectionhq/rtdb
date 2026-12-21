@@ -768,6 +768,26 @@ They do not model distributed reads, quorum publication, configured hosted perpe
 An independent history must fix the first refusal's time and position before losing its reply and advancing the head.
 Agreement between two callers of decide_receipt would also hold if both projected the latest head.
 
+### Independent materialized checkpoints
+
+`RTDB.Core.EmbeddedSnapshot.roundtrip` follows the receipt, answer and reservation projections of one `MemoryDatabase::capture_snapshot` through `MaterializedSnapshot::encode` and `decode_body`.
+`FrozenPins::floor` selects the retained history, global versions and held positions, while the separate witnessed lower time tests bounded retry expiry.
+`Family::encode_snapshot` requires one parentless member and settled erases.
+`renumber` recovers the omitted sequence from local erase order.
+Direct unit closure always masks a dependent receipt, while a folded dependency tests strictly later erases under `ReceiptsRedactWhatErasureCovers` in `spec/erasure.allium`.
+`probe_reopened` compares the same scoped retry after any further local erases, retaining occupied positions even below the history floor.
+This is the embedded comparison for RG-215 (`llm-wiki/wiki/kernel/writes.md`), conditional on current admission, family opening and the normalized Submit fingerprint including applicable procedure and custody bindings.
+It supplies no equality with a hosted admission digest.
+
+`held_reopened` rebuilds the handle from position and body and preserves the erasure descriptor for `open_recorded_answer`.
+Both tokens, retained-cut access, erasure checks and recipe validation remain necessary.
+`book_roundtrip` retains limits, fence, succession and ordered live turns with principal, lapse and footprint (SHARD-v2 R40 and R60 §3).
+`sequence_matters` distinguishes the next eligible grant after no issue from one after a lapsed first grant.
+
+The typed frame assumes consistent frozen roots, canonical unique keys, valid bounds and successful native codecs.
+The plaintext frame still requires protected storage, original-key tag verification, digest and header checks, exact bincode consumption, retry identity decoding, Recorded head and log checks, footprint decoding and unique handle reconstruction.
+History materialization, signed index reconstruction, erase settlement, token authentication and physical survival remain separate obligations.
+
 ### Instant-series writes
 
 Define registers an instant table in the same decision as its typed definition.
