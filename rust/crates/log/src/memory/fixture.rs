@@ -8,10 +8,10 @@ use logkeeper_contract::SegmentKeys;
 /// incarnation's first and may jump: within an incarnation, [`logkeeper_contract::MAX_WITNESS_STEP`] bounds a step.
 const RESTART_STEP: i64 = 5 * 60 * 1_000_000;
 
-/// The keepers of a [`KeeperCell`]: three, one per zone.
+/// The default keeper count of a [`KeeperCell`], one per zone.
 const CELL_KEEPERS: usize = 3;
 
-/// Passive: one cell's heads and segments over three in-process keepers, as the cell's numbered nodes call them, on a
+/// Passive: one cell's heads and segments over in-process keepers, as the cell's numbered nodes call them, on a
 /// keeper wall clock the test sets (Pass O §3.2: the in-memory log is the real tier over Logkeeper's in-process
 /// keepers).
 ///
@@ -114,6 +114,19 @@ impl KeeperCell {
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
         entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
     ) -> Result<Self> {
+        Self::simulated_cluster(CELL_KEEPERS, CELL_KEEPERS, quiet, segment_keys, monotonic, entropy)
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Simulated keepers distributed round-robin across the requested zones.
+    pub fn simulated_cluster(
+        keeper_count: usize,
+        zones: usize,
+        quiet: std::time::Duration,
+        segment_keys: Arc<dyn SegmentKeys>,
+        monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
+        entropy: Arc<dyn logkeeper_contract::effects::Entropy>,
+    ) -> Result<Self> {
         let scope = Scope {
             cell: CellId::new("cell").expect("a valid cell name"),
             pool: logkeeper_contract::PoolId::new(
@@ -129,8 +142,8 @@ impl KeeperCell {
         };
         let sim = SimulatedKeepers::open(
             scope.cell.clone(),
-            CELL_KEEPERS,
-            CELL_KEEPERS,
+            keeper_count,
+            zones,
             quiet_ms,
             logkeeper_contract::ClockBounds::DEFAULT,
             node_ports.monotonic.clone(),
@@ -365,11 +378,22 @@ impl KeeperCell {
     }
 
     fn restart(&self, keeper: KeeperId, media: KeeperMedia, offset_micros: i64) {
-        self.shared.keepers.stop(keeper);
-        self.shared
-            .keepers
-            .start(keeper, media, Skew { offset_micros, ..Skew::NONE })
-            .expect("an in-process keeper restarts");
+        let keepers = &self.shared.keepers;
+        let skew = Skew { offset_micros, ..Skew::NONE };
+        keepers.stop(keeper);
+        let result = keepers.start(keeper, media, skew);
+        #[cfg(any(test, feature = "sim"))]
+        if media == KeeperMedia::Retained
+            && let Err(error) = &result
+            && error.code == crate::errors::KEEPER_OPEN
+            && keepers.has_injected_disk_faults(keeper)
+        {
+            // X-10 counts this store as lost. Its replacement cannot answer for the old incarnation.
+            tracing::warn!(keeper = keeper.0, %error, "Replacing unreadable simulated keeper media");
+            keepers.start(keeper, KeeperMedia::Fresh, skew).expect("a replacement keeper starts");
+            return;
+        }
+        result.expect("an in-process keeper restarts");
     }
 }
 

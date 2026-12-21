@@ -62,6 +62,15 @@ enum Schedule {
 }
 
 impl KeeperSet {
+    /// Only faults delivered to this keeper's current media count as evidence for replacement.
+    pub fn has_injected_disk_faults(&self, keeper: KeeperId) -> bool {
+        let KeeperBackend::Simulated(sim) = &self.backend else { return false };
+        let Some(slot) = sim.slots.get(&keeper) else { return false };
+        let stats = slot.lock().disk.stats();
+        stats.read_faults > 0 || stats.write_faults > 0 || stats.partial_write_faults > 0
+            || stats.sync_faults > 0 || stats.misdirected_reads > 0 || stats.misdirected_writes > 0
+    }
+
     /// Override one current disk without changing the profile inherited by replacement media.
     pub fn set_replica_disk_faults(&self, keeper: KeeperId, faults: SimDiskFaults) -> bool {
         let KeeperBackend::Simulated(sim) = &self.backend else { return false };
@@ -661,6 +670,44 @@ impl KeeperPort for SimulatedKeeperPort {
             }
         })
     }
+}
+
+#[test]
+fn clock_restart_replaces_only_the_faulted_unreadable_store() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let effects = det.effects();
+    let cell = super::KeeperCell::simulated(
+        std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+        effects.monotonic().clone(), effects.entropy().clone(),
+    ).unwrap();
+    let keepers = cell.keeper_set();
+    let KeeperBackend::Simulated(sim) = &keepers.backend else { unreachable!() };
+    let before = keepers.members();
+    let keeper = KeeperId(2);
+    assert!(keepers.stop(keeper));
+    let (disk, cfg) = {
+        let slot = sim.slots[&keeper].lock();
+        (Arc::clone(&slot.disk), slot.cfg.clone())
+    };
+    disk.set_faults(SimDiskFaults { enabled: true, fail_on_read_ppm: 1000, ..SimDiskFaults::calm() });
+    assert!(!keepers.has_injected_disk_faults(keeper));
+    assert!(SimKeeperStore::open(disk.clone(), cfg, 0, 0).is_err());
+    assert!(keepers.has_injected_disk_faults(keeper));
+    assert!(!keepers.has_injected_disk_faults(KeeperId(1)));
+    cell.set_interval(0, 1);
+    assert_eq!(keepers.members(), before);
+
+    assert!(keepers.stop(keeper));
+    assert!(disk.corrupt_misdirected_io());
+    cell.set_interval(0, 2);
+    let after = keepers.members();
+    assert_ne!(after[1].store, before[1].store);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[2], before[2]);
+    assert!(!keepers.has_injected_disk_faults(keeper));
+    assert!(sim.admit_process(keeper).is_ok());
 }
 
 #[test]

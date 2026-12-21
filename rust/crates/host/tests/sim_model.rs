@@ -1484,20 +1484,22 @@ fn run_masked_seed(seed: u64, steps: Steps, mask: shrink::Mask) -> SeedOutcome {
         };
         setup(&world, &journal).await;
 
-        // The pinned SimDisk samples its *_ppm fields per thousand. Leave two replicas healthy
-        // while one disk can fail during the concurrent workload.
+        // The pinned SimDisk samples its *_ppm fields per thousand. Fault only one segment replica.
         let keepers = world.placed.cell.logs().keeper_set();
         let fault_disk = seed % 4 == 3 && std::env::var_os("RTDB_SIM_CALM_DISK").is_none();
         if fault_disk {
             let members = keepers.members();
-            let victim = members[(seed % members.len() as u64) as usize].keeper;
-            // Check private copies before the victim can suffer a live misdirected write.
-            let report = keepers.verify_corrupt_controls(victim).unwrap_or_else(|err| {
-                panic!("seed {seed}: keeper {victim:?} negative controls: {err:?}")
-            });
-            if report.closed_wal > 0 && report.slot_total() > 0 {
-                world.reached("simdisk_bitflip_rejected");
-            }
+            // Start at the seeded member and skip spare keepers without any segment slots.
+            let start = (seed % members.len() as u64) as usize;
+            let victim = members.iter().cycle().skip(start).take(members.len()).find_map(|member| {
+                let report = keepers.verify_corrupt_controls(member.keeper).unwrap_or_else(|err| {
+                    panic!("seed {seed}: keeper {:?} negative controls: {err:?}", member.keeper)
+                });
+                (report.closed_wal > 0 && report.slot_total() > 0).then_some(member.keeper)
+            }).unwrap_or_else(|| panic!("seed {seed}: no keeper held a closed WAL and segment slots"));
+            world.reached("simdisk_bitflip_rejected");
+            // Retained restarts restore the cluster enable bit. Spare and healthy disks keep zero fault rates.
+            keepers.set_disk_faults_enabled(true);
             assert!(keepers.set_replica_disk_faults(victim, SimDiskFaults {
                 enabled: true,
                 fail_before_write_ppm: 2,

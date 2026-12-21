@@ -1332,8 +1332,8 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         }
 
         if inject_disk {
-            // This replica keeps its media and is distinct from the forced crash in phase 3.
-            assert!(cell.keepers().set_replica_disk_faults(minor_skew_keeper, faults));
+            // X-10: the forced wipe and silent corruption must cost at most one zone per segment.
+            assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
         }
 
         // Phase 1: Concurrent multi-client writes & linearizable reads on node-1 under dynamic faults + runtime partition.
@@ -1466,6 +1466,10 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             cell.keepers()
                 .start(wall_ahead_keeper, KeeperMedia::Fresh, Skew::NONE)
                 .unwrap();
+            if inject_disk {
+                // Fresh media inherits only the cluster's transient faults.
+                assert!(cell.keepers().set_replica_disk_faults(wall_ahead_keeper, faults));
+            }
         }
 
         // Advance virtual time past member_ttl (6s) + 2q (2s) + keeper silence guard (`quiet_ms = 1000ms`),

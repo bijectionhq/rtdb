@@ -74,10 +74,11 @@ impl CellLogs {
         store: Arc<UnitStore>,
         monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
     ) -> Self {
-        let keepers = KeeperCell::simulated(
-            QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::clone(&monotonic), store.keys().entropy().clone(),
-        )
-            .expect("simulated in-process keepers start");
+        // A successor can choose another store in a failed keeper's zone.
+        let keepers = KeeperCell::simulated_cluster(
+            6, 3, QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+            Arc::clone(&monotonic), store.keys().entropy().clone(),
+        ).expect("simulated in-process keepers start");
         Self { keepers, monotonic, capacity: None, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }
     }
 
