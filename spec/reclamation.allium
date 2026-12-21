@@ -130,6 +130,8 @@ entity SegmentRetirement {
     -- The key observation follows the description attempt, including NotFound, Punctured, Lapsed, Unreachable, Busy or no predecessor.
     -- A live parked read racing retirement needs a new key observation even on a cached page or advancing trim, as well as after Punctured, NotFound or Lapsed.
     -- A retired key settles only that segment and supplies no predecessor link.
+    -- After confirmed retirement and lease lapse, both retained and newly opened key caches must refuse that exact key as punctured.
+    -- A store failure cannot stand in for the puncture observation.
     -- Residual.reopen derives both regional observations from the same key history after the answer, then waits for the later of the previous deadline and the new lease bound.
     -- When a covered predecessor is positively tombstoned and keepers still describe its genesis, recovery continues walking older predecessors without splicing past the gap, recording any older unretired segment durably as outstanding work.
     -- When a covered predecessor or parked segment is missing, inaccessible or undescribed without a positive tombstone, recovery records durable outstanding work in SegmentRetirement (without registering a drop sender) and proceeds on the covering root instead of blocking recovery.

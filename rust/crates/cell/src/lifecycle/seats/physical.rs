@@ -165,7 +165,9 @@ impl Seats {
         Ok(root)
     }
 
-    pub async fn simulated_pack_through(&self, scope: &ServingScope, requested: u64) -> Result<(u64, [u8; 32])> {
+    pub async fn simulated_pack_through(
+        &self, scope: &ServingScope, requested: u64, id: &[u8],
+    ) -> Result<((u64, [u8; 32]), [Vec<(i64, u64)>; 2])> {
         let seat = self.physical_seat(scope).await?;
         let raised = seat.writer().raise_floor(requested).await?;
         if raised.floor.position != requested {
@@ -174,10 +176,20 @@ impl Seats {
         }
         let maintenance = seat.maintenance();
         maintenance.retained_root(None).await?;
+        let older = self.capture_instants(&seat, id).await?;
+        let (_, before, slots, _) = self.simulated_physical(scope).await?;
         maintenance.compact_once(self.databases.jobs()).await?;
         let root = maintenance.retained_root(None).await?;
+        let (_, after, retained, _) = self.simulated_physical(scope).await?;
+        if (before, slots, after, retained) != (2, 4, 1, 4) {
+            return Err(Anomaly::from_code(rtdb_database::errors::ANSWER_EGRESS,
+                format!("Expected two blocks packed into one while holding the page, got {before}/{slots} then {after}/{retained}")));
+        }
+        let newer = self.capture_instants(&seat, id).await?;
+        let current = newer.await?;
+        let original = older.await?;
         self.observed_seat(scope, &seat).await?;
-        Ok(root)
+        Ok((root, [original, current]))
     }
 
     pub async fn simulated_restore(&self, scope: &ServingScope, micros: i64) -> Result<(i64, u64, [u8; 32])> {

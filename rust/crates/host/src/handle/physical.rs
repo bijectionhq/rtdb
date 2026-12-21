@@ -146,9 +146,11 @@ impl HostHandle {
         Ok(result)
     }
 
-    /// Raise the exact history floor and run local jobs. Observe actual packing separately.
-    pub async fn simulated_pack_through(&self, db: &Attachment, requested: u64) -> Result<(u64, [u8; 32])> {
-        let result = self.simulated_seats(db)?.simulated_pack_through(db.serving_scope(), requested).await?;
+    /// Return the retained root and both granted pages in acquisition order.
+    pub async fn simulated_pack_through(
+        &self, db: &Attachment, requested: u64, id: &[u8],
+    ) -> Result<((u64, [u8; 32]), [Vec<(i64, u64)>; 2])> {
+        let result = self.simulated_seats(db)?.simulated_pack_through(db.serving_scope(), requested, id).await?;
         self.simulated_seats(db)?;
         Ok(result)
     }

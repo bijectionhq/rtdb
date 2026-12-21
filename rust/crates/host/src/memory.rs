@@ -510,6 +510,12 @@ impl SimulatedKeyReader {
         media.lease_orphan(&self.db, self.segment).await
     }
 
+    /// Observe this exact name through a new KeyHome cache, including after puncture.
+    pub async fn fresh_remaining(&self, media: &MemoryMedia) -> Result<Option<Duration>> {
+        let fresh = Self { keys: media.key_home.segment_keys().await?, db: self.db.clone(), segment: self.segment };
+        fresh.remaining().await
+    }
+
     pub async fn remaining(&self) -> Result<Option<Duration>> {
         match self.keys.leased_segment_key(self.db.pool.name.as_str(), self.db.db.0, self.segment.0).await {
             Ok((_, remaining)) => Ok(Some(remaining)),
