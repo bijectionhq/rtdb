@@ -18,6 +18,43 @@ fn spill_region(limit: u64) -> Arc<SpillRegion> {
 }
 
 #[test]
+fn receipt_reclamation_refuses_a_substituted_horizon_before_redaction() -> Result<()> {
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+    use rtdb_fold_persisted::live::receipt_horizon;
+    use rtdb_value::retry_identity::{INVALID_RETRY_IDENTITY, RetryIdentity};
+
+    let receipt = |n, key| StoredEvent {
+        admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+        iid: Iid([n; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([(RECEIPT_KEY.into(), Value::Binary(key))])),
+    };
+    let rows = [
+        receipt(1, RetryIdentity::bounded(Timestamp(100), [1; 16])?.into_bytes()),
+        receipt(2, RetryIdentity::perpetual([2; 16])?.into_bytes()),
+        receipt(3, vec![1; 24]),
+    ];
+    let batch = EventBatch::new(build_event_batch(&rows, None, None)?)?;
+    let mut events = batch.page_events()?;
+    for event in &mut events {
+        event.retry_horizon = Some(Timestamp(99));
+        assert_eq!(receipt_horizon(event).unwrap_err().code, INVALID_RETRY_IDENTITY);
+    }
+    let bounded = &mut events[0];
+    bounded.retry_horizon = None;
+    bounded.retry_horizon = receipt_horizon(bounded)?;
+    assert_eq!(bounded.retry_horizon, Some(Timestamp(100)));
+    bounded.redact([1; 32], 0);
+    assert_eq!(receipt_horizon(bounded)?, Some(Timestamp(100)));
+    bounded.retry_horizon = Some(Timestamp(-1));
+    assert_eq!(receipt_horizon(bounded).unwrap_err().code, INVALID_RETRY_IDENTITY);
+    bounded.mask_as(EventOp::Delete);
+    assert_eq!(receipt_horizon(bounded)?, None);
+    bounded.mask_as(EventOp::Erase);
+    assert_eq!(receipt_horizon(bounded)?, None);
+    Ok(())
+}
+
+#[test]
 fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
     let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_admissions: false, include_units: false, include_retry_horizons: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
     let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();

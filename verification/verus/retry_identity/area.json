@@ -10,7 +10,12 @@
   "caller_sources": [
     "rust/crates/value/src/retry_identity.rs",
     "rust/crates/tx/src/ledger.rs",
-    "rust/crates/tx/src/transact/receipts.rs"
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/fold-persisted/src/live/rows.rs",
+    "rust/crates/fold-persisted/src/live/state/table.rs",
+    "rust/crates/maintenance/src/merge.rs",
+    "rust/crates/maintenance/src/merge/layout.rs",
+    "rust/crates/writer/src/flush_cut.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -46,7 +51,10 @@
     "proof::ledger::RetryIdentity::check_window": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
     "proof::fresh_window_is_exact": "verification/verus/retry_identity/proof.rs",
-    "proof::fresh_sample_does_not_change_the_prior_lookup": "verification/verus/retry_identity/proof.rs"
+    "proof::fresh_sample_does_not_change_the_prior_lookup": "verification/verus/retry_identity/proof.rs",
+    "proof::ledger::receipt_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::visible_mismatch_aborts": "verification/verus/retry_identity/proof.rs",
+    "proof::no_invented_expiry": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -276,6 +284,74 @@
         {
           "file": "rust/crates/value/src/retry_identity/ledger.rs",
           "function": "expired_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_column": {
+      "defect": "A spurious earlier horizon overrides the visible key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "Some(t) if retained.0 >= 0 && t.0 == retained.0 => {}",
+          "replace": "Some(t) if retained.0 >= 0 && t.0 >= retained.0 => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "receipt_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invent_redacted_horizon": {
+      "defect": "An unmarked redacted row expires at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "ReceiptKey::Redacted => stored,\n        ReceiptKey::Missing => None,\n    };\n    if let Some(retained)",
+          "replace": "ReceiptKey::Redacted => Some(Timestamp(0)),\n        ReceiptKey::Missing => None,\n    };\n    if let Some(retained)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "receipt_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_horizon": {
+      "defect": "An invalid negative deadline survives redaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "Some(t) if retained.0 >= 0 && t.0 == retained.0 => {}",
+          "replace": "Some(t) if t.0 == retained.0 => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "receipt_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "column_without_key": {
+      "defect": "A missing key can be reclaimed on column authority alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "ReceiptKey::Missing => None,\n    };\n    if let Some(retained)",
+          "replace": "ReceiptKey::Missing => stored,\n    };\n    if let Some(retained)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "receipt_horizon",
           "category": "postcondition not satisfied"
         }
       ]

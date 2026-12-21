@@ -51,6 +51,7 @@ pub(super) enum Invalid {
     Truncated,
     InvalidHorizonOrNonceLength,
     ZeroNonce,
+    ContradictoryHorizon,
 }
 
 /// A perpetual retry identity. The leading zero is separate from every payload byte.
@@ -79,6 +80,16 @@ pub enum RetryWindow {
     Open,
     Expired(Timestamp),
     TooLong(Timestamp),
+}
+
+/// What remains of the key on a stored receipt. Only redaction allows the
+/// horizon column to stand in for the original key.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub enum ReceiptKey<'a> {
+    Visible(&'a [u8]),
+    Redacted,
+    Missing,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -177,6 +188,26 @@ pub open spec fn reached(key: Option<Timestamp>, floor: Option<Timestamp>) -> bo
     match (key, floor) {
         (Some(h), Some(w)) => h.0 <= w.0,
         _ => false,
+    }
+}
+
+pub open spec fn agrees(key: ReceiptKey, stored: Option<Timestamp>) -> bool {
+    match key {
+        ReceiptKey::Visible(bytes) =>
+            canonical(bytes@) && (stored is None || stored == deadline(bytes@)),
+        ReceiptKey::Redacted => match stored {
+            None => true,
+            Some(h) => h.0 >= 0,
+        },
+        ReceiptKey::Missing => stored is None,
+    }
+}
+
+pub open spec fn carried(key: ReceiptKey, stored: Option<Timestamp>) -> Option<Timestamp> {
+    match key {
+        ReceiptKey::Visible(bytes) => deadline(bytes@),
+        ReceiptKey::Redacted => stored,
+        ReceiptKey::Missing => None,
     }
 }
 
@@ -335,6 +366,34 @@ pub(super) fn inspect(bytes: &[u8]) -> Result<Option<Timestamp>, Invalid> {
     Ok(Some(open_horizon(bytes)))
 }
 
+/// Check the redundant column while the body can still authenticate it.
+/// A malformed visible key cannot be rescued by a plausible horizon.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> agrees(key, stored),
+        out matches Ok(h) ==> h == carried(key, stored)
+            && (h matches Some(t) ==> t.0 >= 0),
+))]
+pub(super) fn receipt_horizon(key: ReceiptKey<'_>, stored: Option<Timestamp>) -> Result<Option<Timestamp>, Invalid> {
+    let derived = match key {
+        ReceiptKey::Visible(bytes) => {
+            let h = inspect(bytes)?;
+            #[cfg(verus_keep_ghost)]
+            proof! { if is_bounded(bytes@) { opens_prefix(bytes@); } };
+            h
+        }
+        ReceiptKey::Redacted => stored,
+        ReceiptKey::Missing => None,
+    };
+    if let Some(retained) = stored {
+        match derived {
+            Some(t) if retained.0 >= 0 && t.0 == retained.0 => {}
+            _ => return Err(Invalid::ContradictoryHorizon),
+        }
+    }
+    Ok(derived)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> payload_ok(payload@),
@@ -475,7 +534,7 @@ impl BoundedIdentity {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == reached(horizon, witnessed),
 ))]
-pub(super) fn expired(horizon: Option<Timestamp>, witnessed: Option<Timestamp>) -> bool {
+pub fn expired(horizon: Option<Timestamp>, witnessed: Option<Timestamp>) -> bool {
     match (horizon, witnessed) {
         (Some(h), Some(w)) => w.0 >= h.0,
         _ => false,

@@ -6,8 +6,8 @@ mod timestamp;
 #[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
 mod ledger;
 
-use ledger::{RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
-    is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix};
+use ledger::{ReceiptKey, RetryIdentity, RetryWindow, bounded, decode, expired, inspect, is_bounded,
+    is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix, receipt_horizon};
 use timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -136,15 +136,20 @@ fn derived_key_retains_the_original_deadline(bytes: &[u8], digest: &[u8; 32]) {
 /// Reclamation at a reached deadline implies refusal at every successor
 /// with an equal or stronger witness, even if the row is gone by then.
 fn compaction_and_retry_agree(
-    bytes: &[u8], planned: Timestamp, reopened: Timestamp, sample: Timestamp, max_micros: u128,
+    bytes: &[u8], stored: Option<Timestamp>, planned: Timestamp, reopened: Timestamp, sample: Timestamp, max_micros: u128,
 )
     requires planned.0 <= reopened.0,
 {
     let summary = inspect(bytes);
     let opened = decode(bytes);
+    let checked = receipt_horizon(ReceiptKey::Visible(bytes), stored);
     assert(summary is Ok <==> opened is Ok);
-    if let (Ok(h), Ok(key)) = (summary, opened) {
-        let at_plan = expired(h, Some(planned));
+    assert(checked is Ok <==> (summary matches Ok(h) && (stored is None || stored == h)));
+    if let (Ok(h), Ok(key)) = (checked, opened) {
+        let redacted = receipt_horizon(ReceiptKey::Redacted, h);
+        assert(redacted == Ok::<Option<Timestamp>, ledger::Invalid>(h));
+        let Ok(retained) = redacted else { return; };
+        let at_plan = expired(retained, Some(planned));
         let at_lookup = key.expired(Some(planned));
         let after_reopen = key.expired(Some(reopened));
         let before_read = key.expired_horizon(Some(reopened));
@@ -154,6 +159,39 @@ fn compaction_and_retry_agree(
         assert(at_plan ==> (h matches Some(limit) && limit.0 <= planned.0));
         assert(at_plan ==> before_read == h);
         assert(at_plan ==> (fresh matches RetryWindow::Expired(t) && Some(t) == h));
+    }
+}
+
+/// No stored column can make a perpetual key or a missing key collectible.
+/// A redacted key with no preserved deadline remains occupied indefinitely.
+fn no_invented_expiry(bytes: &[u8], stored: Timestamp, floor: Option<Timestamp>) {
+    let missing = receipt_horizon(ReceiptKey::Missing, Some(stored));
+    let unmarked = receipt_horizon(ReceiptKey::Missing, None);
+    let redacted = receipt_horizon(ReceiptKey::Redacted, None);
+    let carried = receipt_horizon(ReceiptKey::Redacted, Some(stored));
+    let unbounded = expired(None, floor);
+    assert(missing is Err);
+    assert(unmarked == Ok::<Option<Timestamp>, ledger::Invalid>(None));
+    assert(redacted == unmarked && !unbounded);
+    assert(carried is Ok <==> stored.0 >= 0);
+    let offered = receipt_horizon(ReceiptKey::Visible(bytes), Some(stored));
+    if let Ok(h) = offered {
+        assert(h == Some(stored) && is_bounded(bytes@) && stored.0 == opens(bytes@));
+    }
+}
+
+fn visible_mismatch_aborts(h: Timestamp, nonce: &[u8], other: Timestamp)
+    requires nonce_ok(h.0, nonce@), h != other,
+{
+    let id = bounded(h, nonce);
+    assert(id is Ok);
+    if let Ok(key) = id {
+        let raw = key.as_bytes();
+        let mismatch = receipt_horizon(ReceiptKey::Visible(raw), Some(other));
+        let exact = receipt_horizon(ReceiptKey::Visible(raw), Some(h));
+        let absent = receipt_horizon(ReceiptKey::Visible(raw), None);
+        assert(mismatch is Err);
+        assert(exact == Ok::<Option<Timestamp>, ledger::Invalid>(Some(h)) && absent == exact);
     }
 }
 

@@ -10,6 +10,27 @@ use {
     rtdb_format::relation_types::{absent_type, declare_column_types},
 };
 
+/// Open the deadline on a receipt before any masking, removal or summary.
+/// A readable key must agree with the column. A redacted row has only the
+/// column. Deletion and erasure markers carry no authority to retire a key.
+pub fn receipt_horizon(event: &impl EncodedEvent) -> Result<Option<Timestamp>> {
+    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
+    use rtdb_value::{logical::ScalarType, retry_identity::ReceiptKey};
+
+    match event.header().op {
+        EventOp::Put => {
+            let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
+            let source = match key.as_ref() {
+                Value::Binary(bytes) => ReceiptKey::Visible(bytes),
+                _ => ReceiptKey::Missing,
+            };
+            source.horizon(event.retry_horizon())
+        }
+        EventOp::Redacted => ReceiptKey::Redacted.horizon(event.retry_horizon()),
+        EventOp::Delete | EventOp::Erase => Ok(None),
+    }
+}
+
 #[derive(Debug)]
 pub struct IndexBatch {
     funded: FundedBatch,
@@ -184,29 +205,10 @@ impl IndexBatch {
     }
     /// Derives bounded retry horizons from receipt keys on `rtdb$receipts` puts and attaches them as a column.
     pub fn with_receipt_retry_horizons(self: &Arc<Self>, budget: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-        use rtdb_value::logical::ScalarType;
-
         let mut horizons = Vec::with_capacity(self.len());
-        let mut any = false;
-        let binary = LogicalType::Scalar(ScalarType::Binary);
         for row in 0..self.len() {
-            let horizon = if let Some(horizon) = self.view().retry_horizon(row) {
-                Some(horizon)
-            } else if self.header(row)?.op == EventOp::Put {
-                let event = self.view().event_ref(row, self.put_field_types())?;
-                match event.put_cell(RECEIPT_KEY, &binary)?.as_ref() {
-                    Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)?,
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            any |= horizon.is_some();
-            horizons.push(horizon);
-        }
-        if !any {
-            return Ok(Arc::clone(self));
+            let event = self.view().event_ref(row, self.put_field_types())?;
+            horizons.push(receipt_horizon(&event)?);
         }
         self.with_retry_horizons(&horizons, budget)
     }

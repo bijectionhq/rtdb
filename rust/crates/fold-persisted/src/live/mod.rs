@@ -6,7 +6,7 @@ mod rows;
 mod state;
 
 pub use boundary::{Boundary, BoundaryError};
-pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource};
+pub use rows::{IndexBatch, LiveRelation, LiveRowLineage, LiveRowProof, RowSource, receipt_horizon};
 pub use state::{
     BlockPages, FrozenLive, LiveBatch, LiveIndex, LiveTable, LocatedRows,
     SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes, identical_types,

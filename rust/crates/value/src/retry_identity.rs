@@ -20,7 +20,7 @@ mod ledger;
 pub use ledger::{
     BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
     MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,
-    PERPETUAL_TAG, PerpetualIdentity, RetryIdentity, RetryWindow,
+    PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, expired,
 };
 
 fn invalid(error: ledger::Invalid) -> Anomaly {
@@ -35,8 +35,16 @@ fn invalid(error: ledger::Invalid) -> Anomaly {
         Invalid::InvalidHorizonOrNonceLength =>
             "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
         Invalid::ZeroNonce => "A bounded retry identity nonce must not be all zero",
+        Invalid::ContradictoryHorizon => "A stored receipt horizon is invalid or disagrees with its retry key",
     };
     Anomaly::from_code(INVALID_RETRY_IDENTITY, message)
+}
+
+impl ReceiptKey<'_> {
+    /// Validate the stored deadline before redaction, summarization or reclamation.
+    pub fn horizon(self, stored: Option<Timestamp>) -> Result<Option<Timestamp>> {
+        ledger::receipt_horizon(self, stored).map_err(invalid)
+    }
 }
 
 /// Closed lifetime classification of a [`RetryIdentity`].

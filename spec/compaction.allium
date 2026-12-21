@@ -221,6 +221,10 @@ invariant TaintedInputRequiresErasureRewrite {
 -- `JobKind::ColdErasure` is planned with a table's sections for each cold manifest whose erase settlement lags the table's latest erase, and published the same way once its settlement is ready (`spec/erasure.allium` `SettleColdErasure`).
 -- Live `DomainJobs` compaction passes default to `ColdTierPolicy::default()`, choose `ColdTableProfile::Indexed` (16,384 rows) for tables with accelerators or staged side indexes and `ColdTableProfile::Archive` (65,536 rows) for unindexed archive tables, and judge cold eligibility solely from keeper-witnessed `DbHead::witnessed_lo` (never wall clock).
 -- The receipt rewrite planner offers up to four otherwise untaken eligible files above level zero whose bounded minimum the published floor reaches.
+-- Before redaction, expiry and output summarization, open every visible receipt key and compare any preserved horizon with its deadline.
+-- A malformed key or a contradictory horizon aborts the pass before any affected page can be published.
+-- A redacted receipt can carry only a nonnegative horizon, and without one it remains occupied.
+-- A missing key on a put never justifies a deadline, and a delete or erase marker is never a bounded receipt.
 -- Even a file withheld from this plan retains its scheduling obligation until a later root no longer names that bounded minimum.
 -- Warm Arrow IPC historical (`r<date>`) runs above level 0 that age past `warm_window` are offered for single-file cold graduation below ordinary compaction, horizon pruning, and receipt reclamation, and are withheld while closed-unit physical removal is reprioritized.
 -- Once cold graduation replaces a warm Arrow IPC run with a cold Parquet run (clearing `run_index`), `JobDispatcher` schedules `JobKind::ColdOffload` per table, publishes the immutable sealed `ColdManifest` via `publish_cold_manifest_offload`, and commits `JobReply::ColdOffloaded` through `JobWriter::publish_cold_offload`.

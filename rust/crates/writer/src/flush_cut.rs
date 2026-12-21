@@ -330,25 +330,11 @@ fn observe_receipt_horizons(
     page: &arrow_array::RecordBatch,
     earliest: &mut Option<rtdb_value::timestamp::Timestamp>,
 ) -> Result<()> {
-    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_format::{batch::EventBatch, event::EncodedEvent as _};
-    use rtdb_value::{logical::{LogicalType, ScalarType}, time::EventOp};
+    use rtdb_format::batch::EventBatch;
 
     let events = EventBatch::new(page.clone())?;
-    let binary = LogicalType::Scalar(ScalarType::Binary);
     for row in 0..events.len() {
-        let horizon = if let Some(horizon) = events.retry_horizon(row) {
-            Some(horizon)
-        } else if events.header(row)?.op == EventOp::Put {
-            let event = events.borrow_event(row)?;
-            match event.put_cell(RECEIPT_KEY, &binary)?.as_ref() {
-                Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)?,
-                _ => None,
-            }
-        } else {
-            None
-        };
-        if let Some(horizon) = horizon {
+        if let Some(horizon) = rtdb_fold_persisted::live::receipt_horizon(&events.borrow_event(row)?)? {
             *earliest = Some(earliest.map_or(horizon, |min| min.min(horizon)));
         }
     }

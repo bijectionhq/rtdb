@@ -369,19 +369,11 @@ impl SegmentCompactor {
             charges.extend(reservations);
         }
         events.retain(|event| planner::matches_path(event.iid, path));
-        if job.table == rtdb_fold_core::temporal::time_map::receipts_table() {
+        if rtdb_fold_core::temporal::time_map::is_receipts_table(&job.table) {
             for event in &mut events {
-                if event.retry_horizon.is_none() {
-                    event.retry_horizon = receipt_horizon(event)?;
-                }
+                event.retry_horizon = rtdb_fold_persisted::live::receipt_horizon(event)?;
             }
-        }
-        if let Some(floor) = job.retry_floor {
-            let mut kept = Vec::with_capacity(events.len());
-            for event in events {
-                if !expired_receipt(&event, floor)? { kept.push(event); }
-            }
-            events = kept;
+            events.retain(|event| !rtdb_value::retry_identity::expired(event.retry_horizon, job.retry_floor));
         }
         if let Some(mask) = &job.mask {
             let mut retained = 0;
@@ -561,27 +553,6 @@ impl SegmentCompactor {
             }
         }
         Ok(())
-    }
-}
-
-/// Whether `event` is a bounded receipt (live or redacted) whose horizon the witnessed bound `floor` reached.
-/// Perpetual receipts carry no horizon and stay forever.
-fn expired_receipt(event: &PageEvent, floor: Timestamp) -> Result<bool> {
-    if let Some(horizon) = event.retry_horizon {
-        return Ok(floor >= horizon);
-    }
-    Ok(receipt_horizon(event)?.is_some_and(|horizon| floor >= horizon))
-}
-
-fn receipt_horizon(event: &PageEvent) -> Result<Option<Timestamp>> {
-    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_value::{logical::{LogicalType, ScalarType}, retry_identity::RetryIdentity, value::Value};
-
-    if event.header().op != EventOp::Put { return Ok(None); }
-    let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
-    match key.as_ref() {
-        Value::Binary(key) => RetryIdentity::horizon_of_ledger_bytes(key),
-        _ => Ok(None),
     }
 }
 

@@ -145,7 +145,7 @@ impl FinalWriter<'_> {
         let mut zm_builder = PageZoneMapBuilder::new(&self.zone_map_salt);
         for row in 0..events.len() {
             let event = events.borrow_event(row)?;
-            if is_receipts && let Some(horizon) = receipt_ref_horizon(&event)? {
+            if is_receipts && let Some(horizon) = rtdb_fold_persisted::live::receipt_horizon(&event)? {
                 self.earliest_retry_horizon = Some(self.earliest_retry_horizon.map_or(horizon, |min| min.min(horizon)));
             }
             let units = rtdb_catalog::erasure_units_of(self.table, &event, self.memory)?;
@@ -469,24 +469,6 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
         unit_filter: evidence.filter,
         unit_set: evidence.set,
     })
-}
-
-fn receipt_ref_horizon(event: &rtdb_format::event::EventRef<'_>) -> Result<Option<Timestamp>> {
-    use rtdb_fold_core::temporal::time_map::RECEIPT_KEY;
-    use rtdb_format::event::EncodedEvent as _;
-    use rtdb_value::{logical::{LogicalType, ScalarType}, time::EventOp, value::Value};
-
-    if let Some(horizon) = event.retry_horizon() {
-        return Ok(Some(horizon));
-    }
-    if event.header().op != EventOp::Put {
-        return Ok(None);
-    }
-    let key = event.put_cell(RECEIPT_KEY, &LogicalType::Scalar(ScalarType::Binary))?;
-    match key.as_ref() {
-        Value::Binary(key) => rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key),
-        _ => Ok(None),
-    }
 }
 
 fn deterministic_unit_salt(seed: StatsSeed, table: &TableRef, recency: Option<rtdb_value::calendar::CivilDate>) -> [u8; 32] {

@@ -745,7 +745,10 @@ Both compositions of the constructors and decoder preserve all bytes, and changi
 `compaction_and_retry_agree` needs no row at lookup and takes a nondecreasing witnessed bound.
 It binds the reported expiry and the fresh refusal to the same original horizon at every sample and cap.
 The `window-pending` and `anchored-receipts` shells bind the caller's duration conversion, exact error arms and refusal before lookup.
-The caller still supplies the stored key, the row's horizon after redaction and the recovered bound.
+The [shared event reader](../../rust/crates/fold-persisted/src/live/rows.rs) passes the visible key and optional column to `receipt_horizon` before materialization, live masking, flush, compaction removal and summary publication.
+`visible_mismatch_aborts` rejects a substituted deadline in either direction.
+`no_invented_expiry` excludes collection from missing or perpetual evidence, and `compaction_and_retry_agree` follows a validated horizon through redaction.
+The proof still needs faithful event decoding, preservation of the checked column across physical redaction, and a nondecreasing recovered bound.
 Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
 

@@ -362,15 +362,17 @@ impl LiveTable {
     }
 
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
+        let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
         let mut events: Vec<(StoredEvent, Option<Timestamp>)> = Vec::new();
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let mut event = batch.view().read_event(row)?;
-                let horizon = match batch.view().retry_horizon(row) {
-                    Some(horizon) => Some(horizon),
-                    None => receipt_horizon(&self.table, &event)?,
+                let horizon = if is_receipts {
+                    crate::live::receipt_horizon(&batch.view().event_ref(row, batch.put_field_types())?)?
+                } else {
+                    None
                 };
                 match stored_event_mask(erased, &self.table, &event) {
                     EventMask::Erase => {
@@ -400,6 +402,10 @@ impl LiveTable {
                     }
                     _ => {}
                 }
+                let horizon = match event.operation {
+                    StoredOperation::Put(_) | StoredOperation::Redacted => horizon,
+                    StoredOperation::Delete(_) | StoredOperation::Erase => None,
+                };
                 events.push((event, horizon));
             }
         }
@@ -919,11 +925,4 @@ pub(super) fn has_run_end(data_type: &DataType) -> bool {
         DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _) => has_run_end(field.data_type()),
         _ => false,
     }
-}
-
-fn receipt_horizon(table: &TableRef, event: &StoredEvent) -> Result<Option<Timestamp>> {
-    if *table != rtdb_fold_core::temporal::time_map::receipts_table() { return Ok(None); }
-    let StoredOperation::Put(document) = &event.operation else { return Ok(None); };
-    let Some(Value::Binary(key)) = document.get(rtdb_fold_core::temporal::time_map::RECEIPT_KEY) else { return Ok(None); };
-    rtdb_value::retry_identity::RetryIdentity::horizon_of_ledger_bytes(key)
 }
