@@ -47,7 +47,7 @@ mod anchor;
 mod checkpoint;
 mod cut;
 mod frame_index;
-use cut::CutReplay;
+use cut::{CutReplay, FrameSegment, Misplaced};
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
@@ -305,17 +305,6 @@ struct CheckedEntry {
     segment: FrameSegment,
 }
 
-/// What the reader knows of the segment a frame lies in: a seated reader knows its segments, another reader does not.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum FrameSegment {
-    #[default]
-    Unknown,
-    /// The frame is not its segment's first.
-    Interior,
-    /// The frame is its segment's first; `boundary` is the end of the sealed segment it continues, when it continues one.
-    First { boundary: Option<Lsn> },
-}
-
 impl FrameSegment {
     /// Where `lsn` lies among the segments `log`'s seat reads.
     fn of(log: &SegmentLog, lsn: Lsn) -> Self {
@@ -326,7 +315,7 @@ impl FrameSegment {
             return Self::Interior;
         }
         let boundary = matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Segment { .. })
-            .then(|| segment.genesis.predecessor_end());
+            .then(|| rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0));
         Self::First { boundary }
     }
 }
@@ -1755,10 +1744,9 @@ impl Committed {
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
         // A segment that continues a sealed one opens with the boundary cut its claim appended, unless it holds a birth's
         // first record, whose birth root is the basis at its predecessor's end.
-        if let FrameSegment::First { boundary: Some(end) } = segment
-            && lsn != Lsn(1) && entry.fork.is_none()
-            && !matches!(entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>()?,
-                Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end: named, .. }) if named.0 == end.0)
+        let physical = rtdb_value::coord::Lsn(lsn.0);
+        if let Some(end) = segment.required(physical, entry.fork.is_some())
+            && !cut::opens(end, entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>()?)
         {
             return Err(invalid("A segment that continues a sealed one must open with its boundary cut"));
         }
@@ -1921,22 +1909,14 @@ impl Committed {
                 <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME => {
                     let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
                     let position = frame_version.0;
-                    let action = cut::classify(&cut, frame_version, self.rooted_through(), self.opened_before_publish);
+                    let action = segment.replay(&cut, physical, frame_version, self.rooted_through(), self.opened_before_publish)
+                        .map_err(|why| match why {
+                            Misplaced::OwnFirst => invalid("A writer cuts its own tip only after its segment's first record"),
+                            Misplaced::Exhausted => rtdb_log::segment_log::log_exhausted(),
+                            Misplaced::NotAdjacent => invalid("A boundary cut is not the record after the boundary it names"),
+                            Misplaced::NotFirst => invalid("A boundary cut is not the first record of a segment that continues a sealed one"),
+                        })?;
                     self.opened_before_publish = matches!(action, CutReplay::Opening);
-                    match cut {
-                        rtdb_fold_persisted::sections::FlushCut::Own { .. } if matches!(segment, FrameSegment::First { .. }) => {
-                            return Err(invalid("A writer cuts its own tip only after its segment's first record"));
-                        }
-                        rtdb_fold_persisted::sections::FlushCut::Boundary { end, .. } => {
-                            if next(Lsn(end.0))? != lsn {
-                                return Err(invalid("A boundary cut is not the record after the boundary it names"));
-                            }
-                            if !matches!(segment, FrameSegment::Unknown | FrameSegment::First { boundary: Some(_) }) {
-                                return Err(invalid("A boundary cut is not the first record of a segment that continues a sealed one"));
-                            }
-                        }
-                        rtdb_fold_persisted::sections::FlushCut::Own { .. } => {}
-                    }
                     if matches!(action, CutReplay::Pending) {
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
@@ -2438,7 +2418,7 @@ mod schema_admission_tests {
             let mut entry = beacon(rtdb_history::Entry::single(&cut)?);
             entry.coordinates = coordinates;
             let mut checked = mapped.check_entry(Lsn(4), &entry, Some(&enrolled), Some("cell"))?;
-            checked.segment = FrameSegment::First { boundary: Some(Lsn(3)) };
+            checked.segment = FrameSegment::First { boundary: Some(rtdb_value::coord::Lsn(3)) };
             let result = mapped.apply_checked(Lsn(4), entry, 0, checked, ReplayPreparation::AlreadyPrepared, Committed::read_stream).await;
             assert_eq!(result.err().map(|error| error.code), expected);
         }

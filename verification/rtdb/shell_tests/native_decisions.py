@@ -13,7 +13,19 @@ class NativeDecisions(ShellCase):
             "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))
 
     def test_cut_replay(self):
+        self.check_rejected_replacements(
+            "boundary-basis", "a segment that continues a sealed one opens with its boundary cut unless it holds a birth",
+            "segment.required(physical, entry.fork.is_some())", ("segment.required(physical, true)",))
+        self.check_rejected_replacements(
+            "boundary-basis", "a continuing segment names its sealed predecessor end",
+            "rtdb_value::coord::Lsn(segment.genesis.predecessor_end().0)", ("rtdb_value::coord::Lsn(0)",))
+        self.check_rejected_replacements(
+            "boundary-basis", "a seated reader distinguishes the first frame from later frames",
+            "if segment.genesis.base != lsn {", ("if segment.genesis.base > lsn {",))
         label = "the cut replay action controls both the opening and pending state"
+        self.check_rejected_replacements(
+            "boundary-basis", label, "segment.replay(&cut, physical, frame_version,",
+            ("segment.replay(&cut, physical, Version(physical.0),",))
         self.check_rejected_replacements(
             "boundary-basis", label, "self.opened_before_publish = matches!(action, CutReplay::Opening);",
             ("self.opened_before_publish = true;",))

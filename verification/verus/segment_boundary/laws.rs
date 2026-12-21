@@ -1,6 +1,6 @@
 use crate::boundary::{BatchClock, BoundaryError};
 use crate::coord::{Lsn, Version};
-use crate::cut::{classify, CutReplay};
+use crate::cut::{classify, opens, CutReplay, FrameSegment, Misplaced};
 use crate::position::{TransactionKey, TxId};
 use crate::sections::FlushCut;
 use crate::timestamp::Timestamp;
@@ -125,6 +125,43 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, last:
     let done = complete.select().ok().unwrap().replay(None);
     assert(done == Ok(None));
 }
+
+// A seated opening demands the exact physical predecessor before consulting
+// the database frontier. An unseated read still requires adjacency.
+pub fn continuation(
+    end: Lsn, at: Lsn, cut: FlushCut, frame: Version, root: Option<Version>, before: bool,
+) {
+    let first = FrameSegment::First { boundary: Some(end) };
+    let required = first.required(at, false);
+    let birth = first.required(at, true);
+    assert(birth == None);
+    assert(required == if at.0 == 1 { None } else { Some(end) });
+    let missing = opens(end, None);
+    assert(!missing);
+    let names = opens(end, Some(cut));
+    let seated = first.replay(&cut, at, frame, root, before);
+    let unknown = FrameSegment::Unknown.replay(&cut, at, frame, root, before);
+    let interior = FrameSegment::Interior.replay(&cut, at, frame, root, before);
+    let initial = FrameSegment::First { boundary: None }.replay(&cut, at, frame, root, before);
+    let decision = classify(&cut, frame, root, before);
+    assert((names && (seated is Ok)) == (
+        cut matches FlushCut::Boundary { end: named, .. } && named == end && at.0 == end.0 + 1
+    ));
+    assert(names && (seated is Ok) ==> seated == Ok(decision));
+    match cut {
+        FlushCut::Own { .. } => {
+            assert(!names && seated == Err(Misplaced::OwnFirst) && initial == seated);
+            assert(unknown == Ok(decision) && interior == unknown);
+        }
+        FlushCut::Boundary { end: named, .. } => {
+            assert((unknown is Ok) == (at.0 == named.0 + 1));
+            assert(unknown == seated);
+            assert(interior is Err && initial is Err);
+            assert(named.0 == u64::MAX ==> seated == Err(Misplaced::Exhausted));
+        }
+    }
+}
+
 // Adjacent logical positions can have any physical offset. In particular,
 // a root at the end of a sealed segment does not settle an empty boundary.
 pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: Version, key: TransactionKey)

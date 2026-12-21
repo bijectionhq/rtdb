@@ -1102,6 +1102,11 @@ A type invariant on `Boundary` proves that every key it contains has a version, 
 The writer uses `Boundary::section` to construct the actual `FlushCut::Boundary`.
 It keeps the physical `Lsn` independent of the optional logical `Version`.
 The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.
+`FrameSegment::required` and `cut::opens` demand the named predecessor when a continuing segment starts outside the birth cases.
+`FrameSegment::replay` checks the physical successor before choosing a logical replay action.
+`continuation` proves that these checks together admit precisely the matching adjacent boundary at a required opening, for every logical frontier.
+An unseated read still rejects a gap or exhausted predecessor.
+The caller supplies the seat, its genesis and the decoded section.
 `cut::classify` recognizes an opening cut only at the next logical version, when the root was opened before its publication and the cut froze a transaction.
 The `opening` proof compares a completed transaction with an empty boundary at that same offset.
 Only the latter still requires a pending cut when opened from that root.

@@ -2518,9 +2518,11 @@ fn unpack_record(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub fn next(lsn: Lsn) -> Result<Lsn> {
-    replay_order::following(lsn.0)
-        .map(Lsn)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position"))
+    replay_order::following(lsn.0).map(Lsn).ok_or_else(log_exhausted)
+}
+
+pub fn log_exhausted() -> Anomaly {
+    Anomaly::from_code(crate::errors::LOG_EXHAUSTED, "The log has no next position")
 }
 
 pub fn cell_limits_unset() -> Anomaly {

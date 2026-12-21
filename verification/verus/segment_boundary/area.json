@@ -1,5 +1,5 @@
 {
-  "summary": "The writer records a physical end and an optional logical transaction version. Replay recognizes a covered or opening cut and requires a fresh empty boundary to remain pending. A matching version recovers the local transaction key.",
+  "summary": "The writer records a physical end and an optional logical transaction version. Replay checks segment placement and adjacency before consulting the opened root. A fresh empty boundary remains pending. A matching version recovers the local transaction key.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -8,7 +8,8 @@
     "rust/crates/fold-persisted/src/live/state/staged.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/tx/src/replay.rs",
-    "rust/crates/writer/src/flush_cut.rs"
+    "rust/crates/writer/src/flush_cut.rs",
+    "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
@@ -31,7 +32,12 @@
     "proof::laws::opening": "verification/verus/segment_boundary/laws.rs",
     "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs",
     "proof::position::TransactionKey::version": "rust/crates/value/src/position/key.rs",
-    "proof::cut::own": "rust/crates/tx/src/replay/cut.rs"
+    "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
+    "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::cut::FrameSegment::required": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::FrameSegment::replay": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::opens": "rust/crates/tx/src/replay/cut.rs",
+    "proof::laws::continuation": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
     "repeat_position": {
@@ -387,6 +393,108 @@
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
           "function": "own",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "waive_first": {
+      "defect": "Forget the boundary owed immediately after the first physical record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if at.0 == 1 || fork",
+          "replace": "if at.0 <= 2 || fork"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_predecessor": {
+      "defect": "Accept a boundary naming an older sealed predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if end.0 == required.0",
+          "replace": "if end.0 <= required.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "own_at_base": {
+      "defect": "Allow an own cut to open a segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if matches!(self, Self::First { .. }) { return Err(Misplaced::OwnFirst); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "physical_gap": {
+      "defect": "Accept a boundary after an intervening record.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if next != at.0",
+          "replace": "if next > at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundary_inside": {
+      "defect": "Allow a boundary in a known segment interior.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if !matches!(self, Self::Unknown | Self::First { boundary: Some(_) })",
+          "replace": "if !matches!(self, Self::Interior | Self::Unknown | Self::First { boundary: Some(_) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "physical_frontier": {
+      "defect": "Classify replay by the physical record instead of the logical version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "Ok(classify(cut, position, frontier, opened))",
+          "replace": "Ok(classify(cut, Version(at.0), frontier, opened))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "replay",
           "category": "postcondition not satisfied"
         }
       ]

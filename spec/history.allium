@@ -98,7 +98,10 @@
 -- A segment G that continues a sealed segment S (genesis predecessor Segment, ending at E = G.base - 1) opens with FlushCut{Boundary end = E} as its first record.
 -- A claim that owes a birth's still unwritten genesis append (opened from an Empty, Fork or Imported birth root) appends it first instead, and its birth root is the basis at E.
 -- The boundary cut is appended after the writer is installed and before fence enrollment or any admitted write; a self-roll appends it as the first record on its fresh segment, ahead of any queued batch.
--- Replay refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
+-- A seated reader refuses a frame at a Segment-predecessor base other than that boundary cut or a birth append, a boundary cut anywhere else, and a writer's own cut at its segment's first position.
+-- Every reader checks physical adjacency to the named predecessor, including when a root covers the cut.
+-- A reader without the segment map cannot infer whether a record is first.
+-- An exhausted predecessor has no valid successor.
 -- A boundary cut supersedes any unpublished cut and freezes every row not yet in files through E; its through_tx is absent exactly when it freezes none.
 -- A fresh boundary selects the latest completed batch strictly above the absorbed position, including a recorded decision with no application writes.
 -- The writer refuses a selected negative position and replay requires the exact optional version, retaining the selected key's local system time.
