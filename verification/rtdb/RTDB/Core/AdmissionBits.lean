@@ -1,3 +1,4 @@
+import RTDB.Core.Encoding
 import RTDB.Core.AdmissionQuotient
 
 /-!
@@ -203,14 +204,8 @@ theorem finite_lower (A : Type) (n m : Nat) (retain : List (Event A) → Fin m)
     (answer : Fin m → Fin n → Prop)
     (correct : ∀ w j, answer (retain (history A n w)) j ↔ probe A n w j) :
     2^n ≤ m := by
-  let code := fun w => retain (history A n w)
-  have different : ((List.finRange (2^n)).map code).Nodup :=
-    List.Pairwise.map code
-      (fun w v ne eq => ne (lower_bound A _ n retain answer correct w v eq))
-      (List.nodup_finRange _)
-  have covered : (List.finRange (2^n)).map code ⊆ List.finRange m :=
-    fun {x} _ => List.mem_finRange x
-  simpa using different.length_le_of_subset covered
+  exact Core.Encoding.fit_codes (fun w => retain (history A n w))
+    (fun _ _ same => lower_bound A _ n retain answer correct _ _ same)
 
 /-- Exact fixed-width capacity for all mixed schedules after a family
 history. The answer function has access only to the retained word, the

@@ -1597,6 +1597,14 @@ The asynchronous calls, identity of the stand, authenticity of page and trim rep
 
 ## Recovery after a retained checkpoint
 
+[Finite encoding](RTDB/Core/Encoding.lean) supplies the common state-counting law.
+A `Ranking` explicitly enumerates the legal states without holes, giving a total encoder and decoder on a nonempty finite domain.
+`Ranking.exact` proves that every separating observation requires the whole code space.
+This includes function-valued observations that answer arbitrarily chosen continuations.
+`Ranking.transport` reuses both bounds through inverse constructions, without assuming a lower bound for the new domain.
+The [durable admission probes](RTDB/Core/AdmissionBits.lean) use the same finite injection bound.
+The replay charge vectors and register interleavings share a single ranking.
+
 [Register placement](RTDB/Recovery/RegisterPlacement.lean) asks what ordering information survives a checkpoint with top and schema registers.
 `quotient` proves that two register lists have the same future behavior exactly when their two ordered page bodies coincide.
 This language includes inspection of either page, family lookup, replacement, erasure and repeated recovery.

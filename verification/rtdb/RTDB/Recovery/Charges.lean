@@ -1,3 +1,4 @@
+import RTDB.Core.Encoding
 import RTDB.Recovery.Tail
 
 set_option autoImplicit false
@@ -339,37 +340,6 @@ theorem decoded (n b i : Nat) (valid : i < states n b) :
           simp only [bump, List.length_cons, List.sum_cons, rank, len, back]
           exact ⟨True.intro, by omega, Nat.add_sub_of_le (Nat.le_of_not_gt high)⟩
 
-private theorem fit_codes {slots width : Nat} (pack : Fin slots → Fin width)
-    (injective : Function.Injective pack) : slots ≤ width := by
-  induction slots generalizing width with
-  | zero => exact Nat.zero_le _
-  | succ slots ih =>
-    cases width with
-    | zero => exact False.elim (Nat.not_lt_zero _ (pack 0).isLt)
-    | succ width =>
-      -- Remove the image of zero, shifting exactly the larger codes down.
-      let first := (pack 0).val
-      let code (i : Fin slots) := (pack i.succ).val
-      have separate (i : Fin slots) : code i ≠ first := by
-        intro same
-        have impossible : i.succ = 0 := injective (Fin.ext same)
-        exact Fin.succ_ne_zero i impossible
-      let skip (i : Fin slots) : Fin width :=
-        ⟨if code i < first then code i else code i - 1, by
-          have low : first < width + 1 := (pack 0).isLt
-          have high : code i < width + 1 := (pack i.succ).isLt
-          have ne := separate i
-          split <;> omega⟩
-      apply Nat.succ_le_succ
-      refine ih skip ?_
-      intro i j same
-      have eq := congrArg Fin.val same
-      have ni := separate i
-      have nj := separate j
-      simp only [skip] at eq
-      have value : code i = code j := by split at eq <;> split at eq <;> omega
-      exact Fin.succ_inj.mp (injective (Fin.ext value))
-
 /-- A positive minimum charge is written as `floor + 1`. -/
 def Above (floor : Nat) (xs : List Nat) : Prop :=
   ∀ x ∈ xs, floor < x
@@ -440,67 +410,50 @@ theorem suffix_iff :
 answers arbitrary continuations after reading it. No space or time bound
 is imposed on the decoder's working memory. -/
 def RepresentsWhen (allowed : List Nat → Prop) (b width : Nat) : Prop :=
-  ∃ (store : List Nat → Fin width) (read : Fin width → List Request → List Reply),
-    ∀ xs : List Nat, allowed xs → xs.sum ≤ b → ∀ qs, read (store xs) qs = run b xs qs
+  Core.Encoding.Fits (fun xs => allowed xs ∧ xs.sum ≤ b) (run b) width
 
 def Represents (n b width : Nat) : Prop :=
   RepresentsWhen (fun xs => xs.length = n) b width
 
 /-- Store enough only to answer the two-step probes. -/
 def SuffixCode (allowed : List Nat → Prop) (b width : Nat) : Prop :=
-  ∃ (store : List Nat → Fin width) (read : Fin width → Nat → Nat),
-    ∀ xs : List Nat, allowed xs → xs.sum ≤ b → ∀ n, read (store xs) n = (xs.drop n).sum
+  Core.Encoding.Fits (fun xs => allowed xs ∧ xs.sum ≤ b) (fun xs n => (xs.drop n).sum) width
 
 theorem RepresentsWhen.suffix {allowed : List Nat → Prop} {b width : Nat}
     (full : RepresentsWhen allowed b width) : SuffixCode allowed b width := by
-  obtain ⟨store, read, correct⟩ := full
   let bytes : List Reply → Nat
     | [.trimmed, .bytes n] => n
     | _ => 0
-  refine ⟨store, fun i n => bytes (read i [.trim n, .bytes]), ?_⟩
-  intro xs domain fits n
-  exact congrArg bytes (correct xs domain fits [.trim n, .bytes])
+  exact Core.Encoding.Fits.map full (fun answer n => bytes (answer [.trim n, .bytes]))
 
 /-- The same finite enumeration gives an upper bound for complete
 continuations and a matching lower bound for two-step probes. -/
 private theorem exact_sizes (allowed : List Nat → Prop) (b width slots : Nat)
-    (encode : List Nat → Nat) (restore : Nat → List Nat) (pos : 0 < slots)
+    (book : Core.Encoding.Ranking (fun xs => allowed xs ∧ xs.sum ≤ b) slots)
     (shape : ∀ x y, allowed x → allowed y →
-      x.length = y.length ∨ (Above 0 x ∧ Above 0 y))
-    (pack : ∀ xs, allowed xs → xs.sum ≤ b → encode xs < slots ∧ restore (encode xs) = xs)
-    (unpack : ∀ i, i < slots → allowed (restore i) ∧ (restore i).sum ≤ b ∧ encode (restore i) = i) :
+      x.length = y.length ∨ (Above 0 x ∧ Above 0 y)) :
     (RepresentsWhen allowed b width ↔ slots ≤ width) ∧
     (SuffixCode allowed b width ↔ slots ≤ width) := by
-  have lower : SuffixCode allowed b width → slots ≤ width := by
-    rintro ⟨store, read, correct⟩
-    refine fit_codes (fun i : Fin slots => store (restore i.val)) ?_
-    intro i j same
-    obtain ⟨li, fi, ri⟩ := unpack i i.isLt
-    obtain ⟨lj, fj, rj⟩ := unpack j j.isLt
-    have equal : restore i = restore j := by
-      apply suffix_unique (shape _ _ li lj)
-      intro n
-      exact (correct _ li fi n).symm.trans
-        ((congrArg (fun code => read code n) same).trans (correct _ lj fj n))
-    exact Fin.ext (ri.symm.trans ((congrArg encode equal).trans rj))
-  have upper : slots ≤ width → RepresentsWhen allowed b width := by
-    intro room
-    have nonempty := Nat.lt_of_lt_of_le pos room
-    let store (xs : List Nat) : Fin width :=
-      if fits : encode xs < width then ⟨encode xs, fits⟩ else ⟨0, nonempty⟩
-    refine ⟨store, fun i => run b (restore i.val), ?_⟩
-    intro xs domain fits qs
-    obtain ⟨bound, back⟩ := pack xs domain fits
-    simp [store, Nat.lt_of_lt_of_le bound room, back]
-  exact ⟨⟨fun h => lower h.suffix, upper⟩, ⟨lower, fun h => (upper h).suffix⟩⟩
+  have probes : SuffixCode allowed b width ↔ slots ≤ width :=
+    book.exact _ fun x y l r eq => suffix_unique (shape x y l.1 r.1) (congrFun eq)
+  exact ⟨⟨fun h => probes.mp h.suffix, book.fits _⟩, probes⟩
+
+/-- All vectors of length `n` with aggregate at most `b`, in rank order. -/
+def vectors (n b : Nat) :
+    Core.Encoding.Ranking (fun xs : List Nat => xs.length = n ∧ xs.sum ≤ b) (states n b) where
+  rank := rank b
+  decode := decode n b
+  positive := states_positive n b
+  packed xs h := ranked n b xs h.1 h.2
+  unpacked i h := and_assoc.mpr (decoded n b i h)
 
 /-- The known-length count is forced even without count observations,
 replay, cancellation or overflow. -/
 theorem length_codes (n b width : Nat) :
     (Represents n b width ↔ states n b ≤ width) ∧
     (SuffixCode (fun xs => xs.length = n) b width ↔ states n b ≤ width) :=
-  exact_sizes (fun xs => xs.length = n) b width (states n b) (rank b) (decode n b)
-    (states_positive n b) (fun _ _ l r => .inl (l.trans r.symm)) (ranked n b) (decoded n b)
+  exact_sizes (fun xs => xs.length = n) b width (states n b) (vectors n b)
+    (fun _ _ l r => .inl (l.trans r.symm))
 
 /-- An exact code-space bound at any cap, including zero. -/
 theorem exact_codes (n b width : Nat) : Represents n b width ↔ states n b ≤ width :=
@@ -517,7 +470,7 @@ theorem unbounded (positive : 0 < limit) (width : Nat) (store : List Nat → Fin
     (correct : ∀ xs : List Nat, xs.sum ≤ limit → ∀ qs, read (store xs) qs = run limit xs qs) :
     False := by
   apply Nat.not_succ_le_self width
-  refine fit_codes (fun i : Fin (width + 1) => store (List.replicate i.val 0)) ?_
+  refine Core.Encoding.fit_codes (fun i : Fin (width + 1) => store (List.replicate i.val 0)) ?_
   intro i j same
   have eq : Future limit (List.replicate i.val 0) (List.replicate j.val 0) := by
     intro qs
@@ -644,9 +597,12 @@ theorem minimum_codes (floor b width : Nat) :
     (SuffixCode (Above floor) b width ↔ queues floor b ≤ width) := by
   have positive (xs : List Nat) (h : Above floor xs) : Above 0 xs :=
     fun x mem => Nat.lt_of_le_of_lt (Nat.zero_le floor) (h x mem)
-  exact exact_sizes (Above floor) b width (queues floor b)
-    (rankAbove floor b) (decodeAbove floor b) (queues_positive floor b)
-    (fun _ _ l r => .inr ⟨positive _ l, positive _ r⟩) (rankedAbove floor b) (decodedAbove floor b)
+  let book : Core.Encoding.Ranking (fun xs => Above floor xs ∧ xs.sum ≤ b) (queues floor b) :=
+    ⟨rankAbove floor b, decodeAbove floor b, queues_positive floor b,
+      fun xs h => rankedAbove floor b xs h.1 h.2,
+      fun i h => and_assoc.mpr (decodedAbove floor b i h)⟩
+  exact exact_sizes (Above floor) b width (queues floor b) book
+    (fun _ _ l r => .inr ⟨positive _ l, positive _ r⟩)
 
 theorem one_byte (b : Nat) : queues 0 b = 2 ^ b := by
   induction b with
@@ -790,7 +746,8 @@ theorem segment_codes (n b width : Nat) :
     have proj (xs : List Nat) : totals (single xs) = xs := by
       simp [single, totals, Function.comp_def]
     refine ⟨fun xs => store (single xs), fun code qs => read code (qs.map expand), ?_⟩
-    intro xs len fits qs
+    rintro xs ⟨len, fits⟩
+    funext qs
     have le : (totals (single xs)).sum ≤ b := by rw [proj]; exact fits
     change read (store (single xs)) (qs.map expand) = _
     rw [correct (single xs) (by simp [single, len]) (by rw [flattened]; exact le),
@@ -800,7 +757,7 @@ theorem segment_codes (n b width : Nat) :
     intro xs len fits qs
     rw [flattened] at fits
     change read (store (totals xs)) (qs.map reduce) = _
-    rw [correct (totals xs) (by simp [totals, len]) fits, segment_run _ _ fits]
+    rw [correct (totals xs) ⟨by simp [totals, len], fits⟩, segment_run _ _ fits]
 
 theorem splits_matter :
     (∀ qs, segmentRun 3 [[1, 2]] qs = segmentRun 3 [[2, 1]] qs) ∧

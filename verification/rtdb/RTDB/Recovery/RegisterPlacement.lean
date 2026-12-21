@@ -477,8 +477,7 @@ theorem packed (top schema : List (K × V))
 /-- Side information for a reader that already has these two pages.
 Width counts available codewords. Arbitrary decoding work is allowed. -/
 def Code {A : Type} (top schema : List (K × V)) (width : Nat) (observe : List (K × V) → A) : Prop :=
-  ∃ (store : List (K × V) → Fin width) (read : Fin width → A),
-    ∀ xs, page named false xs = top → page named true xs = schema → read (store xs) = observe xs
+  Core.Encoding.Fits (fun xs => page named false xs = top ∧ page named true xs = schema) observe width
 
 /-- If one order is admitted, restricting the code to admitted orders
 does not shrink the required alphabet for any observation. -/
@@ -490,7 +489,7 @@ theorem valid_codes {xs : List (K × V)} {allow : K → Prop}
   constructor
   · rintro ⟨store, read, correct⟩
     refine ⟨store, read, ?_⟩
-    intro ys top schema
+    rintro ys ⟨top, schema⟩
     have same : Same named xs ys := by
       intro side
       cases side
@@ -498,32 +497,21 @@ theorem valid_codes {xs : List (K × V)} {allow : K → Prop}
       · exact schema.symm
     exact correct ys (admission named valid same) same
   · rintro ⟨store, read, correct⟩
-    exact ⟨store, read, fun ys _ same => correct ys (same false).symm (same true).symm⟩
+    exact ⟨store, read, fun ys _ same => correct ys ⟨(same false).symm, (same true).symm⟩⟩
 
-private theorem lower (top schema : List (K × V))
-    (top_ok : On named false top) (schema_ok : On named true schema) (width : Nat)
-    (code : Code named top schema width (mask named)) :
-    Charges.states top.length schema.length ≤ width := by
-  obtain ⟨store, read, correct⟩ := code
-  apply (Charges.length_codes _ _ _).2.mp
-  refine ⟨fun q => store (weave top schema q), fun i n => ((gaps (read i)).drop n).sum, ?_⟩
-  intro q len fits n
-  obtain ⟨a, b, m⟩ := packed named top schema top_ok schema_ok q len fits
-  change ((gaps (read (store (weave top schema q)))).drop n).sum = _
-  rw [correct _ a b, m]
-
-private theorem upper (top schema : List (K × V)) (width : Nat)
-    (room : Charges.states top.length schema.length ≤ width) :
-    Code named top schema width id := by
-  have pos := Nat.lt_of_lt_of_le (Charges.states_positive _ _) room
-  let slot (i : Nat) : Fin width := if h : i < width then ⟨i, h⟩ else ⟨0, pos⟩
-  refine ⟨fun xs => slot (Charges.rank schema.length (gaps (mask named xs))),
-    fun i => weave top schema (Charges.decode top.length schema.length i.val), ?_⟩
-  intro xs top_eq schema_eq
-  subst top schema
-  obtain ⟨len, fits⟩ := shape named xs
-  obtain ⟨bound, back⟩ := Charges.ranked _ _ _ len fits
-  simp [slot, Nat.lt_of_lt_of_le bound room, back, recover]
+/-- Gap vectors and interleavings are inverse constructions. Reuse
+the ordered charge ranking without storing the trailing count. -/
+def interleavings (top schema : List (K × V))
+    (top_ok : On named false top) (schema_ok : On named true schema) :
+    Core.Encoding.Ranking
+      (fun xs => page named false xs = top ∧ page named true xs = schema)
+      (Charges.states top.length schema.length) :=
+  (Charges.vectors top.length schema.length).transport _
+    (fun xs => gaps (mask named xs)) (weave top schema)
+    (by
+      rintro xs ⟨rfl, rfl⟩
+      exact ⟨shape named xs, recover named xs⟩)
+    (fun q ok => and_assoc.mpr (packed named top schema top_ok schema_ok q ok.1 ok.2))
 
 /-- Observing just the source page of each slot forces as many
 codewords as recovering the entire original list. The common bound
@@ -532,13 +520,14 @@ theorem exact_codes (top schema : List (K × V))
     (top_ok : On named false top) (schema_ok : On named true schema) (width : Nat) :
     (Code named top schema width (mask named) ↔ Charges.states top.length schema.length ≤ width) ∧
     (Code named top schema width id ↔ Charges.states top.length schema.length ≤ width) := by
-  have weaker : Code named top schema width id → Code named top schema width (mask named) := by
-    rintro ⟨store, read, correct⟩
-    exact ⟨store, fun i => mask named (read i),
-      fun xs t s => congrArg (mask named) (correct xs t s)⟩
-  have small := lower named top schema top_ok schema_ok width
-  have large := upper named top schema width
-  exact ⟨⟨small, fun h => weaker (large h)⟩, ⟨fun h => small (weaker h), large⟩⟩
+  let book := interleavings named top schema top_ok schema_ok
+  refine ⟨book.exact (mask named) ?_, book.exact id (fun _ _ _ _ eq => eq)⟩
+  intro xs ys left right eq
+  have a := recover named xs
+  have b := recover named ys
+  rw [left.1, left.2, eq] at a
+  rw [right.1, right.2] at b
+  exact a.symm.trans b
 
 theorem bit_budget (xs : List (K × V)) (bits : Nat) :
     Code named (page named false xs) (page named true xs) (2 ^ bits) id ↔
