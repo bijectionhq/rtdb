@@ -205,6 +205,12 @@ Only a covering put, covering delete or matching erase moves this point.
 An expired row remains charged until removal, and the declaration determines whether an erase retains its contribution.
 A delete leaves a known absence so a subsequent edit cannot use the original opening again.
 Each operation contributes the signed difference by group to the ordered crossing check.
+The judge pairs each operation with its write start before any skip, using one reference and one offset per mutation until judgment.
+Adjacent starts delimit the writes, with the last slice ending before expiry and bound maintenance.
+Successful condition adds occupy one initial write each.
+A zero change retains its ordinal and still opens the touched ledger, including all listed blocks in lending mode.
+At five units, zero then six then a credit of one refuses at ordinal one, while moving the credit before the six settles five.
+The application balance is signed, distinct from a caller's gross publication cost and the physical writes of an ordered refusal.
 At limit ten, replacing eleven by four refuses at the first put while replacing nine by four fits from zero.
 Settlement uses the same addresses, now comparing opening to final by owner, and persists no additional index.
 For a fixed schema and placement, the address and group maps take logarithmic lookup time per effect plus one opening scan per touched address.
@@ -218,7 +224,11 @@ Both lists can grow linearly in positive changes, while a run of refunds adds no
 Declaration changes can scan the active maps, and reclaim can still visit every listed owner.
 The ledger retains one credit per negative owner and one block per outstanding grant.
 Failure before append discards the proposed movements together with the application writes.
-After append the original receipt and recorded ledger writes survive a lost reply.
+After durable order the original receipt and recorded ledger writes survive a lost reply.
+An interrupted append without a known durable cut needs journal evidence before deciding the outcome.
+`escrow_ordered_balance` relates the supplied grouping of physical edits to the signed prefix at each operation boundary.
+`escrow_first_signed` preserves the first submitted ordinal under strict ceiling compression.
+The storage frame alone does not identify the submitted grouping or its debit dispositions.
 `Compose.Physical.escrowRows` uses the deciding batch time and the intake fold over the preceding physical slots.
 The intake machine indexes stored cells by the sixteen IID bytes, then enumerates in key order for group totals.
 `escrowBefore` reads that index directly and `escrowBalance` bounds the decoded signed sum.

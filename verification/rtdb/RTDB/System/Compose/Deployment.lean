@@ -573,6 +573,166 @@ theorem escrow_first_record (opening best : Int) (fits : opening ≤ best)
     · have safe : ¬ step.1 < opening := by omega
       simp [escrowRecords, tighter, List.find?, safe, ih best fits]
 
+/-- One list per submitted operation, including empty lists. Check the opening
+even for an empty arm and the last image even after an earlier crossing. -/
+def escrowChanges (table : Core.TableRef) (time : Core.Time) (units : V → Int)
+    (rows : List (Core.Iid × V)) : List (List (Core.Op V)) → Option (List Int)
+  | [] => if -9223372036854775808 ≤ escrowTotal units rows ∧
+             escrowTotal units rows ≤ 9223372036854775807 then some [] else none
+  | ops :: rest =>
+    if -9223372036854775808 ≤ escrowTotal units rows ∧
+        escrowTotal units rows ≤ 9223372036854775807 then do
+      let next ← ops.foldlM (escrowEdit table time) rows
+      let tail ← escrowChanges table time units next rest
+      return (escrowTotal units next - escrowTotal units rows) :: tail
+    else none
+
+theorem escrow_prefix_total (opening : Int) (deltas : List Int) (i : Nat) :
+    (deltas.take i).foldl (· + ·) opening = opening + (deltas.take i).sum := by
+  generalize deltas.take i = xs
+  induction xs generalizing opening with
+  | nil => simp
+  | cons x xs ih => simp only [List.foldl_cons, List.sum_cons, ih, Int.add_assoc]
+
+/-- Every prefix, including zero, is the actual grouped physical image.
+The signed differences telescope even across corrections and group moves. -/
+theorem escrow_changes_prefix (table : Core.TableRef) (time : Core.Time) (units : V → Int)
+    (rows : List (Core.Iid × V)) (groups : List (List (Core.Op V))) (ds : List Int)
+    (read : escrowChanges table time units rows groups = some ds) (i : Nat) :
+    ds.length = groups.length ∧
+    ∃ next, (groups.take i).foldlM
+        (fun state ops => ops.foldlM (escrowEdit table time) state) rows = some next ∧
+      escrowTotal units next = escrowTotal units rows + (ds.take i).sum ∧
+      -9223372036854775808 ≤ escrowTotal units next ∧ escrowTotal units next ≤ 9223372036854775807 := by
+  induction groups generalizing rows ds i with
+  | nil =>
+    simp only [escrowChanges] at read
+    split at read
+    · rename_i fits
+      cases read
+      exact ⟨rfl, rows, by simp, by simp, fits⟩
+    · contradiction
+  | cons ops rest ih =>
+    simp only [escrowChanges] at read
+    split at read
+    · rename_i fits
+      cases edit : ops.foldlM (escrowEdit table time) rows with
+      | none => simp [edit] at read
+      | some updated =>
+        cases tail : escrowChanges table time units updated rest with
+        | none => simp [edit, tail] at read
+        | some changes =>
+          simp [edit, tail] at read
+          subst ds
+          obtain ⟨len, next, applied, total, valid⟩ := ih updated changes tail (i - 1)
+          refine ⟨congrArg Nat.succ len, ?_⟩
+          cases i with
+          | zero => exact ⟨rows, by simp, by simp, fits⟩
+          | succ j =>
+            have pred : j.succ - 1 = j := by omega
+            rw [pred] at applied total
+            refine ⟨next, ?_, ?_, valid⟩
+            · simpa [List.foldlM, edit] using applied
+            · simp only [List.take_succ_cons, List.sum_cons]
+              omega
+    · contradiction
+
+/-- Only a positive Refuse movement has a limit to test. Keep its absolute
+exposure and original order, advancing through credits and empty members. -/
+def escrowDebits (limit : Nat → Option Int) (order : Nat) (stock : Int) :
+    List Int → List (Int × Int × Nat)
+  | [] => []
+  | delta :: rest =>
+    let tail := escrowDebits limit (order + 1) (stock + delta) rest
+    match limit order with
+    | none => tail
+    | some cap => if 0 < delta then (stock + delta, cap, order) :: tail else tail
+
+/-- The first candidate has no preceding ceiling. -/
+def escrowStrict : List (Int × Nat) → List (Int × Nat)
+  | [] => []
+  | first :: rest => first :: escrowRecords first.1 rest
+
+private theorem escrow_strict_first (opening : Int) (steps : List (Int × Nat)) :
+    (escrowStrict steps).find? (fun s => decide (s.1 < opening)) =
+      steps.find? (fun s => decide (s.1 < opening)) := by
+  cases steps with
+  | nil => rfl
+  | cons first rest =>
+    by_cases crossed : first.1 < opening
+    · simp [escrowStrict, List.find?, crossed]
+    · simp [escrowStrict, List.find?, crossed, escrow_first_record opening first.1 (by omega)]
+
+/-- Search the strict records of limit minus cumulative change.
+The result is the same submitted member as the first over-limit physical
+exposure, without assuming that any candidate ceiling initially fits. -/
+theorem escrow_first_signed (opening : Int) (limit : Nat → Option Int) (ds : List Int) :
+    let debits := escrowDebits limit 0 opening ds
+    let steps := debits.map fun d => (d.2.1 - (d.1 - opening), d.2.2)
+    ((escrowStrict steps).find? (fun s => decide (s.1 < opening))).map Prod.snd =
+      (debits.find? (fun d => decide (d.2.1 < d.1))).map (fun d => d.2.2) := by
+  dsimp only
+  rw [escrow_strict_first]
+  generalize escrowDebits limit 0 opening ds = xs
+  induction xs with
+  | nil => rfl
+  | cons d rest ih =>
+    by_cases crossed : d.2.1 < d.1
+    · have h : d.2.1 - (d.1 - opening) < opening := by omega
+      simp [List.find?, h, crossed]
+    · have h : ¬ d.2.1 - (d.1 - opening) < opening := by omega
+      simp [List.find?, h, crossed, ih]
+
+/-- At the recorded cut the opening is derived from the same rows as every
+movement. An unavailable predecessor cannot supply a zero opening. -/
+def escrowRecorded [DecidableEq V] (history : List (Database.Slot V)) (pos : Nat)
+    (table : Core.TableRef) (units : V → Int) (groups : List (List (Core.Op V))) :
+    Option (List Int) := do
+  let slot ← history[pos - 1]?
+  guard (classify history (pos - 1) slot = .admitted)
+  let batch ← match Core.frameEntry slot with
+    | some (.batch batch) => some batch
+    | _ => none
+  guard (groups.flatten = batch.ops)
+  let rows ← escrowRows history pos table
+  escrowChanges table batch.t_c units rows groups
+
+theorem escrow_ordered_balance [DecidableEq V] (history : List (Database.Slot V)) (pos : Nat)
+    (table : Core.TableRef) (units : V → Int) (groups : List (List (Core.Op V))) (ds : List Int)
+    (read : escrowRecorded history pos table units groups = some ds) (i : Nat) :
+    ∃ opening, escrowBalance history pos table units = some opening ∧
+      ds.length = groups.length ∧
+      -9223372036854775808 ≤ (ds.take i).foldl (· + ·) opening ∧
+      (ds.take i).foldl (· + ·) opening ≤ 9223372036854775807 := by
+  unfold escrowRecorded at read
+  obtain ⟨slot, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨batch, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨rows, found, changes⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨_, initial, empty, _, valid⟩ := escrow_changes_prefix table batch.t_c units rows groups ds changes 0
+  have same : rows = initial := by simpa using empty
+  subst initial
+  obtain ⟨len, next, _, total, bounds⟩ := escrow_changes_prefix table batch.t_c units rows groups ds changes i
+  refine ⟨escrowTotal units rows, ?_, len, ?_⟩
+  · simp [escrowBalance, found, valid.1, valid.2]
+  · rw [escrow_prefix_total, ← total]
+    exact bounds
+
+example :
+    let table : Core.TableRef := ⟨"sys", "escrow"⟩
+    let put := fun (k : UInt8) (n : Int) =>
+      Core.Op.put table (Vector.replicate 16 k) ⟨0, 100⟩ n
+    let changes := escrowChanges table 1 (id : Int → Int) []
+    let first := fun ds => ((escrowDebits (fun _ => some 5) 0 0 ds).find?
+      (fun d => decide (d.2.1 < d.1))).map (fun d => d.2.2)
+    (changes [[], [put 1 6], [put 2 (-1)]]).map first = some (some 1) ∧
+    (changes [[], [put 2 (-1)], [put 1 6]]).map first = some none ∧
+    changes [[put 1 9223372036854775807], [put 2 1], [put 2 0]] = none ∧
+    changes [[put 1 9223372036854775807], [put 2 1, put 2 0]] =
+      some [9223372036854775807, 0] := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- A replacement supplies the ceiling from the same signed change as the physical edit. -/
 theorem escrow_replace_ceiling (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
     (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V))
@@ -614,13 +774,16 @@ example :
     let put := fun (value : Int) => Core.Op.put table iid ⟨0, 100⟩ value
     let history := [escrowSlot 1 [put 5] 0, none, escrowSlot 3 [put 99] 0,
       escrowSlot 4 [put (-2)] 1, escrowSlot 5 [.delete table iid ⟨0, 100⟩] 2, escrowSlot 6 [] 3]
+    escrowRecorded history 1 table id [[put 5]] = some [5] ∧
+    escrowRecorded history 1 table id [[put 6]] = none ∧
+    escrowRecorded history 3 table id [[put 99]] = none ∧
     escrowBefore history 1 table iid = some none ∧
     escrowBefore history 2 table iid = none ∧
     escrowBefore history 4 table iid = some (some 5) ∧
     escrowBefore history 5 table iid = some (some (-2)) ∧
     escrowBefore history 6 table iid = some none ∧
     escrowBefore history 7 table iid = none := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Same proposed final stock, different first refusable step.
 The two inputs describe candidates, not two successful commits. -/

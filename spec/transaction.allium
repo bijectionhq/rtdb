@@ -405,6 +405,9 @@ rule CommitTransaction {
 -- A refusal may fold leases independently but leaves signed stock and application cells unchanged.
 -- Restoring the committed prefix and replaying the same intake preserves the first movement across intervening admissions.
 -- The first Refuse debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
+-- Each selected operation starts at the current write count, before any skip, and ends where the next operation or maintenance suffix starts.
+-- Successful condition adds own one initial write each, and an empty operation retains its ordinal.
+-- A touched group whose changes are all zero still requires a representable opening and contributes no debit.
 -- Each such debit sets an opening ceiling equal to its own maximum less the cumulative signed change.
 -- Only a strict decrease of that ceiling can supply a new first crossing.
 -- All positive contributors remain attributable, and both extrema including zero constrain representability.

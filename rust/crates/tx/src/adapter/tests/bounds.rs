@@ -749,7 +749,26 @@ fn ambiguous_openings_and_out_of_range_predecessors_cannot_be_repaired_by_overwr
     let mut parent = BoundRow::new(10);
     parent.credits = [(0, i64::MIN.unsigned_abs()), (1, 1)].into();
     with_parent(&mut corrupt, &key(10, "amount"), &parent);
-    assert!(matches!(decide(&corrupt, &submit(vec![put_seat(b"y", 1)])), Err(Refusal::EvidenceUnavailable)));
+    for amount in [0, 1] {
+        assert!(matches!(decide(&corrupt, &submit(vec![put_seat(b"y", amount)])), Err(Refusal::EvidenceUnavailable)));
+    }
+}
+
+#[test]
+fn a_zero_member_keeps_its_position_and_only_an_earlier_credit_can_fund_the_debit() {
+    let empty = view(5, "amount", &[]);
+    let zero = put_seat(b"zero", 0);
+    let debit = put_seat(b"charge", 6);
+    let credit = put_seat(b"credit", -1);
+    let request = submit(vec![zero.clone(), debit.clone(), credit.clone()]);
+    let Resolution::Append(batch) = decide(&empty, &request).unwrap() else { panic!("recorded refusal") };
+    let bytes = crate::adapter::SubmitFrame::from_batch(batch).encode().unwrap();
+    let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
+    let cause = capacity(false, &[1], (1, 5)).at(SubmitSite::Primary);
+    assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause.clone()));
+    assert_eq!(frame.evidence([0; 32]), rtdb_typed::submit::Evidence::Refused(cause));
+    let accepted = writes(&empty, vec![zero, credit, debit]);
+    assert_eq!(moved(&accepted).1[&0].spent, 5);
 }
 
 #[test]

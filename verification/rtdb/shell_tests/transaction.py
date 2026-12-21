@@ -3265,6 +3265,14 @@ class TransactionShellTests(ShellCase):
 
     def test_bound_denials_bind_ordered_attribution_and_replay(self):
         for law, original, mutants in (
+            ('submitted ordinals precede skips and exclude maintenance',
+             'writes: &writes[..arm_end]', ('writes: &writes',)),
+            ('condition and chosen edits partition the materialized writes',
+             'self.mutation_starts.get(i + 1)', ('self.mutation_starts.get(i)',)),
+            ('condition and chosen edits partition the materialized writes',
+             'initial.len() != self.condition.len()', ('initial.len() < self.condition.len()',)),
+            ('each group records its first refusable crossing using the signed prefix (P11)',
+             'Held::new(self.opening_max, self.fresh)', ('Held::new(self.opening_max, true)',)),
             ('an above-bound reply records the chosen arm at its decided cut',
              'return Ok(Some(BatchOutcome::Refused(cause.at(branch.into()))))', ('return Err(cause)',)),
             ('only actual positive operation changes contribute at their submitted site (P11)',

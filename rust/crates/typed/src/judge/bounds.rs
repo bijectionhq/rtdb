@@ -252,9 +252,7 @@ struct Address {
 /// The materialized writes of each mutation, preceded by any successful condition's writes.
 pub(super) struct OrderedWrites<'a> {
     pub(super) writes: &'a [Write],
-    pub(super) initial: usize,
-    pub(super) mutation_ends: &'a [usize],
-    pub(super) ops: &'a [Mutation],
+    pub(super) mutation_starts: &'a [(&'a Mutation, usize)],
     pub(super) condition: &'a [BoundedAdd],
     pub(super) branch: Branch,
 }
@@ -263,15 +261,14 @@ struct GroupPlan {
     key: BoundKey,
     group: BoundGroup,
     fresh: bool,
-    opening_max: Option<u64>,
+    opening_max: u64,
     prefix: Prefix,
     contributors: Vec<(SubmitSite, u32)>,
 }
 
 impl GroupPlan {
     fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
-        let Some(max) = self.opening_max else { return Ok(None) };
-        let exposure = Held::new(max, self.fresh).exposure(view, &self.key)?;
+        let exposure = Held::new(self.opening_max, self.fresh).exposure(view, &self.key)?;
         let Some(step) = self.prefix.first(exposure)? else { return Ok(None) };
         Ok(Some(Denial {
             order: step.order,
@@ -371,7 +368,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                         let fresh = self.overlay.fresh.contains(changed)
                             || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
                         self.groups.push(GroupPlan {
-                            key, group, fresh, opening_max: None, prefix: Prefix::default(), contributors: Vec::new(),
+                            key, group, fresh, opening_max: total.bound.max, prefix: Prefix::default(), contributors: Vec::new(),
                         });
                         self.groups.len() - 1
                     });
@@ -397,7 +394,6 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 BoundDisposition::OweDebt
             };
             let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
-            group.opening_max.get_or_insert(max);
             group.prefix.record(max, delta, disposition, order, site, ordinal).ok_or(Refusal::EvidenceUnavailable)?;
             if delta > 0 && !self.fit_keys.contains(&group.key) {
                 group.contributors.push((site, ordinal));
@@ -437,23 +433,26 @@ impl OrderedWrites<'_> {
             overlay: Overlay::new(view), addresses: BTreeMap::new(), groups: Vec::new(), active: BTreeMap::new(), fresh: BTreeSet::new(),
             introduced, fit_keys, authority,
         };
+        let first = self.mutation_starts.first().map_or(self.writes.len(), |entry| entry.1);
+        let initial = self.writes.get(..first).ok_or(Refusal::EvidenceUnavailable)?;
         if self.condition.is_empty() {
-            plan.record(&self.writes[..self.initial], None, &empty, SubmitSite::Primary, 0, 0)?;
+            plan.record(initial, None, &empty, SubmitSite::Primary, 0, 0)?;
         } else {
-            for (i, (write, add)) in self.writes[..self.initial].iter().zip(self.condition).enumerate() {
+            if initial.len() != self.condition.len() { return Err(Refusal::EvidenceUnavailable); }
+            for (i, (write, add)) in initial.iter().zip(self.condition).enumerate() {
                 plan.record(std::slice::from_ref(write), Some(&add.table), &add.bound_debits, SubmitSite::Condition, i, i)?;
             }
         }
-        let mut start = self.initial;
-        for (i, (op, end)) in self.ops.iter().zip(self.mutation_ends).enumerate() {
+        for (i, &(op, start)) in self.mutation_starts.iter().enumerate() {
+            let end = self.mutation_starts.get(i + 1).map_or(self.writes.len(), |entry| entry.1);
             let client = match op {
                 Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table, &row.bound_debits)),
                 Mutation::Add(add) => Some((&add.table, &add.bound_debits)),
                 _ => None,
             };
             let (table, debits) = client.map_or((None, &empty), |(table, debits)| (Some(table), debits));
-            plan.record(&self.writes[start..*end], table, debits, self.branch.into(), i, self.condition.len() + i)?;
-            start = *end;
+            let writes = self.writes.get(start..end).ok_or(Refusal::EvidenceUnavailable)?;
+            plan.record(writes, table, debits, self.branch.into(), i, self.condition.len() + i)?;
         }
         Ok(plan)
     }

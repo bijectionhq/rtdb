@@ -1262,18 +1262,17 @@ fn materialize<'v, V: Predecessor>(
         }
         append(&mut overlay, &mut writes, write)?;
     }
-    let initial_writes = writes.len();
-    let mut mutation_ends = Vec::with_capacity(ops.len());
+    let mut mutation_starts = Vec::with_capacity(ops.len());
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
+        mutation_starts.push((op, writes.len()));
         if let Materialization::MandatoryLocal(tables) | Materialization::ScopedCandidate(tables) = &materialization
             && !scoped_candidate_edit(op, tables)
         {
-            mutation_ends.push(writes.len());
             continue;
         }
         if let Some(work) = judged.work { work.mutation_checked(); }
@@ -1601,7 +1600,6 @@ fn materialize<'v, V: Predecessor>(
             cancellations.removes(view, ordinal, &write)?;
             append(&mut overlay, &mut writes, write)?;
         }
-        mutation_ends.push(writes.len());
     }
     let mut unread_unique = BTreeSet::new();
     for (mutation, op) in ops.iter().enumerate() {
@@ -1662,6 +1660,8 @@ fn materialize<'v, V: Predecessor>(
         };
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
+    // Maintenance writes have no submitted ordinal.
+    let arm_end = writes.len();
     let folded = folded_expiry(judged, &overlay, &writes)?;
     writes.extend(folded);
     // Delete ended bounds with their definitions before a new definition can start a bound.
@@ -1669,7 +1669,7 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(ended);
     // Judge the affected totals at the commit and append their bound rows with the batch.
     let ordered = bounds::OrderedWrites {
-        writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends, ops, condition, branch,
+        writes: &writes[..arm_end], mutation_starts: &mutation_starts, condition, branch,
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
