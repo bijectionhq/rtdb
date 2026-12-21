@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. Writer seals use the selected keeper span and cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. Writer seals use the selected keeper span and cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external. The keeper's in_segment combines the exclusive upper successor, initial seed and stable empty beacon. For deterministic seed callbacks the RTDB verdict is exact. The same source closure checks full segment fencing and the original signed recovery source. The public native wrapper and actual identity, key and seed operations remain external.",
   "flags": [
     "--edition",
     "2024",
@@ -23,8 +23,13 @@
     "contract/src/append_path.rs",
     "contract/src/batch_seal.rs",
     "contract/src/batch_wire.rs",
+    "contract/src/cut_seal.rs",
     "contract/src/duration.rs",
+    "contract/src/fence_check.rs",
     "contract/src/identity_fields.rs",
+    "contract/src/installation.rs",
+    "contract/src/installed.rs",
+    "contract/src/lineage.rs",
     "contract/src/member_votes.rs",
     "contract/src/positions.rs",
     "contract/src/roll.rs",
@@ -79,7 +84,23 @@
     "proof::batch_wire::BatchSeal::span_within": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::batch_wire::BatchSeal::holds": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
     "proof::batch_wire::BatchSeal::equivocates": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
-    "proof::batch_wire::BatchSeal::links_onto": "verification/rtdb/dependencies/packet_cover/batch_seal.rs"
+    "proof::batch_wire::BatchSeal::links_onto": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::in_segment": "verification/rtdb/dependencies/packet_cover/cut_seal.rs",
+    "proof::fence_check::FenceCertificate::inspect": "verification/rtdb/dependencies/packet_cover/fence_check.rs",
+    "proof::fence_check::FenceCertificate::authenticate": "verification/rtdb/dependencies/packet_cover/fence_check.rs",
+    "proof::fence_check::FenceCertificate::select": "verification/rtdb/dependencies/packet_cover/fence_check.rs",
+    "proof::lineage::SegmentRef::checked_fence": "verification/rtdb/dependencies/packet_cover/installation.rs",
+    "proof::lineage::SegmentGenesis::immediate": "verification/rtdb/dependencies/packet_cover/installation.rs",
+    "proof::lineage::SegmentRef::follow": "verification/rtdb/dependencies/packet_cover/installation.rs",
+    "proof::installed::authentic_tip": "verification/rtdb/dependencies/packet_cover/installed.rs",
+    "proof::acceptance::fence_end": "verification/rtdb/dependencies/packet_cover/acceptance.rs",
+    "proof::acceptance::fence_source": "verification/rtdb/dependencies/packet_cover/acceptance.rs",
+    "proof::acceptance::FenceEnd::recovery_source": "verification/rtdb/dependencies/packet_cover/acceptance.rs",
+    "proof::acceptance::certificate_admits": "verification/rtdb/dependencies/packet_cover/acceptance.rs",
+    "proof::signed_positions::SignedPosition::certified_member": "verification/rtdb/dependencies/packet_cover/member_votes.rs",
+    "proof::signed_positions::SignedPosition::member_of": "verification/rtdb/dependencies/packet_cover/member_votes.rs",
+    "proof::signed_positions::SignedPosition::checked_zone": "verification/rtdb/dependencies/packet_cover/signed_payload.rs",
+    "proof::batch_wire::BatchSeal::checked_batch": "verification/rtdb/dependencies/packet_cover/signed_payload.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -454,8 +475,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "!seal.span_within(base, limit)",
-          "replace": "!seal.span_valid(base)"
+          "find": "!seal.in_segment(base, limit, segment, initial)",
+          "replace": "!seal.in_segment(base, Lsn(u64::MAX), segment, initial)"
         }
       ],
       "expect": [
@@ -471,8 +492,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
-          "find": "!seal.span_within(base, limit)",
-          "replace": "!seal.span_within(base, limit) || seal.last.0 == limit.0"
+          "find": "!seal.in_segment(base, limit, segment, initial)",
+          "replace": "!seal.in_segment(base, limit, segment, initial) || seal.last.0 == limit.0"
         }
       ],
       "expect": [
@@ -632,6 +653,40 @@
         {
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "path_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_seed": {
+      "defect": "A first batch links to the wrong segment seed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "!seal.in_segment(base, limit, segment, initial)",
+          "replace": "!seal.in_segment(base, limit, segment, |_| seal.previous)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_beacon": {
+      "defect": "An empty beacon changes the initial chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "!seal.in_segment(base, limit, segment, initial)",
+          "replace": "seal.last.0 != seal.previous_last.0 && !seal.in_segment(base, limit, segment, initial)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
           "category": "postcondition not satisfied"
         }
       ]

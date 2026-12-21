@@ -1027,6 +1027,8 @@ rule CursorRefusesBrokenChain {
     -- SealsAfter decodes a typed database, upper cut and genesis or seal anchor.
     -- The evidence route binds a seal anchor to the authorized log and feed key before using it.
     -- A writer seal must fit the segment's batch span and end no later than its inclusive append cutoff.
+    -- Its end must have an exclusive successor. A first batch starts at the segment's chain seed.
+    -- An empty beacon stays at the predecessor position and leaves that seed unchanged.
     when: FrameObserved(cursor, frame)
     requires: frame.position.value != cursor.expected_position.value
         or frame.prev_chain_digest != cursor.expected_chain

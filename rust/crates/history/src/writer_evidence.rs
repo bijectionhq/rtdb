@@ -108,13 +108,6 @@ impl WriterSegment {
     pub fn verify(&self, bytes: &[u8]) -> Result<VerifiedBatch, Invalid> {
         let batch = BatchSeal::decode(bytes).ok_or(Invalid::Malformed)?;
         let seal = VerifiedSeal::verify(&self.0, &batch).map_err(|_| Invalid::Seal)?;
-        if batch.previous_last == self.0.predecessor_end() {
-            let base = self.genesis_chain();
-            if batch.previous != base || (batch.last == batch.previous_last && batch.chain != base)
-            {
-                return Err(Invalid::Seal);
-            }
-        }
         Ok(VerifiedBatch {
             database: self.0.db.db.0.to_be_bytes(),
             seal,

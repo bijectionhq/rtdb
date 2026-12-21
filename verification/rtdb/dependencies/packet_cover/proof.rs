@@ -14,10 +14,15 @@ mod batch_seal;
 mod batch_wire;
 mod big_endian;
 mod clock_bounds;
+mod cut_seal;
 mod duration;
+mod fence_check;
 mod head;
 mod identity_fields;
+mod installation;
+mod installed;
 mod lease;
+mod lineage;
 mod member_votes;
 mod positions;
 mod roll;
@@ -30,7 +35,10 @@ mod witnessed_time;
 
 use clock_bounds as clock;
 use identity_fields as identity;
-pub use acceptance::{digest_eq, store_answer_counts};
+pub use acceptance::{
+    CommittedVerdict, FenceEnd, FenceReply, certificate_admits, committed_verdict, digest_eq,
+    fence_end, store_answer_counts,
+};
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
 pub use append_packet::{Appended, VerifiedPacket};
 pub use batch_wire::BatchSeal;
@@ -38,7 +46,8 @@ pub use identity::Replication;
 pub use lease::head_lease_holds;
 pub use positions::{Lsn, SegmentId};
 pub use segment::{
-    ResealAdmission, SealSpan, accepted_coverage, accepted_seal_end, advances, commit_after, readable_spans,
+    AppendEvidence, AppendSettled, ResealAdmission, SealSpan, accepted_coverage, accepted_seal_end,
+    advances, commit_after, readable_spans, settle_append,
     reseal_admission, seal_holds, seal_link, seal_span_valid, seals_equivocate, stamp_in_ends, stamp_on_path,
     stored_coverage,
 };

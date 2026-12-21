@@ -4,7 +4,7 @@
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
 #[cfg(not(verus_keep_ghost))]
-use logkeeper_contract::SegmentGenesis;
+use logkeeper_contract::{SegmentGenesis, chain_base};
 #[cfg(verus_keep_ghost)]
 use logkeeper_contract::MAX_APPEND_RECORDS;
 #[cfg(verus_keep_ghost)]
@@ -36,12 +36,16 @@ pub struct BatchEnd {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub open spec fn seeded<C: Fn(SegmentId) -> Digest32>(initial: C, segment: SegmentId, seed: Digest32) -> bool {
+    forall|answer: Digest32| #[trigger] initial.ensures((segment,), answer) ==> answer == seed
+}
+
 pub open spec fn spans(base: Lsn, limit: Lsn, seal: BatchSeal) -> bool {
-    &&& base.0 <= seal.previous_last.0 + 1
-    &&& seal.last.0 <= limit.0
+    &&& 0 < base.0 <= seal.previous_last.0 + 1
+    &&& seal.last.0 <= limit.0 && seal.last.0 < u64::MAX
     &&& seal.last.0 <= seal.previous_last.0 + MAX_APPEND_RECORDS
     &&& seal.previous_last.0 < seal.last.0 ||
-        seal.previous_last == seal.last && seal.last.0 + 1 == base.0
+        seal.previous_last == seal.last && seal.last.0 + 1 == base.0 && seal.chain == seal.previous
 }
 
 impl VerifiedSeal {
@@ -136,22 +140,28 @@ impl VerifiedSeal {
     #[cfg(not(verus_keep_ghost))]
     pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<Self, SealVerificationError> {
         let header = genesis.header();
-        Self::checked(header.id(), header.base, header.last_allowed, seal, seal.verifies_batch(&header))
+        Self::checked(header.id(), header.base, header.last_allowed, seal, seal.verifies_batch(&header), chain_base)
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Ok) == (signed && spans(base, limit, *seal)),
-        out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal,
-        (out matches Err(SealVerificationError::BadSignature)) == !signed,
-        (out matches Err(SealVerificationError::BadSpan)) == (signed && !spans(base, limit, *seal)),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires initial.requires((segment,)),
+        ensures
+            out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal &&
+                signed && spans(base, limit, *seal) && seal.anchored(base, segment, initial),
+            (out matches Err(SealVerificationError::BadSignature)) == !signed,
+            out matches Err(SealVerificationError::BadSpan) ==> signed &&
+                (!spans(base, limit, *seal) || seal.different_seed(base, segment, initial)),
+            forall|seed: Digest32| #[trigger] seeded(initial, segment, seed) ==>
+                (out is Ok) == (signed && spans(base, limit, *seal)
+                    && (seal.previous_last.0 + 1 == base.0 ==> seal.previous == seed)),
     ))]
-    fn checked(
-        segment: SegmentId, base: Lsn, limit: Lsn, seal: &BatchSeal, signed: bool,
+    fn checked<C: Fn(SegmentId) -> Digest32>(
+        segment: SegmentId, base: Lsn, limit: Lsn, seal: &BatchSeal, signed: bool, initial: C,
     ) -> Result<Self, SealVerificationError> {
         if !signed {
             return Err(SealVerificationError::BadSignature);
         }
-        if !seal.span_within(base, limit) {
+        if !seal.in_segment(base, limit, segment, initial) {
             return Err(SealVerificationError::BadSpan);
         }
         Ok(Self { segment, seal: *seal })

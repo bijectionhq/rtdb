@@ -147,6 +147,7 @@
 -- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
 -- With a full segment reference, recovery checks its id against its genesis and demands every reply lie in [base - 1, last_allowed].
 -- A signed quorum cannot raise the append cutoff, even when every member names the same chain above it.
+-- A rolling writer whose final seal is the first batch of its segment must link that batch to the original chain seed.
 -- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
 -- Every physical group of a bounded append carries the same inclusive keeper wall ceiling, including deferred groups.
 -- Before reserving or sending any group, the splitter refuses an empty, discontinuous or unrepresentable position sequence as Malformed.

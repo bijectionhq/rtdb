@@ -124,6 +124,29 @@ fn writer_and_fence_evidence_stop_at_the_inclusive_segment_cutoff() {
 }
 
 #[test]
+fn a_first_packet_or_empty_beacon_cannot_replace_the_segment_seed() {
+    let mut roll = Roll::new();
+    let id = roll.prior.id();
+    let start = roll.prior.predecessor_end();
+    let seed = chain_base(id);
+    let mut wrong = seed;
+    wrong[0] ^= 1;
+    for (previous, chain) in [(wrong, wrong), (seed, wrong)] {
+        let beacon = BatchSeal::sign_batch(&roll.writer, id, start, start, previous, chain, [4; 32], start);
+        assert_eq!(VerifiedSeal::verify(&roll.prior, &beacon), Err(SealVerificationError::BadSpan));
+    }
+
+    let close = |previous| BatchSeal::sign_batch(&roll.writer, id, roll.held.last, start,
+        previous, roll.held.chain, roll.held.plain_root, roll.held.last);
+    let Predecessor::Segment { seal, .. } = &mut roll.next.predecessor else { unreachable!() };
+    *seal = Some(close(wrong));
+    assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Err(ContinuityRefusal::BadSpan));
+    let Predecessor::Segment { seal, .. } = &mut roll.next.predecessor else { unreachable!() };
+    *seal = Some(close(seed));
+    assert!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)).is_ok());
+}
+
+#[test]
 fn a_fence_cannot_borrow_the_cutoff_from_another_genesis() {
     let roll = Roll::new();
     let mut segment = SegmentRef::new(roll.prior);

@@ -11,8 +11,8 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let end = self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, Lsn\\(u64::MAX\\), &chain_base\\(id\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\)",
-        "a certificate checks its quorum against the requested end and chain": "let cutoff = if admit == Admit::Fenced \\{ end \\} else \\{ Lsn\\(u64::MAX\\) \\};\\s+self\\.admits_cut\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, cutoff, &chain_base\\(id\\),\\s+end, chain, admit, &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)"
+        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let end = self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, Lsn\\(u64::MAX\\), &chain_base\\(id\\),\\s+None, &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\)",
+        "a certificate checks its quorum against the requested end and chain": "let cutoff = if admit == Admit::Fenced \\{ end \\} else \\{ Lsn\\(u64::MAX\\) \\};\\s+self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, cutoff, &chain_base\\(id\\),\\s+Some\\(\\(end, chain, admit\\)\\), &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.map\\(\\|_\\| \\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)"
       }
     },
     {
@@ -69,21 +69,21 @@
     {
       "paths": ["contract/src/verify.rs"],
       "require": {
-        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+let before = segment\\.fence_before\\(segment\\.genesis\\.id\\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+self\\.inspect\\(\\s+segment\\.id, &segment\\.genesis\\.members, verifier\\.replication\\(\\), before,\\s+segment\\.genesis\\.last_allowed, &chain_base\\(segment\\.id\\), &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
-        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, verifier\\)\\?;\\s+let source = end\\.recovery_source\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, source\\)\\)"
+        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+segment\\.checked_fence\\(\\s+self, verifier\\.replication\\(\\), request, SegmentGenesis::id, chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
+        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+let source = end\\.recovery_source\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, source\\)\\)"
       }
     },
     {
       "paths": ["contract/src/installation.rs"],
       "require": {
-        "the derived segment id must agree before reading its predecessor": "if self\\.id\\.0 != derived\\.0 \\|\\| self\\.genesis\\.base\\.0 == 0 \\{\\s+return None;\\s+\\}\\s+Some\\(Lsn\\(self\\.genesis\\.base\\.0 - 1\\)\\)"
+        "the derived segment id must agree before reading its predecessor": "let derived = identify\\(&self\\.genesis\\);\\s+if self\\.id\\.0 != derived\\.0 \\|\\| self\\.genesis\\.base\\.0 == 0 \\{\\s+return None;\\s+\\}\\s+let g = &self\\.genesis;\\s+let before = Lsn\\(g\\.base\\.0 - 1\\);\\s+let seed = initial\\(self\\.id\\);\\s+let cut = fence\\.inspect\\(self\\.id, &g\\.members, policy, before, g\\.last_allowed, &seed, request, check\\)\\?;"
       }
     },
     {
       "paths": ["contract/src/fence_check.rs"],
       "require": {
-        "the fence authenticates every fenced position before selecting its original quorum": "(?s)if before\\.0 == u64::MAX \\|\\| before\\.0 > cutoff\\.0 \\|\\| self\\.replies\\.len\\(\\) > members\\.len\\(\\)\\s+\\|\\| !policy\\.accepts_members\\(members\\)\\s+\\{\\s+return false;\\s+\\}\\s+let base = Lsn\\(before\\.0 \\+ 1\\);.*?while i < self\\.replies\\.len\\(\\) \\{\\s+let stamp = &self\\.replies\\[i\\];\\s+if !matches!\\(stamp\\.state, PositionState::Fenced\\)\\s+\\|\\| !stamp\\.certified_member\\(segment, members, base, cutoff, None, check\\).*?return false;\\s+\\}\\s+i \\+= 1;.*?let stamp = &self\\.replies\\[i\\];\\s+FenceReply \\{ keeper: stamp\\.keeper\\.0, accepted: stamp\\.accepted\\.0, chain: stamp\\.chain \\}.*?let cut = fence_end\\(\\s+self\\.replies\\.len\\(\\), before\\.0, seed, policy\\.quorum\\(\\), read,.*?if !self\\.authenticate\\(segment, members, policy, before, cutoff, check\\) \\{\\s+return None;\\s+\\}\\s+self\\.select\\(before, seed, policy\\)",
-        "certificate admission binds the inspected cut to both requested fields": "(?s)let Some\\(cut\\) = self\\.inspect\\(segment, members, policy, before, cutoff, seed, check\\) else \\{\\s+return false;\\s+\\};.*?let lost = matches!\\(admit, Admit::Lost\\);\\s+logkeeper_law::certificate_admits\\(\\s+lost, cut\\.quorum, end\\.0, cut\\.end, logkeeper_law::digest_eq\\(chain, &cut\\.chain\\),\\s+before\\.0, lost && logkeeper_law::digest_eq\\(chain, seed\\),\\s+\\)"
+        "the fence authenticates every fenced position before selecting its original quorum": "(?s)if before\\.0 == u64::MAX \\|\\| before\\.0 > cutoff\\.0 \\|\\| self\\.replies\\.len\\(\\) > members\\.len\\(\\)\\s+\\|\\| !policy\\.accepts_members\\(members\\)\\s+\\{\\s+return false;\\s+\\}\\s+let base = Lsn\\(before\\.0 \\+ 1\\);.*?while i < self\\.replies\\.len\\(\\) \\{\\s+let stamp = &self\\.replies\\[i\\];\\s+if !matches!\\(stamp\\.state, PositionState::Fenced\\)\\s+\\|\\| !stamp\\.certified_member\\(segment, members, base, cutoff, None, check\\).*?return false;\\s+\\}\\s+i \\+= 1;.*?let stamp = &self\\.replies\\[i\\];\\s+FenceReply \\{ keeper: stamp\\.keeper\\.0, accepted: stamp\\.accepted\\.0, chain: stamp\\.chain \\}.*?let cut = fence_end\\(\\s+self\\.replies\\.len\\(\\), before\\.0, seed, policy\\.quorum\\(\\), read,.*?if !self\\.authenticate\\(segment, members, policy, before, cutoff, check\\) \\{\\s+return None;\\s+\\}\\s+let cut = self\\.select\\(before, seed, policy\\)\\?;",
+        "certificate admission binds the inspected cut to both requested fields": "(?s)let cut = self\\.select\\(before, seed, policy\\)\\?;\\s+let Some\\(\\(end, chain, admit\\)\\) = request else \\{\\s+return Some\\(cut\\);\\s+\\};.*?let lost = matches!\\(admit, Admit::Lost\\);\\s+if logkeeper_law::certificate_admits\\(\\s+lost, cut\\.quorum, end\\.0, cut\\.end, logkeeper_law::digest_eq\\(chain, &cut\\.chain\\),\\s+before\\.0, lost && logkeeper_law::digest_eq\\(chain, seed\\),\\s+\\) \\{ Some\\(cut\\) \\} else \\{ None \\}"
       }
     },
     {

@@ -974,7 +974,8 @@ class ProtocolsShellTests(ShellCase):
         for check, mutant in (
             ("seal.verifies_batch(&header)", "true"),
             ("header.last_allowed, seal,", "Lsn(u64::MAX), seal,"),
-            ("seal.span_within(base, limit)", "seal.span_valid(base)"),
+            ("seal.in_segment(base, limit, segment, initial)", "seal.span_within(base, limit)"),
+            ("seal.verifies_batch(&header), chain_base)", "seal.verifies_batch(&header), |_| [0; 32])"),
         ):
             self.check_rejected_replacements(
                 "seal-evidence", "a verified predecessor seal is signed under its genesis and spans a batch of its segment",
