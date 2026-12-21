@@ -207,6 +207,11 @@
 -- A successful empty keyed batch still occupies its slot.
 -- A control with no such decision consumes its position without supplying a new receipt.
 -- On a nonempty successor boundary the first control names the fenced physical end and the last frozen transaction version.
+-- Intake may yield to an unfinished cut or a due live head, but only the settled writer may act on a fresh observation.
+-- An unfinished cut resumes at its original frontier without another Own, even after a later transaction completes.
+-- Otherwise a due writer resolves erasures and selects the newest completed live transaction, skipping the cut if none remains.
+-- Own occupies the next position after the sealed physical tip and names the selected transaction version.
+-- Both paths resolve erasures again before masking the frozen upload.
 -- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
 -- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.
 -- A required SketchesDropped group consumes a further position before the root.

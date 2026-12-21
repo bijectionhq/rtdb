@@ -1,0 +1,279 @@
+import RTDB.System.Multi.RegisteredPublication
+import RTDB.System.Multi.FrozenPredecessor
+import RTDB.System.Multi.PublicationCodec
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.FreshFlush
+
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+open _root_.Logkeeper.ControlPackets (report quorum accept write)
+open ThirdTenure (Keeper Synchronized)
+open HistoryA (votes)
+open RootPublication (Plan Reservation)
+open ProducedSuffix (Codec)
+
+noncomputable section
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+/-- The sealed end is unchanged by Own.
+Only the start of the table group advances. -/
+def plan (digest : Nat) : Plan :=
+  { RegisteredPublication.plan digest with start := 25 }
+
+theorem positions (digest : Nat) :
+    (plan digest).closed = true ∧ (plan digest).publishAt = 28 ∧ (plan digest).endAt = 29 :=
+  ⟨(RootPublication.covered_iff (plan digest) (show 24 ≤ 25 by decide)).mpr rfl, rfl, rfl⟩
+
+/-- Even one intervening write or puncture misses the earliest cover.
+The quiet four-record construction has no slot for this Own. -/
+theorem earliest (p : Plan) (cut : p.id.through = 24) (own : p.id.through < p.start)
+    (tables : p.tables.length = 2) (closed : p.closed = true) :
+    29 ≤ p.endAt ∧ (p.endAt = 29 ↔ p.start = 25 ∧ p.punctures = []) ∧
+    p.endAt ≠ (RegisteredPublication.plan p.id.digest).endAt := by
+  have clear := (RootPublication.covered_iff p (Nat.le_of_lt own)).mp closed
+  change _ ∧ _ ∧ p.endAt ≠ 28
+  unfold Plan.endAt Plan.publishAt
+  rw [clear, tables]
+  change 29 ≤ p.start + 2 + 1 + p.punctures.length + 1 ∧
+    (p.start + 2 + 1 + p.punctures.length + 1 = 29 ↔ _) ∧
+    p.start + 2 + 1 + p.punctures.length + 1 ≠ 28
+  rw [← show p.punctures.length = 0 ↔ p.punctures = [] by simp]
+  omega
+
+/-- At the due handler, use the actual reservation, including its empty
+staging domain and captured opening. A later write may make dirty true
+again, but it cannot replace an unfinished cut. -/
+theorem selection {epoch ack : Nat} (r : Reservation epoch ack)
+    (clear : r.writer.rs.owed = false) :
+    Schedule.Appends r.writer .cut ↔
+      r.writer.rs.cut = none ∧ r.writer.rs.dirty = true := by
+  have allowed : Schedule.canAppend Schedule.fixed r.writer :=
+    ⟨Schedule.seatPhase_serving r.held.1, Or.inl clear⟩
+  unfold Schedule.Appends
+  change (Schedule.W.onFlush Schedule.fixed r.writer).log = _ ∧
+    (Schedule.W.onFlush Schedule.fixed r.writer).base = _ ↔ _
+  rw [Schedule.W.onFlush]
+  split
+  · rename_i h
+    exact ⟨fun _ => h.2, fun _ => ⟨rfl, rfl⟩⟩
+  · rename_i h
+    constructor
+    · intro same
+      have impossible := congrArg List.length same.1
+      simp at impossible
+    · exact fun ready => False.elim (h ⟨allowed, ready⟩)
+
+theorem resume {epoch ack : Nat} (r : Reservation epoch ack) (c : Schedule.Cut)
+    (pending : r.writer.rs.cut = some c) :
+    Schedule.advance r.writer .cut = r.writer ∧ ¬ Schedule.Appends r.writer .cut := by
+  have unchanged : Schedule.advance r.writer .cut = r.writer := by
+    change Schedule.W.onFlush Schedule.fixed r.writer = _
+    simp [Schedule.W.onFlush, pending]
+  refine ⟨unchanged, ?_⟩
+  unfold Schedule.Appends
+  rw [unchanged]
+  intro same
+  have impossible := congrArg List.length same.1
+  simp at impossible
+
+/-- Timed singleton after the control at 23, on the offset-40 stream.
+Use the live clock sampled after pre-cut erasure work. The sample and
+reservation refer to the same tip, with no intervening control.
+The upload must still refresh the ledgers after this append. -/
+theorem fresh (r : Reservation 3 24) (before : Schedule.RS) (kind : Schedule.Timed)
+    (time : Nat) (at23 : before.lsn = 23) (free : before.cut = none)
+    (clear : before.owed = false)
+    (timed : r.writer.rs = Schedule.absorb before (.tx (.at kind time)))
+    (live : Repr.Flush.State Core.Time) (head : live.head = 63)
+    (absorbed : live.absorbed ≤ live.head) :
+    let completed := FrozenPredecessor.completed (FrozenPredecessor.tick live (some (Int.ofNat time)))
+    let next := Schedule.advance r.writer .cut
+    completed = some 64 ∧ r.window.position = 25 ∧ Schedule.Appends r.writer .cut ∧
+    (r.writer.rs.frame 3 24 .cut).map (Schedule.Frame.shift 40) =
+      some ⟨3, 25, 65, .cut 24 64, 64, time, 64, time, 25⟩ ∧
+    next.rs.cut = some ⟨24, r.writer.rs.stamp, false⟩ ∧
+    ¬ Schedule.HeldPrefix next r.window 3 3 r.appliedEpoch 24 (some 3) := by
+  intro completed next
+  have ready : Schedule.canAppend Schedule.fixed r.writer ∧
+      r.writer.rs.cut = none ∧ r.writer.rs.dirty = true :=
+    ⟨⟨Schedule.seatPhase_serving r.held.1, Or.inl (by rw [timed] <;> exact clear)⟩,
+      by rw [timed] <;> exact free, by rw [timed] <;> rfl⟩
+  have emits : next = r.writer.emit .cut := by
+    change Schedule.W.onFlush Schedule.fixed r.writer = _
+    rw [Schedule.W.onFlush, if_pos ready]
+  refine ⟨?_, r.next, (selection r (by rw [timed] <;> exact clear)).mpr ready.2, ?_, ?_, ?_⟩
+  · have lt : live.absorbed < 64 := by omega
+    have last (xs : List (Nat × Core.Time)) (x : Nat × Core.Time) :
+        (xs ++ [x]).getLast? = some x :=
+      List.getLast?_eq_some_iff.mpr ⟨xs, rfl⟩
+    simp [completed, FrozenPredecessor.completed, FrozenPredecessor.tick,
+      Repr.Flush.State.batch, head, last, lt]
+  · rw [timed]
+    simp only [Schedule.absorb, Schedule.Stamp.after, at23] <;> rfl
+  · rw [emits]
+    change some (Schedule.Cut.mk r.writer.rs.lsn r.writer.rs.stamp false) = _
+    rw [← r.held.2.2.2.1]
+  · intro stale
+    have old := stale.2.2.2.1
+    rw [emits] at old
+    change 24 = r.writer.rs.lsn + 1 at old
+    rw [← r.held.2.2.2.1] at old
+    omega
+
+variable {R : Type} {t : Keeper R}
+
+/-- The reports account for individual records, including the two
+positions in the single table group. They do not prove upload custody. -/
+def tip29 (t : Keeper R) (own a b pub cover : R) : Keeper R :=
+  RegisteredPublication.afterTables (report t 3 24 own votes) 25 a b pub cover
+
+theorem packets (ready : Synchronized t 22 24) (own a b pub cover : R) :
+    let u := tip29 t own a b pub cover
+    Steps HistoryA.hash [] t u ∧ Synchronized u 22 29 ∧
+    Committed u 3 29 ∧ Acked u 3 29 ∧ u.installed = t.installed ∧
+    u.head = .hot 3 ∧ history u 25 = own ∧ history u 26 = a ∧
+    history u 27 = b ∧ history u 28 = pub ∧ history u 29 = cover := by
+  intro u
+  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready own (by decide)
+  obtain ⟨more, done, committed, ack, same, hot, slots⟩ :=
+    RegisteredPublication.suffixPackets x (by decide) a b pub cover
+  obtain ⟨_, active⟩ := ready
+  refine ⟨one.trans more, done, committed, ack, same, hot, ?_, slots⟩
+  have head : u.head = .hot 3 := hot
+  unfold history
+  rw [head]
+  simp [u, tip29, RegisteredPublication.afterTables, report, quorum, accept, write, upd, active.tip]
+
+open RegisteredPublication.Installation (seated tables frozen published28)
+open _root_.Logkeeper.RecurringPublication (attest attested)
+
+set_option maxRecDepth 32768
+set_option maxHeartbeats 8000000
+
+/-- The selected occupancy projection really reaches the fresh branch.
+After the fold, even a new timed decision cannot trigger a second Own
+while this cut is pending. The later decision changes the live stamp. -/
+theorem interrupted :
+    Schedule.Appends seated .cut ∧ Schedule.advance seated .cut = frozen ∧
+    frozen.rs.cut = some ⟨24, seated.rs.stamp, false⟩ ∧
+    (frozen.rs.frame 3 27 (.file .batches)).map (Schedule.Frame.shift 40) =
+      some ⟨3, 26, 66, .publish .batches 64, 64, 24, 65, 24, 27⟩ ∧
+    let later := Schedule.step Schedule.fixed frozen (.tx (.at .terminal 26))
+    later.rs.dirty = true ∧ later.rs.stamp.row = 26 ∧
+    later.rs.cut = frozen.rs.cut ∧ Schedule.advance later .cut = later :=
+  ⟨(selection tables rfl).mpr ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The two position domains agree here only after shifting by 40.
+The last timed batch and its seal are taken before Own. The records
+are encoder outputs, not a purported inverse for unkeyed carriers.
+The file bodies and catalog digest are producer inputs. Publication
+still needs the upload, lease, ledger and register evidence of issue. -/
+theorem issued {s : Keeper R} (reachable : Reachable HistoryA.hash [] s)
+    (ready : Synchronized s 22 23) (data : R) (codec : Codec R)
+    (live : Repr.Flush.State Core.Time) (head : live.head = 63)
+    (absorbed : live.absorbed ≤ live.head)
+    (left right : Repr.Catalog.Publication) (digest : Nat) :
+    let t := report s 3 23 data votes
+    let batch := attested HistoryA.hash [] s 3 23 data votes
+    let id := (plan digest).id
+    let own := codec.putCut tables.window.position data 64 batch
+    let a := codec.putTable 26 own 0 left
+    let b := codec.putTable 27 a 3 right
+    let pub := codec.putSection 28 b (.publish id 64)
+    let cover := codec.putSection 29 pub (.cover id 28)
+    let u := tip29 t own a b pub cover
+    (Evidence.committed 3 batch).Installed HistoryA.hash [] t 24 batch.chain ∧
+    batch.last = id.through ∧
+    FrozenPredecessor.completed (FrozenPredecessor.tick live (some 24)) = some 64 ∧
+    (seated.rs.frame 3 24 .cut).map (Schedule.Frame.shift 40) =
+      some ⟨3, 25, 65, .cut batch.last 64, 64, 24, 64, 24, 25⟩ ∧
+    Schedule.Appends seated .cut ∧
+    Steps HistoryA.hash [] s u ∧ Synchronized u 22 29 ∧
+    history t 24 = data ∧ history u 25 = own ∧ history u 26 = a ∧
+    history u 27 = b ∧ history u 28 = pub ∧ history u 29 = cover ∧
+    (∀ n, RTDB.Writer.RootLife.acceptsCoverage id published28.rs.lsn 29 id n = true ↔
+      n = 28) := by
+  intro t batch id own a b pub cover u
+  obtain ⟨step, sync, _, _, _, last⟩ := ThirdTenure.packet ready data (by decide)
+  obtain ⟨_, active⟩ := ready
+  have installed := (attest HistoryA.inj reachable active data (by decide)).2.2.2.2.2
+  obtain ⟨more, done, _, _, _, _, h25, h26, h27, h28, h29⟩ :=
+    packets sync own a b pub cover
+  obtain ⟨_, _, _, _, _, _, _, _, reference⟩ :=
+    RegisteredPublication.Installation.shifted digest
+  let before := Schedule.exec Schedule.fixed Schedule.init
+    (List.replicate 22 (.tx .imported) ++ [.tx (.at .claim 23)])
+  obtain ⟨completed, _, append, frame, _⟩ :=
+    fresh tables before.rs .terminal 24 rfl rfl rfl rfl live head absorbed
+  exact ⟨installed, rfl, completed, frame, append, step.trans more, done, last,
+    h25, h26, h27, h28, h29, reference⟩
+
+/-- The trace supplies the singleton body and predecessor, not a
+decoder for arbitrary cold bytes. The carrier alone can lose the seal. -/
+def owner (codec : Codec R) (data : R) (batch : BatchSeal (List R))
+    (left right : Repr.Catalog.Publication) (digest : Nat) :
+    Nat → Option (R × ProducedSuffix.Control R) :=
+  let id := (plan digest).id
+  let own := codec.putCut 25 data 64 batch
+  let a := codec.putTable 26 own 0 left
+  let b := codec.putTable 27 a 3 right
+  let pub := codec.putSection 28 b (.publish id 64)
+  fun
+    | 25 => some (data, .cut (64, batch))
+    | 26 => some (own, .table (0, left))
+    | 27 => some (a, .table (3, right))
+    | 28 => some (b, .sectionAt (.publish id 64))
+    | 29 => some (pub, .sectionAt (.cover id 28))
+    | _ => none
+
+def tableOf (codec : Codec R) (o : Nat → Option (R × ProducedSuffix.Control R))
+    (record : R) : Option Nat :=
+  match codec.read o record with
+  | some (.table entry) => some entry.1
+  | _ => none
+
+def sectionOf (codec : Codec R) (o : Nat → Option (R × ProducedSuffix.Control R))
+    (record : R) : Option NativePublication.Positioned.Section :=
+  match codec.read o record with
+  | some (.sectionAt sectionBody) => some sectionBody
+  | _ => none
+
+theorem decoded (codec : Codec R) (data : R) (batch : BatchSeal (List R))
+    (left right : Repr.Catalog.Publication) (digest : Nat) :
+    let id := (plan digest).id
+    let own := codec.putCut 25 data 64 batch
+    let a := codec.putTable 26 own 0 left
+    let b := codec.putTable 27 a 3 right
+    let pub := codec.putSection 28 b (.publish id 64)
+    let cover := codec.putSection 29 pub (.cover id 28)
+    let o := owner codec data batch left right digest
+    codec.read o own = some (.cut (64, batch)) ∧
+    tableOf codec o a = some 0 ∧ tableOf codec o b = some 3 ∧
+    sectionOf codec o pub = some (.publish id 64) ∧
+    sectionOf codec o cover = some (.cover id 28) := by
+  intro id own a b pub cover o
+  have ha : codec.read o a = some (.table (0, left)) :=
+    codec.read_emit o 26 own (.table (0, left)) rfl
+  have hb : codec.read o b = some (.table (3, right)) :=
+    codec.read_emit o 27 a (.table (3, right)) rfl
+  have hp : codec.read o pub = some (.sectionAt (.publish id 64)) :=
+    codec.read_emit o 28 b (.sectionAt (.publish id 64)) rfl
+  have hc : codec.read o cover = some (.sectionAt (.cover id 28)) :=
+    codec.read_emit o 29 pub (.sectionAt (.cover id 28)) rfl
+  refine ⟨codec.read_emit o 25 data (.cut (64, batch)) rfl, ?_⟩
+  simp [tableOf, sectionOf, ha, hb, hp, hc]
+
+/-- A changed ledger blocks root publication even when staging succeeded. -/
+theorem overtaken (digest : Nat) (c : RootPublication.Checks)
+    (changed : c.planned ≠ c.refreshed) (catalog : R) (prior : NativePublication.Tagged R)
+    (staged : c.canStage = true) :
+    (plan digest).finish catalog prior c = (plan digest).pending catalog prior := by
+  have refused : c.accepts = false := by simp [RootPublication.Checks.accepts, changed]
+  simp [RootPublication.Plan.finish, refused, staged]
+
+end
+
+end RTDB.System.Multi.FreshFlush

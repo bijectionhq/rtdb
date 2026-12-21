@@ -721,6 +721,11 @@ impl TablePlan {
     }
 }
 
+pub(super) enum FlushStart {
+    Resume,
+    Fresh,
+}
+
 pub struct FlushWriter<'a> {
     database: &'a mut WriterCore,
 }
@@ -740,6 +745,15 @@ impl WriterCore {
         ).with_database(self.options.database.to_string()));
         tracing::warn!(metric = crate::incidents::BOUNDARY_ROOT_PENDING_TOTAL, code = %error.code.name,
             database = %self.options.database, "A boundary root did not publish; the flush loop completes it");
+    }
+
+    /// Intake may use this as a hint only. The settled writer selects again before acting.
+    pub(super) fn flush_start(&self, state: &Committed, trigger: Trigger) -> Option<FlushStart> {
+        if state.cut.is_some() {
+            return Some(FlushStart::Resume);
+        }
+        let now = Timestamp(self.options.wall.now().as_micros());
+        self.flush_cut.due(state.transactions.head(), now, trigger).then_some(FlushStart::Fresh)
     }
 
     pub fn flush_writer(&mut self) -> FlushWriter<'_> {
@@ -1120,12 +1134,8 @@ impl FlushWriter<'_> {
                     "A flush cut waits for the writes in flight to settle")),
             };
         }
-        let state = self.database.state();
-        if state.cut.is_none() {
-            let head = state.transactions.head();
-            if !self.database.flush_cut.due(head, Timestamp(self.database.options.wall.now().as_micros()), trigger) {
-                return Ok(None);
-            }
+        let Some(start) = self.database.flush_start(self.database.state(), trigger) else { return Ok(None) };
+        if let FlushStart::Fresh = start {
             self.resolve_flush_erasures().await?;
             let head = self.database.state().transactions.head();
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
@@ -2871,6 +2881,25 @@ mod publication_tests {
         let reader = cell.reader(DATABASE).await;
         assert_eq!(reader.state().newest_root().unwrap().root_publish, control);
         assert!(SegmentScan::covering(reader.state()).is_none());
+    }
+
+    #[tokio::test]
+    async fn interrupted_upload_reuses_the_cut_despite_a_later_completed_write() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
+        let tip = writer.state().head;
+        let first = writer.flush_writer().begin_cut(epoch, Trigger::Park).await.unwrap().unwrap();
+        assert_eq!(writer.state().head.0, tip.0 + 1);
+        let frontier = first.frontier;
+        drop(first);
+        writer.apply_transaction(&put(2, 2, "after")).await.unwrap();
+        let later = writer.state().head;
+        let resumed = writer.flush_writer().begin_cut(epoch, Trigger::Policy).await.unwrap().unwrap();
+        assert_eq!(writer.state().head, later);
+        assert_eq!(resumed.frontier, frontier);
     }
 
     #[tokio::test]
