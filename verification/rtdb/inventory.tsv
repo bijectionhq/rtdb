@@ -459,6 +459,12 @@ rust/crates/writer/src/pipeline/fork/import.rs	codec	verus	keep	r-w2-fold	Caller
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord, select_frame and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
+verification/verus/entry/area.json	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
+verification/verus/entry/area.json	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
+verification/verus/entry/proof.rs	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
+verification/verus/entry/proof.rs	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
+rust/crates/value/src/schema/frame.rs	entry	verus	keep	r-w2-fold	Check the requested family before the exact schema and release all and only the stored payload	design	active
+rust/crates/value/src/schema.rs	entry	verus	keep	r-w2-fold	Caller selects the schema encoder or opens matching bytes for the requested family decoder	design	active
 verification/verus/varint/area.json	-	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
 verification/verus/varint/area.json	varint	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active
 verification/verus/varint/proof.rs	-	verus	keep	r-w2-fold	Canonical unsigned field width, consecutive decoding, exact tail and refusal	design	active

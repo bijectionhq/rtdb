@@ -1356,6 +1356,12 @@ Every admitted batch page either ends the packet or moves the next request forwa
 `packet_first_failure` checks the earliest error for arbitrary payloads, and `packet_resident` maps each slot of the clipped read back to its physical ordinal in the pages.
 These checks use the production page, append, index backfill and read functions.
 The async read loop, provider delivery, native ordinal projection and correctness of the supplied decoder remain separate.
+Verus `entry` checks the [production frame](../../rust/crates/value/src/schema/frame.rs) and [family and descriptor decision](../verus/entry/proof.rs).
+The constructor preserves the family name, 32-byte schema identity and complete body.
+A different family takes precedence over a different descriptor.
+Only exact agreement releases the original bytes.
+The [typed caller](../../rust/crates/value/src/schema.rs) supplies the descriptor, maps the two refusals and delegates the released body to the schema decoder.
+
 Verus `varint` checks the [shared unsigned field reader and writer](../../rust/crates/value/src/varint.rs).
 For every unsigned 64-bit value and positive byte count k, the shortest base-128 encoding fits in k bytes exactly when the value is below 128^k.
 Each field takes one to ten bytes, leaves any following bytes intact and admits no other accepted encoding.

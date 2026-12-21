@@ -130,8 +130,8 @@ class HistoryShellTests(ShellCase):
              'inventory.add::<crate::sections::TxBatch>().expect("unique schema family");',
              ('inventory.add_lazy::<crate::sections::TxBatch>().expect("unique schema family");', "")),
             ("framed sections refuse a noncurrent descriptor before decoding",
-             "if self.schema != T::ID {\n            return Err(behind_schema(&self.family, self.schema));\n        }",
-             ("", "if self.schema != T::ID { return T::try_decode(&self.bytes); }")),
+             "match self.open_as(T::NAME, T::ID) {",
+             ("match self.open_as(T::NAME, self.schema()) {", "match self.open_as(self.family(), T::ID) {")),
         ):
             self.check_rejected_replacements("r97-shard-anchor", law, original, mutants)
 
@@ -2297,7 +2297,8 @@ class HistoryShellTests(ShellCase):
     def test_owned_schema_identity_is_required_for_admission_and_decode(self):
         self.check_rejected_replacements(
             "fold-meta", "a framed payload opens only at its current schema identity",
-            "if self.schema != T::ID {", ("if false {",),
+            "Err(Mismatch::Schema) => Err(behind_schema(self.family(), self.schema())),",
+            ("Err(Mismatch::Schema) => T::try_decode(self.bytes()),",),
         )
         self.check_rejected_replacements(
             "fold-meta", "admission refuses a family whose signed identity differs from its current one",

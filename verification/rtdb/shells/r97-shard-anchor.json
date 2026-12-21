@@ -21,7 +21,7 @@
         "rust/crates/value/src/schema.rs"
       ],
       "require": {
-        "framed sections refuse a noncurrent descriptor before decoding": "if self\\.schema != T::ID \\{\\s*return Err\\(behind_schema\\(&self\\.family, self\\.schema\\)\\);\\s*\\}\\s*T::try_decode\\(&self\\.bytes\\)"
+        "framed sections refuse a noncurrent descriptor before decoding": "(?s)match self\\.open_as\\(T::NAME, T::ID\\) \\{\\s*Ok\\(bytes\\) => T::try_decode\\(bytes\\),\\s*Err\\(Mismatch::Family\\) => Err\\(Anomaly::from_code\\(crate::errors::WRONG_FAMILY, .*?Err\\(Mismatch::Schema\\) => Err\\(behind_schema\\(self\\.family\\(\\), self\\.schema\\(\\)\\)\\),\\s*\\}"
       }
     },
     {

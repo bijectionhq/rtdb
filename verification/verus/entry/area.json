@@ -1,0 +1,70 @@
+{
+  "summary": "Prove the family-first schema decision and exact payload of a persisted history section.",
+  "caller_sources": [
+    "rust/crates/value/src/schema.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::gate": "verification/verus/entry/proof.rs",
+    "proof::schema::Framed::from_parts": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::family": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::schema": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::bytes": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::open_as": "rust/crates/value/src/schema/frame.rs"
+  },
+  "controls": {
+    "schema": {
+      "defect": "Open a family under an unrelated schema identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "if self.schema.0 != schema.0",
+          "replace": "if false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "open_as",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "family": {
+      "defect": "Report a descriptor mismatch when the family itself differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "return Err(Mismatch::Family);",
+          "replace": "return Err(Mismatch::Schema);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "open_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "payload": {
+      "defect": "Drop the body of an otherwise valid section.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "find": "Ok(self.bytes())",
+          "replace": "Ok(&[])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/schema/frame.rs",
+          "function": "open_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

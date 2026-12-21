@@ -20,15 +20,14 @@ impl Framed {
     }
 
     pub fn decode<T: Schema>(&self) -> Result<T> {
-        if self.family != T::NAME {
-            return Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!(
-                "Expected section family {}, received {}", T::NAME, self.family,
-            )));
+        use frame::Mismatch;
+        match self.open_as(T::NAME, T::ID) {
+            Ok(bytes) => T::try_decode(bytes),
+            Err(Mismatch::Family) => Err(Anomaly::from_code(crate::errors::WRONG_FAMILY, format!(
+                "Expected section family {}, received {}", T::NAME, self.family(),
+            ))),
+            Err(Mismatch::Schema) => Err(behind_schema(self.family(), self.schema())),
         }
-        if self.schema != T::ID {
-            return Err(behind_schema(&self.family, self.schema));
-        }
-        T::try_decode(&self.bytes)
     }
 }
 
