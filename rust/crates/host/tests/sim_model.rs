@@ -117,7 +117,19 @@ impl CatalogMetrics for CatalogFixtures {
 }
 
 fn local_for(effects: &rtdb_effects::Effects) -> NodeServices {
-    rtdb_host::node_assembly::local_services(effects, Arc::new(CatalogFixtures))
+    static METRICS: OnceLock<Arc<dyn CatalogMetrics>> = OnceLock::new();
+    static INDEXES: OnceLock<Arc<rtdb_query::SideIndexes>> = OnceLock::new();
+    NodeServices {
+        clock: Arc::clone(effects.wall()),
+        cpu: effects.cpu().cloned(),
+        entropy: Some(Arc::clone(effects.entropy())),
+        monotonic: Arc::clone(effects.monotonic()),
+        catalog_metrics: Arc::clone(METRICS.get_or_init(|| Arc::new(CatalogFixtures))),
+        execution_observer: None,
+        tracer: None,
+        scan_fragmenter: None,
+        side_indexes: Arc::clone(INDEXES.get_or_init(|| rtdb_host::node_assembly::default_side_indexes().unwrap())),
+    }
 }
 
 fn sim_effects(seed: u64) -> DeterministicEffects {
@@ -1851,6 +1863,8 @@ fn shared_fixture_proof_keeps_grants_and_entropy_seed_local() {
         sim_effects(7).block_on(async {
             let eraser = placed::eraser().await;
             let writer = placed::principal().await;
+            assert!(Arc::ptr_eq(&eraser, &placed::eraser().await));
+            assert!(Arc::ptr_eq(&writer, &placed::principal().await));
             assert!(eraser.rights_on(DB).contains(rtdb_auth::Right::Erase));
             assert!(!writer.rights_on(DB).contains(rtdb_auth::Right::Erase));
             rtdb_effects::entropy::random_uuid_bytes()

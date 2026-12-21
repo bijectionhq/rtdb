@@ -5,7 +5,7 @@
 use rtdb_cell::seat::Seat;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI64, Ordering}},
+    sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicI64, Ordering}},
     time::Duration,
 };
 
@@ -48,20 +48,11 @@ pub async fn writer_backoff(attempt: u64) {
 
 /// A configured local `rtdb` principal with default read-write policy for node integration tests.
 pub async fn principal() -> Arc<rtdb_auth::Principal> {
-    use rtdb_auth::{PolicyGrant, Right, RightSet};
-    let policy = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected));
-    fixtures::authz::configured_principal("rtdb", [("*".into(), policy)].into(), &rtdb_budget::memory::MemoryBudget::new(1 << 20)).await
+    fixtures::authz::placed_principal(fixtures::authz::PlacedRole::Writer).await
 }
 
 pub async fn eraser() -> Arc<rtdb_auth::Principal> {
-    use rtdb_auth::{PolicyGrant, Right, RightSet};
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::Erase);
-    fixtures::authz::configured_principal(
-        "rtdb",
-        [("*".into(), PolicyGrant::rights(rights))].into(),
-        &rtdb_budget::memory::MemoryBudget::new(1 << 20),
-    )
-    .await
+    fixtures::authz::placed_principal(fixtures::authz::PlacedRole::Eraser).await
 }
 
 /// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.
@@ -175,8 +166,9 @@ impl Placed {
         merge_config: Option<rtdb_maintenance::MergeConfig>,
     ) -> Self {
         let clock = TestClock::starting_at(1_000_000);
+        static OPTIONS: OnceLock<NodeOptions> = OnceLock::new();
         let placed = Self::open_with_merge(
-            &Self::options(),
+            OPTIONS.get_or_init(Self::options),
             Self::services(clock.clone(), local),
             clock,
             DEFAULT_MEMORY_BYTES,

@@ -535,11 +535,21 @@ fn sim_auth() -> AuthConfig {
     }
 }
 
+// Node and follower use identical validated engine limits, with independent
+// accounting for every process, including replacements after a crash.
+const NODE_ALLOCATION: usize = 256 << 20;
+
+fn node_memory(configuration: &NodeConfiguration) -> Arc<rtdb_budget::memory::MemoryBudget> {
+    static BYTES: OnceLock<usize> = OnceLock::new();
+    let bytes = BYTES.get_or_init(|| configuration.node_options(NODE_ALLOCATION).unwrap().execution_memory_bytes);
+    rtdb_budget::memory::MemoryBudget::new(*bytes)
+}
+
 fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
     let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
-    let allocation_limit_bytes = 256 << 20;
-    let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
+    let allocation_limit_bytes = NODE_ALLOCATION;
+    let memory = node_memory(&configuration);
     let mut agent = rtdb_cell::agent::AgentOptions::default();
     agent.zone = zone.to_owned();
     agent.member_ttl = Duration::from_secs(6);
@@ -571,8 +581,8 @@ fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) ->
 fn sim_follower_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
     let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
-    let allocation_limit_bytes = 256 << 20;
-    let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
+    let allocation_limit_bytes = NODE_ALLOCATION;
+    let memory = node_memory(&configuration);
     ProcessSpec {
         probe: None,
         role: Role::Follower(FollowerSections {
