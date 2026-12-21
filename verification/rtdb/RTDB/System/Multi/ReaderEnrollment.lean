@@ -22,7 +22,7 @@ private theorem protected_range {s : Reclaim.State} {db : Core.Incarnation}
     .inr (.inr ⟨1, p, rfl, rfl, lo, hi⟩)⟩))
 
 theorem enrolled (run : ProducedSuffix.Run R) (db : Core.Incarnation) :
-    Authorization run db (census db) := by
+    LawfulReclamation.Authorization run db (census db) := by
   have permission := LawfulReclamation.permit run db
   exact ⟨LiveProtection.observed db, permission, (LiveProtection.continuity db).2.2.2.2,
     LiveProtection.release db, (permission.exactFloor 11).mpr (Nat.le_refl _)⟩
@@ -60,11 +60,11 @@ theorem scoped_read (run : ProducedSuffix.Run R) :
     fun p lo hi => ⟨protected_range old p lo hi, protected_range moved p lo hi⟩,
     LiveProtection.retain db, ?_, head.trans size.symm,
     fun _ _ h => ReaderDuty.identity h current,
-    ⟨0, 15, Nat.le_refl _, by decide, size.ge⟩, rfl, rfl, ?_, ?_,
+    ⟨0, 15, Nat.le_refl _, by decide, Nat.le_of_eq size.symm⟩, rfl, rfl, ?_, ?_,
     LiveProtection.versioned db, (ReaderDuty.cancel current auth.release).1, auth.eligible⟩
   · rw [auth.observed] <;> rfl
   · intro p lo hi
-    exact ⟨protected_range advanced p lo hi, protected_range current p lo (Nat.le_trans hi head.ge)⟩
+    exact ⟨protected_range advanced p lo hi, protected_range current p lo (Nat.le_trans hi (Nat.le_of_eq head.symm))⟩
   · exact (SuccessorRun.publication_records run.row run.first run.data run.suffix).1
 
 section
@@ -139,7 +139,7 @@ theorem overlap (db other : Core.Incarnation) (prior : Nat) :
     · cases x <;> simp [Reclaim.State.explicitName, replayTarget] at direct
     · cases bad
     · have eq : prior + 1 = first := Option.some.inj start
-      exact protected_range held p (by omega) hi
+      exact protected_range held p (Nat.lt_of_lt_of_le (eq ▸ Nat.succ_pos prior : 0 < first) lo) hi
   have legal : s.inv := by
     rw [show s = census db from (LiveProtection.observed db).symm]
     exact (apply_sound (LiveProtection.retain db)).1
@@ -174,7 +174,8 @@ private theorem safe {db other : Core.Incarnation} {prior cut : Nat}
         · cases bad
         · have eq : prior + 1 = first := Option.some.inj start
           exact .inr (.inr ⟨1, ⟨.session db, replayTarget cut⟩, ⟨rfl, rfl, rfl⟩,
-            .inr (.inr ⟨cut + 1, p, rfl, rfl, by omega, hi⟩)⟩)
+            .inr (.inr ⟨cut + 1, p, rfl, rfl,
+              Nat.le_trans (eq ▸ Nat.succ_le_succ before : cut + 1 ≤ first) lo, hi⟩)⟩)
       · by_cases one : j = 1
         · subst j
           cases live.2.2

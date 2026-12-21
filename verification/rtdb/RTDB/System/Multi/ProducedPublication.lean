@@ -75,7 +75,9 @@ theorem received [DecidableEq R]
       r.input.candidate.ref ∈ keys) := by
   intro book disk
   have path := r.ordered
-  have slots := RegisterObservation.transition r.input path.decoded
+  have slots := RegisterObservation.transitionFor r.input.old r.input.base.catalog
+    (r.input.tag r.input.old) r.input.written.catalog r.input.earlier r.input.later
+    path.decoded.early path.decoded.late r.input.prior book rfl rfl
   have read := RegisterObservation.sampled r.input path.decoded freshHead held sample same pin allowed
   have sent := r.packets.2 6 (by decide)
   dsimp only at sent

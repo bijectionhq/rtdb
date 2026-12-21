@@ -139,7 +139,7 @@ private theorem declaration (c : Cold V) (n : Nat) (prev : Slot V)
       some (ControlOpening.project body) := by
   change ((c.openEntry (frame e n prev body)).bind
     (ControlOpening.select c.db c.epoch e (frame e n prev body))) = _
-  rw [seen]
+  rw [seen, Option.bind_some]
   apply (ControlOpening.selected ..).mpr
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   cases body <;> rfl

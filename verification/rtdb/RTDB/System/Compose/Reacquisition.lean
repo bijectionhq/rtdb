@@ -81,9 +81,9 @@ theorem carry_stopped {b c : Backend V} (s : State b) (log : c.State) (n : NodeI
       ((∃ replicas, s.nodes n = .running boot replicas) ∨ s.nodes n = .stopped boot) := by
   cases h : s.nodes n with
   | running boot replicas =>
-    exact ⟨boot, by simp [carry, h, halted], by simp [h]⟩
+    exact ⟨boot, by simp [carry, h, halted], by simp⟩
   | stopped boot =>
-    exact ⟨boot, by simp [carry, h, halted], by simp [h]⟩
+    exact ⟨boot, by simp [carry, h, halted], by simp⟩
 
 /-- A carried deployment emits nothing until a node restarts. -/
 theorem carry_silent {b c : Backend V} (s : State b) (log : c.State) (db : DatabaseId)
@@ -99,7 +99,7 @@ theorem carry_after_crash {b c : Backend V} {s t : State b} {node : NodeId}
     (log : c.State) :
     (carry t log).nodes = t.nodes := by
   cases crash with
-  | @crash _ _ boot replicas running =>
+  | crash running =>
     funext m
     by_cases same : m = node
     · subst same
@@ -147,6 +147,7 @@ theorem observed_self (s : Served V W X) (db : DatabaseId) (recovery : Nat) :
     (journal s db recovery db).observed = observed s db := by
   unfold journal
   rw [ControlReplay.journal_self]
+  rfl
 
 theorem journal_self_eq (s : Served V W X) (db : DatabaseId) (recovery : Nat) :
     journal s db recovery db =
@@ -228,7 +229,7 @@ def seated (ver head p : Nat) : Replica :=
 theorem observe_step (ver head next : Nat) :
     (Command.reply (.head ver head head false 0)).step (follower head) next = (informed ver head, []) := by
   simp [Command.step, Command.event, Database.Observation.event, Writer.Session.step, follower,
-    informed, Nat.zero_max]
+    informed]
 
 theorem claim_step (ver head p : Nat) (guard : Writer.Guard) (fits : ver < 2 ^ 64 - 1) :
     (Command.claim guard (some head)).step (informed ver head) p =
@@ -241,11 +242,13 @@ theorem claimed_step (ver head p next : Nat) :
       (installing ver head p, []) := by
   simp [Command.step, Command.event, Database.Observation.event, Writer.Session.step,
     Writer.Session.claimAdmission, Writer.Session.handoffOk, Command.logRequest, claiming, installing]
+  rfl
 
 theorem installed_step (ver head p next : Nat) :
     (Command.installed (ver + 1)).step (installing ver head p) next = (seated ver head p, []) := by
   simp [Command.step, Command.event, Writer.Session.step, Writer.Session.ready_eq,
     Command.logRequest, installing, seated]
+  rfl
 
 /-- The capability to continue: the seated replica emits the append at
 the next position under the reacquired ballot. -/
@@ -425,7 +428,7 @@ theorem reacquire {s : State (backend W X H d0 db recovery)} {n k : Nat}
       ((backend W X H d0 db recovery).journal s.log db) (s.store.ledgers db) ⟨n, k⟩ (rs db) := by
     rw [ready]
     refine ⟨Nat.zero_lt_one, ?_⟩
-    rw [observed_backend]
+    rw [observed_backend (H := H) (d0 := d0) (db := db) (recovery := recovery) s.log]
     exact ⟨rfl, ends.symm⟩
   have step1 : (Command.reply (.head s.log.keeper.ver E E false 0)).step (rs db) s.nextProposal =
       (informed s.log.keeper.ver E, []) := by

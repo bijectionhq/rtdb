@@ -99,11 +99,11 @@ theorem planned (old tail d : Nat) :
   refine ⟨rfl, rfl, (ExplicitCompaction.planned old tail d).2.2.1, ?_, ?_⟩
   · intro extra eq
     have impossible : some 2 = some (1 : Nat) :=
-      congrArg (fun p : Option Publication => p.map (fun q => q.outputs.length)) eq
+      congrArg (fun p : Option Publication => p.map (fun q : Publication => q.outputs.length)) eq
     exact (by decide : some 2 ≠ some (1 : Nat)) impossible
   · intro eq
     have impossible : some 1 = some (2 : Nat) :=
-      congrArg (fun p : Option Publication => p.map (fun q => q.inputs.length)) eq
+      congrArg (fun p : Option Publication => p.map (fun q : Publication => q.inputs.length)) eq
     exact (by decide : some 1 ≠ some (2 : Nat)) impossible
 
 /-- Take the first fold from the decoded ordinary emission. The plan reads
@@ -183,8 +183,9 @@ theorem install (r : ProducedSuffix.L0 R) (codec : Codec Clock)
     c.lastWrite = 48 ∧ built = some (job d, bytes) ∧
     built.map Prod.fst = rollup 53 (inventory old tail) [file d] [] ∧
     Repr.Catalog.Bounded.step c 58 (.publication (job d)) =
-      ({ c with live := required (root r.material.db r.material.hash codec),
-        life := (after old tail d).life }, .applied) ∧
+      ({ c with
+          live := required (root r.material.db r.material.hash codec)
+          life := (after old tail d).life }, .applied) ∧
     (built.bind fun p => RewriteRefinement.readOutput r.material.hash codec
       (syncWrites store [(3, p.2)] 1) old tail (r.material.hash p.2)) =
         TwoFile.openFiles Prod.fst media := by
