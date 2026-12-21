@@ -1507,6 +1507,39 @@ theorem Prefix.writerPacket {a : Sys Nat W R X} (origin : Prefix H d0 key a)
   intro k member voted
   exact Nat.le_trans (Nat.le_trans held.2.2 (Nat.le_of_eq last)) (accepted k member voted)
 
+/-- The encrypted ordinal comes from the actual writer partition.
+Reading those same bytes later needs no inversion of a plaintext commitment.
+The continuation can cross a trim, or terminate below this very member. -/
+theorem Timeline.writerMember (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links packets : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links acks fact)
+    (prior : _root_.Logkeeper.Ideal.Export.PacketRun H d0 ((states i).log expected.segment)
+      (ev.gen.base - 1) batch.previousLast packets) (index : Fin inputs.length) :
+    let p := expected.atPos + index.val
+    _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p batch ∧
+    p + (inputs.drop (index.val + 1)).length = fact.pos ∧
+    (∀ other, _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p other →
+      other = batch) ∧
+    ∃ h : index.val < ev.stored.length,
+      (history (states j) p = (ev.stored[index.val]'h).bytes ∧
+        ∀ loss, (states j).lost expected.segment = some loss → p ≤ loss.through) ∨
+      ∃ loss, (states j).lost expected.segment = some loss ∧ loss.through < p ∧
+        (states j).head = .done ∧ (states j).frontier = loss.through := by
+  intro p
+  obtain ⟨_, held, endpoint, unique, _⟩ := (line.prefixAt i).writerPacket ev prior index
+  have within : index.val < ev.stored.length := by rw [ev.stored_length]; exact index.isLt
+  have hi : p ≤ expected.lastPos := Nat.le_trans held.2.2 (Nat.le_of_eq ev.sealLast)
+  let ack := ev.toOperationAckBinding p (Nat.le_add_right _ _) hi
+  obtain ⟨_, installed⟩ := ack.installed inj
+  refine ⟨held, endpoint, unique, within, ?_⟩
+  rcases replacement_outcome inj ev.trace.reachable installed (ack.committed inj)
+      ack.pos_pos (line.interval le).steps with ⟨same, bound⟩ | lost
+  · exact .inl ⟨same.trans (ev.logMatchesEncrypted index.val within), bound⟩
+  · exact .inr lost
+
 /-- Endpoints belong to the signed group, not the submitting call. The
     physical offset is relative to the group, not relative to genesis. -/
 theorem Timeline.packetExtent {i : Nat}
