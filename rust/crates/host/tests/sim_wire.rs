@@ -1466,14 +1466,25 @@ impl SimGrpcServer {
         client_profile: WireFaultProfile,
         stats: Arc<StreamStats>,
     ) -> tonic::transport::Channel {
-        let (client_stream, peer) =
-            self.connect_raw_duplex(duplex_capacity, seed, server_profile, client_profile, stats);
-        rtdb_grpc::client::channel(
-            tonic::transport::Endpoint::from_static("http://grpc.test"),
-            NetStream::plain(client_stream, peer, Arc::clone(&self.monotonic)),
-        )
-        .await
-        .unwrap()
+        const ATTEMPTS: u64 = 16;
+        const STRIDE: u64 = 0x9E37_79B9_7F4A_7C15;
+        // Each channel consumes its only stream. Redial with the same fault profiles before any RPC.
+        let mut attempt = 0u64;
+        loop {
+            let wire_seed = seed.wrapping_add(attempt.wrapping_mul(STRIDE));
+            let (client_stream, peer) = self.connect_raw_duplex(
+                duplex_capacity, wire_seed, server_profile.clone(), client_profile.clone(), Arc::clone(&stats),
+            );
+            attempt += 1;
+            match rtdb_grpc::client::channel(
+                tonic::transport::Endpoint::from_static("http://grpc.test"),
+                NetStream::plain(client_stream, peer, Arc::clone(&self.monotonic)),
+            ).await {
+                Ok(channel) => return channel,
+                Err(_) if attempt < ATTEMPTS => tokio::task::yield_now().await,
+                Err(error) => panic!("seed {seed}: gRPC handshake failed after {attempt} attempts: {error:?}"),
+            }
+        }
     }
 
     async fn stop(mut self) {
@@ -1499,6 +1510,29 @@ impl SimGrpcServer {
             .unwrap();
         let _ = &self.cell;
     }
+}
+
+#[test]
+fn grpc_connect_redials_a_stream_closed_before_handshake() {
+    let deterministic = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let effects = deterministic.effects();
+    deterministic.block_on(async move {
+        let mut server = SimGrpcServer::start(&effects).await;
+        let first = server.next_conn.load(Ordering::Relaxed);
+        let mut connect = Box::pin(server.connect_channel(
+            64, u64::MAX, WireFaultProfile::one_byte_fragmented(), WireFaultProfile::clean(),
+            Arc::new(StreamStats::default()),
+        ));
+        let injected = rtdb_effects::buggify::is_compiled();
+        if injected {
+            let guard = BuggifyGuard::enter(7, BuggifyConfig::always_active(1_000_000));
+            assert!(futures::poll!(connect.as_mut()).is_pending());
+            assert_eq!(guard.finish().sites["grpc::closed_channel_on_connect"].fires, 1);
+        }
+        drop(connect.await);
+        assert_eq!(server.next_conn.load(Ordering::Relaxed) - first, if injected { 2 } else { 1 });
+        server.stop().await;
+    });
 }
 
 fn adapter_db_id() -> rtdb_value::coord::DatabaseId {
