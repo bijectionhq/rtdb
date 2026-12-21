@@ -340,6 +340,8 @@ rule ReleaseAbandonedPublication {
 -- In the writer window, applying the last staged receipt restores a held prefix only if every other key is clear.
 -- Loss of the caller return neither frees a decided key nor transfers its callback to a replacement writer.
 -- A pending recovery cannot append a transaction, and a continuing successor consumes its boundary position before the next decision.
+-- Each table, publication and coverage append checks the live opening, acknowledged applied end, next physical position and all in-flight work again.
+-- A reserved control can move the next position without staging a receipt.
 -- The next mapped grant is contiguous only with version space and no reservation beyond the replayed logical frontier.
 -- Restart filters inherited erase jobs by the member's marked resolutions through the recovered logical head.
 -- Lapse alone leaves the part and its stock held in the Home directory.
