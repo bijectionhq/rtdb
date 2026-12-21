@@ -10,6 +10,20 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_group_ranges_are_validated_before_the_first_send(self):
+        law = "the sender checks all group spans and sizes before the first send"
+        for original, replacement in (
+            ("let mut groups = append_group_ranges(&records)?.into_iter();",
+             "let mut groups = append_group_ranges(&records[..1])?.into_iter();"),
+            ("let group = &records[range.clone()];", "let group = &records[..];"),
+            ("let group = &records[range.clone()];\n            match seat.send_group(group, kind, max_wall_us).await",
+             "let group = &records[range.clone()];\n            match seat.send_group(group, kind, None).await"),
+            ("records, |record| record.bytes.len(),", "records, |record| 0,"),
+            ("SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },",
+             "SegmentLogError::Unavailable, SegmentLogError::TooLarge { max: APPEND_BYTES },"),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (replacement,))
+
     def test_completion_retains_each_committed_range_until_ordered_observation(self):
         law = "one verified reply supplies the packet votes and original links"
         for original, replacement in (

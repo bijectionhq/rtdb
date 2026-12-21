@@ -149,6 +149,8 @@
 -- Before reserving or sending any group, the splitter refuses an empty, discontinuous or unrepresentable position sequence as Malformed.
 -- The first position must have a predecessor and the last must have an exclusive successor, including in the final group of a split append.
 -- An oversized record at an otherwise valid position yields TooLarge before any group is sent.
+-- Each group takes the longest contiguous prefix within Logkeeper's record count limit and RTDB's 4 MiB payload limit.
+-- This partition minimizes the number of ordered sends subject to those limits.
 -- Each physical send binds an immutable pre-reply expectation to the exact sending segment, requested range, plain commitment root and wall ceiling before awaiting any keeper reply.
 -- Refining the caller expectation with the writer claim expectation occurs before awaiting, and any mismatch marks the sending stand unknown and yields Unknown(Corrupted).
 -- Only a cryptographically verified nonempty quorum acknowledgement matching the sending segment, writer binding, requested range, chain, links and ceiling yields a VerifiedAppend capability.

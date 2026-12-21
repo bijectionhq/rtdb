@@ -1,0 +1,225 @@
+#![allow(unexpected_cfgs)]
+
+//! The maximal contiguous groups that can be sent in one keeper append.
+
+use core::ops::Range;
+use logkeeper_contract::{Lsn, MAX_APPEND_RECORDS};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// RTDB's payload ceiling per physical append.
+pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) type Width<T> = spec_fn(T) -> usize;
+
+pub(super) open spec fn positioned<T>(rows: Seq<(Lsn, T)>, i: int) -> bool {
+    0 < rows[i].0.0 < u64::MAX && rows[i].0.0 == rows[0].0.0 + i
+}
+
+pub(super) open spec fn admitted<T>(rows: Seq<(Lsn, T)>, width: Width<T>, n: int) -> bool {
+    &&& 0 <= n <= rows.len()
+    &&& forall |i: int| 0 <= i < n ==> #[trigger] positioned(rows, i) && width(rows[i].1) <= APPEND_BYTES
+}
+
+proof fn admit<T>(rows: Seq<(Lsn, T)>, width: Width<T>, i: int)
+    requires
+        admitted(rows, width, i), i < rows.len(),
+        positioned(rows, i), width(rows[i].1) <= APPEND_BYTES,
+    ensures admitted(rows, width, i + 1),
+{
+    assert forall |j: int| 0 <= j < i + 1 implies
+        #[trigger] positioned(rows, j) && width(rows[j].1) <= APPEND_BYTES by {
+        if j != i { assert(positioned(rows, j)); }
+    }
+}
+
+proof fn reject<T>(rows: Seq<(Lsn, T)>, width: Width<T>, i: int)
+    requires 0 <= i < rows.len(), !positioned(rows, i) || width(rows[i].1) > APPEND_BYTES,
+    ensures !admitted(rows, width, rows.len() as int),
+{
+    if admitted(rows, width, rows.len() as int) { assert(positioned(rows, i)); }
+}
+
+pub(super) open spec fn weight<T>(rows: Seq<(Lsn, T)>, width: Width<T>, start: int, end: int) -> nat
+    decreases end - start,
+{
+    if end <= start { 0 }
+    else { weight(rows, width, start, end - 1) + width(rows[end - 1].1) as nat }
+}
+
+proof fn more<T>(rows: Seq<(Lsn, T)>, width: Width<T>, start: int, end: int)
+    requires 0 <= start <= end < rows.len(),
+    ensures weight(rows, width, start, end + 1) == weight(rows, width, start, end) + width(rows[end].1),
+{}
+
+pub(super) open spec fn fits<T>(rows: Seq<(Lsn, T)>, width: Width<T>, g: Range<usize>) -> bool {
+    &&& g.start < g.end <= rows.len()
+    &&& g.end - g.start <= MAX_APPEND_RECORDS
+    &&& weight(rows, width, g.start as int, g.end as int) <= APPEND_BYTES
+}
+
+pub(super) open spec fn forced<T>(rows: Seq<(Lsn, T)>, width: Width<T>, g: Range<usize>) -> bool {
+    ||| g.end == rows.len()
+    ||| g.end - g.start == MAX_APPEND_RECORDS
+    ||| weight(rows, width, g.start as int, g.end as int) + width(rows[g.end as int].1) > APPEND_BYTES
+}
+
+pub(super) open spec fn joined<T>(
+    rows: Seq<(Lsn, T)>, width: Width<T>, groups: Seq<Range<usize>>, i: int,
+) -> bool {
+    let g = groups[i];
+    &&& fits(rows, width, g)
+    &&& g.start == if i == 0 { 0 } else { groups[i - 1].end }
+}
+
+pub(super) open spec fn partition<T>(
+    rows: Seq<(Lsn, T)>, width: Width<T>, groups: Seq<Range<usize>>, through: int,
+) -> bool {
+    &&& 0 <= through <= rows.len()
+    &&& if groups.len() == 0 { through == 0 } else { groups.last().end == through }
+    &&& forall |i: int| 0 <= i < groups.len() ==> #[trigger] joined(rows, width, groups, i)
+}
+
+pub(super) open spec fn greedy<T>(
+    rows: Seq<(Lsn, T)>, width: Width<T>, groups: Seq<Range<usize>>, through: int,
+) -> bool {
+    &&& partition(rows, width, groups, through)
+    &&& forall |i: int| 0 <= i < groups.len() ==> forced(rows, width, #[trigger] groups[i])
+}
+
+proof fn close<T>(rows: Seq<(Lsn, T)>, width: Width<T>, prior: Seq<Range<usize>>, g: Range<usize>)
+    requires
+        greedy(rows, width, prior, g.start as int),
+        fits(rows, width, g), forced(rows, width, g),
+    ensures greedy(rows, width, prior.push(g), g.end as int),
+{
+    let groups = prior.push(g);
+    assert(groups.last() == g);
+    assert forall |i: int| 0 <= i < groups.len() implies #[trigger] joined(rows, width, groups, i) by {
+        if i < prior.len() {
+            assert(joined(rows, width, prior, i));
+            assert(groups[i] == prior[i]);
+        } else {
+            assert(groups[i] == g);
+            if i > 0 { assert(groups[i - 1] == prior.last()); }
+        }
+    }
+    assert forall |i: int| 0 <= i < groups.len() implies forced(rows, width, #[trigger] groups[i]) by {
+        if i < prior.len() { assert(groups[i] == prior[i]); }
+    }
+}
+
+pub(super) open spec fn readable<T, F: Fn(&T) -> usize>(size: F, width: Width<T>) -> bool {
+    &&& forall |row: &T| #[trigger] size.requires((row,))
+    &&& forall |row: &T, n: usize| #[trigger] size.ensures((row,), n) ==> n == width(*row)
+}
+}
+
+/// Return every boundary before the first send. A failure identifies the
+/// first invalid record, checking its position before opening its size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires readable(size, width@),
+    ensures
+        (out is Ok) == (records@.len() > 0 && admitted(records@, width@, records@.len() as int)),
+        out matches Ok(groups) ==> greedy(records@, width@, groups@, records@.len() as int)
+            && final(inspected)@ == records@.len(),
+        out matches Err(e) ==> if records@.len() == 0 {
+            e == malformed && final(inspected)@ == 0
+        } else {
+            let i = final(inspected)@ - 1;
+            &&& 0 <= i < records@.len()
+            &&& admitted(records@, width@, i)
+            &&& if !positioned(records@, i) { e == malformed }
+                else { e == large && (width@)(records@[i].1) > APPEND_BYTES }
+        },
+))]
+pub(super) fn split<T, E, F: Fn(&T) -> usize>(
+    records: &[(Lsn, T)], size: F, malformed: E, large: E,
+    #[cfg(verus_keep_ghost)] width: Ghost<Width<T>>,
+    #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
+) -> Result<Vec<Range<usize>>, E> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        *inspected = Ghost(0nat);
+        logkeeper_contract::append_claim::plain_batch_fits();
+        assert(weight(records@, width@, 0, 0) == 0);
+    }
+    if records.is_empty() { return Err(malformed); }
+    let first = records[0].0.0;
+    let mut groups = Vec::new();
+    let mut start = 0;
+    let mut bytes = 0;
+    let mut index = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            readable(size, width@),
+            MAX_APPEND_RECORDS > 0,
+            records@.len() > 0, first == records@[0].0.0,
+            index <= records@.len(), inspected@ == index,
+            admitted(records@, width@, index as int),
+            greedy(records@, width@, groups@, start as int),
+            start <= index, index > 0 ==> start < index,
+            index == 0 ==> bytes == 0,
+            index - start <= MAX_APPEND_RECORDS,
+            bytes == weight(records@, width@, start as int, index as int),
+            bytes <= APPEND_BYTES,
+        decreases records@.len() - index,
+    ))]
+    while index < records.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { *inspected = Ghost(inspected@ + 1); }
+        let at = records[index].0.0;
+        if at == 0 || at == u64::MAX || first.checked_add(index as u64) != Some(at) {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(!positioned(records@, index as int));
+                reject(records@, width@, index as int);
+            }
+            return Err(malformed);
+        }
+        let row = &records[index].1;
+        let len = size(row);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(positioned(records@, index as int));
+            assert(size.ensures((row,), len));
+            assert(len == (width@)(records@[index as int].1));
+        }
+        if len > APPEND_BYTES {
+            #[cfg(verus_keep_ghost)]
+            proof! { reject(records@, width@, index as int); }
+            return Err(large);
+        }
+        if index - start == MAX_APPEND_RECORDS || bytes + len > APPEND_BYTES {
+            let group = start..index;
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(start < index);
+                assert(fits(records@, width@, group));
+                assert(forced(records@, width@, group));
+                close(records@, width@, groups@, group);
+            }
+            groups.push(group);
+            start = index;
+            bytes = 0;
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(weight(records@, width@, index as int, index as int) == 0); }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            admit(records@, width@, index as int);
+            more(records@, width@, start as int, index as int);
+            assert(weight(records@, width@, start as int, index as int) == bytes);
+            assert(weight(records@, width@, start as int, index + 1) == bytes + len);
+        }
+        bytes += len;
+        index += 1;
+    }
+    let group = start..records.len();
+    #[cfg(verus_keep_ghost)]
+    proof! { close(records@, width@, groups@, group); }
+    groups.push(group);
+    Ok(groups)
+}

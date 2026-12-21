@@ -183,9 +183,8 @@ impl fmt::Display for SegmentLogError {
 impl std::error::Error for SegmentLogError {}
 
 const PAGE_SIZE: usize = 128;
-/// The most records and bytes one `append` carries.
-const APPEND_RECORDS: usize = 4096;
-pub(crate) const APPEND_BYTES: usize = 4 * 1024 * 1024;
+mod groups;
+pub(crate) use groups::APPEND_BYTES;
 pub mod commitment;
 mod charge;
 pub use charge::retained_charge;
@@ -2338,29 +2337,10 @@ impl Landed {
 
 /// The exact atomic keeper appends of an ordered set of prepared records, split at the keeper limits.
 pub fn append_group_ranges(records: &[(Lsn, KeeperRecord)]) -> SegmentLogResult<Vec<std::ops::Range<usize>>> {
-    let first = records.first().ok_or(SegmentLogError::Malformed)?.0;
-    let mut groups = Vec::new();
-    let mut start = 0;
-    let mut bytes = 0;
-    for (index, (position, record)) in records.iter().enumerate() {
-        // Logkeeper needs a predecessor and an exclusive next position.
-        // Refuse the entire batch before a valid earlier group can be sent.
-        if position.0 == 0 || position.0 == u64::MAX || first.0.checked_add(index as u64) != Some(position.0) {
-            return Err(SegmentLogError::Malformed);
-        }
-        let size = record.bytes.len();
-        if size > APPEND_BYTES {
-            return Err(SegmentLogError::TooLarge { max: APPEND_BYTES });
-        }
-        if index - start == APPEND_RECORDS || bytes + size > APPEND_BYTES {
-            groups.push(start..index);
-            start = index;
-            bytes = 0;
-        }
-        bytes += size;
-    }
-    groups.push(start..records.len());
-    Ok(groups)
+    groups::split(
+        records, |record| record.bytes.len(),
+        SegmentLogError::Malformed, SegmentLogError::TooLarge { max: APPEND_BYTES },
+    )
 }
 
 /// A seated read's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`.
@@ -3258,17 +3238,19 @@ mod tests {
 
     #[test]
     fn keeper_limits_refuse_an_unclaimable_suffix_before_the_first_group() {
+        use logkeeper_contract::MAX_APPEND_RECORDS;
+
         let small = KeeperRecord::plain(Bytes::from_static(b"x"), [1; 32]);
         let row = |at| (Lsn(at), small.clone());
         assert_eq!(append_group_ranges(&[]), Err(SegmentLogError::Malformed));
         assert_eq!(append_group_ranges(&[row(0)]), Err(SegmentLogError::Malformed));
         assert_eq!(append_group_ranges(&[row(1), row(3)]), Err(SegmentLogError::Malformed));
-        let first = u64::MAX - APPEND_RECORDS as u64;
+        let first = u64::MAX - MAX_APPEND_RECORDS as u64;
         let invalid: Vec<_> = (first..=u64::MAX).map(row).collect();
         assert_eq!(append_group_ranges(&invalid), Err(SegmentLogError::Malformed));
         let valid: Vec<_> = (first - 1..u64::MAX).map(row).collect();
         let groups = append_group_ranges(&valid).unwrap();
-        assert_eq!(groups, [0..APPEND_RECORDS, APPEND_RECORDS..valid.len()]);
+        assert_eq!(groups, [0..MAX_APPEND_RECORDS, MAX_APPEND_RECORDS..valid.len()]);
         for range in groups {
             let group = &valid[range];
             assert!(AppendExpectation::for_plain_commits(
@@ -3279,6 +3261,8 @@ mod tests {
 
     #[test]
     fn keeper_limits_split_at_the_fourth_record_only_when_the_first_three_fill_the_packet() {
+        use logkeeper_contract::MAX_APPEND_RECORDS;
+
         let small = KeeperRecord::plain(Bytes::from_static(b"x"), [1; 32]);
         let mut records: Vec<_> = (1..=6).map(|p| (Lsn(p), small.clone())).collect();
         assert_eq!(append_group_ranges(&records).unwrap(), [0..6]);
@@ -3286,8 +3270,8 @@ mod tests {
         assert_eq!(append_group_ranges(&records).unwrap(), [0..3, 3..6]);
         records[0].1 = KeeperRecord::plain(Bytes::from(vec![0; APPEND_BYTES + 1]), [2; 32]);
         assert!(matches!(append_group_ranges(&records), Err(SegmentLogError::TooLarge { .. })));
-        let many: Vec<_> = (0..=APPEND_RECORDS).map(|i| (Lsn(i as u64 + 1), small.clone())).collect();
-        assert_eq!(append_group_ranges(&many).unwrap(), [0..APPEND_RECORDS, APPEND_RECORDS..many.len()]);
+        let many: Vec<_> = (0..=MAX_APPEND_RECORDS).map(|i| (Lsn(i as u64 + 1), small.clone())).collect();
+        assert_eq!(append_group_ranges(&many).unwrap(), [0..MAX_APPEND_RECORDS, MAX_APPEND_RECORDS..many.len()]);
     }
 
     #[tokio::test]

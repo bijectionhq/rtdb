@@ -1,0 +1,213 @@
+{
+  "summary": "The production loop checks every positioned record or reports the first bad one. Its greedy partition minimizes the number of ordered contiguous appends under both caps. The selected Logkeeper contract admits every resulting nonempty span for any supplied root and ceiling. The width callback, commitment derivation, sender order and availability remain external.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/acceptance.rs",
+    "contract/src/positions.rs",
+    "contract/src/append_claim.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/seat.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+  ],
+  "required_functions": {
+    "proof::subrange": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::dominates": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::minimum": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::canonical": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::request": "verification/rtdb/dependencies/append_groups/proof.rs",
+    "proof::append_claim::plain_batch_fits": "verification/rtdb/dependencies/append_groups/append_claim.rs",
+    "proof::append_claim::valid_nonempty_span": "verification/rtdb/dependencies/append_groups/append_claim.rs",
+    "proof::append_claim::AppendExpectation::for_counted_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
+    "proof::append_claim::AppendExpectation::for_plain_root": "verification/rtdb/dependencies/append_groups/append_claim.rs",
+    "proof::groups::admit": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::groups::reject": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::groups::more": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::groups::split": "rust/crates/log/src/segment_log/groups.rs",
+    "proof::groups::close": "rust/crates/log/src/segment_log/groups.rs"
+  },
+  "controls": {
+    "ignore_record_limit": {
+      "defect": "Tiny rows can exceed Logkeeper's append count.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "if index - start == MAX_APPEND_RECORDS || bytes + len > APPEND_BYTES {",
+          "replace": "if bytes + len > APPEND_BYTES {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "ignore_byte_limit": {
+      "defect": "The last record can take a partially filled append over its byte ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "if index - start == MAX_APPEND_RECORDS || bytes + len > APPEND_BYTES {",
+          "replace": "if index - start == MAX_APPEND_RECORDS {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "zero_origin": {
+      "defect": "The first record has no predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "at == 0 || at == u64::MAX ||",
+          "replace": "at == u64::MAX ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "gap": {
+      "defect": "A discontinuous input can cross a packet boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "first.checked_add(index as u64) != Some(at)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_refusal": {
+      "defect": "An oversized record is called malformed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "return Err(large);",
+          "replace": "return Err(malformed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_split": {
+      "defect": "A group closes even though a second record still fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "if index - start == MAX_APPEND_RECORDS ||",
+          "replace": "if index - start == 1 || index - start == MAX_APPEND_RECORDS ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_last_group": {
+      "defect": "The splitter loses its final range.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "let group = start..records.len();",
+          "replace": "let group = start..start;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "changed_ceiling": {
+      "defect": "The caller discards the original wall ceiling.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
+          "find": "selected.len(), root, ceiling);",
+          "replace": "selected.len(), root, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_claim": {
+      "defect": "A nonempty group is offered as a zero-length claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
+          "find": "selected.len(), root, ceiling);",
+          "replace": "0, root, ceiling);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/proof.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unclaimable_last": {
+      "defect": "The last record has no exclusive successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "find": "at == 0 || at == u64::MAX ||",
+          "replace": "at == 0 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/groups.rs",
+          "function": "split",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

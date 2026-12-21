@@ -1,5 +1,13 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Ordered keeper groups
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `append-witness` sends the original batch on the captured seat. | Strengthened. | The ordinary sender splits the entire batch before sending a range. The controls change the input slice, byte count, refusal, range or ceiling. Verus `append_groups` checks the partition and each keeper span. |
+| The sender observes the same verified packet it received before retrying or publishing. | Rebound to one evidence transfer and a shared covering index. | The controls replace the selected source or sending opening, drop the original links or omit a prefix update. Verus `packet_cover` checks the index against the full settlement history. |
+| Reserved groups settle before the next send and a partial append reports Unknown. | Preserved in `append-witness` and `group-commit`. | Mutations bypass earlier authority checks, end the cancellation guard, discard the prefix or misclassify the failed suffix. Native cancellation and asynchronous order remain separate obligations. |
+
 ## Typed page planning and progress
 
 | Prior law | Disposition | Binding and mutation controls |
