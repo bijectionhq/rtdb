@@ -224,9 +224,9 @@ struct RestoreHeadEvidence {
 
 impl RestoreHeadEvidence {
     fn undone(&self, position: u64) -> Option<RestoreMark> {
-        std::iter::once(self.last.mark())
-            .chain(self.prior.iter().rev().copied())
-            .find(|mark| mark.position < position && position < mark.at)
+        let last = self.last.mark();
+        if last.span().contains(position) { return Some(last); }
+        rtdb_history::basis::UndoneSpan::newest(&self.prior, position, |mark| mark.span()).copied()
     }
 }
 
@@ -1303,7 +1303,7 @@ fn encode_restores(
     for mark in &prior {
         out.extend_from_slice(&mark.at.to_be_bytes());
         out.extend_from_slice(&mark.position.to_be_bytes());
-        let time = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+        let time = mark.cap_time_micros();
         put_option(&mut out, time.is_some());
         if let Some(time) = time { out.extend_from_slice(&time.to_be_bytes()); }
     }

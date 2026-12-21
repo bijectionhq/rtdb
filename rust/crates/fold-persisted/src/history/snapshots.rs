@@ -253,7 +253,7 @@ impl Schema for Lineage {
             }
         }
         let inherited_undone = snapshot.inherited_undone.into_iter().map(|span| {
-            let span = super::lineage::UndoneSpan {
+            let span = rtdb_history::basis::UndoneSpan {
                 cap: required(span.cap, "an inherited restore's cap")?,
                 marker: required(span.marker, "an inherited restore's marker")?,
             };
@@ -1190,7 +1190,7 @@ mod tests {
             position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(300 + 1_000)), at: 10, through: 9, root: [9; 32],
             kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
         })?;
-        lineage.inherited_undone.push(super::super::lineage::UndoneSpan { cap: 0, marker: 2 });
+        lineage.inherited_undone.push(rtdb_history::basis::UndoneSpan { cap: 0, marker: 2 });
         let decoded = Lineage::try_decode(&lineage.encode()?)?;
         assert_eq!(decoded.inherited_undone, lineage.inherited_undone);
         assert!(decoded.receipt_undone(1) && decoded.receipt_undone(5), "a reopened checkpoint judges inherited and own restores");

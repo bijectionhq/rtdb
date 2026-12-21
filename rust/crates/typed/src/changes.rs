@@ -204,7 +204,7 @@ pub fn feed_window<T>(
     let mut at_cap = None;
     for restore in newest_first {
         let (cap, marker) = positions(&restore);
-        if cap < after && after < marker { return FeedWindow::Restored(restore); }
+        if (rtdb_history::basis::UndoneSpan { cap, marker }).contains(after) { return FeedWindow::Restored(restore); }
         if cap == after && after < marker && at_cap.is_none() { at_cap = Some(restore); }
         if cap > after { upper = upper.min(cap); }
     }

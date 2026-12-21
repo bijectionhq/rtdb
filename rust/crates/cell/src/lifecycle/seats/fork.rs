@@ -120,7 +120,7 @@ impl Seats {
         }
         let fixed_parent = (moving || matches!(&current.value, Head::End { .. })).then_some(&observed);
         if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position))? {
-            let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
+            let cap_time = mark.cap_time_micros();
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
 

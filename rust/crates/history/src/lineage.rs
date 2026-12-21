@@ -6,7 +6,6 @@ use fork_pins::PinnedRoot;
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{
@@ -24,14 +23,7 @@ use crate::{
     },
 };
 
-/// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
-/// to, and the position `at` of its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RestoreMark {
-    pub position: u64,
-    pub cap: Timestamp,
-    pub at: u64,
-}
+pub use crate::basis::interval::RestoreMark;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Birth {

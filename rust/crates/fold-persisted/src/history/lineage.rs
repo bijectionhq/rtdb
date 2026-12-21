@@ -1,7 +1,7 @@
 //! Where a database stands in its fork family: the lineage that seals its keyrings, the fork that made it, its
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
-use rtdb_history::basis::RestoreLink;
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use {rtdb_value::coord::Version, rtdb_catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
@@ -53,13 +53,6 @@ pub(crate) struct EvictedRestore {
     pub(crate) previous_marker: Option<u64>,
 }
 
-/// The positions strictly between a restore's cap and its marker: what that restore undid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct UndoneSpan {
-    pub(crate) cap: u64,
-    pub(crate) marker: u64,
-}
-
 impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
@@ -69,24 +62,20 @@ impl Lineage {
         }
     }
 
-    /// The undone intervals of every restore this history passed through, its own (kept and evicted) and those it
-    /// inherited.
-    fn undone_spans(&self) -> impl Iterator<Item = UndoneSpan> + '_ {
-        self.restore_links().map(|link| UndoneSpan { cap: link.cap.0, marker: link.marker.0 })
-            .chain(self.inherited_undone.iter().copied())
-    }
-
     /// The undone intervals a database born from this history inherits: all of them, whatever its cut, since the head's cut
     /// stays below the marker of a restore no transaction followed. Each marker lies at or below the root the birth opens,
     /// and the child's own line starts above that root, so none judges a receipt the child records. A nested interval is
     /// kept as well: it names the cap its own restore left ([`Self::receipt_cap`]).
-    pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> { self.undone_spans().collect() }
+    pub(crate) fn heritable_undone(&self) -> Vec<UndoneSpan> {
+        self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).collect()
+    }
 
     /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
     /// was used: no restore hides it ([`Self::receipt_cap`]), and a lookup answers an undone one as a redacted one
     /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
     pub(crate) fn receipt_undone(&self, position: u64) -> bool {
-        self.undone_spans().any(|span| span.cap < position && position < span.marker)
+        self.undone_restore(position).is_some()
+            || UndoneSpan::newest(&self.inherited_undone, position, |span| *span).is_some()
     }
 
     pub(crate) fn clear_caps(&mut self, at: u64) {

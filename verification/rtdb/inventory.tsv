@@ -817,6 +817,7 @@ rust/crates/fold-persisted/src/persisted/visible/receipt.rs	receipt_visibility	v
 rust/crates/value/src/time/event_order.rs	receipt_visibility	verus	keep	r-w1-core	Full event precedence and occupancy in bitemporal reads [M6, M23, T7]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/typed/src/judge/judge_step.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/history/src/basis/interval.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/session/src/txn.rs	retry_identity	verus	keep	r-w1-core	Call-local deadline and disjoint elapsed intervals for RTDB.Core.Resolve.retryFloor (call_at_key)	design	active
@@ -851,6 +852,23 @@ verification/verus/receipt_visibility/area.json	-	verus	keep	r-w1-core	Bitempora
 verification/verus/receipt_visibility/area.json	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/proof.rs	-	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 verification/verus/receipt_visibility/proof.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
+rust/crates/history/src/basis.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/history/src/lineage.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/fold-persisted/src/history/lineage.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/fold-persisted/src/history/restore.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/fold-persisted/src/history/snapshots.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/log/src/scoped_head.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/typed/src/changes.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/typed-memory/src/memory/deadlines.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/cell/src/lifecycle/seats/fork.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/cell/src/head_access/row_deadlines.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/adapter-server/src/cell/heads/route/seal_history.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+verification/verus/restore_spans/area.json	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+verification/verus/restore_spans/area.json	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+verification/verus/restore_spans/proof.rs	-	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
+verification/verus/restore_spans/proof.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/retry_identity/area.json	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/area.json	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/proof.rs	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

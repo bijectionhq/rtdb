@@ -10,11 +10,11 @@
 
 use std::sync::Arc;
 
-use rtdb_history::basis::RestoreLink;
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -100,26 +100,8 @@ impl<K> Restore<K> {
     }
 
     fn link(&self) -> RestoreLink {
-        let mark = self.mark();
-        RestoreLink {
-            cap: Version(mark.position),
-            cap_time: (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap),
-            marker: Version(mark.at),
-            marker_commit: self.marker_commit,
-        }
+        self.mark().link(self.marker_commit)
     }
-}
-
-fn follows_restore(previous: Option<RestoreLink>, named: Option<u64>, link: RestoreLink) -> bool {
-    let Some(time) = link.marker_commit else { return false };
-    named == previous.map(|prior| prior.marker.0)
-        && link.cap < link.marker
-        && link.cap_time.is_none_or(|cap| cap < time)
-        && previous.is_none_or(|prior| prior.marker < link.marker && prior.marker_commit.is_some_and(|start| start < time))
-}
-
-fn restore_mark(link: RestoreLink) -> RestoreMark {
-    RestoreMark { position: link.cap.0, cap: link.cap_time.unwrap_or(Timestamp::MIN), at: link.marker.0 }
 }
 
 impl DbHead {
@@ -260,7 +242,7 @@ impl Lineage {
                 .with_context("cap-position", position.into())
                 .with_context("restored-marker", undone.at.into()));
         }
-        if !follows_restore(self.restore_links().next(), restore.previous_marker, restore.link()) {
+        if !restore.link().follows(self.restore_links().next(), restore.previous_marker) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore must name its predecessor restore marker"));
         }
         if let Some(kept) = &restore.kept {
@@ -302,7 +284,7 @@ impl Lineage {
         let compact = self.evicted_restore.iter().map(|entry| (entry.previous_marker, entry.link));
         let full = self.restores.iter().map(|entry| (entry.previous_marker, entry.link()));
         for (named, link) in compact.chain(full) {
-            if !follows_restore(previous, named, link) {
+            if !link.follows(previous, named) {
                 return Err(invalid());
             }
             while let Some(older) = intervals.last() {
@@ -326,15 +308,18 @@ impl Lineage {
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
-        self.restore_links().map(restore_mark)
+        self.restore_links().map(RestoreLink::mark)
             .find(|mark| mark.at <= floor)
             .map_or(RestoreCoverage::None, RestoreCoverage::Last)
     }
 
     /// The newest in-place restore whose undone interval `(cap, marker)` strictly contains `position`, if any.
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
-        self.restore_links().map(restore_mark)
-            .find(|mark| mark.position < position && position < mark.at)
+        UndoneSpan::newest(&self.restores, position, |entry| entry.link().span())
+            .map(Restore::link)
+            .or_else(|| UndoneSpan::newest(&self.evicted_restore, position, |entry| entry.link.span())
+                .map(|entry| entry.link))
+            .map(RestoreLink::mark)
     }
 
     /// The marker position of the newest in-place restore folded into this lineage, if any.
@@ -366,7 +351,7 @@ impl Lineage {
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
         use rtdb_typed::changes::{FeedWindow, feed_window};
 
-        match feed_window(after, upper, self.restore_links().map(restore_mark), |mark| (mark.position, mark.at)) {
+        match feed_window(after, upper, self.restore_links().map(RestoreLink::mark), |mark| (mark.position, mark.at)) {
             FeedWindow::Restored(mark) => FeedRestore::Marker(mark),
             FeedWindow::Through(through) => FeedRestore::Through(through),
         }
@@ -385,7 +370,7 @@ impl Lineage {
         if let Some(mark) = restored && upper < mark.at {
             return Ok(FeedBound { restored, through: after, stop: None });
         }
-        let next = self.restore_links().map(restore_mark)
+        let next = self.restore_links().map(RestoreLink::mark)
             .filter(|mark| match restored {
                 Some(restored) => mark.position >= restored.at,
                 None => mark.position > after,
@@ -411,7 +396,7 @@ impl DbHead {
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         if let Some(mark) = self.index.lineage.undone_restore(position) {
-            let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
+            let cap_time = mark.cap_time_micros();
             return Err(Anomaly::cut_undone(self.index.cut.basis.database_id(), mark.at, mark.position, cap_time));
         }
         Ok(())
@@ -422,7 +407,7 @@ impl DbHead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::coord::TimedCut as Cut;
+    use rtdb_value::coord::{TimedCut as Cut, Version};
     use rtdb_value::coord::Cut as Basis;
 
     fn at(position: u64, time: i64) -> DbHead {

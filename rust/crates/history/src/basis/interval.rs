@@ -1,0 +1,233 @@
+//! The same open version interval governs read admission, change feeds
+//! and the position of an undone receipt. Only the local history needs
+//! a marker's commit instant. A descendant inherits just the endpoints.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_value::{coord::Version, timestamp::Timestamp};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// An authenticated restore on a database's version line.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct RestoreLink {
+    pub cap: Version,
+    pub cap_time: Option<Timestamp>,
+    pub marker: Version,
+    /// An in-place Restore frame has a commit instant. A synthetic birth boundary has none.
+    pub marker_commit: Option<Timestamp>,
+}
+
+/// The position and time a change feed returns to, and the marker it crosses.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub struct RestoreMark {
+    pub position: u64,
+    pub cap: Timestamp,
+    pub at: u64,
+}
+
+/// Both the cap and the marker survive this restore.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct UndoneSpan {
+    pub cap: u64,
+    pub marker: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn covers(span: UndoneSpan, position: u64) -> bool {
+    span.cap < position < span.marker
+}
+
+pub open spec fn clear(history: Seq<UndoneSpan>, position: u64, from: int) -> bool {
+    forall|i: int| from <= i < history.len() ==> !covers(#[trigger] history[i], position)
+}
+
+pub open spec fn wins(history: Seq<UndoneSpan>, position: u64, i: int) -> bool {
+    &&& 0 <= i < history.len()
+    &&& covers(history[i], position)
+    &&& clear(history, position, i + 1)
+}
+
+pub open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> UndoneSpan>(
+    records: Seq<E>, project: Project, history: Seq<UndoneSpan>,
+) -> bool {
+    &&& records.len() == history.len()
+    &&& forall|i: int| 0 <= i < records.len() ==> #[trigger] call_requires(project, (&records[i],))
+    &&& forall|i: int, reply: UndoneSpan| 0 <= i < records.len()
+        && #[trigger] call_ensures(project, (&records[i],), reply) ==> reply == history[i]
+}
+
+pub open spec fn successor(prior: Option<RestoreLink>, named: Option<u64>, next: RestoreLink) -> bool {
+    &&& next.cap.0 < next.marker.0
+    &&& next.marker_commit is Some
+    &&& next.cap_time matches Some(cap) ==> cap.0 < next.marker_commit.unwrap().0
+    &&& match prior {
+        None => named is None,
+        Some(p) => {
+            &&& named == Some(p.marker.0)
+            &&& p.marker.0 < next.marker.0
+            &&& p.marker_commit is Some
+            &&& p.marker_commit.unwrap().0 < next.marker_commit.unwrap().0
+        },
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl UndoneSpan {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == covers(self, position),
+    ))]
+    pub fn contains(self, position: u64) -> bool {
+        self.cap < position && position < self.marker
+    }
+
+    /// The least position at or beyond this bound that survives the restore.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == if covers(self, position) { self.marker } else { position },
+            position <= out && !covers(self, out),
+            forall|p: u64| position <= p < out ==> covers(self, p),
+    ))]
+    pub fn advance(self, position: u64) -> u64 {
+        if self.contains(position) { self.marker } else { position }
+    }
+
+    /// Search oldest-first storage backwards. No ordering or nesting
+    /// premise is needed to choose the last covering entry.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires projects(records@, project, history@),
+        ensures
+            out is None <==> clear(history@, position, 0),
+            out is Some <==> (exists|i: int| #[trigger] wins(history@, position, i)),
+            forall|i: int| #[trigger] wins(history@, position, i) ==> out == Some(&records@[i]),
+    ))]
+    pub fn newest<'a, E: 'a, Project: Fn(&'a E) -> Self>(
+        records: &'a [E], position: u64, project: Project,
+        #[cfg(verus_keep_ghost)] history: Ghost<Seq<UndoneSpan>>,
+    ) -> Option<&'a E> {
+        let mut i = records.len();
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= records@.len(),
+                projects(records@, project, history@),
+                clear(history@, position, i as int),
+            decreases i,
+        ))]
+        while i > 0 {
+            i -= 1;
+            let record = &records[i];
+            if project(record).contains(position) {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(wins(history@, position, i as int)); }
+                return Some(record);
+            }
+        }
+        None
+    }
+}
+
+impl RestoreMark {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (UndoneSpan { cap: self.position, marker: self.at }),
+    ))]
+    pub fn span(self) -> UndoneSpan {
+        UndoneSpan { cap: self.position, marker: self.at }
+    }
+
+    /// Version zero has no data instant. Neither does an explicitly
+    /// untimed cap, represented by the lower timestamp endpoint.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if self.position == 0 || self.cap.0 == i64::MIN { None } else { Some(self.cap.0) },
+    ))]
+    pub fn cap_time_micros(self) -> Option<i64> {
+        if self.position > 0 && self.cap.0 != i64::MIN { Some(self.cap.0) } else { None }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.cap.0 == self.position && out.marker.0 == self.at,
+            out.marker_commit == marker_commit,
+            out.cap_time == if self.position == 0 || self.cap.0 == i64::MIN { None } else { Some(self.cap) },
+    ))]
+    pub fn link(self, marker_commit: Option<Timestamp>) -> RestoreLink {
+        let cap_time = match self.cap_time_micros() { Some(t) => Some(Timestamp(t)), None => None };
+        RestoreLink { cap: Version(self.position), cap_time, marker: Version(self.at), marker_commit }
+    }
+}
+
+impl RestoreLink {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (UndoneSpan { cap: self.cap.0, marker: self.marker.0 }),
+    ))]
+    pub fn span(self) -> UndoneSpan {
+        UndoneSpan { cap: self.cap.0, marker: self.marker.0 }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.position == self.cap.0 && out.at == self.marker.0,
+            out.cap == match self.cap_time { Some(t) => t, None => Timestamp(i64::MIN) },
+    ))]
+    pub fn mark(self) -> RestoreMark {
+        let cap = match self.cap_time { Some(t) => t, None => Timestamp(i64::MIN) };
+        RestoreMark { position: self.cap.0, cap, at: self.marker.0 }
+    }
+
+    /// Both online installation and checkpoint reopening check this edge.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == successor(prior, named, self),
+    ))]
+    pub fn follows(self, prior: Option<Self>, named: Option<u64>) -> bool {
+        let Some(time) = self.marker_commit else { return false };
+        if self.cap.0 >= self.marker.0 { return false; }
+        if let Some(cap) = self.cap_time {
+            if cap.0 >= time.0 { return false; }
+        }
+        match (prior, named) {
+            (None, None) => true,
+            (Some(p), Some(at)) => {
+                let Some(start) = p.marker_commit else { return false };
+                at == p.marker.0 && at < self.marker.0 && start.0 < time.0
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RestoreMark, Timestamp, UndoneSpan};
+
+    #[test]
+    fn nested_and_adjacent_markers_preserve_both_endpoints() {
+        let spans = [
+            UndoneSpan { cap: 2, marker: 4 },
+            UndoneSpan { cap: 1, marker: 5 },
+            UndoneSpan { cap: 5, marker: 6 },
+        ];
+        let newest = |position| UndoneSpan::newest(&spans, position, |span| *span);
+        assert_eq!(newest(1), None);
+        assert_eq!(newest(3), Some(&spans[1]));
+        assert_eq!(newest(4), Some(&spans[1]));
+        assert_eq!(newest(5), None);
+        assert_eq!(newest(6), None);
+    }
+
+    #[test]
+    fn a_genesis_cap_loses_its_instant_but_keeps_its_marker() {
+        let first = RestoreMark { position: 0, cap: Timestamp(10), at: 1 }.link(Some(Timestamp(20)));
+        let next = RestoreMark { position: 1, cap: Timestamp(20), at: 2 };
+        assert_eq!(first.mark().cap_time_micros(), None);
+        assert!(first.follows(None, None));
+        assert!(next.link(Some(Timestamp(21))).follows(Some(first), Some(1)));
+        assert!(!next.link(Some(Timestamp(20))).follows(Some(first), Some(1)));
+        assert!(!next.link(Some(Timestamp(21))).follows(Some(first), None));
+    }
+}

@@ -43,7 +43,7 @@ impl BoundHeads {
                 cut: Some(proto::Cut { database_id, position: floor, time_micros: None }),
             }),
             HistoryError::Undone(mark) => {
-                let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+                let time_micros = mark.cap_time_micros();
                 Reason::Undone(proto::refusal::Undone {
                     restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
                     cap: Some(proto::Cut { database_id, position: mark.position, time_micros }),
@@ -101,7 +101,7 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
             cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
         }),
         HistoryError::Undone(mark) => {
-            let time_micros = (mark.position > 0 && mark.cap != rtdb_value::timestamp::Timestamp::MIN).then_some(mark.cap.0);
+            let time_micros = mark.cap_time_micros();
             Reason::Undone(proto::refusal::Undone {
                 restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
                 cap: Some(proto::Cut { database_id: database_id.clone(), position: mark.position, time_micros }),

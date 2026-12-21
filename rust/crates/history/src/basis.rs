@@ -15,15 +15,8 @@ pub enum BasisSelector {
     Exact(Version),
 }
 
-/// An authenticated restore link on the selected database's version line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RestoreLink {
-    pub cap: Version,
-    pub cap_time: Option<Timestamp>,
-    pub marker: Version,
-    /// An in-place Restore frame has a commit instant. A synthetic birth boundary has none.
-    pub marker_commit: Option<Timestamp>,
-}
+pub(crate) mod interval;
+pub use interval::{RestoreLink, UndoneSpan};
 
 enum TimeSelection {
     Surviving(Version),
@@ -94,7 +87,7 @@ impl History {
             BasisSelector::Exact(version) => version,
         };
         let cut = Cut { version, ..self.head };
-        if let Some(link) = restores.into_iter().find(|link| link.cap < version && version < link.marker) {
+        if let Some(link) = restores.into_iter().find(|link| link.span().contains(version.0)) {
             return Err(Anomaly::cut_undone(
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             ));
@@ -207,7 +200,7 @@ impl History {
     /// Advances a version bound past any restore that removed it. Restore links are oldest first.
     pub fn first_surviving_version(asked: Version, restores: impl IntoIterator<Item = RestoreLink>) -> Version {
         restores.into_iter().fold(asked, |version, link| {
-            if link.cap < version && version < link.marker { link.marker } else { version }
+            Version(link.span().advance(version.0))
         })
     }
 

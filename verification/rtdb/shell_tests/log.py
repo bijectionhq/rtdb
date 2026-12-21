@@ -148,11 +148,15 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (home, "        if self.restores.len() > MAX_RESTORES {", "        if false {"),
             (home, push, "let _ = kept;"),
-            (home, "|| self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))", "|| false"),
+            (home, "if !restore.link().follows(self.restore_links().next(), restore.previous_marker)", "if false"),
+            (home, "previous_marker: evicted.previous_marker", "previous_marker: None"),
             (home, "        self.kept_names.insert(child, name);", ""),
             ("a version strictly inside a kept or evicted restore's undone interval is undone, newest first, and the last marker chains",
-             ".find(|mark| mark.position < position && position < mark.at)\n    }\n\n    /// The marker position",
-             ".find(|mark| mark.position <= position && position < mark.at)\n    }\n\n    /// The marker position"),
+             "UndoneSpan::newest(&self.evicted_restore, position, |entry| entry.link.span())",
+             "UndoneSpan::newest(&self.evicted_restore, 0, |entry| entry.link.span())"),
+            ("inherited masks add only to receipt occupancy",
+             "UndoneSpan::newest(&self.inherited_undone, position, |span| *span)",
+             "UndoneSpan::newest(&self.inherited_undone, 0, |span| *span)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

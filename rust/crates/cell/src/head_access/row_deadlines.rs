@@ -13,7 +13,9 @@ use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope};
+#[cfg(test)]
+use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
 
 use rtdb_cell_records::restore_points::RestoreMark;
@@ -451,7 +453,7 @@ impl PendingDuesRead<'_> {
             RestoreCoverage::Last(mark) => Some(RestoreMark {
                 cap: rtdb_value::coord::Version(mark.position),
                 at: rtdb_value::coord::Version(mark.at),
-                cap_time_micros: (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0),
+                cap_time_micros: mark.cap_time_micros(),
             }),
             RestoreCoverage::None => None,
         };
@@ -472,7 +474,7 @@ impl PendingDuesRead<'_> {
             let mark = RestoreMark {
                 cap: rtdb_value::coord::Version(undone.position),
                 at: rtdb_value::coord::Version(undone.at),
-                cap_time_micros: (undone.position > 0 && undone.cap != Timestamp::MIN).then_some(undone.cap.0),
+                cap_time_micros: undone.cap_time_micros(),
             };
             return Err(PendingRowDuesError::Restored(raw_progress.then_some(mark)));
         }
