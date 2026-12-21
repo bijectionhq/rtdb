@@ -734,8 +734,11 @@ The historical `lastTx` bound and sample are unnecessary for receipt lookup at a
 `Retained.append_prefetch_iff` characterizes all substitute reads preserving a successful decision by predecessor, slot and required key coverage.
 `Retained.serialized_extension` transports an already serialized prefix when later orders fill vacant positions without changing earlier ones.
 `System.Assumptions.provisioned_retry_keeps_first_outcome` uses that same serialized history and the authenticated principal.
-Its `retry_floor_spends_waits` conjunct bounds completed waits for a retry admitted under that key.
-The fold lower-bounds the session floor, omitting intermediate wall advances and excess backoff.
+Its delivery clause uses `Transaction.Retry.deliver_iff` for the checks at every send and every wait.
+`possible_iff` bounds all feasible wait counts and constructs a stalled-clock schedule attaining each one.
+Verus `retry_identity` uses the session budget directly in `call_at_key`, `retry_prefix` and `earliest_retry`.
+The Lean model measures wall observations relative to admission and clips earlier readings at zero.
+The native decision covers signed timestamps and preserves every usable microsecond up to the exclusive limit.
 Faithful sampling, timer service, writer completion and receipt retention remain separate premises.
 `Retained.owner_run` uses Core.Machine.product to fold receipts and application changes together.
 `serialized_install` places the selected mutations between the actual earlier and later changes, and, `ownerMachine` being a `Logkeeper.Fold.machine`, `machine_checkpoint` carries both projections across a cut.
@@ -1015,7 +1018,10 @@ An unanswered poll can leave doubt through later definite refusals.
 Active roots independently exclude collection, even when a different reader holds the target each round.
 
 In `session/src/connection/write_retry.rs`, `decide` counts a supplied first resolution and stops a read conflict immediately.
-`send_budget` counts one initial send per started sending round and one per completed retry wait in `submit` under the charged horizon.
+`send_budget_iff` counts one initial send per started sending round and one per completed retry wait in `submit` under the charged horizon.
+The first six waits cost at least 630000 microseconds and each further wait costs at least 500000.
+With at most sixteen rounds, the timing model admits exactly the positive counts up to sixteen plus `Retry.capacity` for a positive budget.
+This models the timing guards, without asserting that a writer can supply any chosen conflict schedule.
 Resumable status and taken-key lookups are separate reads.
 A selected-history miss does not settle a held send, and a hit still requires intent comparison.
 These costs do not bound elapsed time, repeat invocations or business success.

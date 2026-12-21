@@ -1,5 +1,6 @@
 import RTDB.Core.Resolve
 import RTDB.System.Assumptions
+import RTDB.Transaction.Retry
 
 set_option autoImplicit false
 
@@ -8,25 +9,15 @@ namespace RTDB.System.Assumptions
 open Core
 
 open Core.Resolve.Retained
+open RTDB.Transaction
 
 private def authorRequest {env : Environment} (encode : env.Principal → Digest)
     (author : env.Request) (request : Request) : Request :=
   { request with slot := { request.slot with principal := some (encode (env.authorization.presentedAs author)) } }
 
-/-- Successful retry prefixes at the session boundary, in microseconds
-relative to key admission. Each entry ends at a completed sleep. The
-non-wait intervals include resolution, admission and the preceding send.
-Wall observations can only advance this lower bound. The actual backoff
-and retry-after floor can only increase the initial 10 ms charge. -/
-abbrev RetryWait := RTDB.Core.Resolve.RetryWait
-
-abbrev retryFloor := RTDB.Core.Resolve.retryFloor
-
-theorem retry_floor_spends_waits (waits : List RetryWait) (floor : Nat) :
-    floor + waits.length * 10000 ≤ retryFloor waits floor :=
-  RTDB.Core.Resolve.retry_floor_spends_waits waits floor
-
-/-- Two author sessions provisioned with the database principal use one retry receipt key. -/
+/-- Two sessions provisioned with the same principal use one receipt key.
+The guards before each send and wait admit exactly the runs below budget.
+The count bound is attained for a suitable timing of the retry. -/
 theorem provisioned_retry_keeps_first_outcome
     {params : Params} {env : Environment}
     (shared : Assumptions params env)
@@ -43,19 +34,19 @@ theorem provisioned_retry_keeps_first_outcome
     let answer := observe (project (history ++ [.tx tx])) (.retry (authorRequest (env := env) encode retry tx.request))
       duration true true
     answer = .original tx.pos tx.decision ∧
-      ∀ waits budget, (if retryFloor waits 0 < budget then some answer else none) =
-        some (.original tx.pos tx.decision) ↔ retryFloor waits 0 < budget ∧
-          waits.length * 10000 < budget := by
+      (∀ waits budget, Retry.deliver answer budget waits 0 0 =
+        some (.original tx.pos tx.decision) ↔ Retry.run waits 0 0 < budget) ∧
+      ∀ n budget, (∃ waits : List Retry.Wait, waits.length = n ∧
+        Retry.deliver answer budget waits 0 0 = some (.original tx.pos tx.decision)) ↔
+          0 < budget ∧ n ≤ Retry.capacity budget := by
   intro answer
   suffices exactAnswer : answer = .original tx.pos tx.decision by
-    refine ⟨exactAnswer, ?_⟩
-    intro waits budget
-    have charged := retry_floor_spends_waits waits 0
-    rw [exactAnswer]
-    split
-    · exact iff_of_true rfl ⟨by assumption, by omega⟩
-    · rename_i refused
-      simp [refused]
+    refine ⟨exactAnswer, ?_, ?_⟩
+    · intro waits budget
+      rw [Retry.deliver_iff, and_iff_right exactAnswer]
+    · intro n budget
+      rw [exactAnswer]
+      exact Retry.possible_iff _ _ _
   unfold answer
   have samePrincipal := ((shared.aAuth retryCap retry retryAccepted).1.trans retryProvisioned).trans
     (((shared.aAuth firstCap first firstAccepted).1.trans firstProvisioned).symm)

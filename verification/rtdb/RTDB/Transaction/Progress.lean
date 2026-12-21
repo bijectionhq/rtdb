@@ -2,6 +2,7 @@ import RTDB.Core.Resolve
 import RTDB.Writer.Outcome
 import RTDB.Reclaim.State
 import RTDB.Log.Logkeeper
+import RTDB.Transaction.Retry
 
 set_option autoImplicit false
 
@@ -223,23 +224,59 @@ theorem renewed_outcome {capacity budget admitted published : Nat}
   obtain ⟨r, cost, result⟩ := eventual_outcome run
   exact ⟨run, r, by omega, result⟩
 
-open RTDB.Core.Resolve (RetryWait retryFloor retry_floor_spends_waits)
-
 /-- A first send costs a resolution round. Every further send in that
 round follows a completed wait. A pending call has no time bound. -/
-theorem send_budget (rounds : List (List RetryWait)) (budget : Nat)
-    (limited : rounds.length ≤ 16) (live : retryFloor rounds.flatten 0 < budget) :
-    (rounds.map (fun waits => waits.length + 1)).sum ≤ 16 + (budget - 1) / 10000 := by
-  have count : (rounds.map (fun waits => waits.length + 1)).sum =
-      rounds.flatten.length + rounds.length := by
-    clear limited live
-    induction rounds with
-    | nil => rfl
-    | cons waits rest ih =>
-      simp only [List.map_cons, List.sum_cons, List.flatten_cons, List.length_append, List.length_cons]
-      omega
-  have spent := retry_floor_spends_waits rounds.flatten 0
+def sends (rounds : List (List Retry.Wait)) : Nat :=
+  (rounds.map (fun waits => waits.length + 1)).sum
+
+theorem send_count (rounds : List (List Retry.Wait)) :
+    sends rounds = rounds.flatten.length + rounds.length := by
+  unfold sends
+  induction rounds with
+  | nil => rfl
+  | cons waits rest ih =>
+    simp only [List.map_cons, List.sum_cons, List.flatten_cons, List.length_append, List.length_cons]
+    omega
+
+theorem send_budget (rounds : List (List Retry.Wait)) (budget : Nat)
+    (live : Retry.run rounds.flatten 0 0 < budget) :
+    0 < budget ∧ sends rounds ≤ rounds.length + Retry.capacity budget := by
+  have charged := (Retry.charged rounds.flatten 0 0).2
+  simp only [Retry.cost, Nat.add_zero, Nat.zero_add] at charged
+  have bound := (Retry.capacity_iff _ _).mp (Nat.lt_of_le_of_lt charged live)
+  rw [send_count]
   omega
+
+/-- In the timing model, every positive send count up to the bound is
+attainable. Extra rounds can use the same tick, but none resets the
+wait schedule. No claim is made about which replies a writer can produce. -/
+theorem send_budget_iff (budget n : Nat) :
+    (∃ rounds : List (List Retry.Wait), rounds.length ≤ 16 ∧ sends rounds = n + 1 ∧
+      Retry.deliver () budget rounds.flatten 0 0 = some ()) ↔
+      0 < budget ∧ n + 1 ≤ 16 + Retry.capacity budget := by
+  constructor
+  · rintro ⟨rounds, limited, count, live⟩
+    have bound := send_budget rounds budget ((Retry.deliver_iff ..).mp live).2
+    omega
+  · rintro ⟨openNow, count⟩
+    have paid := (Retry.capacity_iff (n - 15) budget).mpr ⟨openNow, by omega⟩
+    have empty : ∀ k, (List.replicate k ([] : List Retry.Wait)).flatten = [] := by
+      intro k
+      induction k with
+      | zero => rfl
+      | succ k ih => rw [List.replicate_succ, List.flatten_cons, List.nil_append, ih]
+    refine ⟨List.replicate (n - 15) Retry.quiet :: List.replicate (min n 15) [],
+      ?_, ?_, ?_⟩
+    · rw [List.length_cons, List.length_replicate]
+      omega
+    · rw [send_count, List.flatten_cons, empty, List.append_nil, List.length_cons,
+        List.length_replicate, List.length_replicate]
+      omega
+    · rw [List.flatten_cons, empty, List.append_nil]
+      refine (Retry.deliver_iff ..).mpr ⟨rfl, ?_⟩
+      have exactCost := Retry.quiet_run (n - 15) 0 0
+      simp only [Retry.cost, Nat.add_zero, Nat.zero_add] at exactCost
+      omega
 
 /-- A caller can abandon the queued order while its drain still reports. -/
 theorem cancelled (run : Scheduled request position ahead groups) (later : List Unsettled) :
