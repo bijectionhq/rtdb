@@ -13,7 +13,7 @@ open HistoryA (votes)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
 
@@ -63,43 +63,47 @@ theorem installed20 :
   (attest HistoryA.inj (reachable19 row boundary b suffix)
     (readyAt row boundary b suffix 19 (by decide)) (suffix 20) (by decide)).2.2.2.2.2
 
-/-- The proof walk is over the untrimmed writer history. It reads exactly
-the new records, including the two predecessors of the rewrite. -/
-def page18 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 18) where
-  checkpoint := ⟨18, (seal18 row boundary b suffix).chain,
-    history (controlState row boundary b suffix 18), .committed 2 (seal18 row boundary b suffix)⟩
-  verified := by
-    classical
-    exact verified_cut HistoryA.inj (reachable18 row boundary b suffix)
-      (installed18 row boundary b suffix)
-  after := 15
-  records := [suffix 16, suffix 17, suffix 18]
-  available := Nat.le_refl 18
-  proofAt := by
-    intro i hi
-    change i < 3 at hi
-    let log := history (controlState row boundary b suffix 18)
-    refine ⟨chainTo HistoryA.hash [] log (15+i), log, ?_⟩
-    have slots : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-    rcases slots with rfl | rfl | rfl <;> rfl
+/-- Reported rows determine every slot of the suffix. Authenticate a
+slice once against the installed checkpoint, without evaluating the chain
+of all the earlier packets at each response position. -/
+private def suffixPage (floor target : Nat) (afterData : 8 ≤ floor) (le : floor ≤ target)
+    (attestation : BatchSeal (List R))
+    (reached : Reachable HistoryA.hash [] (controlState row boundary b suffix target))
+    (installed : (Evidence.committed 2 attestation).Installed HistoryA.hash []
+      (controlState row boundary b suffix target) target attestation.chain) :
+    Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix target) := by
+  classical
+  let s := controlState row boundary b suffix target
+  let cp : Checkpoint (List R) R :=
+    ⟨target, attestation.chain, history s, .committed 2 attestation⟩
+  have verified : cp.Verified HistoryA.hash [] s := verified_cut HistoryA.inj reached installed
+  let slots := List.range' (floor+1) (target-floor)
+  refine ⟨cp, verified, floor, slots.map suffix, ?_, ?_⟩
+  · simp only [slots, List.length_map, List.length_range', cp]
+    omega
+  · intro i hi
+    have inside : i < target - floor := by simpa [slots] using hi
+    have inLog : history s (floor+i+1) = suffix (floor+i+1) := by
+      have hot : s.head = .hot 2 := (readyAt row boundary b suffix target (by omega)).hot
+      rw [history, hot]
+      exact (readyAt row boundary b suffix 8 (Nat.le_refl _)).runRows suffix
+        (target - 8) (floor+i+1) (by omega) (by omega)
+    refine ⟨chainTo HistoryA.hash [] (history s) (floor+i), history s, ?_⟩
+    simp only [slots, List.getElem_map, List.getElem_range', Nat.one_mul,
+      show floor + 1 + i = floor + i + 1 by omega, ← inLog]
+    have walk := chainTo_eq_extend HistoryA.hash [] (history s) (floor+i+1)
+      (cp.through - (floor+i+1))
+    have covered : floor+i+1 ≤ cp.through := by change _ ≤ target; omega
+    rw [Nat.add_sub_of_le covered] at walk
+    exact walk.symm.trans ((reachable_inv HistoryA.inj reached).verified_history verified).1
 
-def page20 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 20) where
-  checkpoint := ⟨20, (seal20 row boundary b suffix).chain,
-    history (controlState row boundary b suffix 20), .committed 2 (seal20 row boundary b suffix)⟩
-  verified := by
-    classical
-    exact verified_cut HistoryA.inj (reachable20 row boundary b suffix)
-      (installed20 row boundary b suffix)
-  after := 18
-  records := [suffix 19, suffix 20]
-  available := Nat.le_refl 20
-  proofAt := by
-    intro i hi
-    change i < 2 at hi
-    let log := history (controlState row boundary b suffix 20)
-    refine ⟨chainTo HistoryA.hash [] log (18+i), log, ?_⟩
-    have slots : i = 0 ∨ i = 1 := by omega
-    rcases slots with rfl | rfl <;> rfl
+def page18 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 18) :=
+  suffixPage row boundary b suffix 15 18 (by decide) (by decide) (seal18 row boundary b suffix)
+    (reachable18 row boundary b suffix) (installed18 row boundary b suffix)
+
+def page20 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (controlState row boundary b suffix 20) :=
+  suffixPage row boundary b suffix 18 20 (by decide) (by decide) (seal20 row boundary b suffix)
+    (reachable20 row boundary b suffix) (installed20 row boundary b suffix)
 
 open RecoveredImage (Source Chunk events)
 
@@ -110,7 +114,7 @@ theorem decoded18 {V A : Type} (src : Source R V A)
     (decoded : fs.mapM (src.codec.read src.basis) = some e)
     (legal : Record.Valid src.producer (Core.Resolve.Retained.project (events [a,c,d])) e) :
     RecoveredImage.Run (SuccessorRun.sealLine row boundary b suffix) src 7 18 [a,c,d,e] :=
-  .next (chunk := e) (SuccessorRun.atPublication row boundary b suffix prior le_rfl)
+  .next (chunk := e) (SuccessorRun.atPublication row boundary b suffix prior (Nat.le_refl _))
     (.checked (line := SuccessorRun.sealLine row boundary b suffix) (j := 7)
       (page18 row boundary b suffix) (Nat.le_succ 6) read decoded legal)
 
@@ -135,14 +139,86 @@ theorem ready22 :
       2 2 39 22 liveGen votes :=
   readyAt row boundary b suffix 22 (by decide)
 
-private def prior := ThirdTenure.retain (t := controlState row boundary b suffix 17)
-  (((SuccessorRun.line row boundary b suffix).prefixAt 6).tenure) rfl rfl
+/-- Reporting additional control packets leaves the previous seal,
+installation order, generation records and untrimmed voter unchanged. -/
+private structure Fixed (s : ThirdTenure.Keeper R) : Prop where
+  times : s.installed = upd (upd (fun _ => none) 1 (some 4)) 2 (some 39)
+  gens : s.gen = (SuccessorRun.throughB row boundary b).gen
+  sealed : s.sealed 1 = some ⟨6, votes, 39⟩
+  free : s.inv 2 = none
+  absent : s.keys 3 = .absent
+  drawn : s.drawn = [2,1]
+  trim : s.trimBase 2 2 = 7
+
+private theorem fixed (n : Nat) : Fixed row boundary b (controlState row boundary b suffix n) := by
+  unfold controlState
+  induction n - 8 with
+  | zero => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  | succ _ h => exact ⟨h.times, h.gens, h.sealed, h.free, h.absent, h.drawn, h.trim⟩
+
+private theorem retainEpochs {s t : ThirdTenure.Keeper R} (wf : WriterFaithfulTenure s)
+    (key : wf.writerKey = id) (one : wf.epochOf 1 = 1) (two : wf.epochOf 2 = 2)
+    (times : t.installed = s.installed) (gens : t.gen = s.gen) :
+    ∃ wf : WriterFaithfulTenure t, wf.writerKey = id ∧ wf.epochOf 1 = 1 ∧ wf.epochOf 2 = 2 :=
+  ⟨ThirdTenure.retain wf times gens, key, one, two⟩
+
+private theorem prior (n : Nat) :
+    ∃ wf : WriterFaithfulTenure (controlState row boundary b suffix n),
+      wf.writerKey = id ∧ wf.epochOf 1 = 1 ∧ wf.epochOf 2 = 2 := by
+  let line := SuccessorRun.line row boundary b suffix
+  have kept := (line.interval (by decide : 2 ≤ 6)).tenureExtends
+  have now := fixed row boundary b suffix n
+  have old := fixed row boundary b suffix 15
+  exact retainEpochs (line.prefixAt 6).tenure (line.prefixAt 6).rooted.tenureHistory.writerKey_eq
+    ((kept.keepsEpoch 1 4 rfl).trans rfl) ((kept.keepsEpoch 2 39 rfl).trans rfl)
+    (now.times.trans old.times.symm) (now.gens.trans old.gens.symm)
+
+private theorem unchanged (tip : ThirdTenure.Keeper R) :
+    history (removeSegment (trimMember tip 1 2 18) 1) = history tip := rfl
+
+private theorem right (p : Nat) (lo : 7 ≤ p) (hi : p ≤ 22) :
+    MemberHolds (survivor row boundary b suffix) 2 2 p := by
+  have ready := ready22 row boundary b suffix
+  have first := (fixed row boundary b suffix 22).trim
+  exact ⟨ready.present₂.1, ready.present₂.2, Nat.le_trans (Nat.le_of_eq first) lo,
+    Nat.le_trans hi (Nat.le_of_eq ready.second.symm)⟩
+
+private theorem retireOwner {s : ThirdTenure.Keeper R} (wf : WriterFaithfulTenure s)
+    (key : wf.writerKey = id) (epoch : wf.epochOf 2 = 2) :
+    ∃ wf : WriterFaithfulTenure (removeSegment (trimMember s 1 2 18) 1),
+      wf.epochOf 2 = 2 ∧ wf.writerKey = id :=
+  ⟨ThirdTenure.retain (t := removeSegment (trimMember s 1 2 18) 1) wf rfl rfl, epoch, key⟩
 
 /-- Structural ownership, independent of whether the receiver got the object. -/
 theorem owners :
     ∃ wf : WriterFaithfulTenure (survivor row boundary b suffix),
-      wf.epochOf 2 = 2 ∧ wf.writerKey = id :=
-  ⟨ThirdTenure.retain (t := survivor row boundary b suffix) (prior row boundary b suffix) rfl rfl, rfl, rfl⟩
+      wf.epochOf 2 = 2 ∧ wf.writerKey = id := by
+  obtain ⟨wf, key, _, epoch⟩ := prior row boundary b suffix 22
+  exact retireOwner wf key epoch
+
+private theorem retiredInput {s t : ThirdTenure.Keeper R}
+    (start : Fixed row boundary b s) (frame : Fixed row boundary b t)
+    (ready : _root_.Logkeeper.ControlPackets.Ready t 2 2 39 22 liveGen votes)
+    (counted : t.wcommit 2 = 22) (wf : WriterFaithfulTenure s) (key : wf.writerKey = id)
+    (oneEpoch : wf.epochOf 1 = 1) (twoEpoch : wf.epochOf 2 = 2)
+    (input : RepeatedFence.Input HistoryA.hash [] (removeSegment (trimMember t 1 2 18) 1) 2 2 22)
+    (next : WriterFaithfulTenure (removeSegment (trimMember t 1 2 18) 1))
+    (line : TenureHistorySteps HistoryA.hash [] s wf (removeSegment (trimMember t 1 2 18) 1) next) :
+    ThirdTenure.Input (removeSegment (trimMember t 1 2 18) 1) 22 := by
+  have fresh : t.gen 3 = none := (congrFun frame.gens 3).trans rfl
+  have unused : 3 ∉ t.drawn := by rw [frame.drawn]; decide
+  refine ⟨input.reached, input.hot, ready.version, ready.gen, input.tip, counted, input.ack,
+    input.free, input.left, input.right, input.first, input.second, fresh, frame.absent, unused,
+    next, line.extends.sameWriterKey.trans key, ?_⟩
+  intro i time active
+  have original : s.installed i = some time :=
+    (congrFun (start.times.trans frame.times.symm) i).trans active
+  rw [line.extends.keepsEpoch i time original]
+  by_cases second : i = 2
+  · rw [second, twoEpoch]; decide
+  by_cases one : i = 1
+  · rw [one, oneEpoch]; decide
+  simp [start.times, upd, second, one] at original
 
 variable [DecidableEq R] {V : Type} {disk : RootDisk Nat (List R) V}
   {policy : RootPolicy Nat (List R)} {hash : V → List R} {noRoot root : List R}
@@ -161,35 +237,33 @@ theorem handoff (received : Transfer disk policy hash noRoot
       MemberHolds u 1 2 p ∧ MemberHolds u 2 2 p ∧ SegmentOpenable u 2 p) ∧
     Steps HistoryA.hash [] (controlState row boundary b suffix 17) u := by
   intro u
-  have sealed : (controlState row boundary b suffix 17).sealed 1 =
-      some ⟨6, votes, 39⟩ := rfl
-  obtain ⟨path, input, covers, same, held, _, _, next, line, epoch, ver, retired⟩ :=
+  have start := fixed row boundary b suffix 17
+  have frame := fixed row boundary b suffix 22
+  obtain ⟨wf, key, oneEpoch, twoEpoch⟩ := prior row boundary b suffix 17
+  obtain ⟨path, input, covers, same, held, _, _, next, line, _, _, retired⟩ :=
     cycle (db := db) (root := root) (mask := mask) (base := base) (q := 2)
       HistoryA.inj (reachable17 row boundary b suffix)
-      (readyAt row boundary b suffix 17 (by decide)) (prior row boundary b suffix)
-      rfl rfl sealed (suffix 18) suffix 3 (by decide) received
+      (readyAt row boundary b suffix 17 (by decide)) wf
+      rfl start.free start.sealed (suffix 18) suffix 3 (by decide) received
   refine ⟨retired, ?_, covers, same, ?_, path⟩
-  · refine ⟨input.reached, input.hot, ver, rfl, input.tip, rfl, input.ack, input.free,
-      input.left, input.right, input.first, input.second, rfl, rfl,
-      show 3 ∉ [2,1] by decide, next, line.extends.sameWriterKey.trans rfl, ?_⟩
-    intro i time active
-    change upd (upd (fun _ => none) 1 (some 4)) 2 (some 39) i = some time at active
-    rw [line.extends.keepsEpoch i time active]
-    by_cases second : i = 2
-    · subst i; exact Nat.lt_succ_self 2
-    by_cases one : i = 1
-    · subst i; exact show 1 < 3 by decide
-    simp [upd, second, one] at active
+  · have counted : (controlState row boundary b suffix 22).wcommit 2 = 22 := by
+      rw [SuccessorRun.nextState row boundary b suffix 21 (by decide)]
+      rfl
+    exact retiredInput row boundary b start frame (ready22 row boundary b suffix)
+      counted wf key oneEpoch twoEpoch input next line
   · intro p lo hi
     obtain ⟨left, readable⟩ := held p lo hi
-    exact ⟨left, ⟨rfl, rfl, Nat.le_trans (by decide : 7 ≤ 19) lo, hi⟩, readable⟩
+    exact ⟨left, right row boundary b suffix p (Nat.le_trans (by decide : 7 ≤ 19) lo) hi, readable⟩
 
+omit [DecidableEq R] in
 theorem asymmetric :
     let u := survivor row boundary b suffix
     ¬ MemberHolds u 1 2 18 ∧ MemberHolds u 2 2 18 ∧
     history u = history (controlState row boundary b suffix 22) := by
   intro u
-  exact ⟨fun h => Nat.not_succ_le_self 18 h.2.2.1, ⟨rfl, rfl, (by decide : 7 ≤ 18), (by decide : 18 ≤ 22)⟩, rfl⟩
+  exact ⟨fun h => Nat.not_succ_le_self 18 h.2.2.1,
+    right row boundary b suffix 18 (by decide) (by decide),
+    unchanged (controlState row boundary b suffix 22)⟩
 
 /-- The sealed end is the last surviving report. The opening copies its
 logical prefix, and leaves room for a boundary and a data packet. -/
@@ -213,7 +287,10 @@ theorem reenter (received : Transfer disk policy hash noRoot
   have h := (handoff row boundary b suffix received).2.1
   have start := ThirdTenure.initial h
   refine ⟨ThirdTenure.path h, ThirdTenure.opened h, start, ThirdTenure.tenure h,
-    fun _ later => (ThirdTenure.predecessor h later).2.2.1, ?_⟩
+    ?_, ?_⟩
+  · intro t later
+    rw [← unchanged (controlState row boundary b suffix 22)]
+    exact (ThirdTenure.predecessor h later).2.2.1
   intro first data a z
   have room := (_root_.Logkeeper.RecurringPublication.pairRoom 3 22 49).mpr (by decide)
   obtain ⟨one, active, _⟩ := ThirdTenure.packet start first room.1
@@ -225,7 +302,7 @@ open Compose
 open Compose.SuccessorClaim.RegisterHistory (initial secondTurn thirdTurn lineage)
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 /-- One register origin fixes both turns. The caller supplies the recovered
 follower and its journal binding, ticket room and private delivery. A local
 keeper report by itself identifies neither a database nor a recipient. -/
@@ -268,6 +345,7 @@ theorem claim {A V : Type} [DecidableEq (Database.Slot A)]
   refine Eq.trans ?_ journal.symm
   apply List.map_congr_left
   intro i mem
+  rw [← unchanged (controlState row boundary b suffix 22)]
   exact (ThirdTenure.anchor h (by decide : 18 < 22)).2.2.2 (i+1) (List.mem_range.mp mem)
 
 end RTDB.System.Multi.PublicationReentry
