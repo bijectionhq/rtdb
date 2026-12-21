@@ -208,7 +208,13 @@ Each operation contributes the signed difference by group to the ordered crossin
 At limit ten, replacing eleven by four refuses at the first put while replacing nine by four fits from zero.
 Settlement uses the same addresses, now comparing opening to final by owner, and persists no additional index.
 For a fixed schema and placement, the address and group maps take logarithmic lookup time per effect plus one opening scan per touched address.
-The plan retains two row images per address and one step per nonzero operation and group until the decision.
+The plan retains two row images per address and the running signed change and extrema per group, including zero.
+For each positive refusable change, subtract the cumulative change from that operation’s maximum.
+Only a strictly lower opening ceiling can become a new first crossing, as in `Compose.Physical.escrow_first_record`.
+Binary search finds the first ceiling below the opening in logarithmic time after both extrema fit.
+A named fit group needs no attribution list.
+Other groups retain every positive site and ordinal for the receipt, even after a crossing.
+Both lists can grow linearly in positive changes, while a run of refunds adds no entries.
 Declaration changes can scan the active maps, and reclaim can still visit every listed owner.
 The ledger retains one credit per negative owner and one block per outstanding grant.
 Failure before append discards the proposed movements together with the application writes.
@@ -226,7 +232,7 @@ Cleared `CapacityExceeded.exact_bound` reports the persisted exact mode.
 `SubmitReply.refusal_site` identifies the selected arm.
 `CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
 `CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.
-The judge omits overwritten effects, zero-net rows and net refunds.
+The judge includes a positive operation even if a later overwrite or refund cancels it.
 `CapacityExceeded.first_crossing` records the first mutation whose cumulative signed effect on the refused group exceeds the available headroom at judgement, and includes that headroom.
 The prefix follows the selected arm's submitted order after any successful condition's adds, including temporary spends and later refunds.
 A cleared group's prefix crossing refuses the arm even when the final net debit fits or the group disappears from the final overlay.

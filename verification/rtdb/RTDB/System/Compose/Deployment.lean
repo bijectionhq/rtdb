@@ -552,6 +552,40 @@ theorem escrow_replace_crosses (table : Core.TableRef) (time : Core.Time) (span 
   · intro exceeds
     exact ⟨_, rfl, by omega, exceeds.2⟩
 
+/-- Each positive refusable step contributes (limit minus signed prefix, ordinal).
+A previous step that fit bounds the opening for the rest of the search. -/
+def escrowRecords (best : Int) : List (Int × Nat) → List (Int × Nat)
+  | [] => []
+  | step :: rest =>
+    if step.1 < best then step :: escrowRecords step.1 rest else escrowRecords best rest
+
+theorem escrow_first_record (opening best : Int) (fits : opening ≤ best)
+    (steps : List (Int × Nat)) :
+    (escrowRecords best steps).find? (fun step => decide (step.1 < opening)) =
+      steps.find? (fun step => decide (step.1 < opening)) := by
+  induction steps generalizing best with
+  | nil => rfl
+  | cons step rest ih =>
+    by_cases tighter : step.1 < best
+    · by_cases crossed : step.1 < opening
+      · simp [escrowRecords, tighter, List.find?, crossed]
+      · simp [escrowRecords, tighter, List.find?, crossed, ih step.1 (by omega)]
+    · have safe : ¬ step.1 < opening := by omega
+      simp [escrowRecords, tighter, List.find?, safe, ih best fits]
+
+/-- A replacement supplies the ceiling from the same signed change as the physical edit. -/
+theorem escrow_replace_ceiling (table : Core.TableRef) (time : Core.Time) (span : Core.Span)
+    (live : span.mem time) (units : V → Int) (rows : List (Core.Iid × V))
+    (iid : Core.Iid) (value : V) (limit opening : Int) :
+    let old := escrowTotal units (rows.filter (fun r => decide (r.1 = iid)))
+    let prefix := escrowTotal units rows - opening - old + units value
+    (∃ next, (escrowEdit table time rows (.put table iid span value)).map (escrowTotal units) =
+      some next ∧ escrowTotal units rows < next ∧ limit < next) ↔
+      old < units value ∧ limit - prefix < opening := by
+  dsimp only
+  rw [escrow_replace_crosses table time span live units rows iid value limit]
+  omega
+
 /-- The signed split written by judge_bound includes the minimum Int64.
 Spending a credit and then deleting that charge cannot mint headroom. -/
 theorem escrow_signed_split (spent credit delta : Int) :

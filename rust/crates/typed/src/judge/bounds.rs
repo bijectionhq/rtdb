@@ -259,49 +259,29 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) branch: Branch,
 }
 
-#[derive(Clone, Copy)]
-struct DebitStep {
-    order: usize,
-    site: SubmitSite,
-    ordinal: u32,
-    delta: i128,
-    disposition: BoundDisposition,
-    max: u64,
-}
-
 struct GroupPlan {
     key: BoundKey,
     group: BoundGroup,
     fresh: bool,
-    steps: Vec<DebitStep>,
+    opening_max: Option<u64>,
+    prefix: Prefix,
+    contributors: Vec<(SubmitSite, u32)>,
 }
 
 impl GroupPlan {
     fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
-        if self.steps.is_empty() {
-            return Ok(None);
-        }
-        let max = self.steps[0].max;
-        let mut state = Held::new(max, self.fresh);
-        let exposure = state.exposure(view, &self.key)?;
-        i64::try_from(exposure).map_err(|_| Refusal::EvidenceUnavailable)?;
-        let mut prefix = Prefix::default();
-        let mut first = None;
-        for step in &self.steps {
-            if prefix.judge(exposure, step.max, step.delta, step.disposition).ok_or(Refusal::EvidenceUnavailable)?
-                && first.is_none()
-            {
-                first = Some(Denial {
-                    order: step.order,
-                    full: exposure >= i128::from(step.max),
-                    crossing: BoundCrossing {
-                        site: step.site, mutation_index: step.ordinal, headroom: u64::try_from((i128::from(step.max) - exposure).max(0))
-                            .map_err(|_| Refusal::EvidenceUnavailable)?,
-                    },
-                });
-            }
-        }
-        Ok(first)
+        let Some(max) = self.opening_max else { return Ok(None) };
+        let exposure = Held::new(max, self.fresh).exposure(view, &self.key)?;
+        let Some(step) = self.prefix.first(exposure)? else { return Ok(None) };
+        Ok(Some(Denial {
+            order: step.order,
+            full: exposure >= i128::from(step.max),
+            crossing: BoundCrossing {
+                site: step.site, mutation_index: step.ordinal,
+                headroom: u64::try_from((i128::from(step.max) - exposure).max(0))
+                    .map_err(|_| Refusal::EvidenceUnavailable)?,
+            },
+        }))
     }
 }
 
@@ -390,7 +370,9 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                         };
                         let fresh = self.overlay.fresh.contains(changed)
                             || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
-                        self.groups.push(GroupPlan { key, group, fresh, steps: Vec::new() });
+                        self.groups.push(GroupPlan {
+                            key, group, fresh, opening_max: None, prefix: Prefix::default(), contributors: Vec::new(),
+                        });
                         self.groups.len() - 1
                     });
                     let (delta, _) = deltas.entry(index).or_insert((0i128, total.bound.max));
@@ -414,7 +396,12 @@ impl<'v, V: Predecessor> Plan<'v, V> {
                 }
                 BoundDisposition::OweDebt
             };
-            group.steps.push(DebitStep { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())?, delta, disposition, max });
+            let ordinal = u32::try_from(ordinal).map_err(|_| invalid())?;
+            group.opening_max.get_or_insert(max);
+            group.prefix.record(max, delta, disposition, order, site, ordinal).ok_or(Refusal::EvidenceUnavailable)?;
+            if delta > 0 && !self.fit_keys.contains(&group.key) {
+                group.contributors.push((site, ordinal));
+            }
         }
         Ok(())
     }
@@ -591,10 +578,10 @@ pub(super) fn spend<V: Predecessor>(
     if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
     if let Some((group, denial)) = earliest {
         let mut contributors = BoundContributors::default();
-        for step in group.steps.iter().filter(|step| step.delta > 0) {
-            match step.site {
-                SubmitSite::Condition => { contributors.condition_adds.insert(step.ordinal); }
-                SubmitSite::Primary | SubmitSite::Alternative => { contributors.mutations.insert(step.ordinal); }
+        for &(site, ordinal) in &group.contributors {
+            match site {
+                SubmitSite::Condition => { contributors.condition_adds.insert(ordinal); }
+                SubmitSite::Primary | SubmitSite::Alternative => { contributors.mutations.insert(ordinal); }
             }
         }
         let exact = reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;

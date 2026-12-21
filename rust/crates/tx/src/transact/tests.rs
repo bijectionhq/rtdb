@@ -1915,7 +1915,7 @@ async fn lost_debit_and_refund_replies_cannot_move_the_replayed_balance_again() 
     assert_eq!(returned.outcome, Outcome::Then);
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
-        for (request, receipt) in [(&debit, &paid), (&refund, &returned)] {
+        for (request, receipt) in [(&refund, &returned), (&debit, &paid), (&refund, &returned)] {
             let mut budget = read_admission(4 << 20)?;
             let keys = owner.read_keys(request, None);
             let reads = prefetch(owner.head(), &seats.buffers, &keys, owner.cut(), &mut budget).await?;

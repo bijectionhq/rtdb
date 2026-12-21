@@ -1,25 +1,48 @@
-use crate::submit::BoundDisposition;
+use crate::submit::{BoundDisposition, SubmitSite};
 
-/// Exact ordered stock at one authenticated predecessor.
-/// The prefix is signed so credits must clear any existing deficit before a refusable debit fits.
-#[derive(Clone, Copy, Default)]
+/// The greatest opening exposure that still fits at this particular debit.
+pub(super) struct Candidate {
+    pub(super) ceiling: i128,
+    pub(super) order: usize,
+    pub(super) site: SubmitSite,
+    pub(super) ordinal: u32,
+    pub(super) max: u64,
+}
+
+/// Summarize before opening the ledger so named groups still take precedence.
+/// Extrema include zero (the opening itself) and every non-refusable movement.
+#[derive(Default)]
 pub(super) struct Prefix {
     delta: i128,
+    low: i128,
+    high: i128,
+    candidates: Vec<Candidate>,
 }
 
 impl Prefix {
-    /// Returns whether this operation crosses the current declaration's maximum.
-    pub(super) fn judge(
-        &mut self, exposure: i128, max: u64, delta: i128, disposition: BoundDisposition,
-    ) -> Option<bool> {
-        let next = self.delta.checked_add(delta)?;
-        let ordered = exposure.checked_add(next)?;
-        if i64::try_from(ordered).is_err() {
-            return None;
+    pub(super) fn record(
+        &mut self, max: u64, delta: i128, disposition: BoundDisposition, order: usize, site: SubmitSite, ordinal: u32,
+    ) -> Option<()> {
+        self.delta = self.delta.checked_add(delta)?;
+        self.low = self.low.min(self.delta);
+        self.high = self.high.max(self.delta);
+        if delta > 0 && disposition == BoundDisposition::Refuse {
+            let ceiling = i128::from(max).checked_sub(self.delta)?;
+            // An opening above a previous, tighter ceiling already failed there.
+            if self.candidates.last().is_none_or(|last| ceiling < last.ceiling) {
+                self.candidates.push(Candidate { ceiling, order, site, ordinal, max });
+            }
         }
-        let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered > i128::from(max);
-        self.delta = next;
-        Some(crossing)
+        Some(())
+    }
+
+    pub(super) fn first(&self, exposure: i128) -> Result<Option<&Candidate>, crate::submit::Refusal> {
+        for delta in [self.low, self.high] {
+            exposure.checked_add(delta).and_then(|value| i64::try_from(value).ok())
+                .ok_or(crate::submit::Refusal::EvidenceUnavailable)?;
+        }
+        let index = self.candidates.partition_point(|step| exposure <= step.ceiling);
+        Ok(self.candidates.get(index))
     }
 }
 
@@ -29,38 +52,30 @@ mod tests {
     use BoundDisposition::{OweDebt, Refuse};
 
     #[test]
-    fn signed_deficit_and_actual_positive_delta_determine_crossing() {
-        for (credit, crosses) in [(-3, true), (-6, false)] {
-            let mut prefix = Prefix::default();
-            assert_eq!(prefix.judge(15, 10, credit, Refuse), Some(false));
-            assert_eq!(prefix.judge(15, 10, 1, Refuse), Some(crosses));
+    fn first_crossing_depends_on_opening_and_each_declarations_limit() {
+        let mut prefix = Prefix::default();
+        for (i, (max, delta, disposition)) in [
+            (10, -3, OweDebt), (10, 1, Refuse), (10, -1, OweDebt), (10, 1, Refuse),
+            (20, 2, Refuse), (8, 1, Refuse), (8, -1, OweDebt),
+        ].into_iter().enumerate() {
+            prefix.record(max, delta, disposition, i, SubmitSite::Primary, i as u32).unwrap();
         }
+        assert_eq!(prefix.candidates.len(), 2);
+        assert_eq!(prefix.first(15).unwrap().unwrap().order, 1);
+        assert_eq!(prefix.first(12).unwrap().unwrap().order, 5);
+        assert!(prefix.first(7).unwrap().is_none());
     }
 
     #[test]
-    fn a_later_cancellation_cannot_erase_an_earlier_crossing() {
+    fn debt_and_later_cancellation_do_not_hide_a_crossing_or_overflow() {
         let mut prefix = Prefix::default();
-        assert_eq!(prefix.judge(0, 10, 11, Refuse), Some(true));
-        assert_eq!(prefix.judge(0, 10, -11, Refuse), Some(false));
-    }
-
-    #[test]
-    fn admitted_debt_counts_toward_the_next_refusable_debit() {
-        let mut prefix = Prefix::default();
-        assert_eq!(prefix.judge(0, 10, 12, OweDebt), Some(false));
-        assert_eq!(prefix.judge(0, 10, 1, Refuse), Some(true));
-        let mut prefix = Prefix::default();
-        assert_eq!(prefix.judge(0, 10, 12, OweDebt), Some(false));
-        assert_eq!(prefix.judge(0, 10, -3, Refuse), Some(false));
-        assert_eq!(prefix.judge(0, 10, 1, Refuse), Some(false));
-    }
-
-    #[test]
-    fn an_unrepresentable_prefix_has_no_capacity_outcome() {
-        let mut prefix = Prefix::default();
-        assert_eq!(prefix.judge(i128::from(u64::MAX), 10, i128::MAX, OweDebt), None);
-        assert_eq!(prefix.judge(i128::from(i64::MAX), 10, 1, OweDebt), None);
-        assert_eq!(prefix.judge(i128::from(i64::MIN), 10, -1, Refuse), None);
-        assert_eq!(prefix.judge(0, 10, 10, Refuse), Some(false));
+        prefix.record(10, 12, OweDebt, 0, SubmitSite::Condition, 0).unwrap();
+        prefix.record(10, 1, Refuse, 1, SubmitSite::Primary, 0).unwrap();
+        prefix.record(10, -13, OweDebt, 2, SubmitSite::Primary, 1).unwrap();
+        assert_eq!(prefix.first(0).unwrap().unwrap().order, 1);
+        assert!(prefix.first(i128::from(i64::MAX) - 12).is_err());
+        assert!(prefix.first(i128::from(i64::MIN) - 1).is_err());
+        prefix.record(10, -1, OweDebt, 3, SubmitSite::Primary, 2).unwrap();
+        assert!(prefix.first(i128::from(i64::MIN)).is_err());
     }
 }
