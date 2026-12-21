@@ -974,7 +974,8 @@ It does not establish byte-codec correctness, the authenticity of ledger observa
 The maintained [caller bindings](shells/native-decisions.json) include [opening](shells/boundary-basis.json) and [publication](shells/staged-publication.json).
 The [mutations](shell_tests/native_decisions.py) exercise source substitutions.
 These are textual constraints on Rust callers.
-Only the registered scalar definitions have a Verus postcondition and a generated-term equivalence in the [fold area](link/areas/fold/Equivalences.lean).
+The [fold area](link/areas/fold/Equivalences.lean) links the registered scalar contracts to Lean.
+The [checkpoint scan](../../rust/crates/tx/src/replay/checkpoint.rs) has a separate Verus proof against two backwards searches.
 
 ### From a packet to an applied cut
 
@@ -1041,6 +1042,15 @@ The history in `hidden_basis` ends in a gap that conceals the retained descripto
 The independent pairs in `two_descriptors` require an injection from the product of descriptor domains into any adequate representation, even at colliding anchor positions.
 This last bound applies to the stated family of decoded inputs.
 It establishes neither reachability of every pair on a live writer nor a byte count for compressed storage.
+
+`Committed::open` supplies the positive retained floor's checked predecessor, the requested end and the full decoded frame slice to `checkpoint::select`.
+This passive scan retains at most two publication descriptors between iterations.
+The decoded frame buffer is separate.
+Verus checks the production loop and its basis transfer against `last` for the image and exact predecessor.
+For a total decoder matching the supplied projection, success means every frame decoded and failure returns the first decoder error.
+The [composition harness](../verus/fold/journal_checkpoint.rs) uses arbitrary descriptor values across an intervening gap, a delayed announcement and a later ineligible image.
+The Verus proof assumes the projection of each frame into a checked announcement, absence or error.
+The connection from that projection to the Lean input, the caller's field selection and admission-map installation, the native section codec and the storage effects still require refinement.
 
 `LedgerProtects.admitted` derives the trim inequality from `active_recovery_survives_trim`.
 `System.Execution.selected_recovery_from_execution` supplies the exact selected page, object presence and open keys at matched ledger and journal coordinates.

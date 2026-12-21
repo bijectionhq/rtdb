@@ -3141,7 +3141,7 @@ class WriterShellTests(ShellCase):
     def test_a_trimmed_replay_requires_a_root_or_the_adjacent_fork_basis(self):
         law = "a trimmed prefix needs a published root or a fork basis at its floor"
         for original, mutants in (
-            ("let root = publications.last().cloned().map", ("let root = publications.first().cloned().map",)),
+            ("at: Lsn(image.anchor)", ("at: end",)),
             ("decoded.first().filter(|first| first.at == floor)", ("decoded.first()",)),
             ("fork.catalog().through.0.checked_add(1) == Some(floor.0)", ("true",)),
             ("if root.is_none() && forked.is_none() && floor != Lsn(1) {",

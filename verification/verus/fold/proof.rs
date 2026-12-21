@@ -10,6 +10,9 @@ mod ready;
 #[path = "../../../rust/crates/log/src/segment_log/replay_order.rs"]
 mod replay_order;
 
+#[path = "../../../rust/crates/tx/src/replay/checkpoint.rs"]
+mod checkpoint;
+
 mod journal_checkpoint;
 
 mod journal_pages;

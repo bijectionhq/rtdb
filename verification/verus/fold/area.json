@@ -1,13 +1,19 @@
 {
-  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, and the Multi journal replay cut, contiguity and trim rules.",
+  "summary": "Intake ordering, the SHARD-v1 acknowledgement and readiness models, and the Multi journal replay cut, checkpoint scan, contiguity and trim rules.",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs"
+  ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::ack::may_acknowledge": "verification/verus/fold/ack.rs",
+    "proof::checkpoint::into_basis": "rust/crates/tx/src/replay/checkpoint.rs",
+    "proof::checkpoint::select": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
     "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::independent_admission_basis": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
@@ -32,6 +38,108 @@
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs"
   },
   "controls": {
+    "checkpoint_filters_by_announcement": {
+      "defect": "Exclude an image whose announcement is beyond the requested head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Ok(Some(Announcement { through, at, root })) if through <= target",
+          "replace": "Ok(Some(Announcement { through, at, root })) if at <= target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "checkpoint_searches_past_a_gap": {
+      "defect": "Fall back to the previous image after a stale eligible publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Scan::Gap(if predecessor < target { into_basis(state) } else { None })",
+          "replace": "state"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "checkpoint_forgets_hidden_basis": {
+      "defect": "Dispose of a basis that a later eligible image can still use.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Scan::Gap(if predecessor < target { into_basis(state) } else { None })",
+          "replace": "Scan::Gap(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "checkpoint_substitutes_a_later_image": {
+      "defect": "Replace the predecessor admission basis with the last image.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "        Scan::Later(_, saved) => saved,\n    }\n}\n\n/// Visit",
+          "replace": "        Scan::Later(image, _) => Some(image.root),\n    }\n}\n\n/// Visit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "into_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "checkpoint_advances_to_a_future_announcement": {
+      "defect": "Use a future announcement position in place of its image cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "anchor: if before_publish { through } else { at }",
+          "replace": "anchor: at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "checkpoint_accepts_a_partial_decode": {
+      "defect": "Install a prefix before a malformed retained announcement.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "find": "Err(error) => return Err(error),",
+          "replace": "Err(_) => return Ok(state),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "acknowledges_a_version_without_a_record": {
       "defect": "A receipt version below the stream map's offset, which names no record, is acknowledged.",
       "mutate": [
@@ -201,6 +309,11 @@
           "file": "verification/verus/fold/journal_pages.rs",
           "function": "trim_and_open_leave_no_hole",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/replay/checkpoint.rs",
+          "function": "select",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

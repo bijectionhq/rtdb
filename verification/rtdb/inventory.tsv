@@ -2132,6 +2132,8 @@ verification/verus/pin_budget/proof.rs	pin_budget	verus	retire	r-w4-query	moved 
 rust/crates/fold-persisted/src/live/boundary.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay [rtdb-fold-persisted]	design	active
 rust/crates/fold-persisted/src/live/state/index.rs	segment_boundary	verus	keep	r-w2-fold	Caller projects the completed and absorbed transaction keys	design	active
 rust/crates/tx/src/replay.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the exact optional version on fresh boundary replay	design	active
+rust/crates/tx/src/replay.rs	fold	verus	keep	r-w2-fold	Caller projects retained frame announcements for the checkpoint scan and reopens the prior admission basis	design	active
+rust/crates/tx/src/replay/checkpoint.rs	fold	verus	keep	r-w2-fold	Production scan selects the last eligible image and exact predecessor or the first decoder error (Recovery.Cover.Opening)	design	active
 rust/crates/writer/src/pipeline/flush.rs	segment_boundary	verus	keep	r-w2-fold	Caller records the live boundary version	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active

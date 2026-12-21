@@ -1150,3 +1150,8 @@ Written, not run (no cargo, no terraform under the owner rule):
   Written and unrun: `cd rust/release && python3 -I -B -m unittest test_upstream_evidence test_manifest`.
   The release-manifest job's new anonymous `git fetch --depth=1` of the locked Logkeeper commit has not run; no Logkeeper `verification/verus/<area>/evidence.json` exists yet, so a manifest assembled today records every assumption `absent` (or `unknown` without `--logkeeper-git`).
   A `current` assumption shows only that Logkeeper's committed record matches the linked bytes; the record's `premises` remain RTDB caller obligations, and its `unchecked` entries are not carried into the manifest.
+- refactor(recovery): select checkpoint and admission basis in one verified scan.
+  The Verus fold area covered the production selector and basis transfer.
+  The native cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::checkpoint::tests` and `cargo test --locked -p rtdb-tx --lib a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions`).
+  The caller bindings and mutations in `native-decisions`, `retained-trust-predecessor` and `multi-replay` await the shell pass.
+  No proof here authenticates the frame decoder or installs a catalog object.

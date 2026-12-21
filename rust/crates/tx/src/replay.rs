@@ -43,6 +43,8 @@ use rtdb_history::{admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory}
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
+mod checkpoint;
+
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
     Extension { at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: Box<Committed> },
@@ -404,15 +406,16 @@ impl RetainedAdmissions {
     // A publication beyond the requested end is represented at its covered cut.
     // That position can also be the real publication position of the floor basis.
     async fn open(
-        basis: &RootPublished, selected: &RootPublish, head: &HeadState, catalogs: &Catalogs,
+        database: Uuid, basis: &RootPublish, selected: &RootPublish, head: &HeadState, catalogs: &Catalogs,
     ) -> Result<Self> {
-        let map = if &basis.root_publish == selected {
+        let map = if basis == selected {
             head.meta.admitted_schemas().clone()
         } else {
-            rtdb_fold_persisted::catalog::roots::open(basis.root, &basis.root_publish, catalogs).await?
+            let object = rtdb_fold_persisted::catalog::roots::root(database, basis);
+            rtdb_fold_persisted::catalog::roots::open(object, basis, catalogs).await?
                 .meta.admitted_schemas().clone()
         };
-        Ok(Self::new(map, basis.root_publish.chain))
+        Ok(Self::new(map, basis.chain))
     }
 
     fn advance(
@@ -1068,40 +1071,37 @@ impl Committed {
             Ok((entry, charge, opening))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
-        let publications = decoded.iter().filter_map(|frame| {
+        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
+        let scan = checkpoint::select(&decoded, predecessor.0, end.0, |frame| {
             let entry = &frame.entry.0;
-            entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()
-                .transpose().map(|result| result.and_then(|published| {
-                    let root_publish = published.0;
-                    if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1
-                        || root_publish.through.0 >= frame.at.0
-                        || entry.coordinates.version(Lsn(root_publish.through.0))? != root_publish.frontier
-                    {
-                        return Err(invalid("The retained frame is not an exact catalog publication"));
-                    }
-                    Ok(RootPublished {
-                        at: frame.at,
-                        root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &root_publish),
-                        root_publish,
-                    })
-                }))
-        }).collect::<Result<Vec<_>>>().map_err(|error| ReplayError::failed(error, None))?;
+            let Some(published) = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?
+                else { return Ok(None); };
+            let root = published.0;
+            if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1
+                || root.through.0 >= frame.at.0
+                || entry.coordinates.version(Lsn(root.through.0))? != root.frontier
+            {
+                return Err(invalid("The retained frame is not an exact catalog publication"));
+            }
+            Ok(Some(checkpoint::Announcement { through: root.through.0, at: frame.at.0, root }))
+        }).map_err(|error| ReplayError::failed(error, None))?;
+        let (selected, earlier) = match scan {
+            checkpoint::Scan::Empty => (None, None),
+            checkpoint::Scan::Gap(_) => return Err(ReplayError::failed(no_retained_admission_basis(), None)),
+            checkpoint::Scan::Exact(image) => (Some(image), None),
+            checkpoint::Scan::Later(image, basis) => (Some(image), basis),
+        };
+        let before_publish = selected.as_ref().is_some_and(|image| image.before_publish);
+        let root = selected.map(|image| RootPublished {
+            at: Lsn(image.anchor),
+            root: rtdb_fold_persisted::catalog::roots::root(db_log.database, &image.root),
+            root_publish: image.root,
+        });
         decoded.retain(|frame| frame.at <= end);
         let retained_end = match retained_end {
             RetainedEnd::Extension { at, .. } if at > end => RetainedEnd::Complete,
             retained_end => retained_end,
         };
-        let publications: Vec<_> = publications.into_iter().filter(|publication| publication.root_publish.through.0 <= end.0).collect();
-        // A root published after `end` is its root object at its cut's tip: its publication is not yet applied.
-        let before_publish = publications.last().is_some_and(|root| root.at > end);
-        let root = publications.last().cloned().map(|root| match before_publish {
-            true => RootPublished { at: Lsn(root.root_publish.through.0), ..root },
-            false => root,
-        });
-        let predecessor = Lsn(floor.0.checked_sub(1).ok_or_else(|| ReplayError::failed(no_retained_admission_basis(), None))?);
-        if root.as_ref().is_some_and(|root| !replay_order::admits_checkpoint(predecessor.0, root.root_publish.through.0)) {
-            return Err(ReplayError::failed(no_retained_admission_basis(), None));
-        }
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
         let forked = decoded.first().filter(|first| first.at == floor).and_then(|first| first.entry.0.fork)
@@ -1144,10 +1144,11 @@ impl Committed {
             },
         };
         let opened_root = imported.as_ref().and_then(|cold| cold.imported()).map(imported_root);
-        let exact_basis = publications.iter().rev().find(|publication| publication.root_publish.through.0 == predecessor.0);
+        let exact_basis = earlier.as_ref().or_else(|| root.as_ref().map(|image| &image.root_publish)
+            .filter(|publish| publish.through.0 == predecessor.0));
         let mut covered = match (&root, exact_basis) {
             (Some(root), Some(basis)) => Some(
-                RetainedAdmissions::open(basis, &root.root_publish, &head, catalogs).await
+                RetainedAdmissions::open(db_log.database, basis, &root.root_publish, &head, catalogs).await
                     .map_err(|error| ReplayError::failed(error, None))?,
             ),
             (Some(_), None) if predecessor == Lsn(0) && forked.is_none() => Some(RetainedAdmissions::new(
@@ -2246,8 +2247,7 @@ mod schema_admission_tests {
 
     #[tokio::test]
     async fn a_future_root_at_the_basis_publication_position_cannot_supply_missing_admissions() -> Result<()> {
-        use super::{RetainedAdmissions, RootPublished};
-        use logkeeper_contract::Lsn;
+        use super::{RetainedAdmissions, checkpoint};
         use rtdb_catalog::publish::RootPublish;
         use rtdb_value::{coord::Version, timestamp::Timestamp};
         use uuid::Uuid;
@@ -2260,14 +2260,16 @@ mod schema_admission_tests {
             chain: [through as u8; 32], fold: [2; 32], t_through: Timestamp::MIN,
             reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
         };
-        let basis = publish(10);
-        let missing = RootPublished {
-            at: Lsn(12), root: rtdb_fold_persisted::catalog::roots::root(db, &basis), root_publish: basis,
-        };
-        let future = publish(missing.at.0);
-        assert!(RetainedAdmissions::open(&missing, &future, &head, &catalogs).await.is_err());
-        let same = RetainedAdmissions::open(&missing, &missing.root_publish, &head, &catalogs).await?;
-        same.confirm(head.meta.admitted_schemas(), &missing.root_publish.chain)
+        let scan = checkpoint::select(&[(10, 12), (12, 14)], 10, 13, |&(through, at)| -> Result<_> {
+            Ok(Some(checkpoint::Announcement { through, at, root: publish(through) }))
+        })?;
+        let checkpoint::Scan::Later(image, Some(missing)) = scan else { panic!("missing predecessor basis"); };
+        assert!(image.before_publish);
+        assert_eq!(image.anchor, 12);
+        assert_eq!(missing.through.0, 10);
+        assert!(RetainedAdmissions::open(db, &missing, &image.root, &head, &catalogs).await.is_err());
+        let same = RetainedAdmissions::open(db, &missing, &missing, &head, &catalogs).await?;
+        same.confirm(head.meta.admitted_schemas(), &missing.chain)
     }
 
     #[tokio::test]

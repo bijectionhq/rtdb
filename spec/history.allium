@@ -83,6 +83,11 @@
 -- The replay fold uses the checked observation and never issues an application receipt for it.
 -- For an overlapping retained suffix the checkpoint map cannot substitute for the map before a retained frame.
 -- Startup uses the authenticated map at the physical floor predecessor and reconciles the ordered map and original chain at the nominated root's cut.
+-- Validate retained announcements in delivery order, including ones whose cuts exceed the requested end.
+-- Choose the last image whose physical cut is at or below that end.
+-- A chosen cut below the floor predecessor refuses opening even when an earlier eligible image would have covered it.
+-- Keep the last exact predecessor descriptor independently of a later image while another usable cut can still arrive.
+-- An exact image supplies its own admission basis.
 -- A publication beyond the read end opens at its covered cut, which can equal an earlier publication position.
 -- Reuse the opened admission map only for the same RootPublish, otherwise open the predecessor basis independently and refuse if unavailable.
 -- An active segment drop keeps a published admission basis at the next retained floor's predecessor.
