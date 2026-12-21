@@ -77,10 +77,24 @@ def reopen (read : Opened store ref) (visited : D → Prop)
     (retained (pages := store.pages) (visited := visited) live).trans read.available,
     read.checked, read.canonical, read.decoded⟩
 
-private def republish (pub : Published line src store i cut s ref) (visited : D → Prop) :
+/-- A sweep restricts lookups and pages, leaving the elected register and
+its complete publication evidence unchanged. No new election occurs. -/
+def republish (pub : Published line src store i cut s ref) (visited : D → Prop) :
     Published line src (during store src.db cut visited) i cut s ref :=
   ⟨⟨pub.cp, pub.verified, pub.through, pub.frontier, pub.mapped, pub.mask, pub.raised,
     pub.bounded, pub.park, pub.emitted, pub.canonical, pub.encoded, pub.registered⟩, pub.won⟩
+
+theorem bindingDuring (binding : Binding store) (db cut : Nat) (visited : D → Prop) :
+    Binding (during store db cut visited) :=
+  ⟨binding.header, binding.catalog⟩
+
+/-- Every successful read from the partially swept store yields the
+elected material and receipts, including reads obtained independently
+of the original opening. -/
+theorem viewDuring (pub : Published line src store i cut s ref) (binding : Binding store)
+    (visited : D → Prop) (read : Opened (during store src.db cut visited) ref) :
+    read.view = (s.material, directory s.receipts) :=
+  (republish pub visited).opened (bindingDuring binding src.db cut visited) read
 
 structure Post (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V A)
     (store : Store A D) (i cut : Nat) (s : Image A) (ref : RootRef Nat D) : Prop where
@@ -123,12 +137,10 @@ theorem reclaim (pub : Published line src store i cut s ref) (binding : Binding 
   have atCut : ref.through = cut := (congrArg RootRef.through pub.emitted).trans pub.through
   have keep : ¬ (ref.db = src.db ∧ ref.through < cut) :=
     fun h => (Nat.ne_of_lt h.2) atCut
-  have valid (visited : D → Prop) : Binding (during store src.db cut visited) :=
-    ⟨binding.header, binding.catalog⟩
   let allPages : D → Prop := fun _ => True
   refine ⟨⟨pub, read, name, prior, head, permission, ?_, ?_, permission.handoff.floor⟩,
-    ⟨republish pub allPages⟩, valid allPages, ⟨reopen read allPages keep⟩, ?_,
-    fun r => (republish pub allPages).opened (valid allPages) r, ?_⟩
+    ⟨republish pub allPages⟩, bindingDuring binding src.db cut allPages, ⟨reopen read allPages keep⟩, ?_,
+    viewDuring pub binding allPages, ?_⟩
   · rw [permission.handoff.heldBound]
     exact Nat.not_le_of_lt permission.advance
   · intro p positive below
@@ -137,7 +149,7 @@ theorem reclaim (pub : Published line src store i cut s ref) (binding : Binding 
   · intro old same earlier
     simp [trimmed, during, surviving, same, earlier]
   · intro visited
-    exact ⟨reopen read visited keep, pub.opened binding read⟩
+    exact ⟨reopen read visited keep, viewDuring pub binding visited _⟩
 
 theorem fromWinner (pub : Published line src store i cut s ref) (binding : Binding store)
     (read : Opened store ref) (placement : Nat → Nat → D → Core.ObjectName)
