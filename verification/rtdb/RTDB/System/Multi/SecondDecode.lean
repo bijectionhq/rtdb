@@ -474,8 +474,8 @@ theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : Chain
   obtain ⟨_, held₃, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ top₃ ends₃ authentic₃
   obtain ⟨_, held₄, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ top₄ ends₄ authentic₄
   intro p lo hi
-  have cases : p = 14 ∨ p = 15 ∨ p = 16 ∨ p = 17 ∨ p = 18 ∨ p = 19 ∨ p = 20 := by omega
-  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  have window : p = 14 ∨ p = 15 ∨ p = 16 ∨ p = 17 ∨ p = 18 ∨ p = 19 ∨ p = 20 := by omega
+  rcases window with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp [held₃ 14 (by decide) (by decide), written.r14, Suffix.e14, control, project, Suffix.pages]
   · simp [held₃ 15 (by decide) (by decide), written.r15, Suffix.e15, control, project, Suffix.pages]
   · simp [held₃ 16 (by decide) (by decide), written.r16, Suffix.e16, control, project, Suffix.pages]
