@@ -539,7 +539,7 @@ async fn drive(
                     if !flight.is_empty() {
                         stage.start_preparing(|mut auth| {
                             let task = AbortOnDropHandle::new(tokio::spawn(async move {
-                                let prepared = auth.prepare(writes, 0).await;
+                                let prepared = auth.prepare(writes).await;
                                 (auth, prepared)
                             }));
                             Preparing { waiters, through, started: preparing_at, task }
@@ -547,7 +547,7 @@ async fn drive(
                         break;
                     }
                     let auth = stage.authority_mut().expect("Ready stage holds authority");
-                    let prepared = auth.prepare(writes, 0).await;
+                    let prepared = auth.prepare(writes).await;
                     tracing::debug!(target: "rtdb::writer::burst", database = %database.options.database,
                         through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth,
                         prepare_us = clock.now().duration_since(preparing_at).as_secs_f64() * 1_000_000.0);
@@ -3637,7 +3637,7 @@ mod tests {
         let auth = database.authority().unwrap();
         let accepted = {
             let mut authority = database.write_view().append_authority(auth.epoch).unwrap();
-            let Ok(appended) = authority.append(vec![write], 0).await else {
+            let Ok(appended) = authority.append(vec![write]).await else {
                 panic!("commit append failed");
             };
             appended.accepted

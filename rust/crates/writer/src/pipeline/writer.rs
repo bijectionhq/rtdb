@@ -3289,7 +3289,7 @@ impl Writes<'_> {
             write.entry.sections = sections;
             self.database.write_view().require_append_admitted(&write.entry)?;
             let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-            let Appended { accepted, restore_opening } = match authority.append(vec![write], 0).await {
+            let Appended { accepted, restore_opening } = match authority.append(vec![write]).await {
                 Ok(appended) => appended,
                 Err(error) => return Err(self.append_failed(error).await),
             };

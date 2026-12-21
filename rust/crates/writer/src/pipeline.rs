@@ -205,14 +205,14 @@ impl LogAppend {
 
 impl LogBudget {
     /// Compute the next budget without spending it until the whole group is prepared.
-    /// The reserve must fit alongside the sealed records but occupies no log position.
-    fn admit(self, mut charges: impl Iterator<Item = u64>, reserve: u64, append: LogAppend) -> Result<Self> {
+    /// Only the group's sealed records are charged: no extra headroom is reserved beyond the class ceiling.
+    fn admit(self, mut charges: impl Iterator<Item = u64>, append: LogAppend) -> Result<Self> {
         let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
             "The retained log needs a flush cut before accepting another append");
         let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
         if let Some(total) = self.byte_limit {
             let limit = append.limit(total, (total / 16).min(4_096));
-            if bytes.checked_add(reserve).is_none_or(|needed| needed > limit.saturating_sub(self.retained_bytes)) {
+            if bytes > limit.saturating_sub(self.retained_bytes) {
                 return Err(pressure());
             }
         }
@@ -222,16 +222,18 @@ impl LogBudget {
 }
 
 #[test]
-fn log_headroom_is_required_once_and_only_sealed_members_remain_charged() {
+fn log_headroom_charges_exactly_the_sealed_members_under_the_class_ceiling() {
     let budget = LogBudget { byte_limit: Some(100), retained_bytes: 40 };
-    let next = budget.admit([10, 20].into_iter(), 5, LogAppend::Client).unwrap();
+    let next = budget.admit([10, 20].into_iter(), LogAppend::Client).unwrap();
     assert_eq!(next.retained_bytes, 70);
-    assert!(budget.admit([10, 20].into_iter(), 6, LogAppend::Client).is_err());
-    assert!(next.admit([6].into_iter(), 0, LogAppend::Client).is_err());
-    assert_eq!(next.admit([5].into_iter(), 0, LogAppend::Client).unwrap().retained_bytes, 75);
-    assert!(budget.admit([u64::MAX, 1].into_iter(), 0, LogAppend::Client).is_err());
+    assert_eq!(budget.admit([10, 25].into_iter(), LogAppend::Client).unwrap().retained_bytes, 75);
+    assert!(budget.admit([10, 26].into_iter(), LogAppend::Client).is_err());
+    assert!(next.admit([6].into_iter(), LogAppend::Client).is_err());
+    assert_eq!(next.admit([5].into_iter(), LogAppend::Client).unwrap().retained_bytes, 75);
+    assert_eq!(next.admit([6].into_iter(), LogAppend::Control).unwrap().retained_bytes, 76);
+    assert!(budget.admit([u64::MAX, 1].into_iter(), LogAppend::Client).is_err());
     let unlimited = LogBudget { byte_limit: None, ..budget };
-    assert_eq!(unlimited.admit([1].into_iter(), 0, LogAppend::Client).unwrap().retained_bytes, 41);
+    assert_eq!(unlimited.admit([1].into_iter(), LogAppend::Client).unwrap().retained_bytes, 41);
 }
 
 struct Speculation {

@@ -73,8 +73,8 @@ fn hot_writer_commit_and_append_futures_stay_within_size_budgets() {
         &mut violations,
     );
     check_future_budget(
-        |(authority, writes, reserve): (&mut Authority, Vec<Append>, u64)| {
-            authority.prepare(writes, reserve)
+        |(authority, writes): (&mut Authority, Vec<Append>)| {
+            authority.prepare(writes)
         },
         "writer::append::Authority::prepare",
         8_192,

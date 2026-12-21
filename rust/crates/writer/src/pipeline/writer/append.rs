@@ -246,9 +246,8 @@ impl Authority {
     pub(in crate::pipeline) async fn append(
         &mut self,
         writes: Vec<Append>,
-        reserve: u64,
     ) -> std::result::Result<Appended, AttemptError> {
-        let mut batch = self.prepare(writes, reserve).await?;
+        let mut batch = self.prepare(writes).await?;
         loop {
             match self.send(batch, AppendKind::Other).await {
                 Sending::Sent(sent) => return sent.await.map_err(AppendFailed::into_error),
@@ -293,10 +292,9 @@ impl Authority {
     pub(in crate::pipeline) async fn prepare(
         &mut self,
         writes: Vec<Append>,
-        reserve: u64,
     ) -> std::result::Result<Prepared, AttemptError> {
         let before_next = self.next;
-        let result = self.prepare_inner(writes, reserve).await;
+        let result = self.prepare_inner(writes).await;
         if result.is_err() && let Some(seat) = self.db_log.seat() {
             seat.witnessed.discard_carried_above(Lsn(before_next.0.saturating_sub(1)));
         }
@@ -306,7 +304,6 @@ impl Authority {
     async fn prepare_inner(
         &mut self,
         writes: Vec<Append>,
-        reserve: u64,
     ) -> std::result::Result<Prepared, AttemptError> {
         use rtdb_fold_persisted::sections::TxBatch;
         use rtdb_value::schema::Schema;
@@ -466,7 +463,7 @@ impl Authority {
         };
         // A budget refusal is definite and unsent: nothing is claimed and the cursor and charge stay, so the writer may
         // reset locally instead of re-fencing.
-        let budget = self.budget.admit(record_charges(&records), reserve, append).map_err(AttemptError::BeforeAppend)?;
+        let budget = self.budget.admit(record_charges(&records), append).map_err(AttemptError::BeforeAppend)?;
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
             for write in &writes {
@@ -1019,16 +1016,7 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn commit_one(
         &mut self,
         writer_epoch: AppendAuthority,
-        write: Append,
-    ) -> Result<Vec<Receipt>> {
-        self.commit_one_reserving(writer_epoch, write, 0).await
-    }
-
-    pub(in crate::pipeline) async fn commit_one_reserving(
-        &mut self,
-        writer_epoch: AppendAuthority,
         mut write: Append,
-        reserve: u64,
     ) -> Result<Vec<Receipt>> {
         Box::pin(async move {
         write.materialize_entry()?;
@@ -1037,7 +1025,7 @@ impl Writes<'_> {
         }
         self.database.write_view().require_append_admitted(&write.entry)?;
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = match authority.append(vec![write], reserve).await {
+        let Appended { accepted, .. } = match authority.append(vec![write]).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
@@ -1054,7 +1042,7 @@ impl Writes<'_> {
             self.database.write_view().require_append_admitted(&write.entry)?;
         }
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = match authority.append(writes, 0).await {
+        let Appended { accepted, .. } = match authority.append(writes).await {
             Ok(appended) => appended,
             Err(error) => return Err(self.append_failed(error).await),
         };
@@ -1166,7 +1154,7 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let writes = (0..2).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare pair") };
+        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare pair") };
         let records = Arc::clone(&batch.records);
         let ceiling = batch.witness_ceiling;
         let Sending::Sent(pending) = authority.send(batch, AppendKind::Other).await else { panic!("send pair") };
@@ -1203,7 +1191,7 @@ mod tests {
         assert!(authority.runtime.parallel());
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let through = first.at;
-        assert!(authority.append(vec![first], 0).await.is_ok());
+        assert!(authority.append(vec![first]).await.is_ok());
 
         let replay = Arc::new(ReplaySeals {
             protection: authority.db_log.protection().unwrap(),
@@ -1212,7 +1200,7 @@ mod tests {
         });
         authority.db_log = authority.db_log.with_record_protection(replay.clone());
         let writes = (0..8).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare group") };
+        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group") };
         assert_eq!(batch.records.len(), 8);
         assert_eq!(batch.frame_digests.len(), 8);
         assert_eq!(batch.writes.len(), 8);
@@ -1258,7 +1246,7 @@ mod tests {
         if let Some(sections) = sections {
             write.entry.sections = sections;
         }
-        match authority.prepare(vec![write], 0).await {
+        match authority.prepare(vec![write]).await {
             Ok(_) => (held, Ok(authority.budget.retained_bytes)),
             Err(AttemptError::BeforeAppend(refusal)) => {
                 assert_eq!(authority.next, first);
@@ -1342,7 +1330,7 @@ mod tests {
         authority.budget.retained_bytes = 17;
         authority.census_fence_reader = Some(Arc::new(Unavailable));
         let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        assert!(matches!(authority.prepare(vec![write], 0).await, Err(AttemptError::BeforeAppend(_))));
+        assert!(matches!(authority.prepare(vec![write]).await, Err(AttemptError::BeforeAppend(_))));
         assert_eq!(authority.next, first);
         assert_eq!(authority.budget.retained_bytes, 17);
     }
@@ -1360,11 +1348,11 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         authority.budget.retained_bytes = 0;
-        let Ok(first) = authority.prepare(vec![first], 0).await else { panic!("prepare first") };
+        let Ok(first) = authority.prepare(vec![first]).await else { panic!("prepare first") };
         let prior = record_charges(&first.records).sum::<u64>();
         let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
         let writes = (0..4).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes, 4096).await else { panic!("prepare next") };
+        let Ok(batch) = authority.prepare(writes).await else { panic!("prepare next") };
         let records = Arc::clone(&batch.records);
         let digests = batch.frame_digests.clone();
         let batch = {
@@ -1442,10 +1430,10 @@ mod tests {
             let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
             let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
             let through = first.at;
-            assert!(authority.append(vec![first], 0).await.is_ok());
+            assert!(authority.append(vec![first]).await.is_ok());
 
             let writes = (0..group_size).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-            let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare group of {group_size}") };
+            let Ok(batch) = authority.prepare(writes).await else { panic!("prepare group of {group_size}") };
             assert_eq!(batch.records.len(), group_size);
             assert_eq!(batch.frame_digests.len(), group_size);
             assert_eq!(batch.writes.len(), group_size);
@@ -1476,7 +1464,7 @@ mod tests {
         while writer.state().head.0 < last {
             let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
             let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
-            let Ok(Appended { accepted, .. }) = authority.append(vec![write], 0).await else { panic!("append beacon") };
+            let Ok(Appended { accepted, .. }) = authority.append(vec![write]).await else { panic!("append beacon") };
             let (_, work) = writer.writes().publish_staged_with_evidence(epoch, accepted, true).await.unwrap();
             if work.is_some() {
                 deferred = work;
@@ -1499,7 +1487,7 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let at = write.at;
-        let Appended { accepted, .. } = authority.append(vec![write], 0).await.unwrap();
+        let Appended { accepted, .. } = authority.append(vec![write]).await.unwrap();
         let seat = writer.db_log.seat().unwrap().clone();
         drop(seat.writer.withdraw().await);
         assert!(writer.writes().publish_staged(epoch, accepted).await.is_err());
@@ -1516,7 +1504,7 @@ mod tests {
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let expected_next = Lsn(first.at.0 + 1);
-        let Ok(Appended { accepted, .. }) = authority.append(vec![first], 0).await else { panic!("append beacon") };
+        let Ok(Appended { accepted, .. }) = authority.append(vec![first]).await else { panic!("append beacon") };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
 
         authority.refresh_published(writer.write_view()).unwrap();
@@ -1533,7 +1521,7 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![first], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![first]).await else {
             panic!("append beacon")
         };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
@@ -1552,7 +1540,7 @@ mod tests {
         // An admit_before above safe_lo (even at raw_lo) must not be prematurely refused under max_ahead_us.
         let mut within_margin = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         within_margin.admit_before = Some(Timestamp(raw_lo));
-        let Ok(Appended { accepted, .. }) = authority.append(vec![within_margin], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![within_margin]).await else {
             panic!("append within max_ahead margin must succeed")
         };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
@@ -1562,7 +1550,7 @@ mod tests {
         let mut past_safe = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         past_safe.admit_before = Some(authority.witnessed_lower());
         assert!(matches!(
-            authority.prepare(vec![past_safe], 0).await,
+            authority.prepare(vec![past_safe]).await,
             Err(AttemptError::Local(ref err)) if err.code.name == crate::errors::SHARD_LATE_NAME
         ));
     }
@@ -1592,7 +1580,7 @@ mod tests {
         };
         let mut pin_write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
         pin_write.entry.sections = rtdb_history::Entry::single(&pin).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![pin_write], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![pin_write]).await else {
             panic!("append pin")
         };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
@@ -1608,7 +1596,7 @@ mod tests {
 
         // Subsequent commit folds the pending witness deterministically and still holds the pin.
         let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier]).await else {
             panic!("append carrier")
         };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
@@ -1672,7 +1660,7 @@ mod tests {
         let epoch = db.authority().unwrap();
         let write = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let mut authority = db.write_view().append_authority(epoch.epoch).unwrap();
-        let prepared = authority.prepare(vec![write], 0).await.unwrap_or_else(|_| panic!("prepare append"));
+        let prepared = authority.prepare(vec![write]).await.unwrap_or_else(|_| panic!("prepare append"));
         let Sending::Sent(mut sent) = authority.send(prepared, AppendKind::Submits).await else {
             panic!("expected sent submit claim");
         };
@@ -1704,7 +1692,7 @@ mod tests {
 
         cell.at(10_800_000);
         let seed = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![seed], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![seed]).await else {
             panic!("append seed");
         };
         writer.writes().publish_staged(epoch, accepted).await.unwrap();
@@ -1726,7 +1714,7 @@ mod tests {
         assert_eq!(predicted.as_micros(), 8_800_000);
 
         let carrier = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
-        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier], 0).await else {
+        let Ok(Appended { accepted, .. }) = authority.append(vec![carrier]).await else {
             panic!("append carrier");
         };
         assert_eq!(

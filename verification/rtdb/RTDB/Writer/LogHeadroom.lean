@@ -6,8 +6,8 @@ The writer's only reservation of native log bytes is `LogBudget::admit` with the
 (rust/crates/writer/src/pipeline/writer/append.rs).
 Quantities are bytes of one database: `T` is the keeper quota (`CellLimits::quota_bytes`),
 `r = min (T / 16) 4096`, and a sealed record charges `max 1 payload` bytes.
-Every production call requests no extra reserve, so a class admits a group exactly when the held stock
-plus the group's charge fits its ceiling.
+`LogBudget::admit` takes no argument beyond the charges and the class, so a class admits a group exactly when the
+held stock plus the group's charge fits its ceiling.
 Retained bytes fall only by a keeper trim below a published root, which needs flush-class appends.
 
 This is a byte budget per quota.

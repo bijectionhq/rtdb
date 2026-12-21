@@ -1556,7 +1556,7 @@ async fn a_retry_and_conflicting_body_wait_for_the_original_receipt() {
 
     let Staged { work, write, .. } = staged.pop_front().unwrap();
     let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
-    let Appended { accepted, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+    let Appended { accepted, .. } = authority.append(vec![write]).await.ok().unwrap();
     let receipts = writer.writes().publish_staged(authority.writer_epoch, accepted).await.unwrap();
     let [receipt]: [Receipt; 1] = receipts.try_into().unwrap();
     joined.answer(&writer, work, Ok(receipt)).await;
@@ -1609,7 +1609,7 @@ async fn retained_and_joined_conflicts_expose_only_the_callers_projected_receipt
     stage_batch(&mut writer, &mut staged, &mut joined, vec![original, joined_retry], &mut submission::SideRefresh::default()).await;
     let Staged { work, write, .. } = staged.pop_front().unwrap();
     let mut authority = writer.write_view().append_authority(write.entry.epoch).unwrap();
-    let Appended { accepted, .. } = authority.append(vec![write], 0).await.ok().unwrap();
+    let Appended { accepted, .. } = authority.append(vec![write]).await.ok().unwrap();
     let [receipt]: [Receipt; 1] = writer.writes().publish_staged(authority.writer_epoch, accepted)
         .await.unwrap().try_into().unwrap();
     let raw = receipt.basis.position();
