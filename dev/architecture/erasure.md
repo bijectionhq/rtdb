@@ -89,6 +89,7 @@ A new child costs one create or conditional replacement plus one identical-byte 
 Immutable pages encode zero for the floor so concurrent helpers freeze identical bytes across a floor advance.
 A new branch installs the observed floor in the child before appending under the parent tag.
 A lost race may leave a stricter child floor but cannot publish a stale cut.
+Filtered projection acquires the identity before writing any child file and the link checks the floor again.
 The permanent append precedes the helpable link edit, so interruption can leave an outstanding identity without a readable image.
 Only an installed matching link bypasses fresh admission, and disposal retains custody independently.
 A lost CAS reply leaves the new edge discoverable if it landed, and retry searches again without deleting anything.

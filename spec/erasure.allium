@@ -1037,6 +1037,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A retry of an existing birth, descendant admission, writer move, image import and erase publication require the same recorded medium.
 -- A regional replacement commissions its local domain independently of the source domain.
 -- A fork or declared-loss helper records a permanent parent and child identity before publishing either live index or the birth object.
+-- Filtered forks acquire that identity after resolving the exact cut and before projecting the first child file.
+-- An abandoned projection remains in historical scope even without a child link or birth object.
 -- The disposal hold also registers that identity before unlink.
 -- Split reservations are forks of the verified source, moves keep the database identity and router detachment never removes a custody edge.
 -- The create-only entry freezes the issuer and recursive custody closure, including a child released before the first observation.

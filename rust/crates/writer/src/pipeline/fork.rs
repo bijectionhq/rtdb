@@ -265,6 +265,9 @@ impl Forks<'_> {
         if cut != resolved {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must match the recorded parent cut"));
         }
+        rtdb_lineage::lineage::acquire_filtered_copy(
+            self.database.store.as_ref(), fork.parent, child, resolved.basis.position(),
+        ).await?;
         self.filtered_root(child, fork, &origin.parent, parent_root, head, filter, resolved, staging).await
     }
 

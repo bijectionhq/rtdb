@@ -1656,7 +1656,12 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     let shifted = TimedCut { system_time: Timestamp(cut.system_time.0 + 1), ..cut };
     let error = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, shifted, None).await.unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::FORK_POSITION);
+    let store = cell.store.as_ref();
+    assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
+    assert_eq!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap(), [CHILD]);
+    assert!(!rtdb_lineage::lineage::has_child(store, DATABASE, CHILD).await.unwrap());
+    assert!(rtdb_fold_persisted::durable_roots::birth_object(store, CHILD).await.unwrap().is_none());
     put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
     cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
 
@@ -1670,6 +1675,13 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
         (key.clone(), versions[0].valid_time)
     }).collect::<Vec<_>>();
     assert_eq!(intervals, [(adapter_key(b"a"), Interval::from_micros(100, 201).unwrap())]);
+
+    let late = Uuid::from_u128(0x7011);
+    let selected = parked.forks().cold_fork_point(late, from).await.unwrap();
+    rtdb_lineage::lineage::fence_forks(store, DATABASE, cut.basis.position() + 1).await.unwrap();
+    let refused = parked.forks().filtered_birth(late, &selected, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap_err();
+    assert_eq!(refused.code.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
+    assert_eq!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap(), [CHILD]);
 }
 
 #[tokio::test]

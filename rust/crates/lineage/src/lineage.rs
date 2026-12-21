@@ -847,6 +847,14 @@ pub async fn require_fork_cut(store: &UnitStore, parent: Uuid, version: u64) -> 
     custody::require_cut(store, parent, version).await
 }
 
+/// Filtered projection acquires physical custody before the first child file.
+/// Neither a failed upload nor an absent birth object releases that obligation.
+pub async fn acquire_filtered_copy(store: &UnitStore, parent: Uuid, child: Uuid, version: u64) -> Result<()> {
+    if child == parent { return Err(parent_conflict()); }
+    require_birth_open(store, child, Some(parent)).await?;
+    custody::admit(store, parent, child, version).await
+}
+
 /// Close old cuts in the same permanent register that acquires each child.
 /// A lost response can be retried without lowering any floor.
 pub async fn fence_forks(store: &UnitStore, parent: Uuid, floor: u64) -> Result<()> {
