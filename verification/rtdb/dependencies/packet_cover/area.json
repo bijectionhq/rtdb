@@ -663,6 +663,11 @@
           "file": "rust/crates/history/src/writer_evidence/path.rs",
           "function": "same_answers",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/handoff.rs",
+          "function": "retry_equivalence",
+          "category": "assertion failed"
         }
       ]
     },
