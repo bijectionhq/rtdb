@@ -82,14 +82,21 @@ fn an_unreadable_family_member_is_not_an_empty_family() {
     assert!(family_place(&key).is_err());
 }
 
+fn visible_points(view: &View<'_>, defined: &Defined, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<typed::Row>> {
+    let mut rows = Vec::new();
+    for (id, events) in points(view, table, keys)? {
+        rows.extend(cells::visible_rows(defined, &id, unmasked(view, table, events).iter().map(Cow::as_ref))?);
+    }
+    Ok(rows)
+}
+
 /// The visible versions an `absent` guard may match ([`GuardSeek`]): the rows the required unit's entries name at its
 /// places, the rows the expiry index names where its filter bounds `_expires` above, and each selected place's own key
 /// range, or the whole table for every place, otherwise.
 pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predicate) -> Result<Vec<typed::Row>> {
     let def = &defined.def;
     let table = def.table.table_ref();
-    let mut rows = Vec::new();
-    match GuardSeek::of(predicate, view.meta().visibility(&table)) {
+    let rows = match GuardSeek::of(predicate, view.meta().visibility(&table)) {
         GuardSeek::Units(unit) => {
             let mut keys = BTreeSet::new();
             for (entry, _) in seeks(view, &Index::Units.of(&def.table), [index::unit_entries(&unit)])?.into_iter().flatten() {
@@ -97,25 +104,22 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
                 let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;
                 if predicate.admits_place(place) { keys.insert(key); }
             }
-            for (id, events) in points(view, &table, keys)? {
-                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
-            }
+            visible_points(view, defined, &table, keys)?
         }
         GuardSeek::Expires(from, to) => {
-            let ranges = predicate.places.iter().map(|place| index::expiring_at(place, from, Some(to)))
-                .chain(predicate.families.iter().map(|family| index::family_entries(family)));
+            let ranges = GuardSeek::expiry_ranges(predicate, from, to);
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
-            for (id, events) in points(view, &table, keys)? {
-                rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
-            }
+            visible_points(view, defined, &table, keys)?
         }
         GuardSeek::Places => {
+            let mut rows = Vec::new();
             for (id, events) in seeks(view, &table, selected_rows(view, &def.table, predicate)?)?.into_iter().flatten() {
                 rows.extend(cells::visible_rows(defined, id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
             }
+            rows
         }
-    }
+    };
     Ok(rows.into_iter().filter(|row| predicate.admits_place(&row.place)).collect())
 }
 
@@ -193,11 +197,7 @@ pub(super) fn staged_absence_rows(
         return Ok(None);
     }
     let keys = changed_rows(view, &predicate.table, predicate, Version(through))?;
-    let mut rows = Vec::new();
-    for (id, events) in points(view, &table, keys)? {
-        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
-    }
-    Ok(Some(rows))
+    visible_points(view, defined, &table, keys).map(Some)
 }
 
 pub(super) fn staged_place_changes(

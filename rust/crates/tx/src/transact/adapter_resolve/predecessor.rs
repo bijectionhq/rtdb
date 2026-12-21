@@ -51,29 +51,41 @@ pub(in crate::transact) fn read_keys(
     }
     for guard in submit.selection_guards() {
         if guard.indexed_basis().is_some() { continue; }
-        match guard {
-            adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
-                Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
-                None if request.staged_absent.contains_key(predicate) => {
-                    let (through, _) = request.staged_absent[predicate];
-                    keys.extend(change_keys(predicate, through));
-                    keys.insert(ReadKey::BatchTime { pos: through });
-                }
-                None => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),
-            },
-            adapter::Guard::Unchanged { predicate, since } => {
-                let after = request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through);
-                keys.extend(change_keys(predicate, after));
-                keys.insert(ReadKey::BatchTime { pos: *since });
-                // A present selection is also judged over the stored versions whose valid time moves by the commit.
-                if predicate.valid.is_present() {
-                    match predicate.pinned_keys() {
-                        Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
-                        None => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),
-                    }
-                }
+        let Some(predicate) = guard.predicate() else { continue; };
+        if let adapter::Guard::Unchanged { since, .. } = guard {
+            let after = request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through);
+            keys.extend(change_keys(predicate, after));
+            keys.insert(ReadKey::BatchTime { pos: *since });
+        }
+        match GuardRows::of(request, guard, predicate) {
+            GuardRows::Pinned(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
+            GuardRows::Seek(Some(&(through, _))) => {
+                keys.extend(change_keys(predicate, through));
+                keys.insert(ReadKey::BatchTime { pos: through });
             }
-            adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => {}
+            GuardRows::Seek(None) => keys.extend(sought_keys(predicate, meta.visibility(&predicate.table.table_ref()))),
+            GuardRows::None => {}
+        }
+    }
+}
+
+/// Current versions needed in addition to change history, using the resolved destinations for indexed guards.
+/// Only absence can use a certified empty prefix. A moving present needs stored versions even without edits.
+enum GuardRows<'a> {
+    None,
+    Pinned(BTreeSet<Vec<u8>>),
+    Seek(Option<&'a (u64, [u8; 32])>),
+}
+
+impl<'a> GuardRows<'a> {
+    fn of(request: &'a super::super::AdapterSubmission, guard: &adapter::Guard, predicate: &Predicate) -> Self {
+        match guard {
+            adapter::Guard::Absent { .. } => predicate.pinned_keys()
+                .map_or_else(|| Self::Seek(request.staged_absent.get(predicate)), Self::Pinned),
+            adapter::Guard::Unchanged { .. } if predicate.valid.is_present() =>
+                predicate.pinned_keys().map_or(Self::Seek(None), Self::Pinned),
+            adapter::Guard::Unchanged { .. } | adapter::Guard::Witnessed { .. }
+            | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => Self::None,
         }
     }
 }
@@ -93,6 +105,11 @@ pub(super) enum GuardSeek {
 }
 
 impl GuardSeek {
+    pub(super) fn expiry_ranges(predicate: &Predicate, from: Option<i64>, to: i64) -> impl Iterator<Item = KeyRange> + '_ {
+        predicate.places.iter().map(move |place| index::expiring_at(place, from, Some(to)))
+            .chain(predicate.families.iter().map(|family| index::family_entries(family)))
+    }
+
     pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
         // A unit or expiry seek would discard governed candidates before the judge
         // could require visibility. Pinned guards already read their exact keys.
@@ -116,9 +133,7 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&Visibility>
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
-            predicate.places.iter().map(|place| range(&expires, index::expiring_at(place, from, Some(to))))
-                .chain(predicate.families.iter().map(|family| range(&expires, index::family_entries(family))))
-                .collect()
+            GuardSeek::expiry_ranges(predicate, from, to).map(|entries| range(&expires, entries)).collect()
         }
         GuardSeek::Places => {
             let table = name.table_ref();
@@ -302,6 +317,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         mut ids: BTreeSet<(TableName, Vec<u8>)>,
     ) -> Result<()> {
+        use std::collections::btree_map::Entry;
+
         let view = self.view;
         for guard in guards {
             if let adapter::Guard::Answer { sealed, recipe } = guard {
@@ -348,45 +365,35 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let Some(def) = self.definitions.get(&predicate.table) else { continue };
             let predicate = if let Some((predicate, since)) = guard.indexed_basis() {
                 if assigned.is_none() || predicate.check_read(&def.def).is_err() { continue; }
-                let key = (predicate.clone(), since);
-                if let std::collections::btree_map::Entry::Vacant(slot) = self.indexed_guards.entry(key.clone()) {
-                    slot.insert(indexed_guard_selection(
+                let selection = match self.indexed_guards.entry((predicate.clone(), since)) {
+                    Entry::Occupied(slot) => slot.into_mut(),
+                    Entry::Vacant(slot) => slot.insert(indexed_guard_selection(
                         view, &self.definitions, predicate, since, request.visibility.read_scope(),
-                    )?);
-                }
-                let Some(data) = self.indexed_guards[&key].as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
+                    )?),
+                };
+                let Some(data) = selection.as_ref().ok().and_then(|selection| selection.data.as_ref()) else { continue; };
                 data
             } else { predicate };
-            match guard {
-                adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
-                    Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
-                    None => if !self.sought.contains_key(predicate) {
-                        let rows = match staged_absence_rows(view, def, predicate, request.staged_absent.get(predicate))? {
-                            Some(rows) => rows,
-                            None => sought_rows(view, def, predicate)?,
-                        };
-                        self.sought.insert(predicate.clone(), rows);
-                    },
+            match GuardRows::of(request, guard, predicate) {
+                GuardRows::Pinned(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
+                GuardRows::Seek(prefix) => if !self.sought.contains_key(predicate) {
+                    let rows = match staged_absence_rows(view, def, predicate, prefix)? {
+                        Some(rows) => rows,
+                        None => sought_rows(view, def, predicate)?,
+                    };
+                    self.sought.insert(predicate.clone(), rows);
                 },
-                adapter::Guard::Unchanged { since, .. } => {
-                    if predicate.valid.is_present() {
-                        match predicate.pinned_keys() {
-                            Some(pinned) => ids.extend(pinned.into_iter().map(|key| (predicate.table.clone(), key))),
-                            None => if !self.sought.contains_key(predicate) {
-                                self.sought.insert(predicate.clone(), sought_rows(view, def, predicate)?);
-                            },
-                        }
-                    }
-                    let since = Version(*since);
-                    if !self.changes.contains_key(&(predicate.clone(), since)) {
+                GuardRows::None => {}
+            }
+            if let adapter::Guard::Unchanged { since, .. } = guard {
+                let since = Version(*since);
+                if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
+                    let changes = if since > self.head.cut.through { Err(ChangeError::Unavailable) } else {
                         let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
-                        let changes = if since > self.head.cut.through {
-                            Err(ChangeError::Unavailable)
-                        } else { staged_place_changes(view, def, predicate, since, prefix)? };
-                        self.changes.insert((predicate.clone(), since), changes);
-                    }
+                        staged_place_changes(view, def, predicate, since, prefix)?
+                    };
+                    slot.insert(changes);
                 }
-                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } | adapter::Guard::Global { .. } => unreachable!("sealed guards handled above"),
             }
         }
         let missing_ids: Vec<_> = ids.into_iter()

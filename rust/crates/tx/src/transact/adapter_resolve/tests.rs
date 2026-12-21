@@ -655,6 +655,32 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
 }
 
 #[test]
+fn a_staged_absence_cannot_narrow_the_present_rows_of_an_unchanged_guard() {
+    use crate::publication::{self, Part};
+    use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+    use rtdb_typed::filter::ValidSelect;
+
+    let predicate = Predicate { places: [b"solo".to_vec()].into(), valid: ValidSelect::Present(20), ..every_place(None) };
+    let part = Part::new(vec![
+        adapter::Guard::Absent { predicate: predicate.clone() },
+        adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 },
+    ], vec![], None).unwrap();
+    let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
+    let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [1].into(), absent_guards: [0].into() };
+    let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+        .reuse_staged_guards([(&part, &prefix)]).unwrap();
+    let mut keys = BTreeSet::new();
+    read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
+    let (lo, hi) = index::place_rows(b"solo");
+    assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
+    assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
+    assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
+    assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
+    assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
+}
+
+#[test]
 fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() {
     let predicate = every_place(None);
     let keys = guarded(vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }]);
@@ -663,6 +689,24 @@ fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() 
     assert!(keys.contains(&seek(Index::Changes.of(&table()))));
     assert!(!keys.iter().any(|key| matches!(key, ReadKey::Seek { table: sought, .. } if *sought == Index::Places.of(&table()))),
         "every place reads no family's members");
+}
+
+#[test]
+fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let predicate = Predicate {
+        places: [b"solo".to_vec()].into(), families: [b"tenant".to_vec()].into(),
+        ..every_place(Some(Filter::And(vec![
+            Filter::Compare { column: Column::Expires, op: Compare::Ge, value: typed::Value::Timestamp(90) },
+            Filter::Compare { column: Column::Expires, op: Compare::Lt, value: typed::Value::Timestamp(120) },
+        ])))
+    };
+    let seek = |(lo, hi)| ReadKey::Seek { table: Index::Expires.of(&table()), lo, hi };
+    assert_eq!(super::predecessor::sought_keys(&predicate, None), vec![
+        seek(index::expiring_at(b"solo", Some(90), Some(120))),
+        seek(index::family_entries(b"tenant")),
+    ]);
 }
 
 #[test]
