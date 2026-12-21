@@ -501,6 +501,8 @@ mod tests {
     #[tokio::test]
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
         use rtdb_catalog::CatalogEvent;
+        use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootCovered, RootPublish};
+        use rtdb_value::{coord::Lsn, schema::Schema};
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
         use rtdb_catalog::TableCatalog;
@@ -596,9 +598,44 @@ mod tests {
             ))
         );
         assert_eq!(summary.may_hold_erase, Some(false));
+        assert_eq!(
+            [FlushCut::NAME, CatalogPublish::NAME, RootPublish::NAME, RootCovered::NAME],
+            ["rtdb.fold.FlushCut", "rtdb.fold.CatalogPublish", "rtdb.fold.RootPublish", "rtdb.fold.RootCovered"],
+        );
+        let section = CatalogPublish(record);
+        let reopened = CatalogPublish::try_decode(&section.encode().unwrap()).unwrap();
+        assert_eq!(reopened, section);
+        let file = &reopened.0.wire().outputs[0];
+        let body = file.descriptor_body();
+        let data = ObjectRef::try_from(file).unwrap();
+        let metadata = file.metadata.as_ref().unwrap();
+        let metadata = ObjectRef {
+            name: metadata.name.clone().unwrap().try_into().unwrap(),
+            digest: metadata.sha256.as_deref().unwrap().try_into().unwrap(),
+        };
         let applied = catalog
-            .step(Version(4), &CatalogEvent::Publish(record))
+            .step(Version(4), &CatalogEvent::Publish(reopened.0))
             .unwrap();
+        let sealed = applied.with_sealed_sketches(&store).await.unwrap();
+        let delta = sealed.write_delta(&catalog, Lsn(3)).unwrap();
+        let root = delta.root().unwrap();
+        assert_eq!(root.name.seq, 0xc000_0000_0000_0003);
+        assert_eq!(root.digest, sealed.top_digest(Lsn(3)).unwrap());
+        let graph = delta.life_edges().unwrap();
+        let (leaf, edges) = graph.iter().find(|(_, edges)| edges.contains(&data)).unwrap();
+        assert!(edges.contains(&metadata));
+        let (_, bytes) = delta.pages.iter().find(|(name, _)| name == leaf).unwrap();
+        assert_eq!(&bytes[..8], &1u64.to_le_bytes());
+        assert_eq!(&bytes[8..16], &(body.len() as u64).to_le_bytes());
+        assert_eq!(&bytes[16..16 + body.len()], body.as_slice());
+        let life = &bytes[16 + body.len()..];
+        assert_eq!(&life[..8], &1u64.to_le_bytes());
+        assert_eq!(&life[8..40], &data.name.space.bytes());
+        assert_eq!(&life[40..48], &data.name.seq.to_le_bytes());
+        assert_eq!(&life[48..56], &4u64.to_le_bytes());
+        assert_eq!(life[56], 0);
+        assert_eq!(&life[57..65], &1u64.to_le_bytes());
+        assert_eq!(&life[65..], &[3; 64]);
         assert!(
             flush_cut(&frozen, Version(3), &applied, &stores, &memory, rtdb_keys::memory::stats_seed())
                 .await

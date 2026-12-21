@@ -8,8 +8,9 @@ abbrev Bytes := List UInt8
 The first field of fold-persisted/src/catalog/pages/codec.rs LeafPage is
 live : Vec<Vec<u8>>. Model its singleton case under fixed little-endian
 u64 vector lengths. The following life vector belongs to the same leaf.
-Descriptor decoding, held-unit evidence, matching life and parent digest
-checks still belong to the native reader.
+The projections below expose the parent digest and lifetime name checks.
+Protobuf validity, held-unit evidence and the remaining lifetime fields
+still belong to the native reader.
 -/
 namespace SingletonLive
 
@@ -163,6 +164,102 @@ theorem page_refuses_wrong_name [DecidableEq Name] [DecidableEq Digest]
     (stored : Stored Name) (wrong : stored.1 ≠ reference.name) :
     read hash codec reference stored = none := by
   simp [read, wrong]
+
+namespace SingletonLive
+
+/- PageRef and WireLife share the same 40-byte ObjectName prefix.
+The parent supplies the partition key outside the reference.
+The sequence and vector lengths are bounded by the native u64 fields. -/
+def nameBytes (name : Bytes × Nat) : Bytes := name.1 ++ little 8 name.2
+
+def splitName (bytes : Bytes) : (Bytes × Nat) × Bytes :=
+  let rest := bytes.drop 32
+  ((bytes.take 32, number (rest.take 8)), rest.drop 8)
+
+theorem split_name (name : Bytes × Nat) (tail : Bytes)
+    (space : name.1.length = 32) (fits : name.2 < 256 ^ 8) :
+    splitName (nameBytes name ++ tail) = (name, tail) := by
+  have word : (little 8 name.2).length = 8 := rfl
+  simp only [splitName, nameBytes, List.append_assoc, List.take_left' space,
+    List.drop_left' space, List.take_left' word, List.drop_left' word, inverse 8 _ fits]
+
+/-- Decode one isolated embedded PageRef, preserving its parent's key. -/
+def reference (key : Key) (bytes : Bytes) : Option (Entry Key (Bytes × Nat) Bytes) :=
+  let (name, digest) := splitName bytes
+  if digest.length = 32 then some ⟨key, name, digest⟩ else none
+
+/-- The same read as openLeaf, with the reference obtained from its bytes.
+No digest or name is taken from the fetched child to decode its parent. -/
+theorem read_reference (hash : Bytes → Bytes) (codec : Codec Value) (key : Key)
+    (name : Bytes × Nat) (digest : Bytes) (stored : Stored (Bytes × Nat))
+    (space : name.1.length = 32) (fits : name.2 < 256 ^ 8) (full : digest.length = 32) :
+    (reference key (nameBytes name ++ digest)).bind (fun ref => read hash codec ref stored) =
+      if stored.1 = name ∧ hash stored.2 = digest then codec.decode stored.2 else none := by
+  unfold reference
+  rw [split_name name digest space fits]
+  change (if digest.length = 32 then some (Entry.mk key name digest) else none).bind
+    (fun ref => read hash codec ref stored) = _
+  rw [if_pos full] <;> rfl
+
+theorem short_reference (key : Key) (name : Bytes × Nat) (digest : Bytes)
+    (space : name.1.length = 32) (fits : name.2 < 256 ^ 8) (short : digest.length < 32) :
+    reference key (nameBytes name ++ digest) = none := by
+  simp only [reference, split_name name digest space fits, if_neg (Nat.ne_of_lt short)]
+
+/-- Project the lifetime membership comparison from a singleton LeafPage.
+The caller still decodes the canonical protobuf, validates its trie key,
+data reference and held units, and deserializes the rest of WireLife.
+The dependency walk additionally needs metadata and every object digest. -/
+def admission (project : Bytes → Option (Bytes × Nat)) (leaf : Bytes) : Option Bool := do
+  let (body, life) ← splitLive leaf
+  let data ← project body
+  if life.take 8 = little 8 1 ∧ 48 ≤ life.length then
+    return decide (data = (splitName (life.drop 8)).1)
+  else none
+
+def singletonLife (name : Bytes × Nat) (fields : Bytes) : Bytes :=
+  little 8 1 ++ (nameBytes name ++ fields)
+
+/-- The name is obtained from the life vector even when it disagrees
+with the descriptor. Admission, removal, first, producer and source catalog
+follow this name and cannot change the comparison. -/
+theorem admission_written (project : Bytes → Option (Bytes × Nat)) (body : Bytes)
+    (name : Bytes × Nat) (fields : Bytes) (extent : body.length < 256 ^ 8)
+    (space : name.1.length = 32) (fits : name.2 < 256 ^ 8) :
+    admission project (encode body ++ singletonLife name fields) =
+      (project body).map (fun data => decide (data = name)) := by
+  have count : (little 8 1).length = 8 := rfl
+  have width : (nameBytes name).length = 40 := by
+    rw [nameBytes, List.length_append, space] <;> rfl
+  have enough : 48 ≤ (little 8 1 ++ (nameBytes name ++ fields)).length := by
+    rw [List.length_append, List.length_append, count, width]
+    omega
+  have valid : (singletonLife name fields).take 8 = little 8 1 ∧
+      48 ≤ (singletonLife name fields).length := ⟨List.take_left' count, enough⟩
+  have parsed : splitName ((singletonLife name fields).drop 8) = (name, fields) := by
+    rw [singletonLife, List.drop_left' count, split_name name fields space fits]
+  unfold admission
+  rw [split_encode body _ extent]
+  change ((project body).bind fun data =>
+    if (singletonLife name fields).take 8 = little 8 1 ∧ 48 ≤ (singletonLife name fields).length
+    then some (decide (data = (splitName ((singletonLife name fields).drop 8)).1))
+    else none) = _
+  simp only [if_pos valid, parsed] <;> cases project body <;> rfl
+
+/-- Keeping the descriptor and every other field fixed, the page with a
+different lifetime key fails the membership check that the original passes. -/
+theorem admission_pair (project : Bytes → Option (Bytes × Nat)) (body fields : Bytes)
+    (data other : Bytes × Nat) (extent : body.length < 256 ^ 8)
+    (space : data.1.length = 32) (fits : data.2 < 256 ^ 8)
+    (space' : other.1.length = 32) (fits' : other.2 < 256 ^ 8)
+    (decoded : project body = some data) (different : data ≠ other) :
+    admission project (encode body ++ singletonLife data fields) = some true ∧
+    admission project (encode body ++ singletonLife other fields) = some false := by
+  rw [admission_written project body data fields extent space fits,
+    admission_written project body other fields extent space' fits', decoded]
+  simp [different]
+
+end SingletonLive
 
 private def openChildren (openPage : Ref → StoredPage → Option Content) :
     List Ref → List StoredPage → Option (List Content)
