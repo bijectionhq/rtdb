@@ -1064,6 +1064,12 @@ The production `deliver` function returns the supplied payload with exactly the 
 The model repeats that guard for records from the same cached page, whose floor and head are fixed as the cursor increases.
 The scan assumes authenticated input for `restored` and `receipts_preserved`.
 It represents a missing required position as a gap and omits transport errors and scheduling.
+`Tail.covered_restore` constructs a successful nonempty tail from adjacent logical page intervals.
+Each page's view names a prefix of one history, without ordering the evidence heads between replies.
+`Reply.backed` derives record identity using `Log.Page.at_position`.
+`scan_range` characterizes success on the demanded prefix and permits arbitrary input after the target.
+For a suffix of length `n` and reply cap `k`, `covered_range` bounds the count `p` of nonempty replies by `p ≤ n ≤ p * k`.
+This bound counts a successful pass and excludes restarts, retries and transport work.
 `admitted_page_extends_the_applied_prefix` proves both directions of admission on any finite sequence of position and page bounds after a captured prefix.
 It requires a nonempty sequence unless already at the target, and identifies the greatest observed head with an actual occurrence.
 The [source rules](shells/multi-replay.json) bind the asynchronous stream to these functions.

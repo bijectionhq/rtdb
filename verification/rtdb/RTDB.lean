@@ -90,6 +90,7 @@ import RTDB.Recovery.Image
 import RTDB.Recovery.MultiBindings
 import RTDB.Recovery.Readiness
 import RTDB.Recovery.Select
+import RTDB.Recovery.Tail
 import RTDB.Recovery.Trace
 import RTDB.Recovery.TraceLegacy
 import RTDB.Recovery.TraceMain

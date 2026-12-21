@@ -26,6 +26,11 @@ successful scan (`admitted`), and an empty tail is never accepted
 A missing position, a record beyond its page's commit evidence, a repeated
 position, a raised floor and a stream that ends below the target each refuse
 with the `ScanError` kind the Rust scan reports (`separating`).
+
+Conversely `covered_restore` constructs that scan from adjacent page
+intervals with a shared logical history. A smaller intervening quorum
+head is allowed. The proof derives the payloads and bounds the number
+of successful page reads at a given capacity.
 -/
 
 namespace RTDB.Recovery.Tail
@@ -160,6 +165,68 @@ theorem scan_positions (target : Nat) :
 def Authentic (log : List E) (reads : List (Read E)) : Prop :=
   ∀ r ∈ reads, log[r.position - 1]? = some r.entry
 
+/-- The record came from its own page, whose quorum saw a prefix of one
+logical history. Different replies may have decreasing heads and unrelated
+floors. Nothing requires the eventual floor to retain the record. -/
+def Backed (log : List E) (r : Read E) : Prop :=
+  ∃ (view : Log.View E) (page : Log.Page view),
+    view.history <+: log ∧ r.floor = view.floor + 1 ∧ r.head = view.head ∧
+    page.after < r.position ∧ r.position ≤ page.through ∧
+    page.records[r.position - page.after - 1]? = some r.entry
+
+theorem Backed.exact {log : List E} {r : Read E} (backed : Backed log r) :
+    0 < r.floor ∧ r.floor ≤ r.position ∧ r.position ≤ r.head ∧
+      log[r.position - 1]? = some r.entry := by
+  obtain ⟨view, page, ⟨suffix, same⟩, floor, head, lo, hi, found⟩ := backed
+  have retained := page.retained
+  have available := page.available
+  refine ⟨by omega, by omega, by omega, ?_⟩
+  rw [page.at_position lo hi] at found
+  rw [← same, List.getElem?_append_left (List.getElem?_eq_some_iff.mp found).1]
+  exact found
+
+/-- An exact criterion for the scan independent of the follower's state.
+Only the positions and page membership of the demanded prefix matter.
+The reply can offer arbitrary records after the target. -/
+theorem scan_range (log : List E) (target : Nat) :
+    ∀ (reads : List (Read E)) (expected : Nat) (out : List (Nat × E)),
+      expected ≤ target →
+      (∀ r ∈ reads.take (target + 1 - expected), Backed log r) →
+      (scan target expected reads = .ok out ↔
+        (reads.take (target + 1 - expected)).map Read.position =
+          List.range' expected (target + 1 - expected) ∧
+        out = (reads.take (target + 1 - expected)).map fun r => (r.position, r.entry)) := by
+  intro reads
+  induction reads with
+  | nil =>
+    intro expected out due _
+    have count : target + 1 - expected = (target - expected) + 1 := by omega
+    simp [scan, count, List.range'_succ]
+  | cons r rest ih =>
+    intro expected out due backed
+    have count : target + 1 - expected = (target + 1 - (expected + 1)) + 1 := by omega
+    rw [count, List.take_succ_cons] at backed
+    obtain ⟨positive, retained, committed, _⟩ := (backed r (by simp)).exact
+    have admitted : admitsPagePosition r.floor r.head target expected r.position = true ↔
+        r.position = expected := by
+      rw [admits_iff]
+      omega
+    rw [scan_cons, admitted, count, List.take_succ_cons, List.range'_succ]
+    simp only [List.map_cons, List.cons.injEq, and_assoc]
+    by_cases same : r.position = expected
+    · rw [same]
+      by_cases done : expected = target
+      · simp [done]
+      · have tail : ∀ x ∈ rest.take (target + 1 - (expected + 1)), Backed log x :=
+          fun x m => backed x (List.mem_cons_of_mem _ m)
+        simp only [true_and, ite_eq_right done, ih (expected + 1) _ (by omega) tail]
+        constructor
+        · rintro ⟨more, ⟨positions, rfl⟩, rfl⟩
+          exact ⟨positions, rfl⟩
+        · rintro ⟨positions, rfl⟩
+          exact ⟨_, ⟨positions, rfl⟩, rfl⟩
+    · simp [same]
+
 /-- An accepted position delivered to the fold reader at one epoch. -/
 def deliver (epoch : Nat) (p : Nat × E) : Delivery E := ⟨p.1, epoch, p.2⟩
 
@@ -257,6 +324,104 @@ theorem receipts_preserved {R : Type} (answer : Nat → E → Option R) (log : L
         (fun d => answer d.position d.entry) := by
   rw [← (scan_inOrder log epoch target reads expected out auth scanned).2, List.filterMap_map] <;> rfl
 
+/-! ## Constructing a replay from page intervals -/
+
+/-- A nonempty reply of the logical port. Its page supplies the entries.
+The only common evidence is that each view names a prefix of one log. -/
+structure Reply (log : List E) where
+  view : Log.View E
+  page : Log.Page view
+  prefixOf : view.history <+: log
+  progress : page.after < page.through
+
+variable {log : List E}
+
+def Reply.reads (p : Reply log) : List (Read E) :=
+  (p.page.records.zipIdx (p.page.after + 1)).map fun pair =>
+    ⟨p.view.floor + 1, p.view.head, pair.2, pair.1⟩
+
+theorem Reply.backed (p : Reply log) (r : Read E) (member : r ∈ p.reads) : Backed log r := by
+  obtain ⟨⟨entry, position⟩, mem, rfl⟩ := List.mem_map.mp member
+  obtain ⟨lo, stored⟩ := List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp mem
+  have size := (List.getElem?_eq_some_iff.mp stored).1
+  rw [Log.page_length] at size
+  refine ⟨p.view, p.page, p.prefixOf, rfl, rfl, lo, ?_, ?_⟩
+  · change position ≤ p.page.through
+    omega
+  · rw [Nat.sub_sub]
+    exact stored
+
+theorem Reply.positions (p : Reply log) :
+    p.reads.map Read.position = List.range' (p.page.after + 1) (p.page.through - p.page.after) := by
+  unfold reads
+  rw [List.map_map, ← Log.page_length]
+  exact List.zipIdx_map_snd _ _
+
+/-- The first page starts at the checkpoint successor, each subsequent page
+starts at the previous successor, and the final one ends at the target. -/
+def covers (through target : Nat) : List (Reply log) → Prop
+  | [] => through = target
+  | p :: rest => p.page.after = through ∧ covers p.page.through target rest
+
+/-- Exact fold work and bounds on the number of successful page replies.
+The per-page bound is explicit because it depends on the read provider. -/
+theorem covered_range (through target limit : Nat) (pages : List (Reply log))
+    (covered : covers through target pages)
+    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit) :
+    through ≤ target ∧
+      (pages.flatMap Reply.reads).map Read.position = List.range' (through + 1) (target - through) ∧
+      pages.length ≤ target - through ∧ target - through ≤ pages.length * limit := by
+  induction pages generalizing through with
+  | nil =>
+    change through = target at covered
+    simp [covered]
+  | cons p rest ih =>
+    obtain ⟨rfl, tail⟩ := covered
+    obtain ⟨within, positions, least, most⟩ :=
+      ih p.page.through tail (fun q mem => bounded q (List.mem_cons_of_mem _ mem))
+    have advances := p.progress
+    have cap := bounded p (by simp)
+    refine ⟨by omega, ?_, ?_⟩
+    · rw [List.flatMap_cons, List.map_append, p.positions, positions]
+      have span : target - p.page.after =
+          p.page.through - p.page.after + (target - p.page.through) := by omega
+      rw [span, ← List.range'_append_1,
+        show p.page.after + 1 + (p.page.through - p.page.after) = p.page.through + 1 by omega]
+    · rw [List.length_cons, Nat.succ_mul]
+      omega
+
+theorem covered_restore {M R : Type} (F : Fold E M) (answer : Nat → E → Option R)
+    (r : Reader M) (epoch target limit : Nat) (pages : List (Reply log))
+    (holds : Holds F log r) (fresh : r.epoch ≤ epoch) (due : r.applied < target)
+    (covered : covers r.applied target pages)
+    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit) :
+    ∃ out, scan target (r.applied + 1) (pages.flatMap Reply.reads) = .ok out ∧
+      pages.length ≤ out.length ∧ out.length = target - r.applied ∧ out.length ≤ pages.length * limit ∧
+      (replay F r (out.map (deliver epoch))).applied = target ∧
+      Holds F log (replay F r (out.map (deliver epoch))) ∧
+      (replay F r (out.map (deliver epoch))).summary = F.run (log.take target) ∧
+      receipts answer out = (inOrder log epoch (r.applied + 1) (target - r.applied)).filterMap
+        (fun d => answer d.position d.entry) := by
+  let reads := pages.flatMap Reply.reads
+  have backed : ∀ a ∈ reads, Backed log a := by
+    intro a mem
+    obtain ⟨p, _, found⟩ := List.mem_flatMap.mp mem
+    exact p.backed a found
+  have auth : Authentic log reads := fun a mem => (backed a mem).exact.2.2.2
+  obtain ⟨_, positions, least, most⟩ := covered_range _ _ _ pages covered bounded
+  have size : reads.length = target - r.applied := by
+    simpa only [List.length_map, List.length_range'] using congrArg List.length positions
+  let out := reads.map (fun x => (x.position, x.entry))
+  have scanned : scan target (r.applied + 1) reads = .ok out := by
+    apply (scan_range log target reads _ _ due
+      (fun a mem => backed a (List.mem_of_mem_take mem))).mpr
+    rw [Nat.add_sub_add_right, ← size, List.take_length, size]
+    exact ⟨positions, rfl⟩
+  have work : out.length = target - r.applied := by simp only [out, List.length_map, size]
+  obtain ⟨reached, held, summary⟩ := restored F log r epoch target reads out holds fresh auth scanned
+  refine ⟨out, scanned, by omega, work, by omega, reached, held, summary, ?_⟩
+  rw [receipts_preserved answer log epoch target _ reads out auth scanned, Nat.add_sub_add_right]
+
 /-! ## A tail with controls and customer decisions -/
 
 /-- Controls and customer decisions as they occupy ordinals of one stream. -/
@@ -279,15 +444,25 @@ def outcome : Nat → Item → Option (Nat × Bool)
   | n, .decline _ _ => some (n, false)
   | _, _ => none
 
-/-- Two pages after the checkpoint at 3, with retained floor 3.
-The first page's commit evidence stops at 5, below the target. -/
-def pages : List (Read Item) :=
-  [⟨3, 5, 4, .own⟩, ⟨3, 5, 5, .debit 2⟩, ⟨3, 7, 6, .decline 2 1⟩, ⟨3, 7, 7, .publish⟩]
+/-- The first quorum sees position 7. The second sees only through 6,
+after reclamation has removed positions 4 and 5 from its read window. -/
+def replies : List (Reply history) :=
+  [⟨⟨history, 2, by decide⟩, ⟨3, 5, by decide, by decide, by decide⟩,
+      List.prefix_refl _, by decide⟩,
+   ⟨⟨history.take 6, 5, by decide⟩, ⟨5, 6, by decide, by decide, by decide⟩,
+      List.take_prefix _ _, by decide⟩,
+   ⟨⟨history, 6, by decide⟩, ⟨6, 7, by decide, by decide, by decide⟩,
+      List.prefix_refl _, by decide⟩]
+
+def pages : List (Read Item) := replies.flatMap Reply.reads
 
 theorem pages_authentic : Authentic history pages := by
   intro r member
-  simp only [pages, List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl <;> rfl
+  obtain ⟨p, _, found⟩ := List.mem_flatMap.mp member
+  exact (p.backed r found).exact.2.2.2
+
+theorem replies_cover : covers 3 7 replies ∧ pages.length = 4 ∧ replies.length = 3 := by
+  exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
 
 theorem restoredTail :
     scan 7 4 pages = .ok [(4, .own), (5, .debit 2), (6, .decline 2 1), (7, Item.publish)] ∧
