@@ -886,7 +886,7 @@ theorem empty_arm_control :
     have wrong := (Valid.reserve_step (xs := []) (ys := []) (tx := record)
       (ops := forged) (valid forged) route).2
     change forged = [] at wrong
-    cases wrong
+    simp [forged] at wrong
 
 /-- Only the first original in a reserve-only epoch writes. Count preceding
     transactions in the event projection, not physical positions or live receipts.

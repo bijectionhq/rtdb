@@ -418,12 +418,12 @@ theorem silent_cuts (tx : Tx A) :
     by_cases h : i = 0
     · subst i
       exact ⟨[ordered, released, received], rfl⟩
-    simp [List.filterMap_cons, Action.phase, h]
+    simp [Action.phase, h]
   · intro i
     by_cases h : i = 0
     · subst i
       exact ⟨[received], rfl⟩
-    simp [List.filterMap_cons, Action.phase, h]
+    simp [Action.phase, h]
 
 /-- Same invocations and deliveries, opposite order at the owner.
     A forward simulation can emit at the recorded point. With just endpoints it

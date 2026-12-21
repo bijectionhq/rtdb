@@ -338,7 +338,8 @@ theorem transfer_coordinates {a : Transfer} {image root owner signed stream}
   · split at mapped
     · have offset := Option.some.inj zero
       have version := Option.some.inj mapped
-      omega
+      rw [← offset, ← version]
+      exact Nat.add_lt_add_right positive stream.offset
     · contradiction
   · contradiction
 

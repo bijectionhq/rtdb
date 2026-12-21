@@ -236,12 +236,13 @@ theorem terminal_window_agreement
     (left : Emitted origin file start limit cap image chunks off tag disk)
     (right : Emitted origin file start limit cap' image chunks' off' tag' disk')
     (finished : ((issue off limit cap tag write).finish limit retry).isSome = true)
-    (synced : pollFinish off' limit cap' tag' buffered barriers = some receipt) :
+    (mode : buffered.op = .buffered)
+    (synced : (issue off' limit cap' tag' buffered).finish limit barriers = some receipt) :
     ∃ n : Int, buffered.cq = [(tag' + 1, n)] ∧ barriers ≠ [] ∧
       ∀ k, start ≤ k → k < limit →
         returnedImage disk image (issue off limit cap tag write) k =
           putBytes disk' image off' n.toNat k := by
-  obtain ⟨⟨n, cq, _, extent, _⟩, barrier, _⟩ := pollFinish_exact synced
+  obtain ⟨⟨n, cq, _, extent, _⟩, barrier, _⟩ := pollFinish_exact mode synced
   refine ⟨n, cq, barrier, ?_⟩
   intro k lo hi
   rw [left.completed finished k lo hi]
@@ -251,12 +252,12 @@ theorem terminal_window_agreement
   · exact (right.coverage k lo (by omega)).symm
 
 theorem equal_write_count_does_not_replace_a_barrier :
-    let buffered : Returns := ⟨false, true, 0, [(1, 8)]⟩
-    let direct : Returns := ⟨true, true, 0, [(1, 8)]⟩
+    let buffered : Returns := ⟨.buffered, true, 0, [(1, 8)]⟩
+    let direct : Returns := ⟨.direct, true, 0, [(1, 8)]⟩
     (issue 0 8 8 0 direct).finish 8 [] = some 1 ∧
-    pollFinish 0 8 8 0 buffered [] = none ∧
-    pollFinish 0 8 8 0 buffered [⟨false, true, 0, [(1, 0)]⟩] = none ∧
-    pollFinish 0 8 8 0 buffered [⟨false, true, 0, [(3, 0)]⟩] = some 3 := by
+    (issue 0 8 8 0 buffered).finish 8 [] = none ∧
+    (issue 0 8 8 0 buffered).finish 8 [⟨.datasync, true, 0, [(1, 0)]⟩] = none ∧
+    (issue 0 8 8 0 buffered).finish 8 [⟨.datasync, true, 0, [(3, 0)]⟩] = some 3 := by
   decide
 
 end TerminalWindow

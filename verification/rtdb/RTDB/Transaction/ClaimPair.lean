@@ -241,7 +241,7 @@ private theorem gated (bs : List (Batch Int64)) (key : RetryKey) (i x : Bool)
   cases gate : Guard.admitWithEraseRanges projection (history bs) 0 gs with
   | error cause =>
     simp [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate,
-      Except.mapError, recorded, Functor.map, Except.map]
+      Except.mapError, recorded, Bind.bind, Except.bind]
   | ok done =>
     cases done
     simp [submit, prepareSubmissionWithEraseRanges, Submission.guards, gate, empty]
@@ -279,15 +279,17 @@ theorem guarded_pair_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Guard) 
     Guard.admitWithEraseRanges projection (history [first]) 0 gb = .ok () ∧
     i ≠ j ∧ x ≠ y := by
   intro first
-  rw [guarded_selection_iff a b i x j y ga gb]
+  have h := guarded_selection_iff a b i x j y ga gb (writes j y)
+  dsimp only at h
+  rw [h]
   by_cases clash : i = j ∨ x = y
-  · rw [if_pos clash]
+  · rw [ite_eq_left clash]
     constructor
     · rintro ⟨_, _, impossible⟩
       cases impossible
     · exact fun h => False.elim ((not_or.mpr h.2.2) clash)
   · obtain ⟨items, tokens⟩ := not_or.mp clash
-    simp [items, tokens]
+    simp [first, items, tokens]
 
 /-- Exchange at the preparation boundary includes both crossed guard checks.
     The carried suffix is a row replay, with no promise about later guards
@@ -308,7 +310,10 @@ theorem guarded_exchange_iff (a b : RetryKey) (i x j y : Bool) (ga gb : List Gua
     Guard.admitWithEraseRanges projection (history [left]) 0 gb = .ok () ∧
     Guard.admitWithEraseRanges projection (history [right]) 0 ga = .ok () := by
   intro left right
-  rw [guarded_pair_iff a b i x j y ga gb, guarded_pair_iff b a j y i x gb ga]
+  have h1 := guarded_pair_iff a b i x j y ga gb
+  have h2 := guarded_pair_iff b a j y i x gb ga
+  dsimp only at h1 h2
+  rw [h1, h2]
   constructor
   · rintro ⟨⟨ha, hb', items, tokens⟩, ⟨hb, ha', _⟩, _⟩
     exact ⟨items, tokens, ha, hb, hb', ha'⟩

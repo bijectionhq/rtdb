@@ -171,7 +171,7 @@ private theorem new_put (since through : Nat) (point key : Int) (ordered : since
       cases op : e.operation with
       | erase => simp [op] at found
       | delete | put _ =>
-        simp only [op, if_neg active, if_neg earlier] at found missing
+        simp only [op, ite_eq_right active, ite_eq_right earlier] at found missing
         obtain ⟨w, mem, hit⟩ := ih found missing
         exact ⟨w, List.mem_append.mpr (.inl mem), hit⟩
 
@@ -271,8 +271,12 @@ theorem predicate_histories :
     let otherWriter := order 12 ⟨1, 1, 1⟩ 11
     let other : Tx Int := ⟨otherWriter.request, 2, 2, .applied 11, [], 1⟩
     let apart := snapshot [other] reader.predecessor initialCut.scope
-    let removed := { inserted with log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .delete⟩)],
-      systemAt := 3, clock := 3 }
+    let removed := {
+      inserted with
+      log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .delete⟩)]
+      systemAt := 3
+      clock := 3
+    }
     let selected := fun h : Hit => insideRun q h.1 = true ∧ visible q inserted h.2 h.1 = true
     let changes := fun (pos : Nat) (c : GuardCut) => (images q c).map fun h => (pos, h)
     judge (project []) (checkedTurn [] writer) = .append putTen ∧
@@ -288,15 +292,26 @@ theorem predicate_histories :
     RTDB.Core.ChangePosting.firstMatch 1 2 selected (changes 3 inserted ++ changes 2 inserted) ∧
     RTDB.Read.CutView.epochSelect 1 (1 + removed.log.length) = .ahead := by
   intro q otherWriter other apart removed selected changes
+  have hIns : changes 2 inserted = [(2, (10, 1))] := by
+    dsimp only [changes, q]
+    decide_cbv
+  have hIns3 : changes 3 inserted = [(3, (10, 1))] := by
+    dsimp only [changes, q]
+    decide_cbv
+  have hApart : changes 2 apart = [(2, (11, 1))] := by
+    dsimp only [changes, apart, other, otherWriter, q]
+    decide_cbv
   refine ⟨rfl, rfl, by decide_cbv, ?_, rfl, by decide_cbv, ?_, rfl, by decide_cbv,
     by decide_cbv, ?_, rfl⟩
-  · exact ⟨2, (10, 1), by decide_cbv, by decide, by decide, by decide_cbv⟩
-  · rintro ⟨p, h, mem, _, _, hit⟩
-    change (p, h) ∈ [(2, (11, 1))] at mem
+  · rw [hIns]
+    exact ⟨2, (10, 1), by simp, by decide, by decide, by dsimp only [selected, q]; decide_cbv⟩
+  · rw [hApart]
+    rintro ⟨p, h, mem, _, _, hit⟩
     have eq : h = (11, 1) := congrArg Prod.snd (List.mem_singleton.mp mem)
     subst h
     exact Bool.noConfusion (show false = true from hit.1)
-  · refine ⟨⟨2, (10, 1), by decide_cbv, by decide, by decide, by decide_cbv⟩, ?_⟩
+  · rw [hIns3, hIns]
+    refine ⟨⟨2, (10, 1), by simp, by decide, by decide, by dsimp only [selected, q]; decide_cbv⟩, ?_⟩
     rintro ⟨p, _, _, after, before, _⟩
     omega
 

@@ -1,3 +1,4 @@
+import RTDB.Core.Resolve
 import RTDB.Writer.Outcome
 import RTDB.Reclaim.State
 import RTDB.Log.Logkeeper
@@ -121,9 +122,13 @@ theorem Packet.recorded {W R X : Type} {s : Sys Nat W R X} {segment position : N
   have upper : position ≤ p.expected.lastPos := by rw [p.last]; exact hi
   obtain ⟨_, _, ⟨h, bytes⟩, _⟩ :=
     ev.interior_record_and_commitment p.inj p.binding lower upper
-  rw [p.successor, ← p.same, ← p.last]
-  refine ⟨(ev.toOperationAckBinding _ (Nat.le_trans lower upper) (Nat.le_refl _)).committed p.inj, ?_⟩
-  exact (congrArg decode bytes).trans (p.intent h)
+  have hcomm : Committed (recordBatch p.prior p.expected p.votes) p.expected.segment p.expected.lastPos :=
+    (ev.toOperationAckBinding _ (Nat.le_trans lower upper) (Nat.le_refl _)).committed p.inj
+  have hdec := (congrArg decode bytes).trans (p.intent h)
+  rw [p.same, p.last] at hcomm
+  rw [p.same] at hdec
+  rw [p.successor]
+  exact ⟨hcomm, hdec⟩
 
 /-- Count prefix advances, allowing a single publication to cover a
 whole group. Intermediate observations can stay put after coverage. -/
@@ -193,14 +198,14 @@ theorem eventual_outcome (run : Scheduled request position ahead groups) :
   refine ⟨r, cost, lo, hi, committed, identity, ?_⟩
   rw [event]
   by_cases same : run.installed r = (groups r).sender
-  · rw [if_pos same]
+  · rw [ite_eq_left same]
     obtain ⟨cut, start, work, finalCut⟩ := applied same
     apply (installed_reply _ _ _).mpr
     refine ⟨same, ?_⟩
     rw [finalCut]
     exact apply_bound _ cut start work
-  · rw [if_neg same]
-    simp only [RTDB.Writer.Outcome.step, begin, if_neg same] <;> rfl
+  · rw [ite_eq_right same]
+    simp only [RTDB.Writer.Outcome.step, begin, ite_eq_right same] <;> rfl
 
 /-- At an intake opportunity, count every competing submission even
 when it joins an existing key. Fresh staged positions can only be fewer.

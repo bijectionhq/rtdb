@@ -556,11 +556,14 @@ private theorem receipt_suffix (tx : Retained.Tx A) (ys : List (Retained.Event A
       · simp [Retained.different_slot s other _ same, coversReceipt, held]
     | floor _ => simpa [Retained.step, coversReceipt] using held
     | erase u =>
-      cases hidden <;> cases h : tx.units.contains u <;>
-        simp [Retained.step, Retained.redact, held, coversReceipt, h, Option.filter]
+      cases hidden <;> cases tx.units.contains u <;>
+        simp [Retained.step, Retained.redact, held, coversReceipt, Option.filter]
     | restore cap last =>
-      cases hidden <;> by_cases h : cap < tx.pos ∧ tx.pos ≤ last <;>
-        simp [Retained.step, Retained.redact, held, coversReceipt, h, Option.filter]
+      cases hidden with
+      | true => simp [Retained.step, Retained.redact, held, coversReceipt, Option.filter]
+      | false =>
+        by_cases h : cap < tx.pos ∧ tx.pos ≤ last <;>
+          simp [Retained.step, Retained.redact, held, coversReceipt, h, Option.filter]
 
 theorem keyed_row {orders : Retained.Orders A} {s : Retained.State A}
     {xs ys : List (Retained.Event A)} {tx : Retained.Tx A}

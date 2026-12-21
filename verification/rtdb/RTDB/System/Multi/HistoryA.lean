@@ -465,11 +465,12 @@ def evidence3 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
   toVerifiedBatch := checked3 row
   prevChainMatches := rfl
   logMatchesEncrypted := by
+    dsimp only
     intro i hi
     change i < 2 at hi
     rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> rfl
   trace := ((line row).prefixAt 12).rooted.syncTrace
-  stepTimeMono := fun _ _ h => by omega
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
   factRecorded := ack3 row
   factWriter := rfl
   factSeg := rfl
@@ -485,20 +486,22 @@ def evidence6 : VerifiedAppendEvidence hash [] plain (fun _ r => r) (signed row)
     (by
       change [row 4, row 5, row 6] = merkle plain [[row 4], [row 5], [row 6]]
       rw [merkle]
-      change [row 4, row 5, row 6] =
-        plain (.node (merkle plain [[row 4], [row 5]]) (merkle plain [[row 6]]))
+      have h3 : Logkeeper.Plain.split 3 = 2 := by decide
+      have h2 : Logkeeper.Plain.split 2 = 1 := by decide
+      simp only [List.length_cons, List.length_nil, h3, List.take_succ_cons, List.take_zero,
+        List.drop_succ_cons, List.drop_zero]
       rw [merkle]
-      change [row 4, row 5, row 6] =
-        plain (.node (plain (.node (merkle plain [[row 4]]) (merkle plain [[row 5]])))
-          (merkle plain [[row 6]]))
-      rw [merkle, merkle, merkle] <;> rfl) rfl
+      simp only [List.length_cons, List.length_nil, h2, List.take_succ_cons, List.take_zero,
+        List.drop_succ_cons, List.drop_zero, merkle, plain]
+      rfl) rfl
   prevChainMatches := rfl
   logMatchesEncrypted := by
+    dsimp only
     intro i hi
     change i < 3 at hi
     rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> rfl
   trace := ((line row).prefixAt 22).rooted.syncTrace
-  stepTimeMono := fun _ _ h => by omega
+  stepTimeMono := fun _ _ h => Int.ofNat_le.mpr h
   factRecorded := ack6 row
   factWriter := rfl
   factSeg := rfl
@@ -548,7 +551,7 @@ theorem reported3 (encode : Nat → SignedAcceptance (List R) → List UInt8) :
       rcases ha with rfl | rfl <;> rfl
   obtain ⟨_, _, ev, quorum, _, synced⟩ :=
     VerifiedBatch.reported_member (s := cut.s) (clock := Int.ofNat) (checked3 row)
-      inj cut.wf cut.run.syncTrace (fun _ _ h => by omega) (show 1 ≤ 3 by decide)
+      inj cut.wf cut.run.syncTrace (fun _ _ h => Int.ofNat_le.mpr h) (show 1 ≤ 3 by decide)
       (fun _ k => k) (fun a => a.keeper) (fun k => (k, k)) encode
       (Receipt.pairFlight left right encode) (fun _ => true) sent
       (fun a ha _ _ _ _ => released a ha) 0 (show 0 < 2 by decide)

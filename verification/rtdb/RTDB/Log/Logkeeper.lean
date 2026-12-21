@@ -465,9 +465,9 @@ theorem journal_committed (inj : ChainInjective H) (reach : Reachable H d0 a)
   · exact .inl ((journal_head_iff inv p).mpr (.inl
       (Nat.le_trans (inv.committed_le_E sealedAt effective) (inv.history_agree sealedAt).2)))
   · have cut := journal_loss inv lost
-    rcases Nat.le_or_lt p loss.through with kept | short
+    by_cases kept : p ≤ loss.through
     · exact .inl (Nat.le_trans kept (Nat.le_of_eq cut.symm))
-    · exact .inr ⟨_, lost, cut, short⟩
+    · exact .inr ⟨_, lost, cut, Nat.lt_of_not_ge kept⟩
 
 theorem journal_ack (inj : ChainInjective H) (reach : Reachable H d0 a)
     {S p t : Nat} (ack : AckedAt a S p t) :
@@ -548,10 +548,11 @@ theorem journal_interval (inj : ChainInjective H) (reach : Reachable H d0 a)
       unfold history
       rw [done]
       exact agree
-    rcases Nat.le_or_lt (journal a).head loss.through with within | short
+    by_cases within : (journal a).head ≤ loss.through
     · exact .inl ⟨journal_prefix (Nat.le_trans within (Nat.le_of_eq cut.symm))
         (same.trans (records.mono within)), Nat.le_refl _⟩
-    · refine .inr ⟨S, loss, lost, cut,
+    · have short : loss.through < (journal a).head := Nat.lt_of_not_ge within
+      refine .inr ⟨S, loss, lost, cut,
         journal_prefix (Nat.le_trans (Nat.le_of_eq cut) (Nat.le_of_lt short)) ?_, short⟩
       rw [cut]
       exact ((same.mono (Nat.le_of_lt short)).trans records).symm
@@ -1819,10 +1820,16 @@ private theorem ticket_count {q : Queue} (reach : Reach q) (index : Nat) :
     | syncOk t g staged _ _ =>
       have advance := ((reach_inv reach).frontier_ok t staged).1
       unfold ticketReleases at ih ⊢
+      dsimp only
+      rw [List.filter_cons]
       by_cases old : index < q.durable
-      · simp [List.filter_cons, Nat.not_le.mpr old, Nat.lt_trans old advance, ih, old]
-      · have ge := Nat.le_of_not_lt old
-        by_cases inside : index < t <;> simp [List.filter_cons, ge, inside, ih, old]
+      · rw [decide_eq_false (by omega : ¬ (q.durable ≤ index ∧ index < t))]
+        simp only [Bool.false_eq_true, ite_false, ih, ite_eq_left old, ite_eq_left (Nat.lt_trans old advance)]
+      · by_cases inside : index < t
+        · rw [decide_eq_true (by omega : q.durable ≤ index ∧ index < t)]
+          simp only [ite_true, List.length_cons, ih, ite_eq_right old, ite_eq_left inside]
+        · rw [decide_eq_false (by omega : ¬ (q.durable ≤ index ∧ index < t))]
+          simp only [Bool.false_eq_true, ite_false, ih, ite_eq_right old, ite_eq_right inside]
 
 /-- The selected flight retains both identity lookups and the original bytes.
 Delivery and the current value of the slot are immaterial. -/
@@ -1843,7 +1850,7 @@ theorem ticket_transfer {slot index : Nat} {sent : List UInt8} {q : Queue}
   have count := ticket_count reach index
   by_cases published : index < q.durable
   · obtain ⟨start, cut, g, mem, origin, bars, lo, hi, bytes⟩ := ordered.published_body published
-    exact Or.inr ⟨published, count.trans (if_pos published), start, cut, g, mem, origin, bars, lo, hi,
+    exact Or.inr ⟨published, count.trans (ite_eq_left published), start, cut, g, mem, origin, bars, lo, hi,
       by rw [bars.2.2]; exact bytes⟩
   · have recorded : (slot, index + 1) ∈ q.log := by
       clear count reach published
@@ -1854,7 +1861,7 @@ theorem ticket_transfer {slot index : Nat} {sent : List UInt8} {q : Queue}
         | decide => exact List.mem_cons_of_mem _ ih
         | detach | syncOk | syncFails => exact ih
     have dep := ((reach_inv reach).covers slot (index + 1) recorded).resolve_left published
-    refine Or.inl ⟨count.trans (if_neg published), Nat.le_of_not_lt published, dep, ?_⟩
+    refine Or.inl ⟨count.trans (ite_eq_right published), Nat.le_of_not_lt published, dep, ?_⟩
     intro delivered
     have short : ¬ index + 1 ≤ q.durable := published
     cases failed : q.failed <;>

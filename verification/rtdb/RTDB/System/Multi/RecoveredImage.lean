@@ -1770,7 +1770,7 @@ unplaced journal suffix or the availability of the selected reader follows. -/
 theorem Placement.action_cut (p : Placement line src store i n xs s) (binding : Binding store)
     (pre post : List (Execution.Concurrent.Action A))
     (valid : Execution.Concurrent.Valid (pre ++ post)) :
-    (∃ k, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?) ∨
+    (∃ k : Nat, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?) ∨
     (events xs = Execution.Concurrent.events pre ++ Execution.Concurrent.events post ∧
       s.receipts = (Execution.Concurrent.events post).foldl Retained.step
         (Retained.project (Execution.Concurrent.events pre)) ∧
@@ -1785,7 +1785,7 @@ theorem Placement.action_cut (p : Placement line src store i n xs s) (binding : 
           q duration ready current =
         Retained.observe (Retained.project (Execution.Concurrent.events pre)) q duration ready current) := by
   classical
-  by_cases mismatch : ∃ k, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?
+  by_cases mismatch : ∃ k : Nat, (events xs)[k]? ≠ (Execution.Concurrent.events (pre ++ post))[k]?
   · exact .inl mismatch
   have aligned : events xs = Execution.Concurrent.events (pre ++ post) :=
     List.ext_getElem? fun k => Classical.byContradiction fun ne => mismatch ⟨k, ne⟩
@@ -2319,7 +2319,7 @@ theorem Placement.fresh_turn (placed : Placement line src store i n xs s) (bindi
     exact absent_rows _ (Retained.project []) _ rfl unused
   have miss : Retained.observe s.receipts (.retry t.request) t.retention true true = .miss := by
     simp [Retained.observe, Retained.Query.slot, live, empty]
-  exact ⟨(placed.observe binding _ _ _ _).trans miss, by simp [Retained.judge, alone, ready, miss]⟩
+  exact ⟨(placed.observe binding _ _ _ _).trans miss, by simp [Retained.judge, alone, ready, miss]; rfl⟩
 
 /-- A point reader consumes already selected events.
 It cannot validate grants for other slots.
@@ -2974,7 +2974,7 @@ The Hot cut is historical evidence, not permission to serve a read. -/
 theorem Placement.serial_history (placed : Placement line src store i n xs s)
     (binding : Binding store) (inj : ChainInjective H) {t seg : Nat}
     (hot : (states t).head = .hot seg) (later : i ≤ t) {p : Nat} (inside : p < n) :
-    ∃ (frame : Core.Framed V) item, frame.pos = p + 1 ∧
+    ∃ (frame : Core.Framed V), ∃ item, frame.pos = p + 1 ∧
       src.openFrame (p + 1) (history (states t) (p + 1)) = some (src.basis.coordinates, frame) ∧
       src.codec.read src.basis frame = some item ∧ xs.flatten[p]? = some item ∧
       Multi.Record.Valid src.producer (Retained.project []) xs.flatten ∧
@@ -3225,7 +3225,7 @@ theorem serial_packet {M C : Type}
         {xs : List (Chunk V A)} {s : Image A},
         Placement line src store i n xs s → Binding store → (states stop).head = .hot seg →
         i ≤ stop → p < n →
-        ∃ (frame : Core.Framed V) item, frame.pos = p + 1 ∧
+        ∃ (frame : Core.Framed V), ∃ item, frame.pos = p + 1 ∧
           src.openFrame (p + 1) bytes = some (src.basis.coordinates, frame) ∧
           src.codec.read src.basis frame = some item ∧ xs.flatten[p]? = some item ∧
           Retained.Serialized src.producer.orders (Retained.project []) (events xs) ∧
@@ -3252,7 +3252,7 @@ The same physical ordinal survives even when the checkpoint and suffix use diffe
 theorem Placement.first_packet {row : Nat → B} {source : Source B V A} {storage : Store A (List B)}
     (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
     (inside : 1 < n) (encode : Nat → SignedAcceptance (List B) → List UInt8) :
-    ∃ (frame : Core.Framed V) item, frame.pos = 2 ∧
+    ∃ (frame : Core.Framed V), ∃ item, frame.pos = 2 ∧
       source.openFrame 2 (row 2) = some (source.basis.coordinates, frame) ∧
       source.codec.read source.basis frame = some item ∧ xs.flatten[1]? = some item ∧
       Retained.Serialized source.producer.orders (Retained.project []) (events xs) ∧
@@ -3413,19 +3413,24 @@ theorem Placement.serial_reserve
   have oldValue : prior = snapshot 2 := congrArg snapshot before
   have newValue : current = snapshot 1 := congrArg snapshot after
   refine ⟨win, empty, ?_, ?_, ?_, ?_, ⟨pre, post, actions, left, right, order⟩, ?_, ?_⟩
-  · rw [oldValue] <;> rfl
-  · rw [newValue] <;> rfl
+  · rw [oldValue]; decide_cbv
+  · rw [newValue]; decide_cbv
   · have changed : validate question prior current ≠ some true := by
       intro quiet
       have pages := ((indexed_guard_iff _ _ _).mp quiet).2
       rw [oldValue, newValue] at pages
-      have impossible : ([] : List ((Int × Nat) × Nat)) = [((1, 0), 0)] := congrArg Prod.fst pages
+      have hl : (Query.TypedRange.page question (snapshot 2)
+          (Query.TypedRange.literal question (snapshot 2))).1 = [] := by decide_cbv
+      have hr : (Query.TypedRange.page question (snapshot 1)
+          (Query.TypedRange.literal question (snapshot 1))).1 = [((1, 0), 0)] := by decide_cbv
+      have impossible : ([] : List ((Int × Nat) × Nat)) = [((1, 0), 0)] :=
+        hl.symm.trans ((congrArg Prod.fst pages).trans hr)
       cases impossible
     cases result : validate question prior current with
     | none =>
-      unfold validate RTDB.Query.TypedRange.validatePath at result
+      unfold Query.TypedRange.validate RTDB.Query.TypedRange.validatePath at result
       have same : prior.scope = current.scope := rfl
-      rw [if_neg (show ¬ prior.scope ≠ current.scope from fun ne => ne same)] at result
+      rw [ite_eq_right (show ¬ prior.scope ≠ current.scope from fun ne => ne same)] at result
       split at result <;> contradiction
     | some flag =>
       cases flag with
@@ -3685,8 +3690,8 @@ theorem Protected.resume_checked
         cases decoded : frames.mapM (src.codec.read src.basis) with
         | none => exact .inl (by simp [resumePage, opened, links, decoded])
         | some items =>
-          have start : Suffix line src i n xs i n [] := .start
-          obtain ⟨ys, tail, same⟩ := pages.extend_suffix start later opened decoded
+          have baseSuffix : Suffix line src i n xs i n [] := .start
+          obtain ⟨ys, tail, same⟩ := pages.extend_suffix baseSuffix later opened decoded
             (by simpa using producer frames items opened decoded)
           rw [List.nil_append] at tail
           have chunks : replay src read.view [items] = replay src read.view ys := by
@@ -3983,7 +3988,7 @@ theorem Surviving.split_install {source : Source (Packet V) V A}
       Placement (HistoryA.line row) source w.store 22 6 ([xs] ++ chunks)
         ⟨emptyMaterial, Retained.project (events ([xs] ++ chunks))⟩ ∧
       w.rows = directory (Retained.project (events ([xs] ++ chunks))) := by
-  refine ⟨interrupted_suffix source linkedA 3 6 w.read.view [row 4] (by decide), ?_⟩
+  refine ⟨interrupted_suffix source linkedA 3 6 w.read.view [row 4] (by simp), ?_⟩
   have law : ∀ frames items, pageFrames source.basis source.openFrame 3 [row 4, row 5, row 6] = some frames →
       frames.mapM (source.codec.read source.basis) = some items →
       Multi.Record.Valid source.producer (Retained.project (events [xs])) items := by
@@ -4367,13 +4372,14 @@ theorem serial_reserve_reachable (reverse : Bool) :
       cases reverse
       · exact threeId
       · exact twoId
-    simp [trace, List.filterMap_cons, Execution.Concurrent.Action.phase, twoId, threeId,
+    simp [trace, Execution.Concurrent.Action.phase, twoId, threeId,
       notWinner, notOther]
   have binding := bindingA (reserveRow reverse) (sampleRegistration Nat).observed items
   have race := placed.serial_reserve binding (cell := cell) (encode := encode)
-    (by simpa using route) lifecycle rfl (front := []) (middle := []) (tail := [])
+    (by simpa [source, sourceA] using route) lifecycle rfl (front := []) (middle := []) (tail := [])
     (first := a) (second := b) rfl (by simp)
-  refine ⟨source, store, items, cell, encode, a, b, trace, placed, binding, ⟨by simpa using route⟩,
+  refine ⟨source, store, items, cell, encode, a, b, trace, placed, binding,
+    ⟨by simpa [source, sourceA] using route⟩,
     lifecycle, rfl, rfl, ?_, rfl, rfl, rfl, rfl, rfl, race.1, race.2.1,
     rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · cases reverse

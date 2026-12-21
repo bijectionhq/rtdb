@@ -2249,15 +2249,16 @@ theorem hot_claim (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainIn
 An older append may still be effective at or below the opening cut. -/
 theorem hot_fence (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
     {stop current : Nat} (hot : (states stop).head = .hot current)
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
-    let log := (line.prefixAt stop).terminal inj segOf guardAt
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D))
+    (guardAt : Nat → Option RTDB.Writer.Guard) :
+    let log := (line.prefixAt stop).terminal inj route guardAt
     ∃ claim, log.claimed claim ∧ claim.epoch = (line.prefixAt stop).tenure.epochOf current ∧
       ∀ (attempt : RTDB.Writer.AppendAttempt) p,
         attempt.epoch < claim.epoch → log.appended attempt p → p ≤ claim.cover := by
-  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
+  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot route guardAt
   refine ⟨claim, won, epoch, ?_⟩
   intro attempt p older applied
-  let log := (line.prefixAt stop).terminal inj segOf guardAt
+  let log := (line.prefixAt stop).terminal inj route guardAt
   exact (log.cover_bounds_earlier claim won attempt.owner attempt.epoch p older).2
     (log.appended_effective applied)
 
@@ -2364,7 +2365,8 @@ theorem Run.imported_retry (run : Run line src i n xs)
     split at version <;> try contradiction
     have a := Option.some.inj old
     have b := Option.some.inj version
-    omega
+    rw [← a, ← b]
+    exact Nat.add_le_add_right covered src.basis.offset
   refine ⟨source ▸ distinct, before, ?_, writes, ?_⟩
   · intro localSlot pos mappedLocal
     have birth := (stream.position_iff 0 image.version).mp aligned
@@ -2374,7 +2376,10 @@ theorem Run.imported_retry (run : Run line src i n xs)
     split at localVersion <;> try contradiction
     have a := Option.some.inj birth
     have b := Option.some.inj localVersion
-    omega
+    have lt : image.version < tx.pos := by
+      rw [← a, ← b]
+      exact Nat.add_lt_add_right pos stream.offset
+    exact Nat.not_lt.mpr before lt
   · have member : Retained.Event.tx tx ∈ events xs := by
       unfold events
       exact List.mem_flatten.mpr ⟨[.tx tx],
@@ -2389,7 +2394,9 @@ theorem Run.imported_retry (run : Run line src i n xs)
     intro free
     have empty := free.2
     cases h : ((warm ++ delta).foldl Retained.step (Retained.project (events xs))).rows
-      tx.request.slot <;> simp [h] at occupied empty
+      tx.request.slot
+    · rw [h] at occupied; cases occupied
+    · rw [h] at empty; cases empty
 
 /-- Read the old effective slot through the actual recovered directory.
 The terminal loss branch needs no opening of a discarded frame.
@@ -2399,8 +2406,9 @@ theorem Suffix.effective_inquiry (tail : Suffix line src i n xs j k ys)
     (binding : Binding store) (read : Opened store ref)
     (prior : Run line src i n xs) (folded : materialize src xs = some m)
     {sent stop owner epoch p : Nat} (inj : ChainInjective H) (later : sent ≤ stop) (seen : j ≤ stop)
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop)
-    (effective : ((line.prefixAt sent).terminal inj segOf guardAt).effective owner epoch p)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D))
+    (guardAt : Nat → Option RTDB.Writer.Guard)
+    (effective : ((line.prefixAt sent).terminal inj route guardAt).effective owner epoch p)
     (limit : k ≤ (states stop).frontier)
     (request : Retained.Request) (duration : Nat) (keys : List Retained.Slot) :
     let answer := (replay src read.view ys).map (fun pair =>
@@ -2424,7 +2432,7 @@ theorem Suffix.effective_inquiry (tail : Suffix line src i n xs j k ys)
               request = tx.request ∧ q = tx.pos ∧ d = tx.decision))) := by
   dsimp only
   obtain ⟨S, own, ep, outcome⟩ :=
-    line.effective_survives_to_replay_page inj later segOf guardAt effective
+    line.effective_survives_to_replay_page inj later route guardAt effective
   refine ⟨S, own, ep, fun short => tail.short_read pub binding read prior folded
     (.retry request) duration (keys.contains request.slot) short, ?_⟩
   rcases outcome with ⟨same, _⟩ | ⟨loss, lost, above, frontier, _⟩
