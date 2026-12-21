@@ -1079,7 +1079,7 @@ async fn prepare_rewound(database: &WriterCore, retry: &mut [Work]) {
     let seat = database.db_log.seat();
     let features = database.write_view().write_features();
     let memory = &database.write_state.prefetch_memory;
-    let width = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let width = if database.options.monotonic.parallel() { PREPARE_WIDTH } else { 1 };
     for chunk in retry.chunks_mut(width) {
         let reads = logkeeper_contract::effects::join_all(chunk.iter().map(|work| {
             work.prepare(&snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)

@@ -575,10 +575,13 @@ impl Drop for WriterActor {
     }
 }
 
+const PREPARE_WIDTH: usize = 8;
+
 pub struct WriterHandle {
     input: mpsc::Sender<Submission>,
     control: mpsc::Sender<Control>,
     _task: WriterActor,
+    prepare_slots: Arc<tokio::sync::Semaphore>,
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
     monotonic: Arc<dyn logkeeper_contract::effects::Monotonic>,
@@ -938,6 +941,7 @@ impl WriterHandle {
             input,
             control,
             _task: task,
+            prepare_slots: Arc::new(tokio::sync::Semaphore::new(PREPARE_WIDTH)),
             database_id,
             lineage_keys,
             monotonic,
@@ -1034,10 +1038,7 @@ impl WriterHandle {
             request, claims, origin: origin(reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
         });
         if work.batchable() {
-            match self.prefetch(&work).await {
-                Ok(reads) => work.prefetched = reads,
-                Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
-            }
+            work = Box::pin(self.prepare_work(work)).await?;
         }
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
@@ -1109,10 +1110,23 @@ impl WriterHandle {
 
     /// Every read a decision of `work` makes, fetched at the writer's last published [`DecisionSnapshot`] under a
     /// read admission. The ordered write decides at the current head even if this speculative read failed.
-    async fn prefetch(&self, work: &Work) -> Result<Option<Prefetched>> {
-        let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(None) };
-        Box::pin(work.prepare(&snapshot.decision, Some(&snapshot.seat), self.wall.as_ref(), self.write_features, &self.buffers, &self.prefetch_memory))
-            .await.map(Some)
+    async fn prepare_work(&self, mut work: Box<Work>) -> Result<Box<Work>> {
+        let permit = Arc::clone(&self.prepare_slots).acquire_owned().await.expect("prepare slots stay open");
+        let Some(snapshot) = self.snapshot.borrow().clone() else { return Ok(work) };
+        let wall = Arc::clone(&self.wall);
+        let features = self.write_features;
+        let buffers = Arc::clone(&self.buffers);
+        let memory = Arc::clone(&self.prefetch_memory);
+        // Keep the FIFO reservation on the submitting task. A cancelled
+        // preparation cannot enqueue a write, even if its child just finished.
+        logkeeper_contract::effects::spawn_joined(self.monotonic.as_ref(), async move {
+            let _permit = permit;
+            match work.prepare(&snapshot.decision, Some(&snapshot.seat), wall.as_ref(), features, &buffers, &memory).await {
+                Ok(reads) => work.prefetched = Some(reads),
+                Err(error) => tracing::debug!(code = %error.code.name, "Preparation failed; refresh at the ordered predecessor"),
+            }
+            work
+        }).await.ok_or_else(pipeline_closed)
     }
 
     /// Admits a linearizable read under the seal and answers the log position it is confirmed at.
@@ -1254,7 +1268,8 @@ impl WriterHandle {
             let claims = self.verify_claims(&request, None).await;
             let mut work = Work { request, claims, origin, prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial };
             assert!(work.batchable());
-            work.prefetched = self.prefetch(&work).await.unwrap();
+            work = *self.prepare_work(Box::new(work)).await.unwrap();
+            assert!(work.prefetched.is_some());
             work.timing = Some(submission_time::WriteTime::Queued(self.monotonic.now()));
             ready.push(work);
         }

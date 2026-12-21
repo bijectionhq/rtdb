@@ -907,33 +907,25 @@ impl Writes<'_> {
             });
         }
 
-        let avail = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
-        let worker_count = (jobs.len() / 8).clamp(2, 8).min(avail);
-        let chunk_size = jobs.len().div_ceil(worker_count);
-        let mut job_iter = jobs.into_iter();
-        let mut tasks = Vec::with_capacity(worker_count);
-        loop {
-            let chunk: Vec<ParallelJob> = job_iter.by_ref().take(chunk_size).collect();
-            if chunk.is_empty() { break; }
+        let runtime = self.database.options.monotonic.as_ref();
+        let workers = if runtime.parallel() { (jobs.len() / 8).clamp(2, PREPARE_WIDTH) } else { 1 };
+        let chunk_size = jobs.len().div_ceil(workers);
+        let mut jobs = jobs.into_iter();
+        let mut tasks = Vec::with_capacity(workers);
+        while !jobs.as_slice().is_empty() {
+            let chunk = jobs.by_ref().take(chunk_size).collect::<Vec<_>>();
             let mem = Arc::clone(&memory);
-            tasks.push(tokio::spawn(async move {
+            tasks.push(logkeeper_contract::effects::run_offloaded(runtime, move || {
                 chunk.into_iter().map(|job| {
                     job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, &mem)
                 }).collect::<Vec<_>>()
             }));
         }
-        let mut results: Vec<Result<Option<rtdb_tx::transact::ReboundAdapterPayload>>> =
-            Vec::with_capacity(candidates.len());
-        for task in tasks {
-            match task.await {
-                Ok(chunk_results) => results.extend(chunk_results),
-                Err(_) => return 0,
-            }
-        }
+        let results = logkeeper_contract::effects::join_all(tasks).await.into_iter().flatten();
 
         // Sequentially fold census + advance DbHead + stage in exact commit order.
         let mut installed = 0usize;
-        for ((cand, grant), outcome) in candidates.into_iter().zip(grants.into_iter()).zip(results.into_iter()) {
+        for ((cand, grant), outcome) in candidates.into_iter().zip(grants.into_iter()).zip(results) {
             let payload = match outcome {
                 Ok(Some(payload)) if payload.retained_batch_bytes() <= cand.admission.staging_room() => payload,
                 _ => break,
@@ -1642,6 +1634,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelling_before_preparation_releases_queue_credit_without_submitting() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let capacity = handle.input.capacity();
+        let held = handle.prepare_slots.acquire_many(PREPARE_WIDTH as u32).await.unwrap();
+        let mut pending = Box::pin(handle.transact(put(1, 1, "cancelled")));
+        assert!(futures::poll!(&mut pending).is_pending());
+        assert_eq!(handle.input.capacity(), capacity - 1);
+        drop(pending);
+        assert_eq!(handle.input.capacity(), capacity);
+        drop(held);
+        let receipt = handle.transact(put(1, 1, "new")).await.unwrap();
+        assert!(!receipt.replayed);
+        assert_eq!(handle.prepare_slots.available_permits(), PREPARE_WIDTH);
+    }
+
+    #[tokio::test]
     async fn scoped_preparation_reads_only_its_receipt_namespace_on_both_prefixes() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -1655,8 +1665,9 @@ mod tests {
             request, claims: VerifiedClaims::default(), origin: Origin::Scoped(scope, oneshot::channel().0),
             prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
         };
+        let work = handle.prepare_work(Box::new(work)).await.unwrap();
         let request = &work.request;
-        let prepared = handle.prefetch(&work).await.unwrap().unwrap();
+        let prepared = work.prefetched.unwrap();
         assert!(prepared.witness.is_none());
         for reads in [&prepared.durable, &prepared.reads] {
             assert!(reads.contains(&TransactState::anchored_receipt_read_key(&request.key, Some(namespace), request.anchor)));
@@ -2172,6 +2183,60 @@ mod tests {
             database.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
             fresh_db.seat.phase.writer().unwrap().pipeline.meta().snapshots().unwrap(),
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    #[ignore = "release throughput measurement"]
+    async fn disjoint_writer_throughput() {
+        use rtdb_typed::submit::{Evidence, Mutation, SubmitSeal};
+        use std::time::Instant;
+
+        const TOTAL: usize = 2048;
+        for clients in [1, 16, 64, 256] {
+            let cell = Cell::new();
+            cell.create(DATABASE).await;
+            let mut database = cell.writer(DATABASE, 1).await;
+            cell.at(10_000);
+            let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+            let id = database.database_id();
+            let define = typed_submit(id, 1, vec![Mutation::Define(typed_items_def())], None);
+            database.writes().adapter_submit(epoch, [4; 32], define, DecisionVisibility::unrestricted()).await.unwrap();
+            let writer = Arc::new(WriterHandle::new(database));
+            let barrier = Arc::new(tokio::sync::Barrier::new(clients + 1));
+            let mut tasks = Vec::new();
+            for client in 0..clients {
+                let writer = writer.clone();
+                let barrier = barrier.clone();
+                tasks.push(tokio::spawn(async move {
+                    let mut times = Vec::with_capacity(TOTAL / clients);
+                    barrier.wait().await;
+                    barrier.wait().await;
+                    for index in (client..TOTAL).step_by(clients) {
+                        let key = (index as u128 + 1).to_be_bytes();
+                        let mut submit = typed_submit(id, 2, vec![typed_put(b"p1", &key, &[7; 256], 1)], None);
+                        submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(key).unwrap();
+                        let start = Instant::now();
+                        let (receipt, _) = writer.adapter_submit(
+                            epoch, [4; 32], submit, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+                        ).await.unwrap();
+                        times.push(start.elapsed());
+                        assert!(!receipt.replayed && matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+                    }
+                    times
+                }));
+            }
+            barrier.wait().await;
+            let start = Instant::now();
+            barrier.wait().await;
+            let mut times = Vec::with_capacity(TOTAL);
+            let samples = logkeeper_contract::effects::join_all(tasks).await;
+            let elapsed = start.elapsed();
+            for sample in samples { times.extend(sample.unwrap()); }
+            times.sort_unstable();
+            assert_eq!(times.len(), TOTAL);
+            println!("clients={clients} tx/s={:.2} p50_ns={} p99_ns={}", TOTAL as f64 / elapsed.as_secs_f64(),
+                times[TOTAL / 2 - 1].as_nanos(), times[(TOTAL * 99).div_ceil(100) - 1].as_nanos());
+        }
     }
 
     #[tokio::test]
