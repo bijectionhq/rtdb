@@ -45,28 +45,43 @@ theorem earliest (p : Plan) (cut : p.id.through = 24) (ordered : p.id.through �
 
 variable {R : Type} {t : Keeper R}
 
+/-- The same table pair, publication and cover follow either the quiet
+tip or the new Own. The synchronized predecessor pays for all four. -/
+def afterTables (t : Keeper R) (n : Nat) (a b pub cover : R) : Keeper R :=
+  let first := report t 3 n a votes
+  let second := report first 3 (n+1) b votes
+  let published := report second 3 (n+2) pub votes
+  report published 3 (n+3) cover votes
+
+theorem suffixPackets {n : Nat} (ready : Synchronized t 22 n) (room : n + 4 ≤ 22 + 49)
+    (a b pub cover : R) :
+    let u := afterTables t n a b pub cover
+    Steps HistoryA.hash [] t u ∧ Synchronized u 22 (n+4) ∧
+    Committed u 3 (n+4) ∧ Acked u 3 (n+4) ∧ u.installed = t.installed ∧
+    u.head = .hot 3 ∧ history u (n+1) = a ∧ history u (n+2) = b ∧
+    history u (n+3) = pub ∧ history u (n+4) = cover := by
+  intro u
+  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready a (by omega)
+  obtain ⟨two, y, _⟩ := ThirdTenure.packet x b (by omega)
+  obtain ⟨three, z, _⟩ := ThirdTenure.packet y pub (by omega)
+  obtain ⟨four, done, committed, ack, _, last⟩ := ThirdTenure.packet z cover (by omega)
+  obtain ⟨_, active⟩ := ready
+  have hot : u.head = .hot 3 := active.hot
+  refine ⟨one.trans (two.trans (three.trans four)), done, committed, ack, rfl, hot,
+    ?_, ?_, ?_, last⟩ <;> unfold history <;> rw [hot] <;>
+    simp [u, afterTables, report, quorum, accept, write, upd, active.tip] <;>
+    (repeat split) <;> first | rfl | omega
+
 def tip28 (t : Keeper R) (a b pub cover : R) : Keeper R :=
-  let first := report t 3 24 a votes
-  let second := report first 3 25 b votes
-  let published := report second 3 26 pub votes
-  report published 3 27 cover votes
+  afterTables t 24 a b pub cover
 
 theorem packets (ready : Synchronized t 22 24) (a b pub cover : R) :
     let u := tip28 t a b pub cover
     Steps HistoryA.hash [] t u ∧ Synchronized u 22 28 ∧
     Committed u 3 28 ∧ Acked u 3 28 ∧ u.installed = t.installed ∧
     u.head = .hot 3 ∧ history u 25 = a ∧ history u 26 = b ∧
-    history u 27 = pub ∧ history u 28 = cover := by
-  intro u
-  obtain ⟨one, x, _⟩ := ThirdTenure.packet ready a (by decide)
-  obtain ⟨two, y, _⟩ := ThirdTenure.packet x b (by decide)
-  obtain ⟨three, z, _⟩ := ThirdTenure.packet y pub (by decide)
-  obtain ⟨four, done, committed, ack, _, last⟩ := ThirdTenure.packet z cover (by decide)
-  obtain ⟨_, active⟩ := ready
-  have hot : u.head = .hot 3 := active.hot
-  refine ⟨one.trans (two.trans (three.trans four)), done, committed, ack, rfl, hot,
-    ?_, ?_, ?_, last⟩ <;> unfold history <;> rw [hot] <;>
-    simp [u, tip28, report, quorum, accept, write, upd, active.tip]
+    history u 27 = pub ∧ history u 28 = cover :=
+  suffixPackets ready (by decide) a b pub cover
 
 theorem ordinary {s : Keeper R} (input : ThirdTenure.Input s 22)
     (claim data a b pub cover : R) :
