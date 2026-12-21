@@ -30,6 +30,9 @@
 
 -- One tagged retirement row orders sender admission, withdrawal, terminal work, settlement and the extent for an exact database and segment.
 -- A lost conditional write forces a new decision from the newly observed row.
+-- The span begins at a positive position and may be empty when its end immediately precedes its base.
+-- An authenticated beginning and a local predecessor are exclusive. Neither means the ancestry remains unknown.
+-- The predecessor is the exact unsigned 128-bit identity in the checked segment link.
 -- The physical collection frontier comes only from the retained segment journal and the witnessed time.
 -- Every unsettled segment whose base or end reaches the local beginning caps the frontier at its base, including empty segments.
 -- A journal without an authenticated beginning leaves the first unproved position at one.

@@ -624,13 +624,21 @@ A restart after recording terminal work and before receiving its acknowledgment 
 A live retry must still refuse on the terminal branch.
 A missing row at the final decision also refuses a retry, even if a previous read saw a prepared sender.
 An observation may strengthen the ancestry without modifying sender rights or a settled deadline.
+A live sender must supply the entire known extent, including every authenticated link.
+Settlement rechecks the span used for recovery retirement against the latest tagged row.
+A delayed acknowledgment with weaker ancestry retains the stronger stored link.
+A different range, a competing link or a claimed beginning over a known predecessor blocks the edit.
 After a lost compare-and-swap the caller reads the row again and recomputes the transition.
 
 One uncontended decision takes a tagged read and at most one conditional write.
 A scan takes one object read per listed segment, including pending segments.
 After a committed disposal the journal occupies one key family to sweep.
 The [Verus laws](../../verification/verus/reclaim_kernel/laws.rs) derive the preparation source for every retriable prefix and the first settlement deadline over arbitrary finite edit sequences.
-They distinguish all states for one fixed extent by row presence, pending work, lease readback, later send decisions and a delayed withdrawal carrying the original sender token.
+Each accepted edit leaves exactly the complete segment descriptions consistent with both the prior row and the supplied evidence.
+For example, a row with an unknown parent and a row naming parent 3 can share the same deadline and span.
+A read supplying a different parent succeeds only on the unknown row.
+The distinguishing probes are row presence, exact reads with complete segment descriptions, pending work, lease readback, later send decisions and a delayed withdrawal carrying the original sender token.
+The separation result concerns this observation language, in which any complete description and any withdrawal token can be presented.
 The proof assumes a sequence of linearized decisions for a single row lifetime.
 It relies on generation tokens being distinct across readmissions, the store applying a conditional change only to the observed generation, and callers supplying valid admissions, acknowledgments, extent projections and keeper time.
 Storage serialization, asynchronous interleavings and those caller obligations remain outside this proof.

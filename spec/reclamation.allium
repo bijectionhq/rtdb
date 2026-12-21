@@ -247,6 +247,9 @@ entity SegmentRetirement {
     -- Terminal work and positive tombstone observation revoke live authority and cannot prepare a retry.
     -- A withdrawn extent blocks collection until a fresh admission or independently confirmed disposal reaches settlement.
     -- Extent observations never alter sender authority, and settlement preserves the first lease deadline through every later edit.
+    -- A live send supplies the exact span and all known ancestry at its final journal decision.
+    -- Settlement compares the span supplied to recovery against that same tagged row.
+    -- Compatible terminal evidence and acknowledgments retain the strongest ancestry while conflicting spans or links fail closed.
     -- Without coverage or after a definite refusal, reconciliation can only follow an already observed tombstone at the exact segment key object.
     -- A post-split Needed refusal cannot retract settlement of an earlier sender on the same row.
     -- Return Dropped only after regional confirmation, recovery retirement and witnessed deadline publication.

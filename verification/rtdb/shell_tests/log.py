@@ -724,12 +724,12 @@ class LogShellTests(ShellCase):
         state = "the same journal CAS installs observed authority and extent"
         resume = "resuming a pending drop requires regional key deletion and recovery copy retirement before it settles"
         for law, original, replacement in (
-            (state, "retirement::transition(current.map(|row| row.state), edit)",
-             "retirement::transition(None, edit)"),
-            (state, "updated.state = state;", ""),
+            (state, "retirement::decide(current, edit)",
+             "retirement::decide(None, edit)"),
+            (state, "let bytes = updated.encode()?;", "let bytes = current.unwrap().encode()?;"),
             (state, "self.store.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),\n            };\n            if installed {",
              "self.store.create(&key, bytes).await?, CreateOutcome::Created(_)),\n            };\n            if installed {"),
-            (state, "matches!(edit, DropEdit::Send(_, _)) || !extent_matches(new.extent, updated.extent)", "false"),
+            (resume, "DropEdit::Settle(extent, until)", "DropEdit::Settle(other_extent, until)"),
             ("a still-needed refusal withdraws only an attempt with no competing sender",
              "if let SegmentRetirementState::First(owner) = row.state {", "if let SegmentRetirementState::Shared = row.state {"),
             ("a still-needed refusal withdraws only an attempt with no competing sender",
@@ -739,7 +739,7 @@ class LogShellTests(ShellCase):
             ("journal links carry observed identity, ancestry, origin and span",
              "begins_log: extent.begins_log,", "begins_log: true,"),
             ("journal links carry observed identity, ancestry, origin and span",
-             "predecessor: extent.predecessor.map(|prior| prior.as_u128()),", "predecessor: None,"),
+             "predecessor: extent.predecessor,", "predecessor: None,"),
             ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
              "until.judge(now) != rtdb_log::DeadlineVerdict::Past", "false"),
             ("the predecessor guard uses exact identity and settlement without a lease expiry test",

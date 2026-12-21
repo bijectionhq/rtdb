@@ -5,7 +5,10 @@ use crate::frontier::{
     terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
-use crate::retirement::{Edit, Live, SegmentRetirementState, SegmentRetirementState::*, next, transition};
+use crate::retirement::{
+    Edit, Live, Row, SegmentExtent, SegmentRetirementState, SegmentRetirementState::*,
+    decide, evidence, extent_matches, next, phase, refines, result, sound, valid,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -668,142 +671,165 @@ spec fn authorized<D>(state: Option<SegmentRetirementState<D>>) -> bool {
     state matches Some(s) && (s is First || s is Shared)
 }
 
-/// The actual sender only sends after the transition and prepared check.
-/// A stale earlier read cannot supply authority to this decision.
-fn live_send_requires_preparation<E: Copy, D: Copy>(
-    old: Option<SegmentRetirementState<D>>, extent: E, request: Live,
+/// A sender must supply the entire known extent in addition to the phase
+/// authority. Terminal and settled rows remain closed to live sends.
+fn live_send_requires_preparation<D: Copy>(
+    old: Option<Row<D>>, span: SegmentExtent, request: Live,
 ) -> (send: bool)
-    ensures
-        send == match request {
-            Live::Prepared(_) => old != Some(Terminal) && !(old matches Some(Settled(_))),
-            Live::Retry => authorized(old),
-        },
+    ensures send == (valid(span)
+        && (old matches Some(row) ==> sound(row) && refines(span, row.extent))
+        && match request {
+            Live::Prepared(_) => phase(old) != Some(Terminal) && !(phase(old) matches Some(Settled(_))),
+            Live::Retry => authorized(phase(old)),
+        }),
 {
-    match transition(old, Edit::Send(extent, request)) {
-        None => false,
-        Some(state) => {
-            if state.deadline().is_some() { return false; }
-            state.prepared()
+    match decide(old, Edit::Send(span, request)) {
+        Ok(Some(row)) => {
+            assert(row.extent == span);
+            if row.state.deadline().is_some() { return false; }
+            row.state.prepared()
         },
+        _ => false,
     }
 }
 
 /// A terminal action can invalidate an outstanding withdrawal, even before
 /// the key acknowledgement, without becoming a prepared live sender.
-fn terminal_never_grants_live_retry<E: Copy, D: Copy>(
-    old: Option<SegmentRetirementState<D>>, extent: E, owner: u128,
+fn terminal_never_grants_live_retry<D: Copy>(
+    old: Option<Row<D>>, span: SegmentExtent, offer: SegmentExtent, owner: u128,
 ) {
-    let ended = transition(old, Edit::End(extent));
-    let refused = transition::<E, D>(ended, Edit::Withdraw(owner));
-    assert(refused == ended);
-    let send = live_send_requires_preparation(ended, extent, Live::Retry);
-    let fresh = live_send_requires_preparation(ended, extent, Live::Prepared(owner));
-    assert(!send && !fresh);
+    if let Ok(Some(row)) = decide(old, Edit::End(span)) {
+        let refused = decide(Some(row), Edit::Withdraw(owner));
+        assert(refused == Ok(Some(row)));
+        let send = live_send_requires_preparation(Some(row), offer, Live::Retry);
+        let fresh = live_send_requires_preparation(Some(row), offer, Live::Prepared(owner));
+        assert(!send && !fresh);
+    }
 }
 
 /// Only the matching live admission may withdraw. Losing that race to a
 /// retry conservatively keeps both senders pending.
-fn competing_registration_orders_withdrawal(owner: u128, later: u128, until: i64)
-    requires owner != later,
+fn competing_registration_orders_withdrawal(span: SegmentExtent, owner: u128, later: u128, until: i64)
+    requires valid(span), owner != later,
 {
-    let first = transition::<(), i64>(None, Edit::Send((), Live::Prepared(owner)));
-    assert(first == Some(First(owner)));
-    let shared = transition::<(), i64>(first, Edit::Send((), Live::Retry));
-    let keep = transition::<(), i64>(shared, Edit::Withdraw(owner));
-    assert(keep == Some(Shared));
-    let refused = transition::<(), i64>(first, Edit::Withdraw(owner));
-    assert(refused == Some(Withdrawn));
-    let unconfirmed = transition::<(), i64>(refused, Edit::Settle(until));
-    assert(unconfirmed is None);
-    let delayed = live_send_requires_preparation(refused, (), Live::Retry);
-    assert(!delayed);
-    let reopened = transition::<(), i64>(refused, Edit::Send((), Live::Prepared(later)));
-    let stale = transition::<(), i64>(reopened, Edit::Withdraw(owner));
-    assert(stale == Some(First(later)));
+    let first = decide::<i64>(None, Edit::Send(span, Live::Prepared(owner)));
+    assert(first matches Ok(Some(row)) && row.state == First(owner));
+    if let Ok(Some(first)) = first {
+        let shared = decide(Some(first), Edit::Send(span, Live::Retry));
+        assert(shared matches Ok(Some(row)) && row.state == Shared);
+        if let Ok(Some(shared)) = shared {
+            let keep = decide(Some(shared), Edit::Withdraw(owner));
+            assert(keep == Ok(Some(shared)));
+        }
+        let refused = decide(Some(first), Edit::Withdraw(owner));
+        assert(refused matches Ok(Some(row)) && row.state == Withdrawn);
+        if let Ok(Some(refused)) = refused {
+            let unconfirmed = decide(Some(refused), Edit::Settle(span, until));
+            assert(unconfirmed == Ok(None));
+            let delayed = live_send_requires_preparation(Some(refused), span, Live::Retry);
+            assert(!delayed);
+            let reopened = decide(Some(refused), Edit::Send(span, Live::Prepared(later)));
+            assert(reopened matches Ok(Some(row)) && row.state == First(later));
+            if let Ok(Some(reopened)) = reopened {
+                let stale = decide(Some(reopened), Edit::Withdraw(owner));
+                assert(stale == Ok(Some(reopened)));
+            }
+        }
+    }
 }
 
-/// One entry per linearized row decision. A refused operation is a stutter.
-/// Conflicted writes have no entry until their decision is recomputed.
-spec fn replay<E, D>(edits: Seq<Edit<E, D>>, n: int) -> Option<SegmentRetirementState<D>>
+/// One entry per linearized row decision. Refusals and malformed offers
+/// leave the row unchanged. A lost CAS is recomputed before taking effect.
+spec fn replay<D>(edits: Seq<Edit<D>>, n: int) -> Option<Row<D>>
     recommends 0 <= n <= edits.len(),
     decreases n,
 {
     if n <= 0 { None } else {
         let before = replay(edits, n - 1);
-        match next(before, edits[n - 1]) {
-            Some(s) => Some(s),
-            None => before,
+        match result(before, edits[n - 1]) {
+            Ok(Some(row)) => Some(row),
+            _ => before,
         }
     }
 }
 
-/// Recover a real prepared operation in the caller history. Authority is
-/// continuous from that operation through the observed retry point.
-proof fn preparation_source<E, D>(edits: Seq<Edit<E, D>>, n: int) -> (i: int)
-    requires
-        0 <= n <= edits.len(),
-        authorized(replay(edits, n)),
-    ensures
-        0 <= i < n,
-        edits[i] matches Edit::Send(_, Live::Prepared(_)),
-        forall|j: int| i < j <= n ==> authorized(#[trigger] replay(edits, j)),
-    decreases n,
-{
-    assert(n > 0);
-    if edits[n - 1] matches Edit::Send(_, Live::Prepared(_)) {
-        n - 1
-    } else {
-        assert(authorized(replay(edits, n - 1)));
-        let i = preparation_source(edits, n - 1);
-        assert forall|j: int| i < j <= n implies authorized(#[trigger] replay(edits, j)) by {
-            if j < n { assert(j <= n - 1); }
-        }
-        i
-    }
-}
-
-proof fn terminal_and_settlement_persist<E, D>(edits: Seq<Edit<E, D>>, n: int, m: int)
+/// Within one row lifetime, evidence can only strengthen. The terminal
+/// phase can only settle, and the first settlement deadline is permanent.
+proof fn terminal_and_settlement_persist<D>(edits: Seq<Edit<D>>, n: int, m: int)
     requires 0 <= n <= m <= edits.len(),
     ensures
-        replay(edits, n) matches Some(Settled(_)) ==> replay(edits, m) == replay(edits, n),
-        replay(edits, n) == Some(Terminal) ==> (
-            replay(edits, m) == Some(Terminal) || (replay(edits, m) matches Some(Settled(_)))
+        replay(edits, m) matches Some(row) ==> sound(row),
+        replay(edits, n) matches Some(before) ==> (
+            replay(edits, m) matches Some(after) && refines(after.extent, before.extent)),
+        phase(replay(edits, n)) matches Some(Settled(_)) ==> phase(replay(edits, m)) == phase(replay(edits, n)),
+        phase(replay(edits, n)) == Some(Terminal) ==> (
+            phase(replay(edits, m)) == Some(Terminal) || (phase(replay(edits, m)) matches Some(Settled(_)))
         ),
-    decreases m - n,
+    decreases m,
 {
-    if m > n {
-        terminal_and_settlement_persist(edits, n, m - 1);
-        assert(replay(edits, m - 1) matches Some(Settled(_))
-            ==> replay(edits, m) == replay(edits, m - 1));
+    if m > 0 {
+        terminal_and_settlement_persist(edits, if n == m { m - 1 } else { n }, m - 1);
+        let before = replay(edits, m - 1);
+        if let Ok(Some(row)) = result(before, edits[m - 1]) {
+            row_preserves_evidence(before, edits[m - 1], row);
+        }
     }
 }
 
-
-/// Every observed deadline comes from the first accepted settlement
-/// after a real row was installed. Even a repeated operation with a
-/// different proposed lease cannot replace it.
-proof fn settlement_source<E, D>(edits: Seq<Edit<E, D>>, n: int, deadline: D) -> (i: int)
-    requires 0 <= n <= edits.len(), replay(edits, n) == Some(Settled(deadline)),
+/// The source of a live retry is the successful preparation that began
+/// this continuous interval of authority on this very span.
+proof fn preparation_source<D>(edits: Seq<Edit<D>>, n: int, row: Row<D>) -> (i: int)
+    requires 0 <= n <= edits.len(), replay(edits, n) == Some(row), authorized(Some(row.state)),
     ensures
         0 <= i < n,
-        edits[i] == Edit::Settle(deadline),
-        replay(edits, i) is Some,
-        replay(edits, i) != Some(Withdrawn),
-        forall|j: int| 0 <= j <= i ==> !(#[trigger] replay(edits, j) matches Some(Settled(_))),
-        forall|j: int| i < j <= n ==> #[trigger] replay(edits, j) == Some(Settled(deadline)),
+        !authorized(phase(replay(edits, i))),
+        edits[i] matches Edit::Send(span, Live::Prepared(owner)) && valid(span) && refines(row.extent, span)
+            && (replay(edits, i + 1) matches Some(first) && first.extent == span && first.state == First(owner)),
+        forall|j: int| i < j <= n ==> authorized(phase(#[trigger] replay(edits, j))),
     decreases n,
 {
     assert(n > 0);
-    if replay(edits, n - 1) matches Some(Settled(_)) {
+    let before = replay(edits, n - 1);
+    if authorized(phase(before)) {
         terminal_and_settlement_persist(edits, n - 1, n);
-        let i = settlement_source(edits, n - 1, deadline);
-        assert forall|j: int| i < j <= n implies #[trigger] replay(edits, j) == Some(Settled(deadline)) by {
+        let i = preparation_source(edits, n - 1, before.unwrap());
+        assert forall|j: int| i < j <= n implies authorized(phase(#[trigger] replay(edits, j))) by {
             if j < n { assert(j <= n - 1); }
         }
         i
     } else {
+        row_preserves_evidence(before, edits[n - 1], row);
+        assert(edits[n - 1] matches Edit::Send(_, Live::Prepared(_)));
+        n - 1
+    }
+}
+
+/// The first accepted acknowledgement fixes a deadline for this precise
+/// recovery span even when later edits supply stronger ancestry.
+proof fn settlement_source<D>(edits: Seq<Edit<D>>, n: int, row: Row<D>, deadline: D) -> (i: int)
+    requires 0 <= n <= edits.len(), replay(edits, n) == Some(row), row.state == Settled(deadline),
+    ensures
+        0 <= i < n,
+        edits[i] matches Edit::Settle(span, until) && until == deadline && valid(span) && refines(row.extent, span),
+        replay(edits, i) is Some,
+        phase(replay(edits, i)) != Some(Withdrawn),
+        forall|j: int| 0 <= j <= i ==> !(phase(#[trigger] replay(edits, j)) matches Some(Settled(_))),
+        forall|j: int| i < j <= n ==> phase(#[trigger] replay(edits, j)) == Some(Settled(deadline)),
+    decreases n,
+{
+    assert(n > 0);
+    let before = replay(edits, n - 1);
+    if phase(before) matches Some(Settled(_)) {
+        terminal_and_settlement_persist(edits, n - 1, n);
+        let i = settlement_source(edits, n - 1, before.unwrap(), deadline);
+        assert forall|j: int| i < j <= n implies phase(#[trigger] replay(edits, j)) == Some(Settled(deadline)) by {
+            if j < n { assert(j <= n - 1); }
+        }
+        i
+    } else {
+        row_preserves_evidence(before, edits[n - 1], row);
         assert forall|j: int| 0 <= j <= n - 1 implies
-            !(#[trigger] replay(edits, j) matches Some(Settled(_))) by {
+            !(phase(#[trigger] replay(edits, j)) matches Some(Settled(_))) by {
             terminal_and_settlement_persist(edits, j, n - 1);
         }
         n - 1
@@ -825,25 +851,159 @@ spec fn lease<D>(state: Option<SegmentRetirementState<D>>) -> Option<D> {
 /// work, lease readback, retry, fresh preparation and a delayed withdrawal
 /// carrying the original sender's token. No phase discriminant is queried.
 proof fn phase_observations_separate<D>(
-    left: Option<SegmentRetirementState<D>>, right: Option<SegmentRetirementState<D>>,
+    span: SegmentExtent, left: Option<SegmentRetirementState<D>>, right: Option<SegmentRetirementState<D>>,
 )
     requires
         (left is Some) == (right is Some),
         pending_work(left) == pending_work(right),
         lease(left) == lease(right),
-        authorized(next(left, Edit::Send((), Live::Retry))) == authorized(next(right, Edit::Send((), Live::Retry))),
-        authorized(next(left, Edit::Send((), Live::Prepared(0)))) == authorized(next(right, Edit::Send((), Live::Prepared(0)))),
-        forall|id: u128| pending_work(#[trigger] next(left, Edit::<(), D>::Withdraw(id)))
-            == pending_work(next(right, Edit::<(), D>::Withdraw(id))),
+        authorized(next(left, Edit::Send(span, Live::Retry))) == authorized(next(right, Edit::Send(span, Live::Retry))),
+        authorized(next(left, Edit::Send(span, Live::Prepared(0)))) == authorized(next(right, Edit::Send(span, Live::Prepared(0)))),
+        forall|id: u128| pending_work(#[trigger] next(left, Edit::<D>::Withdraw(id)))
+            == pending_work(next(right, Edit::<D>::Withdraw(id))),
     ensures left == right,
 {
     if let Some(First(a)) = left {
-        assert(!pending_work(next(left, Edit::<(), D>::Withdraw(a))));
+        assert(!pending_work(next(left, Edit::<D>::Withdraw(a))));
     }
     if let Some(First(b)) = right {
-        assert(pending_work(next(left, Edit::<(), D>::Withdraw(b)))
-            == pending_work(next(right, Edit::<(), D>::Withdraw(b))));
+        assert(pending_work(next(left, Edit::<D>::Withdraw(b)))
+            == pending_work(next(right, Edit::<D>::Withdraw(b))));
     }
+}
+
+
+/// A complete description is either the local beginning or a segment
+/// naming its local parent. Unknown observations constrain only the span.
+spec fn describes(observed: SegmentExtent, actual: SegmentExtent) -> bool {
+    &&& actual.begins_log != (actual.predecessor is Some)
+    &&& 1 <= actual.base <= actual.end + 1
+    &&& observed == actual || (
+        !observed.begins_log && observed.predecessor is None
+        && observed.base == actual.base && observed.end == actual.end)
+}
+
+spec fn completes(old: SegmentExtent, new: SegmentExtent) -> bool {
+    forall|actual: SegmentExtent| #[trigger] describes(new, actual) ==> describes(old, actual)
+}
+
+/// The order used by the executable check is exactly reverse inclusion
+/// of the complete descriptions that remain possible. A single concrete
+/// completion distinguishes any rejected refinement.
+proof fn extent_refinement_is_observational(old: SegmentExtent, new: SegmentExtent)
+    requires valid(old), valid(new),
+    ensures refines(new, old) == completes(old, new),
+{
+    if refines(new, old) {
+        assert forall|actual: SegmentExtent| #[trigger] describes(new, actual)
+            implies describes(old, actual) by {}
+    } else {
+        let probe = if new.begins_log || new.predecessor is Some {
+            new
+        } else if old.begins_log {
+            SegmentExtent { predecessor: Some(0), ..new }
+        } else {
+            SegmentExtent { begins_log: true, ..new }
+        };
+        assert(describes(new, probe));
+        assert(!describes(old, probe));
+    }
+}
+
+/// A successful CAS excludes exactly the descriptions inconsistent with
+/// either source of evidence, including settlement on an earlier reading.
+proof fn row_preserves_evidence<D>(old: Option<Row<D>>, edit: Edit<D>, after: Row<D>)
+    requires result(old, edit) == Ok(Some(after)),
+    ensures
+        sound(after),
+        Some(after.state) == next(phase(old), edit),
+        old matches Some(before) ==> sound(before) && refines(after.extent, before.extent),
+        evidence(edit) matches Some(span) ==> valid(span) && refines(after.extent, span),
+        edit matches Edit::Send(span, _) ==> after.extent == span,
+        forall|actual: SegmentExtent| #[trigger] describes(after.extent, actual) == (
+            (old matches Some(before) ==> describes(before.extent, actual))
+            && (evidence(edit) matches Some(span) ==> describes(span, actual))),
+{
+    assert forall|actual: SegmentExtent| #[trigger] describes(after.extent, actual) == (
+        (old matches Some(before) ==> describes(before.extent, actual))
+        && (evidence(edit) matches Some(span) ==> describes(span, actual))) by {}
+}
+
+/// Settlement must refer to the recovery span just acknowledged. It can
+/// strengthen an unknown link or retain stronger evidence in the journal.
+fn settlement_requires_matching_span<D: Copy>(
+    old: Row<D>, span: SegmentExtent, until: D,
+) -> (installed: bool)
+    ensures installed == (
+        sound(old) && valid(span) && !(old.state is Withdrawn)
+        && old.extent.base == span.base && old.extent.end == span.end
+        && (old.extent.begins_log ==> span.predecessor is None)
+        && (span.begins_log ==> old.extent.predecessor is None)
+        && (old.extent.predecessor is Some && span.predecessor is Some
+            ==> old.extent.predecessor == span.predecessor)),
+{
+    match decide(Some(old), Edit::Settle(span, until)) {
+        Ok(Some(row)) => {
+            assert(row.state is Settled);
+            assert(old.state is Settled ==> row.state == old.state);
+            assert(!(old.state is Settled) ==> row.state == Settled(until));
+            true
+        },
+        _ => false,
+    }
+}
+
+
+spec fn readable<D>(row: Row<D>, span: SegmentExtent) -> bool {
+    valid(span) && (span.begins_log || span.predecessor is Some) && refines(span, row.extent)
+}
+
+/// The exact read in the production caller realizes the description
+/// probes. A claimed beginning with a named predecessor is never a probe.
+fn complete_read<D: Copy>(row: Row<D>, span: SegmentExtent) -> (out: bool)
+    requires sound(row), span.begins_log || span.predecessor is Some,
+    ensures out == describes(row.extent, span), out == readable(row, span),
+{
+    extent_matches(row.extent, span)
+}
+
+spec fn permits<D>(row: Row<D>, span: SegmentExtent, live: Live) -> bool {
+    result(Some(row), Edit::Send(span, live)) matches Ok(Some(after)) && authorized(Some(after.state))
+}
+
+spec fn work_after_withdrawal<D>(row: Row<D>, owner: u128) -> bool {
+    result(Some(row), Edit::Withdraw(owner)) matches Ok(Some(after)) && pending_work(Some(after.state))
+}
+
+/// Presence distinguishes a missing row. Among present rows these probes
+/// suffice without directly observing the phase, span, or owner token.
+/// The caller may present any complete authenticated segment description
+/// and any delayed first sender withdrawal in this one-key language.
+proof fn row_observations_separate<D>(left: Row<D>, right: Row<D>)
+    requires
+        sound(left), sound(right),
+        pending_work(Some(left.state)) == pending_work(Some(right.state)),
+        lease(Some(left.state)) == lease(Some(right.state)),
+        forall|span: SegmentExtent| #[trigger] readable(left, span) == readable(right, span),
+        forall|span: SegmentExtent| #[trigger] permits(left, span, Live::Retry) == permits(right, span, Live::Retry),
+        forall|span: SegmentExtent| #[trigger] permits(left, span, Live::Prepared(0)) == permits(right, span, Live::Prepared(0)),
+        forall|id: u128| #[trigger] work_after_withdrawal(left, id) == work_after_withdrawal(right, id),
+    ensures left == right,
+{
+    assert forall|span: SegmentExtent| #[trigger] describes(left.extent, span) == describes(right.extent, span) by {
+        assert(readable(left, span) == readable(right, span));
+    }
+    extent_refinement_is_observational(left.extent, right.extent);
+    extent_refinement_is_observational(right.extent, left.extent);
+    assert(left.extent == right.extent);
+    let span = left.extent;
+    assert(permits(left, span, Live::Retry) == permits(right, span, Live::Retry));
+    assert(permits(left, span, Live::Prepared(0)) == permits(right, span, Live::Prepared(0)));
+    assert forall|id: u128| pending_work(#[trigger] next(Some(left.state), Edit::<D>::Withdraw(id)))
+        == pending_work(next(Some(right.state), Edit::<D>::Withdraw(id))) by {
+        assert(work_after_withdrawal(left, id) == work_after_withdrawal(right, id));
+    }
+    phase_observations_separate(span, Some(left.state), Some(right.state));
 }
 
 }

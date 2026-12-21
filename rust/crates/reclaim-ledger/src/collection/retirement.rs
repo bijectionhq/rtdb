@@ -25,6 +25,31 @@ pub enum SegmentRetirementState<D> {
 
 use SegmentRetirementState::*;
 
+/// The physical span is immutable. Unknown ancestry can be refined by an
+/// authenticated beginning or by one authenticated local predecessor.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+pub struct SegmentExtent {
+    pub base: u64,
+    pub end: u64,
+    pub begins_log: bool,
+    pub predecessor: Option<u128>,
+}
+
+pub(super) const SEGMENT_RETIREMENT_FORMAT: u8 = 4;
+
+/// One CAS publishes both the authority to retry and its exact extent.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+pub struct Row<D> {
+    pub(super) format: u8,
+    pub extent: SegmentExtent,
+    pub state: SegmentRetirementState<D>,
+}
+
+pub(super) struct InvalidExtent;
+
 #[derive(Clone, Copy)]
 pub(super) enum Live {
     Prepared(u128),
@@ -32,12 +57,12 @@ pub(super) enum Live {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Edit<E, D> {
-    Observe(E),
-    Send(E, Live),
-    End(E),
+pub(super) enum Edit<D> {
+    Observe(SegmentExtent),
+    Send(SegmentExtent, Live),
+    End(SegmentExtent),
     Withdraw(u128),
-    Settle(D),
+    Settle(SegmentExtent, D),
 }
 
 impl<D: Copy> SegmentRetirementState<D> {
@@ -73,8 +98,65 @@ impl<D: Copy> SegmentRetirementState<D> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn edit_phase<E, D>(
-    before: SegmentRetirementState<D>, edit: Edit<E, D>,
+pub(super) open spec fn valid(span: SegmentExtent) -> bool {
+    &&& 1 <= span.base <= span.end + 1
+    &&& span.begins_log ==> span.predecessor is None
+}
+
+pub(super) open spec fn refines(new: SegmentExtent, old: SegmentExtent) -> bool {
+    &&& new.base == old.base && new.end == old.end
+    &&& old.begins_log ==> new.begins_log
+    &&& old.predecessor is Some ==> new.predecessor == old.predecessor
+}
+
+pub(super) open spec fn evidence<D>(edit: Edit<D>) -> Option<SegmentExtent> {
+    match edit {
+        Edit::Observe(span) | Edit::Send(span, _) | Edit::End(span) | Edit::Settle(span, _) => Some(span),
+        Edit::Withdraw(_) => None,
+    }
+}
+
+pub(super) open spec fn phase<D>(old: Option<Row<D>>) -> Option<SegmentRetirementState<D>> {
+    match old {
+        Some(row) => Some(row.state),
+        None => None,
+    }
+}
+
+pub(super) open spec fn sound<D>(row: Row<D>) -> bool {
+    row.format == SEGMENT_RETIREMENT_FORMAT && valid(row.extent)
+}
+
+pub(super) open spec fn reconcile<D>(
+    old: Option<Row<D>>, edit: Edit<D>,
+) -> Option<SegmentExtent> {
+    match (old, evidence(edit)) {
+        (None, offered) => offered,
+        (Some(row), None) => Some(row.extent),
+        (Some(row), Some(span)) => {
+            if refines(span, row.extent) { Some(span) }
+            else if !(edit is Send) && refines(row.extent, span) { Some(row.extent) }
+            else { None }
+        },
+    }
+}
+
+pub(super) open spec fn result<D>(
+    old: Option<Row<D>>, edit: Edit<D>,
+) -> Result<Option<Row<D>>, InvalidExtent> {
+    if (old matches Some(row) && !sound(row)) || (evidence(edit) matches Some(span) && !valid(span)) {
+        Err(InvalidExtent)
+    } else {
+        match (next(phase(old), edit), reconcile(old, edit)) {
+            (None, _) => Ok(None),
+            (Some(state), Some(extent)) => Ok(Some(Row { format: SEGMENT_RETIREMENT_FORMAT, extent, state })),
+            _ => Err(InvalidExtent),
+        }
+    }
+}
+
+pub(super) open spec fn edit_phase<D>(
+    before: SegmentRetirementState<D>, edit: Edit<D>,
 ) -> Option<SegmentRetirementState<D>> {
     match edit {
         Edit::Observe(_) => Some(before),
@@ -88,7 +170,7 @@ pub(super) open spec fn edit_phase<E, D>(
         },
         Edit::End(_) => if before is Settled { Some(before) } else { Some(Terminal) },
         Edit::Withdraw(owner) => if before == First(owner) { Some(Withdrawn) } else { Some(before) },
-        Edit::Settle(until) => match before {
+        Edit::Settle(_, until) => match before {
             Withdrawn => None,
             Settled(_) => Some(before),
             _ => Some(Settled(until)),
@@ -96,8 +178,8 @@ pub(super) open spec fn edit_phase<E, D>(
     }
 }
 
-pub(super) open spec fn next<E, D>(
-    previous: Option<SegmentRetirementState<D>>, edit: Edit<E, D>,
+pub(super) open spec fn next<D>(
+    previous: Option<SegmentRetirementState<D>>, edit: Edit<D>,
 ) -> Option<SegmentRetirementState<D>> {
     match previous {
         Some(state) => edit_phase(state, edit),
@@ -117,21 +199,21 @@ pub(super) open spec fn next<E, D>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == next(previous, edit),
 ))]
-pub(super) fn transition<E: Copy, D: Copy>(
-    previous: Option<SegmentRetirementState<D>>, edit: Edit<E, D>,
+fn transition<D: Copy>(
+    previous: Option<SegmentRetirementState<D>>, edit: Edit<D>,
 ) -> Option<SegmentRetirementState<D>> {
     let before = match previous {
         Some(state) => state,
         None => match edit {
-            Edit::Withdraw(_) | Edit::Settle(_) | Edit::Send(_, Live::Retry) => return None,
+            Edit::Withdraw(_) | Edit::Settle(_, _) | Edit::Send(_, Live::Retry) => return None,
             _ => Pending,
         },
     };
     Some(match (before, edit) {
         (Settled(_), _) | (_, Edit::Observe(_)) => before,
         (_, Edit::End(_)) => Terminal,
-        (Withdrawn, Edit::Settle(_)) => return None,
-        (_, Edit::Settle(until)) => Settled(until),
+        (Withdrawn, Edit::Settle(_, _)) => return None,
+        (_, Edit::Settle(_, until)) => Settled(until),
         (First(held), Edit::Withdraw(owner)) if held == owner => Withdrawn,
         (_, Edit::Withdraw(_)) => before,
         (First(_) | Shared, Edit::Send(_, _)) => Shared,
@@ -139,4 +221,76 @@ pub(super) fn transition<E: Copy, D: Copy>(
         (_, Edit::Send(_, Live::Prepared(owner))) => First(owner),
         (_, Edit::Send(_, Live::Retry)) => before,
     })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == valid(span),
+))]
+fn valid_extent(span: SegmentExtent) -> bool {
+    span.base > 0 && span.base - 1 <= span.end && (!span.begins_log || span.predecessor.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == sound(row),
+))]
+pub(super) fn well_formed<D: Copy>(row: Row<D>) -> bool {
+    row.format == SEGMENT_RETIREMENT_FORMAT && valid_extent(row.extent)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (valid(stored) && valid(expected) && refines(expected, stored)),
+))]
+pub(super) fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
+    valid_extent(stored) && valid_extent(expected)
+        && stored.base == expected.base
+        && stored.end == expected.end
+        && (!stored.begins_log || expected.begins_log)
+        && match (stored.predecessor, expected.predecessor) {
+            (None, _) => true,
+            (Some(a), Some(b)) => a == b,
+            _ => false,
+        }
+}
+
+/// Recompute both permission and evidence against the row just observed.
+/// A send must supply all known evidence. Terminal work and settlement
+/// may keep stronger ancestry from the row, always on the same span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == result(old, edit),
+))]
+pub(super) fn decide<D: Copy>(
+    old: Option<Row<D>>, edit: Edit<D>,
+) -> Result<Option<Row<D>>, InvalidExtent> {
+    let mut previous = None;
+    if let Some(row) = old {
+        if !well_formed(row) {
+            return Err(InvalidExtent);
+        }
+        previous = Some(row.state);
+    }
+    let offered = match edit {
+        Edit::Observe(span) | Edit::Send(span, _) | Edit::End(span) | Edit::Settle(span, _) => {
+            if !valid_extent(span) {
+                return Err(InvalidExtent);
+            }
+            Some(span)
+        }
+        Edit::Withdraw(_) => None,
+    };
+    let Some(state) = transition(previous, edit) else {
+        return Ok(None);
+    };
+    let extent = match old {
+        None => match offered {
+            Some(span) => span,
+            None => return Err(InvalidExtent),
+        },
+        Some(row) => match offered {
+            None => row.extent,
+            Some(span) if extent_matches(row.extent, span) => span,
+            Some(span) if !matches!(edit, Edit::Send(_, _)) && extent_matches(span, row.extent) => row.extent,
+            _ => return Err(InvalidExtent),
+        },
+    };
+    Ok(Some(Row { format: SEGMENT_RETIREMENT_FORMAT, extent, state }))
 }

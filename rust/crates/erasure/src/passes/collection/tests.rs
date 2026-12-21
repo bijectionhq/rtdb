@@ -42,14 +42,16 @@ async fn only_settled_drops_past_their_leases_destroy_the_frames_an_erase_covers
     };
 
     assert_eq!(judge(12).await, Err((FramesHeld::Undropped, Lsn(1))));
-    records.record_outstanding_segment_drop(DATABASE, first, SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None }).await.unwrap();
+    let first_span = SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None };
+    records.record_outstanding_segment_drop(DATABASE, first, first_span).await.unwrap();
     assert_eq!(judge(5).await, Err((FramesHeld::KeyTombstone, Lsn(1))), "an admitted drop is not an acknowledged one");
-    records.settle_segment_drop(DATABASE, first, past).await.unwrap();
+    records.settle_segment_drop(DATABASE, first, first_span, past).await.unwrap();
     assert_eq!(judge(10).await, Ok(()));
     assert_eq!(judge(12).await, Err((FramesHeld::Undropped, Lsn(11))), "the segment holding 11 and 12 is not dropped");
 
-    records.record_outstanding_segment_drop(DATABASE, leased, SegmentExtent { base: 11, end: 20, begins_log: false, predecessor: None }).await.unwrap();
-    records.settle_segment_drop(DATABASE, leased, WitnessedDeadline::from_micros(i64::MAX)).await.unwrap();
+    let leased_span = SegmentExtent { base: 11, end: 20, begins_log: false, predecessor: None };
+    records.record_outstanding_segment_drop(DATABASE, leased, leased_span).await.unwrap();
+    records.settle_segment_drop(DATABASE, leased, leased_span, WitnessedDeadline::from_micros(i64::MAX)).await.unwrap();
     assert_eq!(judge(12).await, Err((FramesHeld::KeyLease, Lsn(11))));
     records.record_outstanding_segment_drop(DATABASE, tail, SegmentExtent { base: 21, end: 30, begins_log: false, predecessor: None }).await.unwrap();
     assert_eq!(judge(10).await, Ok(()), "a later segment holds no covered frame");
@@ -72,12 +74,14 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
         records.segment_retirements(DATABASE).await.unwrap()
     };
 
-    records.record_outstanding_segment_drop(DATABASE, tail, SegmentExtent { base: 15, end: 20, begins_log: false, predecessor: None }).await.unwrap();
-    records.settle_segment_drop(DATABASE, tail, expired).await.unwrap();
+    let tail_span = SegmentExtent { base: 15, end: 20, begins_log: false, predecessor: None };
+    records.record_outstanding_segment_drop(DATABASE, tail, tail_span).await.unwrap();
+    records.settle_segment_drop(DATABASE, tail, tail_span, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(1));
 
-    records.record_outstanding_segment_drop(DATABASE, birth, SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None }).await.unwrap();
-    records.settle_segment_drop(DATABASE, birth, expired).await.unwrap();
+    let birth_span = SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None };
+    records.record_outstanding_segment_drop(DATABASE, birth, birth_span).await.unwrap();
+    records.settle_segment_drop(DATABASE, birth, birth_span, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(11));
 
     let extent = SegmentExtent { base: 9, end: 15, begins_log: false, predecessor: None };
@@ -86,7 +90,7 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     let mut withdrawn = extents().await;
     withdrawn.iter_mut().find(|row| row.0 == crossing).unwrap().1.state = SegmentRetirementState::Withdrawn;
     assert_eq!(segment_collection_frontier(now, &withdrawn), Lsn(9));
-    records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();
+    records.settle_segment_drop(DATABASE, crossing, extent, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(11));
 }
 

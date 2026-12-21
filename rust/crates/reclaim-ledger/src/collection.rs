@@ -916,21 +916,11 @@ pub struct CollectionRecords<'a> {
 mod frontier;
 mod retirement;
 mod staged_payload;
-pub use retirement::SegmentRetirementState;
-use retirement::{Edit as DropEdit, Live as LiveDrop};
+pub use retirement::{SegmentExtent, SegmentRetirementState};
+#[cfg(test)]
+use retirement::SEGMENT_RETIREMENT_FORMAT;
+use retirement::{Edit as DropEdit, Live as LiveDrop, extent_matches};
 pub use staged_payload::StagedPayloadKey;
-
-/// One fenced log segment, admitted for drop under a covering checkpoint.
-/// The immutable extent is on the physical log's position line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SegmentExtent {
-    pub base: u64,
-    pub end: u64,
-    /// The segment's authenticated genesis starts this database's own log.
-    pub begins_log: bool,
-    /// The authenticated local link. Neither a beginning nor a link means unknown ancestry.
-    pub predecessor: Option<Uuid>,
-}
 
 impl SegmentExtent {
     pub fn fenced(genesis: &logkeeper_contract::SegmentGenesis, end: logkeeper_contract::Lsn) -> Self {
@@ -940,57 +930,31 @@ impl SegmentExtent {
             basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
         });
         let predecessor = match &genesis.predecessor {
-            Predecessor::Segment { id, .. } => Some(Uuid::from_u128(id.0)),
-            Predecessor::Checkpoint(cp) if cp.db.same_database(&genesis.db) => Some(Uuid::from_u128(cp.genesis().id().0)),
+            Predecessor::Segment { id, .. } => Some(id.0),
+            Predecessor::Checkpoint(cp) if cp.db.same_database(&genesis.db) => Some(cp.genesis().id().0),
             _ => None,
         };
         Self { base: genesis.base.0, end: end.0, begins_log, predecessor }
     }
 }
 
-/// The sender and the fenced extent share a CAS. Reading the extent
-/// therefore also reads the authority needed to retry exactly that drop.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SegmentRetirement {
-    format: u8,
-    pub extent: SegmentExtent,
-    pub state: SegmentRetirementState<rtdb_log::WitnessedDeadline>,
-}
+/// A single segment journal row with the keeper's witnessed lease deadline.
+pub type SegmentRetirement = retirement::Row<rtdb_log::WitnessedDeadline>;
 
 pub type DropCoverage<'a> = (&'a Checkpoint, &'a dyn RootFetch);
 
-const SEGMENT_RETIREMENT_FORMAT: u8 = 3;
-
 impl SegmentRetirement {
-    fn pending(extent: SegmentExtent) -> Result<Self> {
-        if extent.base == 0 || extent.end < extent.base - 1 || (extent.begins_log && extent.predecessor.is_some()) {
-            return Err(malformed_retirement());
-        }
-        Ok(Self { format: SEGMENT_RETIREMENT_FORMAT, extent, state: SegmentRetirementState::Pending })
-    }
-
     fn decode(bytes: &[u8]) -> Result<Self> {
         let record: Self = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if record.format != SEGMENT_RETIREMENT_FORMAT {
+        if !retirement::well_formed(record) {
             return Err(malformed_retirement());
         }
-        Self::pending(record.extent)?;
         Ok(record)
     }
 
     fn encode(self) -> Result<Bytes> {
         serde_json::to_vec(&self).map(Bytes::from).map_err(|_| malformed_retirement())
     }
-}
-
-/// Compatible extents share the exact `(base, end)` span; an authenticated genesis (`begins_log == true`)
-/// may refine an earlier unauthenticated outstanding record (`begins_log == false`), never vice versa.
-fn extent_matches(stored: SegmentExtent, expected: SegmentExtent) -> bool {
-    stored.base == expected.base
-        && stored.end == expected.end
-        && (!stored.begins_log || expected.begins_log)
-        && (stored.predecessor.is_none() || stored.predecessor == expected.predecessor)
 }
 
 /// The first position without a gap-free covering set of settled, expired segment keys.
@@ -1124,7 +1088,7 @@ fn journal_link((id, row): &(Uuid, SegmentRetirement)) -> frontier::Link {
     let extent = row.extent;
     frontier::Link {
         id: id.as_u128(),
-        predecessor: extent.predecessor.map(|prior| prior.as_u128()),
+        predecessor: extent.predecessor,
         begins_log: extent.begins_log,
         base: extent.base,
         end: extent.end,
@@ -1447,15 +1411,9 @@ impl<'a> CollectionRecords<'a> {
     /// Recompute the decision against the observed row after every lost CAS.
     /// A retry cannot create a missing row or send against an older admission.
     async fn edit_segment_drop(
-        &self, database: Uuid, segment: Uuid, edit: DropEdit<SegmentExtent, rtdb_log::WitnessedDeadline>,
+        &self, database: Uuid, segment: Uuid, edit: DropEdit<rtdb_log::WitnessedDeadline>,
     ) -> Result<Option<SegmentRetirement>> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
-        let proposed = match edit {
-            DropEdit::Observe(extent) | DropEdit::Send(extent, _) | DropEdit::End(extent) => {
-                Some(SegmentRetirement::pending(extent)?)
-            }
-            DropEdit::Withdraw(_) | DropEdit::Settle(_) => None,
-        };
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
@@ -1464,18 +1422,9 @@ impl<'a> CollectionRecords<'a> {
             }
             let observed = self.store.get_tagged(&key).await?;
             let current = observed.as_ref().map(|(bytes, _)| SegmentRetirement::decode(bytes)).transpose()?;
-            let Some(state) = retirement::transition(current.map(|row| row.state), edit) else {
+            let Some(updated) = retirement::decide(current, edit).map_err(|_| malformed_retirement())? else {
                 return Ok(None);
             };
-            let mut updated = current.or(proposed).ok_or_else(malformed_retirement)?;
-            if let Some(new) = proposed {
-                if extent_matches(updated.extent, new.extent) {
-                    updated.extent = new.extent;
-                } else if matches!(edit, DropEdit::Send(_, _)) || !extent_matches(new.extent, updated.extent) {
-                    return Err(malformed_retirement());
-                }
-            }
-            updated.state = state;
             if current == Some(updated) {
                 return Ok(current);
             }
@@ -1501,9 +1450,9 @@ impl<'a> CollectionRecords<'a> {
     /// Seed a settled extent for collection fixtures.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn settle_segment_drop(
-        &self, database: Uuid, segment: Uuid, leases_until: rtdb_log::WitnessedDeadline,
+        &self, database: Uuid, segment: Uuid, extent: SegmentExtent, leases_until: rtdb_log::WitnessedDeadline,
     ) -> Result<()> {
-        self.edit_segment_drop(database, segment, DropEdit::Settle(leases_until)).await?
+        self.edit_segment_drop(database, segment, DropEdit::Settle(extent, leases_until)).await?
             .map(drop).ok_or_else(malformed_retirement)
     }
 
@@ -1549,7 +1498,7 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<()> {
         let segment = log.retire_segment_recovery(acknowledgement, Lsn(extent.base), Lsn(extent.end)).await?;
         let until = log.segment_key_lease_deadline().await?;
-        self.edit_segment_drop(log.database(), Uuid::from_u128(segment.0), DropEdit::Settle(until)).await?
+        self.edit_segment_drop(log.database(), Uuid::from_u128(segment.0), DropEdit::Settle(extent, until)).await?
             .map(drop).ok_or_else(malformed_retirement)
     }
 
@@ -2908,7 +2857,7 @@ mod tests {
     fn a_lost_segment_with_no_durable_position_holds_the_tile_until_it_settles() {
         let until = rtdb_log::WitnessedDeadline::from_micros;
         let row = |base, end, begins_log, state| (Uuid::from_u128(u128::from(base)), SegmentRetirement {
-            format: SEGMENT_RETIREMENT_FORMAT, extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(Uuid::from_u128(1)) }, state,
+            format: SEGMENT_RETIREMENT_FORMAT, extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(1) }, state,
         });
         let sealed = || row(1, 10, true, SegmentRetirementState::Settled(until(5)));
         let lost = |state| row(11, 10, false, state);
@@ -2927,8 +2876,8 @@ mod tests {
         let until = rtdb_log::WitnessedDeadline::from_micros;
         let row = |id: u128, base, end, begins_log, state| {
             (Uuid::from_u128(id), SegmentRetirement {
-                format: COLLECTION_FORMAT,
-                extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(Uuid::from_u128(id - 1)) },
+                format: SEGMENT_RETIREMENT_FORMAT,
+                extent: SegmentExtent { base, end, begins_log, predecessor: (!begins_log).then_some(id - 1) },
                 state,
             })
         };
@@ -3210,14 +3159,19 @@ mod tests {
         let records = CollectionRecords::new(&store);
         let pending = records.record_outstanding_segment_drop(db, segment, extent).await.unwrap();
         assert_eq!(pending.state, SegmentRetirementState::Pending);
-        assert!(records.settle_segment_drop(db, Uuid::from_u128(3), WitnessedDeadline::from_micros(20)).await.is_err());
+        assert!(records.settle_segment_drop(db, Uuid::from_u128(3), extent, WitnessedDeadline::from_micros(20)).await.is_err());
 
         let reopened = CollectionRecords::new(&store);
         assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, pending)]);
         assert!(reopened.record_outstanding_segment_drop(db, segment, SegmentExtent { end: 16, ..extent }).await.is_err());
         let deadline = WitnessedDeadline::from_micros(30);
-        reopened.settle_segment_drop(db, segment, deadline).await.unwrap();
-        reopened.settle_segment_drop(db, segment, WitnessedDeadline::from_micros(60)).await.unwrap();
+        assert!(reopened.settle_segment_drop(db, segment, SegmentExtent { end: 16, ..extent }, deadline).await.is_err());
+        let different = SegmentExtent { begins_log: false, predecessor: Some(1), ..extent };
+        assert!(reopened.settle_segment_drop(db, segment, different, deadline).await.is_err());
+        assert!(reopened.segment_drop(db, segment, SegmentExtent { predecessor: Some(1), ..extent }).await.is_err());
+        assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, pending)]);
+        reopened.settle_segment_drop(db, segment, extent, deadline).await.unwrap();
+        reopened.settle_segment_drop(db, segment, extent, WitnessedDeadline::from_micros(60)).await.unwrap();
         let settled = reopened.record_outstanding_segment_drop(db, segment, extent).await.unwrap();
         assert_eq!(settled.state, SegmentRetirementState::Settled(deadline));
         assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, settled)]);
@@ -3260,21 +3214,23 @@ mod tests {
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 15 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
 
-        records.record_outstanding_segment_drop(db, beginnings, SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None }).await.unwrap();
-        records.record_outstanding_segment_drop(db, tail, SegmentExtent { base: 12, end: 15, begins_log: false, predecessor: Some(middle) }).await.unwrap();
+        let first_span = SegmentExtent { base: 7, end: 10, begins_log: true, predecessor: None };
+        records.record_outstanding_segment_drop(db, beginnings, first_span).await.unwrap();
+        let last_span = SegmentExtent { base: 12, end: 15, begins_log: false, predecessor: Some(middle.as_u128()) };
+        records.record_outstanding_segment_drop(db, tail, last_span).await.unwrap();
         let first = WitnessedDeadline::from_micros(20);
         let last = WitnessedDeadline::from_micros(40);
-        records.settle_segment_drop(db, beginnings, first).await.unwrap();
-        records.settle_segment_drop(db, tail, last).await.unwrap();
+        records.settle_segment_drop(db, beginnings, first_span, first).await.unwrap();
+        records.settle_segment_drop(db, tail, last_span, last).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
 
-        let span = SegmentExtent { base: 11, end: 11, begins_log: false, predecessor: Some(beginnings) };
+        let span = SegmentExtent { base: 11, end: 11, begins_log: false, predecessor: Some(beginnings.as_u128()) };
         records.record_outstanding_segment_drop(db, middle, span).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared(1))).await.unwrap().unwrap();
         assert_eq!(sent.state, SegmentRetirementState::First(1));
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(1)).await.unwrap().unwrap();
-        assert!(records.settle_segment_drop(db, middle, first).await.is_err());
+        assert!(records.settle_segment_drop(db, middle, span, first).await.is_err());
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
         let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared(2))).await.unwrap().unwrap();
@@ -3282,7 +3238,7 @@ mod tests {
         records.edit_segment_drop(db, middle, DropEdit::Withdraw(1)).await.unwrap().unwrap();
         assert_eq!(records.segment_drop(db, middle, span).await.unwrap(), Some(SegmentRetirementState::First(2)));
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
-        records.settle_segment_drop(db, middle, first).await.unwrap();
+        records.settle_segment_drop(db, middle, span, first).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.record_log_keys_retired(db, LogKeysRetired { end: 15, lease_deadline: last }).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
@@ -3371,7 +3327,7 @@ mod tests {
 
         // Recording outstanding work on an already-settled row never resets its deadline or downgrades begins_log.
         let deadline = WitnessedDeadline::from_micros(50);
-        records.settle_segment_drop(db, older, deadline).await.unwrap();
+        records.settle_segment_drop(db, older, authenticated, deadline).await.unwrap();
         let kept = records.record_outstanding_segment_drop(db, older, unknown_origin).await.unwrap();
         assert_eq!(kept.state, SegmentRetirementState::Settled(deadline));
         assert!(kept.extent.begins_log);
@@ -4396,8 +4352,9 @@ mod tests {
         records.write_tombstone(db, None, DisposalEnd::Dropped { end: 10 }).await.unwrap();
         let tombstone = records.tombstones(db).await.unwrap().pop().unwrap();
         let seg = Uuid::from_u128(20);
-        records.record_outstanding_segment_drop(db, seg, SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None }).await.unwrap();
-        records.settle_segment_drop(db, seg, until(50)).await.unwrap();
+        let extent = SegmentExtent { base: 1, end: 10, begins_log: true, predecessor: None };
+        records.record_outstanding_segment_drop(db, seg, extent).await.unwrap();
+        records.settle_segment_drop(db, seg, extent, until(50)).await.unwrap();
 
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.record_log_keys_retired(db, LogKeysRetired { end: 10, lease_deadline: until(50) }).await.unwrap();
@@ -4482,8 +4439,8 @@ mod tests {
 
         let until = WitnessedDeadline::from_micros;
         let row = |base: u64, end, begins_log, state| (Uuid::from_u128(base.into()), SegmentRetirement {
-            format: COLLECTION_FORMAT,
-            extent: SegmentExtent { base, end, begins_log, predecessor: (base == 10).then_some(Uuid::from_u128(1)) },
+            format: SEGMENT_RETIREMENT_FORMAT,
+            extent: SegmentExtent { base, end, begins_log, predecessor: (base == 10).then_some(1) },
             state,
         });
 
