@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The BTree index accepts exactly unambiguous rows and resolves every named successor, rejecting duplicate identities and competing links. The bounded walk validates origin and geometry. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk covers each journal row exactly once and returns the latest settled lease. Completeness is derived from the observed rows. Live predecessor admission checks the exact linked barrier and all relevant unsettled copies. These checks imply settlement of the entire prefix, including repeated empty spans. S3 version identity. One row orders live admission, retry, withdrawal, terminal deletion and settlement. Every live retry has an uninterrupted prepared source. A terminal operation grants no live authority, and the first settlement deadline survives every later edit. Every accepted edit preserves precisely the complete descriptions common to the earlier row and offered evidence. Live sends require all known ancestry. Settlement rechecks the acknowledged recovery span. Complete reads, pending work, lease readback, later send decisions and a delayed withdrawal distinguish every pair of valid rows. A positive lease observation after registration places that decision in the original unswept row lifetime. A generation counts successful new authority intervals. A row changes monotonically, conditional deliveries refine one logical history and a delayed duplicate cannot apply twice. Exactly 2^128 single-sender intervals are reachable on one span before live exhaustion.",
   "flags": [
     "--edition",
     "2024",
@@ -86,9 +86,152 @@
     "proof::laws::named_terminal_requires_checked_span": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::sealed_lease_cannot_reopen": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::registration_before_sweep": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::early_open_cannot_guard_a_late_registration": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::early_open_cannot_guard_a_late_registration": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::phase_advances": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::rank_is_monotone": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::no_row_aba": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::stale_withdrawal_is_inert": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::generation_counts_starts": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::refusal_run_reaches": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::exhausted_live_generation": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::generations_require_distinct_states": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::replay_ignores_later_edits": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::delivery_refines_replay": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::duplicate_delivery_is_inert": "verification/verus/reclaim_kernel/laws.rs"
   },
   "controls": {
+    "generation_reused_and_contract": {
+      "defect": "Both code and contract reuse a withdrawn generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "            First(last + 1)",
+          "replace": "            First(last)"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "Some(First((last + 1) as u128))",
+          "replace": "Some(First(last))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "phase_advances",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "competing_registration_orders_withdrawal",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "generation_counts_starts",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "refusal_run_reaches",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "phase_observations_separate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "generation_wrap": {
+      "defect": "Wrap the exhausted generation back to the first sender.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "if last == u128::MAX {\n                return None;",
+          "replace": "if last == u128::MAX {\n                return Some(First(0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "generation_skip": {
+      "defect": "Forget a completed withdrawal by resetting the generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "held == id => Withdrawn(held),",
+          "replace": "held == id => Withdrawn(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "generation_start": {
+      "defect": "Initialize the first sender at a different generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "find": "(Pending, Edit::Send(_, Live::Prepared)) => First(0),",
+          "replace": "(Pending, Edit::Send(_, Live::Prepared)) => First(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
+          "function": "transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_overwrite": {
+      "defect": "Let a delayed creation replace an occupied row.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "Some(request) if request.expected == prior => Some(request.proposed),",
+          "replace": "Some(request) if request.expected is None || request.expected == prior => Some(request.proposed),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "delivery_refines_replay",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "duplicate_delivery_is_inert",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivery_replays_conflict": {
+      "defect": "Project a failed CAS as a successful edit.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "Some(request) if request.expected == stored(deliveries, n - 1) => prefix.push(request.edit),",
+          "replace": "Some(request) => prefix.push(request.edit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "delivery_refines_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "lease_reopen": {
       "defect": "Let a delayed open creation overwrite a permanent lease seal.",
       "mutate": [
@@ -198,6 +341,11 @@
         {
           "file": "verification/verus/reclaim_kernel/laws.rs",
           "function": "complete_read",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "no_row_aba",
           "category": "postcondition not satisfied"
         }
       ]
@@ -460,8 +608,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
-          "find": "if held == owner => Withdrawn,",
-          "replace": "if held != owner => Withdrawn,"
+          "find": "if held == id => Withdrawn(held),",
+          "replace": "if held != id => Withdrawn(held),"
         }
       ],
       "expect": [
@@ -494,8 +642,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/retirement.rs",
-          "find": "(Withdrawn, Edit::Settle(_, _)) => return None,",
-          "replace": "(Withdrawn, Edit::Settle(_, until)) => Settled(until),"
+          "find": "(Withdrawn(_), Edit::Settle(_, _)) => return None,",
+          "replace": "(Withdrawn(_), Edit::Settle(_, until)) => Settled(until),"
         }
       ],
       "expect": [

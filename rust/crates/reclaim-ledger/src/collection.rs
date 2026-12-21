@@ -1516,6 +1516,7 @@ impl<'a> CollectionRecords<'a> {
         let extent = SegmentExtent::fenced(&segment.genesis, end);
         match self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
             Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
+            Some(SegmentRetirementState::Withdrawn(u128::MAX)) => return Ok(DropDisposition::StillNeeded),
             Some(state) if state.prepared() => {
                 return self.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
             }
@@ -1537,8 +1538,7 @@ impl<'a> CollectionRecords<'a> {
             Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
         }
         prepare().await.map_err(DropCoveredError::Evidence)?;
-        let owner = u128::from_be_bytes(rtdb_effects::entropy::random_uuid_bytes());
-        self.send_segment_drop(log, segment, extent, coverage, LiveDrop::Prepared(owner)).await
+        self.send_segment_drop(log, segment, extent, coverage, LiveDrop::Prepared).await
     }
 
     /// The permanent lease seal precedes reclamation of the segment
@@ -1589,8 +1589,8 @@ impl<'a> CollectionRecords<'a> {
         }
         match refusal {
             Refusal::Needed { .. } => {
-                if let SegmentRetirementState::First(owner) = row.state {
-                    let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(owner))
+                if let SegmentRetirementState::First(generation) = row.state {
+                    let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
                         .await.map_err(DropCoveredError::Evidence)?;
                 }
                 Ok(DropDisposition::StillNeeded)
@@ -1648,7 +1648,7 @@ impl<'a> CollectionRecords<'a> {
                         SegmentRetirementState::Settled(_) => {
                             dropped.push(SegmentId(segment.as_u128()));
                         }
-                        SegmentRetirementState::Withdrawn => {
+                        SegmentRetirementState::Withdrawn(_) => {
                             let span = (retirement.extent.base, retirement.extent.end);
                             earliest_withdrawn = Some(match earliest_withdrawn {
                                 Some(current) => current.min(span),
@@ -2920,7 +2920,7 @@ mod tests {
         assert!(!journal_tiles_predecessor_prefix(&[barrier, empty], barrier.0, 1, 5));
         let interrupted = row(2, 1, 0, false, SegmentRetirementState::Pending);
         assert!(!journal_tiles_predecessor_prefix(&[initial, interrupted, barrier], barrier.0, 1, 5));
-        let earlier = row(1, 1, 0, true, SegmentRetirementState::Withdrawn);
+        let earlier = row(1, 1, 0, true, SegmentRetirementState::Withdrawn(0));
         let later = row(3, 1, 5, false, SegmentRetirementState::Pending);
         assert!(!journal_tiles_predecessor_prefix(&[earlier, empty, barrier], empty.0, 1, 0));
         assert!(journal_tiles_predecessor_prefix(&[initial, empty, later], empty.0, 1, 0));
@@ -2955,7 +2955,7 @@ mod tests {
         ));
         // Pending or Withdrawn S1 behind settled S2 does NOT tile.
         for state in [
-            SegmentRetirementState::Pending, SegmentRetirementState::Withdrawn,
+            SegmentRetirementState::Pending, SegmentRetirementState::Withdrawn(0),
             SegmentRetirementState::First(3), SegmentRetirementState::Shared, SegmentRetirementState::Terminal,
         ] {
             assert!(!journal_tiles_predecessor_prefix(
@@ -3240,16 +3240,16 @@ mod tests {
         let span = SegmentExtent { base: 11, end: 11, begins_log: false, predecessor: Some(beginnings.as_u128()) };
         records.record_outstanding_segment_drop(db, middle, span).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
-        let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared(1))).await.unwrap().unwrap();
-        assert_eq!(sent.state, SegmentRetirementState::First(1));
-        records.edit_segment_drop(db, middle, DropEdit::Withdraw(1)).await.unwrap().unwrap();
+        let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared)).await.unwrap().unwrap();
+        assert_eq!(sent.state, SegmentRetirementState::First(0));
+        records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         assert!(records.settle_segment_drop(db, middle, span, first).await.is_err());
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
-        let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared(2))).await.unwrap().unwrap();
-        assert_eq!(sent.state, SegmentRetirementState::First(2));
-        records.edit_segment_drop(db, middle, DropEdit::Withdraw(1)).await.unwrap().unwrap();
-        assert_eq!(records.segment_drop(db, middle, span).await.unwrap(), Some(SegmentRetirementState::First(2)));
+        let sent = records.edit_segment_drop(db, middle, DropEdit::Send(span, LiveDrop::Prepared)).await.unwrap().unwrap();
+        assert_eq!(sent.state, SegmentRetirementState::First(1));
+        records.edit_segment_drop(db, middle, DropEdit::Withdraw(0)).await.unwrap().unwrap();
+        assert_eq!(records.segment_drop(db, middle, span).await.unwrap(), Some(SegmentRetirementState::First(1)));
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.settle_segment_drop(db, middle, span, first).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
@@ -3274,12 +3274,12 @@ mod tests {
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
         let extent = SegmentExtent { base: 1, end: 1, begins_log: true, predecessor: None };
-        let sent = records.edit_segment_drop(db, segment, DropEdit::Send(extent, LiveDrop::Prepared(7))).await.unwrap().unwrap();
-        assert_eq!(sent.state, SegmentRetirementState::First(7));
+        let sent = records.edit_segment_drop(db, segment, DropEdit::Send(extent, LiveDrop::Prepared)).await.unwrap().unwrap();
+        assert_eq!(sent.state, SegmentRetirementState::First(0));
         let reopened = CollectionRecords::new(&store);
         let retried = reopened.edit_segment_drop(db, segment, DropEdit::Send(extent, LiveDrop::Retry)).await.unwrap().unwrap();
         assert_eq!(retried.state, SegmentRetirementState::Shared);
-        records.edit_segment_drop(db, segment, DropEdit::Withdraw(7)).await.unwrap().unwrap();
+        records.edit_segment_drop(db, segment, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         assert_eq!(reopened.segment_drop(db, segment, extent).await.unwrap(), Some(SegmentRetirementState::Shared));
     }
 
@@ -3290,7 +3290,7 @@ mod tests {
         let id = Uuid::from_u128(2);
         let records = CollectionRecords::new(&store);
         let span = SegmentExtent { base: 1, end: 1, begins_log: true, predecessor: None };
-        let request = DropEdit::Send(span, LiveDrop::Prepared(1));
+        let request = DropEdit::Send(span, LiveDrop::Prepared);
         records.edit_segment_drop(db, id, request).await.unwrap().unwrap();
         assert!(records.segment_sends_open(db).await.unwrap());
         let ready = DisposalSettled { end: 1, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(1) };
@@ -3301,6 +3301,22 @@ mod tests {
         let stale = reopened.edit_segment_drop(db, id, request).await.unwrap().unwrap();
         assert!(stale.state.prepared());
         assert!(!reopened.segment_sends_open(db).await.unwrap());
+    }
+
+    #[test]
+    fn exhausted_journal_generation_survives_reopen_and_allows_only_terminal_progress() {
+        let span = SegmentExtent { base: 1, end: 0, begins_log: true, predecessor: None };
+        let row = SegmentRetirement {
+            format: SEGMENT_RETIREMENT_FORMAT,
+            extent: span,
+            state: SegmentRetirementState::Withdrawn(u128::MAX),
+        };
+        let reopened = SegmentRetirement::decode(&row.encode().unwrap()).unwrap();
+        assert_eq!(reopened, row);
+        let fresh = DropEdit::Send(span, LiveDrop::Prepared);
+        assert!(matches!(retirement::decide(Some(reopened), fresh), Ok(None)));
+        let ended = retirement::decide(Some(reopened), DropEdit::End(span));
+        assert!(matches!(ended, Ok(Some(record)) if record.state == SegmentRetirementState::Terminal));
     }
 
     #[tokio::test]
@@ -3316,18 +3332,18 @@ mod tests {
         records.record_outstanding_segment_drop(db, segment, extent).await.unwrap();
         let pending = records.edit_segment_drop(db, segment, retry).await.unwrap().unwrap();
         assert_eq!(pending.state, SegmentRetirementState::Pending);
-        let prepare = DropEdit::Send(extent, LiveDrop::Prepared(3));
+        let prepare = DropEdit::Send(extent, LiveDrop::Prepared);
         records.edit_segment_drop(db, segment, prepare).await.unwrap().unwrap();
-        records.edit_segment_drop(db, segment, DropEdit::Withdraw(3)).await.unwrap().unwrap();
+        records.edit_segment_drop(db, segment, DropEdit::Withdraw(0)).await.unwrap().unwrap();
         let withdrawn = records.edit_segment_drop(db, segment, retry).await.unwrap().unwrap();
-        assert_eq!(withdrawn.state, SegmentRetirementState::Withdrawn);
+        assert_eq!(withdrawn.state, SegmentRetirementState::Withdrawn(0));
         let named = SegmentExtent { begins_log: false, ..extent };
         let wrong = SegmentExtent { end: 2, ..named };
         assert!(records.edit_segment_drop(db, segment, DropEdit::End(wrong)).await.is_err());
         assert_eq!(records.segment_drop(db, segment, extent).await.unwrap(), Some(withdrawn.state));
         let terminal = records.edit_segment_drop(db, segment, DropEdit::End(named)).await.unwrap().unwrap();
         assert_eq!(terminal.extent, extent);
-        for edit in [retry, prepare, DropEdit::Withdraw(3)] {
+        for edit in [retry, prepare, DropEdit::Withdraw(0)] {
             let refused = records.edit_segment_drop(db, segment, edit).await.unwrap().unwrap();
             assert_eq!(refused.state, SegmentRetirementState::Terminal);
             assert!(!refused.state.prepared());
@@ -4504,7 +4520,7 @@ mod tests {
         assert_eq!(segment_collection_frontier(w100, &tiled), Lsn(16), "exact deadline is DeadlineVerdict::Past");
 
         let mut blocked_at_start = tiled.clone();
-        let initial_empty = row(1, 0, false, SegmentRetirementState::Withdrawn).1;
+        let initial_empty = row(1, 0, false, SegmentRetirementState::Withdrawn(0)).1;
         blocked_at_start.push((Uuid::from_u128(77), initial_empty));
         assert_eq!(segment_collection_frontier(w100, &blocked_at_start), Lsn(1));
 

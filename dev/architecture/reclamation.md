@@ -395,7 +395,7 @@ The passive database log consumes that acknowledgement and retires the named seg
 Keeper byte removal is best effort.
 When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
 The same tagged journal row orders the sender, withdrawal, terminal deletion and settlement with the extent.
-A fresh admission can reopen a withdrawn extent.
+A fresh admission can reopen a withdrawn extent while another generation is available.
 Competing live sends first record shared authority, which rules out withdrawal.
 The checked dropped ending initiates a terminal delete for each local segment its predecessor walk opens or names.
 When the walk does not account for the whole ended log, the pass lists every segment key under the database that is not tombstoned in both regions, deletes those keys and lists again.
@@ -617,9 +617,9 @@ Each read sees the exact fenced span, its strongest observed ancestry and the cu
 | State | Live send | Withdrawal |
 | --- | --- | --- |
 | Pending | Requires fresh admission and preparation | Unavailable |
-| First | A competing send first records Shared | The original sender may record its definite Needed refusal |
+| First(g) | A competing send first records Shared | Only a definite Needed refusal from generation g can withdraw |
 | Shared | May retry after rechecking coverage and predecessor settlement | Unavailable |
-| Withdrawn | Requires fresh admission and preparation | Already withdrawn |
+| Withdrawn(g) | Fresh preparation can open generation g + 1 if it fits | Already withdrawn |
 | Terminal | Reconciliation only | Unavailable |
 | Settled | Returns the recorded result | Unavailable |
 
@@ -647,11 +647,27 @@ The [Verus laws](../../verification/verus/reclaim_kernel/laws.rs) derive the pre
 Each accepted edit leaves exactly the complete segment descriptions consistent with both the prior row and the supplied evidence.
 For example, a row with an unknown parent and a row naming parent 3 can share the same deadline and span.
 A read supplying a different parent succeeds only on the unknown row.
-The distinguishing probes are row presence, exact reads with complete segment descriptions, pending work, lease readback, later send decisions and a delayed withdrawal carrying the original sender token.
-The separation result concerns this observation language, in which any complete description and any withdrawal token can be presented.
-The proof assumes a sequence of linearized decisions for a single row lifetime.
-It relies on generation tokens being distinct across readmissions, the store applying a conditional change only to the observed generation, and callers supplying valid admissions, acknowledgments, extent projections and keeper time.
-Storage serialization, asynchronous interleavings and those caller obligations remain outside this proof.
+The distinguishing probes are row presence, exact reads with complete segment descriptions, pending work, lease readback, later send decisions and a delayed withdrawal before or after a fresh registration.
+The separation result concerns this observation language, in which any complete description and any withdrawal generation can be presented.
+
+The first live admission starts generation zero.
+Only a withdrawn sole sender can be replaced by another sole sender.
+Every such readmission advances the stored generation, including after a crash.
+Shared, Terminal and Settled close the counter permanently.
+Consequently no changed row can return to an earlier value within its lifetime.
+The storage model projects actual conditional deliveries to one logical history, including changes whose replies were lost to timeouts or cancellation.
+A duplicate of a successful journal write cannot apply twice, even if an equal body would reuse its tag.
+A fresh comparison carrying a previously consumed withdrawal generation also has no effect.
+
+On a fixed range a sequence of definite refusals can reach every one of the 2^128 generations.
+After the last withdrawal another live admission returns StillNeeded, while terminal work remains available.
+A withdrawal naming generation g distinguishes its sole sender from every other reachable sole sender.
+Any representation supporting this many attempts and those probes needs at least 2^128 distinguishable states on that range.
+This counts logical information. It gives no bound on serialized row length or RPC delivery time.
+
+The delivery proof assumes well-issued proposals, faithful serialization and comparisons whose matching tags identify the expected decoded bytes.
+It covers one row lifetime, with the separate lease argument placing authorized registrations before journal sweep.
+The asynchronous implementation, lease register, authenticated extents, sender preparation, regional acknowledgments and keeper time still need refinement.
 
 The retirement journal and keeper witness determine the first physical position whose destruction remains unproved.
 Only the journal can establish the authenticated beginning.

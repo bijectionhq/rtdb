@@ -199,7 +199,8 @@ Ordinary commits can advance during replication lag, while effects with causes a
 ### Erasure across regions
 
 Each segment has one [retirement row](reclamation.md#pending-segment-attempts) binding sender authority and settlement to its fenced extent.
-Format 4 stores the predecessor as Logkeeper’s unsigned 128-bit identity.
+Format 5 stores the predecessor as Logkeeper’s unsigned 128-bit identity.
+A sole sender and its withdrawal carry a 128-bit generation computed by the journal decision.
 A row can name a beginning, identify a predecessor, or leave ancestry unknown.
 Only an exact range match can strengthen that evidence.
 A retry that loses a race to withdrawal, terminal work or disposal cannot recreate authority from an earlier read.

@@ -679,7 +679,8 @@ fn live_send_requires_preparation<D: Copy>(
     ensures send == (valid(span)
         && (old matches Some(row) ==> sound(row) && refines(span, row.extent))
         && match request {
-            Live::Prepared(_) => phase(old) != Some(Terminal) && !(phase(old) matches Some(Settled(_))),
+            Live::Prepared => phase(old) != Some(Terminal) && !(phase(old) matches Some(Settled(_)))
+                && phase(old) != Some(Withdrawn(u128::MAX)),
             Live::Retry => authorized(phase(old)),
         }),
 {
@@ -702,17 +703,19 @@ fn terminal_never_grants_live_retry<D: Copy>(
         let refused = decide(Some(row), Edit::Withdraw(owner));
         assert(refused == Ok(Some(row)));
         let send = live_send_requires_preparation(Some(row), offer, Live::Retry);
-        let fresh = live_send_requires_preparation(Some(row), offer, Live::Prepared(owner));
+        let fresh = live_send_requires_preparation(Some(row), offer, Live::Prepared);
         assert(!send && !fresh);
     }
 }
 
 /// Only the matching live admission may withdraw. Losing that race to a
 /// retry conservatively keeps both senders pending.
-fn competing_registration_orders_withdrawal(span: SegmentExtent, owner: u128, later: u128, until: i64)
-    requires valid(span), owner != later,
+fn competing_registration_orders_withdrawal(span: SegmentExtent, until: i64)
+    requires valid(span),
 {
-    let first = decide::<i64>(None, Edit::Send(span, Live::Prepared(owner)));
+    let owner = 0u128;
+    let later = 1u128;
+    let first = decide::<i64>(None, Edit::Send(span, Live::Prepared));
     assert(first matches Ok(Some(row)) && row.state == First(owner));
     if let Ok(Some(first)) = first {
         let shared = decide(Some(first), Edit::Send(span, Live::Retry));
@@ -722,13 +725,13 @@ fn competing_registration_orders_withdrawal(span: SegmentExtent, owner: u128, la
             assert(keep == Ok(Some(shared)));
         }
         let refused = decide(Some(first), Edit::Withdraw(owner));
-        assert(refused matches Ok(Some(row)) && row.state == Withdrawn);
+        assert(refused matches Ok(Some(row)) && row.state == Withdrawn(owner));
         if let Ok(Some(refused)) = refused {
             let unconfirmed = decide(Some(refused), Edit::Settle(span, until));
             assert(unconfirmed == Ok(None));
             let delayed = live_send_requires_preparation(Some(refused), span, Live::Retry);
             assert(!delayed);
-            let reopened = decide(Some(refused), Edit::Send(span, Live::Prepared(later)));
+            let reopened = decide(Some(refused), Edit::Send(span, Live::Prepared));
             assert(reopened matches Ok(Some(row)) && row.state == First(later));
             if let Ok(Some(reopened)) = reopened {
                 let stale = decide(Some(reopened), Edit::Withdraw(owner));
@@ -783,8 +786,8 @@ proof fn preparation_source<D>(edits: Seq<Edit<D>>, n: int, row: Row<D>) -> (i: 
     ensures
         0 <= i < n,
         !authorized(phase(replay(edits, i))),
-        edits[i] matches Edit::Send(span, Live::Prepared(owner)) && valid(span) && refines(row.extent, span)
-            && (replay(edits, i + 1) matches Some(first) && first.extent == span && first.state == First(owner)),
+        edits[i] matches Edit::Send(span, Live::Prepared) && valid(span) && refines(row.extent, span)
+            && (replay(edits, i + 1) matches Some(first) && first.extent == span && first.state is First),
         forall|j: int| i < j <= n ==> authorized(phase(#[trigger] replay(edits, j))),
     decreases n,
 {
@@ -799,7 +802,7 @@ proof fn preparation_source<D>(edits: Seq<Edit<D>>, n: int, row: Row<D>) -> (i: 
         i
     } else {
         row_preserves_evidence(before, edits[n - 1], row);
-        assert(edits[n - 1] matches Edit::Send(_, Live::Prepared(_)));
+        assert(edits[n - 1] matches Edit::Send(_, Live::Prepared));
         n - 1
     }
 }
@@ -812,7 +815,7 @@ proof fn settlement_source<D>(edits: Seq<Edit<D>>, n: int, row: Row<D>, deadline
         0 <= i < n,
         edits[i] matches Edit::Settle(span, until) && until == deadline && valid(span) && refines(row.extent, span),
         replay(edits, i) is Some,
-        phase(replay(edits, i)) != Some(Withdrawn),
+        !(phase(replay(edits, i)) matches Some(Withdrawn(_))),
         forall|j: int| 0 <= j <= i ==> !(phase(#[trigger] replay(edits, j)) matches Some(Settled(_))),
         forall|j: int| i < j <= n ==> phase(#[trigger] replay(edits, j)) == Some(Settled(deadline)),
     decreases n,
@@ -847,9 +850,14 @@ spec fn lease<D>(state: Option<SegmentRetirementState<D>>) -> Option<D> {
     }
 }
 
+spec fn after_reentry<D>(state: Option<SegmentRetirementState<D>>, span: SegmentExtent, id: u128) -> bool {
+    let next_sender = next(state, Edit::Send(span, Live::Prepared));
+    pending_work(next(next_sender, Edit::Withdraw(id)))
+}
+
 /// For a fixed extent, distinguish phases using only presence, pending
 /// work, lease readback, retry, fresh preparation and a delayed withdrawal
-/// carrying the original sender's token. No phase discriminant is queried.
+/// carrying a generation, before or after a fresh request.
 proof fn phase_observations_separate<D>(
     span: SegmentExtent, left: Option<SegmentRetirementState<D>>, right: Option<SegmentRetirementState<D>>,
 )
@@ -858,11 +866,18 @@ proof fn phase_observations_separate<D>(
         pending_work(left) == pending_work(right),
         lease(left) == lease(right),
         authorized(next(left, Edit::Send(span, Live::Retry))) == authorized(next(right, Edit::Send(span, Live::Retry))),
-        authorized(next(left, Edit::Send(span, Live::Prepared(0)))) == authorized(next(right, Edit::Send(span, Live::Prepared(0)))),
+        authorized(next(left, Edit::Send(span, Live::Prepared))) == authorized(next(right, Edit::Send(span, Live::Prepared))),
         forall|id: u128| pending_work(#[trigger] next(left, Edit::<D>::Withdraw(id)))
             == pending_work(next(right, Edit::<D>::Withdraw(id))),
+        forall|id: u128| #[trigger] after_reentry(left, span, id) == after_reentry(right, span, id),
     ensures left == right,
 {
+    if let Some(Withdrawn(a)) = left {
+        if a < u128::MAX {
+            let id = (a + 1) as u128;
+            assert(after_reentry(left, span, id) == after_reentry(right, span, id));
+        }
+    }
     if let Some(First(a)) = left {
         assert(!pending_work(next(left, Edit::<D>::Withdraw(a))));
     }
@@ -975,6 +990,11 @@ spec fn work_after_withdrawal<D>(row: Row<D>, owner: u128) -> bool {
     result(Some(row), Edit::Withdraw(owner)) matches Ok(Some(after)) && pending_work(Some(after.state))
 }
 
+spec fn reentered_work<D>(row: Row<D>, span: SegmentExtent, owner: u128) -> bool {
+    result(Some(row), Edit::Send(span, Live::Prepared)) matches Ok(Some(after))
+        && work_after_withdrawal(after, owner)
+}
+
 /// Presence distinguishes a missing row. Among present rows these probes
 /// suffice without directly observing the phase, span, or owner token.
 /// The caller may present any complete authenticated segment description
@@ -986,8 +1006,9 @@ proof fn row_observations_separate<D>(left: Row<D>, right: Row<D>)
         lease(Some(left.state)) == lease(Some(right.state)),
         forall|span: SegmentExtent| #[trigger] readable(left, span) == readable(right, span),
         forall|span: SegmentExtent| #[trigger] permits(left, span, Live::Retry) == permits(right, span, Live::Retry),
-        forall|span: SegmentExtent| #[trigger] permits(left, span, Live::Prepared(0)) == permits(right, span, Live::Prepared(0)),
+        forall|span: SegmentExtent| #[trigger] permits(left, span, Live::Prepared) == permits(right, span, Live::Prepared),
         forall|id: u128| #[trigger] work_after_withdrawal(left, id) == work_after_withdrawal(right, id),
+        forall|span: SegmentExtent, id: u128| #[trigger] reentered_work(left, span, id) == reentered_work(right, span, id),
     ensures left == right,
 {
     assert forall|span: SegmentExtent| #[trigger] describes(left.extent, span) == describes(right.extent, span) by {
@@ -998,10 +1019,14 @@ proof fn row_observations_separate<D>(left: Row<D>, right: Row<D>)
     assert(left.extent == right.extent);
     let span = left.extent;
     assert(permits(left, span, Live::Retry) == permits(right, span, Live::Retry));
-    assert(permits(left, span, Live::Prepared(0)) == permits(right, span, Live::Prepared(0)));
+    assert(permits(left, span, Live::Prepared) == permits(right, span, Live::Prepared));
     assert forall|id: u128| pending_work(#[trigger] next(Some(left.state), Edit::<D>::Withdraw(id)))
         == pending_work(next(Some(right.state), Edit::<D>::Withdraw(id))) by {
         assert(work_after_withdrawal(left, id) == work_after_withdrawal(right, id));
+    }
+    assert forall|id: u128| #[trigger] after_reentry(Some(left.state), span, id)
+        == after_reentry(Some(right.state), span, id) by {
+        assert(reentered_work(left, span, id) == reentered_work(right, span, id));
     }
     phase_observations_separate(span, Some(left.state), Some(right.state));
 }
@@ -1030,6 +1055,300 @@ fn named_terminal_requires_checked_span<D: Copy>(
     }
 }
 
+
+
+/// This order is mathematical only. No extra version field is stored.
+/// A withdrawal consumes the odd position following the matching send.
+/// Shared, Terminal and Settled close the generation counter forever.
+spec fn rank<D>(state: Option<SegmentRetirementState<D>>) -> int {
+    match state {
+        None => 0,
+        Some(Pending) => 1,
+        Some(First(generation)) => 2 * generation + 2,
+        Some(Withdrawn(generation)) => 2 * generation + 3,
+        Some(Shared) => 2 * (u128::MAX as int) + 4,
+        Some(Terminal) => 2 * (u128::MAX as int) + 5,
+        Some(Settled(_)) => 2 * (u128::MAX as int) + 6,
+    }
+}
+
+/// A changed phase strictly advances even at the last generation.
+/// Equality of the order alone would not distinguish two deadlines.
+proof fn phase_advances<D>(before: Option<SegmentRetirementState<D>>, edit: Edit<D>, after: SegmentRetirementState<D>)
+    requires next(before, edit) == Some(after),
+    ensures before == Some(after) || rank(before) < rank(Some(after)),
+{
+}
+
+proof fn rank_is_monotone<D>(edits: Seq<Edit<D>>, start: int, n: int)
+    requires 0 <= start <= n <= edits.len(),
+    ensures
+        phase(replay(edits, start)) == phase(replay(edits, n))
+            || rank(phase(replay(edits, start))) < rank(phase(replay(edits, n))),
+    decreases n - start,
+{
+    if start < n {
+        rank_is_monotone(edits, start, n - 1);
+        let before = replay(edits, n - 1);
+        if let Ok(Some(row)) = result(before, edits[n - 1]) {
+            row_preserves_evidence(before, edits[n - 1], row);
+            phase_advances(phase(before), edits[n - 1], row.state);
+        }
+    }
+}
+
+/// A changed row never regains its earlier value. Conditional storage
+/// delivery can therefore use a value comparison even when an identical
+/// value would have reused its tag.
+proof fn no_row_aba<D>(edits: Seq<Edit<D>>, start: int, mid: int, end: int)
+    requires
+        0 <= start <= mid <= end <= edits.len(),
+        replay(edits, start) == replay(edits, end),
+    ensures replay(edits, mid) == replay(edits, start),
+{
+    rank_is_monotone(edits, start, mid);
+    rank_is_monotone(edits, mid, end);
+    terminal_and_settlement_persist(edits, start, mid);
+    terminal_and_settlement_persist(edits, mid, end);
+}
+
+/// After a successful withdrawal, a fresh execution of that refusal
+/// cannot affect a later registration. This handles a caller that
+/// reconstructs a new compare from a stale generation after a crash.
+proof fn stale_withdrawal_is_inert<D>(edits: Seq<Edit<D>>, start: int, n: int, generation: u128)
+    requires
+        0 <= start <= n <= edits.len(),
+        phase(replay(edits, start)) == Some(Withdrawn(generation)),
+    ensures
+        result(replay(edits, n), Edit::Withdraw(generation)) == Ok(replay(edits, n)),
+        phase(replay(edits, n)) matches Some(First(later)) ==> later > generation,
+{
+    rank_is_monotone(edits, start, n);
+    terminal_and_settlement_persist(edits, start, n);
+}
+
+
+
+/// Count successful starts of a new interval of live authority. Duplicate
+/// deliveries, failed proposals and competing sends consume no generation.
+spec fn starts<D>(edits: Seq<Edit<D>>, n: int) -> int
+    recommends 0 <= n <= edits.len(),
+    decreases n,
+{
+    if n <= 0 { 0 } else {
+        let earlier = starts(edits, n - 1);
+        if !authorized(phase(replay(edits, n - 1))) && authorized(phase(replay(edits, n))) {
+            earlier + 1
+        } else {
+            earlier
+        }
+    }
+}
+
+proof fn generation_counts_starts<D>(edits: Seq<Edit<D>>, n: int)
+    requires 0 <= n <= edits.len(),
+    ensures
+        0 <= starts(edits, n) <= u128::MAX + 1,
+        match phase(replay(edits, n)) {
+            None | Some(Pending) => starts(edits, n) == 0,
+            Some(First(id)) | Some(Withdrawn(id)) => starts(edits, n) == id + 1,
+            _ => true,
+        },
+    decreases n,
+{
+    if n > 0 {
+        generation_counts_starts(edits, n - 1);
+        let before = replay(edits, n - 1);
+        if let Ok(Some(row)) = result(before, edits[n - 1]) {
+            row_preserves_evidence(before, edits[n - 1], row);
+        }
+    }
+}
+
+spec fn refusal_run(span: SegmentExtent) -> Seq<Edit<i64>> {
+    Seq::new(2 * (u128::MAX as nat + 1), |i: int|
+        if i % 2 == 0 { Edit::Send(span, Live::Prepared) }
+        else { Edit::Withdraw((i / 2) as u128) })
+}
+
+spec fn fixed_span(span: SegmentExtent, state: SegmentRetirementState<i64>) -> Row<i64> {
+    Row { format: crate::retirement::SEGMENT_RETIREMENT_FORMAT, extent: span, state }
+}
+
+/// Repeated definite refusals reach every generation for one fixed range.
+proof fn refusal_run_reaches(span: SegmentExtent, id: u128)
+    requires valid(span),
+    ensures
+        replay(refusal_run(span), 2 * id + 1) == Some(fixed_span(span, First(id))),
+        replay(refusal_run(span), 2 * id + 2) == Some(fixed_span(span, Withdrawn(id))),
+    decreases id,
+{
+    let edits = refusal_run(span);
+    let at = 2 * id;
+    if id > 0 {
+        refusal_run_reaches(span, (id - 1) as u128);
+        assert(replay(edits, at) == Some(fixed_span(span, Withdrawn((id - 1) as u128))));
+    } else {
+        assert(replay(edits, at) is None);
+    }
+    assert(edits[at] == Edit::Send(span, Live::Prepared));
+    assert(edits[at + 1] == Edit::Withdraw(id));
+    assert(replay(edits, at + 1) == Some(fixed_span(span, First(id))));
+}
+
+/// Exhaustion is tight and leaves the terminal path available. There is
+/// no wraparound or assumption that an old RPC has been cancelled.
+proof fn exhausted_live_generation(span: SegmentExtent)
+    requires valid(span),
+    ensures
+        starts(refusal_run(span), refusal_run(span).len() as int) == u128::MAX + 1,
+        result(replay(refusal_run(span), refusal_run(span).len() as int),
+            Edit::Send(span, Live::Prepared)) == Ok(None),
+        result(replay(refusal_run(span), refusal_run(span).len() as int),
+            Edit::End(span)) == Ok(Some(fixed_span(span, Terminal))),
+{
+    refusal_run_reaches(span, u128::MAX);
+    generation_counts_starts(refusal_run(span), refusal_run(span).len() as int);
+}
+
+/// Any representation that answers delayed withdrawal observations on
+/// these reachable prefixes needs at least 2^128 distinguishable values.
+proof fn generations_require_distinct_states<K>(
+    span: SegmentExtent, encode: spec_fn(Row<i64>) -> K, probe: spec_fn(K, u128) -> bool, a: u128, b: u128,
+)
+    requires
+        valid(span), a != b,
+        forall|g: u128, id: u128| #[trigger] probe(encode(fixed_span(span, First(g))), id)
+            == work_after_withdrawal(fixed_span(span, First(g)), id),
+    ensures
+        encode(fixed_span(span, First(a))) != encode(fixed_span(span, First(b))),
+        replay(refusal_run(span), 2 * a + 1) == Some(fixed_span(span, First(a))),
+        replay(refusal_run(span), 2 * b + 1) == Some(fixed_span(span, First(b))),
+{
+    refusal_run_reaches(span, a);
+    refusal_run_reaches(span, b);
+    assert(!probe(encode(fixed_span(span, First(a))), a));
+    assert(probe(encode(fixed_span(span, First(b))), a));
+}
+
+/// A serialized proposal computed against an earlier tagged read. It can
+/// be delayed, duplicated or delivered after its originating process died.
+/// The wire codec and provider comparison must preserve the decoded row.
+struct Proposal<D> {
+    expected: Option<Row<D>>,
+    edit: Edit<D>,
+    proposed: Row<D>,
+}
+
+spec fn issued<D>(request: Proposal<D>) -> bool {
+    &&& result(request.expected, request.edit) == Ok(Some(request.proposed))
+    &&& request.expected != Some(request.proposed)
+}
+
+spec fn issued_history<D>(deliveries: Seq<Option<Proposal<D>>>) -> bool {
+    forall|i: int| 0 <= i < deliveries.len() ==> (
+        #[trigger] deliveries[i] matches Some(request) ==> issued(request))
+}
+
+/// None covers a crash, an unexecuted request, or an extra conflict due
+/// to a stronger provider comparison. A committed request is included
+/// regardless of whether its reply survived cancellation or timeout.
+spec fn stored<D>(deliveries: Seq<Option<Proposal<D>>>, n: int) -> Option<Row<D>>
+    recommends 0 <= n <= deliveries.len(),
+    decreases n,
+{
+    if n <= 0 { None } else {
+        let prior = stored(deliveries, n - 1);
+        match deliveries[n - 1] {
+            Some(request) if request.expected == prior => Some(request.proposed),
+            _ => prior,
+        }
+    }
+}
+
+/// Project precisely the effective edits, excluding unexecuted deliveries
+/// and failed comparisons. There are no synthetic send or receipt events.
+spec fn committed<D>(deliveries: Seq<Option<Proposal<D>>>, n: int) -> Seq<Edit<D>>
+    recommends 0 <= n <= deliveries.len(),
+    decreases n,
+{
+    if n <= 0 { Seq::empty() } else {
+        let prefix = committed(deliveries, n - 1);
+        match deliveries[n - 1] {
+            Some(request) if request.expected == stored(deliveries, n - 1) => prefix.push(request.edit),
+            _ => prefix,
+        }
+    }
+}
+
+proof fn replay_ignores_later_edits<D>(edits: Seq<Edit<D>>, edit: Edit<D>, n: int)
+    requires 0 <= n <= edits.len(),
+    ensures replay(edits.push(edit), n) == replay(edits, n),
+    decreases n,
+{
+    if n > 0 {
+        replay_ignores_later_edits(edits, edit, n - 1);
+        assert(edits.push(edit)[n - 1] == edits[n - 1]);
+    }
+}
+
+/// All physical prefixes of one delivery trace are observations of a
+/// single logical history. A changed proposal arrived at the very row
+/// against which its permission and evidence were previously computed.
+proof fn delivery_refines_replay<D>(deliveries: Seq<Option<Proposal<D>>>, i: int, n: int)
+    requires issued_history(deliveries), 0 <= i <= n <= deliveries.len(),
+    ensures
+        committed(deliveries, i).len() <= committed(deliveries, n).len() <= n,
+        stored(deliveries, i) == replay(committed(deliveries, n), committed(deliveries, i).len() as int),
+    decreases n,
+{
+    if n > 0 {
+        let prior = n - 1;
+        let prefix = committed(deliveries, prior);
+        delivery_refines_replay(deliveries, if i < n { i } else { prior }, prior);
+        if let Some(request) = deliveries[prior] {
+            assert(issued(request));
+            if request.expected == stored(deliveries, prior) {
+                if i < n {
+                    replay_ignores_later_edits(prefix, request.edit, committed(deliveries, i).len() as int);
+                } else {
+                    replay_ignores_later_edits(prefix, request.edit, prefix.len() as int);
+                    assert(prefix.push(request.edit)[prefix.len() as int] == request.edit);
+                    assert(stored(deliveries, n) == Some(request.proposed));
+                }
+            }
+        }
+    }
+}
+
+/// No delayed duplicate of a mutating write can match after its earlier
+/// success. This includes first registration, readmission and withdrawal.
+/// No uniqueness of caller tokens or of tags on equal bytes is assumed.
+proof fn duplicate_delivery_is_inert<D>(
+    deliveries: Seq<Option<Proposal<D>>>, i: int, j: int, request: Proposal<D>,
+)
+    requires
+        issued_history(deliveries), 0 <= i < j < deliveries.len(),
+        deliveries[i] == Some(request), deliveries[j] == Some(request),
+        stored(deliveries, i) == request.expected,
+    ensures
+        stored(deliveries, i + 1) == Some(request.proposed),
+        stored(deliveries, j) != request.expected,
+        stored(deliveries, j + 1) == stored(deliveries, j),
+{
+    assert(issued(request));
+    assert(stored(deliveries, i + 1) == Some(request.proposed));
+    delivery_refines_replay(deliveries, i, i + 1);
+    delivery_refines_replay(deliveries, i, j);
+    delivery_refines_replay(deliveries, i + 1, j);
+    delivery_refines_replay(deliveries, j, j);
+    if stored(deliveries, j) == request.expected {
+        no_row_aba(committed(deliveries, j),
+            committed(deliveries, i).len() as int, committed(deliveries, i + 1).len() as int,
+            committed(deliveries, j).len() as int);
+        assert(false);
+    }
+}
 
 /// Project the database lease register to the facts needed for live
 /// registration. The transition records storage effects at delivery,

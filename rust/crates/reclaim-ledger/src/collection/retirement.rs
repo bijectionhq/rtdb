@@ -11,12 +11,12 @@ use vstd::prelude::*;
 pub enum SegmentRetirementState<D> {
     /// Recovery found work with no prepared sender.
     Pending,
-    /// Only this live admission can withdraw on a definite Needed refusal.
+    /// Only the sender for this generation can withdraw on a definite Needed refusal.
     First(u128),
     /// A competing live send may have taken effect.
     Shared,
-    /// Fresh preparation is required before another live send.
-    Withdrawn,
+    /// Readmission requires preparation and the next generation.
+    Withdrawn(u128),
     /// A terminal operation can reconcile a key but confers no live authority.
     Terminal,
     /// The regional acknowledgement and recovery retirement are durable.
@@ -36,7 +36,7 @@ pub struct SegmentExtent {
     pub predecessor: Option<u128>,
 }
 
-pub(super) const SEGMENT_RETIREMENT_FORMAT: u8 = 4;
+pub(super) const SEGMENT_RETIREMENT_FORMAT: u8 = 5;
 
 /// One CAS publishes both the authority to retry and its exact extent.
 #[derive(Clone, Copy)]
@@ -52,7 +52,7 @@ pub(super) struct InvalidExtent;
 
 #[derive(Clone, Copy)]
 pub(super) enum Live {
-    Prepared(u128),
+    Prepared,
     Retry,
 }
 
@@ -161,17 +161,19 @@ pub(super) open spec fn edit_phase<D>(
     match edit {
         Edit::Observe(_) => Some(before),
         Edit::Send(_, request) => match before {
-            Pending | Withdrawn => match request {
-                Live::Prepared(owner) => Some(First(owner)),
+            Pending => if request is Prepared { Some(First(0)) } else { Some(before) },
+            Withdrawn(last) => match request {
                 Live::Retry => Some(before),
+                Live::Prepared if last < u128::MAX => Some(First((last + 1) as u128)),
+                Live::Prepared => None,
             },
             First(_) | Shared => Some(Shared),
             _ => Some(before),
         },
         Edit::End(_) => if before is Settled { Some(before) } else { Some(Terminal) },
-        Edit::Withdraw(owner) => if before == First(owner) { Some(Withdrawn) } else { Some(before) },
+        Edit::Withdraw(id) => if before == First(id) { Some(Withdrawn(id)) } else { Some(before) },
         Edit::Settle(_, until) => match before {
-            Withdrawn => None,
+            Withdrawn(_) => None,
             Settled(_) => Some(before),
             _ => Some(Settled(until)),
         },
@@ -185,7 +187,7 @@ pub(super) open spec fn next<D>(
         Some(state) => edit_phase(state, edit),
         None => match edit {
             Edit::Observe(_) => Some(Pending),
-            Edit::Send(_, Live::Prepared(owner)) => Some(First(owner)),
+            Edit::Send(_, Live::Prepared) => Some(First(0)),
             Edit::End(_) => Some(Terminal),
             _ => None,
         },
@@ -212,13 +214,20 @@ fn transition<D: Copy>(
     Some(match (before, edit) {
         (Settled(_), _) | (_, Edit::Observe(_)) => before,
         (_, Edit::End(_)) => Terminal,
-        (Withdrawn, Edit::Settle(_, _)) => return None,
+        (Withdrawn(_), Edit::Settle(_, _)) => return None,
         (_, Edit::Settle(_, until)) => Settled(until),
-        (First(held), Edit::Withdraw(owner)) if held == owner => Withdrawn,
+        (First(held), Edit::Withdraw(id)) if held == id => Withdrawn(held),
         (_, Edit::Withdraw(_)) => before,
         (First(_) | Shared, Edit::Send(_, _)) => Shared,
         (Terminal, Edit::Send(_, _)) => Terminal,
-        (_, Edit::Send(_, Live::Prepared(owner))) => First(owner),
+        (Pending, Edit::Send(_, Live::Prepared)) => First(0),
+        (Withdrawn(last), Edit::Send(_, Live::Prepared)) => {
+            // An exhausted row cannot reuse an earlier withdrawal identity.
+            if last == u128::MAX {
+                return None;
+            }
+            First(last + 1)
+        }
         (_, Edit::Send(_, Live::Retry)) => before,
     })
 }

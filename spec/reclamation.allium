@@ -239,8 +239,12 @@ entity SegmentRetirement {
     -- When the checkpoint names the journalled segment, its genesis members let the retry reopen that segment even after wake broke the predecessor chain.
     -- A single tagged row records the fenced extent, sender authority, withdrawal and settlement.
     -- The ledger derives the extent from the supplied segment and end, checks predecessor and keeper admission, then awaits the preparation callback.
-    -- Only a fresh admission with completed preparation installs First and its distinct attempt token.
-    -- The first sender can withdraw only on its own definite Needed refusal while that token still owns the row.
+    -- Only fresh admission with completed preparation installs First, starting at generation zero.
+    -- A definite Needed refusal withdraws only the sole sender whose generation still owns the row.
+    -- Withdrawn retains that generation so readmission advances it exactly once.
+    -- After 2^128 such intervals a further live registration refuses without wraparound, leaving terminal work available.
+    -- Duplicate delivery cannot apply a changed proposal twice within a single journal lifetime.
+    -- Crashes, timeouts and canceled futures count every installed effect even when the reply is lost.
     -- Competing live sends install Shared before sending so a delayed refusal cannot withdraw a possible effect.
     -- A retry rechecks First or Shared at the row decision and never recreates missing authority.
     -- After live registration and before invoking Logkeeper, require a positive open database lease read or a successful create of that open row.

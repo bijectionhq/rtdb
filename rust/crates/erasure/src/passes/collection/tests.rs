@@ -88,7 +88,7 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     records.record_outstanding_segment_drop(DATABASE, crossing, extent).await.unwrap();
     assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(9));
     let mut withdrawn = extents().await;
-    withdrawn.iter_mut().find(|row| row.0 == crossing).unwrap().1.state = SegmentRetirementState::Withdrawn;
+    withdrawn.iter_mut().find(|row| row.0 == crossing).unwrap().1.state = SegmentRetirementState::Withdrawn(0);
     assert_eq!(segment_collection_frontier(now, &withdrawn), Lsn(9));
     records.settle_segment_drop(DATABASE, crossing, extent, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(now, &extents().await), Lsn(11));

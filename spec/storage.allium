@@ -29,7 +29,9 @@
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
 -- One tagged retirement row orders sender admission, withdrawal, terminal work, settlement and the extent for an exact database and segment.
--- A lost conditional write forces a new decision from the newly observed row.
+-- A conditional conflict forces a new decision from the newly observed row.
+-- First and Withdrawn retain an unsigned 128-bit generation, which never repeats after readmission.
+-- A tag match must identify the expected decoded value. Identical bytes can reuse a tag.
 -- The span begins at a positive position and may be empty when its end immediately precedes its base.
 -- An authenticated beginning and a local predecessor are exclusive. Neither means the ancestry remains unknown.
 -- The predecessor is the exact unsigned 128-bit identity in the checked segment link.

@@ -1397,7 +1397,7 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     };
     let (outcome, ()) = logkeeper_contract::effects::join2(send, collect).await;
     assert!(matches!(outcome, Ok(DropDisposition::StillNeeded)));
-    assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Withdrawn);
+    assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Withdrawn(0));
     assert_eq!(world.roles().0.deletes(), 0);
     assert!(world.holds_key(segment.id));
     assert_eq!(log.segments.read(&segment, segment.genesis.base, 1).await.unwrap().records.len(), 1);
@@ -1713,7 +1713,7 @@ async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_kee
     let withdrawn = records.segment_retirements(DATABASE).await.unwrap();
     assert_eq!(withdrawn.len(), 1);
     assert_eq!(withdrawn[0].0, Uuid::from_u128(segment.id.0));
-    assert_eq!(withdrawn[0].1.state, SegmentRetirementState::Withdrawn);
+    assert_eq!(withdrawn[0].1.state, SegmentRetirementState::Withdrawn(0));
     let roots = cell.storage.parent_roots();
     records.resume_segment_drops(&log, Some((coverage, roots.as_ref())), |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id));
