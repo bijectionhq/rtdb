@@ -40,6 +40,55 @@ theorem an_inert_slot_rewrite_is_still_detected :
       Recovery.Cursor.decide 1 1 true (overlapMatch window observed 1) = .regressed := by
   constructor <;> cbv
 
+/-- Lift a particular occurrence, not just membership of its value.
+Hidden steps before the selected emission stay in its predecessor. -/
+theorem project_cut {α β : Type} (f : α → Option β) (xs : List α)
+    {front back : List β} {y : β} (split : xs.filterMap f = front ++ y :: back) :
+    ∃ pre x post, xs = pre ++ x :: post ∧ f x = some y ∧
+      pre.filterMap f = front ∧ post.filterMap f = back := by
+  induction xs generalizing front with
+  | nil => simp at split
+  | cons a rest ih =>
+    cases seen : f a with
+    | none =>
+      simp only [List.filterMap_cons, seen] at split
+      obtain ⟨pre, x, post, eq, hit, left, right⟩ := ih split
+      exact ⟨a :: pre, x, post, congrArg (List.cons a) eq, hit, by simp [seen, left], right⟩
+    | some b =>
+      cases front with
+      | nil =>
+        simp only [List.filterMap_cons, seen, List.nil_append, List.cons.injEq] at split
+        exact ⟨[], a, rest, rfl, seen.trans (congrArg some split.1), rfl, split.2⟩
+      | cons c cs =>
+        simp only [List.filterMap_cons, seen, List.cons_append, List.cons.injEq] at split
+        obtain ⟨pre, x, post, eq, hit, left, right⟩ := ih split.2
+        exact ⟨a :: pre, x, post, congrArg (List.cons a) eq, hit, by simp [seen, left, split.1], right⟩
+
+/-- Choose one finite cut before considering outcomes. Every possible observation
+at that cut must refine an allowed answer. No converse, termination or bound on
+the number of silent steps follows. At the end include all trailing stutters. -/
+theorem project_outcomes {α β O : Type} (f : α → Option β) (xs : List α)
+    {front back : List β} (split : xs.filterMap f = front ++ back)
+    (possible allowed : List β → O → Prop)
+    (refines : ∀ o, possible front o → allowed front o) :
+    ∃ pre post, xs = pre ++ post ∧ pre.filterMap f = front ∧ post.filterMap f = back ∧
+      ∀ o, possible front o → allowed (pre.filterMap f) o := by
+  suffices lifted : ∃ pre post, xs = pre ++ post ∧ pre.filterMap f = front ∧
+      post.filterMap f = back by
+    obtain ⟨pre, post, eq, left, right⟩ := lifted
+    exact ⟨pre, post, eq, left, right, by rw [left]; exact refines⟩
+  cases back with
+  | nil => exact ⟨xs, [], (List.append_nil _).symm, by simpa using split, rfl⟩
+  | cons y ys =>
+    obtain ⟨pre, x, post, eq, hit, left, right⟩ := project_cut f xs split
+    exact ⟨pre, x :: post, eq, left, by simp [hit, right]⟩
+
+/-- A hidden step and two equal emissions defeat index reuse and first-match lookup. -/
+theorem repeated_emission_cut :
+    ∃ pre x post, [none, some 1, some 1] = pre ++ x :: post ∧ x = some (1 : Nat) ∧
+      pre.filterMap id = [1] ∧ post.filterMap id = [] :=
+  project_cut id [none, some 1, some 1] (front := [1]) (back := []) (y := 1) rfl
+
 section RecordedTime
 
 open Core.History.Time

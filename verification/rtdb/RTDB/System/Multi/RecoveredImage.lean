@@ -1,3 +1,4 @@
+import RTDB.System.Execution.RecordedHistory
 import RTDB.Erase.Ledger
 import Logkeeper.Fold
 import Logkeeper.SealPlan
@@ -1544,6 +1545,41 @@ theorem Placement.observe (p : Placement line src store i n xs s) (binding : Bin
       Retained.observe s.receipts q duration available caughtUp := by
   rw [(p.sound binding).2.2]
   exact observe_directory _ (coherent _) _ _ _ _
+
+/-- A single correspondence for the entire decoded stream suffices for every
+historical cut. The split is logical: a hidden release may sit on either side
+of an event boundary. It does not date a particular waiter or certify delivery.
+Availability and catch-up may vary independently at each inquiry. -/
+theorem Placement.concurrent_cut (p : Placement line src store i n xs s) (binding : Binding store)
+    {trace : List (Execution.Concurrent.Action A)} (valid : Execution.Concurrent.Valid trace)
+    (matchesRun : Execution.Concurrent.events trace = events xs)
+    {front back : List (Retained.Event A)} (cut : events xs = front ++ back)
+    (q : Retained.Query) (duration : Nat) :
+    ∃ pre post, trace = pre ++ post ∧ Execution.Concurrent.events pre = front ∧
+      Execution.Concurrent.events post = back ∧
+      Retained.Serialized src.producer.orders (Retained.project []) front ∧
+      Retained.Serialized src.producer.orders (Retained.project front) back ∧
+      (∀ a b, Execution.Concurrent.Action.receive a ∈ pre →
+        Execution.Concurrent.Action.invoke b ∈ post → b ∈ Execution.Concurrent.serial trace →
+        a ∈ Execution.Concurrent.serial pre ∧ b ∈ Execution.Concurrent.serial post) ∧
+      ∀ o, (∃ available caughtUp,
+        (directory (Retained.project front)).observe q duration available caughtUp = o) →
+        ∃ available caughtUp, Retained.observe (Retained.project (Execution.Concurrent.events pre))
+          q duration available caughtUp = o := by
+  have run := (p.sound binding).1.journal.serialized
+  have serial := Execution.Concurrent.serial_history valid (matchesRun.symm ▸ run :
+    Retained.Serialized src.producer.orders (Retained.project []) (Execution.Concurrent.events trace))
+  rw [cut] at run
+  obtain ⟨left, right⟩ := (Retained.serialized_append _ _ _ _).mp run
+  obtain ⟨pre, post, split, before, after, answers⟩ := Execution.project_outcomes
+    Execution.Concurrent.Action.effect trace (front := front) (back := back) (matchesRun.trans cut)
+    (fun es o => ∃ ready current, (directory (Retained.project es)).observe q duration ready current = o)
+    (fun es o => ∃ ready current, Retained.observe (Retained.project es) q duration ready current = o)
+    (by
+      rintro o ⟨ready, current, observed⟩
+      exact ⟨ready, current, (observe_directory _ (coherent front) q duration ready current).symm.trans observed⟩)
+  exact ⟨pre, post, split, before, after, left, right,
+    fun a b => serial.2.2.1 pre post a b split, answers⟩
 
 /-- Only decoded directory fields and the remaining event list are needed
     for this query. The prefix is used in the proof of agreement. -/
