@@ -13,7 +13,8 @@ the old session at the predecessor, a writer-granted history hold from a later
 position `mid` before the cut, and a new session from the cut. The hold enters
 after the old reader under the installed epoch only, and still vetoes trim past
 `mid` once the old reader leaves. The two old releases commute and leave the new
-reader, which never vetoes the cut. Spent IDs make stale releases identity steps,
+reader, which never vetoes the cut. The hold may lapse instead of being released:
+its expiry yields the same bound and live census. Spent IDs make stale releases identity steps,
 and an interrupted new session can neither re-enrol nor hand its ID to a
 successor session. Past the cut only a further rotation lifts the recovery veto.
 -/
@@ -339,6 +340,98 @@ theorem further (later : c.cut < c.head) : ¬ TrimSafe (successor c) (c.cut + 1)
   Reclaim.suffix_blocker (id := 0) (root := basis c) ⟨rfl, rfl, rfl⟩ rfl
     (Nat.lt_succ_self _) (Nat.succ_le_of_lt later)
 
+/-! The delayed hold need not be released: it can lapse. Expiry ends the
+hold's owner instead of spending its ID, and lifts its veto exactly as the
+release does. -/
+
+/-- The hold lapses after the old reader left. -/
+def expired : Reclaim.State :=
+  let s := oldLeft c
+  { s with ended := put (.hold 3) (some .holdExpired) s.ended }
+
+theorem expired_ended (o : Reclaim.Owner) (other : o ≠ .hold 3) :
+    (expired c).ended o = (oldLeft c).ended o := by
+  show put (Reclaim.Owner.hold 3) (some Reclaim.Reason.holdExpired) (oldLeft c).ended o = _
+  simp only [put]
+  rw [ite_eq_right other]
+
+theorem expired_gone : (expired c).ended (.hold 3) = some .holdExpired := by
+  simp [expired, put]
+
+/-- Expiry is a step of any caller: ending an owner needs no writer epoch. -/
+theorem expire_hold :
+    Reclaim.apply (oldLeft c) none (.endOwner (.hold 3) .holdExpired) = .ok (expired c) :=
+  ReaderDuty.end_owner (apply_sound (leave_old c)).1 rfl (fun _ bad => by cases bad)
+
+/-- The expired census seeds nothing the released census does not. -/
+theorem expired_seeds : Subset (expired c).seeds (vacated c).seeds := by
+  intro x seed
+  rcases seed with atHead | ⟨born, kept, producer, alloc, running⟩ | ⟨j, r, alive, target⟩
+  · exact .inl atHead
+  · exact .inr (.inl ⟨born, kept, producer, alloc,
+      (expired_ended c (.session producer) (by simp)).symm.trans running⟩)
+  · have off : (expired c).ended r.owner = none := alive.2.1
+    by_cases three : j = 3
+    · subst j
+      have eq : hold c = r := Option.some.inj alive.1
+      subst r
+      rw [show (hold c).owner = .hold 3 from rfl, expired_gone] at off
+      cases off
+    · refine .inr (.inr ⟨j, r, ⟨alive.1, ?_, ?_⟩, target⟩)
+      · by_cases same : r.owner = .hold 3
+        · rw [same, expired_gone] at off
+          cases off
+        · exact (expired_ended c r.owner same).symm.trans off
+      · show put 3 (some Reclaim.Reason.released) (oldLeft c).released j = none
+        simp only [put]
+        rw [ite_eq_right three]
+        exact alive.2.2
+
+/-- After expiry the bound is exactly the cut, as after the release. -/
+theorem expired_bound : trimBound (expired c) = c.cut := by
+  have reach : Subset (expired c).reach (vacated c).reach :=
+    closure_mono (fun _ _ edge => edge) (expired_seeds c)
+  have released : TrimSafe (vacated c) c.cut :=
+    (trim_bound_iff (s := vacated c) (through := c.cut) c.applied).mp
+      (Nat.le_of_eq (vacated_bound c).symm)
+  have safe : TrimSafe (expired c) c.cut := fun p pos hi reached =>
+    released p pos hi (reach _ reached)
+  have kept : (expired c).live 0 (basis c) :=
+    ⟨rfl, (expired_ended c (.recovery c.cut) (by simp)).trans rfl, rfl⟩
+  exact Nat.le_antisymm (capped c kept rfl) (trim_bound_max c.applied safe)
+
+/-- Expiry leaves the same live census as release: exactly the recovery
+basis and the new reader. The hold's ID stays unspent, yet its owner has
+ended, so neither that root nor any later retain by the hold can veto. -/
+theorem expired_live_iff (j : RootId) (r : Reclaim.Root) :
+    (expired c).live j r ↔ (j = 0 ∧ r = basis c) ∨ (j = 4 ∧ r = newReader c) := by
+  constructor
+  · intro alive
+    have off : (expired c).ended r.owner = none := alive.2.1
+    by_cases three : j = 3
+    · subst j
+      have eq : hold c = r := Option.some.inj alive.1
+      subst r
+      rw [show (hold c).owner = .hold 3 from rfl, expired_gone] at off
+      cases off
+    · refine (successor_live_iff c j r).mp ⟨alive.1, ?_, ?_⟩
+      · by_cases same : r.owner = .hold 3
+        · rw [same, expired_gone] at off
+          cases off
+        · exact (expired_ended c r.owner same).symm.trans off
+      · show put 3 (some Reclaim.Reason.released) (oldLeft c).released j = none
+        simp only [put]
+        rw [ite_eq_right three]
+        exact alive.2.2
+  · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+    · exact ⟨rfl, (expired_ended c (.recovery c.cut) (by simp)).trans rfl, rfl⟩
+    · exact ⟨rfl, (expired_ended c (.session c.fresh) (by simp)).trans rfl, rfl⟩
+
+/-- A delayed duplicate release of the lapsed hold is the identity step. -/
+theorem expired_stale :
+    Reclaim.apply (expired c) none (.release 1 .released) = .ok (expired c) :=
+  ReaderDuty.stale_release (apply_sound (expire_hold c)).1 (.inr (by intro h; cases h))
+
 /-- Rights an observer holds in the census. -/
 inductive Observer where
   | previous
@@ -598,6 +691,10 @@ end
 #print axioms stale_releases
 #print axioms rejoin
 #print axioms interruption
+#print axioms expire_hold
+#print axioms expired_bound
+#print axioms expired_live_iff
+#print axioms expired_stale
 #print axioms Offsets.gate
 
 end RTDB.System.Multi.ReaderCensus

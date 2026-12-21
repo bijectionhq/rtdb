@@ -104,6 +104,7 @@
 -- The predecessor writer epoch cannot grant that hold, while a session reader needs no epoch.
 -- The census allows exactly p, releasing the hold first still allows exactly p, and releasing the old session alone allows exactly m.
 -- Releasing both old readers in either order leaves exactly the recovery root and the new session, with bound and completed floor c.
+-- A hold that lapses after the old session left, instead of being released, allows exactly c too and leaves the same live census; its witnessed lapse is the caller's premise.
 -- A reader enrolled at the cut adds no reachability while the recovery root is live, so it never vetoes trim through the cut.
 -- Past the cut the live recovery root vetoes every trim whichever readers remain, so only a further rotation to a later recovery root lifts it.
 -- A release of a spent or never issued ID is an identity step and cannot discharge a reader that the same session enrolled again under a new ID.

@@ -291,16 +291,17 @@ theorem reused_refuses {s : State} {epoch : Option Epoch} {session : Incarnation
     apply s epoch (.retain (.session session) id target) = .error .reused := by
   simp [apply, Op.fenced, Op.writerOnly, draft, active, taken]
 
-/-- Ending a session interrupts every reader it holds, never a recovery root,
-and only removes seeds. -/
-theorem end_session {s : State} {epoch : Option Epoch} {session : Incarnation} {why : Reason}
-    (legal : s.inv) (active : s.ended (.session session) = none) :
-    apply s epoch (.endOwner (.session session) why) =
-      .ok { s with ended := put (.session session) (some why) s.ended } := by
-  let t : State := { s with ended := put (.session session) (some why) s.ended }
+/-- Ending a non-recovery owner, a session or a writer-granted hold,
+interrupts every reader it holds, never a recovery root, and only removes
+seeds. -/
+theorem end_owner {s : State} {epoch : Option Epoch} {owner : Owner} {why : Reason}
+    (legal : s.inv) (active : s.ended owner = none) (notRecovery : ∀ c, owner ≠ .recovery c) :
+    apply s epoch (.endOwner owner why) =
+      .ok { s with ended := put owner (some why) s.ended } := by
+  let t : State := { s with ended := put owner (some why) s.ended }
   have alive : ∀ o, t.ended o = none → s.ended o = none := by
     intro o off
-    by_cases same : o = .session session
+    by_cases same : o = owner
     · simp [t, put, same] at off
     · simpa [t, put, same] using off
   have seeds : Subset t.seeds s.seeds := by
@@ -317,8 +318,15 @@ theorem end_session {s : State} {epoch : Option Epoch} {session : Incarnation} {
     refine ⟨j, root, ckpt, ⟨live.1, ?_, live.2.2⟩, own, known⟩
     have running := live.2.1
     rw [own] at running
-    show put (Owner.session session) (some why) s.ended root.owner = none
+    show put owner (some why) s.ended root.owner = none
     rw [own]
-    simpa [put] using running
+    simpa [put, Ne.symm (notRecovery ckpt)] using running
+
+/-- Ending a session interrupts every reader it holds. -/
+theorem end_session {s : State} {epoch : Option Epoch} {session : Incarnation} {why : Reason}
+    (legal : s.inv) (active : s.ended (.session session) = none) :
+    apply s epoch (.endOwner (.session session) why) =
+      .ok { s with ended := put (.session session) (some why) s.ended } :=
+  end_owner legal active (fun _ bad => by cases bad)
 
 end RTDB.Reclaim.ReaderDuty
