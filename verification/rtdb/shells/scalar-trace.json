@@ -28,6 +28,30 @@
       }
     },
     {
+      "paths": ["rust/crates/query-scan/src/scan_parts.rs"],
+      "require": {
+        "only union scans accept pre-gather filtering": "pub fn try_filter[\\s\\S]*?let Self::Union\\(union\\) = self else \\{ return Ok\\(false\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/query/src/scan.rs"],
+      "require": {
+        "the declined ordered scan retains all bound predicate stages": "fn filtered[\\s\\S]*?self.parts.try_filter[\\s\\S]*?BatchFilter::admitted\\(Box::new\\(self\\), predicates, execution.expressions\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/query-operators/src/expressions.rs"],
+      "require": {
+        "the serial consumer selects the current batch with the complete compiled stage": "impl BatchCursor for BatchFilter[\\s\\S]*?eval_program_selection_with_config\\(\\s*&self.compiled\\[index\\],\\s*&batch,[\\s\\S]*?batch.select_predicate\\(&selection,"
+      }
+    },
+    {
+      "paths": ["rust/crates/query-operators/src/expression_execution.rs"],
+      "require": {
+        "vector decline retries the same bound program and original batch": "fn eval_program_selection_with_config[\\s\\S]*?try_eval_predicate_selection_with_config\\(\\s*program, batch, self, config,[\\s\\S]*?self.eval_program_selection_fallback\\(program, batch\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/query-operators/src/vectorized_filter.rs"],
       "require": {
         "serial selection transfers the words and grows only the shortfall": "fn try_eval_predicate_selection_serial[\\s\\S]*?drop\\(valid\\);[\\s\\S]*?bound > lease.bytes\\(\\)[\\s\\S]*?lease.grow_to\\(bound\\)[\\s\\S]*?ResourceExhausted[\\s\\S]*?return Ok\\(None\\);[\\s\\S]*?Buffer::from_vec\\(words\\)[\\s\\S]*?PredicateSelection::settled\\(booleans, count, reservation\\)",

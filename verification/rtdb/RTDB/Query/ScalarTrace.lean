@@ -1,4 +1,5 @@
 import Std
+import RTDB.Recovery.OrderedIndex
 
 namespace RTDB.Query.ScalarTrace
 
@@ -158,9 +159,9 @@ theorem stock_words_exact (floor : Int64) (lane : R → Int64 × Bool) (rows : L
 termination_by rows.length
 decreasing_by simp <;> omega
 
-private def bitmap (n : Nat) := (n + 7) / 8 + 256
+def bitmap (n : Nat) := (n + 7) / 8 + 256
 
-private def truthBytes (lane : R → Int64 × Bool) (rows : List R) :=
+def truthBytes (lane : R → Int64 × Bool) (rows : List R) :=
   ((rows.length + 63) / 64) * 8 * (if rows.any (fun r => !(lane r).2) then 2 else 1)
 
 /-- Stable free bytes at the limiting budget. ProgramRun reserves one bitmap
@@ -203,6 +204,47 @@ theorem stock_selection_exact (floor : Int64) (column : StockColumn R) (rows : L
         · omega
         · exact if_neg denied
       · exact if_neg denied
+
+open RTDB.Recovery.OrderedIndex (Hit admitted eventsFor indexedRows indexed_eq_scan indexed_mem
+  resume scanRows tableAt)
+
+/-- An unbounded ordered nomination at this point, permission checked before
+the residual. The physical Int64 is tied only to authorized live cells. -/
+theorem ordered_stock_selection
+    (log : List (Nat × RTDB.Recovery.OrderedIndex.Event Int))
+    (systemAt : Nat) (validAt : Int) (permit : Nat → Int → Bool)
+    (floor : Int64) (cursor : Option Hit) (payload : Nat → Int64)
+    (physical : ∀ id value, tableAt (eventsFor log id) systemAt validAt = some value →
+      permit id value = true → (payload id).toInt = value)
+    (free extra : Nat) :
+    let rows := indexedRows (log.map Prod.fst) (eventsFor log) systemAt validAt
+      (fun _ => true) permit none
+    let lane := fun row : Hit => (payload row.2, true)
+    (stockSelection floor (.flat lane) rows free extra).map (resume cursor) =
+      if max (truthBytes lane rows) (bitmap rows.length) ≤ free then
+        some (scanRows (log.map Prod.fst) (eventsFor log) systemAt validAt
+          (above floor.toInt) permit cursor)
+      else none := by
+  intro rows lane
+  have residual : stockReference floor (.flat lane) rows =
+      rows.filter (fun row => above floor.toInt row.1) := by
+    unfold stockReference
+    apply List.filter_congr
+    intro row member
+    have facts := (indexed_mem (log.map Prod.fst) (eventsFor log) systemAt validAt
+      (fun _ => true) permit none row).mp member
+    have value := physical row.2 row.1 facts.1.1.2 facts.1.2.2
+    cases truth : above floor.toInt row.1 <;>
+      simp [StockColumn.read, stockTruth, lane, value, truth]
+  rw [stock_selection_exact, residual, ← indexed_eq_scan]
+  by_cases fits : max (truthBytes lane rows) (bitmap rows.length) ≤ free
+  · simp only [fits, if_true, Option.map_some, Option.some.injEq]
+    unfold rows indexedRows
+    apply congrArg (resume cursor)
+    simp [resume, admitted, List.filter_filter, Bool.and_comm]
+  · simp [fits]
+
+#print axioms ordered_stock_selection
 
 theorem stock_controls :
     let flat : StockColumn Nat := .flat fun i => (if i = 0 then 1 else 2, i != 3)

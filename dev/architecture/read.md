@@ -80,6 +80,9 @@ At 65 nullable rows with a null, 32 bytes of words grow to 265 bytes, so 264 fre
 A missing selected source reads as null, while a bad source address can fail.
 `RTDB.Query.ScalarTrace.stock_selection_exact` covers the ordered occurrence list at selection, assuming correct physical lanes, stable ordinary budget headroom, representable sizes, and the additional scalar evaluation peak.
 Parallel scheduling, cancellation, allocation failures outside the budget, output gathering and candidate coverage are separate obligations.
+For non-null signed keys, `ordered_stock_selection` takes the IID enumeration from the captured log and applies the cursor after selection.
+It uses `OrderedIndex.indexed_mem` to identify authorized payloads and `indexed_eq_scan` to compare with the literal fold.
+The physical premise is that each authorized live Int64 lane decodes to the value at that cut.
 The SQL predicate does not register a typed transaction guard.
 
 For a single UTF-8 equality or case-sensitive literal prefix, `TextPredicate::select` uses each resolved operation’s dense put offset.
