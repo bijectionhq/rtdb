@@ -213,7 +213,7 @@ theorem openFile_some {X : Type} (codec : Codec X) {m : Media} {f : File} {v : X
   | some b =>
     rw [held] at h
     by_cases same : hash b = f.digest
-    · exact ⟨b, held, same, by simpa [same] using h⟩
+    · exact ⟨b, rfl, same, by simpa [same] using h⟩
     · simp [same] at h
 
 /-- An opened group was authenticated: both objects are on the durable media, their bytes hash to

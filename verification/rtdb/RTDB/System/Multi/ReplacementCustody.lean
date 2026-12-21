@@ -154,12 +154,6 @@ theorem custody (x : Publication line src store i p image ref) (m : Nat)
 variable {disk : RootDisk Nat D (Header D)}
   {obj : Object Nat D (Header D)} {m : Nat}
 
-/-- Every live RTDB reader of the reference sees the elected material and
-receipts, independently of the keeper's state. -/
-theorem served (x : Publication line src store i p image ref) (binding : Binding store)
-    (read : Opened store ref) : read.view = (image.material, directory image.receipts) :=
-  (published x).opened binding read
-
 /-- Pin and basis correspondence. The object the keeper holds is the
 RTDB header of the publication, and its catalog is the register winner. -/
 theorem Custody.basis {x : Publication line src store i p image ref} {t : Sys Nat W B X}
@@ -175,6 +169,16 @@ theorem Custody.basis {x : Publication line src store i p image ref} {t : Sys Na
   refine ⟨same, bytes, ?_⟩
   rw [bytes]
   exact (published x).won
+
+section
+
+omit [DecidableEq D]
+
+/-- Every live RTDB reader of the reference sees the elected material and
+receipts, independently of the keeper's state. -/
+theorem served (x : Publication line src store i p image ref) (binding : Binding store)
+    (read : Opened store ref) : read.view = (image.material, directory image.receipts) :=
+  (published x).opened binding read
 
 /-- The winning catalog is protected by the register's elected winner,
 the projection of the published root set (`RootSet.published`, read by
@@ -225,6 +229,8 @@ theorem supersededCollected (x : Publication line src store i p image ref) {d : 
   apply free src.db p.id.through
   subst same
   exact Or.inl (published x).won
+
+end
 
 /-- Positive construction. Whatever the census floor, and in particular
 below the sealed end where the end-guarded retirement is refused, the
