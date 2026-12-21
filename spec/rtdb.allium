@@ -1208,6 +1208,8 @@ guarantee SerialHistory {
     -- A definitive refusal or read orders without a new transaction, an unplaced pending call contributes nothing yet, and a retry is a distinct attempt.
     -- Only receipt before another invocation forces a caller real-time edge between those attempts.
     -- Writer order (writer/src/pipeline/writer.rs order) can lose the reply after FIFO transfer.
+    -- If a required request was absent before the preceding deployment turn, that turn emitted it (Compose.adjacent_emission).
+    -- Local journal replay alone supplies no keeper quorum or caller receipt.
     -- A current read needs a post-invocation round or an unfenced lease at service (writer/src/pipeline/fresh.rs confirm_cut and confirm_leased).
     -- A historical read orders in its own interval while ExactCut still refers to its named prefix.
     -- Matching the actual invocation, placement, release and receipt occurrences and the recovered event projection remains a correspondence obligation.

@@ -41,6 +41,20 @@ theorem Next.required_pending {Value : Type} {backend : Backend Value} {s t : St
   cases step with
   | log _ consumed => exact (Request.consume_subsets consumed).1
 
+/-- A log demand absent just before the preceding turn identifies that turn
+as its source, even with unrelated requests in flight. -/
+theorem adjacent_emission {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    (time : Nat) {action : backend.Action} {request : Request}
+    (fresh : request ∉ (run.state time).pending)
+    (label : run.action (time + 1) = .log action)
+    (required : request ∈ backend.requires (run.state (time + 1)).log action (run.state (time + 2)).log) :
+    request ∈ emitted (run.state time) (run.action time) ∧
+      request ∈ (run.state (time + 1)).pending := by
+  have step := run.next (time + 1)
+  rw [label] at step
+  have pending := step.required_pending required
+  exact ⟨((run.next time).pending_source pending).resolve_left fresh, pending⟩
+
 theorem pending_previously_emitted {Value : Type} {backend : Backend Value} (run : Run (machine backend))
     {time : Nat} {request : Request} (present : request ∈ (run.state time).pending) :
     ∃ earlier < time, request ∈ emitted (run.state earlier) (run.action earlier) := by
