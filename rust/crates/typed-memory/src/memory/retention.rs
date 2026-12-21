@@ -8,7 +8,7 @@ use rtdb_history::history_pin::{
     closed_refusal, feed_pin_name, feed_renewal, fold_pin, past_fence, refused_request_refusal,
     settle_pin, settling_key,
 };
-use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
+use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
@@ -516,23 +516,32 @@ impl MemoryDatabase {
         let raised_to = self.retention.oldest().into_iter()
             .chain(self.state.reaction_history_after().map(|after| after.0))
             .fold(requested.0, u64::min);
-        self.retention.floor = self.retention.floor.max(raised_to);
-        let floor = Version(self.retention.floor);
+        let next_floor = self.retention.floor.max(raised_to);
+        if next_floor == self.retention.floor {
+            return Ok(self.timed_cut(next_floor, &self.history[&next_floor].state));
+        }
+        self.retention.floor = next_floor;
+        let floor = Version(next_floor);
         self.named_global_history.retain(|_, history| {
             *history = history.split_off(&floor);
             !history.is_empty()
         });
-        let expired: Vec<_> = self.history.range(..self.retention.floor).map(|(&at, _)| at).collect();
+        let expired: Vec<_> = self.history.range(..next_floor).map(|(&at, _)| at).collect();
         for version in expired {
             let entry = self.history.remove(&version).expect("a collected cut exists");
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);
         }
         if let Some(member) = &self.member {
-            member.forget_before(self.retention.floor);
+            member.forget_before(next_floor);
         }
-        self.answers.get_mut().expect("memory answer holds").retain(|handle, _| handle.position >= self.retention.floor);
-        let floor = self.retention.floor;
-        Ok(self.timed_cut(floor, &self.history[&floor].state))
+        let answers = self.answers.get_mut().expect("memory answer holds");
+        // Check before mutable dereference so a frozen checkpoint keeps sharing an unchanged map.
+        if answers.first_key_value().is_some_and(|(handle, _)| handle.position < next_floor) {
+            // AnswerHandle orders by position, then digest. Keep every digest at the floor.
+            let first = AnswerHandle { position: next_floor, digest: [0; 32] };
+            **answers = answers.split_off(&first);
+        }
+        Ok(self.timed_cut(next_floor, &self.history[&next_floor].state))
     }
 }
 

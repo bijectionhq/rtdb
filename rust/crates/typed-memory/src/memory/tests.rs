@@ -6748,6 +6748,69 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
 }
 
 #[test]
+fn unchanged_reclaim_returns_the_exact_floor_without_copying_retained_roots() {
+    use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let birth = db.cut();
+    apply(&mut db, 1, vec![definition(), put(1, "fox", b"unit/one")]);
+    let pinned = db.cut();
+    let request = FeedPinRequest {
+        database: DatabaseId(db.id), client_id: 7, after: pinned.basis.version(), until: Timestamp(10), class: PinClass::Read,
+    };
+    db.pin_feed(request, b"reader", PinTerms::default(), Timestamp(2)).unwrap();
+    apply(&mut db, 3, vec![put(2, "fox", b"unit/two")]);
+    let head = db.cut();
+    assert_eq!(hits(&db, Some(pinned.basis.position())).len(), 1);
+    let answers = db.answers.lock().unwrap().clone();
+    assert!(!answers.is_empty());
+    for (requested, expected) in [(Version(0), birth), (head.basis.version(), pinned)] {
+        assert_eq!(db.reclaim(requested).unwrap(), expected);
+        let globals = db.named_global_history.clone();
+        let history = db.history.clone();
+        for request in [requested, Version(0), requested] {
+            assert_eq!(db.reclaim(request).unwrap(), expected);
+            assert_eq!(db.cut(), head);
+            assert!(Arc::ptr_eq(&globals.0, &db.named_global_history.0));
+            assert!(Arc::ptr_eq(&answers.0, &db.answers.lock().unwrap().0));
+            assert_eq!(history.len(), db.history.len());
+            for (at, entry) in &history {
+                assert!(Arc::ptr_eq(entry, &db.history[at]));
+            }
+        }
+    }
+}
+
+#[test]
+fn reclaim_prunes_only_answers_strictly_below_the_floor() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let queries = [Query { shape: Shape::Count, ..text() }, Query {
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 8, after: None }, ..text()
+    }];
+    let mut observations = Vec::new();
+    for time in 2..=4 {
+        apply(&mut db, time, vec![put(time, "fox", b"unit/one")]);
+        let cut = db.cut();
+        let read = complete(db.read(&queries, None, &ReaderScope::Unrestricted, 1 << 20, cut.system_time, None)).unwrap();
+        for record in read.recorded_answers {
+            observations.push((cut.basis.position(), record.unwrap()));
+        }
+    }
+    let before = db.answers.lock().unwrap().clone();
+    assert_eq!(before.len(), 6);
+    for floor in [3, 4] {
+        db.reclaim(Version(floor)).unwrap();
+        let expected = before.keys().filter(|handle| handle.position >= floor).copied().collect::<Vec<_>>();
+        assert_eq!(db.answers.lock().unwrap().keys().copied().collect::<Vec<_>>(), expected);
+        for (position, record) in &observations {
+            let opened = db.open_recorded_answer(&record.sealed, &record.recipe, &BTreeSet::new());
+            assert_eq!(opened.is_ok(), *position >= floor);
+        }
+    }
+}
+
+#[test]
 fn memory_reclaim_stops_at_live_hold_until_release() {
     use rtdb_history::history_pin::FeedPinRequest;
     use rtdb_value::error::NotFoundKind;

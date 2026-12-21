@@ -1906,6 +1906,8 @@ entity FollowedRead {
 -- Independent embedded snapshot comparison (RTDB.Read.FrozenHistory).
 -- Compare export to reclaim(head) on the same captured roots, with one live independent member and settled erasures.
 -- The floor is the greater of the old floor and the minimum of head, stored pin after positions and reaction history frontier.
+-- Reclaim at an unchanged floor returns that floor's original timed cut and preserves the retained history and answer records.
+-- Advancing the floor keeps every held answer at or above the new floor, including all observations at the boundary cut.
 -- A retained state can still name a row written below that floor.
 -- An answer handle does not pin its basis and redemption still checks the closed units.
 -- Preserve pin identities for later release and repeat collection, even when several pins currently impose the same floor.
