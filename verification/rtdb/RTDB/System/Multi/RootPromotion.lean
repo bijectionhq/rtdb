@@ -202,10 +202,10 @@ theorem commit (digest : D → Nat) (required : List Nat) (fresh : s.value.epoch
   have ok := (ready_iff id id pub pub pos jobs).mpr ⟨armed, ordered, rfl, rfl, later⟩
   refine ⟨pending, prior.trans free, ?_, ?_, held, won, ?_, ?_⟩
   · unfold send attempt
-    rw [if_pos ⟨named, ok⟩]
+    rw [if_pos (And.intro named ok)]
     exact congrArg some stale
   · unfold send attempt
-    rw [if_pos ⟨named, ok⟩]
+    rw [if_pos (And.intro named ok)]
     exact congrArg some applied
   · intro ref different
     have no := mt (ready_iff id id pub ref pos jobs).mp (fun h => different h.2.2.2.1)
