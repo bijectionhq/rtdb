@@ -86,6 +86,10 @@ rule StreamCoveredVectorPartition {
     -- Stop only after that budget and the small-population floor, with offset plus fetch distinct live IIDs strictly below the next conservative float32-adjusted bound, or exhaust the cells.
     -- Equality can still win on a secondary sort key.
     -- A typed approximate page may omit rows outside its certified prefix and reports exact false whenever an omitted cell can still meet the ceiling.
+    -- Probe stopping and delivery use the same charged window after the cursor, filter and distance ceiling.
+    -- Require ceil(recall times limit) retained scores strictly below the least unopened bound for a recall stop.
+    -- Insufficient evidence keeps probing until exhaustion, exact ceiling exclusion or refusal at a resource limit.
+    -- Rebuild scoring sources with the capture's mask even when the projection identity is unchanged.
     -- A typed exact request or recall one uses the signed flat population.
     -- Each visible piece surviving replacement, valid time and filtering contributes only with a defined cosine score.
     -- Resolve ascending distance ties by ID, place, valid start, version and ordinal.

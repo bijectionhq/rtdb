@@ -866,14 +866,41 @@ theorem ordered_ties :
     observePage (fun x => decide (x ≠ b)) (fun _ => 1) (fun _ => 1) 1 8
       (mergeStreams order [[c,d], [a,b]]) = some ([a], some a, [a,b,c]) := by cbv
 
-/-- A missing query cover scans the place. An empty topology region
-seeks the separate empty class. All other intervals include both ends. -/
-def spatialSeek (emptyKey : Nat) (emptyRegion : Bool)
+/-- Partitioned SQL seeks the first interval whose end reaches the key.
+Merged ranges have strictly separated closed endpoints. -/
+theorem spatial_interval (key : Nat) (ranges : List (Nat × Nat))
+    (separated : ranges.Pairwise (fun a b => a.2 < b.1)) :
+    ((ranges.dropWhile (fun r => decide (r.2 < key))).head?.any
+      (fun r => decide (r.1 ≤ key))) =
+      ranges.any (fun r => decide (r.1 ≤ key ∧ key ≤ r.2)) := by
+  induction ranges with
+  | nil => rfl
+  | cons r rs ih =>
+    obtain ⟨later, tail⟩ := List.pairwise_cons.mp separated
+    by_cases before : r.2 < key
+    · simp [List.dropWhile, before, Nat.not_le.mpr before, ih tail]
+    · have reaches := Nat.le_of_not_lt before
+      have miss : rs.any (fun s => decide (s.1 ≤ key ∧ key ≤ s.2)) = false := by
+        apply Bool.eq_false_iff.mpr
+        intro hit
+        obtain ⟨s, member, inside⟩ := List.any_eq_true.mp hit
+        exact (Nat.not_le_of_lt (Nat.lt_of_le_of_lt reaches (later s member)))
+          (of_decide_eq_true inside).1
+      simp [List.dropWhile, before, reaches, miss]
+
+/-- The non-disjoint topology evaluator resolves empty operands before
+the nonempty matrix. Only equality accepts a pair of empty shapes. -/
+def spatialMatch (equals emptyRegion emptyRow matrix : Bool) : Bool :=
+  if emptyRow || emptyRegion then equals && emptyRow && emptyRegion else matrix
+
+/-- A missing query cover scans the place. Only equality seeks the
+empty class for an empty region. All other intervals include both ends. -/
+def spatialSeek (emptyKey : Nat) (equals emptyRegion : Bool)
     (ranges : Option (List (Nat × Nat))) (key : Nat) : Bool :=
   match ranges with
   | none => true
   | some cells =>
-    if emptyRegion then key == emptyKey
+    if emptyRegion then equals && key == emptyKey
     else cells.any (fun r => decide (r.1 ≤ key ∧ key ≤ r.2))
 
 /-- The nonempty cover producer refuses an empty list. A refusal
@@ -889,35 +916,39 @@ def spatialRanges (cells : List (Nat × Nat × Nat)) :=
 independently of the signed visibility fold. For a coarser shape cell
 the query emits its ancestor singleton. Empty equality needs no contact. -/
 theorem spatial_nomination (t : Int) (owns : NativeEdit α → Bool) (mask : List Nat)
-    (newest : List (NativeEdit α)) (emptyKey : Nat) (emptyRegion : Bool)
+    (newest : List (NativeEdit α)) (emptyKey : Nat) (equals emptyRegion : Bool)
     (ranges : Option (List (Nat × Nat × Nat))) (empty matchesArea : α → Bool)
     (base : α → Nat) (keys : α → Option (Nat × List Nat))
-    (topology : ∀ d, matchesArea d = true → empty d = emptyRegion)
-    (geometry : ∀ d p cells, matchesArea d = true → empty d = false →
+    (geometry : ∀ d p cells, matchesArea d = true → empty d = false → emptyRegion = false →
       keys d = some p → ranges = some cells →
       ∃ lo hi leaf : Nat, leaf ∈ p.1 :: p.2 ∧ (base d, lo, hi) ∈ cells ∧
         lo ≤ leaf ∧ leaf ≤ hi) :
     let rows := (RTDB.Read.VisibleWindow.show_ newest t).toList.flatMap assertedAt
     let cover := fun d => spatialKeys emptyKey (base d) (empty d) (keys d)
-    let sought := spatialSeek emptyKey emptyRegion (ranges.map spatialRanges)
+    let sought := spatialSeek emptyKey equals emptyRegion (ranges.map spatialRanges)
     let posts := fun d => ((cover d).map (fun ks => ks.any sought)).getD true
-    SearchVisibility.Covers rows (fun x => !mask.contains x.1 && matchesArea x.2)
+    SearchVisibility.Covers rows (fun x => !mask.contains x.1 && spatialMatch equals emptyRegion (empty x.2) (matchesArea x.2))
       (fun x => nativeHit t owns mask x.1 posts newest) := by
   dsimp only
   apply (SearchVisibility.filter_exact_iff _ _ _).mp
   refine spatial_refinement t owns mask newest
     (fun d => spatialKeys emptyKey (base d) (empty d) (keys d))
-    (spatialSeek emptyKey emptyRegion (ranges.map spatialRanges)) matchesArea ?_
+    (spatialSeek emptyKey equals emptyRegion (ranges.map spatialRanges))
+    (fun d => spatialMatch equals emptyRegion (empty d) (matchesArea d)) ?_
   intro d ks projected hit
-  have same := topology d hit
   cases h : empty d with
   | true =>
     have eq : [emptyKey] = ks := by simpa [spatialKeys, h] using projected
     subst ks
     refine ⟨emptyKey, by simp, ?_⟩
-    have region : emptyRegion = true := same.symm.trans h
-    cases ranges <;> simp [spatialSeek, region]
+    simp [spatialMatch, h] at hit
+    cases ranges <;> simp [spatialSeek, hit.1, hit.2]
   | false =>
+    have region : emptyRegion = false := by
+      cases e : emptyRegion with
+      | false => rfl
+      | true => simp [spatialMatch, h, e] at hit
+    have matrix : matchesArea d = true := by simpa [spatialMatch, h, region] using hit
     cases posted : keys d with
     | none => simp [spatialKeys, h, posted] at projected
     | some p =>
@@ -928,9 +959,8 @@ theorem spatial_nomination (t : Int) (owns : NativeEdit α → Bool) (mask : Lis
       | none => exact ⟨base d + p.1, by simp, rfl⟩
       | some cells =>
         obtain ⟨lo, hi, leaf, member, range, lower, upper⟩ :=
-          geometry d p cells hit h posted query
+          geometry d p cells matrix h region posted query
         refine ⟨base d + leaf, List.mem_map.mpr ⟨leaf, member, rfl⟩, ?_⟩
-        have region : emptyRegion = false := same.symm.trans h
         rw [region]
         change (spatialRanges cells).any
           (fun r => decide (r.1 ≤ base d + leaf ∧ base d + leaf ≤ r.2)) = true
@@ -993,8 +1023,9 @@ theorem vector_omission_controls :
     rank [later, nearest] = [nearest, later] ∧
     rank [later, nearest, tie] = [nearest, tie] ∧
     rank [later, tie] = [tie, later] ∧
-    spatialSeek 10 true (some []) 10 = true ∧
-    spatialSeek 10 false (some []) 10 = false := by cbv
+    spatialSeek 10 true true (some []) 10 = true ∧
+    spatialSeek 10 false true (some []) 10 = false ∧
+    spatialSeek 10 true false (some []) 10 = false := by cbv
 
 /-- The issued IDs can agree through the certified distance prefix
 even though an omitted tie changes the next page. -/
@@ -1222,6 +1253,41 @@ private theorem charged_split (image : α → Nat) (xs : List α) (n b : Nat) :
           exact congrArg (List.cons x) split
         · simpa only [chargedPrefix, ite_eq_left fits] using first
       · exact ⟨x :: xs, by simp [chargedPrefix, fits], by simp [chargedPrefix, fits]⟩
+
+/-- Probe evidence comes from the charged window of qualifying occurrences
+in full key order. Losing a hit to the byte frontier cannot buy recall.
+The conclusion is only about the requested prefix, not its suffix. -/
+theorem retained_vector_prefix (distance image : α → Nat) (opened : α → Bool)
+    (required limit bytes : Nat) (ordered : List α)
+    (first : Nat × List α) (rest : List (Nat × List α))
+    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
+    (probe : (first :: rest).Pairwise (fun a b => a.1 ≤ b.1))
+    (sound : ∀ cell ∈ first :: rest, ∀ x ∈ cell.2, cell.1 ≤ distance x)
+    (unseen : ∀ x ∈ ordered, opened x = false → ∃ cell ∈ first :: rest, x ∈ cell.2)
+    (enough : required ≤ ((chargedPrefix image limit bytes (ordered.filter opened)).1.filter
+      (fun x => decide (distance x < first.1))).length) :
+    (chargedPrefix image limit bytes (ordered.filter opened)).1.take required =
+      ordered.take required := by
+  let strict := fun x => decide (distance x < first.1)
+  let kept := (chargedPrefix image limit bytes (ordered.filter opened)).1
+  obtain ⟨tail, split, _⟩ := charged_split image (ordered.filter opened) limit bytes
+  change ordered.filter opened = kept ++ tail at split
+  change required ≤ (kept.filter strict).length at enough
+  have full : required ≤ ((ordered.filter opened).filter strict).length := by
+    rw [split, List.filter_append, List.length_append]
+    exact Nat.le_trans enough (Nat.le_add_right _ _)
+  have lower : ∀ x ∈ ordered, opened x = false → first.1 ≤ distance x := by
+    intro x member missing
+    obtain ⟨cell, pending, entry⟩ := unseen x member missing
+    apply Nat.le_trans _ (sound cell pending x entry)
+    rcases List.mem_cons.mp pending with eq | later
+    · subst cell
+      exact Nat.le_refl _
+    · exact (List.pairwise_cons.mp probe).1 cell later
+  have prefixEq := sql_vector_prefix distance opened first.1 required ordered sorted lower
+    (by simpa only [List.filter_filter, strict, Bool.and_comm] using full)
+  rw [split, List.take_append_of_le_length (Nat.le_trans enough (List.length_filter_le strict kept))] at prefixEq
+  exact prefixEq
 
 /-- No spatial work stop. Recover the exact charged prefix and continuation
 from the actual successful width search, including late metadata. -/

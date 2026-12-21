@@ -14,6 +14,7 @@ Cube-face cell covers supply both index keys and geometry generator covers.
 `rtdb-sql-indexes` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
 An unpartitioned spatial claim with a usable cover seeks its encoded key intervals and the residual prefix at each owned place.
 Partitioned declarations scan each owned place and apply the cover after the encoded partition values.
+The merged intervals are sorted and disjoint, so `meets_cover` can binary search their inclusive ends and compare one start (`RTDB.Query.spatial_interval`).
 SQL predicate equality does not constrain the partition prefix used by this reader.
 The SQL reader takes signed posting keys from the active declaration at the admitted capture.
 Each posting is identified by its version, partition values and cover key.
@@ -24,8 +25,10 @@ Signed sections use the shared file repair and erasure path.
 
 `SpatialImage::Tagged` posts a dedicated empty key, unlike null, which has no SQL posting.
 The exact topology owner `relation::empty_pair` accepts two empty geometries for equality.
-No Hilbert leaf witnesses that match, so `candidate_ranges` seeks the empty singleton for the shared topology cover of an empty region.
-The same seek can nominate an empty intersection, which the exact scalar rejects.
+For an empty region `Predicate::cover` asks the prepared topology evaluator whether the empty singleton can match.
+Equality seeks that singleton and all residuals.
+The other narrowing topology operations seek only residuals.
+At a line endpoint the same closed cover nominates both `covered_by` and `within`, but only the former accepts the endpoint.
 Disjoint uses the whole place.
 For WGS84 longitude then latitude, the geometry kernel supplies closed cell contact, seam and pole equivalence, bounded distance slack and ancestor coverage.
 A shared reach requires one traversal even when eight accuracy prefixes name distinct postings.

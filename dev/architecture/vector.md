@@ -38,6 +38,14 @@ A closed ceiling precedes the ascending window, with ties by ID, place, valid st
 `RTDB.Query.signed_vector_page` relates the signed fold and staged replacement to that window given the row scorer and origin coordinates.
 Floating-point arithmetic, the router bound and correspondence of decoded sections to complete histories remain trusted.
 An approximate typed probe can leave a suffix unopened after certifying the requested fraction.
+`vector_ann_answer` and `finish_calibrated_bounded` both consult `VectorRanking::certifies_page` on the retained heap.
+A closer score before the cursor or evicted by the byte limit cannot justify stopping.
+With fewer than the required hits, probing continues even if a filtered or rebuilt source supplied many postings.
+The decision uses constant additional space and inspects at most the page limit per eligible cell.
+`RTDB.Query.retained_vector_prefix` derives the requested prefix from the charged window, ordered pending cells, their local bounds and coverage of unseen occurrences.
+The model orders qualifying occurrences before applying charges.
+Actual heap retention, the rounded recall count and physical cell completeness remain correspondence obligations.
+A late footprint or cursor charge can shorten the delivered page or refuse it.
 Exact rescoring of its returned rows cannot promote that suffix to complete coverage.
 Only exhaustion or strict exclusion beyond the closed ceiling supports exact service on that route.
 An uncertified continuation refuses.

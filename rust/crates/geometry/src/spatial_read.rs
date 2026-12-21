@@ -180,9 +180,16 @@ impl Predicate {
         region: &PreparedGeometry,
         work: &mut GeometryWork,
     ) -> Result<Option<Vec<KeyRange>>> {
-        self.cover_predicate()
-            .map(|predicate| candidate_ranges(region, predicate, work).map_err(geometry_error))
-            .transpose()
+        let Some(predicate) = self.cover_predicate() else { return Ok(None); };
+        // Disjoint already took the whole place. For the other topology
+        // predicates only an empty operand can match an empty region.
+        if let Self::Topology(operation) = self
+            && region.is_empty()
+            && !region.topology_from(region, operation, work).map_err(geometry_error)?
+        {
+            return Ok(Some(Vec::new()));
+        }
+        candidate_ranges(region, predicate, work).map(Some).map_err(geometry_error)
     }
 
     pub fn evaluate(

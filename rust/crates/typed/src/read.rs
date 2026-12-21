@@ -3094,7 +3094,7 @@ async fn vector_ann_answer<S: RankedPageSource>(
     }
     for (bound, place, path, required) in cells {
         // Every retained bound precedes all excluded cells across all places.
-        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound) {
+        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_page(bound) {
             omitted_bound = Some(bound);
             break;
         }

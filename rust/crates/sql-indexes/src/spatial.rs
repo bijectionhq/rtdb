@@ -325,7 +325,12 @@ fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geom
             let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
             if !rest.is_empty() { return Err(corrupt()); }
             let key = (u64::from_be_bytes(*key) ^ (1 << 63)) as i64;
-            Ok(cover.is_none_or(|ranges| ranges.iter().any(|range| range.start <= key && key <= range.end)))
+            // candidate_ranges merges sorted closed intervals. Only the
+            // first interval not ending before the key can contain it.
+            Ok(cover.is_none_or(|ranges| {
+                let next = ranges.partition_point(|range| range.end < key);
+                ranges.get(next).is_some_and(|range| range.start <= key)
+            }))
         }
         _ => Err(corrupt()),
     }
@@ -424,6 +429,11 @@ mod tests {
         assert!(meets_cover(&posting(&covering_key(16)), 1, None).unwrap());
         assert!(meets_cover(&posting(&[GEOMETRY_RESIDUAL]), 1, Some(&[])).unwrap());
         assert!(meets_cover(&posting(&[2]), 1, None).is_err());
+        let sparse = [cover[0], rtdb_geometry::KeyRange { start: 17, end: 17 }];
+        for key in [4, 5, 15, 16, 17, 18] {
+            assert_eq!(meets_cover(&posting(&covering_key(key)), 1, Some(&sparse)).unwrap(),
+                matches!(key, 5 | 15 | 17));
+        }
     }
 
     #[test]

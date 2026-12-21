@@ -658,7 +658,11 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {
         let required = self.required_hits(recall);
-        self.best.iter().filter(|hit| hit.position.score.0 < omitted_bound).take(required).count() >= required
+        if required == 0 || self.best.len() < required { return false; }
+        let worst = self.best.peek().expect("a positive number of retained hits");
+        if worst.position.score.0 < omitted_bound { return true; }
+        self.best.len() > required
+            && self.best.iter().filter(|hit| hit.position.score.0 < omitted_bound).take(required).count() == required
     }
 
     /// An omitted-distance certificate must strictly exceed this score to certify the requested vector prefix.

@@ -40,13 +40,16 @@ value SpatialClaimOperands {
 
 rule SpatialCandidatesNarrowExactResolution {
     -- Each matching non-null geometry needs one sought key or a residual posting.
-    -- Empty equals empty, so the topology cover for an empty region seeks the empty class singleton.
+    -- For an empty region equality seeks the empty singleton and disjoint scans the place.
+    -- Other topology predicates seek only residuals after successful preparation.
+    -- A boundary point can satisfy covered_by while failing within even when both covers nominate it.
     -- For nonempty regions include both endpoints and every intersecting shape ancestor singleton.
     -- Equal reaches reuse a cell cover across accuracy classes while keeping distinct class prefixes.
     -- Unknown accuracy is a separate class for topology and distance.
     -- A cover preparation refusal falls back to the whole owned prefix and the exact predicate.
     -- An unpartitioned SQL spatial index with a usable cover seeks the covered half-open posting ranges and the residual prefix at each owned place.
     -- A partitioned SQL spatial index scans its owned places and filters covering postings after the partition keys.
+    -- Only the first merged interval ending at or beyond the key can contain it.
     -- A non-null location without a derivable cover enters the candidate set for exact evaluation.
     -- An operation without a usable cover tests every indexed non-null location.
     -- Exact refinement runs on the resolved rows at the same cut.

@@ -1223,6 +1223,15 @@ mod tests {
         plan.retain_scoring_sources(&mut sources).unwrap();
         assert_eq!(sources.iter().map(|source| source.place[0]).collect::<Vec<_>>(), b"pr");
         assert_eq!(keys(&sources), expected);
+        let rebuilt = [Section::new(vec![posting(b'q'), posting(b'p'), posting(b'r')])];
+        let changed = EraseMask::new([posting(b'p').version, posting(b'q').version]);
+        let mut replacement: Vec<_> = [b"a", b"p", b"q", b"r"].into_iter().map(|place| RankedSectionsAtPlace {
+            place, sections: IndexRead::new(&rebuilt, 7, &changed),
+        }).collect();
+        plan.retain_scoring_sources(&mut replacement).unwrap();
+        assert_eq!(replacement.iter().map(|source| source.place[0]).collect::<Vec<_>>(), b"r");
+        assert_eq!(keys(&replacement), expected[1..]);
+        assert_eq!(keys(&sources), expected);
         sources.push(RankedSectionsAtPlace { place: b"z", sections });
         assert!(plan.retain_scoring_sources(&mut sources).is_err());
     }
@@ -1408,7 +1417,7 @@ mod tests {
         let (_, ranking) = approximate.vector_rank(&def, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
         ranking.add(&rows[1].0, &(), None, &mut Workspace::unlimited()).unwrap();
-        for bound in [0.0, 1.0] { assert!(!ranking.certifies_first_page(bound)); }
+        for bound in [0.0, 1.0] { assert!(!ranking.certifies_page(bound)); }
         assert!(ranking.finish_calibrated(Some(0.0)).is_err());
     }
 
@@ -1457,8 +1466,8 @@ mod tests {
         let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
         let mut ranking = ranking.calibrated();
         for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
-        assert!(!ranking.certifies_first_page(0.0));
-        assert!(ranking.certifies_first_page(0.5));
+        assert!(!ranking.certifies_page(0.0));
+        assert!(ranking.certifies_page(0.5));
         let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
         assert_eq!(page.rows[0].1, F64(0.0));
         assert!(!served.exact);
@@ -1471,7 +1480,7 @@ mod tests {
             let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
             let mut ranking = ranking.calibrated();
             for (row, extra) in &visible { ranking.add(row, extra, None, &mut Workspace::unlimited()).unwrap(); }
-            assert!(ranking.certifies_first_page(bound));
+            assert!(!ranking.certifies_page(bound));
             let error = ranking.finish_calibrated(Some(bound)).unwrap_err();
             assert_eq!(error.expected_calibration_bound(), Some(1.0));
         }
@@ -1489,6 +1498,44 @@ mod tests {
         ranking.add(&visible[0].0, &visible[0].1, None, &mut Workspace::unlimited()).unwrap();
         let error = ranking.finish_calibrated(Some(0.5)).unwrap_err();
         assert_eq!(error.expected_calibration_bound(), None);
+    }
+
+    #[test]
+    fn fractional_recall_keeps_a_late_tie_open_until_the_required_prefix_is_strict() {
+        let read = with_ceiling(vector_query(Some(Nearness::Approximate { recall: F64(0.5) })), 2.0, 4);
+        let definition = vector_def();
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        for row in [
+            vector_row(b"near", b"p", [1.0, 0.0]),
+            vector_row(b"z", b"p", [0.0, 1.0]),
+            vector_row(b"far", b"p", [-1.0, 0.0]),
+        ] {
+            ranking.add(&row.0, &(), None, &mut Workspace::unlimited()).unwrap();
+        }
+        assert!(!ranking.certifies_page(1.0));
+        ranking.add(&vector_row(b"a", b"p", [0.0, 1.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
+        assert!(ranking.certifies_page(1.5));
+        let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(1.5)).unwrap() else { unreachable!() };
+        assert_eq!(page.rows[1].0.0.id, b"a");
+        assert!(!served.exact);
+    }
+
+    #[test]
+    fn discarded_vector_hits_cannot_stop_a_sparse_probe() {
+        let mut read = vector_query(Some(Nearness::Approximate { recall: F64(0.5) }));
+        read.predicate.filter = Some(Filter::Compare {
+            column: Column::Id, op: crate::filter::Compare::Ne, value: Value::Id(b"omit".to_vec()),
+        });
+        let definition = vector_def();
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated().with_max_page_bytes(Some(0));
+        ranking.add(&vector_row(b"omit", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
+        assert_eq!(ranking.examined, 0);
+        ranking.add(&vector_row(b"kept", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
+        assert_eq!(ranking.examined, 1);
+        assert!(!ranking.certifies_page(0.5));
+        assert!(ranking.finish_calibrated(None).is_err());
     }
 
     fn with_ceiling(mut read: Query, ceiling: f64, limit: u32) -> Query {
@@ -1537,11 +1584,11 @@ mod tests {
         ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         ranking.add(&vector_row(b"b", b"p", [0.0, 1.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
         // One hit cannot certify recall for four, but every omitted candidate lies beyond the ceiling.
-        assert!(!ranking.certifies_first_page(0.5));
+        assert!(!ranking.certifies_page(0.5));
         assert!(ranking.excludes_omitted(0.5) && !ranking.excludes_omitted(0.25));
         for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01, 2.0_f64.next_up()] {
             assert!(!ranking.excludes_omitted(invalid));
-            assert!(!ranking.certifies_first_page(invalid));
+            assert!(!ranking.certifies_page(invalid));
             let (_, fresh) = read.vector_rank::<()>(&definition, cut(7), [3; 32]).unwrap();
             assert!(fresh.calibrated().finish_calibrated(Some(invalid)).is_err());
         }

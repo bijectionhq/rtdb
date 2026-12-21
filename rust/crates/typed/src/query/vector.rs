@@ -8,7 +8,7 @@ use crate::{index_projection::CoveredFilter, filter::Predicate, model::{F32, F64
 use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};
-use rtdb_index::router::{CosineProbe, FirstPageRecall, RouterCalibration, RouterCell};
+use rtdb_index::router::{CosineProbe, RouterCalibration, RouterCell};
 
 impl Nearness {
     pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
@@ -157,7 +157,7 @@ pub struct VectorRanking<'q, R> {
 pub(super) enum VectorBudget {
     Flat,
     Exact,
-    Calibrated(FirstPageRecall),
+    Calibrated,
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
@@ -172,9 +172,8 @@ impl<R: Clone> VectorRanking<'_, R> {
     }
 
     pub fn calibrated(mut self) -> Self {
-        let Nearness::Approximate { recall } = self.mode else { return self; };
         if self.mode.requires_exact() { return self; }
-        self.budget = VectorBudget::Calibrated(FirstPageRecall::new(self.window.required_hits(recall.0)));
+        self.budget = VectorBudget::Calibrated;
         self
     }
 
@@ -201,13 +200,12 @@ impl<R: Clone> VectorRanking<'_, R> {
         Some(bound)
     }
 
-    /// Certifies the fixed candidate ranking independently of a page cursor.
-    pub fn certifies_first_page(&self, omitted_bound: f64) -> bool {
-        if !(0.0..=2.0).contains(&omitted_bound) { return false; }
-        match &self.budget {
-            VectorBudget::Flat | VectorBudget::Exact => false,
-            VectorBudget::Calibrated(first_page) => first_page.certifies(omitted_bound),
-        }
+    /// The same retained hits must certify both the probe stop and the served page.
+    pub fn certifies_page(&self, omitted_bound: f64) -> bool {
+        let Nearness::Approximate { recall } = self.mode else { return false; };
+        matches!(self.budget, VectorBudget::Calibrated)
+            && (0.0..=2.0).contains(&omitted_bound)
+            && self.window.certifies_recall(omitted_bound, recall.0)
     }
 
     pub fn passed_small_population_bound(&self) -> bool { self.examined > FLAT_CANDIDATES }
@@ -237,9 +235,6 @@ impl<R: Clone> VectorRanking<'_, R> {
         if super::beyond_ceiling(distance, self.within) {
             self.beyond += 1;
             return Ok(());
-        }
-        if let VectorBudget::Calibrated(first_page) = &mut self.budget {
-            first_page.observe(distance.0);
         }
         match version {
             Some(version) => self.window.add_version(row, extra, distance, version, budget),
@@ -288,8 +283,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         }
         let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
         let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
-        if self.mode.requires_exact() { return Err(uncertified()); }
-        if !self.window.certifies_recall(bound, recall.0) {
+        if !self.certifies_page(bound) {
             let error = uncertified();
             return Err(match self.window.required_distance_bound(recall.0) {
                 Some(required) => error.with_expected_calibration_bound(required),

@@ -454,6 +454,25 @@ fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<
     assert_eq!(equals.cover(&prepared, &mut work())?.unwrap(),
         vec![crate::KeyRange { start: empty_key(), end: empty_key() }]);
 
+    for operation in ["intersects", "covers", "covered_by", "contains", "within", "touches", "crosses", "overlaps"] {
+        let predicate = Predicate::parse(operation, None, false)?;
+        assert_eq!(predicate.cover(&prepared, &mut work())?, Some(vec![]));
+    }
+    assert_eq!(Predicate::parse("disjoint", None, false)?.cover(&prepared, &mut work())?, None);
+
+    let line = Geometry::new(Kind::LineString, Coords::Points(vec![[0.0, 0.0], [1.0, 0.0]]), GeometrySpace::wgs84_xy());
+    let prepared = PreparedGeometry::new(line.clone(), Preparation::Topology, &mut work())?;
+    let endpoint = Geometry::new(Kind::Point, Coords::Point([0.0, 0.0]), GeometrySpace::wgs84_xy());
+    let key = point_key(&[0.0, 0.0], Some(0.0))?;
+    for (name, expected) in [("touches", true), ("covered_by", true), ("within", false)] {
+        let predicate = Predicate::parse(name, None, false)?;
+        let ranges = predicate.cover(&prepared, &mut work())?.unwrap();
+        assert!(ranges.iter().any(|range| range.start <= key && key <= range.end));
+        let Predicate::Topology(operation) = predicate else { unreachable!() };
+        assert_eq!(prepared.topology_from(&endpoint, operation, &mut work())?, expected);
+        assert_eq!(crate::predicates::topology(&endpoint, &line, operation, &mut work())?, expected);
+    }
+
     for (origin, alias) in [([180.0, 0.0], [-180.0, 0.0]), ([0.0, 90.0], [90.0, 90.0])] {
         let point = Geometry::new(Kind::Point, Coords::Point(origin), GeometrySpace::wgs84_xy());
         let prepared = PreparedGeometry::new(point, Preparation::Topology, &mut work())?;
