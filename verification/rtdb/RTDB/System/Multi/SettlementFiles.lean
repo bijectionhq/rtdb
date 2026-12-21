@@ -32,8 +32,24 @@ Rows `n` and `n+1` are therefore written only after both objects are durable (`l
 `flush.rs:1221` `seal_tip` builds the native Own cut, `FlushCut::Own { through_tx, seal }`, from the
 writer's committed batch seal at the head; the keeper row carrying it is `SuccessorSettlement.ownSeal`.
 
-Not derived here: that `flush_cut` returns exactly the material and receipts publications for the
-customer's two landings (one per table with frozen rows), and the catalog decision that admits them.
+The digest a reader checks always comes from the keeper row (the `Publish` output, like
+`RootPublish.root` at `flush.rs:181`), never from the object name or the bytes.
+`Persisted` is a premise about the media at read time, not a consequence of the upload.
+An object the collector reclaimed after its upload claim lapsed (`commit_tables` refuses to append
+inside `UPLOAD_COMMIT_MARGIN`, `flush.rs:1277`) is absent and the group is refused (`incomplete`).
+`unbarriered` covers only objects that are not durable.
+Durable objects whose acknowledgement was lost leave the writer's outcome unknown; it appends no row,
+and a reader decides on the durable media alone.
+
+Model divergence (b).
+Production writes one L0 file and one `Publish` per table written since its last flush, in catalog
+order, preceded by the stream-local `rtdb$batches` table when the cut freezes batches
+(`rust/crates/writer/src/flush_cut.rs:94`, `:129`).
+The fixed trace and this group abstract that set to two tables, material then receipts.
+Sessions travel inside the receipts payload; no third file is published, and an object no row names
+is never read (`onlyNamed`).
+Not derived here: the production table set of the customer's two cuts, and the catalog decision that
+admits each publication.
 The keeper frame of a table row binds the table only through `Encoding.table`, which is not assumed
 injective; `swappedFrame` separates swapped rows exactly when the two references differ.
 -/
@@ -51,8 +67,8 @@ structure Table (X : Type) where
   name : Nat
   content : X
 
-/-- The flush window of one landing: the flushed base it publishes against, the last row the cut
-covers, and the first and last persisted versions of its files. -/
+/-- The flush window of one landing: the table's flushed position, the cut it publishes through, and
+the first and last persisted versions of its files. -/
 structure Window where
   flushed : Nat
   upper : Nat
@@ -67,9 +83,11 @@ structure Group (M R : Type) where
   tables : material.table ≠ receipts.table
   names : material.name ≠ receipts.name
 
-/-- The single-output publication a flush appends for one table of the group. -/
+/-- The single-output publication a flush appends for one table of the group, in the production shape
+(`rust/crates/writer/src/flush_cut.rs:149`): based at the cut, no inputs, the tail from the table's
+flushed position to the cut, one output. -/
 def publication (w : Window) (f : File) : Publication :=
-  { base := w.flushed
+  { base := w.upper
     inputs := []
     tail := some ⟨w.flushed, w.upper⟩
     outputs := [f]
@@ -291,6 +309,22 @@ theorem swapped (g : Group M R) (d : Disk) :
     simp [single, Group.receiptsEntry, Ne.symm g.tables]
   simp [openGroup, Group.ids, Group.rows, Prod.swap, refused]
 
+/-- The reader looks at no object but the two its rows name. A further object on the media, such as a
+session file that no row publishes, is never opened and cannot change the result. -/
+theorem onlyNamed (g : Group M R) (d₁ d₂ : Disk)
+    (material : d₁.durable g.material.name = d₂.durable g.material.name)
+    (receipts : d₁.durable g.receipts.name = d₂.durable g.receipts.name) :
+    openGroup hash cm cr g.ids (g.rows hash cm cr) d₁ = openGroup hash cm cr g.ids (g.rows hash cm cr) d₂ := by
+  have x : openFile hash cm d₁.durable (g.materialFile hash cm) =
+      openFile hash cm d₂.durable (g.materialFile hash cm) := by
+    unfold SecondImage.openFile
+    rw [show (g.materialFile hash cm).name = g.material.name from rfl, material]
+  have y : openFile hash cr d₁.durable (g.receiptsFile hash cr) =
+      openFile hash cr d₂.durable (g.receiptsFile hash cr) := by
+    unfold SecondImage.openFile
+    rw [show (g.receiptsFile hash cr).name = g.receipts.name from rfl, receipts]
+  simp only [openGroup, Group.ids, Group.rows, single_material, single_receipts, Option.bind_some, x, y]
+
 end Files
 
 /-! ## The keeper rows of a group -/
@@ -346,5 +380,175 @@ theorem swappedFrame (g : Group M R) (n : Nat) (prev : NativeControl.Slot V)
   exact apart h.symm
 
 end Frames
+
+/-! ## Physically held rows
+
+A reader after a restart holds keeper frames, not owner evidence.
+A table frame carries the publication's table reference and, for its one output, the object name and
+`Encoding.fileDigest` of the file digest (`NativeControl.publication`).
+`openFrames` reads exactly that: the object a frame names, under the table reference the reader's
+schema expects, authenticated on the durable media against the digest in the frame.
+
+The customer encoding maps every table to one reference (`RecurrentCustomer.encoding`), so the table
+check alone does not separate swapped rows (`refBlind`).
+Swapped rows are then refused by codec separation, a local premise on the two concrete encodings
+(`swappedByCodec`); with distinct references they are refused by the table check (`swappedByTable`).
+Authentication is up to collisions of `fileDigest ∘ hash` on the concrete bytes read (`tornFrame`).
+-/
+
+section Physical
+
+variable {M R V : Type} (hash : Bytes → Nat) (cm : Codec M) (cr : Codec R)
+  (e : NativeControl.Encoding V)
+
+/-- The single object a physical table frame publishes, under the table reference the reader expects. -/
+def framedObject (expected : Core.TableRef) (f : Core.Framed V) : Option Core.ObjectRef :=
+  match f.stored.entry with
+  | .publish p =>
+    if p.table = expected then
+      match p.outputs with
+      | [o] => some o
+      | _ => none
+    else none
+  | _ => none
+
+/-- Open one published object: the encoding's domain, the bytes at its name on the given media, and the
+digest exactly as the frame records it. -/
+def openObject {X : Type} (codec : Codec X) (m : Media) (o : Core.ObjectRef) : Option X :=
+  if o.name.incarnation = e.domain then
+    (m o.name.seq).bind fun bytes =>
+      if e.fileDigest (hash bytes) = o.digest then codec.decode bytes else none
+  else none
+
+/-- The reader over two physically held keeper rows and the durable media. -/
+def openFrames (refs : Core.TableRef × Core.TableRef) (first second : Option (Core.Framed V))
+    (d : Disk) : Option (M × R) :=
+  match first, second with
+  | some a, some b =>
+    (framedObject refs.1 a).bind fun x =>
+      (framedObject refs.2 b).bind fun y =>
+        (openObject hash e cm d.durable x).bind fun u =>
+          (openObject hash e cr d.durable y).map fun v => (u, v)
+  | _, _ => none
+
+/-- The table references the reader's schema expects, in append order. -/
+def Group.refs (g : Group M R) : Core.TableRef × Core.TableRef :=
+  (e.table g.material.table, e.table g.receipts.table)
+
+def Group.materialObject (g : Group M R) : Core.ObjectRef :=
+  ⟨⟨e.domain, g.material.name⟩, e.fileDigest (hash (cm.encode g.material.content))⟩
+
+def Group.receiptsObject (g : Group M R) : Core.ObjectRef :=
+  ⟨⟨e.domain, g.receipts.name⟩, e.fileDigest (hash (cr.encode g.receipts.content))⟩
+
+/-- The frame at `n` names the material object, the one at `n+1` the receipts object. -/
+theorem framedObjects (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) :
+    framedObject (e.table g.material.table) (g.first hash cm e n prev) =
+      some (g.materialObject hash cm e) ∧
+    framedObject (e.table g.receipts.table) (g.second hash cm cr e n prev) =
+      some (g.receiptsObject hash cr e) := by
+  constructor
+  · simp [framedObject, Group.first, NativeControl.frame, NativeControl.entry, NativeControl.publication,
+      Group.materialEntry, Group.materialFile, Group.materialObject, publication, SecondImage.fileOf,
+      Table.bytes]
+  · simp [framedObject, Group.second, NativeControl.frame, NativeControl.entry, NativeControl.publication,
+      Group.receiptsEntry, Group.receiptsFile, Group.receiptsObject, publication, SecondImage.fileOf,
+      Table.bytes]
+
+theorem openObject_held {X : Type} (codec : Codec X) (m : Media) (name : Nat) (v : X)
+    (held : m name = some (codec.encode v)) :
+    openObject hash e codec m ⟨⟨e.domain, name⟩, e.fileDigest (hash (codec.encode v))⟩ = some v := by
+  simp [openObject, held, codec.decode_encode]
+
+/-- Positive construction. The two held frames and the durable media open the produced contents. -/
+theorem framesOpen (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (d : Disk)
+    (held : g.Persisted cm cr d) :
+    openFrames hash cm cr e (g.refs e) (some (g.first hash cm e n prev))
+        (some (g.second hash cm cr e n prev)) d =
+      some (g.material.content, g.receipts.content) := by
+  obtain ⟨a, b⟩ := framedObjects hash cm cr e g n prev
+  have x : openObject hash e cm d.durable (g.materialObject hash cm e) = some g.material.content :=
+    openObject_held hash e cm d.durable g.material.name g.material.content held.material
+  have y : openObject hash e cr d.durable (g.receiptsObject hash cr e) = some g.receipts.content :=
+    openObject_held hash e cr d.durable g.receipts.name g.receipts.content held.receipts
+  simp only [openFrames, Group.refs, a, b, x, y, Option.bind_some, Option.map_some]
+
+/-- Separating history. Incomplete persistence withholds the held rows. -/
+theorem framesIncomplete (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (d : Disk)
+    (absent : d.durable g.material.name = none ∨ d.durable g.receipts.name = none) :
+    openFrames hash cm cr e (g.refs e) (some (g.first hash cm e n prev))
+        (some (g.second hash cm cr e n prev)) d = none := by
+  obtain ⟨a, b⟩ := framedObjects hash cm cr e g n prev
+  simp only [openFrames, Group.refs, a, b, Option.bind_some]
+  rcases absent with gone | gone
+  · have x : openObject hash e cm d.durable (g.materialObject hash cm e) = none := by
+      simp [openObject, Group.materialObject, gone]
+    rw [x]
+    rfl
+  · have y : openObject hash e cr d.durable (g.receiptsObject hash cr e) = none := by
+      simp [openObject, Group.receiptsObject, gone]
+    rw [y]
+    generalize openObject hash e cm d.durable (g.materialObject hash cm e) = x
+    cases x <;> rfl
+
+/-- Separating history. Bytes at the material name whose digest under the encoding differs from the
+frame's are refused. The premise is local to the two concrete byte strings. -/
+theorem tornFrame (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (d : Disk) (b : Bytes)
+    (held : d.durable g.material.name = some b)
+    (wrong : e.fileDigest (hash b) ≠ e.fileDigest (hash (cm.encode g.material.content))) :
+    openFrames hash cm cr e (g.refs e) (some (g.first hash cm e n prev))
+        (some (g.second hash cm cr e n prev)) d = none := by
+  obtain ⟨a, b'⟩ := framedObjects hash cm cr e g n prev
+  have x : openObject hash e cm d.durable (g.materialObject hash cm e) = none := by
+    simp [openObject, Group.materialObject, held, wrong]
+  simp only [openFrames, Group.refs, a, b', Option.bind_some]
+  rw [x]
+  rfl
+
+/-- The receipts row written first: frame `n` carries the receipts publication, `n+1` the material one. -/
+def Group.swappedFirst (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) : Core.Framed V :=
+  NativeControl.frame e n prev (.table (g.receiptsEntry hash cr))
+
+def Group.swappedSecond (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) : Core.Framed V :=
+  NativeControl.frame e (n + 1) (some (g.swappedFirst hash cr e n prev)) (.table (g.materialEntry hash cm))
+
+/-- Separating history. With one table reference for both tables, the table check alone admits the
+swapped row at `n` and names the receipts object under the material expectation. -/
+theorem refBlind (g : Group M R) (n : Nat) (prev : NativeControl.Slot V)
+    (same : e.table g.material.table = e.table g.receipts.table) :
+    framedObject (e.table g.material.table) (g.swappedFirst hash cr e n prev) =
+      some (g.receiptsObject hash cr e) := by
+  simp [framedObject, Group.swappedFirst, NativeControl.frame, NativeControl.entry,
+    NativeControl.publication, Group.receiptsEntry, Group.receiptsFile, Group.receiptsObject, publication,
+    SecondImage.fileOf, Table.bytes, same]
+
+/-- Separating history. With distinct references the swapped rows are refused by the table check. -/
+theorem swappedByTable (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (d : Disk)
+    (apart : e.table g.material.table ≠ e.table g.receipts.table) :
+    openFrames hash cm cr e (g.refs e) (some (g.swappedFirst hash cr e n prev))
+        (some (g.swappedSecond hash cm cr e n prev)) d = none := by
+  have a : framedObject (e.table g.material.table) (g.swappedFirst hash cr e n prev) = none := by
+    simp [framedObject, Group.swappedFirst, NativeControl.frame, NativeControl.entry,
+      NativeControl.publication, Group.receiptsEntry, Ne.symm apart]
+  simp only [openFrames, Group.refs, a]
+  rfl
+
+/-- Separating history. Under one table reference, the swapped rows are refused because the material
+codec does not decode the receipts encoding. The premise is local to that one byte string. -/
+theorem swappedByCodec (g : Group M R) (n : Nat) (prev : NativeControl.Slot V) (d : Disk)
+    (held : g.Persisted cm cr d) (same : e.table g.material.table = e.table g.receipts.table)
+    (separated : cm.decode (cr.encode g.receipts.content) = none) :
+    openFrames hash cm cr e (g.refs e) (some (g.swappedFirst hash cr e n prev))
+        (some (g.swappedSecond hash cm cr e n prev)) d = none := by
+  have a := refBlind hash cr e g n prev same
+  have x : openObject hash e cm d.durable (g.receiptsObject hash cr e) = none := by
+    have r : d.durable g.receipts.name = some (cr.encode g.receipts.content) := held.receipts
+    simp [openObject, Group.receiptsObject, r, separated]
+  simp only [openFrames, Group.refs, a, Option.bind_some]
+  rw [x]
+  generalize framedObject (e.table g.receipts.table) (g.swappedSecond hash cm cr e n prev) = y
+  cases y <;> rfl
+
+end Physical
 
 end RTDB.System.Multi.SettlementFiles
