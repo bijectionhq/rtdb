@@ -34,6 +34,11 @@
 -- A substitution that preserves all retry rows but loses an application effect changes the packed output.
 -- An unreadable optional sketch retains its reference, while a missing live data file prevents opening the packed output.
 -- Replay consumes the boundary cut, file publications and root publication above that tip in order, applying already incorporated catalog effects only once.
+-- In the single-table recovery projection, an incorporated prefix starts immediately above physical coverage.
+-- Charge each fresh file admission at its own position and preserve pending work at that step.
+-- Every other consumed item must preserve the entire material at its predecessor and emit no receipt event.
+-- A no-op that settles work, or a floor with unchanged files, therefore cannot be skipped by this rule.
+-- Replay the remaining decoded occurrences in order, preserving refusal as well as success.
 -- Row origins and transaction time survive maintenance positions that advance the ordering predecessor.
 -- A boundary can cover a later control version than the last transaction whose rows it freezes.
 -- A decision admitted during an earlier upload remains above that upload's frozen transaction and enters the next cut exactly once.
