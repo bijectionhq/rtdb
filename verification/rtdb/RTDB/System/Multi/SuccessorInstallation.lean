@@ -1,0 +1,91 @@
+import Logkeeper.FiniteRenewal
+import RTDB.System.Multi.HistoryA
+import RTDB.System.Multi.WriterActivation
+
+set_option autoImplicit false
+
+namespace RTDB.System.Multi.SuccessorInstallation
+
+open Compose
+open _root_.Logkeeper
+open _root_.Logkeeper.Ideal _root_.Logkeeper.Ideal.Export
+
+variable {R V : Type} {k : Sys Nat Nat R Nat} {b r : R}
+  {backend : Backend V} {s : State backend} {action : Action backend}
+  {db : DatabaseId} {issuer : SessionId} {proposal : Nat}
+
+/-- Recover the two slots from the deployed packet transitions. There
+is no second choice of reported history for the next election. -/
+theorem reported {u : Sys Nat Nat R Nat} {stamp : Nat}
+    (ready : ControlPackets.Ready u 4 4 stamp 28 (Successor.genesis 4 28 2) RepeatedFence.votes)
+    (actual : k = RecurringPublication.reportedPair u 4 28 b r)
+    (reach : Reachable HistoryA.hash [] k) (ack : Acked k 4 30) :
+    RecurringPublication.Reported HistoryA.hash [] k 4 28 4 4 2 b r := by
+  subst k
+  have final := (ready.advance b).advance r
+  refine ⟨reach, ⟨stamp, final⟩, ack, ?_, ?_⟩
+  · unfold history
+    rw [show (RecurringPublication.reportedPair u 4 28 b r).head = .hot 4 from final.hot]
+    let m := ControlPackets.report u 4 28 b RepeatedFence.votes
+    change (if 4 = 4 ∧ 29 = m.wlen 4 + 1 then r else m.log 4 29) = b
+    have tip : m.wlen 4 = 29 := (ready.advance b).tip
+    rw [tip, if_neg (by decide)]
+    exact ready.slot b
+  · unfold history
+    rw [show (RecurringPublication.reportedPair u 4 28 b r).head = .hot 4 from final.hot]
+    exact (ready.advance b).slot r
+
+set_option maxHeartbeats 2000000 in
+/-- Route the issued ballot against the partition produced by the actual
+fence. The roster and owner belong to this opening, before any append. -/
+theorem seat (pair : RecurringPublication.Reported HistoryA.hash [] k 4 28 4 4 2 b r)
+    (wf : WriterFaithfulTenure k) (current : wf.epochOf 4 = 4) (keys : wf.writerKey = id)
+    (free : FiniteRenewal.Free k 5 5 5) (slots : Nat)
+    (issued : emitted s action = [⟨db, issuer, .claim 5 .none proposal⟩])
+    (turn : SuccessorClaim.Turn) (delivery : SuccessorClaim.Delivery)
+    (observed : SuccessorClaim.Observed turn 4 5 5)
+    (route : delivery db 5 5 turn.nonce = some proposal) :
+    let u := HotPublication.nextState k 4 5 5 30 slots 5 5
+    FiniteRenewal.Fifth HistoryA.hash [] k u slots wf ∧
+    SuccessorClaim.Won u turn delivery (emitted s action) 5 5 5 db issuer .none 5 30 proposal ∧
+    u.gen 5 = some (Successor.genesis 5 30 slots) ∧
+    ∀ z, Steps HistoryA.hash [] u z → history z 29 = b ∧ history z 30 = r := by
+  intro u
+  have fifth := FiniteRenewal.open30 HistoryA.inj pair wf current free slots
+  obtain ⟨next, line, opener, _⟩ := fifth.tenure
+  have key : next.writerKey 5 = 5 := by rw [line.extends.sameWriterKey, keys] <;> rfl
+  have won := (SuccessorClaim.refine_issued fifth.opened HistoryA.inj
+    (fifth.steps.reachable pair.reached) next opener issued turn delivery observed
+    (by rw [key]; exact route)).2
+  rw [key] at won
+  obtain ⟨_, ready⟩ := fifth.ready
+  refine ⟨fifth, won, ready.gen, ?_⟩
+  intro z path
+  have same := (fifth.retained z path).2.2.1
+  exact ⟨(same 29 (by decide) (by decide)).trans pair.boundaryAt,
+    (same 30 (by decide) (by decide)).trans pair.dataAt⟩
+
+/-- At the identical installed ledger a legal creation changes the read
+and removes eligibility to create again. Even the positive case needs
+the object's own reservation and the absence of a deletion grant. -/
+theorem createSplit {store : Store} {key : ObjectKey} {l : Ledger} (bytes : ByteArray)
+    (stored : store.ledgers key.incarnation = some (WriterOpening.advance l 5))
+    (born : l.image.born (.obj key)) (safe : ¬ l.image.granted (.obj key))
+    (empty : store.objects key = none) :
+    ∃ after, Store.Next store (.put key bytes true) after ∧ after.ledgers = store.ledgers ∧
+      Store.Next store (.read key none) store ∧ Store.Next after (.read key (some bytes)) after ∧
+      ∀ more, ¬ Store.Next after (.put key bytes true) more := by
+  let after := { store with objects := update store.objects key (some bytes) }
+  have written : after.objects key = some bytes := update_at _ _ _
+  refine ⟨after, .create bytes stored born safe empty, rfl, ?_, ?_, ?_⟩
+  · have read := Store.Next.read store key
+    rw [empty] at read
+    exact read
+  · have read := Store.Next.read after key
+    rw [written] at read
+    exact read
+  · intro more again
+    cases again
+    exact (Option.some_ne_none _) (written.symm.trans (by assumption))
+
+end RTDB.System.Multi.SuccessorInstallation
