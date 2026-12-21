@@ -264,24 +264,13 @@ pub enum ReceiptStep<R> {
     ensures out == agrees(retained, requested),
 ))]
 pub fn same_commitment(retained: Option<[u8; 32]>, requested: [u8; 32]) -> bool {
-    let bytes = match retained {
-        Some(bytes) => bytes,
-        None => return false,
-    };
-    let mut index: usize = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
-        retained == Some(bytes),
-        index <= 32,
-        forall|i: int| 0 <= i < index ==> #[trigger] bytes@[i] == requested@[i],
-        decreases 32 - index,
-    ))]
-    while index < 32 {
-        if bytes[index] != requested[index] {
-            return false;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(bytes) = retained {
+            if bytes@ =~= requested@ { assert(bytes =~= requested); }
         }
-        index += 1;
     }
-    true
+    retained == Some(requested)
 }
 
 /// Applies the single receipt rule over `(principal, retry_key)`.

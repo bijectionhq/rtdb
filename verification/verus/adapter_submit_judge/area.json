@@ -221,8 +221,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "find": "while index < 32 {",
-          "replace": "while index < 31 {"
+          "find": "    retained == Some(requested)",
+          "replace": "    let Some(mut bytes) = retained else { return false; };\n    bytes[31] = requested[31];\n    Some(bytes) == Some(requested)"
         }
       ],
       "expect": [
