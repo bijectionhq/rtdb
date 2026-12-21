@@ -4,6 +4,11 @@
 //! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
+/// Borrow an internal co-located reply directly from its transport lease.
+pub fn aligned_reply(bytes: &[u8]) -> Result<rtdb_value::aligned::AlignedFrameRef<'_>, rtdb_value::aligned::FrameError> {
+    rtdb_value::aligned::AlignedFrameRef::parse(bytes)
+}
+
 pub mod error {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.error.v1.rs"));

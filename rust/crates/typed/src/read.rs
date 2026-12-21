@@ -242,6 +242,28 @@ pub struct TypedAnswer {
     pub count_contributors: Option<crate::count_contributors::Page>,
 }
 
+/// A page projection within the caller's existing table, cut and authority.
+/// Place is the routing label. An ancestor position needs its database id
+/// and a staged row has no epoch, so neither fits this projection.
+pub fn aligned_binary_page<'a>(
+    answer: &TypedAnswer, column: &str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
+) -> Result<rtdb_value::aligned::AlignedFrameRef<'a>, rtdb_value::aligned::FrameError> {
+    use rtdb_value::aligned::{FrameError, FrameRow};
+    let rows = match &answer.answer {
+        Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows,
+        _ => return Err(FrameError::Projection),
+    };
+    builder.try_build(rows.iter().map(|(row, origin)| {
+        let AdapterOrigin::Committed { database: None, position } = origin else {
+            return Err(FrameError::Projection);
+        };
+        let Some(TypedValue::Binary(value)) = row.columns.get(column) else {
+            return Err(FrameError::Projection);
+        };
+        Ok(FrameRow { key: &row.id, value, label: &row.place, epoch: *position })
+    }))
+}
+
 impl TypedAnswer {
     pub fn read_footprint(&self) -> Option<&ReadFootprint> {
         match &self.answer {

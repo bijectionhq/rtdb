@@ -520,6 +520,43 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut>
     timed_cut_to_wire(database, read.cut)
 }
 
+/// Project an admitted row answer into caller-owned co-located storage.
+/// Columnar answers carry their rows separately and must stay on the Arrow path.
+pub fn aligned_read_page<'a>(
+    read: &AdapterRows, query: usize, column: &str, builder: &'a mut rtdb_format::aligned::AlignedFrameBuilder,
+) -> Result<rtdb_format::aligned::AlignedFrameRef<'a>, rtdb_format::aligned::FrameError> {
+    use rtdb_format::aligned::FrameError;
+    if read.columnar_answers.contains_key(&query) {
+        return Err(FrameError::Projection);
+    }
+    let answer = read.answers.get(query).ok_or(FrameError::Projection)?;
+    rtdb_typed::read::aligned_binary_page(answer, column, builder)
+}
+
+/// Visit a peer's immutable transport lease only after whole-frame admission.
+pub fn visit_aligned_page<'a>(
+    bytes: &'a [u8], visit: impl FnMut(rtdb_format::aligned::AlignedRowView<'a>),
+) -> Result<(), rtdb_format::aligned::FrameError> {
+    rtdb_wire::aligned_reply(bytes)?.rows().for_each(visit);
+    Ok(())
+}
+
+#[test]
+fn aligned_visit_rejects_a_truncated_last_row_before_delivery() {
+    use rtdb_format::aligned::{AlignedFrameBuilder, FrameRow};
+    let mut builder = AlignedFrameBuilder::default();
+    let frame = builder.build((0..2).map(|epoch| FrameRow { key: b"k", value: b"v", label: b"p", epoch })).unwrap();
+    let bytes = frame.as_bytes();
+    let mut delivered = 0;
+    assert!(visit_aligned_page(&bytes[..bytes.len() - 1], |_| delivered += 1).is_err());
+    assert_eq!(delivered, 0);
+    visit_aligned_page(bytes, |row| {
+        assert_eq!(row.value.as_ptr(), frame.row(delivered).unwrap().value.as_ptr());
+        delivered += 1;
+    }).unwrap();
+    assert_eq!(delivered, 2);
+}
+
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries
 /// name, the cut's evidence and any requested logical work. Live and sealed reads use the same projection.
 pub async fn typed_read_page(

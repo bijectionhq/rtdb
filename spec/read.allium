@@ -1,4 +1,11 @@
 -- allium: 3
+-- A co-located binary page preserves admitted row order, using id as key, place as routing label and local committed position as epoch.
+-- The surrounding read retains the table, cut, authorization, continuation and witnesses.
+-- Absent or nonbinary cells, staged rows and foreign origins refuse this projection.
+-- RTDBAF01 stores little-endian u32 version 1 and count followed by one directory entry of four u32 offsets per row.
+-- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
+-- Each field starts at the next eight-byte boundary with zero padding.
+-- Admission requires an aligned base, contiguous canonical layout and exact exhaustion before borrowing any row.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.

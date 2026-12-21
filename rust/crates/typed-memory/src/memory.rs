@@ -96,6 +96,16 @@ pub struct MemoryRead {
     pub evidence: CutEvidence,
 }
 
+impl MemoryRead {
+    /// Borrow an aligned projection while this read retains the cut and witnesses.
+    pub fn aligned_page<'a>(
+        &self, query: usize, column: &str, builder: &'a mut rtdb_format::aligned::AlignedFrameBuilder,
+    ) -> Result<rtdb_format::aligned::AlignedFrameRef<'a>, rtdb_format::aligned::FrameError> {
+        let answer = self.result.answers.get(query).ok_or(rtdb_format::aligned::FrameError::Projection)?;
+        rtdb_typed::read::aligned_binary_page(answer, column, builder)
+    }
+}
+
 pub struct RegisteredWitness(WitnessInterest);
 
 /// A live witness judged at one observation time: the version at which it was first invalidated, or the first instant at

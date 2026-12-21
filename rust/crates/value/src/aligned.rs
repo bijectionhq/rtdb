@@ -1,0 +1,326 @@
+//! RTDBAF01, shared with Bijection value::aligned.
+//! Little-endian header (magic, version, count), then four u32 offsets per
+//! row (key start, key end, value end, label end). Each following field
+//! starts at the next 8-byte boundary. The last field is one u64 epoch.
+const MAGIC: &[u8; 8] = b"RTDBAF01";
+const HEADER: usize = 16;
+const ENTRY: usize = 16;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FrameError {
+    Alignment,
+    Magic,
+    Version,
+    Bounds,
+    Directory,
+    Padding,
+    Projection,
+    Capacity,
+}
+
+impl std::fmt::Display for FrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid aligned frame ({self:?})")
+    }
+}
+
+impl std::error::Error for FrameError {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AlignedRowView<'a> {
+    pub key: &'a [u8],
+    pub value: &'a [u8],
+    pub label: &'a [u8],
+    pub epoch: &'a [u8; 8],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct AlignedFrameRef<'a> {
+    bytes: &'a [u8],
+    count: usize,
+}
+
+fn word(bytes: &[u8], at: usize) -> usize {
+    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+}
+
+fn aligned(n: usize) -> Result<usize, FrameError> {
+    n.checked_add(7).map(|n| n & !7).ok_or(FrameError::Bounds)
+}
+
+fn payload(count: usize) -> Result<usize, FrameError> {
+    count
+        .checked_mul(ENTRY)
+        .and_then(|n| n.checked_add(HEADER))
+        .filter(|&n| u32::try_from(n).is_ok())
+        .ok_or(FrameError::Bounds)
+}
+
+impl<'a> AlignedFrameRef<'a> {
+    pub fn parse(bytes: &'a [u8]) -> Result<Self, FrameError> {
+        if bytes.as_ptr().align_offset(8) != 0 {
+            return Err(FrameError::Alignment);
+        }
+        if bytes.len() < HEADER || u32::try_from(bytes.len()).is_err() {
+            return Err(FrameError::Bounds);
+        }
+        if &bytes[..8] != MAGIC {
+            return Err(FrameError::Magic);
+        }
+        if word(bytes, 8) != 1 {
+            return Err(FrameError::Version);
+        }
+        let count = word(bytes, 12);
+        let mut cursor = payload(count)?;
+        let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
+        for entry in directory.chunks_exact(ENTRY) {
+            if word(entry, 0) != cursor {
+                return Err(FrameError::Directory);
+            }
+            for at in [4, 8, 12] {
+                let end = word(entry, at);
+                if end < cursor {
+                    return Err(FrameError::Directory);
+                }
+                cursor = aligned(end)?;
+                if bytes
+                    .get(end..cursor)
+                    .ok_or(FrameError::Bounds)?
+                    .iter()
+                    .any(|&b| b != 0)
+                {
+                    return Err(FrameError::Padding);
+                }
+            }
+            cursor = cursor
+                .checked_add(8)
+                .filter(|&n| n <= bytes.len())
+                .ok_or(FrameError::Bounds)?;
+        }
+        if cursor != bytes.len() {
+            return Err(FrameError::Bounds);
+        }
+        Ok(Self { bytes, count })
+    }
+
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.bytes
+    }
+    pub fn len(self) -> usize {
+        self.count
+    }
+    pub fn is_empty(self) -> bool {
+        self.count == 0
+    }
+
+    pub fn row(self, index: usize) -> Option<AlignedRowView<'a>> {
+        if index >= self.count {
+            return None;
+        }
+        let at = HEADER + ENTRY * index;
+        let key = word(self.bytes, at);
+        let k = word(self.bytes, at + 4);
+        let v = word(self.bytes, at + 8);
+        let l = word(self.bytes, at + 12);
+        let e = aligned(l).ok()?;
+        Some(AlignedRowView {
+            key: self.bytes.get(key..k)?,
+            value: self.bytes.get(aligned(k).ok()?..v)?,
+            label: self.bytes.get(aligned(v).ok()?..l)?,
+            epoch: self.bytes.get(e..e + 8)?.try_into().ok()?,
+        })
+    }
+
+    pub fn rows(self) -> impl ExactSizeIterator<Item = AlignedRowView<'a>> {
+        (0..self.count).map(move |i| self.row(i).expect("validated directory"))
+    }
+}
+
+pub struct FrameRow<'a> {
+    pub key: &'a [u8],
+    pub value: &'a [u8],
+    pub label: &'a [u8],
+    pub epoch: u64,
+}
+
+#[derive(Default)]
+pub struct AlignedFrameBuilder {
+    storage: Vec<u8>,
+    start: usize,
+}
+
+impl AlignedFrameBuilder {
+    // Reserve alignment slack even when a growth relocates the allocation.
+    fn reserve(&mut self, size: usize) -> Result<(), FrameError> {
+        let needed = size
+            .checked_add(7)
+            .filter(|_| u32::try_from(size).is_ok())
+            .ok_or(FrameError::Bounds)?;
+        if needed > self.storage.capacity() {
+            self.storage
+                .try_reserve(needed - self.storage.len())
+                .map_err(|_| FrameError::Capacity)?;
+            let start = self.storage.as_ptr().align_offset(8);
+            let len = self.storage.len() - self.start;
+            self.storage.resize(self.storage.len().max(start + len), 0);
+            self.storage
+                .copy_within(self.start..self.start + len, start);
+            self.storage.truncate(start + len);
+            self.start = start;
+        }
+        Ok(())
+    }
+
+    pub fn build<'a>(
+        &mut self,
+        rows: impl ExactSizeIterator<Item = FrameRow<'a>>,
+    ) -> Result<AlignedFrameRef<'_>, FrameError> {
+        self.try_build(rows.map(Ok))
+    }
+
+    pub fn try_build<'a>(
+        &mut self,
+        rows: impl ExactSizeIterator<Item = Result<FrameRow<'a>, FrameError>>,
+    ) -> Result<AlignedFrameRef<'_>, FrameError> {
+        let count = rows.len();
+        let mut cursor = payload(count)?;
+        self.storage.truncate(self.start);
+        self.reserve(cursor)?;
+        self.storage.extend_from_slice(MAGIC);
+        self.storage.extend_from_slice(&1u32.to_le_bytes());
+        self.storage
+            .extend_from_slice(&(count as u32).to_le_bytes());
+        self.storage.resize(self.start + cursor, 0);
+        let mut written = 0;
+        for row in rows {
+            let row = row?;
+            if written >= count {
+                return Err(FrameError::Directory);
+            }
+            let mut offsets = [cursor as u32; 4];
+            for (i, field) in [row.key, row.value, row.label].into_iter().enumerate() {
+                let end = cursor.checked_add(field.len()).ok_or(FrameError::Bounds)?;
+                cursor = aligned(end)?;
+                self.reserve(cursor)?;
+                offsets[i + 1] = end as u32;
+                self.storage.extend_from_slice(field);
+                self.storage.resize(self.start + cursor, 0);
+            }
+            cursor = cursor.checked_add(8).ok_or(FrameError::Bounds)?;
+            self.reserve(cursor)?;
+            self.storage.extend_from_slice(&row.epoch.to_le_bytes());
+            let mut at = self.start + HEADER + written * ENTRY;
+            for offset in offsets {
+                self.storage[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+                at += 4;
+            }
+            written += 1;
+        }
+        if written != count {
+            return Err(FrameError::Directory);
+        }
+        AlignedFrameRef::parse(&self.storage[self.start..])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(epoch: u64) -> FrameRow<'static> {
+        FrameRow {
+            key: b"k",
+            value: b"ABCDEFGHI",
+            label: b"xy",
+            epoch,
+        }
+    }
+
+    #[test]
+    fn round_trip_reuses_storage_and_borrows_every_field() {
+        let mut builder = AlignedFrameBuilder::default();
+        for n in [0, 1, 1000, 1] {
+            let frame = builder.build((0..n).map(|i| sample(i as u64))).unwrap();
+            let bytes = frame.as_bytes();
+            assert_eq!(frame.len(), n);
+            assert!(frame.row(n).is_none());
+            assert_eq!(bytes.len(), 16 + 56 * n);
+            for (i, row) in frame.rows().enumerate() {
+                assert_eq!(
+                    row,
+                    AlignedRowView {
+                        key: b"k",
+                        value: b"ABCDEFGHI",
+                        label: b"xy",
+                        epoch: &(i as u64).to_le_bytes()
+                    }
+                );
+                let start = HEADER + n * ENTRY + i * 40;
+                for (field, delta) in [
+                    (row.key, 0),
+                    (row.value, 8),
+                    (row.label, 24),
+                    (&row.epoch[..], 32),
+                ] {
+                    assert_eq!(field.as_ptr(), bytes[start + delta..].as_ptr());
+                    assert_eq!(field.as_ptr().align_offset(8), 0);
+                }
+            }
+            if n == 1 {
+                assert_eq!(
+                    &bytes[..32],
+                    b"RTDBAF01\x01\0\0\0\x01\0\0\0 \0\0\0!\0\0\0\x31\0\0\0:\0\0\0"
+                );
+            }
+        }
+        let frame = builder
+            .build(std::iter::once(FrameRow {
+                key: &[],
+                value: &[],
+                label: &[],
+                epoch: u64::MAX,
+            }))
+            .unwrap();
+        assert_eq!(frame.row(0).unwrap().epoch, &[255; 8]);
+    }
+
+    #[test]
+    fn reject_shift_truncation_trailing_bytes_and_noncanonical_directory() {
+        #[repr(align(8))]
+        struct Block([u8; 136]);
+        let mut builder = AlignedFrameBuilder::default();
+        let frame = builder.build([sample(0), sample(1)].into_iter()).unwrap();
+        let bytes = frame.as_bytes();
+        let mut block = Block([0; 136]);
+        block.0[1..129].copy_from_slice(bytes);
+        assert!(matches!(
+            AlignedFrameRef::parse(&block.0[1..129]),
+            Err(FrameError::Alignment)
+        ));
+        for end in 0..bytes.len() {
+            assert!(AlignedFrameRef::parse(&bytes[..end]).is_err());
+        }
+        block.0[..128].copy_from_slice(bytes);
+        assert!(AlignedFrameRef::parse(&block.0).is_err());
+        for (at, bad) in [
+            (0, 0u32),
+            (8, 2),
+            (12, u32::MAX),
+            (16, 49),
+            (20, 47),
+            (24, 50),
+            (28, u32::MAX),
+            (32, 48),
+            (32, 40),
+            (32, 96),
+            (49, 1),
+        ] {
+            block.0[..128].copy_from_slice(bytes);
+            block.0[at..at + 4].copy_from_slice(&bad.to_le_bytes());
+            assert!(
+                AlignedFrameRef::parse(&block.0[..128]).is_err(),
+                "{at} {bad}"
+            );
+        }
+    }
+}

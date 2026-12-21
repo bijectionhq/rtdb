@@ -1,3 +1,4 @@
+pub use rtdb_value::aligned;
 pub mod basis;
 pub mod bloom;
 pub mod catalog;
