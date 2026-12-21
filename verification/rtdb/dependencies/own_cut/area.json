@@ -1,5 +1,5 @@
 {
-  "summary": "Prove canonical flush cut and catalog head bytes, complete field consumption, precise refusals and exact boundary and own cut recovery with the production Logkeeper seal and independently selected local clock.",
+  "summary": "Prove both cuts through catalog encoding, register placement, canonical history pages, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock.",
   "flags": [
     "--edition",
     "2024",
@@ -18,7 +18,11 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
-    "rust/crates/fold-persisted/src/history/snapshots.rs"
+    "rust/crates/fold-persisted/src/history/snapshots.rs",
+    "rust/crates/value/src/schema.rs",
+    "rust/crates/history/src/entry.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/root.rs",
+    "rust/crates/fold-persisted/src/history.rs"
   ],
   "required_functions": {
     "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
@@ -93,9 +97,132 @@
     "proof::head_wire::decode": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs",
     "proof::submessage::pack": "rust/crates/value/src/submessage.rs",
     "proof::submessage::unpack": "rust/crates/value/src/submessage.rs",
-    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs"
+    "proof::submessage::with_rows": "rust/crates/value/src/submessage.rs",
+    "proof::schema::Framed::from_parts": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::family": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::schema": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::bytes": "rust/crates/value/src/schema/frame.rs",
+    "proof::schema::Framed::open_as": "rust/crates/value/src/schema/frame.rs",
+    "proof::wire::framed": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::append": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::encode": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::sections": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::read": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::restore": "rust/crates/history/src/entry/wire.rs",
+    "proof::wire::decode": "rust/crates/history/src/entry/wire.rs",
+    "proof::placement::concatenated": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::on_side": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::admitted_side": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::excluded": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::admitted_join": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::listed": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::sections": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::is_empty": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::section": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::on_page": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::split": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::join": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::as_frames": "rust/crates/history/src/entry/placement.rs",
+    "proof::validation::first": "rust/crates/history/src/entry/validation.rs",
+    "proof::validation::names_compare": "rust/crates/history/src/entry/validation.rs",
+    "proof::placement::Entry::checked": "rust/crates/history/src/entry/validation.rs",
+    "proof::checkpoint::prefix": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_answer": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_admission": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_side": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::readback": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::reload": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::installed": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::inserted": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs"
   },
   "controls": {
+    "misroute": {
+      "defect": "Place a named register on the top page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if listed(frame.family(), names) {",
+          "replace": "if !listed(frame.family(), names) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "split",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "bad_slot": {
+      "defect": "Report slot zero after a failure later in the input.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "Err((i, bad, rejected.swap_remove(i)))",
+          "replace": "Err((0, bad, rejected.swap_remove(i)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_page": {
+      "defect": "Accept a schema page whose families belong on the top page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "!named.on_page(names, true)",
+          "replace": "!named.on_page(names, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_lookup": {
+      "defect": "Suppress a present family when opening a register.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "return Some(f);",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_payload": {
+      "defect": "Drop a section body while converting borrowed bytes to the owned frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "bytes.extend_from_slice(payload);",
+          "replace": "bytes.extend_from_slice(&[]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "head_puncture": {
       "defect": "Emit a repeated body under a different key.",
       "mutate": [

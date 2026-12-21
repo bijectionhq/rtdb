@@ -15,6 +15,7 @@ mod wire;
 mod placement;
 #[path = "../../../rust/crates/history/src/entry/validation.rs"]
 mod validation;
+mod checkpoint;
 
 use placement::{Entry, admitted, admitted_join, admitted_side, concatenated, lookup, on_side};
 use schema::{Framed, Mismatch, SchemaId};
@@ -147,31 +148,11 @@ fn reencode<F: Fn(&[u8]) -> Option<String>>(input: &[u8], text: F)
 fn reopen<F: Fn(&[u8]) -> Option<String>>(frames: &[Framed], text: F, index: usize)
     requires wire::utf8(text),
 {
-    let bytes = wire::encode(frames);
-    proof {
-        let raw = wire::bodies(frames@);
-        assert forall|i: int| 0 <= i < raw.len() implies #[trigger] wire::refusal(raw[i]) == None by {
-            assert(wire::parse(raw[i]) == Some(wire::fields(&frames@[i])));
-            vstd::utf8::encode_utf8_valid_utf8(frames@[i].fields().0);
-        }
-    }
-    let Ok(restored) = wire::decode(bytes.as_slice(), text) else { assert(false); return; };
-    assert(restored.len() == frames.len());
+    let restored = checkpoint::readback(frames, text);
     if index >= frames.len() { return; }
-    let again = wire::encode(restored.as_slice());
-    assert(again@ == bytes@);
     let original = &frames[index];
     let actual = &restored[index];
-    proof {
-        let slot = index as int;
-        assert(wire::parse(wire::bodies(frames@)[slot]) == Some(wire::fields(original)));
-        assert(wire::parse(wire::bodies(restored@)[slot]) == Some(wire::fields(actual)));
-        assert(wire::fields(actual) == wire::fields(original));
-        vstd::utf8::encode_utf8_decode_utf8(original.fields().0);
-        vstd::utf8::encode_utf8_decode_utf8(actual.fields().0);
-        assert(actual.fields().1 =~= original.fields().1);
-        assert(actual.fields() == original.fields());
-    }
+    proof { assert(original.fields() == actual.fields()); }
     let payload = actual.open_as(original.family(), original.schema());
     assert(payload matches Ok(p) && p@ == original.fields().2);
 }

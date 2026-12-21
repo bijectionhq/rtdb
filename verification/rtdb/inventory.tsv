@@ -465,6 +465,8 @@ rust/crates/writer/src/pipeline/fork/import.rs	codec	verus	keep	r-w2-fold	Caller
 rust/crates/writer/src/image_export.rs	codec	verus	keep	r-w2-fold	Caller reads decoded bodies without the quota projection	design	active
 rust/crates/log/src/segment_log/record_frame.rs	codec	verus	keep	r-w2-fold	RTDB.System.Multi.unpackRecord, select_frame and entry_round_trip for raw and compressed payloads	design	active
 rust/crates/value/src/big_endian.rs	codec	verus	keep	r-w2-fold	Epoch and position-indexed witness words in entry_round_trip	design	active
+verification/verus/entry/checkpoint.rs	-	verus	keep	r-w2-fold	Actual top and schema bytes, arbitrary neighboring registers, exact first family after checked reload and unchanged catalog payload	design	active
+verification/verus/entry/checkpoint.rs	entry	verus	keep	r-w2-fold	Actual top and schema bytes, arbitrary neighboring registers, exact first family after checked reload and unchanged catalog payload	design	active
 verification/verus/entry/area.json	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/area.json	entry	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
 verification/verus/entry/proof.rs	-	verus	keep	r-w2-fold	Exact history section family, schema identity and body	design	active
@@ -1857,6 +1859,15 @@ verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonica
 verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
 verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
+verification/verus/entry/checkpoint.rs	own_cut	verus	keep	r-w2-fold	Actual top and schema bytes, arbitrary neighboring registers, exact first family after checked reload and unchanged catalog payload	design	active
+rust/crates/history/src/entry/wire.rs	own_cut	verus	keep	r-w2-fold	Canonical history entries retain exact order, family, descriptor and payload through both pages	design	active
+rust/crates/history/src/entry/validation.rs	own_cut	verus	keep	r-w2-fold	Restore requires each page to pass the same ordered family admission as publication	design	active
+rust/crates/history/src/entry/placement.rs	own_cut	verus	keep	r-w2-fold	Preserve lookup and uniqueness through both stable projections and the checked disjoint union	design	active
+rust/crates/value/src/schema/frame.rs	own_cut	verus	keep	r-w2-fold	Catalog decoder receives only the exact registered family and schema payload	design	active
+rust/crates/history/src/entry.rs	own_cut	verus	keep	r-w2-fold	Caller checks decoded families, maps refusals and requests typed section reads	design	active
+rust/crates/value/src/schema.rs	own_cut	verus	keep	r-w2-fold	Caller selects the descriptor for each typed checkpoint register and maps refusal	design	active
+rust/crates/fold-persisted/src/history.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the named family set and catalog register among neighboring frames	design	active
+rust/crates/fold-persisted/src/catalog/pages/root.rs	own_cut	verus	keep	r-w2-fold	Caller writes both entries and requires top registers before reading the pair	design	active
 rust/crates/tx/src/replay/evidence.rs	own_cut	verus	keep	r-w2-fold	Derive the physical extent and retained bytes from the same seal and reopen exactly those bytes	design	active
 rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Apply the physical placement rule, sampled version and live head checks to pending own cuts	design	active
 rust/crates/tx/src/replay.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the selected segment, completed clock and exact bytes from the cut	design	active

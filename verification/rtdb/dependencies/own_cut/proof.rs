@@ -19,6 +19,16 @@ pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 pub mod varint;
 #[path = "../../../../rust/crates/value/src/submessage.rs"]
 mod submessage;
+#[path = "../../../../rust/crates/value/src/schema/frame.rs"]
+pub mod schema;
+#[path = "../../../../rust/crates/history/src/entry/placement.rs"]
+mod placement;
+#[path = "../../../../rust/crates/history/src/entry/validation.rs"]
+mod validation;
+#[path = "../../../../rust/crates/history/src/entry/wire.rs"]
+mod wire;
+#[path = "../../../verus/entry/checkpoint.rs"]
+mod checkpoint;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs"]
 mod cut_wire;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs"]
@@ -47,7 +57,7 @@ use coord::{Lsn, Version};
 use cut::{BoundaryError, CutReplay, FrameSegment, OwnError};
 use position::TransactionKey;
 use sections::FlushCut;
-use vstd::prelude::*;
+use vstd::{laws_cmp::obeys_cmp, prelude::*};
 
 verus! {
 
@@ -164,13 +174,20 @@ fn optional_zero(end: Lsn) {
 
 // An installed head returns every puncture and the last root as exact
 // submessage bytes. Decoding those two leaves is a separate obligation.
-fn installed_head(
+fn installed_head<F: Fn(&[u8]) -> Option<String> + Copy>(
+    layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], pending: Option<FlushCut>, root: Option<&[u8]>,
 ) -> (out: Option<FlushCut>)
+    requires layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
     ensures out == pending,
 {
     let wire = head_wire::encode(punctures, pending, root);
-    let restored = head_wire::decode(wire.as_slice()).unwrap();
+    let family = layout.family;
+    let schema = layout.schema;
+    let registers = checkpoint::catalog(layout, wire, text);
+    let bytes = checkpoint::payload(&registers, family, schema);
+    assert(bytes@ == wire@);
+    let restored = head_wire::decode(bytes).unwrap();
     assert(submessage::borrowed(restored.punctured@) == submessage::owned(punctures@));
     assert(head_wire::root(restored.last_root) == head_wire::root(root));
     proof {
@@ -241,18 +258,21 @@ fn omitted_pending(punctures: &[Vec<u8>], pending: FlushCut) {
     assert(omitted.pending.is_none() && retained.pending.is_some());
 }
 
-fn boundary_wire(
+fn boundary_wire<F: Fn(&[u8]) -> Option<String> + Copy>(
+    layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], last: Option<&[u8]>,
     base: Lsn, end: Lsn, writer: boundary::BatchClock, reader: boundary::BatchClock,
     frame: Version, root: Option<Version>, opened: bool,
-) {
+)
+    requires layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
+{
     let segment = cut::segment_start(base, true);
     let selected = writer.select();
     let Ok(boundary) = segment.boundary(end, end, selected) else {
         assert(end.0 + 1 != base.0);
         return;
     };
-    let decoded = installed_head(punctures, Some(reopened(boundary)), last).unwrap();
+    let decoded = installed_head(layout, text, punctures, Some(reopened(boundary)), last).unwrap();
     let action = segment.locate(base).replay(&decoded, base, frame, root, opened);
     let recorded = decoded.through_tx();
     let local = reader.select();
@@ -271,12 +291,14 @@ fn boundary_wire(
 
 // Writer and reader need not share a clock. The wire identifies the
 // transaction by version and retains the complete physical seal.
-fn roundtrip(
+fn roundtrip<F: Fn(&[u8]) -> Option<String> + Copy>(
+    layout: checkpoint::Layout, text: F,
     punctures: &[Vec<u8>], last: Option<&[u8]>,
     base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
     signed: &BatchSeal, reader: TransactionKey, frame: Version,
 )
     requires writer.tx_id.0 >= 0, reader.tx_id.0 == writer.tx_id.0,
+        layout.can_place(), wire::utf8(text), obeys_cmp::<&str>(),
 {
     let segment = cut::segment_start(base, continues);
     let version = writer.version().unwrap();
@@ -291,7 +313,7 @@ fn roundtrip(
         applied.0 <= signed.previous_last.0 + MAX_APPEND_RECORDS
     ));
     let Some(written) = section else { return; };
-    let cut = installed_head(punctures, Some(reopened(written)), last).unwrap();
+    let cut = installed_head(layout, text, punctures, Some(reopened(written)), last).unwrap();
     let at = Lsn(replay_order::following(applied.0).unwrap());
     let place = segment.locate(at);
     let action = place.replay(&cut, at, frame, None, false);

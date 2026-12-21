@@ -190,10 +190,15 @@ verus! {
         forall|i: int| 0 <= i < n ==> #[trigger] refusal(raw[i]) == None
     }
 
+    pub(super) open spec fn exact(frames: Seq<Framed>) -> bool {
+        forall|i: int| 0 <= i < frames.len() ==>
+            parse(#[trigger] bodies(frames)[i]) == Some(fields(&frames[i]))
+    }
+
     pub(super) open spec fn decoded(input: Seq<u8>, answer: Result<Vec<Framed>, Refusal>) -> bool {
         match submessage::scan(10, input, Seq::empty()) {
             Some((raw, rest)) if rest.len() == 0 => match answer {
-                Ok(frames) => raw == bodies(frames@) &&
+                Ok(frames) => raw == bodies(frames@) && exact(frames@) &&
                     input == submessage::rows(10, bodies(frames@)) && clean(raw, raw.len() as int),
                 Err(why) => exists|i: int| 0 <= i < raw.len() &&
                     clean(raw, i) && #[trigger] refusal(raw[i]) == Some(why),
@@ -227,7 +232,7 @@ pub(super) fn decode<F: Fn(&[u8]) -> Option<String>>(
             submessage::scan(10, input@, Seq::empty()) == Some((submessage::borrowed(raw@), Seq::empty())),
             input@ == submessage::rows(10, submessage::borrowed(raw@)),
             bodies(frames@) == submessage::borrowed(raw@).take(i as int),
-            clean(submessage::borrowed(raw@), i as int),
+            clean(submessage::borrowed(raw@), i as int), exact(frames@),
         decreases raw.len() - i,
     ))]
     while i < raw.len() {
@@ -256,6 +261,14 @@ pub(super) fn decode<F: Fn(&[u8]) -> Option<String>>(
             assert(extended =~= all.take(i + 1));
             assert(refusal(all[i as int]) == None);
             assert(clean(all, i + 1));
+            assert forall|j: int| 0 <= j < extended.len() implies
+                parse(#[trigger] extended[j]) == Some(fields(&frames@.push(frame)[j])) by {
+                if j < i {
+                    assert(extended[j] == bodies(frames@)[j]);
+                } else {
+                    assert(extended[j] == bytes@);
+                }
+            }
         }
         frames.push(frame);
         i += 1;

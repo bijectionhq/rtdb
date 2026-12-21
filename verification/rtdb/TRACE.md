@@ -1178,7 +1178,13 @@ The [field reader](../../rust/crates/value/src/submessage.rs) consumes the key, 
 The repeated-field reader takes exactly the consecutive occurrences with that key, with at least two bytes per occurrence including an empty one.
 The [catalog head](../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs) preserves any ordered puncture sequence, the optional pending cut and the optional last root.
 It checks the cut on the original nested bytes and consumes the entire input.
-`installed_head` checks that composition, `boundary_wire` carries it through placement and the local clock decision and `roundtrip` carries it through keeper seal restoration.
+`installed_head` carries this catalog through the [two checkpoint entries](../verus/entry/checkpoint.rs) before decoding the recovered body.
+Given a fresh accepted catalog family assigned to the top page, `inserted` derives admission at every position among any other admitted frames.
+`installed` checks both stable page projections, the nonempty top, encoding, decoding, family re-admission, disjoint join and every family answer.
+The identity checked by `catalog` and `payload` includes the descriptor and full nested bytes.
+`boundary_wire` follows that read through physical placement and the local clock decision.
+`roundtrip` follows it through exact keeper seal restoration.
+These results require the selected family, descriptor and page list from the caller, standard borrowed string ordering, precise UTF-8 conversion and unchanged page delivery.
 `torn_pending` rejects any nonempty proper prefix of a pending field.
 `omitted_pending` shows that losing the entire field yields a valid shorter message.
 The difference is exactly the cut length plus two bytes for a boundary or three for a sealed cut.
@@ -1392,7 +1398,8 @@ The [entry codec](../../rust/crates/history/src/entry/wire.rs) emits one canonic
 `emitted` reopens any index and derives the family bytes, UTF-8 validity and decoded characters, exact 32-byte descriptor and unchanged body.
 `accepted` reconstructs the canonical input from every structurally accepted section, including a present empty payload.
 `reencode` derives exact input equality for the entire accepted sequence, including the empty entry.
-`reopen` recovers every arbitrary slot of an emitted entry and releases the exact original payload through the family and schema check.
+`readback` identifies all slots at once using the production decoder's per-slot contract without needing a second encoding.
+`reopen` releases the exact original payload at any index through the family and schema check.
 Both use the production decoding loop and require the UTF-8 callback to return precisely the decoded valid names and refuse invalid names.
 An invalid outer envelope precedes section processing, and the first malformed section or name determines the inner refusal.
 The section body takes 38–56 bytes beyond the name and payload.

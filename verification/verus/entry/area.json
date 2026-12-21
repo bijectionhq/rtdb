@@ -62,7 +62,17 @@
     "proof::placement::Entry::as_frames": "rust/crates/history/src/entry/placement.rs",
     "proof::validation::first": "rust/crates/history/src/entry/validation.rs",
     "proof::validation::names_compare": "rust/crates/history/src/entry/validation.rs",
-    "proof::placement::Entry::checked": "rust/crates/history/src/entry/validation.rs"
+    "proof::placement::Entry::checked": "rust/crates/history/src/entry/validation.rs",
+    "proof::checkpoint::prefix": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_answer": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_admission": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::same_side": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::readback": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::reload": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::installed": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::inserted": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::catalog": "verification/verus/entry/checkpoint.rs",
+    "proof::checkpoint::payload": "verification/verus/entry/checkpoint.rs"
   },
   "controls": {
     "duplicate_reason": {
