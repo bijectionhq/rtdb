@@ -2722,6 +2722,90 @@ theorem serialized_extension {A : Type} {old new : Orders A}
     exact ok
   | _ => trivial
 
+/-- Terms for one decision independent of all receipt rows. Check the
+issued turn against the common floor and the preceding position and time.
+The terminal equality binds the sample, units and selected result as well. -/
+def orderTerms (orders : Orders A) (floor : Option Time) (last : Option (Pos × Time))
+    (x : Tx A) : Prop :=
+  ∃ t, orders x.pos = some t ∧
+    t.pending.any (joins t.request.slot) = false ∧
+    t.ready ⟨floor, fun _ => none, last⟩ = true ∧
+    checkWindow ⟨floor, fun _ => none, last⟩ t = .valid ∧
+    t.result = some x.decision ∧
+    x = ⟨t.request, t.grant, t.assigned, x.decision, t.units, t.sample⟩
+
+/-- One lookup per distinct slot in the initial state, followed by checks
+that need only the preceding position and time. There are no intervening
+floor, erasure or restoration events in this transaction-only segment. -/
+def offers (orders : Orders A) (s : State A) (xs : List (Tx A)) : Prop :=
+  (∀ x ∈ xs, admissible s x.request.slot) ∧
+  xs.Pairwise (fun a b => a.request.slot ≠ b.request.slot) ∧
+  Logkeeper.Fold.guarded (orderTerms orders s.floor)
+    (fun _ x => some (x.pos, x.time)) s.lastTx xs
+
+theorem serialized_tx_iff (orders : Orders A) (s : State A) (x : Tx A) :
+    serializedOk orders s (.tx x) ↔
+      admissible s x.request.slot ∧ orderTerms orders s.floor s.lastTx x := by
+  change (orders x.pos).map (judge s) = some (.append x) ↔ _
+  rw [Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨t, issued, made⟩
+    obtain ⟨idle, ready, _, window, result, record⟩ := (judge_append_iff _ _ _).mp made
+    obtain ⟨_, _, _, _, _, _, _, _, free⟩ := judge_append _ _ _ made
+    exact ⟨free.1, t, issued, idle, ready, window, result, record⟩
+  · rintro ⟨free, t, issued, idle, ready, window, result, record⟩
+    refine ⟨t, issued, (judge_append_iff _ _ _).mpr ⟨idle, ready, ?_, window, result, record⟩⟩
+    have same : x.request = t.request := congrArg Tx.request record
+    rw [same] at free
+    exact (miss_iff_vacant_of_window s t window _).mpr (Option.isNone_iff_eq_none.mp free.2)
+
+/-- Adding a decision at a fresh slot removes precisely that slot from
+the set available to the rest of the batch. -/
+theorem admissible_after_tx {s : State A} {x : Tx A}
+    (free : admissible s x.request.slot) (k : Slot) :
+    admissible (step s (.tx x)) k ↔ admissible s k ∧ x.request.slot ≠ k := by
+  rw [step, ite_eq_left free]
+  by_cases same : k = x.request.slot
+  · simp [admissible, same]
+  · simp [admissible, same, Ne.symm same]
+
+/-- An exact alternative to replaying the directory at each judgment.
+Slot admission reads the initial directory alone. Term validation then
+visits the predecessor stamps in order, even across physical gaps. -/
+theorem serialized_offers_iff (orders : Orders A) (s : State A) (xs : List (Tx A)) :
+    Serialized orders s (xs.map Event.tx) ↔ offers orders s xs := by
+  induction xs generalizing s with
+  | nil => exact iff_of_true trivial ⟨by simp, by simp, trivial⟩
+  | cons x xs ih =>
+    change serializedOk orders s (.tx x) ∧ Serialized orders (step s (.tx x)) (xs.map Event.tx) ↔ _
+    rw [serialized_tx_iff, ih]
+    constructor
+    · rintro ⟨⟨free, issued⟩, remaining, fresh, later⟩
+      have tail := fun y mem => (admissible_after_tx free y.request.slot).mp (remaining y mem)
+      rw [step, ite_eq_left free] at later
+      refine ⟨?_, List.pairwise_cons.mpr ⟨fun y mem => (tail y mem).2, fresh⟩, issued, later⟩
+      intro y mem
+      rcases List.mem_cons.mp mem with rfl | rest
+      · exact free
+      · exact (tail y rest).1
+    · rintro ⟨vacant, distinct, issued, later⟩
+      have free := vacant x (.head _)
+      obtain ⟨apart, fresh⟩ := List.pairwise_cons.mp distinct
+      refine ⟨⟨free, issued⟩, fun y mem => (admissible_after_tx free _).mpr
+        ⟨vacant y (.tail _ mem), apart y mem⟩, fresh, ?_⟩
+      rw [step, ite_eq_left free]
+      exact later
+
+/-- When the predecessor stamp and floor agree, the only other initial
+state observation made by a proposed sequence is vacancy on its slots. -/
+theorem serialized_vacancy {orders : Orders A} {s u : State A} {xs : List (Tx A)}
+    (floor : s.floor = u.floor) (head : s.lastTx = u.lastTx)
+    (same : ∀ x ∈ xs, admissible s x.request.slot ↔ admissible u x.request.slot) :
+    Serialized orders s (xs.map Event.tx) ↔ Serialized orders u (xs.map Event.tx) := by
+  rw [serialized_offers_iff, serialized_offers_iff, offers, offers, floor, head]
+  exact and_congr_left (fun _ => forall_congr' fun x =>
+    forall_congr' fun h => same x h)
+
 theorem original_turn {orders : Orders A} {s : State A} {tx : Tx A} {es : List (Event A)}
     (run : Serialized orders s (.tx tx :: es)) :
     ∃ t, orders tx.pos = some t ∧ judge s t = .append tx ∧
