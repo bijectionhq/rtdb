@@ -260,6 +260,52 @@ theorem readback (version : E → Nat) (hash : Pages.Bytes → Nat)
       ⟨rfl, rfl⟩)]
     exact codec.decode_encode _
 
+/-- Join the writer and storage obligations to the digest computed from
+the same two files as the ordinary emission. The selected Home root,
+native encoding and observation of the completed receipts remain external. -/
+theorem rollup {R : Type} (r : ProducedSuffix.L0 R)
+    (version : E → Nat) (codec : Pages.Codec (Payload A E)) (a b : Payload A E)
+    (first : r.material.oldDigest = r.material.hash (codec.encode a))
+    (second : r.material.fileDigest = r.material.hash (codec.encode b))
+    (ok : TwoFile.valid version a b = true)
+    (s : Scope) (db : s.db = r.gates.db) (checked : Nat)
+    (current : ServingAuthority.Current)
+    (grant : ServingAuthority.Eligible current r.gates.db ⟨0, 3⟩ 3)
+    (ends : List (Nat × Nat)) (quiet : ∀ e ∈ ends, markFor s e.1 = some e.2)
+    (ordered : s.issued ≤ checked) (finite : s.issued + 900000000 < 2 ^ 63)
+    (timely : checked + 300000000 < s.issued + 900000000)
+    (state : Reclaim.State) (owner : Reclaim.Incarnation)
+    (active : state.ended (.session owner) = none)
+    (born : state.born (.obj ⟨owner, 3⟩))
+    (held : ¬ state.dropped (.obj ⟨owner, 3⟩))
+    (allocated : state.allocations (.obj ⟨owner, 3⟩) = some owner)
+    (safe : state.safe) :
+    let old := r.material.oldDigest
+    let tail := r.material.fileDigest
+    let media := some (MultiCatalog.tree r.material.db old tail, [a,b])
+    let bytes := codec.encode (TwoFile.combine a b)
+    let digest := r.material.hash bytes
+    r.readTable r.thirteen = some (1, tailRecord tail) ∧
+    (∃ g, current s.db ⟨0, 3⟩ 3 = some g ∧ g.retired < 3 ∧
+      Writer.SuspensionKind.admits g.admission .publication = true) ∧
+    WriterAdmits state owner (fun n => .obj ⟨owner, n⟩) (job digest) ∧
+    ¬ state.closed (.obj ⟨owner, 3⟩) ∧
+    build version r.material.hash codec media (resident old tail) s checked
+      (receipts s digest) ends = some (job digest, bytes) ∧
+    Repr.Catalog.publish (l0Hot old tail) 58 (job digest) = (after old tail digest, .applied) := by
+  intro old tail media bytes digest
+  have eligible : ServingAuthority.Eligible current s.db ⟨0, 3⟩ 3 := by
+    rw [db]
+    exact grant
+  obtain ⟨permission, custody, openName, _, publication⟩ :=
+    authorized old tail digest checked s current eligible ends quiet ordered finite timely
+      state owner active born held allocated safe
+  refine ⟨r.admitted.1, permission, custody, openName, ?_, publication⟩
+  unfold media old tail
+  rw [first, second]
+  exact (readback version r.material.hash codec r.material.db a b ok s checked ends quiet
+    ordered finite timely).1
+
 end
 
 end RTDB.System.Multi.ExplicitCompaction
