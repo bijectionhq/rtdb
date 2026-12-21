@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use logkeeper::served_log::{ServedLog, ServedLogError};
 use logkeeper_contract::{
-    DbId, DbRef, Head, HeadReads, Heads, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
+    DbId, DbRef, Head, HeadReads, Heads, IdentityVerifier, Lsn, MAX_LINEAGE_WALK, Member, RevocationIncident, SegmentId, SegmentReads,
     ServedClaim, ServedLedger, ServedRecord, TailEnd,
 };
 use parking_lot::Mutex;
@@ -46,6 +46,7 @@ struct Opener {
     heads: Arc<dyn Heads>,
     reads: Arc<dyn HeadReads>,
     db: DbRef,
+    verifier: Arc<dyn IdentityVerifier>,
 }
 
 /// A walk still owed: the served segment's end lies at or before `at` on its database's lineage.
@@ -100,10 +101,11 @@ pub struct Revocations {
 }
 
 impl Revocations {
-    /// The revocations kept in the served log `db`, opened through `heads` and `reads` on first use.
-    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef) -> Self {
+    /// Open the served log on first use. Check each append with the same
+    /// keeper identities as the log whose readers issue these claims.
+    pub fn over(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, db: DbRef, verifier: Arc<dyn IdentityVerifier>) -> Self {
         Self {
-            opener: Opener { heads, reads, db },
+            opener: Opener { heads, reads, db, verifier },
             log: AsyncMutex::new(None),
             ledger: Mutex::new(ServedLedger::default()),
             owed: Mutex::default(),
@@ -129,6 +131,7 @@ impl Revocations {
             let (log, replayed) = loop {
                 match ServedLog::open(
                     self.opener.heads.as_ref(), self.opener.reads.as_ref(), self.opener.db.clone(),
+                    Arc::clone(&self.opener.verifier),
                 )
                 .await
                 {
@@ -426,7 +429,8 @@ mod tests {
         let pool = logkeeper_testkit::test_pool("p");
         let log = Arc::new(MemoryLog::handle(world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
         let served = node_served_log(cell, pool, logkeeper_contract::LogNode::log_node(&log));
-        (Revocations::over(Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served), log)
+        let verifier = world.lock().unwrap().identities();
+        (Revocations::over(Arc::clone(&log) as Arc<dyn Heads>, Arc::clone(&log) as Arc<dyn HeadReads>, served, verifier), log)
     }
 
     /// A database lost on segment 5 before its first checkpoint: the frontier is 0.
@@ -449,6 +453,22 @@ mod tests {
     }
 
     fn claim(position: u64) -> ServedClaim { ServedClaim { position: Lsn(position) } }
+
+    #[tokio::test]
+    async fn an_untrusted_served_ack_withholds_the_read_and_requires_replay() {
+        let world = world();
+        let (mut reader, _) = process(&world);
+        reader.opener.verifier = Arc::new(logkeeper_testkit::TestIdentities::new());
+        assert!(reader.open().await.unwrap().is_empty());
+        reader.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap_err();
+        assert!(reader.log.lock().await.is_none());
+        assert_eq!(reader.open_count(), 0, "an ambiguous append cannot advance the reader's ledger");
+
+        reader.opener.verifier = world.lock().unwrap().identities();
+        assert_eq!(reader.open().await.unwrap(), vec![DB], "the rejected acknowledgment's claim was durable");
+        assert_eq!(reader.open_count(), 1);
+        reader.serve(DB, SegmentId(5), Lsn(1), claim(2)).await.unwrap();
+    }
 
     #[tokio::test]
     async fn a_declared_loss_raises_one_incident_once_its_record_is_in_the_served_log() {
@@ -663,6 +683,7 @@ mod tests {
             Arc::clone(&faults) as Arc<dyn Heads>,
             Arc::clone(&faults) as Arc<dyn HeadReads>,
             served,
+            world.lock().unwrap().identities(),
         );
         revocations.serve(DB, SegmentId(5), Lsn(1), claim(1)).await.unwrap();
         // Inject a definite `Refusal::Expired` on the next served-log append, matching segment

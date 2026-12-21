@@ -820,6 +820,8 @@ rule DeclaredLossRestsOnItsCertificate {
     -- Each seat that served the segment first made its claim a record of the node's served log (log/src/served.rs Revocations, SeatedLog::serve; Logkeeper ServedRecord in logkeeper::served_log::ServedLog), and every checked head read, the restart replay and the settler's head reads settle it, walking the lineage back to the served segment's end: a revoked claim raises exactly one incident, once its Revoked record is in the served log (Logkeeper Served.served_run_once, served_restart; rtdb.allium LossDeclaration.UnendedTailClaimSettlesByFrontier).
     -- An interrupted lineage pass leaves the active and unvisited walks queued and wakes the next pass.
     -- The reader orders claim admission and settlement appends with their ledger updates.
+    -- Logkeeper checks each served-log acknowledgment against the pool's keeper identities before RTDB folds its records or releases the read.
+    -- An unverifiable acknowledgment leaves the append outcome unknown even when the claim reached durable storage.
     -- A failed or interrupted append requires a fenced replay before any further claim decision, including one implied by the previous ledger.
     -- ServedLog::open folds consecutive positions from one up to the new writer base (exclusive) into a private ledger.
     -- Revocations::log installs only the complete ledger, including ordered incidents and unsettled tails keyed by database and segment.

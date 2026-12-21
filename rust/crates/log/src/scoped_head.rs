@@ -1990,7 +1990,7 @@ mod tests {
                 let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
                 let address = registers.served_database(&log, NodeId(1)).unwrap();
                 assert_eq!(address, served);
-                (Revocations::over(log.clone(), log, address), registers)
+                (Revocations::over(log.clone(), log, address, cell.verifier()), registers)
             };
             let db = Uuid::from_u128(42);
             let (first, _) = open();
@@ -2041,17 +2041,17 @@ mod tests {
         with_scoped_cell(async |cell| {
             let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
             let served = registers.served_database(&log, NodeId(1)).unwrap();
-            let ledger = crate::served::Revocations::over(log.clone(), log, served.clone());
+            let ledger = crate::served::Revocations::over(log.clone(), log, served.clone(), cell.verifier());
             ledger.serve(Uuid::from_u128(42), SegmentId(5), Lsn(1), ServedClaim { position: Lsn(3) }).await.unwrap();
             drop(ledger);
             tokio::time::advance(cell.quiet() * 2).await;
             let (owner, _) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
-            let reopened = crate::served::Revocations::over(owner.clone(), owner, served.clone());
+            let reopened = crate::served::Revocations::over(owner.clone(), owner, served.clone(), cell.verifier());
             assert_eq!(reopened.open().await.unwrap(), vec![Uuid::from_u128(42)]);
             drop(reopened);
             tokio::time::advance(cell.quiet() * 2).await;
             let (owner, _) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
-            let rolled = crate::served::Revocations::over(owner.clone(), owner, served.clone());
+            let rolled = crate::served::Revocations::over(owner.clone(), owner, served.clone(), cell.verifier());
             assert_eq!(rolled.open().await.unwrap(), vec![Uuid::from_u128(42)]);
             drop(rolled);
             tokio::time::advance(cell.quiet() * 2).await;

@@ -1175,3 +1175,6 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native replay cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::`).
   The new resume substitutions await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
   The anchor comparison and I/O remain external to the verified cursor.
+- fix(log): verify served claims before releasing a reader.
+  The new native case `cargo test --locked -p rtdb-log --lib an_untrusted_served_ack_withholds_the_read_and_requires_replay` and the keeper, scoped-head and restart cases remain unrun.
+  The verifier is supplied by each log owner. The asynchronous append, replay and identity wiring remain outside RTDB's proof.

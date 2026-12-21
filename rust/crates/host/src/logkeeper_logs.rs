@@ -405,7 +405,7 @@ impl LogkeeperLogs {
         let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
         let revocations = Arc::new(rtdb_log::served::Revocations::over(
             Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
-            served,
+            served, Arc::clone(&verifier),
         ));
         Ok(Arc::new(Self {
             tier,
