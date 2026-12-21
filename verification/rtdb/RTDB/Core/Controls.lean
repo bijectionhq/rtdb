@@ -320,6 +320,23 @@ theorem keyed_empty_fallback_records_the_decision :
       (some ticket) (.guardedWrite [] program)
     selected.map Resolve.PreparedSubmission.batch? = .ok (some ⟨42, [], some ticket, none⟩) := rfl
 
+theorem empty_writes_do_not_determine_receipt_results :
+    let empty := Resolve.runProgramWithResults counterPort 5 (.proposed .empty)
+    let clamped := Resolve.runProgramWithResults counterPort 5 (.boundedAdd 0 clampAdd)
+    empty.map Resolve.Run.writes = clamped.map Resolve.Run.writes ∧
+      empty.map Resolve.Run.results ≠ clamped.map Resolve.Run.results := by
+  exact ⟨rfl, by intro same; cases same⟩
+
+theorem selected_refusal_precedes_even_an_empty_keyed_receipt :
+    let ticket : RetryKey := ⟨"principal", "conditional"⟩
+    let prepare := fun (program : Resolve.ProposedOp Int64) =>
+      Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42
+        (some ticket) (.guardedWrite [] program)
+    prepare (.assertElse (.assertion stagedDigest) .empty .reject) = .error (.program .assertionFailed) ∧
+      (prepare (.assertElse (.assertion stagedDigest) .reject .empty)).map Resolve.PreparedSubmission.batch? =
+        .ok (some ⟨42, [], some ticket, none⟩) := by
+  exact ⟨rfl, rfl⟩
+
 theorem validation_resend_checks_the_new_confirmed_prefix :
     let submission := Resolve.Submission.guardsOnly (V := Int64) [pointGuard 7 1]
     let retry := some (⟨"principal", "validate"⟩ : RetryKey)

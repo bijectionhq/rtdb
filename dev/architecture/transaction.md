@@ -444,6 +444,11 @@ As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table 
 `Alternative.require_unique_all` uses that same overlay and instant for each tuple in a nonempty list.
 A duplicate can select the false arm only after all listed tuples have admissible evidence and clearance.
 A duplicate discards the proposed primary overlay and commits the alternative's effects, including a registration receipt if the caller supplied one.
+The judge takes observation support and metadata obligations from the final outcome, since uniqueness or fit can replace the initial candidate.
+An enrollment in the discarded arm cannot force an append, while a selected enrollment needs a position even with no row changes.
+For direct Submit an ordinary empty arm validates at the predecessor and can select differently on resubmission.
+A registered denial, a fit denial or a selected zero-delta result requires a receipt.
+Publish separately records its settlement even when the judge validates an empty arm.
 A condition refusal uses the condition site, and effects, bounds and receipt attribution use the selected arm.
 Publish admits one uniqueness condition, which can list several tuples, across its manifest and tail.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.

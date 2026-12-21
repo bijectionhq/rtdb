@@ -2240,6 +2240,117 @@ fn arm_observations_follow_the_late_unique_selection() {
 }
 
 #[test]
+fn late_unique_selection_records_only_the_winning_reaction() {
+    use rtdb_typed::submit::{Alternative, Branch, Condition, UniqueCondition, reaction::{ReactionInterest, ReactionMutation}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes = vec![IndexDef { name: "by_body".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } }];
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    apply(&mut db, 2, vec![put(1, "taken", b"fixture/holder")]);
+    let interest = ReactionInterest::new(uuid::Uuid::from_u128(17), table(), None, None).unwrap();
+    let enroll = Mutation::Reaction(ReactionMutation::Enroll(interest));
+    let mut request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: perpetual_key(3), guards: vec![], within: None,
+        ops: vec![put(2, "taken", b"fixture/loser"), enroll.clone()],
+        alternative: Some(Alternative {
+            condition: Condition::RequireUnique(UniqueCondition {
+                table: table(), index: "by_body".into(), place: b"one".to_vec(),
+                values: vec![Value::Utf8("taken".into())],
+            }),
+            on_false: vec![],
+        }),
+    };
+    let scope = DecisionVisibility::unrestricted();
+    assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(3)),
+        Ok(Evidence::Validated { branch: Branch::Alternative, .. })));
+    assert_eq!(db.cut().basis.position(), 2);
+    assert!(db.state.reactions.is_empty());
+
+    request.ops.pop();
+    let fallback = &mut request.alternative.as_mut().unwrap().on_false;
+    fallback.push(enroll);
+    fallback.push(Mutation::Observe(Guard::Absent { predicate: filtered_at(b"one", "taken") }));
+    assert!(matches!(db.submit(&request, [4; 32], &scope, Timestamp(4)),
+        Err(Refusal::AssertFailed { guard: 0, .. })));
+    assert_eq!(db.cut().basis.position(), 2);
+    assert!(db.state.reactions.is_empty());
+
+    request.alternative.as_mut().unwrap().on_false.pop();
+    let receipt = db.submit(&request, [4; 32], &scope, Timestamp(5)).unwrap();
+    assert!(matches!(&receipt, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. } if condition_adds.is_empty()));
+    assert!(!db.state.reactions.is_empty());
+    assert_eq!(db.submit(&request, [4; 32], &scope, Timestamp(6)), Ok(receipt));
+    assert_eq!(db.cut().basis.position(), 3);
+}
+
+#[test]
+fn an_alternative_zero_delta_records_its_own_ordinal_and_no_condition_results() {
+    use rtdb_index::total::Overflow;
+    use rtdb_typed::submit::{AddResult, Alternative, BoundedAdd, BoundedAddGroup, Condition};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+    def.indexes.clear();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let add = BoundedAdd {
+        table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
+        delta: 1, min: 0, max: 1, overflow: Overflow::Refuse, expires: None,
+        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
+    };
+    let mut request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![add.clone()]).unwrap()),
+            on_false: vec![Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add })],
+        }),
+    };
+    let scope = DecisionVisibility::unrestricted();
+    let first = db.submit(&request, [4; 32], &scope, Timestamp(2)).unwrap();
+    assert!(matches!(first, Evidence::Applied { branch: Branch::Primary, adds, condition_adds, .. }
+        if adds.is_empty() && condition_adds == [AddResult { mutation_ordinal: 0, effective_delta: 1 }]));
+    request.retry_key = perpetual_key(3);
+    let second = db.submit(&request, [4; 32], &scope, Timestamp(3)).unwrap();
+    assert!(matches!(&second, Evidence::Applied { branch: Branch::Alternative, adds, condition_adds, .. }
+        if condition_adds.is_empty() && adds.as_slice() == [AddResult { mutation_ordinal: 0, effective_delta: 0 }]));
+    assert_eq!(db.submit(&request, [4; 32], &scope, Timestamp(4)), Ok(second));
+    assert_eq!(db.cut().basis.position(), 3);
+}
+
+#[test]
+fn identical_empty_arms_disclose_absence_only_with_decision_authority() {
+    use rtdb_typed::submit::{Alternative, AssertionGroup, Branch, Condition};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(def) = definition() else { unreachable!() };
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    let absent = Guard::Absent { predicate: filtered_at(b"one", "taken") };
+    let request = Submit {
+        fence_lineage: None,
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: perpetual_key(2), guards: vec![], within: None, ops: vec![],
+        alternative: Some(Alternative {
+            condition: Condition::Guards(AssertionGroup::new(vec![absent]).unwrap()), on_false: vec![],
+        }),
+    };
+    let hidden = ReaderScope::PublicOnly.for_decision();
+    let visible = DecisionVisibility::unrestricted();
+    assert_eq!(db.submit(&request, [4; 32], &hidden, Timestamp(2)), Err(Refusal::ProtectedRowUnreadable));
+    assert!(matches!(db.submit(&request, [4; 32], &visible, Timestamp(2)),
+        Ok(Evidence::Validated { branch: Branch::Primary, .. })));
+    apply(&mut db, 3, vec![put(1, "taken", b"fixture/holder")]);
+    assert_eq!(db.submit(&request, [4; 32], &hidden, Timestamp(4)), Err(Refusal::ProtectedRowUnreadable));
+    assert!(matches!(db.submit(&request, [4; 32], &visible, Timestamp(4)),
+        Ok(Evidence::Validated { branch: Branch::Alternative, .. })));
+    assert_eq!(db.cut().basis.position(), 2);
+}
+
+#[test]
 fn uniqueness_uses_the_final_overlay_and_checks_its_domain() {
     use rtdb_typed::submit::UniqueCondition;
 

@@ -1076,6 +1076,27 @@ theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m 
     cases done
     simp [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
 
+/-- The ordered read selects the entire preparation, including a later refusal in
+the winning arm. The optional key models the core recording obligation. -/
+theorem prepare_assertion_at_fold (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
+    (key : Option RetryKey) (guards : List Guard) (predicate : Digest) (primary fallback : ProposedOp V)
+    (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ()) :
+    prepareSubmissionWithEraseRanges port m projection h floor t key
+      (.guardedWrite guards (.assertElse (.assertion predicate) primary fallback)) =
+      match port.holds (fold m (h.filterMap id)) predicate with
+      | .error cause => .error (.program cause)
+      | .ok passed => prepareSubmissionWithEraseRanges port m projection h floor t key
+          (.guardedWrite guards (if passed then primary else fallback)) := by
+  cases observed : port.holds (fold m (h.filterMap id)) predicate with
+  | error cause =>
+    simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError,
+      runProgram, observed] <;> rfl
+  | ok passed =>
+    cases passed <;>
+      simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError,
+        runProgram, observed] <;> rfl
+
 theorem unkeyed_empty_selection_validates_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
     (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
     (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ())

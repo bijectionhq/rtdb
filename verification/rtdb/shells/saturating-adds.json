@@ -44,7 +44,7 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "the selected successful condition records every delta by group ordinal": "if\\s+let\\s+Some\\(add\\)\\s+=\\s+condition\\.get\\(mutation\\)\\s+\\{\\s+let\\s+ordinal\\s+=\\s+u32::try_from\\(mutation\\)\\.map_err\\(\\|_\\|\\s+Refusal::InvalidMutation\\s+\\{\\s+mutation\\s+\\}\\)\\?;\\s+condition_adds\\.push\\(AddResult\\s+\\{\\s+mutation_ordinal:\\s+ordinal,\\s+effective_delta:\\s+add\\.delta\\s+\\}\\);"
+        "the selected successful condition records every delta by group ordinal": "(?s)let condition = submit\\.selected_adds\\(branch\\);.*?writes\\.extend\\(bounded\\);.*?let mut condition_adds = Vec::with_capacity\\(condition\\.len\\(\\)\\);\\s*for \\(mutation, add\\) in condition\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s+let\\s+ordinal\\s+=\\s+u32::try_from\\(mutation\\)\\.map_err\\(\\|_\\|\\s+Refusal::InvalidMutation\\s+\\{\\s+mutation\\s+\\}\\)\\?;\\s+condition_adds\\.push\\(AddResult\\s+\\{\\s+mutation_ordinal:\\s+ordinal,\\s+effective_delta:\\s+add\\.delta\\s+\\}\\);"
       }
     },
     {

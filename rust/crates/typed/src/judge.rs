@@ -655,14 +655,22 @@ fn require_observed_arm<V: Predecessor>(
     Ok(())
 }
 
-fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a Submit) -> Result<(Branch, Vec<Write>, &'a [Mutation]), Refusal> {
+// Only a primary candidate can carry successful condition writes.
+// A sweep has already expanded its one operation into maintenance writes.
+enum Candidate {
+    Primary(Vec<Write>),
+    Alternative,
+    Sweep(Vec<Write>),
+}
+
+fn selected<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &Submit) -> Result<Candidate, Refusal> {
     let written = WrittenKeys::of(view, submit);
     require_guards(view, head, 0, &submit.guards, &written)?;
     if let Some(entries) = submit.sweep_entries() {
-        return Ok((Branch::Primary, sweep_expired(view, entries)?, &[]));
+        return sweep_expired(view, entries).map(Candidate::Sweep);
     }
     let Some(alternative) = &submit.alternative else {
-        return Ok((Branch::Primary, Vec::new(), &submit.ops));
+        return Ok(Candidate::Primary(Vec::new()));
     };
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len(), &written)?,
@@ -670,8 +678,8 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
         Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
-        Some(writes) => (Branch::Primary, writes, &submit.ops),
-        None => (Branch::Alternative, Vec::new(), &alternative.on_false),
+        Some(writes) => Candidate::Primary(writes),
+        None => Candidate::Alternative,
     })
 }
 
@@ -1139,9 +1147,15 @@ fn scoped_candidate_edit(op: &Mutation, tables: &BTreeSet<&TableName>) -> bool {
 }
 
 fn judge_arm<V: Predecessor>(
-    judged: &AtCommit<'_, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
+    judged: &AtCommit<'_, V>, submit: &Submit, candidate: Candidate,
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims,
 ) -> Result<BatchOutcome, Refusal> {
+    let (branch, initial, ops) = match candidate {
+        Candidate::Primary(writes) => (Branch::Primary, writes, submit.ops.as_slice()),
+        Candidate::Alternative => (Branch::Alternative, Vec::new(),
+            submit.selected_ops(Branch::Alternative).ok_or(Refusal::EvidenceUnavailable)?),
+        Candidate::Sweep(writes) => (Branch::Primary, writes, &[][..]),
+    };
     let finish = |outcome: Option<BatchOutcome>| outcome.expect("A full arm produces a decision");
     let selected = if branch == Branch::Primary && let Some(scope) = submit.scoped_unique() {
         let mut tables = ops.iter().filter_map(|op| match op {
@@ -1346,7 +1360,6 @@ fn materialize<'v, V: Predecessor>(
     let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
-    let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { table, row } = &write && !table.is_legal_hold() {
             raised.require(predecessor_floor, judged.generations, &row.units, mutation).map_err(|refusal| {
@@ -1358,10 +1371,6 @@ fn materialize<'v, V: Predecessor>(
         })?;
         // A sweep page is one operation. Conditional adds contribute only puts.
         cancellations.removes(view, 0, &write)?;
-        if let Some(add) = condition.get(mutation) {
-            let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
-            condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
-        }
         append(&mut overlay, &mut writes, write)?;
     }
     let mut mutation_starts = Vec::with_capacity(ops.len());
@@ -1751,7 +1760,7 @@ fn materialize<'v, V: Predecessor>(
         return Ok(None);
     }
     if branch == Branch::Primary
-        && let Some(Alternative { condition, on_false }) = &submit.alternative
+        && let Some(Alternative { condition, .. }) = &submit.alternative
     {
         if let Condition::ScopedUnique(scope) = condition {
             let head = view.head();
@@ -1762,7 +1771,7 @@ fn materialize<'v, V: Predecessor>(
                     return Err(Refusal::ScopedEvidenceMoved.at(SubmitSite::Condition));
                 }
                 require_observed_arm(judged, head, submit, Branch::Alternative)?;
-                return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims).map(Some);
+                return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);
             }
             if matches!(materialization, Materialization::ScopedCandidate(_)) {
                 require_observed_arm(judged, head, submit, Branch::Primary)?;
@@ -1781,7 +1790,7 @@ fn materialize<'v, V: Predecessor>(
         }
         if !unread.is_empty() { return Err(Refusal::UniqueUnread(unread)); }
         if duplicate {
-            return judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims).map(Some);
+            return judge_arm(judged, submit, Candidate::Alternative, identity, reclaims).map(Some);
         }
     }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
@@ -1808,8 +1817,7 @@ fn materialize<'v, V: Predecessor>(
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
         Ok(bounds::Spend::DoesNotFit(failed)) => {
-            let on_false = submit.selected_ops(Branch::Alternative).expect("a fit condition has an alternative");
-            let mut outcome = judge_arm(judged, submit, Branch::Alternative, Vec::new(), on_false, identity, reclaims)?;
+            let mut outcome = judge_arm(judged, submit, Candidate::Alternative, identity, reclaims)?;
             if let BatchOutcome::Writes { fit_denials, .. } = &mut outcome {
                 *fit_denials = failed;
             }
@@ -1820,6 +1828,13 @@ fn materialize<'v, V: Predecessor>(
         Err(cause) => return Err(cause),
     };
     writes.extend(bounded);
+    // OrderedWrites::plan matched each successful condition add to one initial put.
+    // These adds refuse overflow, so every selected delta is the requested delta.
+    let mut condition_adds = Vec::with_capacity(condition.len());
+    for (mutation, add) in condition.iter().enumerate() {
+        let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
+        condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
+    }
     Ok(Some(BatchOutcome::Writes {
         branch, writes, bindings: binding_verdicts, adds, condition_adds, row_deadlines,
         cancelled: cancellations.cancelled, erasures, fit_denials: Vec::new(),
@@ -2205,9 +2220,10 @@ impl SubmitJudge {
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, generations, time: time.0 };
-        let (branch, writes, ops) = selected(&judged, head, submit)?;
+        let candidate = selected(&judged, head, submit)?;
         crate::bound::require_admitted_fit(submit, view)?;
-        // Some mutations order metadata outside the materialized writes and results.
+        // Uniqueness and fit can discard the candidate. Only the settled arm
+        // contributes metadata. Registered denials always consume the retry key.
         let may_validate_without_append = |op: &Mutation| match op {
             Mutation::Define(_)
             | Mutation::DefineGoverned { .. }
@@ -2227,18 +2243,14 @@ impl SubmitJudge {
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::InstantSeries(_) | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };
-        // A registered denial consumes its retry key even when no row changes.
-        let may_validate = submit.procedure_digest().is_none();
-        if may_validate && writes.is_empty() && ops.is_empty() && submit.unique_conditions().is_empty() && submit.scoped_unique().is_none() {
-            return Ok(Resolution::Validated { head, branch });
-        }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let mut reclaims = bounds::Reclaims::default();
-        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
+        let outcome = judge_arm(&judged, submit, candidate, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
-            && may_validate && ops.iter().all(may_validate_without_append)
+            && submit.procedure_digest().is_none()
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
+            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(may_validate_without_append)
         {
             return Ok(Resolution::Validated { head, branch: *branch });
         }

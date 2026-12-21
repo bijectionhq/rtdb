@@ -1376,6 +1376,13 @@ rule RecordDeadlinesCancelledByRowRemoval {
 -- The judge checks the selected arm's observations at the same predecessor and assigned time, including when a uniqueness or fit condition selected that arm from an overlay.
 -- A stale or unavailable selected observation refuses the decision without falling through to another arm.
 -- The unused arm's observations add no guard reads, claim or reservation footprint, or witness dependencies to the decision.
+-- The final arm alone determines whether metadata requires an append, including a reaction enrollment with no row writes.
+-- Discarded candidate metadata never occupies a retry key.
+-- In direct Submit an ordinary arm with no effects or results validates with its selected branch at the predecessor and leaves the key free.
+-- Publish still records its settlement for a validated arm.
+-- A registered denial or a nonempty fit denial records the alternative even without row writes.
+-- Only successful primary condition adds contribute condition deltas, in group order.
+-- Unreadable condition support refuses before either branch can reveal presence or absence.
 -- Stage preserves which arm supplied an observation, and Publish judges it only when the joined condition selects that arm.
 rule JudgeTypedGuards {
     -- Absent fails when a row version visible at the predecessor and live at the commit's time satisfies the predicate.
