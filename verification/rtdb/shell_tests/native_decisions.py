@@ -4,6 +4,31 @@ from shell_tests.base import ShellCase
 
 
 class NativeDecisions(ShellCase):
+    def test_pending_call(self):
+        law = "an unanswered poll and an uncertain reply both arm before the next yield"
+        for original, changed in (
+            ("let prior = self.machine.standing.mark_uncertain();", "let prior = self.machine.standing;"),
+            ("self.machine.standing = standing;", "self.machine.standing = prior;"),
+            ("prior.answered(reply, uncertain)", "prior.answered(reply, |_| false)"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+        law = "a returned send keeps explicit doubt, interruptions and retryable uncertain effects"
+        for original, changed in (
+            ("error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later)", "false"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+        law = "occupied status and unsettled termination use the same standing"
+        for original, changed in (
+            ("self.standing.settle(error, Anomaly::with_prior_use_unknown)", "error"),
+            ("fn observe_occupied(&mut self) {\n        self.machine.standing.mark_uncertain();", "fn observe_occupied(&mut self) {"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+        law = "prior uncertainty stops immediately before the retry branch"
+        for original, changed in (
+            ("Attempt::Uncertain(error) if error.prior_use_unknown()", "Attempt::Uncertain(error) if false"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, (changed,))
+
     def test_selected_receipt_status(self):
         for law, original, changed in (
             ("anomaly uncertainty is carried by the original diagnostics",

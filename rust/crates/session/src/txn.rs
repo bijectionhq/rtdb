@@ -26,6 +26,10 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+mod standing;
+pub(crate) use standing::Attempt;
+pub use standing::Standing;
+
 pub const LATE_KEY: Code = Code::new(
     "rtdb.session/late-key",
     Kind::Incorrect(IncorrectKind::TransactionCharacteristicsFixed),
@@ -204,16 +208,14 @@ impl SubmissionKey {
     }
 }
 
-/// A call starts clean. An outstanding send or an occupied key whose
-/// intent has yet to be compared leaves the operation in doubt.
-///
-/// `InDoubt` is absorbing: a reply that decided nothing says nothing about an earlier send, which may still be in
-/// flight to the writer and decided after that reply. Only a recorded decision under the key (a receipt, or the key
-/// held by another body's decision) answers the logical operation, and the call ends with it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
-    Clean,
-    InDoubt,
+/// A cancellation inside the writer cannot establish whether the poll
+/// already handed the request off. Withdrawal and equivocation are
+/// terminal. Neither permits another send.
+fn uncertain(error: &Anomaly) -> bool {
+    use rtdb_value::error::{OutcomeEffect, Retry};
+    error.prior_use_unknown()
+        || matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded))
+        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later))
 }
 
 /// Pure decision returned by [`SubmittingMachine::on_not_decided`] and [`SubmittingMachine::on_in_doubt`].
@@ -296,11 +298,6 @@ impl SubmittingMachine {
         Ok(())
     }
 
-    /// Arm before polling. Destruction of the send future runs no reply handler.
-    fn begin_send(&mut self) -> Standing {
-        std::mem::replace(&mut self.standing, Standing::InDoubt)
-    }
-
     /// A reply that decided nothing under the key (overload, fenced epoch, lost seat, window pending): the send it
     /// answers did not apply, but an earlier send of unknown fate may still, so the standing is kept. Plans the bounded
     /// retry wait or budget-lapse stop.
@@ -311,7 +308,7 @@ impl SubmittingMachine {
     /// A send whose fate is unknown (a lost writer link): marks `InDoubt` and plans the bounded retry wait
     /// or `CompletionUnknown` stop.
     pub fn on_in_doubt(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
-        self.standing = Standing::InDoubt;
+        self.standing.mark_uncertain();
         self.plan_pause(now, reply)
     }
 
@@ -336,10 +333,7 @@ impl SubmittingMachine {
     /// The call ends undecided with `error`: from `InDoubt` an earlier send may still apply, so the error keeps its
     /// reason and reports the key's outcome unknown (`MAY_HAVE_APPLIED`, resolve first).
     pub fn settle(&self, error: Anomaly) -> Anomaly {
-        match self.standing {
-            Standing::Clean => error,
-            Standing::InDoubt => error.with_prior_use_unknown(),
-        }
+        self.standing.settle(error, Anomaly::with_prior_use_unknown)
     }
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
@@ -450,23 +444,23 @@ impl Submitting {
     /// The key is occupied, but status did not compare the client's intent.
     /// Until the writer compares it, failure must preserve prior uncertainty.
     pub(crate) fn observe_occupied(&mut self) {
-        self.machine.standing = Standing::InDoubt;
+        self.machine.standing.mark_uncertain();
     }
 
     /// Construct the writer future only after the cancellation branch
     /// yields. Before then this turn cannot have handed off the request.
-    pub async fn send<T, F: Future<Output = T>>(
+    pub(crate) async fn send<T, F: Future<Output = Result<T>>>(
         &mut self, cancellation: &CancellationToken, start: impl FnOnce() -> F,
-    ) -> Result<T> {
+    ) -> Result<Attempt<T, Anomaly>> {
         let reply = tokio::select! {
             biased;
             _ = cancellation.cancelled() => None,
             reply = async {
-                let prior = self.machine.begin_send();
+                let prior = self.machine.standing.mark_uncertain();
                 let reply = start().await;
-                // The caller classifies this reply synchronously before its next await.
-                self.machine.standing = prior;
-                reply
+                let (standing, answer) = prior.answered(reply, uncertain);
+                self.machine.standing = standing;
+                answer
             } => Some(reply),
         };
         reply.ok_or_else(|| self.machine.finish_cancelled())
@@ -776,7 +770,7 @@ mod tests {
         let cancel = CancellationToken::new();
         sub.admit(&clock, &clock, &cancel).unwrap();
         cancel.cancel();
-        let never = || -> std::future::Ready<()> { panic!("cancelled before writer handoff") };
+        let never = || -> std::future::Ready<Result<()>> { panic!("cancelled before writer handoff") };
         let clean = sub.send(&cancel, never).await.unwrap_err();
         assert_eq!(clean.kind, Kind::Interrupted(InterruptedKind::Cancelled));
         assert_eq!(sub.standing(), Standing::Clean);
@@ -791,23 +785,46 @@ mod tests {
         let key = SubmissionKey::Session(client_key(&[4; 16], Timestamp(1_000_000)));
         let mut sub = Submitting::new(key, Timestamp(0), None, Monotonic::now(&clock));
         let cancel = CancellationToken::new();
-        drop(sub.send(&cancel, std::future::pending::<()>));
+        drop(sub.send(&cancel, std::future::pending::<Result<()>>));
         assert_eq!(sub.standing(), Standing::Clean);
-        sub.send(&cancel, || std::future::ready(())).await.unwrap();
+        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Attempt::Answer(()))));
         assert_eq!(sub.standing(), Standing::Clean);
         {
-            let mut outstanding = std::pin::pin!(sub.send(&cancel, std::future::pending::<()>));
+            let mut outstanding = std::pin::pin!(sub.send(&cancel, std::future::pending::<Result<()>>));
             std::future::poll_fn(|cx| {
                 assert!(outstanding.as_mut().poll(cx).is_pending());
                 std::task::Poll::Ready(())
             }).await;
         }
         assert_eq!(sub.standing(), Standing::InDoubt);
-        sub.send(&cancel, || std::future::ready(())).await.unwrap();
+        assert!(matches!(sub.send(&cancel, || std::future::ready(Ok(()))).await, Ok(Attempt::Answer(()))));
         cancel.cancel();
         let ended = sub.admit(&clock, &clock, &cancel).unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
         assert_eq!(ended.effect(), OutcomeEffect::MayHaveApplied);
+    }
+
+    #[tokio::test]
+    async fn an_uncertain_reply_arms_standing_before_the_caller_can_wait() {
+        let clock = SteppingClock::new(0);
+        let cancel = CancellationToken::new();
+        let key = SubmissionKey::Session(client_key(&[5; 16], Timestamp(1_000_000)));
+        let mut sub = Submitting::new(key, Timestamp(0), None, Monotonic::now(&clock));
+        let refused = || std::future::ready(Err::<(), _>(overloaded(Duration::from_millis(10))));
+        assert!(matches!(sub.send(&cancel, refused).await, Ok(Attempt::Refused(_))));
+        assert_eq!(sub.standing(), Standing::Clean);
+
+        let lost = || std::future::ready(Err::<(), _>(link_lost()));
+        assert!(matches!(sub.send(&cancel, lost).await, Ok(Attempt::Uncertain(error)) if error == link_lost()));
+        assert_eq!(sub.standing(), Standing::InDoubt);
+        assert!(matches!(sub.send(&cancel, refused).await, Ok(Attempt::Refused(_))));
+        let wait = Duration::from_millis(42);
+        let settled = sub.settle(overloaded(wait));
+        assert!(settled.prior_use_unknown());
+        assert_eq!(settled.retry_after(), Some(wait));
+        cancel.cancel();
+        let stopped = sub.admit(&clock, &clock, &cancel).unwrap_err();
+        assert_eq!(stopped.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
     }
 
     #[tokio::test]
@@ -817,7 +834,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let outstanding = async {
             cancel.cancel();
-            std::future::pending::<()>().await
+            std::future::pending::<Result<()>>().await
         };
         let ended = sub.send(&cancel, || outstanding).await.unwrap_err();
         assert_eq!(ended.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));
@@ -902,7 +919,7 @@ mod tests {
                 match next_u64(&mut rng) % 10 {
                     // Cancelled while send is outstanding -> InDoubt + CompletionUnknown.
                     0 => {
-                        machine.begin_send();
+                        machine.standing.mark_uncertain();
                         let err = machine.finish_cancelled();
                         assert_eq!(machine.standing(), Standing::InDoubt);
                         assert_eq!(err.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown));

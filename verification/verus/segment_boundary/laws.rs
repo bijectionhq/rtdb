@@ -5,6 +5,7 @@ use crate::diagnostics::Diagnostics;
 use crate::position::{TransactionKey, TxId};
 use crate::refresh::{empty_at, AfterFailure, Refresh};
 use crate::sections::FlushCut;
+use crate::standing::{Standing, Attempt};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -117,6 +118,88 @@ pub fn failed_lookup<T, E, S>(
         assert(answer matches Err((held, d)) && held == error && d.prior_use_unknown
             && d.retry_after == diagnostics.retry_after && d.busy_code == diagnostics.busy_code);
     }
+}
+
+// The saved state is consumed only when the writer future returns.
+// A cancelled or dropped future leaves the armed state in place.
+pub fn send_reply<T, E>(before: Standing, reply: Result<T, E>, pending: bool) {
+    let mut live = before;
+    let saved = live.mark_uncertain();
+    assert(live == Standing::InDoubt);
+    let classify = |_e: &E| -> (b: bool) ensures b == pending { pending };
+    let (after, answer) = saved.answered(reply, classify);
+    assert((after is InDoubt) == (before is InDoubt || (reply is Err && pending)));
+    assert(answer == match reply {
+        Ok(item) => Attempt::Answer(item),
+        Err(e) if pending => Attempt::Uncertain(e),
+        Err(e) => Attempt::Refused(e),
+    });
+}
+
+// Prefix of a single unresolved call. A key-only status hit can occur
+// between any two attempts. A later miss cannot erase that observation.
+#[derive(Clone, Copy)]
+enum Observation {
+    BeforePoll,
+    Missing,
+    Occupied,
+    Dropped,
+    Returned(bool),
+}
+
+spec fn safe(item: Observation) -> bool {
+    item is BeforePoll || item is Missing || item == Observation::Returned(false)
+}
+
+fn pending_history(events: &[Observation]) -> (state: Standing)
+    ensures
+        (state is Clean) == (forall |i: int| 0 <= i < events@.len() ==> safe(#[trigger] events@[i])),
+{
+    let mut live = Standing::Clean;
+    let mut n = 0;
+    while n < events.len()
+        invariant
+            n <= events@.len(),
+            (live is Clean) == (forall |i: int| 0 <= i < n ==> safe(#[trigger] events@[i])),
+        decreases events@.len() - n,
+    {
+        let current = events[n];
+        let ghost prior = live;
+        match current {
+            Observation::BeforePoll | Observation::Missing => {}
+            Observation::Occupied | Observation::Dropped => {
+                live.mark_uncertain();
+            }
+            Observation::Returned(pending) => {
+                let saved = live.mark_uncertain();
+                let classify = |b: &bool| -> (out: bool) ensures out == *b { *b };
+                let (next, answer) = saved.answered::<(), bool, _>(Err(pending), classify);
+                assert((answer is Uncertain) == pending);
+                live = next;
+            }
+        }
+        assert((live is Clean) == (prior is Clean && safe(current)));
+        assert((forall |i: int| 0 <= i < n + 1 ==> safe(#[trigger] events@[i])) == (prior is Clean && safe(current)));
+        n += 1;
+    }
+    live
+}
+
+fn pending_settlement<E>(events: &[Observation], error: E, original: Diagnostics) {
+    let state = pending_history(events);
+    let mark = |item: (E, Diagnostics)| -> (out: (E, Diagnostics))
+        ensures out.0 == item.0 && out.1.prior_use_unknown
+            && out.1.retry_after == item.1.retry_after && out.1.busy_code == item.1.busy_code,
+    {
+        let (cause, mut d) = item;
+        d.mark_prior_use_unknown();
+        (cause, d)
+    };
+    let (cause, settled) = state.settle((error, original), mark);
+    let uncertain = settled.prior_use_unknown();
+    assert(cause == error && settled.retry_after == original.retry_after && settled.busy_code == original.busy_code);
+    assert(uncertain == (original.prior_use_unknown ||
+        exists |i: int| 0 <= i < events@.len() && !safe(#[trigger] events@[i])));
 }
 
 // The live clock can contain an already absorbed head. A receipt-only

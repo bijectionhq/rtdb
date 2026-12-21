@@ -14,12 +14,19 @@
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/runtime.rs",
     "rust/crates/session/src/connection/write_retry.rs",
+    "rust/crates/session/src/txn.rs",
     "rust/crates/cell/src/lifecycle/seats/physical.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/flush_cut.rs",
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
+    "proof::standing::Standing::mark_uncertain": "rust/crates/session/src/txn/standing.rs",
+    "proof::standing::Standing::answered": "rust/crates/session/src/txn/standing.rs",
+    "proof::standing::Standing::settle": "rust/crates/session/src/txn/standing.rs",
+    "proof::laws::send_reply": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::pending_history": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::pending_settlement": "verification/verus/segment_boundary/laws.rs",
     "proof::diagnostics::Diagnostics::prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
     "proof::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
     "proof::status::optional": "rust/crates/tx/src/transact/receipts/status.rs",
@@ -69,6 +76,101 @@
     "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "poll_before_arming": {
+      "defect": "Leave a dropped send clean after its first poll.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "*self = Self::InDoubt;",
+          "replace": "*self = Self::Clean;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "function": "mark_uncertain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_after_uncertain": {
+      "defect": "Restore the old clean standing while an uncertain reply waits for retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "(Self::InDoubt, Attempt::Uncertain(error)),",
+          "replace": "(self, Attempt::Uncertain(error)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_after_uncertain_contract": {
+      "defect": "Lose a previously unknown send in both code and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "(Self::InDoubt, Attempt::Uncertain(error)),",
+          "replace": "(self, Attempt::Uncertain(error)),"
+        },
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "(Standing::InDoubt, Attempt::Uncertain(error))",
+          "replace": "(self, Attempt::Uncertain(error))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "send_reply",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "pending_history",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "clear_prior_doubt": {
+      "defect": "Let a rejection of the latest send discharge uncertainty over an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "Err(error) => (self, Attempt::Refused(error)),",
+          "replace": "Err(error) => (Self::Clean, Attempt::Refused(error)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_clean": {
+      "defect": "Return the terminal error without marking prior uncertainty.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "find": "Self::InDoubt => mark(error),",
+          "replace": "Self::InDoubt => error,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/standing.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_status_marker": {
       "defect": "Clear the uncertainty marker when a refresh fails.",
       "mutate": [
@@ -105,6 +207,11 @@
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "failed_lookup",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "pending_settlement",
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

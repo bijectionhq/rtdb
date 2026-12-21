@@ -2254,6 +2254,8 @@ rust/crates/tx/src/transact/receipts.rs	segment_boundary	verus	keep	r-w2-fold	Ca
 rust/crates/writer/src/pipeline/writer.rs	segment_boundary	verus	keep	r-w2-fold	Caller refreshes before querying a current or anchored receipt	design	active
 rust/crates/writer/src/runtime.rs	segment_boundary	verus	keep	r-w2-fold	Current and anchored status responses project through the same receipt rule	design	active
 rust/crates/session/src/connection/write_retry.rs	segment_boundary	verus	keep	r-w2-fold	Caller preserves status uncertainty before resolving a resumable request	design	active
+rust/crates/session/src/txn.rs	segment_boundary	verus	keep	r-w2-fold	Caller arms standing before polling and applies the classified reply before another wait	design	active
+rust/crates/session/src/txn/standing.rs	segment_boundary	verus	keep	r-w2-fold	Any occupied key or uncertain send survives every undecided suffix (send_reply, pending_history, pending_settlement)	design	active
 rust/crates/cell/src/lifecycle/seats/physical.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the observed seat and receipt identity around the same status rule	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active

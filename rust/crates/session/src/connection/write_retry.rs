@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use logkeeper_contract::effects::{Monotonic, WallClock};
 use {
     rtdb_value::{
-        error::{Anomaly, BusyKind, ConflictKind, InterruptedKind, Kind, OutcomeEffect, Result, Retry},
+        error::{Anomaly, BusyKind, ConflictKind, Kind, Result, Retry},
         id::Place,
         labels::DecisionVisibility,
         position::{TransactionKey, TxId},
@@ -21,7 +21,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::txn::Submitting;
+use crate::txn::{Attempt, Submitting};
 
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
@@ -191,34 +191,23 @@ async fn submit(
     loop {
         submitting.admit(clocks.wall, clocks.monotonic, cancellation)?;
         match submitting.send(cancellation, || writer.transact(request.clone(), cancellation)).await? {
-            Ok(receipt) => return Ok(Some(receipt)),
+            Attempt::Answer(receipt) => return Ok(Some(receipt)),
             // A diagnostic reason alone cannot authorize a resend or attest a taken key.
-            Err(error) if error.prior_use_unknown() => return Err(error),
-            Err(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
-            Err(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
-            Err(error) if is_in_doubt(&error) => {
+            Attempt::Uncertain(error) if error.prior_use_unknown() => return Err(error),
+            Attempt::Uncertain(error) => {
                 if rtdb_effects::buggify!("session::delay_uncertain_retry") {
                     rtdb_effects::yield_now().await;
                 }
                 submitting.in_doubt(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
-            Err(error) if matches!(error.retry(), Retry::Later | Retry::Now) => {
+            Attempt::Refused(error) if matches!(error.kind, Kind::Conflict(ConflictKind::KeyConflict)) => return Ok(None),
+            Attempt::Refused(error) if matches!(error.kind, Kind::Busy(BusyKind::ErasureBehind | BusyKind::EraseStagingHeld)) => return Err(error),
+            Attempt::Refused(error) if matches!(error.retry(), Retry::Later | Retry::Now) => {
                 submitting.not_decided(&error, clocks.wall, clocks.monotonic, cancellation).await?;
             }
-            Err(error) => return Err(error),
+            Attempt::Refused(error) => return Err(error),
         }
     }
-}
-
-/// Whether the writer may have decided the request that drew `error`: an interrupted send, or a retryable reply whose own
-/// effect is `MAY_HAVE_APPLIED` (a peer or log failure, an outcome the replying owner could not establish).
-fn is_in_doubt(error: &Anomaly) -> bool {
-    // The writer's cancellation can win inside its own poll. The token
-    // cannot tell us whether that poll already handed the request off.
-    // Withdrawn and Equivocated are terminal. Their effects differ, but
-    // neither permits another send. Preserve any earlier uncertainty.
-    matches!(error.kind, Kind::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded))
-        || (error.effect() == OutcomeEffect::MayHaveApplied && matches!(error.retry(), Retry::Now | Retry::Later))
 }
 
 fn tx_key(receipt: &OrderedReceipt) -> Result<TransactionKey> {
@@ -260,7 +249,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use std::time::Duration;
-    use rtdb_value::{error::Code, timestamp::Timestamp};
+    use rtdb_value::{error::{Code, InterruptedKind, OutcomeEffect}, timestamp::Timestamp};
     use crate::txn::{ClientKey, SubmissionKey};
 
     const ALICE: [u8; 32] = [0xA1; 32];

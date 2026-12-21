@@ -1019,6 +1019,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Withdrawal stops the current send with no effect, while equivocation stops with possible effect.
 -- Neither is retried automatically and neither clears an earlier outstanding send.
 -- A commit's standing is clean until the session observes an occupied key or a send's fate is unknown: a lost or interrupted reply, a cancellation while a send is outstanding, or a retryable reply whose own effect is MAY_HAVE_APPLIED.
+-- The first poll marks the send outstanding and a returned reply settles its standing before the caller can yield or start a retry wait.
+-- A definite refusal restores only the standing from before that send.
 -- Once in doubt, the standing holds for the rest of the commit call: a later reply that decided nothing under the key (overload, a fenced epoch, a route refusal, an unrecorded claim conflict) answers only its own send, and an earlier send may still reach the writer and be decided after that reply.
 -- Only a decision recorded under the key ends the commit from doubt: its receipt answers the write, and a key the writer decided for another body answers it as that decision's abort.
 -- A commit ending undecided ends Cancelled or DeadlineExceeded while its standing is clean, and CompletionUnknown once it is in doubt.
