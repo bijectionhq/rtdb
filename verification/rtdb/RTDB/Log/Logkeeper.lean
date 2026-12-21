@@ -675,16 +675,6 @@ variable {M C : Type} {plainHash : _root_.Logkeeper.Plain.HashInput C D → D}
   {expected : AppendExpectationModel D} {inputs : List (_root_.Logkeeper.Plain.Input M C)}
   {batch : BatchSeal D} {sr : SealRec Nat} {g : Genesis Nat W}
 
-open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Keeper.GroupCommit in
-/-- A durable but undelivered change, a failed queue and an unadvanced
-frontier all lack a learned vote. None proves exclusion of the write. -/
-theorem learnedVote_iff (q : Queue) (i : Nat) (delivered : Bool) :
-    learned q (i + 1) delivered = some (i + 1) ↔
-      delivered = true ∧ q.failed = false ∧ i < q.durable := by
-  unfold learned waitForTicket
-  cases delivered <;> cases q.failed <;> by_cases ready : i + 1 ≤ q.durable <;>
-    simp_all <;> omega
-
 /-- The local fold is over the input to keeper encryption (masking bit
 and bytes). The signed plain root supplies the separate commitments. -/
 private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
@@ -716,8 +706,10 @@ private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
-predicate is supplied. The original sync tickets imply installation. A future declared loss
-can truncate a packet, so classify each position independently. -/
+predicate is supplied. Candidates are authenticated lane observations for
+the original extending pushes, before the worker outcome is projected.
+X-3 maps a barriered Accepted body to the accepted prefix and chain.
+The rooted trace supplies its time. Certified loss can split a packet. -/
 theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
@@ -725,17 +717,25 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
-    (queues : Nat → Queue) (index : Nat → Nat) (delivered : Nat → Bool)
+    (queues : Nat → Queue) (flight : Nat → Flight) (index cut : Nat → Nat)
+    (memberStore : Nat → Nat) (signedStore : SignedAcceptance D → Nat) (delivered : Nat → Bool)
     (encode : Nat → SignedAcceptance D → List UInt8)
+    (candidates : List (SignedAcceptance D))
+    (selected : acks = candidates.filter fun x =>
+      Receipt.reports (queues x.keeper) (flight x.keeper) (index x.keeper)
+        (memberStore x.keeper) (signedStore x) (delivered x.keeper))
     (pushed : ∀ x ∈ acks, Receipt.Ordered expected.segment (encode expected.segment x)
       (index x.keeper) (queues x.keeper))
-    (received : ∀ x ∈ acks, delivered x.keeper = true ∧
-      (queues x.keeper).failed = false ∧ index x.keeper < (queues x.keeper).durable)
-    (physical : ∀ x ∈ acks, ∀ start cut group,
-      (start, cut, group) ∈ (queues x.keeper).receipts →
-      group.origin = (queues x.keeper).origin → Barriers group →
-      ∀ i, start ≤ i → i < cut → group.visible[i - start]? = some (encode expected.segment x) →
-        ∃ time, prior.sync ⟨expected.segment, x.accepted, x.chain⟩ x.keeper = some time) :
+    (detached : ∀ x ∈ acks,
+      (queues x.keeper).frontier = some (cut x.keeper) ∧
+      Install (flight x.keeper).file (flight x.keeper).names .active ∧
+      (flight x.keeper).detached = (queues x.keeper).flight)
+    (physical : ∀ x ∈ acks, memberStore x.keeper = signedStore x →
+      Barriers (flight x.keeper) →
+      (flight x.keeper).visible[index x.keeper - (queues x.keeper).durable]? =
+        some (encode expected.segment x) →
+        x.accepted ≤ a.aacc x.keeper expected.segment ∧
+        x.chain = chainTo H d0 (a.log expected.segment) x.accepted) :
     ∃ next : Prefix H d0 key (recordBatch a expected acks),
       prior.Extends next ∧
       next.tenure.epochOf expected.segment = prior.tenure.epochOf expected.segment ∧
@@ -771,9 +771,32 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
           ∃ loss, b.lost expected.segment = some loss ∧ loss.through < p ∧
             b.head = .done ∧ b.frontier = loss.through := by
-  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit_from_wal (s := a) v inj prior.tenure
-    prior.rooted.syncTrace mono ordered queues index delivered encode pushed
-    (fun x hx => (learnedVote_iff _ _ _).mpr (received x hx)) physical
+  let finished := fun k => (queues k).finishFlight (flight k)
+  have report : ∀ x ∈ acks, memberStore x.keeper = signedStore x ∧
+      Barriers (flight x.keeper) ∧
+      (flight x.keeper).visible[index x.keeper - (queues x.keeper).durable]? =
+        some (encode expected.segment x) ∧
+      learned (finished x.keeper) (index x.keeper + 1) (delivered x.keeper) =
+        some (index x.keeper + 1) := by
+    intro x hx
+    obtain ⟨staged, active, moved⟩ := detached x hx
+    apply (pushed x hx).reported_body (g := flight x.keeper) staged active moved
+    rw [selected] at hx
+    exact (List.mem_filter.mp hx).2
+  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit (s := a) v inj prior.tenure
+    prior.rooted.syncTrace mono ordered (by
+      intro x hx
+      obtain ⟨store, bars, body, _⟩ := report x hx
+      obtain ⟨bound, chain⟩ := physical x hx store bars body
+      have base := v.atInRange
+      have span := v.lastEq
+      have size := v.nonempty
+      have last := v.sealLast
+      have lower : v.gen.base ≤ x.accepted := by
+        rcases v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1 with ⟨eq, _⟩ | ⟨lt, _⟩ <;> omega
+      obtain ⟨t, sync, _⟩ := (prior.rooted.syncTrace.invariant inj).aacc_has_sync
+        expected.segment v.gen x.keeper x.accepted v.hasGen lower bound
+      exact ⟨t, by rw [chain]; exact sync⟩)
   have nonempty := ev.nonempty
   have last := ev.lastEq
   obtain ⟨ti, origin⟩ := (ev.toOperationAckBinding expected.lastPos (by omega) (Nat.le_refl _)).installed inj

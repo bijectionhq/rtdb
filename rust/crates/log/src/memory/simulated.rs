@@ -43,15 +43,18 @@ pub struct AppendCut {
 
 impl AppendCut {
     /// Offset in the original wire batch, even when the Accepted frame
-    /// contains only its new suffix. The caller still opens the commitment
-    /// against the seal and joins the original member and segment.
+    /// contains only its new suffix. Bind the wire vector to the seal from
+    /// the moved group before exporting any local observation.
     pub fn synced_offset(&self, position: Lsn) -> Option<usize> {
         let ticket = self.ticket.as_ref()?;
-        if self.hit != Some(SimWalCut::AfterSync) || position < ticket.first_new {
+        if self.hit != Some(SimWalCut::AfterSync)
+            || !ticket.synced_member(&self.member, self.segment, &self.seal, position)
+            || self.seal.previous_last.0.checked_add(1) != Some(self.first.0)
+            || !self.seal.matches_plain_commits(self.commitments.iter().copied())
+        {
             return None;
         }
-        let offset = usize::try_from(position.0.checked_sub(self.first.0)?).ok()?;
-        (offset < self.commitments.len() && self.seal.holds(position)).then_some(offset)
+        usize::try_from(position.0.checked_sub(self.first.0)?).ok()
     }
 }
 
