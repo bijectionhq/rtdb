@@ -104,6 +104,29 @@ theorem Selected.cold (h : Selected run src xs) (e : NativeControl.Encoding V)
     kept rfl present opened links parsed]
   exact h.restart tail
 
+/-- In the typed surviving slice the reader cannot open even the final
+covered control. Its empty remainder and the full historical result agree
+at fifteen without a supplied reader answer or a fresh catalog retry. -/
+theorem Selected.trimmed (h : Selected run src xs) (e : NativeControl.Encoding V)
+    (same : run.codec = NativeControl.codec e)
+    (openFrame : Nat → Slot V → Option (FrameCoordinates × Core.Framed V))
+    (auth : ∀ n, 12 ≤ n → n ≤ 15 → ∀ f, run.input.suffix n = some f →
+      openFrame n (some f) = some (HistoryA.basis.coordinates, f)) :
+    let c := NativeReplay.surviving run
+    let s := image run.input.oldDigest run.input.file xs
+    let base := (s.material, directory s.receipts)
+    (∀ f : Core.Framed V, f.pos ≤ 11 → c.openEntry f = none) ∧
+    (ResidualReplay.readPage HistoryA.basis openFrame (c.reader (A := A) e) linkedA
+      11 11 15 51 53 (output run.input.file) (lastFour run)).bind
+      (fun rest => replay src base [rest]) = some base ∧
+    full src (xs ++ [four run.input.file]) = some base := by
+  intro c s base
+  have historical : full src (xs ++ [four run.input.file]) = some base :=
+    (h.restart []).symm
+  exact ⟨(NativeReplay.trimmed (A := A) run e same).2,
+    (h.cold e same c (NativeReplay.surviving_faithful run e same)
+      11 (Nat.le_refl _) openFrame auth []).trans historical, historical⟩
+
 end
 
 end RTDB.System.Multi.Incorporation
