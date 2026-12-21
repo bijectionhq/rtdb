@@ -457,6 +457,12 @@ invariant EncoderIdentity {
 -- A roll or a fenced writer's self-seal installs a Hot segment and keeps the epoch, and an annex write advances the head version and installs nothing, so neither begins a tenure (log.allium HeldSeatAnswersOnlyForItsTenure). Its owner is the placement of the first install.
 -- The roll partition is a parameter of the export, not a premise (P4-11-tenure-binding); the genesis writer_binding names the node, which a restarted or duplicate process shares, so it authenticates the writer key and identifies no tenure.
 -- claimed(owner, epoch, cover): a sealTo to Hot or a wake installed the tenure's first segment at base cover + 1.
+-- Compose.SuccessorClaim.issue attaches the live node and boot, database, observed guard and allocated proposal to the request.
+-- A routed proposal used by an emitted append identifies the same earlier claim turn (Discharge.append_origin).
+-- Its reply requires the current ballot and an observation for that session, and requests ledger installation only.
+-- The installation CAS consumes no log position.
+-- A separately replayed claim control at base is visible in the Compose history and does not increase the opener's cover.
+-- No encoding correspondence between that control and writer/src/pipeline/seat.rs open_writer's FirstRecord::Boundary is assumed.
 -- opened: claimed and installed.
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
 -- acknowledged: effective and Acked (a writer fact of Step.commit). Acknowledged is not durable: durability is PrefixDurable, which a declared loss bounds at its lost end.

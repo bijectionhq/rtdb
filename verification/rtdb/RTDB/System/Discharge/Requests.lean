@@ -224,4 +224,34 @@ theorem required_claim_once (run : Run (machine backend)) {earlier later : Nat}
   · exact same
   · exact (required_claim_once_in_order run backward last first).elim
 
+/-- A routed claim carrying the append's proposal identifies the very turn
+that supplied its ballot, even when other sessions have outstanding work.
+The routing time itself need not precede the append by provenance alone. -/
+theorem append_origin (run : Run (machine backend)) {sent routed : Nat}
+    {db target : DatabaseId} {issuer claimant : SessionId} {epoch position proposal claimed : Nat}
+    {guard : Writer.Guard} {digest : Core.Digest}
+    (append : Emits (run.state sent) (run.action sent)
+      ⟨db, issuer, .append epoch position proposal digest⟩)
+    (required : RequiredAt run routed ⟨target, claimant, .claim claimed guard proposal⟩) :
+    db = target ∧ issuer = claimant ∧ epoch = claimed ∧
+      ∃ source < sent, source < routed ∧
+        Emits (run.state source) (run.action source) ⟨db, issuer, .claim epoch guard proposal⟩ ∧
+        ∀ other, RequiredAt run other ⟨target, claimant, .claim claimed guard proposal⟩ →
+          other = routed := by
+  obtain ⟨source, earlier, actualGuard, issued⟩ := append_follows_claim run append
+  obtain ⟨origin, before, logged⟩ := required.origin
+  obtain ⟨same, request⟩ := claim_proposal_unique run issued logged
+  subst origin
+  cases request
+  exact ⟨rfl, rfl, rfl, source, earlier, before, issued, fun _ other => required_claim_once run other required⟩
+
+theorem old_boot_cannot_supply (run : Run (machine backend)) {sent routed : Nat}
+    {db : DatabaseId} {node : NodeId} {boot epoch position proposal claimed : Nat}
+    {guard : Writer.Guard} {digest : Core.Digest}
+    (append : Emits (run.state sent) (run.action sent)
+      ⟨db, ⟨node, boot + 1⟩, .append epoch position proposal digest⟩) :
+    ¬ RequiredAt run routed ⟨db, ⟨node, boot⟩, .claim claimed guard proposal⟩ := by
+  intro required
+  exact Nat.succ_ne_self boot (congrArg SessionId.boot (append_origin run append required).2.1)
+
 end RTDB.System.Discharge

@@ -250,4 +250,62 @@ theorem append_follows_claim {Value : Type} {backend : Backend Value} (run : Run
       exact ballot_previously_claimed run live (Database.Command.append_ballot submitted)
   | _ => simp [emitted, action] at issued
 
+namespace SuccessorClaim
+
+variable {V : Type} {backend : Backend V} {s : State backend}
+  {db : DatabaseId} {id : SessionId} {apps : DatabaseId → Database.Replica}
+
+/-- The allocator supplies the proposal, while the follower's observation supplies
+the predecessor version. Neither is chosen by the log transition. -/
+theorem issue {v a : Nat} (guard : Writer.Guard)
+    (live : s.nodes id.node = .running id.boot apps)
+    (follower : (apps db).writer = ⟨.follower, v, a⟩)
+    (room : v < 2 ^ 64 - 1) (ticket : s.nextProposal ≤ maxProposal) :
+    let cmd := Database.Command.claim guard none
+    let req := Request.mk db id (.claim (v + 1) guard s.nextProposal)
+    let t := s.applyCommand db id apps cmd
+    Next s (.replica db id.node cmd) t ∧ emitted s (.replica db id.node cmd) = [req] ∧
+      t.pending = s.pending ++ [req] ∧ t.nextProposal = s.nextProposal + 1 ∧
+      (cmd.step (apps db) s.nextProposal).1.ballot = some ⟨v + 1, s.nextProposal⟩ ∧
+      (cmd.step (apps db) s.nextProposal).1.writer = ⟨.claiming (v + 1) none a, v + 1, a⟩ := by
+  refine ⟨.replica live trivial (fun _ => ticket), ?_⟩
+  simp [emitted, live, State.applyCommand, Database.Command.step, Database.Command.event,
+    follower, Writer.Session.step, Writer.Session.nextEpoch, room, Database.Command.logRequest,
+    Request.Kind.opens, Request.Kind.ticket]
+
+theorem route {action : backend.Action} {log : backend.State} {epoch p : Nat} {guard : Writer.Guard}
+    (pending : s.pending = [⟨db, id, .claim epoch guard p⟩])
+    (step : backend.machine.next s.log action log)
+    (demand : backend.requires s.log action log = [⟨db, id, .claim epoch guard p⟩]) :
+    Next s (.log action) { s with log, pending := [] } := by
+  apply Next.log step
+  simp [pending, demand, Request.consume]
+
+/-- Admission requests ledger installation. It grants no append or serve effect. -/
+theorem accept {epoch a cover proposal : Nat}
+    (live : s.nodes id.node = .running id.boot apps)
+    (waiting : (apps db).writer = ⟨.claiming epoch none a, epoch, a⟩)
+    (ballot : (apps db).ballot = some ⟨epoch, proposal⟩) (covered : a ≤ cover)
+    (observed : (backend.journal s.log db).observed id (.claimed epoch cover proposal)) :
+    let cmd := Database.Command.reply (.claimed epoch cover proposal)
+    Next s (.replica db id.node cmd) (s.applyCommand db id apps cmd) ∧
+      (cmd.step (apps db) s.nextProposal).1.writer = ⟨.install epoch cover, epoch, a⟩ ∧
+      (cmd.step (apps db) s.nextProposal).1.ballot = some ⟨epoch, proposal⟩ ∧
+      cmd.effects (apps db) = [.ledgerInstall epoch] := by
+  refine ⟨.replica live ⟨ballot, observed⟩ ?_, ?_⟩ <;>
+    simp [Database.Command.step, Database.Command.effects, Database.Command.event,
+      Database.Observation.event, waiting, Writer.Session.step, Writer.Session.claimAdmission,
+      Writer.Session.handoffOk, Nat.not_lt.mpr covered, Database.Command.logRequest, ballot]
+
+theorem reply_requires_origin {journal : Database.Journal V} {ledger : Option Ledger}
+    {replica : Database.Replica} {epoch cover p : Nat}
+    (active : replica.ballot = some ⟨epoch, p⟩) :
+    (∀ q, q ≠ p → ¬ (Database.Command.reply (.claimed epoch cover q)).allows journal ledger id replica) ∧
+    (¬ journal.observed id (.claimed epoch cover p) →
+      ¬ (Database.Command.reply (.claimed epoch cover p)).allows journal ledger id replica) := by
+  refine ⟨fun q different allowed => different ?_, fun missing allowed => missing allowed.2⟩
+  exact congrArg ClaimTicket.proposal (Option.some.inj (allowed.1.symm.trans active))
+
+end SuccessorClaim
+
 end RTDB.System.Compose
