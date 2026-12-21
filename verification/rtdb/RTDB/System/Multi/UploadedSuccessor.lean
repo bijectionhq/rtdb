@@ -120,6 +120,30 @@ theorem transfer_iff (h : Decoded x)
     RegisterObservation.selected x h resolve bound
   exact ⟨fun ht => (rule.mp ht).2, fun mem => rule.mpr ⟨selected, mem⟩⟩
 
+/-- put_root_object_leased samples last_masking before certification.
+Only its clipping at the frozen tip is visible. This sample is independent
+of erase-ledger refresh. A projected section cannot attest the original
+sample, full RootPublish equality or standalone native entry framing. -/
+theorem mask_sample {d : RootDisk Nat (List R) (Header (List R))}
+    (transfer : Transfer d policy x.digest noRoot x.candidate x.object)
+    (sample : Nat) :
+    (d.1.map (fun ref => ref.lastMasking) = some (min sample 11) ∧
+      (lookup d x.candidate.ref).map (fun got => got.bytes.mask) = some (min sample 11) ↔
+      min x.mark 11 = min sample 11) ∧
+    (min x.mark 11 ≠ min sample 11 →
+      ∀ other : RootWitness Nat (List R), other.ref.lastMasking = min sample 11 →
+        ¬ RootWitness.Completed policy x.digest noRoot other x.object.witness
+          x.object.loss x.object.fetch) := by
+  have pointer := ((selected_iff _ _ _ _).mp transfer.selected).1
+  constructor
+  · rw [pointer, transfer.lookup_exact.1]
+    change (some (min x.mark 11) = some (min sample 11) ∧
+      some (min x.mark 11) = some (min sample 11)) ↔ _
+    simp
+  · intro changed other sampled
+    exact transfer.reject_scope (.inr (.inl (fun eq => changed (eq.symm.trans sampled))))
+
+
 /-- Same selected header, same pages, same required file upload. Vary only
 completed file deliveries. The decoder sees bytes from the fresh receiver.
 Page survival and the physical hold are independent of root transfer. -/
