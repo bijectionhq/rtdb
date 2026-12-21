@@ -11,11 +11,64 @@ pub mod varint;
 pub mod submessage;
 #[path = "../../../rust/crates/history/src/entry/wire.rs"]
 mod wire;
+#[path = "../../../rust/crates/history/src/entry/placement.rs"]
+mod placement;
 
+use placement::{Entry, admitted, admitted_join, admitted_side, concatenated, lookup, on_side};
 use schema::{Framed, Mismatch, SchemaId};
 use vstd::prelude::*;
 
 verus! {
+
+// Arbitrary input, including absent keys and repeated names in the selector.
+fn placed(entry: Entry, names: &[&str], key: &str, Ghost(accepts): Ghost<spec_fn(Seq<char>) -> bool>) {
+    let (a, b) = entry.split(names);
+    proof {
+        on_side(entry.frames(), names@, false, key@);
+        on_side(entry.frames(), names@, true, key@);
+        if admitted(entry.frames(), accepts) {
+            admitted_side(entry.frames(), names@, false, accepts);
+            admitted_side(entry.frames(), names@, true, accepts);
+            admitted_join(a.frames(), b.frames(), names@, accepts);
+        }
+        concatenated(a.frames(), b.frames(), key@);
+    }
+    let Some(joined) = a.join(b, names) else { assert(false); return; };
+    assert(admitted(entry.frames(), accepts) ==> admitted(joined.frames(), accepts));
+    assert(lookup(joined.frames(), key@) == lookup(entry.frames(), key@));
+    let answer = joined.section(key);
+    assert(match answer {
+        Some(f) => lookup(entry.frames(), key@) == Some(*f),
+        None => lookup(entry.frames(), key@) == None,
+    });
+}
+
+// Independent pages can be supplied by storage. Check both the
+// refusal condition and the answer for every family on success.
+fn joined(a: Entry, b: Entry, names: &[&str], key: &str, Ghost(accepts): Ghost<spec_fn(Seq<char>) -> bool>) {
+    let Some(joined) = a.join(b, names) else {
+        assert(!placement::placed(a.frames(), names@, false) || !placement::placed(b.frames(), names@, true));
+        return;
+    };
+    proof {
+        concatenated(a.frames(), b.frames(), key@);
+        if placement::member(key@, names@) {
+            placement::excluded(a.frames(), names@, false, key@);
+        } else {
+            placement::excluded(b.frames(), names@, true, key@);
+        }
+        if admitted(a.frames(), accepts) && admitted(b.frames(), accepts) {
+            admitted_join(a.frames(), b.frames(), names@, accepts);
+            assert(admitted(joined.frames(), accepts));
+        }
+    }
+    let ghost source = if placement::member(key@, names@) { b.frames() } else { a.frames() };
+    let answer = joined.section(key);
+    assert(match answer {
+        Some(f) => lookup(source, key@) == Some(*f),
+        None => lookup(source, key@) == None,
+    });
+}
 
 fn gate(family: String, id: [u8; 32], payload: Vec<u8>, requested: &str, wanted: [u8; 32]) {
     let frame = Framed::from_parts(family, SchemaId(id), payload);

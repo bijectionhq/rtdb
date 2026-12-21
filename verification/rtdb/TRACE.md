@@ -1395,7 +1395,14 @@ The section body takes 38–56 bytes beyond the name and payload.
 The wrapped section takes 40–67 beyond them and exactly 41 total at a one-byte family with empty payload.
 The [history caller](../../rust/crates/history/src/entry.rs) delegates name decoding to the standard library and disallows empty, retired and duplicate names.
 The [continuing log reader](../../rust/crates/tx/src/log_entry.rs) and [checkpoint reader](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) use this same decoder.
-The caller's UTF-8 conversion, section admission and placement, successful allocations and authenticated total length remain separate obligations.
+[Entry placement](../../rust/crates/history/src/entry/placement.rs) splits by membership in the supplied list of names, preserving both relative orders and the sum of section counts.
+`placed` checks the production split, join and lookup together.
+Every lookup returns the same first matching frame, including its schema and payload, or the same absence.
+`joined` checks independent pages, refusing exactly when one or more sections land on the wrong side.
+The pages preserve uniqueness and any per-family admission predicate through both operations.
+This permits the [page caller](../../rust/crates/fold-persisted/src/catalog/pages/root.rs) to move sections and skip a repeated set scan.
+Cross-page order is intentionally absent after the join.
+The caller's UTF-8 conversion, initial section admission, choice of names and top page presence, successful allocations and authenticated total length remain separate obligations.
 The shared parser catches an incomplete field, while dropping a whole section can leave another valid entry.
 
 Verus `varint` checks the [shared unsigned field reader and writer](../../rust/crates/value/src/varint.rs).

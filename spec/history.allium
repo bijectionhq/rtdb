@@ -1244,6 +1244,10 @@ rule RaiseFloor {
         raised.catalog_floor_micros = raised.raised_time_micros
 }
 
+-- A head checkpoint splits register sections by family, moving named families to the schema page and keeping all others on the top page.
+-- Each page preserves its relative order.
+-- Joining checks both placements and recovers the exact lookup result for every family, including absence, schema identity and body.
+-- The two pages do not record how the original sections interleaved across pages.
 -- Continuing records and register checkpoints decode the same canonical ordered history entry.
 -- Each section requires one UTF-8 family name, one 32-byte schema identity and one payload in that order.
 -- A present empty payload is distinct from a missing payload.

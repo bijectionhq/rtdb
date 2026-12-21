@@ -3,16 +3,14 @@ use std::collections::BTreeSet;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
+mod placement;
 mod wire;
+
+pub use placement::Entry;
 
 use crate::schemas::{ENTRY_ID, ENTRY_NAME};
 
 pub type Section = Framed;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Entry {
-    sections: Vec<Section>,
-}
 
 impl Entry {
     pub fn new(sections: Vec<Section>) -> Result<Self> {
@@ -36,14 +34,6 @@ impl Entry {
 
     pub fn single<T: Schema>(value: &T) -> Result<Self> {
         Self::new(vec![Framed::encode(value)?])
-    }
-
-    pub fn sections(&self) -> &[Section] { &self.sections }
-
-    pub fn is_empty(&self) -> bool { self.sections.is_empty() }
-
-    pub fn section(&self, family: &str) -> Option<&Section> {
-        self.sections.iter().find(|section| section.family() == family)
     }
 
     pub fn decode_section<T: Schema>(&self) -> Result<Option<T>> {
@@ -90,6 +80,40 @@ mod tests {
         let frame = Framed::encode(&entry).unwrap();
         assert_eq!(frame.decode::<Entry>().unwrap(), entry);
         assert_eq!(Entry::try_decode(&[]).unwrap(), Entry::default());
+    }
+
+    #[test]
+    fn register_pages_move_payloads_and_preserve_every_lookup() {
+        let sections: Vec<_> = ["named-1", "other-1", "other-2", "named-2"].into_iter().enumerate()
+            .map(|(i, name)| Section::from_parts(name.into(), SchemaId([i as u8; 32]), vec![i as u8; 8])).collect();
+        let pointers: Vec<_> = sections.iter().map(|section| section.bytes().as_ptr()).collect();
+        let entry = Entry::new(sections).unwrap();
+        let original = entry.clone();
+        let names = ["named-2", "named-1"];
+        let (other, named) = entry.split(&names);
+        assert_eq!(other.sections(), &original.sections()[1..3]);
+        assert_eq!(named.sections(), &[original.sections()[0].clone(), original.sections()[3].clone()]);
+        let joined = other.join(named, &names).unwrap();
+        assert_ne!(joined, original);
+        for (i, section) in original.sections().iter().enumerate() {
+            let actual = joined.section(section.family()).unwrap();
+            assert_eq!(actual, section);
+            assert_eq!(actual.bytes().as_ptr(), pointers[i]);
+        }
+        assert_eq!(joined.section("absent"), None);
+    }
+
+    #[test]
+    fn register_pages_require_disjoint_placement_even_when_one_page_is_empty() {
+        let named = Entry::new(vec![section("A")]).unwrap();
+        let other = Entry::new(vec![section("B")]).unwrap();
+        let names = ["A"];
+        assert!(named.clone().join(Entry::default(), &names).is_none());
+        assert!(Entry::default().join(other.clone(), &names).is_none());
+        assert!(named.clone().join(named.clone(), &names).is_none());
+        assert_eq!(Entry::default().join(named.clone(), &names), Some(named));
+        assert_eq!(other.clone().join(Entry::default(), &names), Some(other));
+        assert_eq!(Entry::default().split(&names), (Entry::default(), Entry::default()));
     }
 
     #[test]

@@ -24,7 +24,7 @@ use super::{
 };
 use super::retained::SplitSide;
 use rtdb_value::schema::Schema;
-use rtdb_history::{Entry, Section};
+use rtdb_history::Entry;
 use rtdb_catalog::NoSuccessors;
 use crate::HeadExtension;
 use rtdb_history::admission::SchemaInventory;
@@ -167,15 +167,14 @@ impl RootImage {
     }
 
     fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
-        let (named, valueless): (Vec<Section>, Vec<Section>) = snapshots.sections().iter().cloned()
-            .partition(|section| IndexHead::is_named_snapshot(section.family()));
-        let named = Entry::new(named)?.encode()?;
+        let (valueless, named) = snapshots.split(IndexHead::NAMED_SNAPSHOTS);
+        let named = named.encode()?;
         if *self.schema_page.registers != named {
             self.schema_page.registers = Arc::new(named);
         }
         // Publication can prune the live registry even when the head registers are unchanged.
         self.rename_schema(schema);
-        let bytes = Entry::new(valueless)?.encode()?;
+        let bytes = valueless.encode()?;
         self.census = self.census.clone().revised(head.census_fold().rows(), self)?;
         if *self.head.bytes == bytes { return Ok(()); }
         let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
@@ -213,12 +212,8 @@ fn head_sections(head: &HeadImage, schema: &SchemaImage) -> Result<Option<Entry>
     if head.bytes.is_empty() { return Ok(None); }
     let valueless = Entry::try_decode(&head.bytes)?;
     let named = Entry::try_decode(&schema.registers)?;
-    if valueless.sections().iter().any(|section| IndexHead::is_named_snapshot(section.family()))
-        || named.sections().iter().any(|section| !IndexHead::is_named_snapshot(section.family()))
-    {
-        return Err(corrupt("A root image keeps a register snapshot on the wrong page"));
-    }
-    Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect()).map(Some)
+    valueless.join(named, IndexHead::NAMED_SNAPSHOTS).map(Some)
+        .ok_or_else(|| corrupt("A root image keeps a register snapshot on the wrong page"))
 }
 
 

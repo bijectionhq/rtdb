@@ -1,5 +1,5 @@
 {
-  "summary": "Prove exact ordered section encoding, canonical field admission, storage bounds and the family-first schema decision.",
+  "summary": "Prove ordered section encoding, canonical field admission, storage bounds, family and schema decisions, and lookup-preserving page placement.",
   "caller_sources": [
     "rust/crates/value/src/schema.rs",
     "rust/crates/history/src/entry.rs",
@@ -44,9 +44,125 @@
     "proof::wire::restore": "rust/crates/history/src/entry/wire.rs",
     "proof::wire::decode": "rust/crates/history/src/entry/wire.rs",
     "proof::reopen": "verification/verus/entry/proof.rs",
-    "proof::reencode": "verification/verus/entry/proof.rs"
+    "proof::reencode": "verification/verus/entry/proof.rs",
+    "proof::placement::concatenated": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::on_side": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::admitted_side": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::excluded": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::admitted_join": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::listed": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::sections": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::is_empty": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::section": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::on_page": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::split": "rust/crates/history/src/entry/placement.rs",
+    "proof::placement::Entry::join": "rust/crates/history/src/entry/placement.rs",
+    "proof::placed": "verification/verus/entry/proof.rs",
+    "proof::joined": "verification/verus/entry/proof.rs"
   },
   "controls": {
+    "lost_name": {
+      "defect": "Ignore the exact listed family.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if names[i] == key { return true; }",
+          "replace": "if names[i] == key { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "misroute": {
+      "defect": "Place a named register on the top page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "if listed(frame.family(), names) {",
+          "replace": "if !listed(frame.family(), names) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "split",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "wrong_page": {
+      "defect": "Accept a schema page whose families belong on the top page.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "!named.on_page(names, true)",
+          "replace": "!named.on_page(names, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_page": {
+      "defect": "Drop the schema registers when assembling a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "self.sections.append(&mut named.sections);",
+          "replace": "let _ = &mut named.sections;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_lookup": {
+      "defect": "Suppress a present family when opening a register.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "find": "return Some(f);",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/placement.rs",
+          "function": "section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_list": {
+      "defect": "Change the outer entry tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "find": "submessage::append(out, SECTION, &section);",
+          "replace": "submessage::append(out, SCHEMA, &section);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/entry/wire.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_frame": {
       "defect": "Forget a completed section while advancing the decoded count.",
       "mutate": [
@@ -168,23 +284,6 @@
           "file": "rust/crates/history/src/entry/wire.rs",
           "function": "append",
           "category": "assertion failed"
-        }
-      ]
-    },
-    "wrong_list": {
-      "defect": "Change the outer entry tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "find": "submessage::append(out, SECTION, &section);",
-          "replace": "submessage::append(out, SCHEMA, &section);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/entry/wire.rs",
-          "function": "append",
-          "category": "postcondition not satisfied"
         }
       ]
     },
