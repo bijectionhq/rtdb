@@ -2257,8 +2257,8 @@ rust/crates/session/src/connection/write_retry.rs	segment_boundary	verus	keep	r-
 rust/crates/cell/src/lifecycle/seats/physical.rs	segment_boundary	verus	keep	r-w2-fold	Caller checks the observed seat and receipt identity around the same status rule	design	active
 verification/verus/segment_boundary/area.json	-	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
 verification/verus/segment_boundary/area.json	segment_boundary	verus	keep	r-w2-fold	Live boundary selection and replay	design	active
-verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Exact boundary version and local key recovery	design	active
-verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/laws.rs	-	verus	keep	r-w2-fold	Sharp transaction position budget, exact boundary version and local key recovery	design	active
+verification/verus/segment_boundary/laws.rs	segment_boundary	verus	keep	r-w2-fold	Sharp transaction position budget, exact boundary version and local key recovery	design	active
 verification/verus/segment_boundary/proof.rs	-	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/segment_boundary/proof.rs	segment_boundary	verus	keep	r-w2-fold	Live boundary proof harness	design	active
 verification/verus/section_status/area.json	-	verus	keep	r-w4-query	RTDB.Read.SectionStatus	design	active

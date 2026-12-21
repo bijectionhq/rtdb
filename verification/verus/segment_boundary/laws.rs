@@ -207,13 +207,89 @@ pub fn version_not_time(position: i64, written_time: Timestamp, local_time: Time
 proof fn room(start: BatchClock, first: TransactionKey, orders: Seq<BatchOrder>, n: int)
     requires start.marks().1 == Some(first), start.accepted(orders, n),
     ensures start.head_at(orders, n) matches Some(last) &&
-        first.tx_id.0 + n <= last.tx_id.0 && first.system_time.0 <= last.system_time.0,
+        first.tx_id.0 + n <= last.tx_id.0 && first.system_time.0 <= last.system_time.0 &&
+        (forall|i: int| 0 <= i < n ==>
+            first.tx_id.0 + i + 1 <= #[trigger] orders[i].pair().1.tx_id.0 <= last.tx_id.0 - (n - i - 1)),
     decreases n,
 {
     if n > 0 {
         assert(start.refusal(orders, n - 1) == None);
         room(start, first, orders, n - 1);
+        let last = orders[n - 1].pair().1;
+        assert forall|i: int| 0 <= i < n implies
+            first.tx_id.0 + i + 1 <= #[trigger] orders[i].pair().1.tx_id.0 <= last.tx_id.0 - (n - i - 1)
+        by {
+            if i < n - 1 {
+                let prior = start.head_at(orders, n - 1)->Some_0;
+                assert(orders[i].pair().1.tx_id.0 <= prior.tx_id.0 - (n - i - 2));
+            }
+        }
     }
+}
+
+// The interval bound is attainable for every length, even when the time
+// never advances. This is a bound on logical positions only. Allocation
+// and table capacity are separate obligations.
+pub fn tight_capacity(first: TransactionKey, n: usize, extra: TransactionKey)
+    requires first.tx_id.0 >= 0, first.tx_id.0 + n <= i64::MAX,
+{
+    let start = crate::boundary::opened(Some(first));
+    let mut group = Vec::<BatchOrder>::new();
+    let mut last = first;
+    let mut i = 0usize;
+    while i < n
+        invariant
+            first.tx_id.0 >= 0,
+            first.tx_id.0 + n <= i64::MAX,
+            i <= n,
+            group@.len() == i,
+            start.marks() == (Some(first), Some(first)),
+            start.accepted(group@, i as int),
+            start.head_at(group@, i as int) == Some(last),
+            last.tx_id.0 == first.tx_id.0 + i,
+            last.system_time == first.system_time,
+        decreases n - i,
+    {
+        let next = TransactionKey {
+            tx_id: TxId(last.tx_id.0 + 1),
+            system_time: first.system_time,
+        };
+        let order = stage(Some(last), next).unwrap();
+        let ghost prior = group@;
+        group.push(order);
+        assert forall|j: int| 0 <= j <= i implies {
+            &&& #[trigger] start.refusal(group@, j) == None
+            &&& start.head_at(group@, j) matches Some(key) ==>
+                key.tx_id.0 < group@[j].pair().1.tx_id.0 &&
+                key.system_time.0 <= group@[j].pair().1.system_time.0
+        } by {
+            assert(start.head_at(group@, j) == start.head_at(prior, j));
+            if j < i { assert(start.refusal(prior, j) == None); }
+        }
+        last = next;
+        i += 1;
+    }
+    let read = |o: &BatchOrder| -> (v: BatchOrder) ensures v == *o, { *o };
+    let result = #[verus_spec(with Ghost(group@))] start.group(group.as_slice(), read);
+    if let Err(error) = result {
+        proof {
+            let j = choose |j: int| 0 <= j < group@.len() && start.accepted(group@, j)
+                && #[trigger] start.refusal(group@, j) == Some(error);
+            assert(start.refusal(group@, j) == None);
+        }
+        assert(false);
+        return;
+    }
+    let (after, positions) = result.ok().unwrap();
+    let latest = after.latest().unwrap();
+    assert(latest == last);
+    assert(latest.tx_id.0 == first.tx_id.0 + n && latest.system_time == first.system_time);
+    proof { room(start, first, group@, n as int); }
+    assert forall|j: int| 0 <= j < n implies #[trigger] positions@[j] == first.tx_id.0 + j + 1 by {
+        assert(positions@[j] == group@[j].pair().1.tx_id.0);
+    }
+    let extension = stage(Some(latest), extra);
+    assert(first.tx_id.0 + n == i64::MAX ==> extension == None);
 }
 
 // Absorbing the earlier cut cannot move the first invalid link in a group.
@@ -289,6 +365,14 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
                 let latest = resumed.latest().unwrap();
                 assert(first.tx_id.0 + writes@.len() <= latest.tx_id.0);
                 assert(first.system_time.0 <= latest.system_time.0);
+                assert forall|i: int| 0 <= i < left@.len() implies
+                    first.tx_id.0 + i + 1 <= #[trigger] left@[i] <= latest.tx_id.0 - (left@.len() - i - 1)
+                by {
+                    assert(left@[i] == orders[i].pair().1.tx_id.0);
+                }
+                assert(left@[left@.len() - 1] == latest.tx_id.0);
+                assert((latest.tx_id.0 == first.tx_id.0 + left@.len()) ==
+                    (forall|i: int| 0 <= i < left@.len() ==> #[trigger] left@[i] == first.tx_id.0 + i + 1));
                 assert(written == version && version == Some(Version(latest.tx_id.0 as u64)));
                 assert(observed == Some(Some(latest)));
                 let final_clock = resumed.absorb(latest).unwrap();

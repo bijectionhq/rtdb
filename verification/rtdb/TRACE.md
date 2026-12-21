@@ -1114,7 +1114,11 @@ Its contract requires the caller to project the stored order of each write.
 Both executions report the same first failing link or return identical positions and the same completed head.
 An empty group leaves an empty boundary after absorption.
 Every successful nonempty group selects the same final key, rejects the earlier version and yields an empty boundary once the last key is absorbed.
-`room` proves the final transaction position exceeds the starting position by at least the number of successful stages.
+For a successful group of length `n` between positions `p` and `q`, `room` bounds its assignment at each index `i` between `p + i + 1` and `q - (n - i - 1)`.
+Consequently the group consumes exactly `n` positions if and only if every assignment is contiguous.
+For every representable length up to `i64::MAX - p` from a nonnegative head, `tight_capacity` constructs adjacent orders at constant time and calls the production group loop.
+It reaches `p + n` and proves that no further key can be staged at the signed limit.
+This bound counts transaction identifiers only.
 The production table edits, allocation and transfer of the checked positions into the batch indexes remain caller obligations.
 `BatchClock::select` compares the absorbed and latest transaction identifiers directly.
 `Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.

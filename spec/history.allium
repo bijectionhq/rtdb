@@ -110,6 +110,9 @@
 -- Group application checks all links and produces one position per staged write in input order before modifying tables.
 -- Absorbing the previous cut first leaves every assigned position and the first rejected link unchanged.
 -- Each accepted write consumes at least one version position, including a receipt-only batch.
+-- A group of n writes consumes exactly n positions if and only if every assigned position is consecutive.
+-- A constant transaction time permits adjacent assignments through the last signed position.
+-- At that position no transaction key can advance further.
 -- Replay requires the exact optional version and retains the selected key's local system time.
 -- An own cut records the nonnegative version of the completed live head.
 -- Replaying an unpublished own cut requires that same version and retains the matching local key, including its system time.

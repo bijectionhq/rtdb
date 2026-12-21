@@ -64,6 +64,7 @@
     "proof::boundary::BatchOrder::same": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::version_not_time": "verification/verus/segment_boundary/laws.rs",
     "proof::boundary::BatchClock::group": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::tight_capacity": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::room": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::rejected": "verification/verus/segment_boundary/laws.rs"
   },
@@ -950,6 +951,23 @@
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "group",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "lose_last_position": {
+      "defect": "Reserve the last signed position even when the previous key advances legally.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "if !key.advances(previous) { return None; }",
+          "replace": "if key.tx_id.0 == i64::MAX || !key.advances(previous) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
         }
       ]
     }
