@@ -12,6 +12,7 @@ import RTDB.System.Multi.FrozenPredecessor
 import RTDB.System.Multi.FrozenGroup
 import RTDB.System.Multi.FrozenClock
 import RTDB.System.Multi.FrozenReservation
+import RTDB.System.Multi.GuardedClock
 import RTDB.System.Multi.HistoryA
 import RTDB.System.Multi.PriorWriter
 import RTDB.System.Multi.InterruptedPublication
