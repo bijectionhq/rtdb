@@ -1195,6 +1195,78 @@ theorem Timeline.packet_journal (line : Timeline H d0 key states)
     unfold View.head at cut
     omega
 
+open _root_.Logkeeper.Keeper.DoubleBuffer in
+/-- Scheduled extending pushes, with actual keeper-to-writer delivery.
+X-3 binds each released body to its own authenticated accepted prefix.
+No sync timestamp, writer step or successful recovery is an input. -/
+theorem Timeline.serviced_packet (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)} {clock : Nat → Int}
+    (v : VerifiedBatch H plainHash sealPayload authentic (states i).gen expected inputs batch links acks)
+    (mono : ∀ a b, a ≤ b → clock a ≤ clock b)
+    (ordered : (states i).wcommit expected.segment ≤ expected.lastPos)
+    (queues : Nat → Queue) (index : Nat → Nat)
+    (encode : Nat → SignedAcceptance D → List UInt8)
+    (scheduled : ∀ x ∈ acks, ∃ q n fs,
+      Receipt.Ordered expected.segment (encode expected.segment x) (index x.keeper) q ∧
+      q.failed = false ∧ q.durable < index x.keeper + 1 ∧
+      Service.Trace q n fs (queues x.keeper) ∧
+      (∀ g ∈ fs, Service.Responsive q.origin g) ∧
+      Service.turns q (index x.keeper + 1) ≤ n)
+    (delivered : Nat → Bool) (transport : ∀ x ∈ acks, delivered x.keeper = true)
+    (physical : ∀ x ∈ acks, ∀ start cut g,
+      (start, cut, g) ∈ (queues x.keeper).receipts →
+      g.origin = (queues x.keeper).origin → Barriers g →
+      ∀ k, start ≤ k → k < cut → g.visible[k - start]? = some (encode expected.segment x) →
+        x.accepted ≤ (states i).aacc x.keeper expected.segment ∧
+        x.chain = chainTo H d0 ((states i).log expected.segment) x.accepted) :
+    (states j).gen expected.segment = some v.gen ∧
+    Quorum v.gen.members (acceptingSet acks) ∧
+    (Nonempty (VerifiedAppendEvidence H d0 plainHash sealPayload authentic
+      (states j) (line.prefixAt j).tenure (line.prefixAt j).sync clock
+      expected inputs batch links acks (writerFact (states i) expected acks)) ↔
+      writerFact (states i) expected acks ∈ (states j).facts) ∧
+    ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
+      ∃ h : p - expected.atPos < inputs.length,
+        ((journal (states j)).history[p-1]? =
+          some (sealPayload p (inputs[p - expected.atPos]'h).message) ↔
+          ∀ loss, (states j).lost expected.segment = some loss → p ≤ loss.through) ∧
+        ((journal (states j)).history[p-1]? = none ↔
+          ∃ loss, (states j).lost expected.segment = some loss ∧ loss.through < p) := by
+  let prior := line.prefixAt i
+  obtain ⟨wf, step, ⟨ev⟩⟩ := VerifiedBatch.commit_from_service (s := states i)
+    v inj prior.tenure prior.rooted.syncTrace mono ordered queues index encode scheduled
+    delivered transport (by
+      intro x hx start cut g receipt origin barriers k lo hi body
+      obtain ⟨bound, chain⟩ := physical x hx start cut g receipt origin barriers k lo hi body
+      exact prior.voteSync inj v x hx bound chain)
+  let run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
+  let next : Prefix H d0 key (recordBatch (states i) expected acks) :=
+    ⟨wf, prior.sync, prior.rooted.extend run⟩
+  obtain ⟨recorded, slots⟩ := line.packet_journal inj le collisionFree next ev
+  refine ⟨(line.interval le).steps.keeps_genesis v.hasGen,
+    acceptingSet_quorum v.uniqueKeepers (fun x hx => (v.acceptancesValid x hx).1) v.quorumCount,
+    recorded, ?_⟩
+  intro p lo hi
+  obtain ⟨h, result⟩ := slots p lo hi
+  refine ⟨h, ?_⟩
+  rcases result with ⟨present, bounds⟩ | ⟨loss, lost, short, _, absent⟩
+  · refine ⟨⟨fun _ => bounds, fun _ => present⟩, ?_⟩
+    rw [present]
+    constructor
+    · intro impossible
+      contradiction
+    · rintro ⟨loss, lost, short⟩
+      exact False.elim (Nat.not_lt_of_ge (bounds loss lost) short)
+  · refine ⟨?_, ⟨fun _ => ⟨loss, lost, short⟩, fun _ => absent⟩⟩
+    rw [absent]
+    constructor
+    · intro impossible
+      contradiction
+    · intro bounds
+      exact False.elim (Nat.not_lt_of_ge (bounds loss lost) short)
+
 /-- At every continuation the original roster still defines durability.
 The writer acknowledges only the packet end. Every interior has its own
 sync quorum, even if a subsequent declaration cuts the packet in two.

@@ -33,6 +33,21 @@ theorem one_member_cannot_supply_the_read_quorum :
   unfold Quorum
   decide
 
+open _root_.Logkeeper.Keeper.DoubleBuffer _root_.Logkeeper.Composition in
+theorem serviced_without_delivery {slot sent index q n fs out}
+    (ordered : Receipt.Ordered slot sent index q) (live : q.failed = false)
+    (pending : q.durable < index + 1) (run : Service.Trace q n fs out)
+    (storage : ∀ g ∈ fs, Service.Responsive q.origin g)
+    (budget : Service.turns q (index + 1) ≤ n) :
+    releasedTicket out index sent ∧ learned out (index + 1) false = none ∧
+      learned out (index + 1) true = some (index + 1) := by
+  obtain ⟨finalOrder, observed⟩ := ordered.serviced live pending run storage budget
+  have delivered : learned out (index + 1) true = some (index + 1) := observed true
+  rcases ticket_transfer finalOrder with ⟨_, _, _, waiting⟩ | released
+  · rw [waiting true] at delivered
+    contradiction
+  · exact ⟨released, observed false, delivered⟩
+
 theorem roster_swap_loses_quorum :
     Quorum genesis.members quorum ∧
     ¬ Quorum [0, 3, 2] quorum := by

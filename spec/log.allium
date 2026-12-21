@@ -33,6 +33,8 @@
 -- A later completed head covers the recorded end, but its logical history identifies bytes only through the surviving cut.
 -- Neither a missing settlement read nor a loss verdict releases the retained packet.
 -- A split loss blocks release of the whole verified packet, including when its first position survives.
+-- A scheduled vote needs its ordered push, sufficient responsive worker turns, a matching physical acceptance and keeper-to-writer delivery.
+-- Service does not establish client receipt or an upper wall-clock bound.
 -- The logical journal can already contain the packet before the writer records its fact.
 -- Loss removes exactly the positions beyond its cut from that journal, independently of present read access.
 
