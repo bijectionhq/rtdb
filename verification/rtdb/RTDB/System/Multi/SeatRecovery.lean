@@ -252,6 +252,59 @@ theorem batch_grant_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
     · simp [room, show last + 1 + (n + 1) ≤ wordLimit by omega, Except.toOption, eq_comm]
     · simp [room, show ¬last + 1 + (n + 1) ≤ wordLimit by omega, Except.toOption]
 
+open Writer.Sequencer in
+/-- Raw bounds for a recovered writer to grant a positive batch and
+    advance both counters if every member appends. This does not assume
+    that the application actually admits those decisions. -/
+theorem batch_take_iff {r : Recovery} {basis : StreamBasis} {through n : Nat}
+    {previous : Option Int} {floor : Int} {grants : List Grant} {taken : Home} :
+    (r.admits = true ∧
+      (basis.resume r.head through).bind (fun pair => do
+        let gs ← (grant pair.1 basis ⟨pair.2, previous⟩ .owner
+          (List.replicate (n + 1) (.observed floor false))).toOption
+        let home ← gs.foldlM (took basis) ⟨pair.1, pair.2⟩
+        some (gs, home)) = some (grants, taken)) ↔
+    let start := max through (r.head + basis.offset) + 1
+    let last := start + n
+    ((r.acknowledged ≤ r.head ∧ ∀ endAt, r.installed = some endAt → endAt ≤ r.head) ∧
+     r.prefixEpoch ≤ r.writerEpoch ∧ r.floor ≤ r.acknowledged + 1) ∧
+    last < wordLimit ∧ last + 1 - basis.offset < wordLimit ∧
+    grants = witnessed floor start previous (n + 1) ∧
+    taken = ⟨last, last + 1 - basis.offset⟩ := by
+  dsimp only
+  rw [admits_iff]
+  apply and_congr_right
+  intro _
+  cases resumed : basis.resume r.head through with
+  | none =>
+    have bound := basis.resume_none_iff.mp resumed
+    simp [show ¬ max through (r.head + basis.offset) + 1 + n < wordLimit by unfold wordLimit; omega]
+  | some pair =>
+    obtain ⟨last, next⟩ := pair
+    obtain ⟨stamp, _, aligned⟩ := basis.resume_iff.mp resumed
+    let gs := grant last basis ⟨next, previous⟩ .owner (List.replicate (n + 1) (.observed floor false))
+    have step :
+        (do
+          let xs ← gs.toOption
+          let home ← xs.foldlM (took basis) ⟨last, next⟩
+          some (xs, home)) = some (grants, taken) ↔
+        gs = .ok grants ∧ grants.foldlM (took basis) ⟨last, next⟩ = some taken := by
+      cases gs with
+      | error => simp [Except.toOption]
+      | ok xs =>
+        cases h : xs.foldlM (took basis) (Home.mk last next) <;>
+          simp [Except.toOption, h] <;> grind
+    change (do
+      let xs ← gs.toOption
+      let home ← xs.foldlM (took basis) ⟨last, next⟩
+      some (xs, home)) = some (grants, taken) ↔ _
+    rw [step]
+    unfold gs
+    rw [grant_and_take_iff]
+    simp only [aligned, ← stamp, show last + 1 + (n + 1) ≤ wordLimit ↔ last + 1 + n < wordLimit by omega,
+      show next + (n + 1) = last + 1 + n + 1 - basis.offset by omega]
+    simp
+
 open Writer.Sequencer Core.History.Time in
 /-- Characterize the first ordinary grant after checking recovery and
     resuming. The assigned time may itself be a refusal. -/

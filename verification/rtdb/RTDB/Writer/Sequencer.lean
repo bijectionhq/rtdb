@@ -684,6 +684,53 @@ theorem took_witnessed {b : StreamBasis} {home : Home} {granted : Grant}
     cases checkedAdd home.nextLsn 1 <;> rfl
   · rfl
 
+/-- Folding all one-slot takes needs a *physical* successor, even
+    though granting the batch only needs its inclusive endpoints.
+    This is the cursor transition when each decision stages an append. -/
+theorem witnessed_stage {b : StreamBasis} {next last n : Nat} {floor : Int} {previous : Option Int}
+    (ordered : last < next + b.offset) (space : next + b.offset + (n + 1) ≤ wordLimit) :
+    (witnessed floor (next + b.offset) previous (n + 1)).foldlM (took b) ⟨last, next⟩ =
+      if next + (n + 1) < wordLimit then
+        some ⟨next + b.offset + n, next + (n + 1)⟩
+      else none := by
+  induction n generalizing next last previous with
+  | zero =>
+    have mapped : b.version next = some (next + b.offset) := StreamBasis.version_some
+      (by unfold wordLimit at space; omega)
+    rw [witnessed, List.foldlM_cons, took_witnessed rfl]
+    simp [mapped, checkedAdd, Nat.max_eq_right (Nat.le_of_lt ordered), witnessed]
+  | succ n ih =>
+    have mapped : b.version next = some (next + b.offset) := StreamBasis.version_some
+      (by unfold wordLimit at space; omega)
+    have step := checkedAdd_some (a := next) (b := 1) (by omega)
+    rw [witnessed, List.foldlM_cons, took_witnessed rfl]
+    simp only [mapped, ite_true, step, Option.map_some, Nat.max_eq_right (Nat.le_of_lt ordered),
+      Option.bind_some, Option.bind_eq_bind]
+    rw [show next + b.offset + 1 = next + 1 + b.offset by omega]
+    rw [ih (last := next + b.offset) (next := next + 1) (by omega) (by omega)]
+    rw [show next + 1 + b.offset + n = next + b.offset + (n + 1) by omega,
+      show next + 1 + (n + 1) = next + (n + 1 + 1) by omega]
+
+theorem grant_and_take_iff {b : StreamBasis} {after : Predecessor} {last n : Nat}
+    {floor : Int} {grants : List Grant} {taken : Home} :
+    (grant last b after .owner (List.replicate (n + 1) (.observed floor false)) = .ok grants ∧
+      grants.foldlM (took b) ⟨last, after.nextLsn⟩ = some taken) ↔
+    last < after.nextLsn + b.offset ∧
+    after.nextLsn + b.offset + (n + 1) ≤ wordLimit ∧
+    after.nextLsn + (n + 1) < wordLimit ∧
+    grants = witnessed floor (after.nextLsn + b.offset) after.time (n + 1) ∧
+    taken = ⟨after.nextLsn + b.offset + n, after.nextLsn + (n + 1)⟩ := by
+  rw [witnessed_iff]
+  simp only [Nat.succ_ne_zero, false_or]
+  constructor
+  · rintro ⟨⟨⟨ordered, bound⟩, rfl⟩, stages⟩
+    rw [witnessed_stage ordered bound] at stages
+    split at stages
+    · exact ⟨ordered, bound, by assumption, rfl, (Option.some.inj stages).symm⟩
+    · cases stages
+  · rintro ⟨ordered, bound, room, rfl, rfl⟩
+    exact ⟨⟨⟨ordered, bound⟩, rfl⟩, by rw [witnessed_stage ordered bound, ite_eq_left room]⟩
+
 /-- Taking the grant restores alignment with equality. -/
 theorem took_realigns {coordinates : StreamBasis} {home taken : Home} {granted : Grant}
     (behind : Aligned coordinates home) (grows : granted.version ≤ granted.last)
