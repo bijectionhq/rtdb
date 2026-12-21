@@ -65,7 +65,11 @@ pub(super) async fn with_log_objects(
         Deployment::Local(local) => {
             let controls = super::register_store(bound).await?;
             let root = local.directory.join("logkeeper");
-            let heads = Arc::new(keyhome::FileKeyBucket::new("logkeeper-heads", &root));
+            let heads = Arc::new(keyhome::FileKeyBucket::with_sync_policy(
+                "logkeeper-heads",
+                &root,
+                super::keyhome_sync_policy()?,
+            ));
             let hints = Arc::new(LocalHints(root));
             Ok((controls, heads, hints))
         }

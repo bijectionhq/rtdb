@@ -26,9 +26,10 @@ pub(super) async fn open_domain(bound: &Bound<'_>, domain: StorageDomain) -> Res
     let (primary, secondary, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, Arc<dyn Kms>) = match bound.deployment() {
         Deployment::Local(local) => {
             let path = &local.keys.directory;
+            let sync = super::keyhome_sync_policy()?;
             let kms = keyhome::FileKms::open(path.join("kms.key"), bound.effects().entropy().clone()).map_err(key_home_error)?;
-            (Arc::new(keyhome::FileKeyBucket::new("primary", path.join("primary"))),
-             Arc::new(keyhome::FileKeyBucket::new("secondary", path.join("secondary"))),
+            (Arc::new(keyhome::FileKeyBucket::with_sync_policy("primary", path.join("primary"), sync)),
+             Arc::new(keyhome::FileKeyBucket::with_sync_policy("secondary", path.join("secondary"), sync)),
              Arc::new(kms))
         }
         Deployment::Cloud(cloud) => {

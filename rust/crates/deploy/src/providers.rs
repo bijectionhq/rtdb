@@ -387,6 +387,13 @@ fn apple_sync() -> Result<rtdb_store_fs::AppleSync> {
     rtdb_store_fs::AppleSync::from_setting(std::env::var("RTDB_APPLE_SYNC").ok().as_deref())
 }
 
+pub(self) fn keyhome_sync_policy() -> Result<keyhome::SyncPolicy> {
+    Ok(match apple_sync()? {
+        rtdb_store_fs::AppleSync::Full => keyhome::SyncPolicy::Full,
+        rtdb_store_fs::AppleSync::Fsync => keyhome::SyncPolicy::Fsync,
+    })
+}
+
 /// The register space the cell's registers live in: a local provider leaf under the deployment's `registers/`
 /// directory, or an S3 bucket's register space with conditional puts.
 pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpace> {
