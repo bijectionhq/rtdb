@@ -158,6 +158,13 @@ impl Seats {
         }
     }
 
+    pub async fn simulated_unanswered_checkpoint(&self, scope: &ServingScope) -> Result<(u64, [u8; 32])> {
+        let seat = self.physical_seat(scope).await?;
+        let root = seat.writer().unanswered_checkpoint().await?;
+        self.observed_seat(scope, &seat).await?;
+        Ok(root)
+    }
+
     pub async fn simulated_persist(&self, scope: &ServingScope) -> Result<(u64, [u8; 32])> {
         let seat = self.physical_seat(scope).await?;
         let root = seat.maintenance().retained_root(None).await?;

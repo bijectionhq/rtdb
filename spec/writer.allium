@@ -881,6 +881,9 @@ rule FlushOnBytesOrAge {
     -- When a sealed predecessor tail ends past the newest published root within the drop limit and the log head covers it, catalog publication is due even with no new data writes, and once dropping that tail advances the log floor the writer refreshes the root register so obsolete segment bases do not wedge reclamation.
     -- Explicit flush, park and recovery complete their ordered barriers before returning.
     -- Withdrawal cancels preparation and leaves the logged cut recoverable by a successor.
+    -- Losing a RetainedRoot reply does not cancel the enqueued request or certify its success.
+    -- A later bounded lookup selects only registered coverage and does not request another flush.
+    -- A root below the required position cannot witness that checkpoint, even if it is the newest observed.
     -- Every root a writer publishes (a flush, a park or an in-place restore) records the restorable floor in force on the head it is published under as its writer history floor, at most its own through, so each retained root names the oldest history it still answers for.
     when: FlushTriggered(writer)
     requires: writer.active

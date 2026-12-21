@@ -105,6 +105,13 @@ impl HostHandle {
         Ok(result)
     }
 
+    /// Observe the latest covered root after losing the writer's confirmation.
+    pub async fn simulated_unanswered_checkpoint(&self, db: &Attachment) -> Result<(u64, [u8; 32])> {
+        let result = self.simulated_seats(db)?.simulated_unanswered_checkpoint(db.serving_scope()).await?;
+        self.simulated_seats(db)?;
+        Ok(result)
+    }
+
     /// Flush and register the writer's retained root. Returns its LSN and digest.
     pub async fn simulated_persist(&self, db: &Attachment) -> Result<(u64, [u8; 32])> {
         let result = self.simulated_seats(db)?.simulated_persist(db.serving_scope()).await?;

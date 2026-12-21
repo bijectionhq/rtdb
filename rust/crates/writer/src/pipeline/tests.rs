@@ -4275,6 +4275,21 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
 }
 
 #[tokio::test]
+async fn lost_checkpoint_confirmation_requires_a_covering_root() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    writer.transact(put(1, 1, "old")).await.unwrap();
+    let old = writer.retained_root(None).await.unwrap();
+    let receipt = writer.transact(put(2, 2, "pending")).await.unwrap();
+    assert!(old.0 < receipt.basis.position());
+    let observed = writer.unanswered_checkpoint().await.unwrap();
+    assert!(observed.0 >= receipt.basis.position());
+    assert_eq!(writer.retained_root(Some(observed.0)).await.unwrap(), observed);
+    assert_eq!(writer.tx_status(&receipt.key).await.unwrap().basis, receipt.basis);
+}
+
+#[tokio::test]
 async fn a_single_log_reports_its_retirement_owner_before_and_after_root_publication() {
     use rtdb_maintenance::jobs::{JobWriter as _, RetirementOwner};
 

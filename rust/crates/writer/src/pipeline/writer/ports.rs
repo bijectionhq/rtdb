@@ -1117,6 +1117,18 @@ impl WriterHandle {
         self.call_control(WriterControl::SettledHead).await
     }
 
+    /// Abandon the actual writer reply. A second FIFO request reads coverage
+    /// without flushing or publishing. It can observe an older root, even if
+    /// the first request ran, so the caller still needs its own lower bound.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn unanswered_checkpoint(&self) -> Result<(u64, [u8; 32])> {
+        let (reply, confirmation) = oneshot::channel();
+        drop(confirmation);
+        let control = AfterCutControl::RetainedRoot { at: None, reply };
+        self.input.send(Submission::AfterCut(Box::new(control))).await.map_err(|_| pipeline_closed())?;
+        self.retained_root(Some(u64::MAX)).await
+    }
+
     pub async fn retained_root(&self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         self.call_after_cut(|reply| AfterCutControl::RetainedRoot { at, reply }).await
     }
