@@ -230,11 +230,11 @@ impl MemoryReceipt {
         }
     }
 
-    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt {
+    fn read(&self, closed: &BTreeSet<UnitDigest>, reached_since: impl FnOnce(&Folded, usize) -> bool) -> RetainedReceipt<&Recorded> {
         if let Self::Comparable { fingerprint, recorded, units, folded, since } = self
             && units.is_disjoint(closed) && !reached_since(folded, *since)
         {
-            return RetainedReceipt::Comparable { fingerprint: *fingerprint, recorded: recorded.clone() };
+            return RetainedReceipt::Comparable { fingerprint: *fingerprint, recorded };
         }
         RetainedReceipt::Redacted { position: self.position() }
     }

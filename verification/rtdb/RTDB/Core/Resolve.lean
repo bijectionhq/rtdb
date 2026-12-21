@@ -2196,6 +2196,36 @@ theorem judge_append (s : State A) (t : Turn A) (tx : Tx A)
           exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             window_fresh s t (miss_vacant _ _ _ prior) window⟩
 
+/-- The second turn may have a different prospective decision or no executable
+    plan at all. The occupied row supplies the only answer, at the retry's retention. -/
+theorem retry_after_append (s : State A) (first retry : Turn A) (tx : Tx A)
+    (made : judge s first = .append tx) (same : retry.request.slot = tx.request.slot)
+    (alone : retry.pending.any (joins retry.request.slot) = false)
+    (ready : retry.ready (step s (.tx tx)) = true) :
+    judge (step s (.tx tx)) retry =
+      if lapsed s.floor tx.request.slot tx.time retry.retention then .answer .expired
+      else if retry.request = first.request then .answer (.original tx.pos tx.decision)
+      else .answer .conflict := by
+  obtain ⟨_, _, req, _, _, _, _, _, fresh⟩ := judge_append s first tx made
+  have vacant := fresh.1
+  simp only [judge, alone, ready, Bool.not_true, Bool.false_eq_true, ite_false]
+  cases late : lapsed s.floor tx.request.slot tx.time retry.retention <;>
+    by_cases eq : retry.request = tx.request <;>
+    simp [observe, Query.slot, step, vacant, vacant.1, same, req, compareBody, late, eq]
+
+/-- Even an arbitrary intervening suffix, including erase, restore and floor
+    changes, cannot make a same-slot turn append a competing commit image. -/
+theorem occupied_retry_cannot_append (s : State A) (first retry : Turn A)
+    (tx other : Tx A) (suffix : List (Event A))
+    (made : judge s first = .append tx) (same : retry.request.slot = tx.request.slot) :
+    judge (suffix.foldl step (step s (.tx tx))) retry ≠ .append other := by
+  intro second
+  obtain ⟨_, _, _, _, _, _, _, _, fresh⟩ := judge_append s first tx made
+  obtain ⟨_, _, req, _, _, _, _, _, again⟩ := judge_append _ retry other second
+  have occupied := not_fresh_again s tx suffix fresh.1
+  rw [← same, req] at occupied
+  exact occupied again.1
+
 /-- Only the original retained decision contributes terminal evidence for
 a retry. In particular a miss, expiry, or conflict is not a recorded refusal. -/
 def Observation.settlement : Observation A → Logkeeper.Settlement.Verdict (Pos × Decision A)
@@ -2382,6 +2412,16 @@ theorem read_round_controls :
     judge (step beforeFive (.tx fifth)) { turn with grant := 7 } = .unavailable ∧
     judge beforeFive { turn with pending := [ticket.slot] } = .join ∧
     judge beforeFive { turn with result := none } = .unrecorded := by
+  decide
+
+theorem retained_application_controls :
+    let root := step beforeFive (.tx fifth)
+    let unavailablePlan := { seventh with result := none }
+    let changedPlan := { seventh with request := { ticket with canonical := [43] } }
+    judge root unavailablePlan = .answer (.original 5 (.applied 42)) ∧
+    judge root changedPlan = .answer .conflict ∧
+    judge beforeFive unavailablePlan = .unrecorded ∧
+    judge (step root (.floor 110)) changedPlan = .answer .expired := by
   decide
 
 theorem retained_refusal_controls :

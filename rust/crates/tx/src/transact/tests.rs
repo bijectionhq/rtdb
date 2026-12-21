@@ -2841,24 +2841,48 @@ async fn registered_denial_survives_restock_and_follower_replay() -> Result<()> 
     let rival = call(changed, 3);
     let reopened = request.canonical_request()?.decode()?;
     let fresh = call(reserve, 5);
+    let changed_sale = call(changed, 5);
+    let reopened_sale = fresh.canonical_request()?.decode()?;
     drop(registry);
+
+    async fn compare_on_both(seats: &BoundedSeats, exact: GuardedWrite, collision: GuardedWrite, committed: Receipt) -> Result<()> {
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        for owner in [&seats.author, &seats.follower] {
+            let cut = owner.cut();
+            let next = cut.basis.position() + 1;
+            let mut budget = read_admission(4 << 20)?;
+            let keys = owner.read_keys(&exact, None);
+            let reads = prefetch(owner.head(), &seats.buffers, &keys, cut, &mut budget).await?;
+            let work = rtdb_typed::submit::SubmitWork::default();
+            let retry = exact.clone().with_submit_work(Some(work.clone()));
+            let rival = collision.clone().with_submit_work(Some(work.clone()));
+            let Resolved::Answered(original) = owner.resolve(&retry, &reads, next, Timestamp(100), &[], &claims)?
+                else { panic!("expected original branch") };
+            assert_eq!(original, Receipt { replayed: true, ..committed.clone() });
+            let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, next, Timestamp(100), &[], &claims)?
+                else { panic!("changed procedure cannot append") };
+            assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+            let Resolved::Answered(again) = owner.resolve(&retry, &reads, next, Timestamp(101), &[], &claims)?
+                else { panic!("conflict must leave the recorded arm intact") };
+            assert_eq!(again, original);
+            assert_eq!(work.report(), rtdb_typed::submit::SubmitWorkReport { receipt_checks: 3, ..Default::default() });
+            assert_eq!(owner.cut(), cut);
+        }
+        Ok(())
+    }
+
+    compare_on_both(&seats, reopened, rival, receipt).await?;
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     for owner in [&seats.author, &seats.follower] {
         let mut budget = read_admission(4 << 20)?;
-        let keys = owner.read_keys(&reopened, None);
+        let keys = owner.read_keys(&reopened_sale, None);
         let reads = prefetch(owner.head(), &seats.buffers, &keys, owner.cut(), &mut budget).await?;
-        let Resolved::Answered(original) = owner.resolve(&reopened, &reads, 5, Timestamp(100), &[], &claims)?
-            else { panic!("expected recorded denial") };
-        assert_eq!(original, Receipt { replayed: true, ..receipt.clone() });
-        let Resolved::Answered(conflict) = owner.resolve(&rival, &reads, 5, Timestamp(100), &[], &claims)?
-            else { panic!("changed procedure cannot append") };
-        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
-        let Resolved::Answered(retry) = owner.resolve(&reopened, &reads, 5, Timestamp(101), &[], &claims)?
-            else { panic!("conflict must leave the recorded arm intact") };
-        assert_eq!(retry, original);
+        let Resolved::Answered(missing) = owner.resolve(&reopened_sale, &reads, 5, Timestamp(100), &[], &claims)?
+            else { panic!("a decoded identity cannot execute a missing sale") };
+        assert!(matches!(missing.adapter, Some(Evidence::Unrecorded(Refusal::EvidenceUnavailable))));
     }
     let sold = seats.adopt_and_replay(&fresh, 5).await?;
-    assert!(matches!(sold.adapter, Some(Evidence::Applied { branch: Branch::Primary, condition_adds, .. })
+    assert!(matches!(&sold.adapter, Some(Evidence::Applied { branch: Branch::Primary, condition_adds, .. })
         if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
-    Ok(())
+    compare_on_both(&seats, reopened_sale, changed_sale, sold).await
 }

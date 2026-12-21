@@ -639,7 +639,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.label_columns.get(table).map(String::as_str)
     }
 
-    fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt>, Refusal> {
+    fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt<adapter::Recorded>>, Refusal> {
         if rtdb_typed::submit::receipt_key(principal, key) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }

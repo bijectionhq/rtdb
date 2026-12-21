@@ -398,7 +398,7 @@ impl SubmitFrame {
         &self,
         applied_head: Head,
         frame_digest: Digest,
-    ) -> Result<RetainedReceipt> {
+    ) -> Result<RetainedReceipt<rtdb_typed::submit::Recorded>> {
         if applied_head != self.head() {
             return Err(invalid_frame());
         }

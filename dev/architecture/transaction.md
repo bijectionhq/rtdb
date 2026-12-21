@@ -108,7 +108,13 @@ Native receipt lookup uses the same comparison directly.
 Publish supplies the retained publication intent instead, so an inline body with no intent conflicts even when its fingerprint equals the requested intent.
 The Verus boundary starts at these operands and the recorded value.
 Slot selection, retention, decoding, canonical request construction, digest collision resistance and durable ordering remain separate obligations.
+
+A matching comparison returns the borrowed `Recorded` in memory or the decoded `Receipt` in TX, including its original cut and selected results.
+Only the winner is copied for delivery.
 Only a vacant slot proceeds to reservation admission, family reflection and fresh predecessor validation.
+The exclusive embedded turn keeps that vacancy stable and binds its predecessor view to the same principal and ticket.
+Live procedure calls still require registry binding and routing authority.
+A canonical retry already carrying the bound operation can recover a retained answer without invoking the guest or executing a field delta again.
 The embedded read module captures the closed units and grouped carries under one family ledger lock.
 
 `rtdb-session` owns connection state, transaction begin/buffer/commit/rollback, access mode (`read_only` | `read_write`), read basis, and prepared-statement caching.

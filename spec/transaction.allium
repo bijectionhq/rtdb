@@ -712,6 +712,9 @@ entity KeyedAttempt {
 }
 
 rule ReplayRetainedReceiptBeforeFreshAdmission {
+    -- The comparison selects the original commit image, including its branch, ordered results, frame commitment and cut.
+    -- The live procedure ingress requires current registration and routing authority even when a caller lost its reply.
+    -- A decoded ordered request needs no executable plan to compare against that image.
     -- Embedded and hosted retries compare an occupied slot before preparing a fresh predecessor or validating schema edits.
     -- Database identity, principal partition and erasure visibility still govern access to that receipt.
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
@@ -728,6 +731,7 @@ invariant ReplayRequiresTheRetainedCommitment {
     for attempt in KeyedAttempt:
         attempt.replayed implies
             attempt.retained_receipt and attempt.comparable
+            and not attempt.horizon_reached and not attempt.adapter_lapsed
             and attempt.retained_commitment != null
             and attempt.retained_commitment == attempt.requested_commitment
 }

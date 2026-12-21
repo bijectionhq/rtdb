@@ -172,10 +172,10 @@ impl MemoryDatabase {
         })
     }
 
-    pub(super) fn retained_receipt(
+    fn retained_receipt(
         &self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity,
         family: &purge::Family, erased: &BTreeSet<UnitDigest>,
-    ) -> Option<RetainedReceipt> {
+    ) -> Option<RetainedReceipt<&Recorded>> {
         self.receipts.get(&(*principal, key.clone())).map(|receipt| {
             receipt.read(erased, |folded, since| family.reached_since(DatabaseId(self.id), folded, since))
         })
@@ -195,7 +195,7 @@ impl MemoryDatabase {
         match SubmitJudge::compare_receipt(retained, None, || {
             let normalized = Self::normalized_submit(request);
             fingerprint(normalized.as_ref().unwrap_or(request), cover)
-        }) {
+        }).map(|selected| selected.cloned()) {
             Ok(Some(rtdb_typed::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },
             Ok(Some(recorded)) => SubmitOrder::Settled(recorded.into()),
             Ok(None) => SubmitOrder::Refused(Refusal::EvidenceUnavailable),

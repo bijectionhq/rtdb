@@ -20,24 +20,20 @@ pub(in crate::transact) fn retry_adapter(
         SubmitJudge::compare_receipt(Some(retained), adapter.work.as_ref(), || crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))
     });
     match compared {
-        Ok(Some(_)) => match stored {
-            Retained::Body(stored) => Ok(replay(&stored.receipt)),
-            Retained::Redacted { .. } | Retained::Expired { .. } => Err(invalid_record()),
-        },
+        Ok(Some(original)) => Ok(replay(original)),
         Err(refusal) => Ok(answer(&request.key, cut, Evidence::Unrecorded(refusal))),
         Ok(None) => Err(invalid_record()),
     }
 }
 
-/// A stored receipt body as the adapter retains it. A redacted row has no body and answers its position only.
-fn retained(stored: &StoredReceipt) -> Result<RetainedReceipt> {
+/// Compare the validated commit image itself. Only a matching retry copies it.
+fn retained(stored: &StoredReceipt) -> Result<RetainedReceipt<&Receipt>> {
     let receipt = &stored.receipt;
-    let fingerprint = stored.fingerprint;
-    let head = crate::transact::outcome::evidence_head(receipt.basis, receipt.system_time);
-    let evidence = receipt.adapter.clone().or_else(|| retired_sources_evidence(receipt));
-    let evidence = evidence.ok_or_else(crate::transact::receipts::conflicting_key)?;
-    let recorded = evidence.recorded(head).ok_or_else(|| invalid_record().with_prior_use_unknown())?;
-    Ok(RetainedReceipt::Comparable { fingerprint, recorded })
+    if receipt.adapter.is_none() && retired_sources_evidence(receipt).is_none() {
+        return Err(crate::transact::receipts::conflicting_key());
+    }
+    crate::transact::outcome::check_adapter_receipt(receipt)?;
+    Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: receipt })
 }
 
 /// The adapter evidence of the firing gate's frameless `ReactionSourcesRetired` refusal, decided from the stored

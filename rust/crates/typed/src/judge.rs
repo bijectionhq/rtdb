@@ -2099,9 +2099,9 @@ impl SubmitJudge {
     }
 
     /// Classifies the scoped slot using the canonical request fingerprint when it is comparable.
-    pub fn compare_receipt(
-        retained: Option<RetainedReceipt>, work: Option<&SubmitWork>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
-    ) -> Result<Option<crate::submit::Recorded>, Refusal> {
+    pub fn compare_receipt<R>(
+        retained: Option<RetainedReceipt<R>>, work: Option<&SubmitWork>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
+    ) -> Result<Option<R>, Refusal> {
         if let Some(work) = work { work.receipt_checked(); }
         let receipt_state = match retained {
             None => judge_step::ReceiptState::Absent,

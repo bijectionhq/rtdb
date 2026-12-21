@@ -1605,10 +1605,10 @@ pub enum Recorded {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum RetainedReceipt {
+pub enum RetainedReceipt<R> {
     Comparable {
         fingerprint: Digest,
-        recorded: Recorded,
+        recorded: R,
     },
     Redacted {
         position: Version,
@@ -1723,7 +1723,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn require_series_labels(
         &self, _edit: &crate::instant::Edit, _admits: &dyn Fn(&crate::instant::Sample) -> bool,
     ) -> Result<(), Refusal> { Err(Refusal::EvidenceUnavailable) }
-    fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal>;
+    fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
     /// The declared column keys from the ordered predecessor's active keyed enrollments.

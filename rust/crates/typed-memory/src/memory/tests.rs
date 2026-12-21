@@ -533,6 +533,8 @@ fn a_lost_window_refusal_replays_at_its_original_cut_after_another_commit() {
     assert_eq!(db.head, 1);
     assert_eq!(db.retry_route([5; 32], &request.retry_key, None), RetryRoute::Fresh);
     apply(&mut db, 20, vec![Mutation::SetGlobal { key: b"later".to_vec(), value_digest: [2; 32] }]);
+    let restricted = ReaderScope::PublicOnly.for_decision();
+    assert_eq!(db.submit(&request, principal, &restricted, Timestamp(30)), Err(Refusal::InvalidMutation { mutation: 0 }));
     let mut rebound = request.clone();
     rebound.ops = vec![definition(), definition()];
     assert_eq!(db.submit(&rebound, principal, &scope, Timestamp(30)), Err(Refusal::KeyConflict));
@@ -5934,6 +5936,15 @@ fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
     apply(&mut db, 2, vec![put(1, "newer", b"unit/one")]);
     let latest = db.cut();
     db.reclaim(Version(latest.basis.position())).unwrap();
+    let slot = &db.receipts[&(principal, request.retry_key.clone())];
+    let MemoryReceipt::Comparable { recorded, fingerprint, .. } = slot else { panic!("live receipt") };
+    let compare = |wanted| SubmitJudge::compare_receipt(
+        Some(slot.read(&BTreeSet::new(), |_, _| false)), None, || Ok(wanted),
+    );
+    assert!(std::ptr::eq(compare(*fingerprint).unwrap().unwrap(), recorded));
+    let mut different = *fingerprint;
+    different[0] ^= 1;
+    assert_eq!(compare(different), Err(Refusal::KeyConflict));
     let replayed = db.submit(&request, principal, &scope, Timestamp(3)).unwrap();
     assert_eq!(bincode::serialize(&replayed).unwrap(), bincode::serialize(&original).unwrap());
     assert_eq!(replayed.recorded(head), original.recorded(head));
@@ -10218,9 +10229,14 @@ fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     let retry = |db: &mut MemoryDatabase, digest, epoch| db.exec_procedure(&registry, ExecProcedure {
         digest, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
     }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(207));
+    let after_restock = db.cut();
+    assert_eq!(db.exec_procedure(&Registry::default(), ExecProcedure {
+        digest: drain, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(207)), Err(Rejected::UnknownProcedure));
     assert_eq!(retry(&mut db, drain, epoch.wrapping_add(1)), Err(Rejected::Epoch));
     assert_eq!(retry(&mut db, transfer, epoch), Ok(Err(Refusal::KeyConflict)));
     assert_eq!(retry(&mut db, drain, epoch), Ok(Ok(empty.clone())));
+    assert_eq!(db.cut(), after_restock);
     let scoped = |db: &mut MemoryDatabase, digest, amount: i64, principal| db.exec_procedure(&registry, ExecProcedure {
         digest, canonical_args: amount.to_be_bytes(), database_id, retry_key: perpetual_key(205), epoch, within: None,
     }, principal, &DecisionVisibility::unrestricted(), Timestamp(208)).unwrap();
@@ -10342,12 +10358,15 @@ fn hot_delta_history_matches_serial_balance_and_never_resurrects_a_row() {
     }
     assert!(matches!(unchanged_guard(&mut db, 67, &text().predicate, initial), Err(Refusal::AssertFailed { .. })));
     apply(&mut db, 68, vec![seed(9)]);
-    debit(&mut db, 69).unwrap();
+    let paid = debit(&mut db, 69).unwrap();
     cuts.push((db.head, 8));
     apply(&mut db, 70, vec![Mutation::Delete {
         table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default(),
     }]);
+    let deleted = db.cut();
+    assert_eq!(debit(&mut db, 69), Ok(paid));
     assert_eq!(debit(&mut db, 71), Err(Refusal::CounterBound { mutation: 0 }));
+    assert_eq!(db.cut(), deleted);
     let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
     let query = Query { shape: Shape::Rows { project: Projection::All, order, limit: 1, after: None }, ..text() };
     for (cut, balance) in cuts {

@@ -630,6 +630,11 @@ The shell bindings are authz-receipt-birth.json and exact-before-fence.json.
 
 `Core.Resolve.Retained.retry_settlement` derives original versus changed retry evidence from an ordered append and live exact observation. `contradictory_receipt` uses Logkeeper's observation order. `Evidence::matches_recorded_head`, `check_adapter_receipt` and `receipt_submit` require original coordinate and compatible native outcome before projection. Authentication, faithful decoding, stable principal and fingerprint binding remain premises. Unchecked.
 
+`Core.Resolve.Retained.retry_after_append` uses the second turn's retention and the first turn's ordered request.
+`occupied_retry_cannot_append` excludes a second same-slot append after any projected suffix without requiring availability.
+`retained_application_controls` pairs with `registered_denial_survives_restock_and_follower_replay` in tx/src/transact/tests.rs and `memory_replayed_applied_receipt_preserves_the_original_head_bytes` in typed-memory/src/memory/tests.rs.
+The proof treats the answer as opaque and assumes faithful canonical comparison, authenticated reads and disclosure authority.
+
 For KeyedRetryOnce, `Core.Resolve.Retained.judge` consumes the completed predecessor read at the anchor, receipt namespace and typed ticket of the request.
 `writer/src/pipeline/writer/decisions.rs` checks durable retries, revalidates the suffix in `first_reads`, and repeats `resolve_reads` on misses.
 The fast paths use `SpeculativeHead::{judge_preresolved,validate_preresolved_for_parallel}`, conflict footprints, deciding identities and per-grant rebinding.

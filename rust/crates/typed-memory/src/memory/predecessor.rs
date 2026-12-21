@@ -53,6 +53,7 @@ pub(super) struct PredecessorView<'a> {
     pub(super) erased: &'a BTreeSet<UnitDigest>,
     pub(super) scope: &'a ReaderScope,
     principal: Digest,
+    retry_key: &'a rtdb_value::retry_identity::RetryIdentity,
     commit_time: Timestamp,
     changes: BTreeMap<Version, BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>>,
     indexed_guards: BTreeMap<Option<Version>, BTreeMap<&'a Predicate, Result<IndexedGuardSelection, IndexedGuardError>>>,
@@ -173,7 +174,7 @@ impl<'a> PredecessorView<'a> {
         let adoption = AdoptionEvidence { births, ..Default::default() };
         let scope = visibility.read_scope();
         let mut view = Self {
-            db, reflected, family, erased, scope, principal, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
+            db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
             units, observed_arm: None, adoption, reaction_keys, binding_time, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
@@ -428,10 +429,12 @@ impl Predecessor for PredecessorView<'_> {
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
-    fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt>, Refusal> {
-        // submit_ordered_with_erasure checked the folded horizon before constructing
-        // this view. The exclusive borrow keeps the table stable across admission.
-        Ok(self.db.retained_receipt(principal, key, self.family, self.erased))
+    fn receipt(&self, principal: &Digest, key: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> {
+        // The exclusive owner routes occupied slots before building a fresh view.
+        if *principal != self.principal || key != self.retry_key {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        Ok(None)
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
     fn declared_reaction_keys(&self, table: &TableName) -> &[DeclaredReactionKey] {
