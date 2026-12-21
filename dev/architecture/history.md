@@ -36,6 +36,9 @@ An earlier reader can instead keep a verified delivery across trim.
 The history witness identifies the occurrences at a common retained target and never enters the installer.
 The model assumes the actual packet partition, authenticated interpretation and producer correspondence.
 It supplies no native delivery or progress guarantee.
+The [replacement law](../../verification/rtdb/RTDB/System/Multi/CutReplacement.lean) uses the [reclamation owner](../../spec/reclamation.allium) for reader admission and trim safety.
+The [log contract](../../spec/log.allium) keeps LK-4 and X-3 protection of the reporting file separate from application pins.
+Embedded retry agreement additionally requires the same occupied comparison on a retained, ready turn.
 
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-history` owns the fork selection, feed pin policy and physical erasure time bounds shared by the durable fold and the portable typed engine.
