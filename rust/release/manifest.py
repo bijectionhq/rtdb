@@ -142,8 +142,12 @@ def persisted_logkeeper_ref(repository):
     return ledger["revision"]
 
 
-def proof_logkeeper_ref(repository):
-    """The Logkeeper source that the RTDB proof package imports."""
+def proof_logkeeper_selection(repository):
+    """The Logkeeper source the RTDB proof package declares in `lakefile.lean` and the one its frozen
+    `lake-manifest.json` resolved, as two separate facts: `{"declared": rev, "resolved": rev}`.
+
+    It raises only when either file fails to name one exact direct Logkeeper commit.
+    """
     proof = repository / "verification/rtdb"
     manifest = json.loads((proof / "lake-manifest.json").read_bytes(), object_pairs_hook=unique_pin_fields)
     requirements = re.findall(
@@ -152,17 +156,25 @@ def proof_logkeeper_ref(repository):
         (proof / "lakefile.lean").read_text(), re.MULTILINE,
     )
     packages = [package for package in manifest["packages"] if package["name"] == "logkeeper"]
-    if len(packages) == 1:
+    if len(requirements) == 1 and len(packages) == 1:
         package = packages[0]
         revision = package.get("rev")
         if (package.get("type") == "git"
                 and package.get("url") == "https://github.com/bijectionhq/logkeeper"
                 and package.get("subDir") == "verification/lean"
                 and package.get("inherited") is False
-                and requirements == [revision]
+                and isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{40}", revision)
                 and revision == package.get("inputRev")):
-            return revision
-    raise ValueError("the RTDB proof declaration and manifest must select the same exact Logkeeper commit")
+            return {"declared": requirements[0], "resolved": revision}
+    raise ValueError("the RTDB proof declaration and manifest must each select one exact direct Logkeeper commit")
+
+
+def proof_logkeeper_ref(repository):
+    """The Logkeeper source that the RTDB proof package imports, when its declaration and manifest agree."""
+    selection = proof_logkeeper_selection(repository)
+    if selection["declared"] != selection["resolved"]:
+        raise ValueError("the RTDB proof declaration and manifest must select the same exact Logkeeper commit")
+    return selection["resolved"]
 
 
 def image_labels(inspection, platform=PLATFORM):
