@@ -281,11 +281,15 @@ def seat (db : Compose.DatabaseId) (slot : Nat) (d : Compose.DatabaseId) :
     | _ => none
   else none
 
-/-- Local identity tokens for the two distinct frozen snapshots.
-The erase lineage is empty on this branch, independently of last_masking. -/
+/-- At both frozen cuts member one has already resolved issuer three's
+first closure at the imported version offset. These are ledger marks,
+independent of the last masking position in either checkpoint. -/
+def lineage : List (Nat × Nat) := [(1, 40), (3, 1)]
+
+/-- Local identity tokens for the two distinct frozen snapshots. -/
 def basis (cut : Schedule.Cut) : TableCommit.Basis :=
   ⟨cut.through + 1, if cut.boundary then 1 else 2, cut.stamp.row,
-    if cut.boundary then 0 else 1, []⟩
+    if cut.boundary then 0 else 1, lineage⟩
 
 def early : Upload where
   issued := 3
@@ -296,8 +300,8 @@ def early : Upload where
   bounded := by decide
   putRoom := by decide
   appendRoom := by decide
-  planned := []
-  refreshed := []
+  planned := lineage
+  refreshed := lineage
   current := rfl
   drops := []
   clean := rfl
@@ -314,8 +318,8 @@ def late : Upload where
   bounded := by decide
   putRoom := by decide
   appendRoom := by decide
-  planned := []
-  refreshed := []
+  planned := lineage
+  refreshed := lineage
   current := rfl
   drops := []
   clean := rfl

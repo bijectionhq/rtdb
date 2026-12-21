@@ -514,6 +514,7 @@ invariant EncoderIdentity {
 -- A stale segment cannot commit above six, while a different packet on the winning segment can yield the same voter fact.
 -- Upload margins, authenticated delivery and registration remain separate from this ideal schedule.
 -- ProducedSuffix.quiet samples one uninterrupted grant at seven through fifteen and rereads each pending cut at its table send.
+-- Both prepared cuts retain member one's ledger mark 40 and issuer three's mark 1 across the upload.
 -- Quiet.registered observes the first matched promotion at generation two before beginning the second upload.
 -- Quiet.lease_boundary keeps the first file receipts fixed and loses admission at exactly the remaining lease margin.
 -- This packed replacement consumes file one at thirteen, whereas the ordinary L0 tail leaves it live (TableCommit.different_live_sets).
