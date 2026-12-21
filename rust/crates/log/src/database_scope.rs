@@ -261,6 +261,9 @@ pub const MAX_TERMINAL_KEY_DELETES_PER_PASS: usize = 64;
 /// terminal key sweeps.
 pub const MAX_KEY_DISCOVERY_PAGE: usize = 64;
 
+/// Selection budget for one live key page, matching Logkeeper's orphan sweep.
+const KEY_DISCOVERY_BUDGET: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Bounded outcome of one pre-barrier residual key retirement pass behind a positively tombstoned
 /// and keeper-purged barrier segment.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1406,7 +1409,7 @@ impl DatabaseLog {
         let ceiling = auth.ceiling;
         let listed_page = self
             .segment_keys
-            .list_page(self.db.db, after, page_limit)
+            .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
             .await
             .map_err(segment_key_error_to_anomaly)?;
         let mut live_page = listed_page.keys;
