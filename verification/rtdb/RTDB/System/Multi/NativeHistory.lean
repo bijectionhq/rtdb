@@ -367,13 +367,13 @@ private def born : Run (initial row) :=
   let b := push a (.createMember _ 2 1 oldGen rfl (by decide) rfl rfl)
   let w := push b (.wake _ 1 0 (fun _ => row 0) oldGen rfl rfl rfl rfl rfl
     ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩)
-  let birth := write w 1 oldGen 4 (row 1) rfl rfl (show 1 ≤ 6 by decide)
+  let birth := write w 1 oldGen 4 (row 1) rfl rfl (show 1 ≤ 7 by decide)
   let ack := accept birth 1 oldGen 1 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 1)
   commit ack 1 oldGen 4 1 rfl rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl 1) (Nat.le_refl 1)
 
 private def early : Run (initial row) :=
-  let auth := write (born row) 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 6 by decide)
-  let pair := write auth 1 oldGen 4 (row 3) rfl rfl (show 3 ≤ 6 by decide)
+  let auth := write (born row) 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 7 by decide)
+  let pair := write auth 1 oldGen 4 (row 3) rfl rfl (show 3 ≤ 7 by decide)
   let u := accept pair 1 oldGen 2 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_succ 2)
   let v := accept u 1 oldGen 3 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 3)
   commit v 1 oldGen 4 3 rfl rfl rfl (by decide) (show 1 ≤ 3 by decide) (Nat.le_refl 3) (Nat.le_refl 3)
@@ -704,7 +704,7 @@ def root := checkpoint row 2 11
 def coldRoot := checkpoint row 3 15
 
 private def firstRoll : Run (initial row) :=
-  let w := write (born row) 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 6 by decide)
+  let w := write (born row) 1 oldGen 4 (row 2) rfl rfl (show 2 ≤ 7 by decide)
   let a := accept w 1 oldGen 2 rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl (Nat.le_refl 2)
   let c := commit a 1 oldGen 4 2 rfl rfl rfl (by decide) (Nat.le_succ 1) (Nat.le_refl 2) (Nat.le_refl 2)
   let q := push c (.invoke _ 1 rfl)

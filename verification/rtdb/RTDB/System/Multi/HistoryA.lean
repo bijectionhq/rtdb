@@ -36,8 +36,8 @@ def genesis : Genesis Nat Nat where
   writer := 1
   base := 1
   members := [1, 2, 3]
-  lastAllowed := 6
-  maxRecords := 6
+  lastAllowed := 7
+  maxRecords := 7
   validCutoff := by decide
   nodup := by decide
 
@@ -130,7 +130,7 @@ private def wake (row : Nat → R) : Path (initial row) :=
     ⟨⟨1, rfl⟩, fun _ h => (Option.some.inj h).symm⟩ (fun _ _ h => by cases h))
 
 private def write (x : Path a) (r : R) (hg : x.b.s.gen 1 = some genesis)
-    (installed : x.b.s.installed 1 = some 4) (fits : x.b.s.wlen 1 + 1 ≤ 6) : Path a :=
+    (installed : x.b.s.installed 1 = some 4) (fits : x.b.s.wlen 1 + 1 ≤ 7) : Path a :=
   push x (.other inj x.b.run.syncTrace.reachable (.write _ 1 r genesis 4 hg installed fits)
     rfl (fun _ _ _ => rfl) (fun _ _ h => h)
     (fun t g h e => by change x.b.s.gen t = some g at e; rw [h] at e; cases e)
@@ -188,7 +188,7 @@ from 3 counts toward the writer's commit. The same signed packet is sent
 before either of the other members runs. -/
 private def hit : Path (initial row) :=
   let m := member (wake row) 3 rfl (by decide) rfl rfl
-  let w := write m (row 1) rfl rfl (show 1 ≤ 6 by decide)
+  let w := write m (row 1) rfl rfl (show 1 ≤ 7 by decide)
   accept w 3 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
 
 private def secondVote : Path (initial row) :=
@@ -199,7 +199,7 @@ private def answered : Path (initial row) :=
   commit both 1 rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
 
 private def minority : Path (initial row) :=
-  let w := write (answered row) (row 2) rfl rfl (show 2 ≤ 6 by decide)
+  let w := write (answered row) (row 2) rfl rfl (show 2 ≤ 7 by decide)
   accept w 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 2)
 
 def survivors (k : Nat) := decide (k = 2 ∨ k = 3)
@@ -281,14 +281,14 @@ theorem after_sync_cuts : AfterSyncCuts row := by
 /-- An uninterrupted acceptance sequence per holder, then one writer
     observation at the packet end. No fence or fact between acceptances. -/
 private def first : Path (initial row) :=
-  let w := write (wake row) (row 1) rfl rfl (show 1 ≤ 6 by decide)
+  let w := write (wake row) (row 1) rfl rfl (show 1 ≤ 7 by decide)
   let x := accept w 1 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
   let y := accept x 2 1 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 1)
   commit y 1 rfl rfl (by decide) (Nat.zero_le _) (Nat.le_refl _) (Nat.le_refl _)
 
 private def votes3 : Path (initial row) :=
-  let w := write (first row) (row 2) rfl rfl (show 2 ≤ 6 by decide)
-  let z := write w (row 3) rfl rfl (show 3 ≤ 6 by decide)
+  let w := write (first row) (row 2) rfl rfl (show 2 ≤ 7 by decide)
+  let z := write w (row 3) rfl rfl (show 3 ≤ 7 by decide)
   let x := accept z 1 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
   let y := accept x 1 3 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 3)
   let u := accept y 2 2 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 2)
@@ -359,9 +359,9 @@ private def later : Path (before row) :=
     List.mem_cons_self rfl (Nat.le_refl _) rfl
   let u := trim row t 2 rfl (by decide) ⟨rfl, rfl⟩ rfl List.mem_cons_self rfl (Nat.le_refl _) rfl
   let v := trim row u 3 rfl (by decide) ⟨rfl, rfl⟩ rfl List.mem_cons_self rfl (Nat.le_refl _) rfl
-  let w := write v (row 4) rfl rfl (show 4 ≤ 6 by decide)
-  let y := write w (row 5) rfl rfl (Nat.le_succ 5)
-  let z := write y (row 6) rfl rfl (Nat.le_refl 6)
+  let w := write v (row 4) rfl rfl (show 4 ≤ 7 by decide)
+  let y := write w (row 5) rfl rfl (show 5 ≤ 7 by decide)
+  let z := write y (row 6) rfl rfl (Nat.le_succ 6)
   let i := accept z 1 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
   let j := accept i 1 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
   let k := accept j 1 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
@@ -541,7 +541,7 @@ private def checkedBatch {gen : Nat → Option (Genesis Nat Nat)} (named : gen 1
   maxRecords := limit
   atInRange := Nat.succ_le_succ (Nat.zero_le _)
   lastEq := span
-  lastAllowed := allowed
+  lastAllowed := Nat.le_trans allowed (Nat.le_succ 6)
   expectedPlainRoot := rootEq
   linkWrites := by intro l h; cases h
   sealAuthentic := issued
@@ -1226,9 +1226,9 @@ theorem survives {p : Nat} (lo : 3 < p) (hi : p ≤ 6) : SegmentOpenable (states
 /-- Take the same writes after catch-up without retiring the birth reader's input.
 The commit clock moves back by exactly the three omitted trim transitions. -/
 private def retainedPath : Path (before row) :=
-  let w := write (caughtUp row) (row 4) rfl rfl (show 4 ≤ 6 by decide)
-  let y := write w (row 5) rfl rfl (Nat.le_succ 5)
-  let z := write y (row 6) rfl rfl (Nat.le_refl 6)
+  let w := write (caughtUp row) (row 4) rfl rfl (show 4 ≤ 7 by decide)
+  let y := write w (row 5) rfl rfl (show 5 ≤ 7 by decide)
+  let z := write y (row 6) rfl rfl (Nat.le_succ 6)
   let i := accept z 1 4 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (show 4 ≤ 6 by decide)
   let j := accept i 1 5 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_succ 5)
   let k := accept j 1 6 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 6)
@@ -1290,6 +1290,115 @@ theorem birth_separates :
     (birthPage row).checkpoint = (suffix row).checkpoint ∧
     SegmentOpenable (untrimmed row 15) 1 2 ∧ ¬ SegmentOpenable (states row 15) 1 2 :=
   ⟨rfl, birth_open row (by decide) (by decide), trimmed row (by decide)⟩
+
+variable (fresh : R)
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 8000000
+
+/-- Reserve seven positions at genesis. The first six positions and
+their tickets do not depend on the seventh payload. -/
+private def extendedPath : Path (before row) :=
+  let w := write (retainedPath row) fresh rfl rfl (Nat.le_refl 7)
+  let x := accept w 1 7 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 7)
+  let y := accept x 2 7 rfl (by decide) ⟨rfl, rfl⟩ rfl rfl (Nat.le_refl 7)
+  commit y 7 rfl rfl (by decide) (Nat.le_succ 6) (Nat.le_refl _) (Nat.le_refl _)
+
+private def retainedCut (n : Nat) : Point R :=
+  if n < 16 then (throughThree row).cut n else (extendedPath row fresh).cut n
+
+private theorem retainedEdge {n : Nat} (h : n < 34) :
+    (retainedCut row fresh n).Next (retainedCut row fresh (n+1)) := by
+  unfold retainedCut
+  by_cases early : n + 1 < 16
+  · rw [if_pos (show n < 16 by omega), if_pos early]
+    exact (throughThree row).edge n (Nat.zero_le _) early
+  rw [if_neg early]
+  by_cases last : n < 16
+  · rw [if_pos last]
+    have eq : n = 15 := by omega
+    subst n
+    exact (throughThree row).edge 15 (Nat.zero_le _) (show 15 < 16 by decide)
+  rw [if_neg last]
+  exact (extendedPath row fresh).edge n (Nat.le_of_not_lt last) h
+
+private theorem retainedDone {n : Nat} (h : 34 ≤ n) : retainedCut row fresh n = (extendedPath row fresh).b := by
+  unfold retainedCut
+  rw [if_neg (show ¬ n < 16 by omega)]
+  exact (extendedPath row fresh).doneAt n h
+
+def continued (n : Nat) : Sys Nat Nat R Nat := (retainedCut row fresh n).s
+
+def continuedLine : Log.Logkeeper.Timeline hash [] id (continued row fresh) where
+  prefixAt n := ⟨(retainedCut row fresh n).wf, (retainedCut row fresh n).sync, (retainedCut row fresh n).run⟩
+  adjacent n := by
+    change HistoryRunSteps hash [] (retainedCut row fresh n).s (retainedCut row fresh n).wf
+      (retainedCut row fresh n).sync (retainedCut row fresh (n+1)).s (retainedCut row fresh (n+1)).wf
+      (retainedCut row fresh (n+1)).sync
+    by_cases h : n < 34
+    · exact (HistoryRunSteps.refl _ _).tail (retainedEdge row fresh h)
+    rw [retainedDone row fresh (Nat.le_of_not_lt h), retainedDone row fresh (show 34 ≤ n + 1 by omega)]
+    exact .refl _ _
+
+theorem continued_step {n : Nat} (h : n < 34) :
+    HistoryStep hash [] (continued row fresh n) ((continuedLine row fresh).prefixAt n).tenure
+      ((continuedLine row fresh).prefixAt n).sync (continued row fresh (n+1))
+      ((continuedLine row fresh).prefixAt (n+1)).tenure ((continuedLine row fresh).prefixAt (n+1)).sync :=
+  retainedEdge row fresh h
+
+theorem continued_now {n : Nat} (h : n ≤ 34) : (continued row fresh n).now = n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => exact (continued_step row fresh h).tick.trans (congrArg Nat.succ (ih (by omega)))
+
+theorem continued_early {n : Nat} (h : n ≤ 16) : continued row fresh n = native row n := by
+  rcases Nat.lt_or_eq_of_le h with early | rfl
+  · simp only [continued, native, retainedCut, nativePoint, if_pos early]
+  · rfl
+
+theorem continued_six : continued row fresh 30 = untrimmed row 15 := rfl
+
+private theorem continuedTicket {n k p cut : Nat} {d : List R}
+    (h : n < 34) (le : n + 1 ≤ cut)
+    (hg : (continued row fresh (n+1)).gen 1 = some genesis) (lo : 1 ≤ p)
+    (old : (continued row fresh n).aacc k 1 < p)
+    (held : p ≤ (continued row fresh (n+1)).aacc k 1)
+    (chain : chainTo hash [] ((continued row fresh (n+1)).log 1) p = d) :
+    ((continuedLine row fresh).prefixAt cut).sync ⟨1, p, d⟩ k = some n := by
+  subst d
+  have crossed := ((continued_step row fresh h).sync_crossing inj
+    ((continuedLine row fresh).prefixAt n).rooted.syncTrace hg lo old held).2
+  exact (((continuedLine row fresh).interval le).syncExtends inj
+    ((continuedLine row fresh).prefixAt (n+1)).rooted.syncTrace).keepsSync _ _ _
+      (crossed.trans (congrArg some (continued_now row fresh (Nat.le_of_lt h))))
+
+def retainedFact : Fact Nat := ⟨1, 6, votes, 29, .writer⟩
+def seventhFact : Fact Nat := ⟨1, 7, votes, 33, .writer⟩
+
+/-- Both sync tickets already exist at each report input. Even the
+second acceptance cannot be used as the writer's observation. -/
+theorem continued_report :
+    let line := continuedLine row fresh
+    let op := AppendOp.mk 1 7 (fresh :: (batch6 row).chain)
+    (line.prefixAt 29).sync ⟨1, 6, (batch6 row).chain⟩ 1 = some 25 ∧
+    (line.prefixAt 29).sync ⟨1, 6, (batch6 row).chain⟩ 2 = some 28 ∧
+    (continued row fresh 29).facts = [fact3, fact1] ∧
+    (continued row fresh 30).facts = [retainedFact, fact3, fact1] ∧
+    (continued row fresh 31).log 1 7 = fresh ∧
+    (line.prefixAt 33).sync op 1 = some 31 ∧ (line.prefixAt 33).sync op 2 = some 32 ∧
+    (continued row fresh 33).facts = [retainedFact, fact3, fact1] ∧
+    (continued row fresh 34).facts = [seventhFact, retainedFact, fact3, fact1] ∧
+    (continued row fresh 34).wcommit 1 = 7 :=
+  ⟨continuedTicket row fresh (n := 25) (by decide) (by decide) rfl (by decide)
+      (show 5 < 6 by decide) (Nat.le_refl 6) rfl,
+   continuedTicket row fresh (n := 28) (by decide) (by decide) rfl (by decide)
+      (show 5 < 6 by decide) (Nat.le_refl 6) rfl,
+   rfl, rfl, rfl,
+   continuedTicket row fresh (n := 31) (by decide) (by decide) rfl (by decide)
+      (show 6 < 7 by decide) (Nat.le_refl 7) rfl,
+   continuedTicket row fresh (n := 32) (by decide) (by decide) rfl (by decide)
+      (show 6 < 7 by decide) (Nat.le_refl 7) rfl,
+   rfl, rfl, rfl⟩
 
 end
 end RTDB.System.Multi.HistoryA
