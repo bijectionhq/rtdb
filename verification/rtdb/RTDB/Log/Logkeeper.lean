@@ -952,7 +952,7 @@ private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
         rw [message, head]
       exact ⟨seed, by rw [eq, rest]⟩
 
-private theorem Prefix.voteSync {a : Sys Nat W R X} (prior : Prefix H d0 key a)
+theorem Prefix.voteSync {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (inj : ChainInjective H) {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
     (x : SignedAcceptance D) (hx : x ∈ acks)

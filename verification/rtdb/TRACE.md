@@ -821,7 +821,9 @@ For an already staged order, `eventual_outcome` counts fresh positive contiguous
 With N positions ahead this takes at most N+1 drains even if each group contains one write.
 Unclaimed batches, authority acquisition, preparation, retry and backpressure can delay the next drain indefinitely.
 `Packet.recorded` uses the original input position, rooted prefix and Logkeeper service traces for the authenticated voting set.
-The physical sync map, response delivery, chain and commitment binding, request decoding and correspondence to this database remain premises.
+The receipt must identify an accepted position and its exact chain on the prior log.
+`Prefix.voteSync` derives the sync entry from that bound and the rooted prefix invariant.
+Response delivery, physical receipt binding, commitment binding, request decoding and correspondence to this database remain premises.
 Oldest-first confirmation and advancing local publication are additional assumptions.
 A replacement can yield unknown even with quorum commitment.
 The callback precedes per-waiter receipt validation and delivery.

@@ -890,6 +890,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Intake charges joins and immediate replies too: publication renews resident space but never the turn budget.
 -- Once staged with N positions ahead, a request falls in the first N+1 positive contiguous drains if dispatch keeps running in order.
 -- This counts fresh groups only, excluding polls, unclaimed resends, quorum waits, apply and caller delivery.
+-- Each serviced vote must bind the accepted position and chain to its barrier receipt. The rooted prefix supplies the sync entry.
 -- A rival taking every renewed slot can starve an unstaged request despite recurring polls.
 -- An active old reader can keep its own target protected through publication and callback loss.
 -- No bound on a pending writer call, repeated client calls or retained receipts follows from this admission rule.

@@ -58,7 +58,7 @@ open Logkeeper.Keeper.DoubleBuffer (Queue Barriers)
 
 /-- Inputs for the submitted packet. The decoded request is supplied on
 the *input* side. The output log binding follows from the verified packet.
-Physical sync, delivery and the authenticated roster remain explicit. -/
+Receipt-to-acceptance binding, delivery and the authenticated roster remain explicit. -/
 structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
     (group : Group) (decode : R → Option Request) (request : Request) where
   D : Type
@@ -103,7 +103,8 @@ structure Packet {W R X : Type} (state : Sys Nat W R X) (segment position : Nat)
     (start, cut, g) ∈ (queues a.keeper).receipts →
     g.origin = (queues a.keeper).origin → Barriers g →
     ∀ i, start ≤ i → i < cut → g.visible[i - start]? = some (encode expected.segment a) →
-      ∃ time, origin.sync ⟨expected.segment, a.accepted, a.chain⟩ a.keeper = some time
+      a.accepted ≤ prior.aacc a.keeper expected.segment ∧
+      a.chain = chainTo hash seed (prior.log expected.segment) a.accepted
   successor : state = recordBatch prior expected votes
 
 theorem Packet.recorded {W R X : Type} {s : Sys Nat W R X} {segment position : Nat}
@@ -113,7 +114,10 @@ theorem Packet.recorded {W R X : Type} {s : Sys Nat W R X} {segment position : N
     Committed s segment group.last ∧ decode (s.log segment position) = some request := by
   obtain ⟨_, _, ⟨ev⟩⟩ := p.verified.commit_from_service p.inj p.origin.tenure
     p.origin.rooted.syncTrace p.mono p.ordered p.queues p.index p.encode p.scheduled
-    p.delivered p.transport p.physical
+    p.delivered p.transport (by
+      intro a ha start cut g receipt origin barriers k lower upper body
+      obtain ⟨bound, chain⟩ := p.physical a ha start cut g receipt origin barriers k lower upper body
+      exact p.origin.voteSync p.inj p.verified a ha bound chain)
   have lower : p.expected.atPos ≤ position := by rw [p.first]; exact lo
   have upper : position ≤ p.expected.lastPos := by rw [p.last]; exact hi
   obtain ⟨_, _, ⟨h, bytes⟩, _⟩ :=
