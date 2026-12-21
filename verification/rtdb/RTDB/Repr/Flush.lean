@@ -37,7 +37,8 @@ inductive Reached (Row : Type) : State Row → List (Positioned Row) → Prop
       (flushed : Row → Pos) (published : ∀ row ∈ state.live, row.1 ≤ hi → hi ≤ flushed row.2) :
       Reached Row (state.absorb hi) history
 
-private theorem tailAfter_tailAfter (rows : List (Positioned Row)) (lo hi : Pos) (ordered : lo ≤ hi) :
+/-- A later cut subsumes an earlier cut on the live rows. -/
+theorem tailAfter_tailAfter (rows : List (Positioned Row)) (lo hi : Pos) (ordered : lo ≤ hi) :
     tailAfter hi (tailAfter lo rows) = tailAfter hi rows := by
   simp only [tailAfter, List.filter_filter]
   apply List.filter_congr

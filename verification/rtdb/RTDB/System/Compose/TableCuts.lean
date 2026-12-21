@@ -210,7 +210,7 @@ open Repr.Flush in
 /-- Each cut need only account for rows it actually removes. On the second
 pass, rows already absorbed are absent. Rows of a batch share one position,
 so filtering cannot split a transaction across the installed and live sides. -/
-theorem overlap {Row : Type} {s : State Row} {history : List (Positioned Row)}
+theorem overlap {Row : Type} {s : Repr.Flush.State Row} {history : List (Positioned Row)}
     {lo hi : Nat} (run : Reached Row s history)
     (forward : s.absorbed ≤ lo) (ordered : lo ≤ hi) (frozen : hi ≤ s.head)
     (first second : Row → Material) (early late : List Material)
@@ -225,14 +225,7 @@ theorem overlap {Row : Type} {s : State Row} {history : List (Positioned Row)}
     (fun r mem le => (coverage_iff _ _).mp safeA _ (tracksA r mem le))
   have two := one.absorb hi ordered frozen (fun row => (second row).catalog.hot.flushed)
     (fun r mem le => (coverage_iff _ _).mp safeB _ (tracksB r mem le))
-  refine ⟨two, (live_is_suffix two).1, ?_⟩
-  change tailAfter hi (tailAfter lo s.live) = tailAfter hi s.live
-  simp only [tailAfter, List.filter_filter]
-  apply List.filter_congr
-  intro r _
-  apply Bool.eq_iff_iff.mpr
-  simp only [Bool.and_eq_true, decide_eq_true_eq]
-  exact ⟨And.left, fun h => ⟨h, Nat.lt_of_le_of_lt ordered h⟩⟩
+  exact ⟨two, (live_is_suffix two).1, tailAfter_tailAfter s.live lo hi ordered⟩
 
 private theorem published_tail {db table version cut : Nat} {before after : Material}
     {output : Repr.Catalog.Publication}
@@ -276,7 +269,7 @@ open Repr.Flush in
 /-- The two catalog versions controlling live absorption are 46 and 48.
 The physical root through 11 and its mapped frontier 51 are different bounds. -/
 theorem successor {R Row : Type} (x : PublishedSuccessor.Input R) (xs : List (Chunk V A))
-    {state : State Row} {history : List (Positioned Row)}
+    {state : Repr.Flush.State Row} {history : List (Positioned Row)}
     (run : Reached Row state history) (start : state.absorbed ≤ 46) (tip : 48 ≤ state.head) :
     let image := CheckpointMaterial.image x.oldDigest x.file xs
     CheckpointMaterial.tables (CheckpointMaterial.tree x.db 11 1 x.file) = [1] ∧
