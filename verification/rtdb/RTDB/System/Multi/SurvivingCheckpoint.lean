@@ -156,21 +156,35 @@ theorem retainedPages_missing (s : Compose.State backend) (key : Compose.ObjectK
     retainedPages s key decode = none := by
   simp [retainedPages, missing]
 
-/-- A replacement must read the same object. Neither the old replica nor
-the recovery result appears in the encoding premise. -/
+/-- A fixed partial encoding can cover representable directories without
+claiming a byte representation of arbitrary lookup functions. A decoder
+returning a constant cannot cover two different supported pages. -/
+theorem supported_pages_distinct (encode : Pages A → Option ByteArray)
+    (decode : ByteArray → Option (Pages A))
+    (roundtrip : ∀ p b, encode p = some b → decode b = some p)
+    {left right : Pages A} {a b : ByteArray}
+    (first : encode left = some a) (second : encode right = some b) (different : left ≠ right) :
+    decode a ≠ decode b ∧ a ≠ b := by
+  have apart : decode a ≠ decode b := by
+    rw [roundtrip _ _ first, roundtrip _ _ second]
+    exact fun eq => different (Option.some.inj eq)
+  exact ⟨apart, fun eq => apart (congrArg decode eq)⟩
+
+/-- This codec covers the catalog pages only. Authentication of the header
+and its debt list and interpretation of the suffix are separate premises. -/
 theorem Surviving.retained_resume (w : Surviving row src xs ys)
     {initial before down replacement : Compose.State backend} {node writer : Compose.NodeId}
     (crash : Compose.Next before (.crash node) down)
     (restart : Compose.Next down (.restart node) replacement)
-    (key : Compose.ObjectKey) (encode : Pages A → ByteArray) (decode : ByteArray → Option (Pages A))
-    (put : Compose.Next initial
-      (.object writer (.put key (encode (writePages (initialA xs))) true)) before)
-    (roundtrip : decode (encode (writePages (initialA xs))) = some (writePages (initialA xs))) :
+    (key : Compose.ObjectKey) (encode : Pages A → Option ByteArray) (decode : ByteArray → Option (Pages A))
+    (roundtrip : ∀ p b, encode p = some b → decode b = some p)
+    {bytes : ByteArray} (encoded : encode (writePages (initialA xs)) = some bytes)
+    (put : Compose.Next initial (.object writer (.put key bytes true)) before) :
     retainedPages replacement key decode = (w.store.register src.db 3).winner.bind w.store.pages ∧
     (retainedPages replacement key decode).bind (fun pages =>
       resumePage src.basis src.openFrame src.codec (advance src) linkedA 3 6
         (decodePages pages w.cold.owed) w.cold.suffix) = some (emptyMaterial, w.rows) := by
-  have stored : before.store.objects key = some (encode (writePages (initialA xs))) := by
+  have stored : before.store.objects key = some bytes := by
     cases put with
     | object _ created =>
       cases created
@@ -178,7 +192,7 @@ theorem Surviving.retained_resume (w : Surviving row src xs ys)
   have kept : replacement.store = down.store := by cases restart; rfl
   have found : retainedPages replacement key decode = some w.cold.pages := by
     rw [retainedPages, kept, crash.crash_durable.2.1, stored, w.cold_selected.2.1]
-    exact roundtrip
+    exact roundtrip _ _ encoded
   rw [found, w.cold_selected.1]
   exact ⟨rfl, w.cold_resume⟩
 
