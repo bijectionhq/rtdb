@@ -1584,6 +1584,11 @@ guarantee BoundedResources {
 -- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
 -- A replacement stream can start at physical zero with an imported frontier of forty.
 -- HistoryA takes singleton genesis before two transaction packets ending at three and six.
+-- StaleWriter.counterbranch compares the untrimmed continuation from cut 30 with takeover from that same prefix.
+-- A delayed head read after the old claim can still name segment one and release a lane request (Logkeeper SPEC §9.3 A4).
+-- Once segment two wins, no quorum of old append admissions above six can be assembled even from delayed replies.
+-- The old quorum through six can still be reported, and a missing reply alone cannot settle a sent request (A3).
+-- The old seventh position and the new boundary at seven belong to distinct segments.
 -- HistoryA.nativeLine retains each keeper transition from the empty prefix, then stutters after cut 33.
 -- The two sampled states are cuts 16 and 33, never the starting state or a clock shared with replica submissions.
 -- A newly accepted position gets its own member and chain ticket on that transition (native_ticket, unchecked).
