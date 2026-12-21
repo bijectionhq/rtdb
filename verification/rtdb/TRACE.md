@@ -1546,12 +1546,15 @@ The parser refuses truncated prefixes and different markers and returns the unch
 `RecordLog::decode_charged` passes the projected entry, original charge, frame digest and any imported birth to both replay paths in one `DecodedEntry`.
 Uncovered frames still check the imported origin against the selected image. Both restore paths reuse the same decoded digest.
 The byte proof ends at the supplied opening. The projection from typed headers and catalog state remains a source binding.
-Given those projections, [birth::check](../../rust/crates/tx/src/replay/birth.rs) compares the supplied origin with the selected image.
+[The import constructor](../../rust/crates/history/src/lineage/imported.rs) checks that the independently supplied source is the lost database before eliminating the repeated identity.
+An accepted origin has a nonzero root, a distinct child, a positive version and no filter. Its five saved fields recover all inputs, including the source and retained time.
+[birth::check](../../rust/crates/tx/src/replay/birth.rs) compares this checked origin with the selected image.
 Only a nonzero frontier at physical zero selects an imported image. At physical one the check requires an import exactly when that image is selected.
 Missing image, digest and predecessor have separate refusals before a mismatched origin.
-`imported_identity` presents each consistent origin's own image and distinguishes any different source, predecessor, child, version, time or digest.
+`imported_identity` passes every constructor input through the production decision. For each accepted origin, its own image distinguishes any different predecessor, child, version, time or digest.
+Restore uses the same `Imported::agrees` comparison, after separately checking the predecessor against the inherited floor.
 `no_import_read` needs no precondition on the metadata reader at any other position.
-The proof treats identifiers and digests as supplied values. It assumes neither equality of the two projections nor a successful decision.
+The proof treats identifiers and digests as supplied values. Native derived comparison and debug implementations, wire encoding and asynchronous reads remain separate obligations.
 The writer supplies both bodies to `charge::pair` with one encoded opening, and readback passes the retained record itself.
 `charge::reopen` inspects the retained envelope before delivering plaintext.
 It requires the canonical encoding supplied by the caller to agree byte for byte with the retained opening, including when a different opening has the same length.

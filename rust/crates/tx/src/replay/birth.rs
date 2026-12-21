@@ -6,19 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-pub(super) enum Origin {
-    Absent,
-    Malformed,
-    Imported {
-        digest: [u8; 32],
-        child: [u8; 16],
-        lost: [u8; 16],
-        source: [u8; 16],
-        version: u64,
-        time: i64,
-    },
-}
+use rtdb_history::lineage::Imported;
 
 #[derive(Clone, Copy)]
 pub(super) struct Image {
@@ -37,62 +25,38 @@ pub(super) enum Refusal {
     Mismatch,
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-pub(super) open spec fn agrees(origin: Origin, image: Image) -> bool {
-    match origin {
-        Origin::Imported { digest, child, lost, source, version, time } =>
-            image.digest is Some && image.digest->Some_0@ == digest@ && image.child@ == child@ &&
-            image.lost is Some && image.lost->Some_0@ == lost@ && image.lost->Some_0@ == source@ &&
-            image.version == version && image.time == time,
-        _ => false,
-    }
-}
-}
-
 /// A nonzero frontier at physical zero is the selected imported image.
-/// Read the head and the recorded birth only at the first position.
+/// Only position one can require a read of the selected image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(snapshot): Ghost<(Origin, Option<Image>)>
+    with Ghost(snapshot): Ghost<Option<Image>>
     requires
         at == 1 ==> read.requires(()),
-        at == 1 ==> forall |v: (Origin, Option<Image>)| #[trigger] read.ensures((), v) ==> v == snapshot,
+        at == 1 ==> forall |v: Option<Image>| #[trigger] read.ensures((), v) ==> v == snapshot,
     ensures
         out == if at != 1 { Ok(()) }
-            else { match snapshot.1 {
+            else { match snapshot {
                 Some(image) if image.at == 0 && image.version > 0 =>
                     if image.digest is None { Err(Refusal::MissingDigest) }
                     else if image.lost is None { Err(Refusal::MissingPredecessor) }
-                    else if agrees(snapshot.0, image) { Ok(()) }
+                    else if origin matches Some(cut) && cut.identity() ==
+                        (image.digest->Some_0@, image.child@, image.lost->Some_0@, image.version, image.time) { Ok(()) }
                     else { Err(Refusal::Mismatch) },
-                _ => if snapshot.0 is Absent { Ok(()) } else { Err(Refusal::MissingImage) },
+                _ => if origin is None { Ok(()) } else { Err(Refusal::MissingImage) },
             }},
 ))]
-pub(super) fn check<F: Fn() -> (Origin, Option<Image>)>(at: u64, read: F) -> Result<(), Refusal> {
+pub(super) fn check<F: Fn() -> Option<Image>>(at: u64, origin: Option<&Imported>, read: F) -> Result<(), Refusal> {
     if at != 1 { return Ok(()); }
-    let (origin, image) = read();
-    let image = match image {
+    let image = match read() {
         Some(image) if image.at == 0 && image.version > 0 => image,
         _ => return match origin {
-            Origin::Absent => Ok(()),
+            None => Ok(()),
             _ => Err(Refusal::MissingImage),
         },
     };
     let Some(expected) = image.digest else { return Err(Refusal::MissingDigest); };
     let Some(previous) = image.lost else { return Err(Refusal::MissingPredecessor); };
-    if let Origin::Imported { digest, child, lost, source, version, time } = origin {
-        if digest == expected && child == image.child && lost == previous && source == previous
-            && version == image.version && time == image.time
-        {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(digest@ =~= expected@);
-                assert(child@ =~= image.child@);
-                assert(lost@ =~= previous@);
-                assert(source@ =~= previous@);
-            }
-            return Ok(());
-        }
+    if let Some(cut) = origin {
+        if cut.agrees(expected, image.child, previous, image.version, image.time) { return Ok(()); }
     }
     Err(Refusal::Mismatch)
 }

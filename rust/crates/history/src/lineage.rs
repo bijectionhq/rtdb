@@ -1,6 +1,8 @@
 pub mod fork_pins;
+mod imported;
 pub mod restore;
 
+pub use imported::Imported;
 use crate::fork_filter::ForkFilter;
 use fork_pins::PinnedRoot;
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
@@ -32,10 +34,14 @@ pub enum Birth {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkedBirth {
-    child: DatabaseId,
-    origin: ForkOrigin,
-    imported_root: Option<[u8; 32]>,
+pub struct ForkedBirth(ForkStart);
+
+/// A checked import cannot acquire a second predecessor, lose its root,
+/// or be combined with a branch, empty loss or filtered cut.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ForkStart {
+    Ordinary { child: DatabaseId, origin: ForkOrigin },
+    Imported(Imported),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -322,40 +328,68 @@ impl ForkedBirth {
         if child == parent || origin.point().is_some_and(|point| point.cut.basis.database == child) {
             return Err(invalid("A fork cannot continue its own history"));
         }
-        Ok(Self { child, origin, imported_root: None })
+        Ok(Self(ForkStart::Ordinary { child, origin }))
     }
 
     pub fn imported(child: DatabaseId, lost: DatabaseId, point: ForkPoint, root: [u8; 32]) -> Result<Self> {
-        if root == [0; 32] || point.filter.is_some() || point.cut.basis.database != lost
-            || point.cut.basis.version.0 == 0
-        {
-            return Err(invalid("An imported genesis requires its root and a nonempty predecessor cut"));
+        let cut = imported::checked(
+            root, child.0, lost.0, point.cut.basis.database_id(), point.cut.basis.version.0,
+            point.cut.system_time.0, point.filter.is_some(),
+        ).map_err(|why| invalid(match why {
+            imported::Invalid::Cut => "An imported genesis requires its root and a nonempty predecessor cut",
+            imported::Invalid::SelfFork => "A fork cannot continue its own history",
+        }))?;
+        Ok(Self(ForkStart::Imported(cut)))
+    }
+
+    pub fn import_cut(self) -> Option<Imported> {
+        match self.0 {
+            ForkStart::Imported(cut) => Some(cut),
+            ForkStart::Ordinary { .. } => None,
         }
-        let mut birth = Self::new(child, ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) })?;
-        birth.imported_root = Some(root);
-        Ok(birth)
     }
 
     /// Only catalog-free imports start at physical one with the surviving version as offset.
     pub fn opens_import(self, position: u64, coordinates: crate::frame_header::FrameCoordinates) -> bool {
-        let Some(point) = self.point() else { return false; };
-        self.imported_root.is_some() && position == 1
-            && crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version())
+        let Some(cut) = self.import_cut() else { return false; };
+        let (_, _, _, version, _) = cut.fields();
+        position == 1
+            && crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), Version(version))
                 .is_ok_and(|expected| coordinates == expected)
     }
 
     pub fn imported_root(self) -> Option<[u8; 32]> {
-        self.imported_root
+        let (digest, ..) = self.import_cut()?.fields();
+        Some(digest)
     }
 
-    pub fn child(self) -> DatabaseId { self.child }
+    pub fn child(self) -> DatabaseId {
+        match self.0 {
+            ForkStart::Ordinary { child, .. } => child,
+            ForkStart::Imported(cut) => {
+                let (_, child, ..) = cut.fields();
+                DatabaseId(child)
+            }
+        }
+    }
 
-    pub fn origin(self) -> ForkOrigin { self.origin }
+    pub fn origin(self) -> ForkOrigin {
+        match self.0 {
+            ForkStart::Ordinary { origin, .. } => origin,
+            ForkStart::Imported(cut) => {
+                let (_, _, lost, version, time) = cut.fields();
+                let cut = TimedCut { basis: Cut::new(lost, version), system_time: Timestamp(time) };
+                ForkOrigin::SucceedsLoss {
+                    lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut, filter: None }),
+                }
+            }
+        }
+    }
 
-    pub fn point(self) -> Option<ForkPoint> { self.origin.point() }
+    pub fn point(self) -> Option<ForkPoint> { self.origin().point() }
 
     pub fn branch(self) -> Option<ForkPoint> {
-        match self.origin {
+        match self.origin() {
             ForkOrigin::Branch { from } => Some(from),
             ForkOrigin::SucceedsLoss { .. } => None,
         }
@@ -379,7 +413,7 @@ impl Birth {
     pub fn database(self) -> DatabaseId {
         match self {
             Self::Created { database, .. } => database,
-            Self::Forked(fork) => fork.child,
+            Self::Forked(fork) => fork.child(),
         }
     }
 
@@ -451,7 +485,7 @@ impl From<Birth> for proto::Birth {
                 writer_epoch: Some(writer_epoch.0),
             }),
             Birth::Forked(fork) => {
-                let origin = match fork.origin {
+                let origin = match fork.origin() {
                     ForkOrigin::Branch { from } => Fork::Branch(from.into()),
                     ForkOrigin::SucceedsLoss { lost, start } => {
                         let start = match start {
@@ -460,11 +494,11 @@ impl From<Birth> for proto::Birth {
                         };
                         Fork::SucceedsLoss(proto::SucceedsLoss {
                             lost: Some(lost.0.to_vec()), start: Some(start),
-                            imported_root: fork.imported_root.map(|root| root.to_vec()),
+                            imported_root: fork.imported_root().map(|root| root.to_vec()),
                         })
                     }
                 };
-                Origin::Forked(proto::Forked { child: Some(fork.child.0.to_vec()), origin: Some(origin) })
+                Origin::Forked(proto::Forked { child: Some(fork.child().0.to_vec()), origin: Some(origin) })
             }
         };
         Self { origin: Some(origin) }
@@ -608,6 +642,16 @@ mod tests {
         assert_eq!(Birth::try_decode(&bytes).unwrap(), birth([3; 32]));
         assert_ne!(bytes, birth([4; 32]).canonical_bytes());
         let signed = birth([3; 32]).forked().unwrap();
+        let imported = signed.import_cut().unwrap();
+        assert!(imported.agrees([3; 32], child.0, lost.0, 4, 10));
+        assert!(!imported.agrees([3; 32], child.0, lost.0, 4, 11));
+        assert_eq!(signed.child(), child);
+        assert_eq!(signed.origin(), ForkOrigin::SucceedsLoss { lost, start: LossStart::At(point) });
+        assert_eq!(signed.imported_root(), Some([3; 32]));
+        assert!(ForkedBirth::new(child, signed.origin()).unwrap().import_cut().is_none());
+        assert!(ForkedBirth::imported(child, lost, point, [0; 32]).is_err());
+        assert!(ForkedBirth::imported(lost, lost, point, [3; 32]).is_err());
+        assert!(ForkedBirth::imported(child, DatabaseId([4; 16]), point, [3; 32]).is_err());
         let aligned = crate::frame_header::FrameCoordinates::aligned_at(logkeeper_contract::Lsn(0), point.cut.basis.version()).unwrap();
         assert!(signed.opens_import(1, aligned));
         assert!(!signed.opens_import(2, aligned));

@@ -98,7 +98,7 @@ pub struct DecodedEntry {
     pub entry: Entry<Record>,
     pub charge: u64,
     pub digest: [u8; 32],
-    pub(crate) imported: Option<Box<rtdb_history::lineage::ForkedBirth>>,
+    pub(crate) imported: Option<Box<rtdb_history::lineage::Imported>>,
 }
 
 /// A database log read and written in the writer's records.
@@ -199,7 +199,10 @@ impl RecordLog for SegmentLog {
             match decode_body(&framed.record, &header, at)? {
                 OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) =>
                     (Record::Beacon, None, sections, None),
-                OpenedBody::Imported(birth, sections) => (Record::Beacon, None, sections, Some(Box::new(birth))),
+                OpenedBody::Imported(birth, sections) => {
+                    let cut = birth.import_cut().ok_or_else(invalid_genesis)?;
+                    (Record::Beacon, None, sections, Some(Box::new(cut)))
+                }
                 OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections, None),
                 OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
             }

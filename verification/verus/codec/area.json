@@ -1,6 +1,8 @@
 {
   "summary": "Prove stored and opened frame envelopes, retained charges, journal entry framing, witness order, size and decoding, imported image selection and the checkpoint image version model.",
   "caller_sources": [
+    "rust/crates/history/src/lineage.rs",
+    "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/signed_time.rs",
     "rust/crates/log/src/segment_log/commitment.rs",
@@ -14,6 +16,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::imported::checked": "rust/crates/history/src/lineage/imported.rs",
+    "proof::imported::Imported::fields": "rust/crates/history/src/lineage/imported.rs",
+    "proof::imported::Imported::agrees": "rust/crates/history/src/lineage/imported.rs",
     "proof::birth::check": "rust/crates/tx/src/replay/birth.rs",
     "proof::laws::imported_identity": "verification/verus/codec/laws.rs",
     "proof::laws::no_import_read": "verification/verus/codec/laws.rs",
@@ -53,6 +58,125 @@
     "proof::record_frame::select_frame": "rust/crates/log/src/segment_log/record_frame.rs"
   },
   "controls": {
+    "import_root": {
+      "defect": "Accept an unbound zero root in the physical constructor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "if missing || filtered || !same",
+          "replace": "if filtered || !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_version": {
+      "defect": "Accept a position-zero predecessor version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " || version == 0 { return Err(Invalid::Cut); }",
+          "replace": " { return Err(Invalid::Cut); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_filter": {
+      "defect": "Allow filtered origin metadata to be discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "if missing || filtered || !same",
+          "replace": "if missing || !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_child": {
+      "defect": "Allow a database to be its own predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "if child == lost {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_time": {
+      "defect": "Change the constructor's time while preserving every other input.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "Ok(Imported { digest, child, lost, version, time })",
+          "replace": "Ok(Imported { digest, child, lost, version, time: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_identity": {
+      "defect": "Recover the child's name as the lost database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "(self.digest, self.child, self.lost, self.version, self.time)",
+          "replace": "(self.digest, self.child, self.child, self.version, self.time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "import_replay": {
+      "defect": "Pass the opened child in place of its lost predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "find": "cut.agrees(expected, image.child, previous, image.version, image.time)",
+          "replace": "cut.agrees(expected, image.child, image.child, image.version, image.time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/birth.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "birth_unchecked": {
       "defect": "Skip the comparison at physical one and request a birth on subsequent records.",
       "mutate": [
@@ -164,15 +288,15 @@
       "defect": "Accept an imported image without comparing its digest.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "digest == expected && ",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "self.digest == digest && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "function": "check",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "agrees",
           "category": "assertion failed"
         }
       ]
@@ -181,15 +305,15 @@
       "defect": "Accept an imported image without comparing its child.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "child == image.child && ",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "self.child == child && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "function": "check",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "agrees",
           "category": "assertion failed"
         }
       ]
@@ -198,15 +322,15 @@
       "defect": "Accept an imported image without comparing its predecessor.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "lost == previous && ",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " && self.lost == lost",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "function": "check",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "agrees",
           "category": "assertion failed"
         }
       ]
@@ -215,16 +339,16 @@
       "defect": "Accept an imported image without comparing its source.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": " && source == previous",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " || !same",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "function": "check",
-          "category": "assertion failed"
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -232,31 +356,36 @@
       "defect": "Ignore the recorded version when comparing the imported cut.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": "&& version == image.version && time == image.time",
-          "replace": "&& time == image.time"
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "self.version == version && ",
+          "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "function": "check",
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "function": "agrees",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "birth_time": {
-      "defect": "Drop time from both the decision and its contract. The two-origin comparison must detect this.",
+      "defect": "Drop time from decision and both agreement and selection contracts. The constructor-to-replay law must detect this.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": " && time == image.time",
-          "replace": ""
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": " && self.time == time;",
+          "replace": ";"
+        },
+        {
+          "file": "rust/crates/history/src/lineage/imported.rs",
+          "find": "out == (self.identity() == (digest@, child@, lost@, version, time)),",
+          "replace": "out == (self.identity() == (digest@, child@, lost@, version, self.identity().4)),"
         },
         {
           "file": "rust/crates/tx/src/replay/birth.rs",
-          "find": " && image.time == time",
-          "replace": ""
+          "find": "image.lost->Some_0@, image.version, image.time)",
+          "replace": "image.lost->Some_0@, image.version, cut.identity().4)"
         }
       ],
       "expect": [

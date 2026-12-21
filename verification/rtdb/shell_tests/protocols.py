@@ -739,7 +739,7 @@ class ProtocolsShellTests(ShellCase):
             ("ordinary and priced decodes share one projection",
              "digest: header.digest(), imported", "digest: [0; 32], imported"),
             ("ordinary and priced decodes share one projection",
-             "sections, Some(Box::new(birth))", "sections, None"),
+             "sections, Some(Box::new(cut))", "sections, None"),
         ):
             self.check_rejected_replacements("standing", law, original, (changed,))
 

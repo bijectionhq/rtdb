@@ -569,29 +569,15 @@ fn imported_root(imported: &rtdb_fold_persisted::durable_roots::ImportedRoot) ->
 
 impl DecodedEntry {
     fn check_import(&self, at: Lsn, state: &Committed) -> Result<()> {
-        birth::check(at.0, || {
-            let image = state.root.as_ref().map(|root| {
-                let meta = &state.transactions.head().meta;
-                birth::Image {
-                    at: root.at.0, digest: state.imported_digest,
-                    child: meta.head().basis.database_id(), lost: meta.succeeds_loss(),
-                    version: root.root_publish.frontier.0, time: root.root_publish.t_through.0,
-                }
-            });
-            (import_origin(self.imported.as_deref()), image)
+        birth::check(at.0, self.imported.as_deref(), || {
+            let root = state.root.as_ref()?;
+            let meta = &state.transactions.head().meta;
+            Some(birth::Image {
+                at: root.at.0, digest: state.imported_digest,
+                child: meta.head().basis.database_id(), lost: meta.succeeds_loss(),
+                version: root.root_publish.frontier.0, time: root.root_publish.t_through.0,
+            })
         }).map_err(invalid_import)
-    }
-}
-
-fn import_origin(birth: Option<&ForkedBirth>) -> birth::Origin {
-    use rtdb_history::lineage::{ForkOrigin, ForkPoint, LossStart};
-    let Some(birth) = birth else { return birth::Origin::Absent; };
-    let Some(digest) = birth.imported_root() else { return birth::Origin::Malformed; };
-    let ForkOrigin::SucceedsLoss { lost, start: LossStart::At(ForkPoint { cut, filter: None }) } = birth.origin()
-        else { return birth::Origin::Malformed; };
-    birth::Origin::Imported {
-        digest, child: birth.child().0, lost: lost.0, source: cut.basis.database_id(),
-        version: cut.basis.version().0, time: cut.system_time.0,
     }
 }
 
@@ -2723,12 +2709,12 @@ mod stream_index_tests {
         let source = Uuid::from_u128(2);
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), 40), system_time: Timestamp(100) };
         let birth = ForkedBirth::imported(child.into(), source.into(), ForkPoint { cut, filter: None }, [8; 32])?;
-        let origin = import_origin(Some(&birth));
+        let origin = birth.import_cut().unwrap();
         let image = birth::Image {
             at: 0, digest: Some([8; 32]), child: child.into_bytes(), lost: Some(source.into_bytes()),
             version: 40, time: 100,
         };
-        let check = |candidate| birth::check(1, || (origin, Some(candidate))).map_err(invalid_import);
+        let check = |candidate| birth::check(1, Some(&origin), || Some(candidate)).map_err(invalid_import);
         check(image)?;
         for wrong in [
             birth::Image { at: 1, ..image },
@@ -2744,10 +2730,10 @@ mod stream_index_tests {
         ] {
             assert_eq!(check(wrong).unwrap_err().code, crate::errors::MULTI_REPLAY);
         }
-        assert!(birth::check(1, || (import_origin(None), Some(image))).is_err());
-        assert!(birth::check(1, || (origin, None)).is_err());
-        assert!(birth::check(1, || (import_origin(None), None)).is_ok());
-        assert!(birth::check(2, || panic!("ordinary records have no birth to load")).is_ok());
+        assert!(birth::check(1, None, || Some(image)).is_err());
+        assert!(birth::check(1, Some(&origin), || None).is_err());
+        assert!(birth::check(1, None, || None).is_ok());
+        assert!(birth::check(2, None, || panic!("ordinary records have no birth to load")).is_ok());
         Ok(())
     }
 

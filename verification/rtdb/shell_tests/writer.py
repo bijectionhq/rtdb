@@ -2155,12 +2155,17 @@ class WriterShellTests(ShellCase):
             (origin, "digest: state.imported_digest,", "digest: Some(self.digest),"),
             (origin, "lost: meta.succeeds_loss(),", "lost: None,"),
             (origin, "time: root.root_publish.t_through.0,", "time: 0,"),
-            (origin, "digest, child: birth.child().0, lost: lost.0", "digest, child: lost.0, lost: lost.0"),
-            (origin, "source: cut.basis.database_id(),", "source: lost.0,"),
-            (origin, "version: cut.basis.version().0, time: cut.system_time.0,", "version: cut.basis.version().0, time: 0,"),
-            (origin, "version: cut.basis.version().0, time: cut.system_time.0,", "version: 1, time: cut.system_time.0,"),
+            (origin, "child: meta.head().basis.database_id(),", "child: [0; 16],"),
+            (origin, "version: root.root_publish.frontier.0,", "version: 1,"),
+            (origin, "birth::check(at.0, self.imported.as_deref(),", "birth::check(at.0, None,"),
         ):
             self.check_rejected_replacements("multi-replay", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "inherited-restore", "restore compares the predecessor with the selected imported image",
+            "imported.predecessor().into_bytes(), imported.birth_version().0, imported.root_publish.t_through.0,",
+            ("predecessor, imported.birth_version().0, imported.root_publish.t_through.0,",
+             "imported.predecessor().into_bytes(), imported.birth_version().0, point.cut.system_time.0,"),
+        )
 
     def test_retained_segment_uses_the_same_stand_and_successor(self):
         for original, mutant in (
