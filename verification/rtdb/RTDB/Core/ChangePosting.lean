@@ -127,4 +127,52 @@ theorem later_read_needs_removal :
     have eq : p = 4 := congrArg Prod.fst (List.mem_singleton.mp mem)
     omega
 
+/-- Each element is a whole commit with all signs and carries at its version.
+Before the common boundary even a stateful matcher sees the identical input
+prefix. No cancellation or monotonicity of the matcher's state is required. -/
+theorem matcher_prefix {State : Type} (step : State → Nat × Row → State)
+    (initial : State) (commits : List (Nat × Row)) (cut stop : Nat) (early : cut < stop) :
+    ((commits.takeWhile fun c => decide (c.1 < stop)).takeWhile fun c => decide (c.1 ≤ cut)).foldl step initial =
+      (commits.takeWhile fun c => decide (c.1 ≤ cut)).foldl step initial := by
+  induction commits generalizing initial with
+  | nil => rfl
+  | cons c rest ih =>
+    by_cases included : c.1 ≤ cut
+    · have kept : c.1 < stop := Nat.lt_of_le_of_lt included early
+      simpa [List.takeWhile, included, kept] using ih (step initial c)
+    · by_cases kept : c.1 < stop <;> simp [List.takeWhile, included, kept]
+
+/-- At every judged prefix, the first router or corpus epoch change subsumes
+all later signed matches, including ties. Absent channels can be represented
+by a position beyond the held head. No predicate on the other reader is used. -/
+theorem Summary.bounded_seen (summary : Summary since full kept)
+    (router epoch through : Nat) (select : Row → Prop) :
+    (seen since through select full ∨ router ≤ through ∨ epoch ≤ through) ↔
+      (seen since through select (kept.filter fun edit => decide (edit.1 < min router epoch)) ∨
+        min router epoch ≤ through) := by
+  rw [summary.seen_iff through]
+  constructor
+  · rintro (⟨p, row, mem, after, before, hit⟩ | side)
+    · by_cases early : p < min router epoch
+      · exact Or.inl ⟨p, row, List.mem_filter.mpr ⟨mem, decide_eq_true early⟩, after, before, hit⟩
+      · exact Or.inr (by omega)
+    · exact Or.inr (by omega)
+  · rintro (⟨p, row, mem, after, before, hit⟩ | side)
+    · exact Or.inl ⟨p, row, (List.mem_filter.mp mem).1, after, before, hit⟩
+    · exact Or.inr (by omega)
+
+/-- A guard needs the first position. A live reader asks whether its own
+selection was touched by the judged cut. The same retained history answers
+both questions even when their selections differ. -/
+theorem Summary.two_readers (summary : Summary since full kept)
+    (router epoch pos through : Nat) (guard live : Row → Prop) :
+    let bounded := kept.filter fun edit => decide (edit.1 < min router epoch)
+    let original := fun cut test => seen since cut test full ∨ router ≤ cut ∨ epoch ≤ cut
+    let retained := fun cut test => seen since cut test bounded ∨ min router epoch ≤ cut
+    ((original pos guard ∧ ¬ original (pos - 1) guard) ∧ original through live) ↔
+      ((retained pos guard ∧ ¬ retained (pos - 1) guard) ∧ retained through live) := by
+  exact and_congr (and_congr (summary.bounded_seen router epoch pos guard)
+    (not_congr (summary.bounded_seen router epoch (pos - 1) guard)))
+    (summary.bounded_seen router epoch through live)
+
 end RTDB.Core.ChangePosting

@@ -18,8 +18,8 @@ pub type OwnsTablePlace<'a> = &'a (dyn Fn(&TableRef, &[u8], Option<&[u8]>) -> bo
 /// [`judge_witness_parts`] folds the complete version line and the captured expirations from every owner together.
 pub struct WitnessPart {
     pub(super) commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)>,
-    pub(super) router: Option<Version>,
-    pub(super) epoch: Option<Version>,
+    /// Earliest router or text epoch change, independent of signed matching.
+    pub(super) first_change: Option<Version>,
     pub(super) expiry: Option<Timestamp>,
     pub(super) summary_slices: Vec<SignedEntry>,
     pub(super) summary_kept: Vec<KeptSummaryCount>,
@@ -58,7 +58,7 @@ pub(super) fn witnessed_changes(
     Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None, answer)? {
         None => WitnessCheck::Invalid,
         Some(part) => {
-            let expiry = if part.conflict.is_some() { None } else { part.expiry };
+            let expiry = part.expiry();
             let through = view.head.applied_version().max(view.cut.basis.version());
             let first = judge_unchanged_witness_parts(witness, vec![part], through)?;
             WitnessCheck::Checked { first, expiry }
@@ -408,7 +408,7 @@ fn witness_part_at(
         };
         let place_census::Judgment::Checked { conflict } = judgment else { return Ok(None); };
         return Ok(Some(WitnessPart {
-            commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict,
+            commits: BTreeMap::new(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict,
         }));
     }
     let predicate = witness.selection().predicate();
@@ -424,7 +424,7 @@ fn witness_part_at(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
-        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: Some(conflict),
+        commits: BTreeMap::new(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: Some(conflict),
     }));
     let conflict = Version(latest);
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
@@ -663,7 +663,8 @@ fn witness_part_at(
         None
     };
     let expiry = expiry.into_iter().chain(corpus_expiry).min();
-    Ok(Some(WitnessPart { commits, router, epoch, expiry, summary_slices, summary_kept, kept_commits, conflict: None }))
+    let first_change = router.into_iter().chain(epoch).min();
+    Ok(Some(WitnessPart { commits, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict: None }))
 }
 
 pub(super) fn ledger_erase_after(
@@ -795,29 +796,31 @@ fn require_witness_through(parts: &[WitnessPart], witness: &WitnessEvidence<Witn
 
 fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart {
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
-    let (mut router, mut epoch, mut expiry, mut conflict) = (None, None, None, None);
+    // Either judge stops at the first unconditional change. Keep whole commits strictly before it,
+    // including the corresponding kept counts. Apply the same boundary to every owner.
+    let first_change = parts.iter().filter_map(|part| part.first_change).min().filter(|at| *at <= through);
+    let needed = |at: &u64| *at <= through.0 && first_change.is_none_or(|change| *at < change.0);
+    let (mut expiry, mut conflict) = (None, None);
     let mut summary_slices = Vec::new();
     let mut summary_kept = Vec::new();
     let mut kept_commits = BTreeMap::<_, Vec<_>>::new();
     for part in parts {
-        for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
+        for (position, (writes, new_member)) in part.commits.into_iter().take_while(|(position, _)| needed(position)) {
             let slot = merged.entry(position).or_default();
             for (key, entries) in writes {
                 slot.0.entry(key).or_default().extend(entries);
             }
             slot.1 |= new_member;
         }
-        router = router.into_iter().chain(part.router.filter(|version| *version <= through)).min();
-        epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
         summary_slices.extend(part.summary_slices);
         summary_kept.extend(part.summary_kept);
-        for (position, counts) in part.kept_commits.into_iter().take_while(|(at, _)| *at <= through.0) {
+        for (position, counts) in part.kept_commits.into_iter().take_while(|(at, _)| needed(at)) {
             kept_commits.entry(position).or_default().extend(counts);
         }
         conflict = conflict.into_iter().chain(part.conflict).min();
     }
-    WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, kept_commits, conflict }
+    WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }
 }
 
 /// The first conflict of a witnessed guard over the owners at its ordered predecessor.
@@ -826,8 +829,8 @@ pub fn judge_unchanged_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version,
 ) -> Result<Option<Version>> {
     require_witness_through(&parts, witness, through)?;
-    let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);
-    Ok(conflict.or_else(|| first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).chain(epoch).min()))
+    let WitnessPart { commits, first_change, conflict, .. } = merge_witness_parts(parts, through);
+    Ok(conflict.or_else(|| first_recheck(witness, Use::Unchanged, commits).or(first_change)))
 }
 
 /// Folds the owner's observations at one retained cut into the live witness's next verdict.
@@ -836,16 +839,14 @@ pub fn judge_witness_parts(
     witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
 ) -> Result<super::LiveWitness> {
     require_witness_through(&parts, witness, through)?;
-    let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
+    let WitnessPart { commits: merged, first_change, expiry, summary_slices, summary_kept, mut kept_commits, conflict } = merge_witness_parts(parts, through);
     // A stale definition seen past the judged cut invalidates at that cut.
     if let Some(conflict) = conflict {
         return Ok(super::LiveWitness::Invalidated { at: conflict.min(through) });
     }
-    let unordered = router.into_iter().chain(epoch).min();
     if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices, summary_kept) {
         let mut matcher = witness.footprint().matcher(Use::Live);
         for (position, (writes, new_member)) in merged {
-            if unordered.is_some_and(|at| at.0 <= position) { break; }
             if let Some(time) = writes.values().flatten().next().map(|entry| Timestamp(entry.time))
                 && (new_member || clock.commit(time, writes, kept_commits.remove(&position).unwrap_or_default(), &mut matcher) == Matched::Recheck)
             {
@@ -853,14 +854,14 @@ pub fn judge_witness_parts(
             }
         }
         // A router or epoch change invalidates at its own version; only the clock invalidates at the judged cut.
-        if router.is_some() || epoch.is_some() || expiry.is_some_and(|expiry| expiry <= now)
+        if first_change.is_some() || expiry.is_some_and(|expiry| expiry <= now)
             || clock.advance(now, &mut matcher) == Matched::Recheck
         {
-            return Ok(super::LiveWitness::Invalidated { at: unordered.unwrap_or(through) });
+            return Ok(super::LiveWitness::Invalidated { at: first_change.unwrap_or(through) });
         }
         return Ok(super::LiveWitness::Stable { expiry: clock.next().into_iter().chain(expiry).min() });
     }
-    let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).chain(epoch).min();
+    let first = first_recheck(witness, Use::Live, merged).or(first_change);
     Ok(match (first, expiry) {
         (Some(at), _) => super::LiveWitness::Invalidated { at },
         (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated { at: through },

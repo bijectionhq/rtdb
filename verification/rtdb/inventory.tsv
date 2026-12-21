@@ -2033,7 +2033,7 @@ verification/verus/pin_charge/proof.rs	-	verus	keep	r-w1-core	RTDB.Core.PinCharg
 verification/verus/pin_charge/proof.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge register scan, charged settlement, survivor excess and selected slots [spec/history.allium PinRegisterBudget]	design	active
 rust/crates/typed/src/seek/posting.rs	change_posting	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 rust/crates/value/src/index_key/ordered.rs	change_posting	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
-verification/rtdb/RTDB/Core/ChangePosting.lean	-	lean	keep	r-w11-adapter	RTDB.Core.ChangePosting typed publication, basis-local image reuse and first match [rtdb-typed, rtdb-value, rtdb-tx]	design	active
+verification/rtdb/RTDB/Core/ChangePosting.lean	-	lean	keep	r-w11-adapter	RTDB.Core.ChangePosting typed publication, basis-local image reuse, first match and bounded two-reader observations [rtdb-typed, rtdb-value, rtdb-tx]	design	active
 verification/verus/change_posting/proof.rs	-	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 verification/verus/change_posting/proof.rs	change_posting	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active
 verification/verus/change_posting/area.json	-	verus	keep	r-w11-adapter	RTDB.Core.ChangePosting typed row publication [rtdb-typed, rtdb-value]	design	active

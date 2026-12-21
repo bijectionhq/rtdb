@@ -72,7 +72,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
         at: 6, time: 60, sign: Sign::Plus, payload: Vec::new(), summary: Summary { rows: 1, ..Summary::default() },
     };
     let part = |commits| WitnessPart {
-        commits, router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
+        commits, first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let owners = || vec![part(BTreeMap::new()), part(BTreeMap::from([
         (6, (IndexDelta::from([(section.clone(), vec![grant.clone()])]), false)),
@@ -118,7 +118,7 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
     };
     let parts = |entries| vec![WitnessPart {
         commits: BTreeMap::from([(6, (IndexDelta::from([(registry.clone(), entries)]), false))]),
-        router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
+        first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     }];
     assert_eq!(judge_unchanged_witness_parts(&witness, parts(vec![signed(2, Sign::Plus)]), Version(6)).unwrap(), None);
     let transferred = vec![signed(1, Sign::Minus), signed(3, Sign::Plus)];
@@ -158,7 +158,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
     };
     let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
-        commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
+        commits: commits.into_iter().collect(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict: None,
     };
     let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
     let invalidated = |judged: Result<crate::transact::LiveWitness>, cause: u64|
@@ -177,18 +177,40 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
         "the commits of one version across owners are one commit, at the cut itself");
     assert!(judge(vec![part(vec![])], 4).is_err(), "a witness minted above the cut is not judged by it");
 
+    let inserted_then_removed = || {
+        let (position, (mut writes, new_member)) = write(b"left", 6);
+        writes.get_mut(&key).unwrap()[0].sign = Sign::Plus;
+        let (end, (mut removal, _)) = write(b"left", 7);
+        removal.get_mut(&key).unwrap()[0].version = writes[&key][0].version.clone();
+        vec![part(vec![(position, (writes, new_member)), (end, (removal, false))])]
+    };
+    assert!(stable(judge(inserted_then_removed(), 5)));
+    assert!(invalidated(judge(inserted_then_removed(), 7), 6));
+    assert_eq!(judge_unchanged_witness_parts(&witness, inserted_then_removed(), Version(7)).unwrap(), Some(Version(6)));
+    assert!(witness.check_context([1; 16], 1, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
+
+    let changed = |at| WitnessPart { first_change: Some(Version(at)), ..part(vec![]) };
+    for (before, after) in [(7, 9), (9, 7)] {
+        let owners = || vec![changed(before), part(vec![write(b"left", 6), write(b"right", 7)]), changed(after)];
+        assert!(invalidated(judge(owners(), 9), 6));
+        assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(9)).unwrap(), Some(Version(6)));
+        let tied = || vec![changed(before), part(vec![write(b"right", 7), write(b"left", 8)]), changed(after)];
+        assert!(invalidated(judge(tied(), 9), 7));
+        assert_eq!(judge_unchanged_witness_parts(&witness, tied(), Version(9)).unwrap(), Some(Version(7)));
+    }
+
     let mut stale = part(vec![]);
     stale.conflict = Some(Version(20));
     assert!(invalidated(judge(vec![part(vec![]), stale], 8), 8), "a stale definition on any owner invalidates, above the cut too");
     let mut routed = part(vec![]);
-    routed.router = Some(Version(7));
+    routed.first_change = Some(Version(7));
     assert!(invalidated(judge(vec![routed], 8), 7));
-    let routed_first = WitnessPart { router: Some(Version(6)), ..part(vec![write(b"left", 7)]) };
+    let routed_first = WitnessPart { first_change: Some(Version(6)), ..part(vec![write(b"left", 7)]) };
     assert!(invalidated(judge(vec![routed_first], 8), 6), "the earliest causing commit stamps the invalidation");
     let mut late = part(vec![]);
-    late.router = Some(Version(9));
+    late.first_change = Some(Version(9));
     assert!(stable(judge(vec![late], 8)));
-    let epoch = || WitnessPart { epoch: Some(Version(9)), ..part(vec![]) };
+    let epoch = || WitnessPart { first_change: Some(Version(9)), ..part(vec![]) };
     assert!(stable(judge(vec![part(vec![]), epoch()], 8)));
     assert!(invalidated(judge(vec![part(vec![]), epoch()], 9), 9));
     assert_eq!(judge_unchanged_witness_parts(&witness, vec![part(vec![]), epoch()], Version(8)).unwrap(), None);

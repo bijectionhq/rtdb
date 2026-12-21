@@ -254,6 +254,12 @@ An admitted staged addition can expire between reading and ordering even when th
 When an ordinary place or family read has no signed footprint or that footprint exceeds the seal bound even after widening, the writer checks the selected places' and families' change and expiry evidence.
 An indexed place-set observation preserves its signed membership dependency through footprint widening.
 The ordered and live judges derive the single part from the predecessor through `witness_part_at`.
+After context validation each part keeps the earlier router or corpus epoch change.
+Both judges consume only its position, so the minimum across parts bounds the merge of signed commits and kept counts strictly before that position.
+A later change cannot move an earlier conflict, and a tie cannot change its stamp.
+An empty range still needs both signs, including the removal of an old match whose replacement no longer qualifies.
+Only the prefix boundary is common to the judges.
+Live summaries can cancel changes that fail an ordered guard, and a changed incarnation or reader scope prevents reuse before matching.
 The admission vocabulary in `catalog/placed.rs` includes inherited placement trails, and `tx/src/replay.rs` refuses their records.
 The retired split and merge orders in `cell/src/lifecycle/desk.rs` leave no producer for a historical cell partition.
 Consequently the writer refuses placed evidence before the unchanged shortcut, even for one responding owner or zero selected places.
