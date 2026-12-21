@@ -10,6 +10,7 @@
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::a_reader_at_the_head_frontier_is_fresh": "verification/verus/fold/laws.rs",
     "proof::laws::a_version_without_a_record_is_refused": "verification/verus/fold/laws.rs",
@@ -181,6 +182,28 @@
         }
       ]
     },
+    "journal_pages_contract_allows_a_gap": {
+      "defect": "The reader and its scalar postcondition both accept an image behind the removed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    out == (predecessor <= through),\n",
+          "replace": "    out,\n"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "    predecessor <= through\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "trim_and_open_leave_no_hole",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "journal_pages_accept_a_skipped_position": {
       "mutate": [
         {
@@ -270,8 +293,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {\n",
-          "replace": "    if verify.is_some() && requested_from <= target && following(requested_from) == Some(floor) {\n"
+          "find": "    } else if requested_from == checkpoint && verify == Some(checkpoint) {\n",
+          "replace": "    } else if requested_from == checkpoint && verify.is_some() {\n"
         }
       ],
       "expect": [
@@ -286,8 +309,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if requested_from < floor && floor - 1 <= target {\n        // The checkpoint",
-          "replace": "    } else if requested_from < floor {\n        // The checkpoint"
+          "find": "    if checkpoint > target {\n",
+          "replace": "    if false {\n"
         }
       ],
       "expect": [
@@ -302,8 +325,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    } else if requested_from < floor && floor - 1 <= target {\n        // The checkpoint",
-          "replace": "    } else if requested_from < floor && floor <= target {\n        // The checkpoint"
+          "find": "    if checkpoint > target {\n",
+          "replace": "    if checkpoint >= target {\n"
         }
       ],
       "expect": [

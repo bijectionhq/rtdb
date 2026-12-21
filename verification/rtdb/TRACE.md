@@ -1003,6 +1003,13 @@ A matching head or report count supplies no discharge.
 
 `WriterCore::replay` calls `Committed::read_through` or `read_head`.
 In `read_prefix` the linked `after_trim` verdict can preserve a prefix, restart with the fixed stream when known, or refuse.
+The [fold harness](../verus/fold/journal_pages.rs) composes the production trim, checkpoint, successor and page decisions in `trim_and_open_leave_no_hole`.
+For every 64-bit input, a retained anchor is exactly the removed predecessor.
+For a restart with an admitted image through the target or earlier, the first accepted position is precisely the successor of the applied cut within the reported page head.
+At the target the scan is complete, including at the largest representable position.
+The joint mutation weakens the checkpoint comparison and its own contract together.
+It must fail the composition law.
+The harness does not establish that the asynchronous reader passed the observed positions or delivered the required page.
 On ordinary cold open, `Committed::open` validates singleton beacon announcements and their stream versions, filters by image cut, then chooses the last surviving announcement in scan order.
 It never searches backward to evade the floor check.
 `link_admits_checkpoint` compares the checked predecessor of the first retained position with the selected image cut.

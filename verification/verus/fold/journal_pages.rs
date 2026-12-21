@@ -1,4 +1,4 @@
-use crate::replay_order::{PageProgress, admits_page_position, after_page, after_trim, following};
+use crate::replay_order::{PageProgress, TrimProgress, admits_checkpoint, admits_page_position, after_page, after_trim, following};
 use vstd::prelude::*;
 
 verus! {
@@ -86,6 +86,55 @@ fn resumed_page_uses_only_the_captured_prefix() {
     let trimmed_anchor = admits_page_position(41, 44, 44, 40, 40);
     let stalled = after_page(43, 42, 44);
     assert(!skip && !past_page && !trimmed_anchor && stalled is Unavailable);
+}
+
+// A trim ends the current scan. A retained anchor resumes at the first
+// remaining position. A restart can skip only positions covered by its
+// selected image. In both cases the next page has the same obligation.
+fn trim_and_open_leave_no_hole(
+    unread: u64,
+    verify: Option<u64>,
+    floor: u64,
+    target: u64,
+    through: u64,
+    page_head: u64,
+    position: u64,
+) {
+    let trim = after_trim(unread, verify, target, floor);
+    assert((trim is Unavailable) <==> (floor <= unread || target as int + 1 < floor));
+    if let TrimProgress::Unavailable = trim {
+        return;
+    }
+    let predecessor = floor - 1;
+    assert(unread <= predecessor <= target);
+    let applied = match trim {
+        TrimProgress::RetainPrefix => {
+            assert(verify == Some(unread) && unread == predecessor);
+            unread
+        }
+        TrimProgress::Restart => {
+            assert(verify != Some(unread) || unread < predecessor);
+            // Selection tests the image cut, even for an announcement after the target.
+            if through > target || !admits_checkpoint(predecessor, through) {
+                return;
+            }
+            through
+        }
+        TrimProgress::Unavailable => { assert(false); return; }
+    };
+    assert(predecessor <= applied <= target);
+    let page = after_page(unread, applied, target);
+    if applied == target {
+        assert(page is Complete);
+    } else {
+        let next = following(applied);
+        assert(page matches PageProgress::Fetch(from) ==> (
+            next == Some(from) && floor <= from <= target && from as int == applied as int + 1
+        ));
+        let PageProgress::Fetch(from) = page else { assert(false); return; };
+        let accepted = admits_page_position(floor, page_head, target, from, position);
+        assert(accepted <==> (position as int == applied as int + 1 && position <= page_head));
+    }
 }
 
 fn trim_through_the_anchor_preserves_the_applied_cut() {
