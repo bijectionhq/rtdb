@@ -1150,7 +1150,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   Written and unrun: `cd rust/release && python3 -I -B -m unittest test_upstream_evidence test_manifest` (needs `git`, and `ssh-keygen` with `-O verify-time`).
   The release-manifest job's depth-1 fetches, its lookup of the newest other release's manifest and its `--previous` hand-over have not run.
   The reader mirrors Logkeeper 9c19cfe1 `verification/verus/run.py` from source; no store written by that runner has been read.
-  RTDB links Logkeeper e0c915da, whose runner predates schema 3, `refs/logkeeper/evidence` does not exist and no evidence signer is trusted: every assumption reads `unknown` today, and none can read `current` until RTDB links a commit at or after 9c19cfe1 that a published record covers and `logkeeper-evidence.json` or that commit names a trusted signer.
+  Logkeeper 5c39821c supplies the schema 3 runner. Its evidence signer list is empty, the remote advertises no `refs/logkeeper/evidence`, and RTDB's trust revision is unset. A local pass alone cannot make an assumption `current`. That requires published evidence covering the linked commit and a trusted signer.
   Removing `record` from `verification/verus/foreign_contracts/leaves.json` changed an input of RTDB's own `pin_charge` and `reclaim_kernel_step` Verus evidence; both need a rerun.
   Every premise on a relied function reads `premised` because RTDB states no claim that meets one, and `reliance` is a name scan that never claims completeness.
 - refactor(recovery): select checkpoint and admission basis in one verified scan.
