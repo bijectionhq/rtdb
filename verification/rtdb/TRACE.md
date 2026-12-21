@@ -1018,6 +1018,15 @@ At target 27 a cut through 24 published at 28 can supply an image, but the publi
 At first retained position 26 that image leaves a hole at 25.
 Genesis, imported birth and fork pins have separate openings.
 
+The [opening model](RTDB/Recovery/Cover.lean) fixes the physical predecessor and read target.
+`Opening.scan_correct` derives the same image, anchor, future-publication flag and exact predecessor descriptor as two independent searches in delivery order.
+`Opening.applied` recovers the original announcement when its position has been reached.
+`Opening.future_iff` and `necessary` characterize the minimal state for this answer if a reader can stop and, when there is room, observe one common later-cut announcement.
+The history in `hidden_basis` ends in a gap that conceals the retained descriptor until another announcement arrives.
+The independent pairs in `two_descriptors` require an injection from the product of descriptor domains into any adequate representation, even at colliding anchor positions.
+This last bound applies to the stated family of decoded inputs.
+It establishes neither reachability of every pair on a live writer nor a byte count for compressed storage.
+
 `LedgerProtects.admitted` derives the trim inequality from `active_recovery_survives_trim`.
 `System.Execution.selected_recovery_from_execution` supplies the exact selected page, object presence and open keys at matched ledger and journal coordinates.
 Bijection's `Laws.Keyed.selectedCheckpointRead` consumes this result with a create, a read, a codec law and a per-slot projection.

@@ -1216,7 +1216,7 @@ verification/rtdb/RTDB/Reclaim/Step.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.S
 verification/rtdb/RTDB/Reclaim/Trace.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim.Trace [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Reclaim.lean	-	lean	keep	r-w3-reclaim	RTDB.Reclaim import composition [spec/reclamation.allium; rtdb-maintenance]	design	active
 verification/rtdb/RTDB/Recovery/Controls.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Controls (unchecked_overlap_would_miss_rewrite, overlap_cannot_be_applied_twice) [spec/log.allium; rtdb-fold-persisted]	design	active
-verification/rtdb/RTDB/Recovery/Cover.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Cover (first_covered_position, cover_edges, selected_coverage, delayed_publication) [spec/log.allium; rtdb-fold-persisted]	design	active
+verification/rtdb/RTDB/Recovery/Cover.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Cover (first_covered_position, cover_edges, selected_coverage, delayed_publication, Opening.scan_correct, Opening.future_iff, Opening.necessary, Opening.applied, Opening.two_descriptors) [spec/log.allium, spec/history.allium; rtdb-tx]	design	active
 verification/rtdb/RTDB/Recovery/CoverLedger.lean	-	lean	keep	r-w10-system	RTDB.Recovery.CoverLedger (LedgerProtects.admitted, always_recoverable_from_ledger) [spec/log.allium; rtdb-fold-persisted]	design	active
 verification/rtdb/RTDB/Recovery/Framing.lean	-	lean	keep	r-w1-log-link	RTDB.Recovery.Framing [spec/log.allium; rtdb-log]	design	active
 verification/rtdb/RTDB/Recovery/Image.lean	-	lean	keep	r-w10-system	RTDB.Recovery.Image (codec_roundtrip, codec_window) [spec/log.allium; rtdb-fold-persisted]	design	active
