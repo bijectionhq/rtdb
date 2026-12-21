@@ -62,6 +62,7 @@ import RTDB.System.Multi.RewriteDrain
 import RTDB.System.Multi.RewriteArchive
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.Restart
+import RTDB.System.Multi.RestartContract
 import RTDB.System.Multi.RewriteRefinement
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.RootAppend
