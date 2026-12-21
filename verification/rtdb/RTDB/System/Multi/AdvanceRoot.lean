@@ -358,6 +358,7 @@ theorem transfer_iff (room : margin issued checked = true)
     simp [RegisterObservation.carried, object]
   exact ⟨fun h => (rule.mp h).2, fun mem => rule.mpr ⟨pointer, mem⟩⟩
 
+omit [DecidableEq R] in
 /-- Bind the installed seal to exactly the report history used by the receiver. -/
 theorem checkpoint :
     let w := candidate r codec control mark
