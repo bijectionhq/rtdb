@@ -26,9 +26,8 @@ use rtdb_catalog::ForkCap;
 use super::lineage::EvictedRestore;
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
-/// The newest restores a fold keeps whole, with their kept fork and restored root; an older one survives as its compact
-/// [`RestoreLink`], which every undone, coverage and change-feed judgment reads alike.
-pub const MAX_RESTORES: usize = 64;
+mod chain;
+pub use chain::MAX_RESTORES;
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
@@ -275,25 +274,12 @@ impl Lineage {
     /// Reopen the original chain across the compact and full records.
     /// Later valid intervals either subsume an earlier interval or start at or beyond its marker.
     pub(super) fn validate_restore_chain(&self) -> Result<()> {
-        let invalid = || super::snapshots::invalid("The retained restores do not form a complete history");
-        if self.restores.len() > MAX_RESTORES || (!self.evicted_restore.is_empty() && self.restores.len() != MAX_RESTORES) {
-            return Err(invalid());
-        }
-        let mut previous = None;
-        let mut intervals: Vec<RestoreLink> = Vec::new();
-        let compact = self.evicted_restore.iter().map(|entry| (entry.previous_marker, entry.link));
-        let full = self.restores.iter().map(|entry| (entry.previous_marker, entry.link()));
-        for (named, link) in compact.chain(full) {
-            if !link.follows(previous, named) {
-                return Err(invalid());
-            }
-            while let Some(older) = intervals.last() {
-                if link.cap >= older.marker { break; }
-                if link.cap > older.cap { return Err(invalid()); }
-                intervals.pop();
-            }
-            intervals.push(link);
-            previous = Some(link);
+        if !chain::valid(
+            &self.evicted_restore, &self.restores,
+            |entry| (entry.previous_marker, entry.link),
+            |entry| (entry.previous_marker, entry.link()),
+        ) {
+            return Err(super::snapshots::invalid("The retained restores do not form a complete history"));
         }
         Ok(())
     }

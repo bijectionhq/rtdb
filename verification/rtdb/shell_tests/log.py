@@ -157,6 +157,14 @@ class LogShellTests(ShellCase):
             ("inherited masks add only to receipt occupancy",
              "UndoneSpan::newest(&self.inherited_undone, position, |span| *span)",
              "UndoneSpan::newest(&self.inherited_undone, 0, |span| *span)"),
+            ("checkpoint admission compares every named compact and full restore",
+             "if !chain::valid(", "if chain::valid("),
+            ("checkpoint admission compares every named compact and full restore",
+             "|entry| (entry.previous_marker, entry.link),", "|entry| (None, entry.link),"),
+            ("checkpoint admission compares every named compact and full restore",
+             "|entry| (entry.previous_marker, entry.link()),", "|entry| (None, entry.link()),"),
+            ("a decoded lineage cannot escape chain validation",
+             "lineage.validate_restore_chain()?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

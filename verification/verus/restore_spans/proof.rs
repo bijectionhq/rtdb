@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_history;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod coord;
@@ -10,6 +11,13 @@ mod timestamp;
 
 #[path = "../../../rust/crates/history/src/basis/interval.rs"]
 mod interval;
+
+pub mod basis {
+    pub use super::interval::RestoreLink;
+}
+
+#[path = "../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
+mod chain;
 
 use interval::{RestoreLink, RestoreMark, UndoneSpan, clear, covers, wins};
 use timestamp::Timestamp;
@@ -211,6 +219,68 @@ fn nested_intervals(position: u64) {
     assert(!covers(order@[1], at) && clear(order@, 6, 0));
     assert(at == 6);
     assert(covers(order@[0], position) ==> covers(order@[1], position));
+}
+
+/// Replay the admission judgment over all previous links and compare it
+/// to the stack validator on the exact same history after insertion. An
+/// arbitrary number of older links may have been evicted at this point.
+fn install(
+    before: &[chain::Named], pair: chain::Named, compact: &[chain::Named], full: &[chain::Named],
+) -> (ok: bool)
+    requires
+        chain::legal(before@),
+        compact@ + full@ == before@.push(pair),
+        full@.len() <= 64 && (compact@.len() == 0 || full@.len() == 64),
+    ensures ok == chain::accepts(chain::links(before@), pair.0, pair.1),
+{
+    reveal(chain::legal);
+    let ghost rows = chain::links(before@);
+    let ghost positions = spans(rows);
+    let project = |e: &chain::Named| -> (span: UndoneSpan)
+        ensures span == (UndoneSpan { cap: e.1.cap.0, marker: e.1.marker.0 }),
+    {
+        e.1.span()
+    };
+    let covering = UndoneSpan::newest(before, pair.1.cap.0, project, Ghost(positions));
+    let prior = match before.last() {
+        Some(e) => Some(e.1),
+        None => None,
+    };
+    let online = covering.is_none() && pair.1.follows(prior, pair.0);
+    assert(chain::available(rows, pair.1.cap.0) <==> clear(positions, pair.1.cap.0, 0)) by {
+        if chain::available(rows, pair.1.cap.0) {
+            assert forall|i: int| 0 <= i < positions.len()
+                implies !covers(#[trigger] positions[i], pair.1.cap.0) by {
+                assert(positions[i].cap == rows[i].cap.0);
+            }
+        } else {
+            let i = choose|i: int| 0 <= i < rows.len()
+                && (#[trigger] rows[i]).cap.0 < pair.1.cap.0 < rows[i].marker.0;
+            assert(covers(positions[i], pair.1.cap.0));
+        }
+    }
+    assert(online == chain::accepts(rows, pair.0, pair.1));
+    let id = |e: &chain::Named| -> (out: chain::Named)
+        ensures out == *e,
+    {
+        *e
+    };
+    let reopened = chain::valid(compact, full, id, id, Ghost(compact@), Ghost(full@));
+    let ghost all = before@.push(pair);
+    assert(all.take(before@.len() as int) =~= before@);
+    if online {
+        assert forall|i: int| 0 <= i < all.len() implies
+            chain::accepts(chain::links(all.take(i)), (#[trigger] all[i]).0, all[i].1) by {
+            if i < before@.len() {
+                assert(all[i] == before@[i]);
+                assert(all.take(i) =~= before@.take(i));
+            }
+        }
+    } else {
+        assert(all[before@.len() as int] == pair);
+    }
+    assert(online == reopened);
+    reopened
 }
 
 }

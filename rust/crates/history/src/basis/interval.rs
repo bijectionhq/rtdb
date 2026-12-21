@@ -62,18 +62,20 @@ pub open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> UndoneSpan>(
         && #[trigger] call_ensures(project, (&records[i],), reply) ==> reply == history[i]
 }
 
-pub open spec fn successor(prior: Option<RestoreLink>, named: Option<u64>, next: RestoreLink) -> bool {
-    &&& next.cap.0 < next.marker.0
-    &&& next.marker_commit is Some
-    &&& next.cap_time matches Some(cap) ==> cap.0 < next.marker_commit.unwrap().0
-    &&& match prior {
-        None => named is None,
-        Some(p) => {
-            &&& named == Some(p.marker.0)
-            &&& p.marker.0 < next.marker.0
-            &&& p.marker_commit is Some
-            &&& p.marker_commit.unwrap().0 < next.marker_commit.unwrap().0
-        },
+impl RestoreLink {
+    pub open spec fn successor(prior: Option<RestoreLink>, named: Option<u64>, next: RestoreLink) -> bool {
+        &&& next.cap.0 < next.marker.0
+        &&& next.marker_commit is Some
+        &&& next.cap_time matches Some(cap) ==> cap.0 < next.marker_commit.unwrap().0
+        &&& match prior {
+            None => named is None,
+            Some(p) => {
+                &&& named == Some(p.marker.0)
+                &&& p.marker.0 < next.marker.0
+                &&& p.marker_commit is Some
+                &&& p.marker_commit.unwrap().0 < next.marker_commit.unwrap().0
+            },
+        }
     }
 }
 
@@ -182,7 +184,7 @@ impl RestoreLink {
 
     /// Both online installation and checkpoint reopening check this edge.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == successor(prior, named, self),
+        ensures out == Self::successor(prior, named, self),
     ))]
     pub fn follows(self, prior: Option<Self>, named: Option<u64>) -> bool {
         let Some(time) = self.marker_commit else { return false };

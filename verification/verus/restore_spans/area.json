@@ -1,5 +1,5 @@
 {
-  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor.",
+  "summary": "Mount production restore marks, authenticated links, interval search, successor checks and cursor advancement. Compare a compact prefix and full suffix at every eviction boundary. Inherited intervals affect occupancy but cannot reach a child above their markers. The observable quotient for an isolated receipt mask differs from a named chain predecessor. Mount the production checkpoint stack validator on arbitrary projected compact and full records. Characterize acceptance by the live writer's successor and strict-cap tests at every prefix.",
   "flags": [
     "--edition",
     "2024",
@@ -37,7 +37,14 @@
     "proof::interval::RestoreMark::link": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::RestoreLink::mark": "rust/crates/history/src/basis/interval.rs",
-    "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs"
+    "proof::interval::RestoreLink::follows": "rust/crates/history/src/basis/interval.rs",
+    "proof::chain::subsumed": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::extend": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::prefix": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::advance": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::visit": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::chain::valid": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+    "proof::install": "verification/verus/restore_spans/proof.rs"
   },
   "controls": {
     "hide_cap": {
@@ -223,6 +230,159 @@
         {
           "file": "rust/crates/history/src/basis/interval.rs",
           "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "boundary_limit": {
+      "defect": "A checkpoint accepts 65 full restores.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "pub const MAX_RESTORES: usize = 64;",
+          "replace": "pub const MAX_RESTORES: usize = 65;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_suffix": {
+      "defect": "A compact prefix is accepted without the full suffix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "(!compact.is_empty() && full.len() != MAX_RESTORES)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skipped_prefix": {
+      "defect": "A malformed compact prefix is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if !prior_valid {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "valid",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "drop_last": {
+      "defect": "A malformed final restore passes reopening.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if !ok { return false; }",
+          "replace": "if !ok { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_predecessor": {
+      "defect": "The scan ignores a missing predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if !next.follows(stack.last().copied(), name) { return false; }",
+          "replace": "if !next.follows(stack.last().copied(), name) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "crossing": {
+      "defect": "A cap inside a discarded restore interval passes the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if older.cap.0 < next.cap.0 { return false; }",
+          "replace": "if older.cap.0 < next.cap.0 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_cap": {
+      "defect": "A nested restore may no longer share its cap with an older one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "if older.cap.0 < next.cap.0 { return false; }",
+          "replace": "if older.cap.0 <= next.cap.0 { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_append": {
+      "defect": "The newest restore vanishes from the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "stack.push(next);",
+          "replace": "let _ = next;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_earlier": {
+      "defect": "An older disjoint restore disappears from the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "find": "stack.truncate(keep);",
+          "replace": "stack.truncate(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "extend",
           "category": "postcondition not satisfied"
         }
       ]

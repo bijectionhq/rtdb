@@ -77,6 +77,18 @@
       "require": {
         "inherited masks add only to receipt occupancy": "(?s)fn heritable_undone\\(&self\\) -> Vec<UndoneSpan> \\{\\s*self\\.restore_links\\(\\)\\.map\\(RestoreLink::span\\)\\.chain\\(self\\.inherited_undone\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\).*?fn receipt_undone\\(&self, position: u64\\) -> bool \\{\\s*self\\.undone_restore\\(position\\)\\.is_some\\(\\)\\s*\\|\\| UndoneSpan::newest\\(&self\\.inherited_undone, position, \\|span\\| \\*span\\)\\.is_some\\(\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
+      "require": {
+        "checkpoint admission compares every named compact and full restore": "(?s)fn validate_restore_chain\\(&self\\) -> Result<\\(\\)> \\{\\s*if !chain::valid\\(\\s*&self\\.evicted_restore, &self\\.restores,\\s*\\|entry\\| \\(entry\\.previous_marker, entry\\.link\\),\\s*\\|entry\\| \\(entry\\.previous_marker, entry\\.link\\(\\)\\),\\s*\\) \\{\\s*return Err\\(super::snapshots::invalid\\(\"The retained restores do not form a complete history\"\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/snapshots.rs"],
+      "require": {
+        "a decoded lineage cannot escape chain validation": "(?s)impl Schema for Lineage \\{.*?lineage\\.validate_restore_chain\\(\\)\\?;\\s*Ok\\(lineage\\)"
+      }
     }
   ]
 }
