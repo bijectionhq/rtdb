@@ -3434,6 +3434,12 @@ private def storeA (registration : Register (Token V)) (xs : Chunk V A) : Store 
   register db through :=
     if db = 1 ∧ through = 3 then registration else ⟨[], none, []⟩
 
+/-- Fetch the catalog named by the winning register entry.
+An empty register or a missing page supplies no directory. -/
+def checkpointPagesA (registration : Register (Token V)) (xs : Chunk V A) : Option (Pages A) :=
+  let store := storeA row registration xs
+  (store.register 1 3).winner.bind store.pages
+
 private theorem bindingA (registration : Register (Token V)) (xs : Chunk V A) : Binding (storeA row registration xs) := by
   constructor
   · intro x y hx hy eq
@@ -3497,6 +3503,12 @@ private def openedA (registration : Register (Token V)) (xs : Chunk V A) : Opene
   checked := rfl
   canonical := Or.inl rfl
   decoded := Or.inl rfl
+
+theorem checkpointPagesA_selected (registration : RegistrationA V) (xs : Chunk V A) :
+    checkpointPagesA row registration.observed xs = some (writePages (initialA xs)) := by
+  change registration.observed.winner.bind (storeA row registration.observed xs).pages = _
+  rw [registration.promoted]
+  rfl
 
 /-- Even a faithful register restoration and the same catalog pages cannot
 replace the certified object. X-8 must keep the actual lookup readable. -/
