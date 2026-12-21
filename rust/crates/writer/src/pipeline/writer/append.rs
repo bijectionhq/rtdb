@@ -55,6 +55,17 @@ impl Append {
         }
         Ok(())
     }
+
+    /// Whether this control records a client's command rather than work the writer owes: a history pin placed or
+    /// renewed, or a turn reserved or redeemed. Such a command must not take the headroom its own release, a turn's end
+    /// and the flush that trims the log need, so it is admitted under the client ceiling.
+    /// Ending or lapsing a turn and releasing a pin settle earlier commands and keep their classes.
+    fn records_client_command(&self) -> bool {
+        use rtdb_value::schema::Schema;
+        matches!(self.entry.record, Record::Reservation(ReservationRecord {
+            event: ReservationEvent::Reserved { .. } | ReservationEvent::Redeemed { .. }, ..
+        })) || self.entry.sections.section(rtdb_fold_persisted::sections::HistoryPin::NAME).is_some()
+    }
 }
 
 pub(in crate::pipeline) struct Authority {
@@ -432,7 +443,7 @@ impl Authority {
             }
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
-        let append = if application_batch {
+        let append = if application_batch || writes.iter().any(Append::records_client_command) {
             LogAppend::Client
         } else {
             let sections = &writes[0].entry.sections;
@@ -1224,6 +1235,86 @@ mod tests {
         assert!(replay.seals.lock().unwrap().is_empty());
         drop(authority);
         tokio::task::spawn_blocking(move || drop(host)).await.unwrap();
+    }
+
+    /// Prepares one control on a fresh writer whose retained stock is `held(total, reserve)`. On a refusal the cursor and
+    /// the charge are unchanged; on admission it answers the charged stock.
+    async fn prepare_control_at(
+        held: impl FnOnce(u64, u64) -> u64, record: Record, sections: Option<rtdb_history::Entry>,
+    ) -> (u64, std::result::Result<u64, Anomaly>) {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let total = authority.budget.byte_limit.expect("the test cell sets a log quota");
+        let held = held(total, (total / 16).min(4_096));
+        authority.budget.retained_bytes = held;
+        let first = authority.next;
+        let mut write = writer.writes().reserve_control(epoch, record).unwrap();
+        if let Some(sections) = sections {
+            write.entry.sections = sections;
+        }
+        match authority.prepare(vec![write], 0).await {
+            Ok(_) => (held, Ok(authority.budget.retained_bytes)),
+            Err(AttemptError::Local(refusal)) => {
+                assert_eq!(authority.next, first);
+                assert_eq!(authority.budget.retained_bytes, held);
+                (held, Err(refusal))
+            }
+            Err(_) => panic!("a log budget refusal is local"),
+        }
+    }
+
+    fn cursor_pin() -> rtdb_history::Entry {
+        rtdb_history::Entry::single(&rtdb_fold_persisted::sections::HistoryPin {
+            name: "cursor".into(), time: 0, expires: i64::MAX - 1, after: None, original_at: None,
+            cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None,
+        }).unwrap()
+    }
+
+    fn redeemed() -> Record {
+        Record::Reservation(ReservationRecord {
+            sequence: 1,
+            event: ReservationEvent::Redeemed {
+                principal: [1; 32], lapse: i64::MAX, footprint: Vec::new(), predecessor: 0, attempt: [2; 32], lease_micros: 1,
+            },
+        })
+    }
+
+    fn ended() -> Record {
+        Record::Reservation(ReservationRecord { sequence: 1, event: ReservationEvent::Ended })
+    }
+
+    fn above_client_ceiling(total: u64, reserve: u64) -> u64 {
+        let held = total - total / 4 + 1;
+        assert!(held + 4_096 < total - 3 * reserve, "the stock leaves control headroom for one small record");
+        held
+    }
+
+    #[tokio::test]
+    async fn a_client_pin_or_redemption_above_the_client_ceiling_is_refused_flush_pressure() {
+        for (record, sections) in [(Record::Beacon, Some(cursor_pin())), (redeemed(), None)] {
+            let (_, prepared) = prepare_control_at(above_client_ceiling, record, sections).await;
+            let refusal = prepared.expect_err("a client command above the client ceiling");
+            assert_eq!(refusal.code, crate::errors::LOG_FLUSH_PRESSURE);
+        }
+    }
+
+    #[tokio::test]
+    async fn owed_controls_keep_the_headroom_above_the_client_ceiling() {
+        for (record, sections) in [(Record::Beacon, None), (ended(), None)] {
+            let (held, prepared) = prepare_control_at(above_client_ceiling, record, sections).await;
+            assert!(prepared.expect("owed control work is admitted above the client ceiling") > held);
+        }
+    }
+
+    #[tokio::test]
+    async fn client_pins_and_redemptions_below_the_client_ceiling_are_admitted() {
+        for (record, sections) in [(Record::Beacon, Some(cursor_pin())), (redeemed(), None)] {
+            let (held, prepared) = prepare_control_at(|total, _| total / 2, record, sections).await;
+            assert!(prepared.expect("a quiet client command is admitted") > held);
+        }
     }
 
     #[tokio::test]
