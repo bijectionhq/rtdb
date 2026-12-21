@@ -30,6 +30,17 @@
           "replace": "compareStream a [0, 255] [] true = some true"
         }
       ]
+    },
+    {
+      "name": "lean-encoded-text-keep-prefix-after-missing-offset",
+      "expect": {"failed_theorems": ["selection_controls"]},
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Query/EncodedText.lean",
+          "find": "selectionBits table [[]] [] false [0, 1] = none",
+          "replace": "selectionBits table [[]] [] false [0, 1] = some [true]"
+        }
+      ]
     }
   ]
 }

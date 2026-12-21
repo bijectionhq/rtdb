@@ -125,4 +125,43 @@ theorem dictionary_and_tail_controls :
 #print axioms grouped_comparison
 #print axioms dictionary_and_tail_controls
 
+/-- TextPredicate::select has already checked the batch handle and put tag.
+Each resolved union value offset addresses one stream. Keep one bit per
+occurrence in visible order, including repeated physical offsets. -/
+def selectionBits (table : Table) (column : List Bytes)
+    (literal : Bytes) (isPrefix : Bool) (offsets : List Nat) : Option (List Bool) :=
+  offsets.mapM fun i => (column[i]?).bind fun stream => compareStream table stream literal isPrefix
+
+/-- Loading the entire requested window before filtering yields exactly the same
+optional selection. Missing offsets and malformed streams lose the whole fast
+path even after earlier matches. No global well-formedness premise is needed. -/
+theorem selection_loaded (table : Table) (column : List Bytes)
+    (literal : Bytes) (isPrefix : Bool) (offsets : List Nat) :
+    selectionBits table column literal isPrefix offsets =
+      (offsets.mapM fun i => (column[i]?).bind (decode table)).map
+        (fun cells => cells.map fun bytes => if isPrefix then literal.isPrefixOf bytes else bytes == literal) := by
+  unfold selectionBits
+  induction offsets with
+  | nil => rfl
+  | cons i rest ih =>
+    simp only [List.mapM_cons, ih]
+    cases found : column[i]? with
+    | none => simp [found]
+    | some stream =>
+      cases opened : decode table stream <;>
+        cases tail : rest.mapM (fun j => (column[j]?).bind (decode table)) <;>
+        simp [found, compare_decoded, opened, tail]
+
+theorem selection_controls :
+    let table := fun _ : UInt8 => (none : Option Bytes)
+    selectionBits table [[]] [] false [0, 0] = some [true, true] ∧
+    selectionBits table [[]] [] false [0, 1] = none ∧
+    selectionBits table [[], [0]] [] true [0, 1] = none ∧
+    selectionBits table [[], [0]] [] true [0] = some [true] ∧
+    selectionBits table [] [] false [] = some [] := by
+  decide
+
+#print axioms selection_loaded
+#print axioms selection_controls
+
 end RTDB.Query.EncodedText
