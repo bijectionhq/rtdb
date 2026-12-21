@@ -4048,6 +4048,42 @@ theorem Surviving.transaction {source : Source (Packet V) V A}
   rw [w.installed.2, Retained.checkpoint]
   exact ⟨fun ok => ⟨guard.mp ok, verdict (guard.mp ok) t⟩, fun h => guard.mpr h.1⟩
 
+/-- Build the first input from the recovered transaction head.
+The reader supplies neither an old predecessor nor a successful verdict.
+The caller still owns generation, the global grant and route validation. -/
+theorem Surviving.first_turn {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys)
+    (build : Option (Core.Pos × Core.Time) → Retained.Turn A) :
+    let prior := Retained.project (events [xs,ys])
+    w.rows.resumeState.lastTx = prior.lastTx ∧
+    Retained.judge w.rows.resumeState (build w.rows.resumeState.lastTx) =
+      Retained.judge prior (build prior.lastTx) := by
+  intro prior
+  have head : w.rows.resumeState.lastTx = prior.lastTx := by
+    rw [w.installed.2]
+    exact directory_head w.placements.2.2.ordered
+  refine ⟨head, ?_⟩
+  rw [head]
+  have next := ((w.transaction [] (build prior.lastTx)).mp trivial).2
+  simpa only [List.append_nil, show events ([[]] : List (Chunk V A)) = [] from rfl,
+    List.foldl_nil] using next
+
+/-- Even a producer proposing a nonempty application at a new grant
+cannot obtain a second journal contribution for an occupied slot. -/
+theorem Surviving.no_second_append {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) (first : Retained.Tx A)
+    (ordered : Retained.Event.tx first ∈ events [xs,ys])
+    (input : Multi.Record.Input V A) (same : input.turn.request.slot = first.request.slot) :
+    input.append? w.rows.resumeState = none := by
+  obtain ⟨before, after, splitHistory⟩ := List.append_of_mem ordered
+  have blocked := (w.placements.2.1.original_turn w.binding before after first
+    splitHistory input.turn same).2.2.2
+  unfold Multi.Record.Input.append?
+  rw [(w.first_turn (fun _ => input.turn)).2]
+  cases h : Retained.judge (Retained.project (events [xs,ys])) input.turn with
+  | append other => exact (blocked other h).elim
+  | _ => rfl
+
 /-- The order, not a received reply, excludes a fresh admission at the same slot.
     This also covers a decision inside the root and a later redaction in the suffix. -/
 theorem Surviving.retry_not_fresh {source : Source (Packet V) V A}
@@ -4193,6 +4229,7 @@ theorem material_loses_turn :
     applyChunk 1 1 noLedger (some emptyMaterial) (front Command) = some emptyMaterial ∧
     applyChunk 1 1 noLedger (some emptyMaterial) other = some emptyMaterial ∧
     a.lastTx = b.lastTx ∧
+    (directory a).focus (req 2).slot = (directory b).focus (req 2).slot ∧
     Retained.judge a t = .answer (.original 43 (.applied 43)) ∧
     Retained.judge b t = .append (issued 3 44 160 150) ∧
     Retained.judge a { t with request := { t.request with canonical := [9] } } = .answer .conflict ∧
@@ -4203,7 +4240,7 @@ theorem material_loses_turn :
       { t with request := bounded, reads := none, pending := [bounded.slot] } = .join ∧
     Retained.judge (Retained.step a (.restore 42 43)) t = .answer (.unverifiable 43) := by
   exact ⟨first Command, ⟨trivial, ⟨rfl, rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl⟩, trivial⟩,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 open Multi.Record.ExampleA in
 /-- The first decision follows a claim.
@@ -4968,6 +5005,8 @@ end Witnesses
 #print axioms RecoveredA.authenticated
 #print axioms Surviving.installed
 #print axioms Surviving.future
+#print axioms Surviving.first_turn
+#print axioms Surviving.no_second_append
 #print axioms Surviving.retry_not_fresh
 #print axioms recovered_example
 #print axioms boundary_summary
