@@ -248,13 +248,8 @@ pub fn point_leaves(region: PointRegion<'_>) -> Vec<LeafRange> {
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
     let cover = match region {
         PointRegion::Box(area) => {
-            let pieces: Vec<[f64; 4]> = area.parts().into_iter().map(|(west, east)| [west, area.south, east, area.north]).collect();
-            let target = Seamed(|piece: &[f64; 4], work: &mut GeometryWork| -> std::result::Result<CellRelation, GeometryRefusal> {
-                work.charge(pieces.len())?;
-                Ok(if pieces.iter().any(|query| contains(query, piece)) { CellRelation::Inside }
-                    else if pieces.iter().any(|query| boxes_meet(query, piece)) { CellRelation::Meets }
-                    else { CellRelation::Misses })
-            });
+            let target = BoxTarget(area.parts().into_iter()
+                .map(|(west, east)| [west, area.south, east, area.north]).collect());
             cells::cover(&target, MAX_QUERY_CELLS, &mut work)
         }
         PointRegion::Near { geometry, reach_m } => cells::cover(&Near { geometry, reach_m }, MAX_QUERY_CELLS, &mut work),
@@ -268,33 +263,30 @@ pub fn point_leaves(region: PointRegion<'_>) -> Vec<LeafRange> {
     }
 }
 
-/// A cell target over longitude pieces: each padded cell box is split at the seam and every piece related.
-struct Seamed<F>(F);
+/// The query's closed boxes on either side of the antimeridian.
+struct BoxTarget(Vec<[f64; 4]>);
 
-impl<F> CellTarget for Seamed<F>
-where F: Fn(&[f64; 4], &mut GeometryWork) -> std::result::Result<CellRelation, GeometryRefusal>
-{
+impl CellTarget for BoxTarget {
     fn relate(&self, cell: &Cell, work: &mut GeometryWork) -> std::result::Result<CellRelation, GeometryRefusal> {
         let [west, south, east, north] = cell.bounds();
-        let mut relation = None;
-        for [west, east] in longitude_pieces(west - PIECE_PAD_DEGREES, east + PIECE_PAD_DEGREES) {
-            let piece = (self.0)(&[west, south - PIECE_PAD_DEGREES, east, north + PIECE_PAD_DEGREES], work)?;
-            relation = Some(match relation {
-                None => piece,
-                Some(previous) if previous == piece => piece,
-                Some(_) => CellRelation::Meets,
-            });
-        }
-        Ok(relation.unwrap_or(CellRelation::Misses))
-    }
-}
+        let mut piece = |west, east| -> std::result::Result<CellRelation, GeometryRefusal> {
+            work.charge(self.0.len())?;
+            let bounds = [west, south - PIECE_PAD_DEGREES, east, north + PIECE_PAD_DEGREES];
+            Ok(if self.0.iter().any(|query| contains(query, &bounds)) { CellRelation::Inside }
+                else if self.0.iter().any(|query| boxes_meet(query, &bounds)) { CellRelation::Meets }
+                else { CellRelation::Misses })
+        };
+        let (west, east) = (west - PIECE_PAD_DEGREES, east + PIECE_PAD_DEGREES);
+        if !(east - west < 360.0) { return piece(-180.0, 180.0); }
+        let shift = ((west + 180.0) / 360.0).floor() * 360.0;
+        let (west, east) = (west - shift, east - shift);
+        if east <= 180.0 { return piece(west, east); }
 
-/// A longitude interval with `west <= east` as pieces within [-180, 180], split where it passes the seam.
-fn longitude_pieces(west: f64, east: f64) -> Vec<[f64; 2]> {
-    if !(east - west < 360.0) { return vec![[-180.0, 180.0]]; }
-    let shift = ((west + 180.0) / 360.0).floor() * 360.0;
-    let (west, east) = (west - shift, east - shift);
-    if east <= 180.0 { vec![[west, east]] } else { vec![[west, 180.0], [-180.0, east - 360.0]] }
+        // Only agreement across both pieces can establish containment or exclusion.
+        let first = piece(west, 180.0)?;
+        let second = piece(-180.0, east - 360.0)?;
+        Ok(if first == second { first } else { CellRelation::Meets })
+    }
 }
 
 fn contains(outer: &[f64; 4], inner: &[f64; 4]) -> bool {
@@ -353,6 +345,25 @@ mod tests {
         assert!(holds(&cap, [5.0, 89.5]));
         assert!(!holds(&cap, [5.0, 70.0]));
         assert_eq!(boxed(-180.0, -90.0, 180.0, 90.0), vec![LeafRange::every()]);
+    }
+
+    #[test]
+    fn a_seam_cell_charges_both_pieces_even_when_the_first_meets() {
+        let face = cells::leaf_of([179.0, 0.0]).parent(0);
+        let cell = Cell::new(face, &mut GeometryWork::default()).unwrap();
+        let target = BoxTarget(vec![[170.0, -1.0, 180.0, 1.0]]);
+        assert!(target.relate(&cell, &mut GeometryWork::with_limits(1, 0)).is_err());
+        assert_eq!(target.relate(&cell, &mut GeometryWork::with_limits(2, 0)).unwrap(), CellRelation::Meets);
+    }
+
+    #[test]
+    fn a_zero_width_seam_query_keeps_both_longitude_aliases() {
+        for longitude in [-180.0, 180.0] {
+            let leaves = boxed(longitude, 0.0, longitude, 0.0);
+            assert!(holds(&leaves, [-180.0, 0.0]));
+            assert!(holds(&leaves, [180.0, 0.0]));
+            assert!(!holds(&leaves, [0.0, 0.0]));
+        }
     }
 
     #[test]
