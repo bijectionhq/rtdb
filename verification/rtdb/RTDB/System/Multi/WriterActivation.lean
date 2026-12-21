@@ -42,7 +42,8 @@ theorem activate {before : Ledger}
   obtain ⟨_, done⟩ := WriterOpening.atCover (apps db) epoch cover b.nextProposal
     (by rw [writer]) (by rw [writer])
   have same : ready db = writable (apps db) epoch cover := update_at _ _ _
-  refine ⟨b, c, ready, .ledger live ⟨cover, by rw [writer]⟩ cas (by trivial),
+  refine ⟨b, c, ready, .ledger (db := db) (action := .update before.version none (.install epoch))
+    live ⟨cover, by rw [writer]⟩ cas (by trivial),
     .replica (s := b) live ⟨_, current, rfl⟩ (by simp [done]),
     ⟨?_, ?_, ?_, ?_, ⟨_, current, rfl⟩⟩, current, rfl, ?_, ?_⟩
   · simp [c, State.applyCommand, done, ready]
@@ -346,10 +347,8 @@ theorem grant [DecidableEq W] {R : Type} {hash : D → R → D} {prior : Sys Nat
   refine ⟨path, opened, won, RecurringPublication.ready capacity owner secret inj h fresh, ?_, ?_⟩
   · exact inherited h.hot
   · intro t later p commit
-    obtain ⟨cert, copies⟩ := RepeatedFence.guards inj h
-    have installed := Successor.install_steps (T := T) capacity owner secret inj
-      ((RepeatedFence.collect h).reachable h.reached) h.hot cert copies fresh absent draw
-    exact RepeatedFence.excluded inj h (installed.trans later) commit
+    have after := (RepeatedFence.successor capacity owner secret inj h fresh absent draw).2.2.2 t later
+    exact (after.1 p).mp commit
 
 /-- The old scope fails while the committed record survives, even if its
 writer never counted it. Any existing report survives independently. -/

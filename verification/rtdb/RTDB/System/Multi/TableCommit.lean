@@ -73,8 +73,8 @@ theorem different_live_sets (old tail packed : Nat) :
     tailUpload old tail ≠ some (1, output (packedFile packed)) := by
   rw [tail_uploaded]
   exact ⟨rfl, rfl, rfl, fun h => absurd
-    (congrArg (fun e : Option Entry => e.map (fun x => x.2.inputs)) h)
-    (by decide : (some ([] : List Nat)) ≠ some [1])⟩
+    (congrArg Publication.inputs (Prod.mk.inj (Option.some.inj h)).2)
+    (by decide : ([] : List Nat) ≠ [1])⟩
 
 /-- The selected original-file branch has no intervening erase to absorb.
 A refusal here leaves remasking or replanning to the caller. -/
@@ -91,7 +91,7 @@ Token equality alone cannot detect two stale observations. -/
 structure Basis where
   cutAt : Nat
   tip : Nat
-  meta : Nat
+  «meta» : Nat
   catalog : Nat
   erase : List (Nat × Nat)
   deriving DecidableEq
@@ -155,10 +155,10 @@ variable {through ack : Nat} {file : File}
 ordered effects. Realizing this history in a store remains an IO obligation. -/
 def Work.ofSamples (db : Compose.DatabaseId) (current : ServingAuthority.Current)
     (grant : ServingAuthority.Eligible current db ⟨0, 2⟩ 2)
-    (tip meta catalog : Nat) (mark : List (Nat × Nat)) (issued checked : Nat)
+    (tip metadata catalog : Nat) (mark : List (Nat × Nat)) (issued checked : Nat)
     (ordered : issued ≤ checked) (finite : issued + 900000000 < 2 ^ 63)
     (timely : checked + 300000000 < issued + 900000000) : Work through file :=
-  let captured : Basis := ⟨through + 1, tip, meta, catalog, mark⟩
+  let captured : Basis := ⟨through + 1, tip, metadata, catalog, mark⟩
   ⟨db, current, grant, captured, rfl, some captured, rfl, issued,
     effects ⟨db, captured, issued⟩ through file, rfl, checked, ordered, finite, timely⟩
 
