@@ -231,6 +231,7 @@
 -- An own cut uses one seat and committed head for both the segment base comparison and the requested batch seal.
 -- Before asking for a seal the writer refuses a tip below that base or one with no remaining cut position.
 -- The returned seal must have a nonempty batch starting in this segment, ending exactly at the sampled tip and committed through that tip.
+-- The batch must fit the keeper record limit for one append, including the final permitted record.
 -- A malformed reply cannot supply the bytes of an own cut.
 -- Each unflushed nonempty table contributes its own CatalogPublish position, even when one packet holds the whole group.
 -- The stream-local batch file comes first, then the dirty tables in catalog name order, including receipts, local deadline edits and typed index tables.

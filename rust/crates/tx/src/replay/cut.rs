@@ -29,13 +29,15 @@ impl OwnTip {
     /// An own cut can use only a seal committing the sampled tip itself.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == if last.0 + 1 == self.sample().0.0 && previous.0 < last.0 <= commit.0
-                && self.sample().2.0 <= previous.0 + 1 {
+                && self.sample().2.0 <= previous.0 + 1 && last.0 <= previous.0 + bound {
             Some(FlushCut::Own { through_tx: self.sample().1, seal })
         } else { None },
     ))]
-    pub fn section(self, previous: Lsn, last: Lsn, commit: Lsn, seal: [u8; BATCH_SEAL_BYTES]) -> Option<FlushCut> {
+    pub fn section(
+        self, previous: Lsn, last: Lsn, commit: Lsn, bound: usize, seal: [u8; BATCH_SEAL_BYTES],
+    ) -> Option<FlushCut> {
         let interior = FrameSegment::Interior { base: self.base };
-        if interior.sealed(self.at, previous, last, commit).is_err() { return None; }
+        if interior.sealed(self.at, previous, last, commit, bound).is_err() { return None; }
         Some(FlushCut::Own { through_tx: self.through_tx, seal })
     }
 }
@@ -235,19 +237,33 @@ pub(super) fn covered(position: Version, frontier: Option<Version>) -> bool {
     matches!(frontier, Some(root) if position.0 <= root.0)
 }
 
-impl FrameSegment {
-    /// An own batch must be nonempty, committed and end at the physical
-    /// predecessor. A seated reader also knows where the batch may start.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == if last.0 == u64::MAX { Err(BoundaryError::Exhausted) }
-            else if last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0 && (
+#[cfg(verus_keep_ghost)]
+verus! {
+    impl FrameSegment {
+        pub(super) open spec fn placement(
+            self, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, bound: usize,
+        ) -> Result<(), BoundaryError> {
+            if last.0 == u64::MAX { Err(BoundaryError::Exhausted) }
+            else if last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0 && last.0 <= previous.0 + bound && (
                 self is Unknown || (self matches Self::Interior { base } && base.0 <= previous.0 + 1)
             ) { Ok(()) }
-            else { Err(BoundaryError::Misplaced) },
+            else { Err(BoundaryError::Misplaced) }
+        }
+    }
+}
+
+impl FrameSegment {
+    /// An own batch must fit one append, be nonempty and committed, and
+    /// end at the physical predecessor. A seat also identifies its base.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.placement(at, previous, last, commit, bound),
     ))]
-    pub(super) fn sealed(self, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn) -> Result<(), BoundaryError> {
+    pub(super) fn sealed(
+        self, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, bound: usize,
+    ) -> Result<(), BoundaryError> {
         let Some(next) = replay_order::following(last.0) else { return Err(BoundaryError::Exhausted); };
         if next != at.0 || previous.0 >= last.0 || commit.0 < last.0 { return Err(BoundaryError::Misplaced); }
+        if last.0 - previous.0 > bound as u64 { return Err(BoundaryError::Misplaced); }
         match self {
             Self::Unknown => Ok(()),
             Self::Interior { base } if base.0 <= previous.0 + 1 => Ok(()),
@@ -261,15 +277,22 @@ pub(super) enum OwnError {
     Pending,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn owned(
+        latest: Option<TransactionKey>, through: Version, pending: bool,
+    ) -> Result<TransactionKey, OwnError> {
+        match latest {
+            Some(k) if k.tx_id.0 >= 0 && k.tx_id.0 == through.0 =>
+                if pending { Err(OwnError::Pending) } else { Ok(k) },
+            _ => Err(OwnError::WrongHead),
+        }
+    }
+}
+
 /// An own cut freezes the exact completed version. Preserve the local time
 /// of the matching key, even when other transactions share that time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match latest {
-        Some(k) if k.tx_id.0 >= 0 && k.tx_id.0 == through.0 =>
-            if pending { Err(OwnError::Pending) } else { Ok(k) },
-        _ => Err(OwnError::WrongHead),
-    },
-))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == owned(latest, through, pending)))]
 pub(super) fn own(latest: Option<TransactionKey>, through: Version, pending: bool) -> Result<TransactionKey, OwnError> {
     let Some(key) = latest else { return Err(OwnError::WrongHead); };
     let Some(version) = key.version() else { return Err(OwnError::WrongHead); };

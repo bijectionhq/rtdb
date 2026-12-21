@@ -1128,6 +1128,7 @@ The wrong-head refusal precedes the pending-cut refusal.
 `SegmentStart::own_tip` checks the segment already has a record and the applied head leaves room for its cut.
 `OwnTip::section` and pending replay both call `FrameSegment::sealed`.
 The seal must name a nonempty batch ending at the physical predecessor, carry a commitment at least that high and start at or above the segment base when known.
+Both roles check the entire span against the keeper limit for a single append.
 `emitted_own` carries a writer's sampled logical version, physical end and seal bytes through emission, placement, classification and restoration of the reader's matching clock.
 `own_evidence` excludes an empty beacon, an uncommitted end and any different end even without the segment map.
 The projection of positions from the actual seal, its encoding, decoding and authentication remain separate obligations.

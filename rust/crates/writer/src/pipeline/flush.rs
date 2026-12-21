@@ -1236,7 +1236,7 @@ impl FlushWriter<'_> {
         let bytes = bytes.try_into().map_err(|_| Anomaly::from_code(crate::errors::FLUSH, "A batch seal is not a flush cut seal's size"))?;
         let cut = tip.section(
             rtdb_value::coord::Lsn(seal.previous_last.0), rtdb_value::coord::Lsn(seal.last.0),
-            rtdb_value::coord::Lsn(seal.commit.0), bytes,
+            rtdb_value::coord::Lsn(seal.commit.0), logkeeper_contract::MAX_APPEND_RECORDS, bytes,
         )
             .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH, "The batch seal does not commit the sampled tip"))?;
         Ok(Some(cut))

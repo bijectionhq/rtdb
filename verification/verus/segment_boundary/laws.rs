@@ -673,7 +673,7 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
 // replay returns the reader's own clock only at the sampled version.
 pub fn emitted_own(
     base: Lsn, continues: bool, applied: Lsn, writer: TransactionKey,
-    previous: Lsn, last: Lsn, commit: Lsn, seal: [u8; crate::sections::BATCH_SEAL_BYTES],
+    previous: Lsn, last: Lsn, commit: Lsn, bound: usize, seal: [u8; crate::sections::BATCH_SEAL_BYTES],
     frame: Version, root: Option<Version>, before: bool, reader: Option<TransactionKey>, pending: bool,
 ) {
     let Some(through) = writer.version() else {
@@ -685,8 +685,9 @@ pub fn emitted_own(
     let sample = segment.own_tip(applied, through);
     assert((sample is Ok) == (base.0 <= applied.0 < u64::MAX));
     let Ok(tip) = sample else { return; };
-    let section = tip.section(previous, last, commit, seal);
-    assert((section is Some) == (base.0 <= previous.0 + 1 && previous.0 < last.0 <= commit.0 && last == applied));
+    let section = tip.section(previous, last, commit, bound, seal);
+    assert((section is Some) == (base.0 <= previous.0 + 1 && previous.0 < last.0 <= commit.0
+        && last.0 <= previous.0 + bound && last == applied));
     let Some(cut) = section else { return; };
     assert(cut == (FlushCut::Own { through_tx: through, seal }));
     let at = Lsn(following(applied.0).unwrap());
@@ -697,7 +698,7 @@ pub fn emitted_own(
     let action = place.replay(&cut, at, frame, root, before);
     let expected = classify(&cut, frame, root, before);
     assert(action == Ok(expected));
-    let valid = place.sealed(at, previous, last, commit);
+    let valid = place.sealed(at, previous, last, commit, bound);
     assert(valid == Ok(()));
     let key = crate::cut::own(reader, cut.through_tx().unwrap(), pending);
     match reader {
@@ -714,18 +715,19 @@ pub fn emitted_own(
 
 // For a fresh own cut, changing a physical seal coordinate can never
 // substitute an adjacent logical version for the committed end.
-fn own_evidence(base: Lsn, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, other: Lsn) {
+fn own_evidence(base: Lsn, at: Lsn, previous: Lsn, last: Lsn, commit: Lsn, other: Lsn, bound: usize) {
     let unknown = FrameSegment::Unknown;
     let place = FrameSegment::Interior { base };
-    let original = unknown.sealed(at, previous, last, commit);
-    let seated = place.sealed(at, previous, last, commit);
-    let changed = unknown.sealed(at, previous, other, commit);
-    assert((original is Ok) == (last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0));
+    let original = unknown.sealed(at, previous, last, commit, bound);
+    let seated = place.sealed(at, previous, last, commit, bound);
+    let changed = unknown.sealed(at, previous, other, commit, bound);
+    assert((original is Ok) == (last.0 + 1 == at.0 && previous.0 < last.0 <= commit.0
+        && last.0 <= previous.0 + bound));
     assert((seated is Ok) == (original is Ok && base.0 <= previous.0 + 1));
     assert(original is Ok && changed is Ok ==> last == other);
-    let empty = unknown.sealed(at, last, last, commit);
+    let empty = unknown.sealed(at, last, last, commit, bound);
     assert(empty is Err);
-    let missing = unknown.sealed(at, previous, last, Lsn(0));
+    let missing = unknown.sealed(at, previous, last, Lsn(0), bound);
     assert(missing is Err);
 }
 

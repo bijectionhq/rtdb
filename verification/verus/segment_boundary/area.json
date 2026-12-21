@@ -97,6 +97,23 @@
     "proof::laws::own_evidence": "verification/verus/segment_boundary/laws.rs"
   },
   "controls": {
+    "own_oversized": {
+      "defect": "Drop the batch span limit even with a valid commit position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if last.0 - previous.0 > bound as u64 { return Err(BoundaryError::Misplaced); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "own_before_segment": {
       "defect": "Sample a batch seal before this segment has any records.",
       "mutate": [
@@ -221,7 +238,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/replay/cut.rs",
-          "find": "if interior.sealed(self.at, previous, last, commit).is_err() { return None; }",
+          "find": "if interior.sealed(self.at, previous, last, commit, bound).is_err() { return None; }",
           "replace": ""
         }
       ],
