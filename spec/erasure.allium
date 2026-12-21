@@ -1309,6 +1309,11 @@ rule FamilyEraseCompletesInTwoPhases {
 -- After checking the settlement and eligibility, fence the issuer at the exclusive retirement floor.
 -- Fence each inheriting parent through the lesser of the erase position and the last version shared with that issuer.
 -- Reopen the permanent scope after all fences and require equality with the reviewed scope before publishing retirement.
+-- Before permanent filtered-copy admission, require the supplied staging attempt to be open for this child.
+-- A later closure still bars new transfers and cannot undo custody.
+-- A retry of an existing child can leave the permanent names unchanged.
+-- After the fences and matching rescan, exhaust each member's fork staging before publication, including attempts with logical closure but unpaid physical handles.
+-- A positive scan keeps ordered collection pending at this cut and a failed scan grants no authority.
 -- An interrupted fence can refuse old forks but never authorizes selector removal or a retirement receipt.
 -- The collector seals the record create-only and advances the monotone retirement head by compare-and-swap before removing ledger data.
 -- The head preserves joined protection-generation floors, the monotone witnessed retired-through timestamp and RetirementWindows before removal.

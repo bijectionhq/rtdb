@@ -917,6 +917,35 @@ def terminal (book : Attempts) (domain : Nat) (pages : List Page) (e : Kernel.Ev
     some (Kernel.verdict { e with hasForkStagingWriters := observed book domain e.ending.database pages })
   else none
 
+/-- Disposal and ordered erase retirement use the same physical scan.
+The caller supplies the order of Writing relative to its own admission fence. -/
+theorem scan_requires_payments {book : Attempts} {domain : Nat} {pages : List Page}
+    {db : Kernel.Db} {start stop id : Nat} {a : Attempt}
+    (prior : a.writing ≤ start) (span : start ≤ stop)
+    (listed : Covers book domain db pages start stop)
+    (clear : observed book domain db pages = false)
+    (row : book domain db id = some a) (keyed : a.Keyed domain db id) :
+    a.drained ≤ stop ∧ ∀ d ∈ a.uploads, d.atKey domain db id ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ stop ∧
+      trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+      trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
+  have finished : a.blocks stop = false := by
+    cases held : a.blocks stop with
+    | false => rfl
+    | true =>
+      have active := fun t (lo : start ≤ t) (hi : t ≤ stop) =>
+        continuous_writer (Nat.le_trans prior lo) hi held
+      obtain ⟨t, seen, lo, hi⟩ := listed id a row active
+      have busy : observed book domain db pages = true := by
+        unfold observed
+        apply List.any_eq_true.mpr
+        exact ⟨(id, t), seen, by simp [row, active t lo hi]⟩
+      rw [busy] at clear
+      contradiction
+  have started := Nat.le_trans prior span
+  simp [Attempt.blocks, started, List.any_eq_false] at finished
+  exact ⟨finished.1, fun d mem => ⟨keyed d mem, (payment_witness d stop).mp (finished.2 d mem)⟩⟩
+
 theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List Page}
     {e : Kernel.Evidence} {db : Kernel.Db} {f : Fence} {start stop : Nat}
     (fenced : f.retirement ≤ start) (span : start ≤ stop)
@@ -936,22 +965,8 @@ theorem grant_requires_payments {book : Attempts} {domain : Nat} {pages : List P
     change observed book domain e.ending.database pages = false at clear
     rw [same] at row
     have prior := Nat.le_trans (Nat.le_of_lt (announced_before_retirement admitted)) fenced
-    have finished : a.blocks stop = false := by
-      cases held : a.blocks stop with
-      | false => rfl
-      | true =>
-        have active := fun t (lo : start ≤ t) (hi : t ≤ stop) =>
-          continuous_writer (Nat.le_trans prior lo) hi held
-        obtain ⟨t, seen, lo, hi⟩ := listed id a row active
-        have busy : observed book domain e.ending.database pages = true := by
-          unfold observed
-          apply List.any_eq_true.mpr
-          exact ⟨(id, t), seen, by simp [row, active t lo hi]⟩
-        rw [busy] at clear
-        contradiction
-    have started := Nat.le_trans prior span
-    simp [Attempt.blocks, started, List.any_eq_false] at finished
-    exact ⟨finished.1, fun d mem => ⟨keyed d mem, (payment_witness d stop).mp (finished.2 d mem)⟩⟩
+    rw [same] at keyed ⊢
+    exact scan_requires_payments prior span listed clear row keyed
   · cases grant
 
 -- A refused stale base does not consume an operation. A new base can

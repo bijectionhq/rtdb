@@ -78,6 +78,15 @@ impl Reclamation<'_> {
                 result.pending += 1;
                 break;
             }
+            // A retry can reuse a permanent child without changing the scope.
+            // Writing precedes admission. After the floors, an old attempt still
+            // owing a transfer must survive into this scan, even after abort.
+            for member in scope {
+                if self.fork_uploads_in_flight(member).await? {
+                    result.pending += 1;
+                    break 'positions;
+                }
+            }
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);

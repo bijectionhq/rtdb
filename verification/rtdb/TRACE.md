@@ -580,6 +580,9 @@ The custody-destroy, reclaim-wiring and disposal-tombstone shells own that path.
 The single-turn comparison assumes a complete scan of the same child after the turn and no further payment before observation.
 Fork.Attempt.Keyed ties the handle to the domain, child and attempt selected by ForkStaging::key and update before the slot comparison in resolve.
 Fork.Pages.misplaced excludes transplanting a settled row under a different key.
+Erase.Ledger.retry_requires_payments uses Fork.scan_requires_payments after the custody floor and matching scope in Reclamation::retire_erases.
+Writing precedes the floor read in the staged filtered path, including a retry whose name is already present.
+Erase.Ledger.retry_service applies Fork.bounded_settlement to a closed family, without bounding new arrivals, publication or delivery.
 Fork.grant_requires_payments covers changing pages for the tombstoned path under Fork.Covers, the provider premise that each continuously blocking attempt appears during a complete scan.
 Fork.Pages.missing_page separates an apparent end from completeness and Fork.Pages.restarted_grant takes a fresh scan after settlement.
 Seats::write_fork_staging checks storage closure after announcing Writing, even after removal of the routing disposition.

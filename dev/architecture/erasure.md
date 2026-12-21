@@ -107,6 +107,28 @@ This costs one ancestry walk per reviewed member and at most one successful floo
 An earlier acquisition survives in the scan or prevents agreement with the reviewed names.
 A later first acquisition must pass the floor and still inherits the family mask.
 A partial fence grants no payment, and repeated arrivals can postpone retirement indefinitely.
+
+A filtered retry can name the same child as an earlier review while owing a different native upload.
+The hosted path arms cleanup and records Writing before selection.
+`Forks::filtered_birth` checks the supplied attempt before permanent acquisition, so an already closed or foreign attempt leaves no new child.
+An abort after that read can still strand a permanent name and cannot cancel another owner's pin.
+A stale cut must read the parent before its floor advances or fail even on a duplicate name.
+After the matching rescan, `retire_erases` therefore asks `fork_uploads_in_flight` for every member, including those with cached image evidence.
+An old-cut attempt still owing a transfer at the end of its scan was continuously represented throughout it.
+This relies on complete listing of continuously present keys and the same domain and child at both ends.
+The scan adds one listing per member plus one read per returned attempt, in pages of at most 128 with cursor history per scan.
+It establishes physical transfer settlement only.
+Claims, reachable contents, regional key retirement, reader leases and the archive remain independent obligations.
+
+`NodePoolDueWork::collect_fork_staging` drains one reserved handle per visit and retains the timer on logical closure with physical debt.
+On a fixed drained family with H unpaid handles, one exact outstanding payment landing in each W service steps suffices within H × W steps.
+A provider timeout, repeated interruption before payment or perpetual unrelated Writing rows give no such bound on a successful scan.
+`resume_archive` arms Collect on Reviewed only with retirement windows enabled, and a pending Collect returns NotYet.
+Default host configuration supplies no retirement authority.
+Even enabled collection needs every earlier candidate to clear, a matching archive, keeper time, responsive stores and an uninterrupted final publication opportunity.
+A new permanent child missing from the immutable settlement can block this prefix forever.
+Status delivery needs a further successful exact read of the journal and archive.
+
 Only the complete sorted vector excluding the root escapes to the writer or loss-aware worker.
 Cancellation destroys the continuation.
 The committed notice supplies the issuer and position independently of which ledger keys a listing happens to return.

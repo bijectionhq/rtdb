@@ -1,5 +1,6 @@
 import Logkeeper.Catalog
 import RTDB.Erase.Scope
+import RTDB.Reclaim.Provider
 
 namespace RTDB.Erase.Ledger
 
@@ -88,6 +89,72 @@ theorem fork_fence_control :
     (7, 4) ∉ ([(7, 4), (8, 5)] : List (Nat × Nat)).filter (fun birth => decide (4 < birth.2)) ∧
     (8, 5) ∈ ([(7, 4), (8, 5)] : List (Nat × Nat)).filter (fun birth => decide (4 < birth.2)) := by
   decide
+
+section Staging
+
+open RTDB.Reclaim.Provider.Fork
+
+/-- A repeated child need not append its name. Its admission reads the
+parent floor after publishing Writing. A head read at or beyond the fence
+includes the cut, even if the same child was already held. -/
+theorem retry_requires_payments {book : Attempts} {domain child id : Nat}
+    {pages : List Page} {a : Attempt} {past : List Nat}
+    {version cut readAt fence start stop : Nat}
+    (old : version ≤ cut) (writing : a.writing ≤ readAt)
+    (monotone : fence ≤ readAt → cut ∈ past)
+    (accepted : generationFloor past ≤ version)
+    (order : fence ≤ start) (span : start ≤ stop)
+    (listed : Covers book domain child pages start stop)
+    (clear : observed book domain child pages = false)
+    (row : book domain child id = some a) (keyed : a.Keyed domain child id) :
+    a.drained ≤ stop ∧ ∀ d ∈ a.uploads, d.atKey domain child id ∧
+      ∃ trial ∈ d.trials, trial.1 ≤ stop ∧
+      trial.2.receipt = d.slot ∧ paidAt d.handle d.slot trial.2.observation = true ∧
+      trial.2.current = some d.slot ∧ trial.2.payment.landed = true := by
+  have early : readAt < fence := by
+    apply Nat.lt_of_not_ge
+    intro late
+    exact (Nat.not_lt_of_ge old) ((floor_admits past version).mp accepted cut (monotone late))
+  have prior : a.writing ≤ start := by omega
+  exact scan_requires_payments prior span listed clear row keyed
+
+/-- From the last drain transition of a fixed family, count windows of
+joint provider and register service. Later scans can still observe unrelated
+new writers. No bound on a Collect dispatch or status delivery follows. -/
+theorem retry_service (family : List Debt) (start window : Nat)
+    (service : ∀ t ≥ start, remaining family t ≠ [] →
+      ∃ d ∈ family, d.paid t = false ∧ ∃ trial ∈ d.trials,
+        t < trial.1 ∧ trial.1 ≤ t + window ∧ Service d.handle d.slot trial.2)
+    (a : Attempt) (drained : a.drained ≤ start)
+    (included : ∀ d ∈ a.uploads, d ∈ family)
+    (t : Nat) (later : start + (remaining family start).length * window ≤ t) :
+    a.blocks t = false := by
+  have empty := bounded_settlement family start window service
+  have paid : ∀ d ∈ a.uploads, d.paid t = true := by
+    intro d mem
+    apply Debt.paid_later later
+    cases h : d.paid (start + (remaining family start).length * window) with
+    | true => rfl
+    | false =>
+      have held : d ∈ remaining family (start + (remaining family start).length * window) :=
+        List.mem_filter.mpr ⟨included d mem, by simp [h]⟩
+      rw [empty] at held
+      cases held
+  have closed : ¬ t < a.drained := by omega
+  have none : (a.uploads.any fun d => !d.paid t) = false := by
+    simpa [List.any_eq_false] using paid
+  simp [Attempt.blocks, closed, none]
+
+theorem same_child_control :
+    observed Pages.book 3 1 [⟨3, 1, [(4, 1)], none⟩] = false ∧
+    observed Pages.book 3 1 [Pages.first, Pages.second] = true ∧
+    observed Pages.book 3 1 [Pages.restart] = false := by
+  decide
+
+#print axioms retry_requires_payments
+#print axioms retry_service
+
+end Staging
 
 #print axioms fork_cas_admits
 #print axioms fork_fence_partition

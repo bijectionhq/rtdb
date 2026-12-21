@@ -2037,6 +2037,57 @@ mod erase_retirement {
     }
 
     #[tokio::test]
+    async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
+        use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};
+        use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage::record_child(&cell.store, DATABASE, CHILD, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let archive = cell.erasure.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        cell.world.lock().unwrap().set_time(EXPIRED);
+
+        let reopen = || cell.erasure.fork_staging(Db(CHILD)).unwrap();
+        let stages = reopen();
+        let [first_owner, replacement, attempt] = [19, 20, 21].map(Uuid::from_u128);
+        lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, first_owner, EXPIRED + 100, None).await.unwrap();
+        let writing = stages.start(stages.prepare(attempt, EXPIRED).await.unwrap()).await.unwrap();
+        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        let key = ObjectKey::new(format!("~objects/{}/retry", CHILD.simple())).unwrap();
+        for id in [22, 23] {
+            let upload = ForkUpload {
+                id: ForkUploadId(Uuid::from_u128(id)), key: key.clone(), length: 4,
+                digest: sha256(b"same"), fence: ForkUploadFence::Unarmed,
+            };
+            writing.admit(&upload).await.unwrap();
+            let token = cell.raw.0.allocate_fork(&Raw::at(&key), upload.id, upload.length).await.unwrap();
+            let allocated = writing.record_allocation(&upload, token).await.unwrap();
+            writing.authorize(&allocated).await.unwrap();
+        }
+        lineage::open_birth_edge(&cell.store, DATABASE, CHILD, EXPIRED, replacement, EXPIRED + 100, None).await.unwrap();
+        assert!(!lineage::close_birth_edge(&cell.store, DATABASE, CHILD, first_owner).await.unwrap());
+        assert!(lineage::close_birth_edge(&cell.store, DATABASE, CHILD, replacement).await.unwrap());
+        let restart = || Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        let refused = lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap_err();
+        assert_eq!(refused.code.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::EraseRetired));
+        writing.abort().await.unwrap();
+        reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
+        assert!(!reopen().has_open_writers().await.unwrap());
+        assert_eq!(reopen().physical_obligations().await.unwrap().len(), 1);
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().pending, 1);
+        assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+        assert_eq!(erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap().scope(), SCOPE);
+        reopen().drain(attempt, cell.store.as_ref()).await.unwrap();
+        assert_eq!(restart().retire_erases(DATABASE).await.unwrap().deleted, 1);
+        assert_eq!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().unwrap().through, 8);
+    }
+
+    #[tokio::test]
     async fn a_missing_entry_needs_the_issuers_own_settled_disposal() {
         let (cell, _, _) = retirement_fixture();
         let log = cell.observer(CHILD);

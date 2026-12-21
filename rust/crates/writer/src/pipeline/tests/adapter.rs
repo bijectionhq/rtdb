@@ -1624,6 +1624,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
         durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::{ReadKey, history::ForkFrom, prefetch},
     };
     use rtdb_history::fork_filter::ForkFilter;
+    use rtdb_store::{fork_upload::staging::ForkStaging, register::{Db, RegisterStore}};
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::{coord::TimedCut, time::Interval};
 
@@ -1658,6 +1659,15 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     assert_eq!(error.code, rtdb_fold_persisted::errors::FORK_POSITION);
     let store = cell.store.as_ref();
     assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
+    let registers = RegisterStore::in_memory();
+    for db in [DATABASE, CHILD] {
+        let stages = ForkStaging::new(&registers, "test", Db(db)).unwrap();
+        let attempt = stages.start(stages.prepare(Uuid::from_u128(17), 50).await.unwrap()).await.unwrap();
+        if db == CHILD { attempt.clone().abort().await.unwrap(); }
+        let refused = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, Some(&attempt)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_store::errors::FORK_STAGING_PENDING);
+        assert!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap().is_empty());
+    }
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None).await.unwrap();
     assert_eq!(rtdb_lineage::lineage::descendants(store, DATABASE).await.unwrap(), [CHILD]);
     assert!(!rtdb_lineage::lineage::has_child(store, DATABASE, CHILD).await.unwrap());

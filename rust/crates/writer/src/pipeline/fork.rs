@@ -265,6 +265,11 @@ impl Forks<'_> {
         if cut != resolved {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The filter must match the recorded parent cut"));
         }
+        // Custody is permanent. Reject an already closed or foreign attempt
+        // before acquiring it. Uploads still check for a later closure.
+        if let Some(attempt) = staging {
+            attempt.ensure_open_for(child).await?;
+        }
         rtdb_lineage::lineage::acquire_filtered_copy(
             self.database.store.as_ref(), fork.parent, child, resolved.basis.position(),
         ).await?;

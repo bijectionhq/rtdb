@@ -29,6 +29,14 @@ the state when the task was written.
   binding checker controls passed. Native tests, shell mutation suites,
   platform assumptions and qualification remain separate obligations.
 
+**Ordered erasure and repeated fork attempts.**
+[Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) uses
+[Provider.Fork](verification/rtdb/RTDB/Reclaim/Provider.lean) for the staging scan after the custody fences.
+`retry_requires_payments` needs the stored floor's monotonicity, Writing before the cut read and continuous-key coverage.
+`retry_service` counts joint service windows for the closed family only.
+Bind these premises to hosted staging, conditional register operations and the deployed listing provider before claiming physical correspondence.
+The unstaged lower-level projection has no such staging witness.
+
 **Kernel 32 generation floors.**
 [Erase.Ledger](verification/rtdb/RTDB/Erase/Ledger.lean) connects the
 [unit encoding](rust/crates/value/src/unit_digest.rs) to the rule in
