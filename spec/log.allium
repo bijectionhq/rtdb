@@ -1109,6 +1109,9 @@ invariant DeclaredLossCoversSuffix {
 -- A roll ends comparison of speculative links in the predecessor, whose installed end still governs its committed packets.
 -- Each contiguous group reconstructs the pre-send claim from its sending segment, first position, ordered commitments and original ceiling.
 -- The sealed packet must refine that claim even when a tighter limit would also admit all signed times.
+-- Each sending origin folds the ordered input bytes and masking bits before Logkeeper encryption.
+-- The prepared group must reproduce that fold as well as the positioned plaintext root.
+-- The outer seal binds the separately encrypted chain and cannot substitute for this local comparison.
 -- Losing the opening can revoke settlement while preserving this immutable coverage.
 -- Prepared record coverage checks every adjacent packet under the same seat and witness before accepting even matching group roots.
 -- A missing interior reply leaves the submission unsettled even when a later seal covers it.

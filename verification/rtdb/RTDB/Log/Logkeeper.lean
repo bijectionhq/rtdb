@@ -685,6 +685,34 @@ theorem learnedVote_iff (q : Queue) (i : Nat) (delivered : Bool) :
   cases delivered <;> cases q.failed <;> by_cases ready : i + 1 ≤ q.durable <;>
     simp_all <;> omega
 
+/-- The local fold is over the input to keeper encryption (masking bit
+and bytes). The signed plain root supplies the separate commitments. -/
+private theorem preparedInputs {F : D → M → D} (binding : ChainInjective F)
+    (left right : List (_root_.Logkeeper.Plain.Input M C)) (a b : D)
+    (claims : left.map _root_.Logkeeper.Plain.Input.commitment =
+      right.map _root_.Logkeeper.Plain.Input.commitment)
+    (same : left.foldl (fun d x => F d x.message) a =
+      right.foldl (fun d x => F d x.message) b) : a = b ∧ left = right := by
+  induction left generalizing right a b with
+  | nil =>
+    cases right with
+    | nil => exact ⟨same, rfl⟩
+    | cons => cases claims
+  | cons x xs ih =>
+    cases right with
+    | nil => cases claims
+    | cons y ys =>
+      obtain ⟨head, tail⟩ := List.cons.inj claims
+      obtain ⟨step, rest⟩ := ih ys (F a x.message) (F b y.message) tail same
+      obtain ⟨seed, message⟩ := binding _ _ _ _ step
+      have eq : x = y := by
+        rcases x with ⟨m, c⟩
+        rcases y with ⟨n, d⟩
+        change m = n at message
+        change c = d at head
+        rw [message, head]
+      exact ⟨seed, by rw [eq, rest]⟩
+
 open _root_.Logkeeper.Keeper.DoubleBuffer in
 /-- Export the advance at the sending prefix, before any observer polls
 the result. Neither a replacement epoch nor an independently chosen voter
@@ -694,7 +722,7 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     (inj : ChainInjective H) (collisionFree : ∀ x y, plainHash x = plainHash y → x = y)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
     {clock : Nat → Int}
-    (v : VerifiedBatch H d0 plainHash sealPayload authentic a.gen a.log expected inputs batch links acks)
+    (v : VerifiedBatch H plainHash sealPayload authentic a.gen expected inputs batch links acks)
     (mono : ∀ i j, i ≤ j → clock i ≤ clock j)
     (ordered : a.wcommit expected.segment ≤ expected.lastPos)
     (queues : Nat → Queue) (index : Nat → Nat) (delivered : Nat → Bool)
@@ -724,7 +752,20 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
               { expected with sealedChain := some (batch.previous, batch.chain) }
               inputs batch cut v.gen) ∧
       ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
-        ∃ h : p - expected.atPos < inputs.length, ∀ b : Sys Nat W R X,
+        ∃ h : p - expected.atPos < inputs.length,
+          (∀ x ∈ acks, x.keeper ∈ v.gen.members ∧ ∃ time,
+            prior.sync ⟨expected.segment, p, chainTo H d0 (a.log expected.segment) p⟩ x.keeper = some time ∧
+            time < a.now) ∧
+          (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : D → M → D) (seed : D),
+            ChainInjective F → 0 < prepared.length → expected.atPos + prepared.length - 1 = batch.last →
+            _root_.Logkeeper.Plain.merkle plainHash
+              ((_root_.Logkeeper.Plain.atPositions expected.atPos
+                (prepared.map _root_.Logkeeper.Plain.Input.commitment)).map
+                (fun row => plainHash (.leaf row.1 row.2))) = batch.plainRoot →
+            prepared.foldl (fun d x => F d x.message) seed =
+              inputs.foldl (fun d x => F d x.message) seed →
+            prepared[p - expected.atPos]? = some (inputs[p - expected.atPos]'h)) ∧
+          ∀ b : Sys Nat W R X,
           Steps H d0 (recordBatch a expected acks) b →
           (history b p = sealPayload p (inputs[p - expected.atPos]'h).message ∧
             ∀ loss, b.lost expected.segment = some loss → p ≤ loss.through) ∨
@@ -747,9 +788,20 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
     rw [genesis] at packet
     exact ⟨same.trans epoch, cut, frontier, packet⟩
   intro p lo hi
-  obtain ⟨committed, _, ⟨h, bytes⟩, _⟩ :=
+  obtain ⟨committed, digest, ⟨h, bytes⟩, _, _, synced, _⟩ :=
     ev.interior_record_and_commitment inj collisionFree lo hi
-  refine ⟨h, ?_⟩
+  refine ⟨h, ?_, ?_, ?_⟩
+  · intro x hx
+    obtain ⟨_, time, _, ticket, _, before⟩ := synced x hx p p lo (Nat.le_refl _) hi
+    rw [digest] at ticket
+    exact ⟨(v.acceptancesValid x hx).1, time, ticket, before⟩
+  · intro prepared F seed binding positive endAt root folded
+    have claims := ((v.prepared_iff collisionFree expected.segment expected.atPos
+      (prepared.map _root_.Logkeeper.Plain.Input.commitment) expected.maxWallUs
+      (by simpa only [List.length_map] using positive)).mp
+      ⟨rfl, rfl, by simpa only [List.length_map] using endAt, rfl, root⟩).2.2.2
+    rw [(preparedInputs binding prepared inputs seed seed claims folded).2]
+    exact List.getElem?_eq_getElem h
   intro b path
   have positive := (ev.toOperationAckBinding p lo hi).pos_pos
   rcases replacement_outcome inj ev.trace.reachable installed committed positive path with

@@ -334,7 +334,7 @@ impl SeatedLog {
             .writer
             .send_group(group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(group));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -352,7 +352,7 @@ impl SeatedLog {
             .writer
             .send_group_for_segment(expected_segment, group, kind, max_wall_us, Arc::clone(&log.verifier))
             .await?;
-        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()));
+        let origin = AppendOrigin::from_seat(self, log, Arc::clone(pending.stand()), group_digest(group));
         Ok(SeatedPending { origin, pending })
     }
 
@@ -374,12 +374,13 @@ impl SeatedLog {
                 .ok_or(VerifiedAppendError::Write(WriteError::Definite(Refusal::Malformed)))?,
         );
         let log = self.writer.bind_origin(&self.log, self.epoch.0).map_err(VerifiedAppendError::Write)?;
+        let sent_digest = logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, &records);
         let (sent_stand, outcome) = self
             .writer
             .append_with_ceiling_stand(at, records, kind, max_wall_us, Arc::clone(&log.verifier))
             .await;
         let verified = outcome?;
-        let origin = AppendOrigin::from_seat(self, log, sent_stand);
+        let origin = AppendOrigin::from_seat(self, log, sent_stand, sent_digest);
         VerifiedGroupObservation::bind(origin, at, expected, verified)
     }
 }
@@ -1568,6 +1569,12 @@ pub enum ObservedAuthority {
     HistoricalOnly,
 }
 
+// This is the input to Logkeeper encryption, not the signed ciphertext chain.
+// The positioned plaintext root independently binds the count and commitments.
+fn group_digest(group: &[(Lsn, KeeperRecord)]) -> [u8; 32] {
+    logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, group.iter().map(|(_, record)| record))
+}
+
 /// Passive evidence retained until publication. Only verified observation can mint it.
 #[derive(Clone, Debug)]
 pub struct PacketSettlement {
@@ -1577,6 +1584,7 @@ pub struct PacketSettlement {
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
     receipt: VerifiedPacket,
+    sent_digest: [u8; 32],
     // A prior vote may name a seal beyond the next reply. Keep the
     // outstanding signed path until the whole submission settles.
     links: Vec<BatchSeal>,
@@ -1653,6 +1661,7 @@ impl PacketSettlement {
             AppendExpectation::for_plain_commits(
                 packet.stand.segment.id, group[0].0, group.iter().map(|(_, record)| record.plain_commit), ceiling,
             ).and_then(|prepared| prepared.refine(&packet.receipt.expectation())).is_some()
+                && group_digest(group) == packet.sent_digest
         })
     }
 }
@@ -1661,7 +1670,8 @@ impl PartialEq for PacketSettlement {
     fn eq(&self, other: &Self) -> bool {
         self.writer.ptr_eq(&other.writer) && self.witnessed.ptr_eq(&other.witnessed)
             && self.stand.same_opening(&other.stand)
-            && self.receipt == other.receipt && self.links == other.links && self.authority == other.authority
+            && self.receipt == other.receipt && self.sent_digest == other.sent_digest
+            && self.links == other.links && self.authority == other.authority
     }
 }
 
@@ -1685,6 +1695,7 @@ pub struct ObservedAppend {
 
 #[derive(Clone)]
 struct AppendOrigin {
+    sent_digest: [u8; 32],
     log: crate::DatabaseLog,
     writer: Arc<crate::seat::Seat>,
     witnessed: Arc<crate::WitnessedTime>,
@@ -1692,8 +1703,11 @@ struct AppendOrigin {
 }
 
 impl AppendOrigin {
-    fn from_seat(seat: &SeatedLog, log: &crate::DatabaseLog, sent_stand: Arc<crate::seat::Stand>) -> Self {
+    fn from_seat(
+        seat: &SeatedLog, log: &crate::DatabaseLog, sent_stand: Arc<crate::seat::Stand>, sent_digest: [u8; 32],
+    ) -> Self {
         Self {
+            sent_digest,
             log: log.clone(),
             writer: Arc::clone(&seat.writer),
             witnessed: Arc::clone(&seat.witnessed),
@@ -1811,6 +1825,7 @@ impl VerifiedGroupObservation {
         let stamps = self.origin.witnessed.observe_verified(verified, bounds);
         self.origin.sent_stand.observed_reply(receipt.expectation());
         let packet = PacketSettlement {
+            sent_digest: self.origin.sent_digest,
             writer: Arc::downgrade(&self.origin.writer),
             witnessed: Arc::downgrade(&self.origin.witnessed),
             stand: Arc::clone(&self.origin.sent_stand),
@@ -2674,8 +2689,9 @@ mod tests {
             Self { signer, segment, identities, log, writer, witnessed, stand }
         }
 
-        fn origin(&self) -> AppendOrigin {
+        fn origin(&self, records: &[KeeperRecord]) -> AppendOrigin {
             AppendOrigin {
+                sent_digest: logkeeper_contract::chain_fold(logkeeper_contract::EMPTY_CHAIN, records),
                 log: self.log.clone(),
                 writer: Arc::clone(&self.writer),
                 witnessed: Arc::clone(&self.witnessed),
@@ -2692,7 +2708,7 @@ mod tests {
             max_wall_us: Option<i64>,
         ) -> std::result::Result<VerifiedGroupObservation, VerifiedAppendError> {
             let verified = self.verify(at, last, times, bounds, max_wall_us)?;
-            VerifiedGroupObservation::bind(self.origin(), at, last, verified)
+            VerifiedGroupObservation::bind(self.origin(&Self::records(at, last)), at, last, verified)
         }
 
         fn records(at: Lsn, last: Lsn) -> Vec<KeeperRecord> {
@@ -2711,16 +2727,22 @@ mod tests {
             times: &[i64],
             bounds: logkeeper_contract::ClockBounds,
         ) -> (Vec<KeeperRecord>, logkeeper_contract::Appended) {
-            use logkeeper_contract::{Appended, PositionState, SignedPosition, ZERO_NONCE, chain_base, plain_root};
-
             let records = Self::records(at, last);
+            let prefix = Self::records(self.segment.genesis.base, Lsn(at.0 - 1));
+            let previous = logkeeper_contract::chain_fold(logkeeper_contract::chain_base(self.segment.id), &prefix);
+            let reply = self.sign_records(at, &records, previous, times, bounds);
+            (records, reply)
+        }
+
+        fn sign_records(
+            &self, at: Lsn, records: &[KeeperRecord], previous: [u8; 32],
+            times: &[i64], bounds: logkeeper_contract::ClockBounds,
+        ) -> logkeeper_contract::Appended {
+            use logkeeper_contract::{Appended, PositionState, SignedPosition, ZERO_NONCE, chain_fold, plain_root};
+
+            let last = Lsn(at.0 + records.len() as u64 - 1);
             let root = plain_root(at, records.iter().map(|record| record.plain_commit)).unwrap();
-            let previous = if at == self.segment.genesis.base {
-                chain_base(self.segment.id)
-            } else {
-                [(at.0.saturating_sub(1) & 0xff) as u8; 32]
-            };
-            let chain = [(last.0 & 0xff) as u8; 32];
+            let chain = chain_fold(previous, records);
             let seal = BatchSeal::sign_batch(
                 &self.signer,
                 self.segment.id,
@@ -2748,7 +2770,7 @@ mod tests {
                     ).unwrap()
                 }).collect(),
             };
-            (records, Appended::Committed { seal, stamps, links: Vec::new() })
+            Appended::Committed { seal, stamps, links: Vec::new() }
         }
 
         fn verify(
@@ -2864,7 +2886,7 @@ mod tests {
             let second = wrong_end_ack
                 .verify(&fixture.segment, &expected_for_6, &*fixture.identities)
                 .map_err(VerifiedAppendError::InvalidAck)
-                .and_then(|verified| VerifiedGroupObservation::bind(fixture.origin(), Lsn(6), Lsn(6), verified));
+                .and_then(|verified| VerifiedGroupObservation::bind(fixture.origin(&expected_records), Lsn(6), Lsn(6), verified));
             assert!(matches!(
                 second,
                 Err(VerifiedAppendError::InvalidAck(AppendVerificationError::EndMismatch {
@@ -2921,7 +2943,7 @@ mod tests {
             let outcome = ack
                 .verify(&unbound_segment, &expected, &*fixture.identities)
                 .map_err(VerifiedAppendError::InvalidAck)
-                .and_then(|verified| VerifiedGroupObservation::bind(fixture.origin(), Lsn(1), Lsn(1), verified));
+                .and_then(|verified| VerifiedGroupObservation::bind(fixture.origin(&records), Lsn(1), Lsn(1), verified));
             assert!(matches!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InvalidWriterBinding))));
             assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
@@ -2961,7 +2983,7 @@ mod tests {
             [99; 32], seal.chain, seal.plain_root, seal.commit);
         let expected = AppendExpectation::for_records(f.segment.id, Lsn(2), &records, None).unwrap();
         let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
-        let second = VerifiedGroupObservation::bind(f.origin(), Lsn(2), Lsn(2), verified).unwrap();
+        let second = VerifiedGroupObservation::bind(f.origin(&records), Lsn(2), Lsn(2), verified).unwrap();
         let mut prefix = VerifiedPrefix::default();
         prefix.push(first).unwrap();
         assert!(prefix.push(second).is_err());
@@ -2987,7 +3009,7 @@ mod tests {
             let reply = Appended::Committed { seal, stamps, links: vec![second, link] };
             let expected = AppendExpectation::for_records(f.segment.id, Lsn(1), &records, None).unwrap();
             let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
-            VerifiedGroupObservation::bind(f.origin(), Lsn(1), Lsn(1), verified).unwrap()
+            VerifiedGroupObservation::bind(f.origin(&records), Lsn(1), Lsn(1), verified).unwrap()
         };
         let mut prefix = VerifiedPrefix::default();
         prefix.push(first(false)).unwrap();
@@ -3086,17 +3108,42 @@ mod tests {
     fn coverage_rejects_a_foreign_middle_even_with_matching_roots_and_endpoints() {
         let local = VerifiedFixture::new();
         let other = VerifiedFixture::new();
-        let packet = |f: &VerifiedFixture, n| f.verify_observation(
-            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
-        ).unwrap().observe().packet;
-        let mut packets = [packet(&local, 1), packet(&local, 2), packet(&local, 3)];
         let bytes = Bytes::from(vec![0; APPEND_BYTES]);
         let records = (1..=3).map(|n| {
             (Lsn(n), KeeperRecord::plain(bytes.clone(), [n as u8; 32]))
         }).collect::<Vec<_>>();
+        let packet = |f: &VerifiedFixture, i: usize| {
+            let (at, record) = &records[i];
+            let previous = logkeeper_contract::chain_fold(
+                logkeeper_contract::chain_base(f.segment.id), records[..i].iter().map(|(_, r)| r),
+            );
+            let group = std::slice::from_ref(record);
+            let reply = f.sign_records(*at, group, previous, &[10, 20], logkeeper_contract::ClockBounds::DEFAULT);
+            let expected = AppendExpectation::for_records(f.segment.id, *at, group, None).unwrap();
+            let verified = reply.verify(&f.segment, &expected, &*f.identities).unwrap();
+            VerifiedGroupObservation::bind(f.origin(group), *at, *at, verified).unwrap().observe().packet
+        };
+        let mut packets = [packet(&local, 0), packet(&local, 1), packet(&local, 2)];
         assert!(PacketSettlement::covers(&packets, &records, None));
         assert!(!PacketSettlement::covers(&[packets[0].clone(), packets[2].clone()], &records, None));
-        packets[1] = packet(&other, 2);
+        let duplicate = [packets[0].clone(), packet(&local, 0), packets[2].clone()];
+        assert!(!PacketSettlement::covers(&duplicate, &records, None));
+        packets[1] = packet(&other, 1);
+        assert!(!PacketSettlement::covers(&packets, &records, None));
+    }
+
+    #[test]
+    fn matching_plain_claim_cannot_substitute_stored_bytes_or_masking() {
+        let f = VerifiedFixture::new();
+        let reply = f.verify_observation(
+            Lsn(1), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        ).unwrap();
+        let packets = [reply.observe().packet];
+        let mut records = (1..=2).map(Lsn).zip(VerifiedFixture::records(Lsn(1), Lsn(2))).collect::<Vec<_>>();
+        let original = records[0].1.clone();
+        records[0].1.bytes = Bytes::from_static(b"x");
+        assert!(!PacketSettlement::covers(&packets, &records, None));
+        records[0].1 = KeeperRecord::masking(original.bytes, original.plain_commit);
         assert!(!PacketSettlement::covers(&packets, &records, None));
     }
 
@@ -3187,6 +3234,8 @@ mod tests {
         let retained = observed.packets[0].receipt;
         let prepared = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))];
         assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
+        let changed = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [1; 32]))];
+        assert!(!PacketSettlement::covers(&observed.packets, &changed, None));
         observed.packets[0].stand.mark_unknown();
         assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
         assert_eq!(observed.packets[0].receipt, retained);
