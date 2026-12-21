@@ -1,5 +1,5 @@
 {
-  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The checked link walk terminates and validates ordinals, predecessor identity and geometry for arbitrary lookup replies. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. S3 version identity.",
+  "summary": "One history-floor check covers read refusal and checkpoint admission. Local replacement needs a committed time, aligned placement, all live time bounds and the common logical prefix. A collection receipt advances only through a settled physical archive prefix and is idempotent on retry. The physical frontier is the largest cut bounded by the authenticated chain and every unsettled copy. The checked link walk terminates and validates ordinals, predecessor identity and geometry for arbitrary lookup replies. It can stop early only at a missing successor or a gap. Each certified local frame has settled coverage and rescanning chain leases is redundant. Terminal disposal requires the exact last identity and position. A full walk through unique segment identities covers the whole journal and returns the latest settled lease. Correct reachable replies suffice for completeness. S3 version identity.",
   "flags": [
     "--edition",
     "2024",
@@ -18,6 +18,15 @@
     "frontier"
   ],
   "required_functions": {
+    "proof::frontier::tiled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::frontier::settled_deadline": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+    "proof::laws::distinct_links": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::full_listing_contains": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::terminal_order_covers_journal": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::same_request": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::complete_trace_recovered": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::checked_terminal_deadline": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::empty_terminal_requires_its_own_identity": "verification/verus/reclaim_kernel/laws.rs",
     "proof::frontier::linked_indices": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
     "proof::laws::linked_rows_tile": "verification/verus/reclaim_kernel/laws.rs",
     "proof::frontier::first_base": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
@@ -40,6 +49,113 @@
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
   },
   "controls": {
+    "terminal_identity_and_contract": {
+      "defect": "The guard and contract agree to accept a different last identity at the same numeric end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if last.id != terminal || last.end != end",
+          "replace": "if last.end != end"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "&&& links[order.last() as int].id == terminal",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "empty_terminal_requires_its_own_identity",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "terminal_unsettled": {
+      "defect": "Ignore a missing settlement and retain the current deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "let until = settlement(i)?;",
+          "replace": "let until = settlement(i).unwrap_or(latest);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "settled_deadline",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "terminal_latest": {
+      "defect": "The final journal row supplies the deadline for every segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "latest = latest.max(until);",
+          "replace": "latest = until;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "settled_deadline",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "terminal_position": {
+      "defect": "A matching terminal identity substitutes for the wrong recorded end.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if last.id != terminal || last.end != end",
+          "replace": "if last.id != terminal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "tiled_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "terminal_tail": {
+      "defect": "Accept a partial walk that omits an entire journal entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if order.is_empty() || order.len() != count",
+          "replace": "if order.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "tiled_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "terminal_identity": {
+      "defect": "A different final empty segment at the same end counts as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "find": "if last.id != terminal || last.end != end",
+          "replace": "if last.end != end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
+          "function": "tiled_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frontier_link_wrong_parent": {
       "defect": "A numerically adjacent row with a different predecessor supplies coverage.",
       "mutate": [

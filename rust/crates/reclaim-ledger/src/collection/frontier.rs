@@ -204,10 +204,14 @@ pub(super) open spec fn stopped<S: Fn(Option<u128>) -> Option<usize>>(
 }
 
 pub(super) open spec fn malformed<S: Fn(Option<u128>) -> Option<usize>>(
-    links: Seq<Link>, successor: S,
+    links: Seq<Link>, start: Option<u64>, successor: S,
 ) -> bool {
-    exists|parent: Option<u128>, index: usize| {
-        &&& #[trigger] call_ensures(successor, (parent,), Some(index))
+    exists|order: Seq<usize>, index: usize| {
+        let parent = parent_at(links, order, order.len() as int);
+        &&& order.len() < links.len()
+        &&& #[trigger] follows(links, start, order)
+        &&& fetched(links, successor, order)
+        &&& #[trigger] call_ensures(successor, (parent_at(links, order, order.len() as int),), Some(index))
         &&& !sound_index(links, parent, index)
     }
 }
@@ -222,7 +226,7 @@ pub(super) open spec fn malformed<S: Fn(Option<u128>) -> Option<usize>>(
         count == links@.len(), observes(link_at, links@),
         forall|parent: Option<u128>| #[trigger] call_requires(successor, (parent,)),
     ensures
-        out is None ==> malformed(links@, successor),
+        out is None ==> malformed(links@, start, successor),
         out matches Some(order) ==> {
             &&& follows(links@, start, order@)
             &&& fetched(links@, successor, order@)
@@ -279,7 +283,7 @@ pub(super) open spec fn walked<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> 
 ) -> bool {
     ||| order.len() == 0 && call_ensures(index, (), None)
     ||| exists|next: S| #[trigger] call_ensures(index, (), Some(next)) && (
-        (order.len() == 0 && malformed(links, next))
+        (order.len() == 0 && malformed(links, Some(start), next))
         || (fetched(links, next, order) && stopped(links, Some(start), next, order))
     )
 }
@@ -341,4 +345,101 @@ where
             )
         }
     }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn max_deadline(
+    deadlines: Seq<Option<i64>>, n: int, result: Option<i64>,
+) -> bool {
+    match result {
+        None => exists|i: int| 0 <= i < n && #[trigger] deadlines[i] is None,
+        Some(t) => {
+            &&& forall|i: int| 0 <= i < n ==> (#[trigger] deadlines[i] matches Some(d) && d <= t)
+            &&& if n == 0 { t == i64::MIN } else {
+                exists|i: int| 0 <= i < n && #[trigger] deadlines[i] == Some(t)
+            }
+        }
+    }
+}
+
+pub(super) open spec fn ends_at(
+    links: Seq<Link>, order: Seq<usize>, terminal: u128, end: u64,
+) -> bool {
+    &&& order.len() == links.len()
+    &&& order.len() > 0
+    &&& links[order.last() as int].id == terminal
+    &&& links[order.last() as int].end == end
+}
+
+pub(super) open spec fn terminal_result<S: Fn(Option<u128>) -> Option<usize>>(
+    links: Seq<Link>, deadlines: Seq<Option<i64>>, successor: S, terminal: u128, end: u64, result: Option<i64>,
+) -> bool {
+    ||| result is None && malformed(links, None, successor)
+    ||| exists|order: Seq<usize>| {
+        &&& #[trigger] follows(links, None, order)
+        &&& fetched(links, successor, order)
+        &&& stopped(links, None, successor, order)
+        &&& if ends_at(links, order, terminal, end) {
+            max_deadline(deadlines, deadlines.len() as int, result)
+        } else {
+            result is None
+        }
+    }
+}
+
+}
+
+/// Every observed key must have settled. Scanning the original journal
+/// includes even empty extents, independent of how the index was built.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires count == deadlines@.len(), observes(settlement, deadlines@),
+    ensures max_deadline(deadlines@, count as int, out),
+))]
+fn settled_deadline<D: Fn(usize) -> Option<i64>>(
+    count: usize, settlement: D, #[cfg(verus_keep_ghost)] deadlines: Ghost<Seq<Option<i64>>>,
+) -> Option<i64> {
+    let mut latest = i64::MIN;
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= count == deadlines@.len(), observes(settlement, deadlines@),
+            max_deadline(deadlines@, i as int, Some(latest)),
+        decreases count - i,
+    ))]
+    while i < count {
+        let until = settlement(i)?;
+        latest = latest.max(until);
+        i += 1;
+    }
+    Some(latest)
+}
+
+/// A numeric end can occur on successive empty segments. The terminal
+/// identity comes from the checked head and must match the final link.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        count == links@.len() == deadlines@.len(),
+        observes(link_at, links@), observes(settlement, deadlines@),
+        forall|p: Option<u128>| #[trigger] call_requires(successor, (p,)),
+    ensures terminal_result(links@, deadlines@, successor, terminal, end, out),
+))]
+pub(super) fn tiled_deadline<B, D, S>(
+    terminal: u128, end: u64, count: usize, link_at: B, settlement: D, successor: S,
+    #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
+    #[cfg(verus_keep_ghost)] deadlines: Ghost<Seq<Option<i64>>>,
+) -> Option<i64>
+where
+    B: Fn(usize) -> Link + Copy,
+    D: Fn(usize) -> Option<i64>,
+    S: Fn(Option<u128>) -> Option<usize>,
+{
+    let order = linked_indices(count, None, link_at, successor, #[cfg(verus_keep_ghost)] links)?;
+    if order.is_empty() || order.len() != count { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(order@.len() == links@.len()); }
+    let last = link_at(order[order.len() - 1]);
+    if last.id != terminal || last.end != end { return None; }
+    settled_deadline(count, settlement, #[cfg(verus_keep_ghost)] deadlines)
 }

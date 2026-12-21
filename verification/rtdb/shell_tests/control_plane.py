@@ -3242,13 +3242,13 @@ class ControlPlaneShellTests(ShellCase):
              "|| self.has_final_retirement(database).await?", ""),
             ("the marker publication requires prepared evidence and absence of tombstones, final retirement and roots",
              '|| !self.store.list(Some(&ObjectKey::new(format!("db/{database}/roots"))?)).await?.is_empty()', ""),
-            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
-             "record.extent.base != through.checked_add(1)?", "record.extent.base < through.checked_add(1)?"),
-            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
-             "let SegmentRetirementState::Settled(until) = record.state else { return None };",
-             "let until = rtdb_log::WitnessedDeadline::from_micros(0);"),
-            ("the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail",
-             "(through == end).then_some(lease_deadline)", "Some(lease_deadline)"),
+            ("terminal disposal and declared loss check the exact last identity",
+             "ended_log_deadline(head.value.recorded().0, lost, &retirements, whole)",
+             "ended_log_deadline(head.value.recorded().0, retirements[0].0, &retirements, whole)"),
+            ("terminal disposal and declared loss check the exact last identity",
+             "let terminal = local.first().map(", "let terminal = local.last().map("),
+            ("terminal disposal and declared loss check the exact last identity",
+             "ended_log_deadline(end, last, &rows, None)", "ended_log_deadline(end, rows[0].0, &rows, None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_rejected_replacements(

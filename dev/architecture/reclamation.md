@@ -499,8 +499,13 @@ The observer needs no tombstone key or list of names, but `sweep_disposed` rerea
 The driver still enumerates unsettled admissions even when a primary prefix is empty.
 The projection saves retained decision state, with no bound on listing time or retries.
 Once no retained object or lineage reference needs the database, the terminal segment and its discoverable fenced predecessors enter the durable segment retirement catalog.
-A complete tile starts at an admitted local genesis, reaches the exact terminal position, and carries the maximum regional settlement lease deadline.
-Only settled extents can form the tile.
+The [terminal check](../../rust/crates/reclaim-ledger/src/collection/frontier.rs) starts at an admitted local genesis and walks as many links as there are journal rows.
+The journal rejects repeated segment identities.
+The [coverage proof](../../verification/verus/reclaim_kernel/laws.rs) shows that the resulting order contains each observed row exactly once.
+The last link must name the exact segment and position from the ending, including the control record for a declared loss.
+An empty lost segment can share the previous position while its key covers frames after that position.
+The check takes the maximum settlement deadline across the original journal and refuses any unsettled row.
+A complete regional key sweep at the same end can settle the log independently of the link walk.
 A checked empty terminal head or unborn fence supplies the empty case.
 A declared loss can release its objects without certifying an unrecorded volatile log tail.
 The collector persists the prepared receipt before removing the tombstone so a crash after removal can resume publication.

@@ -1077,15 +1077,27 @@ fn terminal_extent(candidate: &rtdb_log::database_scope::TerminalSegment) -> Seg
     }
 }
 
-/// The deadline by which every lease on a key of a log ended at `end` is over, once all its keys are destroyed. Either
-/// the complete key listing proved that, or settled drops tile the log from its first segment to `end`.
+/// A complete key listing accounts for all segments at its checked end.
+/// Otherwise the journal must cover every row through the exact final
+/// identity, even when the last segment has no durable position of its own.
 fn ended_log_deadline(
-    end: u64, retirements: Vec<(Uuid, SegmentRetirement)>, whole: Option<LogKeysRetired>,
+    end: u64,
+    terminal: Uuid,
+    retirements: &[(Uuid, SegmentRetirement)],
+    whole: Option<LogKeysRetired>,
 ) -> Option<rtdb_log::WitnessedDeadline> {
-    match whole {
-        Some(whole) => (whole.end == end).then_some(whole.lease_deadline),
-        None => tiled_log_deadline(end, retirements),
+    if let Some(whole) = whole {
+        return (whole.end == end).then_some(whole.lease_deadline);
     }
+    frontier::tiled_deadline(
+        terminal.as_u128(), end, retirements.len(),
+        |i| journal_link(&retirements[i]),
+        |i| match retirements[i].1.state {
+            SegmentRetirementState::Settled(until) => Some(until.as_micros()),
+            SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => None,
+        },
+        successor_index(retirements)?,
+    ).map(rtdb_log::WitnessedDeadline::from_micros)
 }
 
 /// What the drop journal says of a log that ended in a declared loss.
@@ -1220,19 +1232,6 @@ fn successor_index(
 /// into this immutable journal instead of copying records into a second chain.
 fn linked_prefix(rows: &[(Uuid, SegmentRetirement)]) -> Option<Vec<usize>> {
     frontier::linked_indices(rows.len(), None, |i| journal_link(&rows[i]), successor_index(rows)?)
-}
-
-fn tiled_log_deadline(
-    end: u64, retirements: Vec<(Uuid, SegmentRetirement)>,
-) -> Option<rtdb_log::WitnessedDeadline> {
-    let chain = linked_prefix(&retirements)?;
-    if chain.len() != retirements.len() || retirements[*chain.last()?].1.extent.end != end { return None; }
-    let mut deadline = rtdb_log::WitnessedDeadline::from_micros(i64::MIN);
-    for i in chain {
-        let SegmentRetirementState::Settled(until) = retirements[i].1.state else { return None };
-        deadline = deadline.max(until);
-    }
-    Some(deadline)
 }
 
 fn segment_retirement_prefix(database: Uuid) -> String {
@@ -2046,12 +2045,9 @@ impl<'a> CollectionRecords<'a> {
         let Some(lost) = log.lost_segment(head).await.map_err(rtdb_log::log_error)? else { return Ok(LostLog::Unnamed) };
         let lost = Uuid::from_u128(lost.id.0);
         let whole = self.log_keys_retired(log.database()).await?;
-        let retirements = self.segment_retirements(log.database()).await?;
-        // With no durable position of its own the lost segment's extent is empty, and the tile closes without it.
-        if whole.is_none() && !retirements.iter().any(|(segment, _)| *segment == lost) {
-            return Ok(LostLog::Held);
-        }
-        Ok(ended_log_deadline(head.value.recorded().0, retirements, whole).map_or(LostLog::Held, LostLog::Settled))
+        let retirements = if whole.is_some() { Vec::new() } else { self.segment_retirements(log.database()).await? };
+        Ok(ended_log_deadline(head.value.recorded().0, lost, &retirements, whole)
+            .map_or(LostLog::Held, LostLog::Settled))
     }
 
     /// Whether the local log is proven empty. Every extent it opens is journalled before its key is deleted.
@@ -2091,8 +2087,7 @@ impl<'a> CollectionRecords<'a> {
         if whole.is_none() && self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
             let rows = self.segment_retirements(log.database()).await?;
             if let Some(last) = terminal
-                && linked_prefix(&rows).and_then(|chain| chain.last().map(|&i| rows[i].0)) == Some(last)
-                && let Some(lease_deadline) = tiled_log_deadline(end, rows)
+                && let Some(lease_deadline) = ended_log_deadline(end, last, &rows, None)
             {
                 self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
                 return Ok(false);
@@ -3080,10 +3075,10 @@ mod tests {
         };
         let whole = LogKeysRetired { end: 20, lease_deadline: until(9) };
         for base in [1, 6] {
-            assert_eq!(ended_log_deadline(20, rows(base), None), None, "an older segment may still have its key");
-            assert_eq!(ended_log_deadline(20, rows(base), Some(whole)), Some(until(9)));
+            assert_eq!(ended_log_deadline(20, Uuid::from_u128(2), &rows(base), None), None, "an older segment may still have its key");
+            assert_eq!(ended_log_deadline(20, Uuid::from_u128(2), &rows(base), Some(whole)), Some(until(9)));
         }
-        assert_eq!(ended_log_deadline(21, rows(1), Some(whole)), None, "the listing was read for another end");
+        assert_eq!(ended_log_deadline(21, Uuid::from_u128(2), &rows(1), Some(whole)), None, "the listing was read for another end");
 
         let store = rtdb_unit_store::memory::units();
         let (records, db) = (CollectionRecords::new(&store), Uuid::from_u128(3));
@@ -3103,9 +3098,14 @@ mod tests {
         });
         let sealed = || row(1, 10, true, SegmentRetirementState::Settled(until(5)));
         let lost = |state| row(11, 10, false, state);
-        assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Pending)]), None);
-        assert_eq!(tiled_log_deadline(10, vec![sealed(), lost(SegmentRetirementState::Settled(until(9)))]), Some(until(9)));
-        assert_eq!(tiled_log_deadline(10, vec![lost(SegmentRetirementState::Settled(until(9)))]), None, "the sealed predecessor is not dropped");
+        let pending = lost(SegmentRetirementState::Pending);
+        let terminal = lost(SegmentRetirementState::Settled(until(9)));
+        assert_eq!(ended_log_deadline(10, pending.0, &[sealed(), pending], None), None);
+        assert_eq!(ended_log_deadline(10, terminal.0, &[sealed(), terminal], None), Some(until(9)));
+        assert_eq!(ended_log_deadline(10, terminal.0, &[terminal], None), None, "the sealed predecessor is not dropped");
+        assert_eq!(ended_log_deadline(10, terminal.0, &[sealed()], None), None, "the last empty segment is missing");
+        assert_eq!(ended_log_deadline(10, sealed().0, &[sealed(), terminal], None), None, "the previous end also equals ten");
+        assert_eq!(ended_log_deadline(11, terminal.0, &[sealed(), terminal], None), None, "the terminal position differs");
     }
 
     #[test]
@@ -3134,10 +3134,10 @@ mod tests {
         assert_eq!(linked_prefix(&[empty, initial, overflow]), None);
         assert!(journal_tiles_predecessor_prefix(&[barrier, empty, initial], barrier.0, 1, 5));
         assert!(journal_tiles_predecessor_prefix(&[empty, initial], empty.0, 1, 0));
-        assert_eq!(tiled_log_deadline(5, vec![empty, initial, barrier]), Some(until(20)));
+        assert_eq!(ended_log_deadline(5, barrier.0, &shuffled, None), Some(until(20)));
         assert!(!journal_tiles_predecessor_prefix(&[initial, barrier], barrier.0, 1, 5));
-        assert_eq!(tiled_log_deadline(5, vec![initial, barrier]), None);
-        assert_eq!(tiled_log_deadline(5, vec![initial, (Uuid::from_u128(9), empty.1), barrier]), None);
+        assert_eq!(ended_log_deadline(5, barrier.0, &[initial, barrier], None), None);
+        assert_eq!(ended_log_deadline(5, barrier.0, &[initial, (Uuid::from_u128(9), empty.1), barrier], None), None);
         assert!(!journal_tiles_predecessor_prefix(&[barrier, empty], barrier.0, 1, 5));
         let interrupted = row(2, 1, 0, false, SegmentRetirementState::Pending);
         assert!(!journal_tiles_predecessor_prefix(&[initial, interrupted, barrier], barrier.0, 1, 5));
