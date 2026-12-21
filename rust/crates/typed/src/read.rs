@@ -242,18 +242,40 @@ pub struct TypedAnswer {
     pub count_contributors: Option<crate::count_contributors::Page>,
 }
 
-/// A page projection within the caller's existing table, cut and authority.
-/// Place is the routing label. An ancestor position needs its database id
-/// and a staged row has no epoch, so neither fits this projection.
+/// A projection of one ordinary answer. The frame alone names neither its
+/// column nor its continuation. Keep the ordinal for parallel witness slots.
+/// The same borrow prevents reuse of the builder and release of the read
+/// until the last derived row (including one held across an await) expires.
+pub struct AlignedBinaryPage<'a> {
+    query: usize,
+    column: &'a str,
+    answer: &'a TypedAnswer,
+    frame: rtdb_value::aligned::AlignedFrameRef<'a>,
+}
+
+impl<'a> AlignedBinaryPage<'a> {
+    pub fn query(&self) -> usize { self.query }
+    pub fn column(&self) -> &'a str { self.column }
+    pub fn answer(&self) -> &'a TypedAnswer { self.answer }
+    pub fn frame(&self) -> rtdb_value::aligned::AlignedFrameRef<'a> { self.frame }
+}
+
+/// Project only the selected cells already present in an admitted row page.
+/// Place is a routing label. Neither an ancestor database nor a staged
+/// origin can be represented by the local committed position alone.
 pub fn aligned_binary_page<'a>(
-    answer: &TypedAnswer, column: &str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-) -> Result<rtdb_value::aligned::AlignedFrameRef<'a>, rtdb_value::aligned::FrameError> {
+    answers: &'a [TypedAnswer], query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
+) -> Result<AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
     use rtdb_value::aligned::{FrameError, FrameRow};
+    let answer = answers.get(query).ok_or(FrameError::Projection)?;
+    if !answer.def.column(column).is_some_and(|field| field.ty == crate::model::ColumnType::Binary) {
+        return Err(FrameError::Projection);
+    }
     let rows = match &answer.answer {
         Answer::Rows { rows, .. } | Answer::SectionRows { rows, .. } => rows,
         _ => return Err(FrameError::Projection),
     };
-    builder.try_build(rows.iter().map(|(row, origin)| {
+    let frame = builder.try_build(rows.iter().map(|(row, origin)| {
         let AdapterOrigin::Committed { database: None, position } = origin else {
             return Err(FrameError::Projection);
         };
@@ -261,7 +283,8 @@ pub fn aligned_binary_page<'a>(
             return Err(FrameError::Projection);
         };
         Ok(FrameRow { key: &row.id, value, label: &row.place, epoch: *position })
-    }))
+    }))?;
+    Ok(AlignedBinaryPage { query, column, answer, frame })
 }
 
 impl TypedAnswer {

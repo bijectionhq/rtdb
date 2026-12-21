@@ -1662,6 +1662,22 @@ For base-scan IID-partitionable plans (`Relation::supports_iid_scan_confinement`
 `ReadSettings::default_valid_time_range` propagates an optional half-open valid-time window `[from, to)` (such as Flight SQL's `x-rtdb-valid-from` / `x-rtdb-valid-to` headers, mutually exclusive with `default_valid_time`) into `ScanBasis::default_valid_time_range`, governing `TemporalFilter::Default` scans without rewriting SQL text or overriding explicit `FOR VALID_TIME` clauses.
 `ReaderScope::narrow_to_read_labels`, `StatelessAnalyticalReader::with_narrowed_reader_scope`, and `QueryAdmission::with_narrowed_reader_scope` enforce fail-closed read-scope narrowing (such as Flight SQL's `x-rtdb-member-scope` header), intersecting into a covered subset of the caller's admitted `ReaderScope` and refusing any uncovered label or widening attempt with `ForbiddenKind::OutOfScope` (`PermissionDenied`).
 
+## Borrowed binary row pages
+
+`MemoryRead::aligned_page` and `aligned_read_page` borrow the admitted read and the caller's builder for the same lifetime.
+`AlignedBinaryPage` indexes the read's witness slots by query ordinal and borrows the exact `TypedAnswer` and column.
+The frame copies each selected id, binary cell, place and local position once in answer order.
+The builder retains its allocation for reuse after the last view expires.
+Dropping a suspended consumer releases its borrows unless another view survives.
+A separate transport lease must hold its own bytes and the caller must retain the ordinary context for delayed use.
+
+Two pages with identical returned rows can differ by one examined successor.
+Only one may have a continuation and a dependency on that successor's unit and exact version.
+Closing that unit distinguishes the two even though no frame byte changes.
+Use the ordinary erasure evidence, including absence, and the original release gates.
+The frame cannot recover the table, column, authority, cut, cursor or witness from its bytes.
+`typed_read_page` still seals section cursors and attaches external witnesses on the wire path.
+
 ## Typed Arrow identity
 
 The typed crate owns Arrow field construction, layout inference and cell opening for row and columnar submissions.

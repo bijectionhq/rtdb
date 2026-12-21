@@ -1,7 +1,12 @@
 -- allium: 3
 -- A co-located binary page preserves admitted row order, using id as key, place as routing label and local committed position as epoch.
--- The surrounding read retains the table, cut, authorization, continuation and witnesses.
--- Absent or nonbinary cells, staged rows and foreign origins refuse this projection.
+-- Each occurrence of the selected query contributes exactly one cell from the named binary column, including repeated values.
+-- The column must be declared binary even on an empty page.
+-- Columnar answers, absent or nonbinary cells, staged rows and foreign origins refuse this projection without delivering a prefix.
+-- Until the final borrowed view expires, the builder and the selected read remain borrowed together.
+-- The ordinary answer retains table, cursor kind and exact optional erasure dependencies, including examined lookahead.
+-- The read retains the cut and corresponding witness slots under the original admission.
+-- Projection grants no release authority, retry, lease extension or independent cursor.
 -- RTDBAF01 stores little-endian u32 version 1 and count followed by one directory entry of four u32 offsets per row.
 -- Entries give key start and exclusive ends of key, value and label, followed in the payload by a little-endian u64 epoch.
 -- Each field starts at the next eight-byte boundary with zero padding.

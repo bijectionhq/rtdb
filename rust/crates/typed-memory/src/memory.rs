@@ -98,11 +98,20 @@ pub struct MemoryRead {
 
 impl MemoryRead {
     /// Borrow an aligned projection while this read retains the cut and witnesses.
+    ///
+    /// ```compile_fail,E0505
+    /// use rtdb_typed_memory::memory::MemoryRead;
+    /// use rtdb_value::aligned::AlignedFrameBuilder;
+    /// fn release_early(read: MemoryRead, builder: &mut AlignedFrameBuilder) {
+    ///     let row = read.aligned_page(0, "payload", builder).unwrap().frame().row(0).unwrap();
+    ///     drop(read);
+    ///     assert!(!row.value.is_empty());
+    /// }
+    /// ```
     pub fn aligned_page<'a>(
-        &self, query: usize, column: &str, builder: &'a mut rtdb_format::aligned::AlignedFrameBuilder,
-    ) -> Result<rtdb_format::aligned::AlignedFrameRef<'a>, rtdb_format::aligned::FrameError> {
-        let answer = self.result.answers.get(query).ok_or(rtdb_format::aligned::FrameError::Projection)?;
-        rtdb_typed::read::aligned_binary_page(answer, column, builder)
+        &'a self, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
+    ) -> Result<rtdb_typed::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+        rtdb_typed::read::aligned_binary_page(&self.result.answers, query, column, builder)
     }
 }
 

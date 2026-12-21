@@ -523,14 +523,13 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut>
 /// Project an admitted row answer into caller-owned co-located storage.
 /// Columnar answers carry their rows separately and must stay on the Arrow path.
 pub fn aligned_read_page<'a>(
-    read: &AdapterRows, query: usize, column: &str, builder: &'a mut rtdb_format::aligned::AlignedFrameBuilder,
-) -> Result<rtdb_format::aligned::AlignedFrameRef<'a>, rtdb_format::aligned::FrameError> {
-    use rtdb_format::aligned::FrameError;
+    read: &'a AdapterRows, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
+) -> Result<rtdb_typed::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+    use rtdb_value::aligned::FrameError;
     if read.columnar_answers.contains_key(&query) {
         return Err(FrameError::Projection);
     }
-    let answer = read.answers.get(query).ok_or(FrameError::Projection)?;
-    rtdb_typed::read::aligned_binary_page(answer, column, builder)
+    rtdb_typed::read::aligned_binary_page(&read.answers, query, column, builder)
 }
 
 /// Visit a peer's immutable transport lease only after whole-frame admission.

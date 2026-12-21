@@ -9797,3 +9797,73 @@ fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     assert!(matches!(execute(drain, 204), Evidence::Applied { branch: Branch::Primary, .. }));
     assert!(matches!(execute(drain, 205), Evidence::Validated { branch: Branch::Alternative, .. }));
 }
+
+#[test]
+fn aligned_page_borrows_the_selected_answer() {
+    use rtdb_value::aligned::{AlignedFrameBuilder, FrameError};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns.push(ColumnDef { name: "payload".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+    let binary = |id, unit: &[u8]| {
+        let mut op = put(id, "fox", unit);
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.columns.insert("payload".into(), Term::Value(Value::Binary(vec![id, 0])));
+        op
+    };
+    apply(&mut db, 1, vec![Mutation::Define(def), binary(2, b"unit/b"), binary(1, b"unit/a")]);
+    let query = Query { shape: Shape::Rows { project: Projection::All, order: vec![], limit: 2, after: None }, ..text() };
+    let mut builder = AlignedFrameBuilder::default();
+    let before = complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(1), None)).unwrap();
+    let terminal = before.aligned_page(0, "payload", &mut builder).unwrap();
+    assert!(matches!(terminal.answer().answer, Answer::Rows { resume: None, .. }));
+    assert!(!terminal.answer().row_erasure.as_ref().unwrap().intersects(|u| *u == UnitDigest::of(b"unit/lookahead"), |_, _| false));
+    let bytes = terminal.frame().as_bytes().to_vec();
+    apply(&mut db, 2, vec![binary(3, b"unit/lookahead")]);
+    let mut read = complete(db.read(&[query.clone(), query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(3), None)).unwrap();
+    {
+        let page = read.aligned_page(1, "payload", &mut builder).unwrap();
+        assert_eq!(page.frame().as_bytes(), bytes.as_slice());
+        assert_eq!((page.query(), page.column()), (1, "payload"));
+        assert!(std::ptr::eq(page.answer(), &read.result.answers[1]));
+        let Answer::Rows { rows, resume: Some(_) } = &page.answer().answer else { panic!("expected successor") };
+        let erasure = page.answer().row_erasure.as_ref().unwrap();
+        assert!(erasure.intersects(|u| *u == UnitDigest::of(b"unit/lookahead"), |_, _| false));
+        assert!(erasure.intersects(|_| false, |t, v| *t == table().table_ref() && v.version == 2));
+        assert_eq!(page.frame().len(), rows.len());
+        for (view, (row, origin)) in page.frame().rows().zip(rows) {
+            assert_eq!(view.key, row.id.as_slice());
+            assert_eq!(view.label, row.place.as_slice());
+            assert_eq!(Value::Binary(view.value.to_vec()), row.columns["payload"]);
+            assert_eq!(*origin, AdapterOrigin::Committed { database: None, position: u64::from_le_bytes(*view.epoch) });
+        }
+        let delayed = page.frame().row(0).unwrap();
+        apply(&mut db, 3, vec![put(1, "replacement", b"unit/a")]);
+        assert_eq!(delayed.value, &[1, 0]);
+    }
+    {
+        let mut cancelled = pin!(async {
+            let frame = read.aligned_page(0, "payload", &mut builder).unwrap().frame();
+            std::future::pending::<()>().await;
+            frame.len()
+        });
+        assert!(cancelled.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    for origin in [AdapterOrigin::Staged, AdapterOrigin::Committed { database: Some([2; 16]), position: 1 }] {
+        let Answer::Rows { rows, .. } = &mut read.result.answers[0].answer else { unreachable!() };
+        rows[1].1 = origin;
+        assert!(matches!(read.aligned_page(0, "payload", &mut builder), Err(FrameError::Projection)));
+    }
+    let Answer::Rows { rows, .. } = &mut read.result.answers[0].answer else { unreachable!() };
+    rows[1] = rows[0].clone();
+    let repeated = read.aligned_page(0, "payload", &mut builder).unwrap().frame();
+    assert_eq!(repeated.len(), 2);
+    assert_eq!(repeated.row(0), repeated.row(1));
+    let Answer::Rows { rows, .. } = &mut read.result.answers[0].answer else { unreachable!() };
+    rows.clear();
+    for column in ["body", "missing"] {
+        assert!(matches!(read.aligned_page(0, column, &mut builder), Err(FrameError::Projection)));
+    }
+    assert!(read.aligned_page(0, "payload", &mut builder).unwrap().frame().is_empty());
+    assert_eq!(read.aligned_page(1, "payload", &mut builder).unwrap().frame().len(), 2);
+}
