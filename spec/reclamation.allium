@@ -283,7 +283,12 @@ rule EraseFrameDestruction {
     -- RetirementRead requires the observed live census at release and a fresh reservation at the installed floor.
     -- After voter two is lost, voter one can reopen the four controls with a commit note of fourteen from the final append.
     -- The page bundle and the required file must survive independently of the checkpoint reference and remaining voters.
-    -- In Multi.PhysicalRetirement the released floor permits one member trim through eleven.
+    -- In Multi.PhysicalRetirement the released floor permits one ideal member trim through eleven.
+    -- Logkeeper trim dispatch additionally needs State replies from every genesis member in the deciding round.
+    -- The checkpoint and the least accepted reply cap the request, which must reach the segment base.
+    -- At through15 the missing third slot prevents dispatch even when the quorum answers and the call succeeds.
+    -- Creating that slot starts it at six, below base seven.
+    -- Catching it up through eleven permits the full query bound and changes direct availability after losing voter two if only voter one trims.
     -- The sealed predecessor loses its key before its bytes in the keeper model.
     -- A second voter may retain seven through eleven and both voters retain twelve through fifteen before loss.
     -- Neither this projection nor a local WAL unlink establishes the live drop gate or regional settlement.

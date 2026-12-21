@@ -48,6 +48,44 @@ The separate packed example uses Logkeeper `docs/endgame/CONTRACT.md` §§1 and 
 Voter two can still serve seven through eleven after voter one trims and the sealed predecessor drops.
 This model assumes faithful census and database correspondence and makes no progress or all-copy deletion claim.
 
+### From release to storage
+
+The [physical retirement model](../../verification/rtdb/RTDB/System/Multi/PhysicalRetirement.lean) separates a legal keeper step from a dispatch by the Logkeeper client.
+The source anchors below are relative to RTDB `rust/crates/` or the Logkeeper repository.
+
+* **Authority.** Logkeeper `src/log/heads/seal.rs` (`seal_steps`, `seal_attempt`) checks scope and predecessor, relinquishes the old writer for fencing and reads back a lost comparison without retrying over a new version.
+  `src/log/maintenance/fence.rs` (`FenceRound::recover`) needs a fenced quorum, and `src/log/genesis.rs` (`install`) can still halt a locally fenced writer.
+  RTDB `log/src/seat.rs` (`mark_unknown_claim`, `observed_reply`) keeps an uncertain packet even if an old reply arrives.
+  Mapping an opening to the authenticated caller, installed head and delivered packet requires independent evidence.
+* **Protection.** RTDB `fold-persisted/src/history/pins.rs` (`apply_pin`, `release_pin`, `expire_pins`) folds named pins using witnessed time.
+  A catalog permit carried by `snapshot/snapshot.rs` (`with_catalog_read`) can outlive that snapshot through `snapshot/hold.rs` (`ReadHolds::delivery_holds`).
+  Neither identifies a replay root or proves the last local user has stopped.
+  In [Native](../../verification/rtdb/RTDB/Reclaim/Native.lean), fencing preserves session coverage, expiry compares the renewal and a replica trim record checks bounds independently of local coverage.
+  A replay cancellation therefore needs separate evidence of session replacement or expiry and local cessation before forgetting that protection.
+* **Dispatch.** Logkeeper `src/log/maintenance.rs` (`Log::trim`) checks writer identity and the database's verified checkpoint before querying every genesis member.
+  `query_reaches` characterizes the final round's minimum for a nonempty membership, after the finite position check and before the genesis base check.
+  `keeper/src/core/read.rs` (`read_durable_with_overlay`) refuses an absent slot.
+  In `dispatch_gap` the two voters at fifteen suffice for deferred success, but the missing third reply prevents any send.
+  In `caught_up` the new slot starts at six and accepts seven through eleven without changing history.
+  With complete replies, delivering the request to voter one alone now leaves eleven open on voter three after voter two is lost, reversing the observation in `one_loss`.
+  [RetirementRead](../../verification/rtdb/RTDB/System/Multi/RetirementRead.lean) compares both paths in `authorized_round` under the same authorization and checkpoint transfer.
+  These are ideal continuations and a query projection, with no evidence of an RTDB hot trim sender, simultaneous observations, a successful repair RPC or complete deletion.
+* **Durability.** Logkeeper `keeper/src/core/trim.rs` (`trim`) uses `law/src/segment.rs` (`trim_base`) to bound advancement by local acceptance and may defer reclamation.
+  In `keeper/src/store/drive.rs`, `sync_batch` binds completion to the WAL open, ticket and encoded end before `SyncedBatch::publish` applies the group.
+  A crash can separate sync, publication and reply.
+  Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.
+* **Disposal and reopen.** RTDB `writer/src/pipeline/flush.rs` (`drop_prepared_segments`) rechecks the seat, root and protected predecessor boundary for rolled segments.
+  `suspension.rs` (`release_segments`, `drop_limit`) records a read frontier separately from reader release.
+  `cut_evidence.rs` (`drop_journalled_segment`) checks predecessor coverage and prepares fresh work before `reclaim-ledger/src/collection.rs` (`send_segment_drop`) registers a sender.
+  Logkeeper `src/log/maintenance.rs` (`drop_segment`) retires the key before best-effort ciphertext removal.
+  RTDB `log/src/database_scope.rs` (`confirm_tombstoned_segment_drop`) requires positive regional evidence on reconciliation.
+  `acknowledge_segment_drop` in the collection ledger retires recovery and obtains a lease deadline before settlement.
+  RTDB `log/src/segment_log/retained.rs` (`read_retained_prefix`) discards a trimmed attempt and restarts only for a serviceable target.
+  The chosen root, files, keys, masks and suffix still need authentic surviving reads.
+  No progress bound follows without delivery, scheduling and storage assumptions.
+
+### Collection and custody
+
 Collection groups recorded seals, settled punctures and upload claims by keyring in a passive `RetirementBatch`.
 Its `RetirementLeases` remembers only successful witnessed writes for this database and this pass.
 The durable CAS ledger merges overlapping deadlines by maximum and collapses excess scopes to the unbounded maximum.

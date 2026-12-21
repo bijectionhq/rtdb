@@ -76,6 +76,34 @@ theorem authorized_path (auth : Authorization run db census)
   obtain ⟨one, erase, drop, _⟩ := ordered run.input auth.permission.handoff received bound
   exact ((Steps.tail Steps.refl one).tail erase).tail drop
 
+/-- The same authorized reader projection admits two ideal continuations.
+Restricting the query to the two voters would hide the dispatch obstruction.
+Catching up the third member changes direct recovery at the old cut. -/
+theorem authorized_round (auth : Authorization run db census)
+    {disk : RootDisk Nat (List R) (RecoveredImage.Header (List R))}
+    {policy : RootPolicy Nat (List R)} {noRoot : List R}
+    (received : Transfer disk policy run.input.digest noRoot run.input.candidate run.input.object) :
+    let x := run.input
+    let s := through15 x.row x.first x.data x.suffix
+    queryBound (slotReply s) [1, 2] 11 = some 11 ∧
+    queryBound (slotReply s) liveGen.members 11 = none ∧
+    Steps HistoryA.hash [] s (wipe x 2) ∧ ¬ SegmentOpenable (wipe x 2) 2 11 ∧
+    ∃ ready lost, Steps HistoryA.hash [] s ready ∧
+      queryBound (slotReply ready) liveGen.members 11 = some 11 ∧
+      Steps HistoryA.hash [] ready lost ∧ history lost = history (wipe x 2) ∧
+      lost.gone 2 2 = true ∧ SegmentOpenable lost 2 11 := by
+  intro x s
+  obtain ⟨_, _, _, _, missing⟩ := dispatch_gap x auth.permission.handoff received
+  obtain ⟨created, ready, lost, create, _, _, accepts, _, bound, trim, erase, drop, loss,
+    closed, same, gone, _, opened⟩ := caught_up x auth.permission.handoff received
+  have original := (one_loss x auth.permission.handoff received 2 (by decide)).1
+  refine ⟨rfl, missing (slotReply s) ?_, (authorized_path auth received).tail original, closed,
+    ready, lost, (Steps.tail Steps.refl create).trans accepts, bound,
+    (((Steps.tail Steps.refl trim).tail erase).tail drop).tail loss, same, gone, opened⟩
+  intro k absent
+  change s.created k 2 = false at absent
+  simp [slotReply, absent]
+
 /-- LK-16 is an independent gate. Use the actual winner at six for the
 journal and the current transfer through eleven for the ideal steps.
 A delayed regional response stops the oldest-first sweep at the same

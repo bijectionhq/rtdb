@@ -140,5 +140,116 @@ theorem one_loss (permission : Handoff ⟨db, 11⟩ 0 11 15)
     · exact (by decide : 7 ≤ 12)
     · exact (by decide : 7 ≤ 12)
 
+/-- Final query round of Logkeeper src/log/maintenance.rs, Log::trim.
+Only State replies contribute accepted positions. A missing reply prevents
+dispatch, whether the caller sees Unreachable or deferred success.
+The caller still checks the segment base and owns checkpoint verification. -/
+def queryBound (reply : Nat → Option Nat) : List Nat → Nat → Option Nat
+  | [], cap => some cap
+  | k :: ks, cap =>
+    match reply k with
+    | none => none
+    | some n => queryBound reply ks (min cap n)
+
+theorem query_reaches (reply : Nat → Option Nat) (members : List Nat) (cap q : Nat) :
+    (∃ bound, queryBound reply members cap = some bound ∧ q ≤ bound) ↔
+      q ≤ cap ∧ ∀ k ∈ members, ∃ n, reply k = some n ∧ q ≤ n := by
+  induction members generalizing cap with
+  | nil => simp [queryBound]
+  | cons k ks ih =>
+    cases h : reply k with
+    | none => simp [queryBound, List.forall_mem_cons, h]
+    | some n =>
+      simp only [queryBound, h, ih, Nat.le_min, List.forall_mem_cons]
+      simp [h, and_assoc]
+
+/-- Best possible replies for live slots at a fixed cut. A missing slot
+has no State reply (keeper/src/core/read.rs, read_durable_with_overlay).
+This projection is for the hot segment without tombstones. -/
+def slotReply (s : Sys Nat Nat R Nat) (k : Nat) : Option Nat :=
+  if s.created k 2 && !s.gone k 2 then some (s.acc k 2) else none
+
+/-- Even allowing lost replies and arbitrary reports from the two
+created members, the ideal first step cannot be dispatched at this cut. -/
+theorem dispatch_gap (permission : Handoff ⟨db, 11⟩ 0 11 15)
+    (received : Transfer disk policy x.digest noRoot x.candidate x.object) :
+    let s := through15 x.row x.first x.data x.suffix
+    Step HistoryA.hash [] s (trimmed x) ∧
+    slotReply s 1 = some 15 ∧ slotReply s 2 = some 15 ∧ slotReply s 3 = none ∧
+    ∀ reply : Nat → Option Nat, (∀ k, s.created k 2 = false → reply k = none) →
+      queryBound reply liveGen.members x.candidate.ref.through = none := by
+  intro s
+  refine ⟨(ordered x permission received (by decide : 6 ≤ 11)).1, rfl, rfl, rfl, ?_⟩
+  intro reply absent
+  have missing := absent 3 rfl
+  cases h : queryBound reply liveGen.members x.candidate.ref.through with
+  | none => rfl
+  | some bound =>
+    obtain ⟨_, all⟩ := (query_reaches reply liveGen.members x.candidate.ref.through bound).mp
+      ⟨bound, h, Nat.le_refl _⟩
+    obtain ⟨_, answer, _⟩ := all 3 (by decide)
+    rw [missing] at answer
+    contradiction
+
+/-- A contrasting continuation of the very same prefix. Creating a slot
+alone leaves the bound below genesis. Five consecutive accepts enable
+the full bound. Deliver the trim only to one, retire the predecessor
+and wipe two as in one_loss.
+Three can now open eleven, so the old negative observation cannot be
+transported across the catch-up. No delivery or disk success is inferred. -/
+theorem caught_up (permission : Handoff ⟨db, 11⟩ 0 11 15)
+    (received : Transfer disk policy x.digest noRoot x.candidate x.object) :
+    let s := through15 x.row x.first x.data x.suffix
+    ∃ created ready lost,
+      Step HistoryA.hash [] s created ∧
+      queryBound (slotReply created) liveGen.members 11 = some 6 ∧
+      6 < liveGen.base ∧
+      Steps HistoryA.hash [] created ready ∧
+      history ready = history s ∧
+      queryBound (slotReply ready) liveGen.members 11 = some 11 ∧
+      Step HistoryA.hash [] ready (trimMember ready 1 2 11) ∧
+      Step HistoryA.hash [] (trimMember ready 1 2 11) (eraseSegment (trimMember ready 1 2 11) 1) ∧
+      Step HistoryA.hash [] (eraseSegment (trimMember ready 1 2 11) 1)
+        (removeSegment (trimMember ready 1 2 11) 1) ∧
+      Step HistoryA.hash [] (removeSegment (trimMember ready 1 2 11) 1) lost ∧
+      ¬ SegmentOpenable (wipe x 2) 2 11 ∧
+      history lost = history s ∧ lost.gone 2 2 = true ∧ MemberHolds lost 3 2 11 ∧ SegmentOpenable lost 2 11 := by
+  intro s
+  let created := { s with
+    created := fun k i => if k = 3 ∧ i = 2 then true else s.created k i
+    now := s.now + 1 }
+  have create : Step HistoryA.hash [] s created :=
+    .createMember _ 3 2 liveGen rfl (by decide) rfl rfl
+  have start : Steps HistoryA.hash [] created created := .refl
+  have seven := start.tail (.accept _ 3 2 2 7 (s.log 2 7) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 7 ≤ 15) rfl)
+  have eight := seven.tail (.accept _ 3 2 2 8 (s.log 2 8) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 8 ≤ 15) rfl)
+  have nine := eight.tail (.accept _ 3 2 2 9 (s.log 2 9) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 9 ≤ 15) rfl)
+  have ten := nine.tail (.accept _ 3 2 2 10 (s.log 2 10) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 10 ≤ 15) rfl)
+  have eleven := ten.tail (.accept _ 3 2 2 11 (s.log 2 11) liveGen rfl (by decide) rfl
+    ⟨rfl, rfl⟩ rfl rfl (by decide : 11 ≤ 15) rfl)
+  have run := (SuccessorRun.steps15 x.row x.first x.data x.suffix).trans
+    ((Steps.tail Steps.refl create).trans eleven)
+  have one := (received.trim (k := 1) (S := 2) (g := liveGen) (q := (finished 0 11).floor)
+    HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
+    (SuccessorRun.installed11 x.row x.first x.data x.suffix) run
+    (by intro loss lost; change none = some loss at lost; contradiction)
+    rfl (by decide) ⟨rfl, rfl⟩ permission.floor.le (by decide : 11 ≤ 15)
+    (by decide : 7 ≤ 12)).2.2
+  obtain ⟨erase, drop, _⟩ := received.retire (S := 1) (sr := ⟨6, HistoryA.votes, 39⟩)
+    HistoryA.inj (SuccessorRun.reachable11 x.row x.first x.data x.suffix)
+    (SuccessorRun.installed11 x.row x.first x.data x.suffix) (run.tail one)
+    (by intro loss lost; change none = some loss at lost; contradiction)
+    rfl (by decide : 6 ≤ 11)
+  have old := (one_loss x permission received 2 (by decide)).2.2.1
+  refine ⟨created, _, _, create, rfl, by decide, eleven, rfl, rfl, one, erase, drop,
+    .wipe _ 2 2 liveGen rfl, fun opened => old.mp opened rfl, rfl, rfl, ?_, ?_⟩
+  · exact ⟨rfl, rfl, (by decide : 7 ≤ 11), Nat.le_refl 11⟩
+  · exact ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 3, by decide, rfl, rfl,
+      (by decide : 7 ≤ 11), Nat.le_refl 11⟩
+
 end
 end RTDB.System.Multi.PhysicalRetirement
