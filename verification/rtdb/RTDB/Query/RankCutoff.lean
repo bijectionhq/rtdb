@@ -7,7 +7,7 @@ namespace RTDB.Query.RankCutoff
 
 def scoreKey (bits : Nat) : Option Nat :=
   if bits = 0x8000000000000000 then some 0
-  else if bits ≤ 0x7ff0000000000000 then some bits
+  else if bits < 0x7ff0000000000000 then some bits
   else none
 
 def boundIsLower (bound : Option Nat) (score : Nat) : Bool :=
@@ -44,6 +44,10 @@ theorem unknown_uuid_ties_block_cutoff (bits score chosen : Nat)
     (key : scoreKey bits = some score) :
     canStopWithUuid bits chosen none (some (bits, none)) = false := by
   simp [canStopWithUuid, uuidBoundLoses, key]
+
+theorem nonfinite_frontier_blocks_cutoff :
+    canStop 42 none (some 0x7ff0000000000000) = false ∧
+    canStop 42 (some 0x7ff8000000000001) none = false := by decide
 
 theorem signed_zeroes_share_a_score : scoreKey 0x8000000000000000 = scoreKey 0 := by decide
 
@@ -934,13 +938,12 @@ theorem spatial_nomination (t : Int) (owns : NativeEdit α → Bool) (mask : Lis
         · exact List.mem_map.mpr ⟨(base d, lo, hi), range, rfl⟩
         · exact decide_eq_true ⟨Nat.add_le_add_left lower (base d), Nat.add_le_add_left upper (base d)⟩
 
-/-- Count only opened scores strictly better than the first unopened
-bound. Full keys may order equal distances arbitrarily. -/
-theorem sql_vector_prefix (distance : α → Nat) (opened : α → Bool)
-    (bound count : Nat) (ordered : List α)
-    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
-    (lower : ∀ x ∈ ordered, opened x = false → bound ≤ distance x)
-    (enough : count ≤ (ordered.filter (fun x => opened x && decide (distance x < bound))).length) :
+/-- Count residual occurrences in order, even when two slots have the same
+value. Strict winners form an initial segment under any lawful tie order. -/
+theorem strict_occurrence_prefix (opened strict : α → Bool) (count : Nat) (ordered : List α)
+    (sorted : ordered.Pairwise (fun a b => strict b = true → strict a = true))
+    (covered : SearchVisibility.Covers ordered strict opened)
+    (enough : count ≤ (ordered.filter strict).length) :
     (ordered.filter opened).take count = ordered.take count := by
   induction count generalizing ordered with
   | zero => rfl
@@ -949,22 +952,38 @@ theorem sql_vector_prefix (distance : α → Nat) (opened : α → Bool)
     | nil => simp at enough
     | cons x xs =>
       obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
-      have strict : distance x < bound := by
+      have wins : strict x = true := by
         apply Classical.byContradiction
         intro miss
-        have none : (xs.filter (fun y => opened y && decide (distance y < bound))) = [] := by
+        have none : xs.filter strict = [] := by
           apply List.filter_eq_nil_iff.mpr
           intro y member
-          have later := first y member
-          simp [show ¬ distance y < bound by omega]
+          exact fun hit => miss (first y member hit)
         simp [miss, none] at enough
-      have present : opened x = true := by
-        cases seen : opened x with
-        | true => rfl
-        | false => exact False.elim ((Nat.not_le_of_lt strict) (lower x (by simp) seen))
-      simp [present, strict] at enough
-      have rest := ih xs tail (fun y member => lower y (by simp [member])) enough
+      have present := covered x (by simp) wins
+      simp [wins] at enough
+      have rest := ih xs tail (fun y member => covered y (by simp [member])) enough
       simp [present, rest]
+
+/-- Count only opened scores strictly better than the first unopened
+bound. Full keys may order equal distances arbitrarily. -/
+theorem sql_vector_prefix (distance : α → Nat) (opened : α → Bool)
+    (bound count : Nat) (ordered : List α)
+    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
+    (lower : ∀ x ∈ ordered, opened x = false → bound ≤ distance x)
+    (enough : count ≤ (ordered.filter (fun x => opened x && decide (distance x < bound))).length) :
+    (ordered.filter opened).take count = ordered.take count := by
+  let strict := fun x => decide (distance x < bound)
+  have covered : SearchVisibility.Covers ordered strict opened := by
+    intro x member wins
+    cases seen : opened x with
+    | true => rfl
+    | false => exact False.elim ((Nat.not_le_of_lt (of_decide_eq_true wins)) (lower x member seen))
+  refine strict_occurrence_prefix opened strict count ordered ?_ covered ?_
+  · exact sorted.imp fun {a b} earlier wins =>
+      decide_eq_true (Nat.lt_of_le_of_lt earlier (of_decide_eq_true wins))
+  · rw [← (SearchVisibility.filter_exact_iff _ _ _).mpr covered, List.filter_filter]
+    simpa only [strict, Bool.and_comm] using enough
 
 theorem vector_omission_controls :
     let nearest := vectorKey 0 9 1 0 1 0
@@ -1362,6 +1381,92 @@ theorem all_signed_pieces {Doc Event : Type} (advance : List Doc → Event → L
     rw [net]
     cases (events.foldl advance []).filter (fun x => eligible x && !edited x) <;> simp
   exact congrArg (fun f => runs.flatMap f) (funext one)
+
+/-- One entry per unseen IID, scored from every selected piece before
+residual filtering. An IID can name several versions or repeated pieces. -/
+def unseenBest (iid : α → Nat) (score : α → Int) (opened : Nat → Bool) (corpus : List α) :=
+  ((corpus.map iid).eraseDups.filter (fun i => !opened i)).filterMap fun i =>
+    ((corpus.filter (fun row => iid row == i)).map score).max?
+
+/-- A scored occurrence supplies its own per-IID witness. No inventory of
+row-to-bound inequalities is an input to the cutoff. -/
+theorem unseen_best_covers (iid : α → Nat) (score : α → Int) (opened : Nat → Bool)
+    (corpus : List α) (row : α) (member : row ∈ corpus) (pending : opened (iid row) = false) :
+    ∃ best ∈ unseenBest iid score opened corpus, score row ≤ best := by
+  let scores := ((corpus.filter (fun entry => iid entry == iid row)).map score)
+  have here : score row ∈ scores :=
+    List.mem_map.mpr ⟨row, List.mem_filter.mpr ⟨member, by simp⟩, rfl⟩
+  cases found : scores.max? with
+  | none => simp [List.max?_eq_none_iff.mp found] at here
+  | some best =>
+    refine ⟨best, List.mem_filterMap.mpr ⟨iid row, ?_, found⟩,
+      (List.max?_eq_some_iff.mp found).2 _ here⟩
+    exact List.mem_filter.mpr ⟨List.mem_eraseDups.mpr (List.mem_map.mpr ⟨row, member, rfl⟩),
+      by simp [pending]⟩
+
+/-- The selected histories determine both the scorer's corpus and the
+unseen bounds. Ordering may refine equal scores by any secondary key.
+The permutation keeps every residual occurrence, including split pieces. -/
+theorem signed_text_prefix {Event : Type} (advance : List α → Event → List α)
+    (owns : Event → Bool) (visible edited residual : α → Bool) (runs : List (List Event))
+    (iid : α → Nat) (rank : List α → α → Int) (delivered : α → Bool)
+    (order : Order α) (count : Nat) (windows : List Int) (frontier : Int) :
+    let corpus := runs.flatMap (fun events =>
+      (events.foldl advance []).filter (fun x => visible x && !edited x))
+    let posted := runs.flatMap (signedPieces advance owns visible edited)
+    let score := rank corpus
+    let selected := corpus.filter residual
+    let seen := selected.filter delivered
+    let complete := fun i => (selected.filter (fun x => iid x == i)).all delivered
+    (∀ a b, order.le a b = true → score b ≤ score a) →
+    RankCutoff.rankFrontier (unseenBest iid (rank posted) complete posted) windows = some frontier →
+    count ≤ (seen.filter (fun x => decide (frontier < score x))).length →
+    (seen.mergeSort order.le).take count = (selected.mergeSort order.le).take count := by
+  intro corpus posted score selected seen complete refines bound enough
+  let ordered := selected.mergeSort order.le
+  have perm := List.mergeSort_perm selected order.le
+  have sorted := List.pairwise_mergeSort order.trans order.total selected
+  have seenPerm : (ordered.filter delivered).Perm seen := perm.filter delivered
+  have selection : seen.mergeSort order.le = ordered.filter delivered := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total seen
+    · exact List.Pairwise.filter delivered sorted
+    · exact (List.mergeSort_perm seen order.le).trans seenPerm.symm
+  rw [selection]
+  have same : posted = corpus := all_signed_pieces advance owns visible edited runs
+  rw [same] at bound
+  let strict := fun x => decide (frontier < score x)
+  have covered : SearchVisibility.Covers ordered strict delivered := by
+    intro x member wins
+    have above : frontier < score x := of_decide_eq_true wins
+    have selectedRow : x ∈ selected := perm.mem_iff.mp member
+    cases state : complete (iid x) with
+    | true =>
+      exact List.all_eq_true.mp state x (List.mem_filter.mpr ⟨selectedRow, by simp⟩)
+    | false =>
+      have here : x ∈ corpus := (List.mem_filter.mp selectedRow).1
+      obtain ⟨best, present, higher⟩ := unseen_best_covers iid score complete corpus x here state
+      obtain ⟨actual, found, upper⟩ := RankCutoff.frontier_covers_supported_row
+        (unseenBest iid score complete corpus) windows (score x) ⟨best, Or.inl present, higher⟩
+      have eq : actual = frontier := Option.some.inj (found.symm.trans bound)
+      exact False.elim ((Int.not_lt_of_ge (eq ▸ upper : score x ≤ frontier)) above)
+  refine strict_occurrence_prefix delivered strict count ordered ?_ covered ?_
+  · exact sorted.imp fun {a b} later wins =>
+      decide_eq_true (Int.lt_of_lt_of_le (of_decide_eq_true wins) (refines a b later))
+  · rw [← (SearchVisibility.filter_exact_iff _ _ _).mpr covered]
+    exact Nat.le_trans enough (Nat.le_of_eq (seenPerm.filter strict).length_eq.symm)
+
+theorem lost_text_page :
+    let a := textKey 8 1 1 0 1 0
+    let b := textKey 8 2 1 0 1 0
+    let c := textKey 8 2 1 3 1 0
+    let page := fun after => checkedRanked hitOrder (fun _ => 1) (fun _ => 1) 0 0 1 4
+      (afterPosition hitOrder after [c, b, a])
+    page none = some ([a], some a) ∧
+    page (some a) = some ([b], some b) ∧
+    page (some b) = some ([c], none) ∧
+    unseenBest Prod.fst Prod.snd (fun _ => false) [(1, 2), (1, 8), (1, 8)] = [8] := by cbv
 
 /-- The typed scorer is partial (absent column, width or norm).
 Resolve signs, masks and staged replacement before scoring. The full

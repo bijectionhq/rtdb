@@ -15,15 +15,23 @@
       }
     },
     {
+      "paths": ["rust/crates/query-operators/src/sort/top_k.rs"],
+      "require": {
+        "the full heap uses its worst surviving occurrence": "(?s)cutoff_precedes\\(plan, &self\\.key_columns, shape, self\\.limit, self\\.heap\\.len\\(\\), bound, \\|_\\| \\{\\s*let cutoff = self\\.heap\\[0\\];"
+      }
+    },
+    {
       "paths": ["rust/crates/sql-indexes/src/search.rs"],
       "require": {
-        "ordered text bounds use the admitted scorer and the signed posting's frequency and length": "(?s)let Some\\(rank\\) = partition\\.text_scorer\\.and_then\\(\\|scorer\\| scorer\\.for_ranking\\(\\)\\) else \\{\\s*return document_candidates\\(&read, places, partition, now\\);.*?let \\(frequency, length\\) = term_counts\\(entry\\)\\?;\\s*let bound = rank\\.term_bound\\(offset, frequency, length\\);"
+        "ordered text bounds use the admitted scorer and the signed posting's frequency and length": "(?s)let Some\\(rank\\) = partition\\.text_scorer\\.filter\\(\\|scorer\\| !scorer\\.query\\(\\)\\.has_patterns\\(\\)\\) else \\{\\s*return document_candidates\\(&read, places, partition, now\\);.*?let \\(frequency, length\\) = term_counts\\(entry\\)\\?;.*?total: rank\\.term_score\\(offset, frequency, length\\),.*?slot\\.get_mut\\(\\)\\.add\\(rank, offset, frequency, length\\)\\?;",
+        "each version reuses its score and each term contributes once": "(?s)if self\\.last_term != offset \\{\\s*self\\.total \\+= rank\\.term_score\\(offset, frequency, length\\);\\s*self\\.last_term = offset;.*?scores\\.get\\(&document\\.version\\)\\.map_or\\(0\\.0, \\|score\\| score\\.total\\)",
+        "posting lengths use the scalar length grid": "stored_length\\(u32::from_be_bytes\\(\\*length\\) as usize\\)"
       }
     },
     {
       "paths": ["rust/crates/text/src/score/weights.rs"],
       "require": {
-        "the shared text kernel pads the weighted contribution for a conservative bound": "contribution\\(idf, self\\.average, maximum_frequency, minimum_length\\) \\* \\(1\\.0 \\+ 16\\.0 \\* f64::EPSILON\\)"
+        "the scalar folds the same term contributions in query order": "(?s)frequencies\\.iter\\(\\)\\.take\\(self\\.idfs\\.len\\(\\)\\)\\.enumerate\\(\\)\\.map.*?self\\.term_score\\(term, frequency, length\\)\\s*\\}\\)\\.fold\\(0\\.0, \\|total, term\\| total \\+ term\\)"
       }
     }
   ]

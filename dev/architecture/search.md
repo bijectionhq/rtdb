@@ -31,12 +31,30 @@ The probe is a literal or bound text parameter.
 SQL expression evaluation and ordered claims both use that statement's BM25 scorer.
 `Projection::derive` records raw counts, and `IndexRead::entries_bitemporal` nets the masked signs by source and key across surviving valid slices.
 For a pattern-free scorer, `SearchReader::read` applies `stored_length` and adds the identical term contributions in query order.
+The passive per-version accumulator retains the last query offset, frequency and stored length alongside the sum.
+Term-major traversal makes a repeated offset distinguishable without a set per version.
+A second copy of the same posting adds nothing, while the two fox tokens in one posting still supply frequency two.
+Mismatched counts for that offset or mismatched stored lengths across offsets refuse the read.
+Document lookup leaves the score available for every surviving piece.
 Using raw length 41 instead of encoded length 40 can underestimate the scalar even with rounding padding.
 Pattern scoring falls back to document candidates because expansions can share a concrete token.
 `OrderedCandidates` retains the most competitive key per IID before any cutoff.
 For V scored versions and I candidate IIDs the two maps need O(V + I) entries, charged before insertion.
 A missing or stale projection cannot certify an empty suffix.
-An unresolved better row or an equal score with an unresolved secondary key blocks termination.
+The ordered partition head retains its window bound while it has undelivered batches, then exposes the buffered next entry.
+Both heap and sorted run call `batches::cutoff_precedes` on occurrence offset plus fetch, counting only resolved residual matches.
+A strictly earlier primary key wins even with a non-IID secondary order.
+For example, at cutoff score eight an unread seven cannot enter, but an unread eight with a smaller ascending secondary key can.
+Only the sole same-direction IID tail can use the bound IID to settle equality.
+Missing or nonfinite numeric evidence leaves the exact scan running.
+A stopped SQL prefix supplies no evidence that the next page is empty.
+Retry from the last received position requires the same admitted cut, order and scoring inputs.
+A fresh SQL OFFSET query can see new statistics.
+`RTDB.Query.signed_text_prefix` bounds each pending IID by its maximum on signed pieces and applies `strict_occurrence_prefix` to the sorted residual occurrences.
+The vector specialization uses the opposite inequality.
+The text model keeps an IID pending until every selected occurrence has reached the sort, and covers strict primary wins.
+Pending batches require a conservative window bound until the last batch leaves the head.
+The IID tie decision has its separate `RankCutoff.rowBefore` model.
 `Posting.text_score_inputs` derives the numeric inputs at a point for the same encoding and scorer.
 `RTDB.Query.phrase_page` preserves the admitted corpus, residual sequence and charged page across nomination, including duplicate slots and refusal.
 These results leave tokenizer correspondence, floating-point implementation and complete physical capture external.

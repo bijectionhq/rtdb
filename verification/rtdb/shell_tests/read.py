@@ -806,19 +806,33 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
-            "let bound = rank.term_bound(offset, frequency, length);",
-            ("let bound = rank.term_bound(offset, 1, length);", "let bound = rank.term_bound(offset, frequency, 1);"),
+            "total: rank.term_score(offset, frequency, length),",
+            ("total: rank.term_score(offset, 1, length),", "total: rank.term_score(offset, frequency, 1),"),
         )
         self.check_rejected_replacements(
             "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
-            "partition.text_scorer.and_then(|scorer| scorer.for_ranking())",
-            ("partition.text_scorer.and_then(|scorer| Arc::new(rtdb_text::score::Scorer::new("
-             "scorer.query().clone(), rtdb_text::score::Statistics::Unit)).for_ranking())",),
+            "partition.text_scorer.filter(|scorer| !scorer.query().has_patterns())",
+            ("partition.text_scorer",),
         )
         self.check_rejected_replacements(
-            "sort-cutoff", "the shared text kernel pads the weighted contribution for a conservative bound",
-            "contribution(idf, self.average, maximum_frequency, minimum_length) * (1.0 + 16.0 * f64::EPSILON)",
-            ("contribution(idf, self.average, maximum_frequency, minimum_length)",),
+            "sort-cutoff", "each version reuses its score and each term contributes once",
+            "if self.last_term != offset {", ("if true {",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "each version reuses its score and each term contributes once",
+            "scores.get(&document.version)", ("scores.remove(&document.version)",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "posting lengths use the scalar length grid",
+            "stored_length(u32::from_be_bytes(*length) as usize)", ("u32::from_be_bytes(*length)",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the scalar folds the same term contributions in query order",
+            "self.term_score(term, frequency, length)", ("self.term_score(term, 1, length)",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the full heap uses its worst surviving occurrence",
+            "let cutoff = self.heap[0];", ("let cutoff = self.heap[1];",),
         )
 
     def test_embedded_submit_dispatches_authenticated_census_premises(self):

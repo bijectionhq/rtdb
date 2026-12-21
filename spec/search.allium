@@ -124,9 +124,15 @@ rule SortWithBoundStatistics {
     -- Projection, residual evaluation and ordered bounds use the same statement-bound scorer.
     -- Row filters and point restrictions apply after the admitted corpus is established.
     -- For literal terms, fold each net source frequency once in query order with the scalar stored-length grid.
+    -- Repeated postings for the same term and source must agree on frequency and stored length.
+    -- Reuse that contribution across the source's surviving pieces and refuse conflicting counts.
     -- Pattern expansion requires full document evaluation.
     -- Keep the best bound per IID over all selected versions, including zero and possible null scores.
-    -- Stop only behind a filled residual page when all remaining bounds lose under the supported order.
+    -- A page needs offset plus fetch residual occurrences, even if several share one IID.
+    -- Both heap and sorted run compare the worst required occurrence against pending and unread work.
+    -- A strictly better primary key settles any tail order.
+    -- At equality only a known, strictly earlier IID in the supported direction can settle a single IID tail.
+    -- Absent or nonfinite numeric bounds require continued exact evaluation or refusal.
     -- Equal score alone cannot settle a secondary sort or justify skipping another page.
     when: SearchScoreOrdered(evaluated, ordered)
     ensures:

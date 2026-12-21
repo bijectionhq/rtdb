@@ -754,16 +754,23 @@ pub(super) fn cutoff_precedes<'a>(
         return Ok(false);
     }
     let (batch, row) = at(limit - 1);
+    if matches!(bound.key(), OrderKey::Float(value) if !value.get().is_finite()) {
+        return Ok(false);
+    }
     let _scratch = plan
         .work
         .memory()
         .reserve(key_bound(batch, columns, row, size_of::<Value>())?)?;
     let value = batch.columns[columns[0]].execution_value(row, shape.admits_dates())?;
     let key = OrderKey::from_value(&value, ZoneId::parse(plan.work.timezone())?)?;
+    if matches!(&key, OrderKey::Float(value) if !value.get().is_finite()) {
+        return Ok(false);
+    }
     let order = bound_cutoff::Comparison::from(direction.compare_key(&key, bound.key()));
-    let row_iid = match tail {
-        [] => None,
-        [tie] => {
+    let row_iid = match (order, tail) {
+        (bound_cutoff::Comparison::Less | bound_cutoff::Comparison::Greater, _) => None,
+        (_, []) => None,
+        (_, [tie]) => {
             let iid_column = columns[1];
             let field = &plan.schema.fields()[iid_column];
             let is_iid = field.name == rtdb_format::system_column::SystemColumn::Iid.name()
@@ -1399,6 +1406,58 @@ mod bound_tests {
             assert_eq!(result.columns[0].value(1).unwrap(), Value::I64(3));
             assert!(sort.next_batch().await.unwrap().is_none());
             assert_eq!(polls.load(Ordering::Relaxed), expected_polls);
+        }
+    }
+
+    #[tokio::test]
+    async fn infinite_frontier_requires_exhaustion() {
+        let memory = MemoryBudget::new(1 << 20);
+        let key = rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(0), name: "score".into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::F64),
+        };
+        let order = vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
+        let polls = Arc::new(AtomicUsize::new(0));
+        let page = |score| ColumnBatch::from_rows(&[vec![Value::F64(score)]], &memory).unwrap();
+        let bound = OrderBound::new(OrderKey::Float(rtdb_value::order::TotalF64::new(f64::INFINITY)),
+            None, Direction::ASC_NULLS_LAST);
+        let pages = Pages {
+            pages: VecDeque::from([(page(2.0), Some(bound)), (page(f64::INFINITY), None)]),
+            remaining: None, polls: Arc::clone(&polls),
+        };
+        let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), Schema::new(vec![key]).unwrap(),
+            order, Arc::new(TestWork(Arc::clone(&memory))), 0, 1).unwrap();
+        let result = sort.next_batch().await.unwrap().unwrap();
+        assert_eq!(result.columns[0].value(0).unwrap(), Value::F64(2.0));
+        assert_eq!(polls.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn a_late_secondary_winner_competes_with_both_equal_occurrences() {
+        let memory = MemoryBudget::new(1 << 20);
+        let fields = ["score", "secondary"].into_iter().enumerate().map(|(i, name)| rtdb_plan::Field {
+            id: rtdb_plan::ColumnId(i as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64),
+        }).collect::<Vec<_>>();
+        let order = fields.iter().enumerate().map(|(i, field)| SortExpr {
+            expr: field.expression(), descending: i == 0, nulls_first: false,
+        }).collect::<Vec<_>>();
+        let schema = Schema::new(fields).unwrap();
+        let rows = |score, ids: &[i64]| ColumnBatch::from_rows(&ids.iter().map(|id|
+            vec![Value::I64(score), Value::I64(*id)]).collect::<Vec<_>>(), &memory).unwrap();
+        for (late, expected, reads) in [(8_i64, 1, 3), (7, 2, 1)] {
+            let polls = Arc::new(AtomicUsize::new(0));
+            let bound = OrderBound::new(OrderKey::Int(late.into()), Some(Iid([0; 16])), Direction::DESC_NULLS_LAST);
+            let pages = Pages {
+                pages: VecDeque::from([(rows(8, &[2, 2]), Some(bound)), (rows(late, &[1]), None)]),
+                remaining: None, polls: Arc::clone(&polls),
+            };
+            let mut sort = BatchSort::new(BatchInput::native(Box::new(pages)), schema.clone(), order.clone(),
+                Arc::new(TestWork(Arc::clone(&memory))), 0, 2).unwrap();
+            let result = sort.next_batch().await.unwrap().unwrap();
+            assert_eq!(result.columns[1].value(0).unwrap(), Value::I64(expected));
+            assert_eq!(result.columns[1].value(1).unwrap(), Value::I64(2));
+            assert_eq!(polls.load(Ordering::Relaxed), reads);
         }
     }
 

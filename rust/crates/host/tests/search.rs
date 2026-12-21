@@ -577,10 +577,13 @@ async fn a_ranked_cutoff_counts_only_rows_that_pass_every_match() {
     assert!(committed(&placed.transact("rtdb", vec![tied]).await));
     let query = r#"SELECT _id FROM docs WHERE MATCH(headline, '"invoice invoice"') AND MATCH(status, 'paid')
         ORDER BY SEARCH_SCORE(headline, 'priority') DESC, _id"#;
-    for (offset, expected) in [(0, 3), (1, 4)] {
-        let page = format!("{query} LIMIT 1 OFFSET {offset}");
-        assert_eq!(ids(rows(session.query_sql(&page, vec![]).await.unwrap()).await), [expected]);
-    }
+    let first = format!("{query} LIMIT 1");
+    assert_eq!(ids(rows(session.query_sql(&first, vec![]).await.unwrap()).await), [3]);
+    let next = format!("{query} LIMIT 1 OFFSET 1");
+    let mut response = session.query_sql(&next, vec![]).await.unwrap();
+    drop(response.next_batch().await.unwrap().unwrap());
+    drop(response);
+    assert_eq!(ids(rows(session.query_sql(&next, vec![]).await.unwrap()).await), [4]);
     drop(session);
     placed.stop().await;
 }

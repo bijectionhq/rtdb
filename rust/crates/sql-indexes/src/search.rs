@@ -213,6 +213,29 @@ fn term_counts(entry: &SignedEntry) -> Result<(u32, u32)> {
     Ok((u32::from_be_bytes(*frequency), stored_length(u32::from_be_bytes(*length) as usize)))
 }
 
+/// Terms are visited in query order. Each source contributes its entire
+/// frequency once even when several surviving pieces name the same posting.
+struct VersionScore {
+    last_term: usize,
+    frequency: u32,
+    length: u32,
+    total: f64,
+}
+
+impl VersionScore {
+    fn add(&mut self, rank: &rtdb_text::score::Scorer, offset: usize, frequency: u32, length: u32) -> Result<()> {
+        if self.length != length || (self.last_term == offset && self.frequency != frequency) {
+            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Inconsistent SQL search version counts"));
+        }
+        if self.last_term != offset {
+            self.total += rank.term_score(offset, frequency, length);
+            self.last_term = offset;
+            self.frequency = frequency;
+        }
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl IndexReader for SearchReader {
     fn kind(&self) -> KindId { SEARCH_KIND }
@@ -274,25 +297,37 @@ impl IndexReader for SearchReader {
                     return document_candidates(&read, places, partition, now);
                 };
                 let direction = Direction::new(true, *nulls_first);
-                let mut scores = BTreeMap::<VersionId, f64>::new();
+                let mut scores = BTreeMap::<VersionId, VersionScore>::new();
                 for (offset, term) in rank.query().terms().iter().enumerate() {
                     for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         let (frequency, length) = term_counts(entry)?;
-                        if !scores.contains_key(&entry.version) {
-                            admission.charge(96)?;
+                        match scores.entry(entry.version) {
+                            std::collections::btree_map::Entry::Vacant(slot) => {
+                                admission.charge(96 + (size_of::<VersionScore>() - size_of::<f64>()) as u64)?;
+                                slot.insert(VersionScore {
+                                    last_term: offset, frequency, length,
+                                    total: rank.term_score(offset, frequency, length),
+                                });
+                            }
+                            std::collections::btree_map::Entry::Occupied(mut slot) => {
+                                slot.get_mut().add(rank, offset, frequency, length)?;
+                            }
                         }
-                        *scores.entry(entry.version).or_default() += rank.term_score(offset, frequency, length);
                     }
                 }
 
                 let mut candidates = OrderedCandidates::new(direction, partition.memory)?;
                 for document in document_entries(&read, places, partition.bounds, now) {
                     check_cancellation(partition)?;
-                    let key = document_bound(
-                        scores.remove(&document.version).unwrap_or_default(),
-                        document.summary.length, *nulls_first,
-                    );
+                    let score = scores.get(&document.version).map_or(0.0, |score| score.total);
+                    if !score.is_finite() {
+                        drop(candidates);
+                        drop(scores);
+                        drop(admission);
+                        return document_candidates(&read, places, partition, now);
+                    }
+                    let key = document_bound(score, document.summary.length, *nulls_first);
                     candidates.insert(Iid(document.version.iid), key, 0)?;
                 }
                 Ok(candidates.finish())
@@ -398,6 +433,25 @@ mod tests {
         assert!(postings.next().is_none());
         assert_eq!((frequency, length), (2, 40));
         assert_eq!(scorer.term_score(0, frequency, length).to_bits(), scorer.bm25_text(&body).to_bits());
+        let mut score = VersionScore {
+            last_term: 0, frequency, length, total: scorer.term_score(0, frequency, length),
+        };
+        score.add(&scorer, 0, frequency, length).unwrap();
+        assert_eq!(score.total.to_bits(), scorer.bm25_text(&body).to_bits());
+        assert!(score.add(&scorer, 0, 1, length).is_err());
+        let both = rtdb_text::score::Scorer::new(Query::parse("fox dog").unwrap(),
+            ["fox".to_owned(), "dog".to_owned()],
+            &rtdb_text::score::stability::TextStatistics { documents: 1, length: 41, frequencies: vec![1, 1] });
+        let mut pair = VersionScore {
+            last_term: 0, frequency, length, total: both.term_score(0, frequency, length),
+        };
+        pair.add(&both, 1, 39, length).unwrap();
+        pair.add(&both, 1, 39, length).unwrap();
+        assert_eq!(pair.total.to_bits(), both.bm25_text(&body).to_bits());
+        let changed = rtdb_text::score::Scorer::new(Query::parse("fox").unwrap(), ["fox".to_owned()],
+            &rtdb_text::score::stability::TextStatistics { documents: 2, length: 82, frequencies: vec![1] });
+        assert_ne!(score.total.to_bits(), changed.bm25_text(&body).to_bits());
+        assert_eq!(changed.term_score(0, frequency, length).to_bits(), changed.bm25_text(&body).to_bits());
         assert!(scorer.term_score(0, frequency, 41) < scorer.bm25_text(&body));
         assert!(term_entries(&read, &[Vec::new()], "fox", at(20), 20).next().is_none());
         assert!(!Query::analyzed(Analyzer::Simple, "NOT fox").unwrap().supports_postings_intersection());
@@ -445,6 +499,16 @@ mod tests {
             assert_eq!(section, Section::new(delta[&target.key].clone()));
             sections.push(section);
         }
+        let unmasked = EraseMask::default();
+        let repaired = IndexRead::new(&sections, 2, &unmasked);
+        let wide = TemporalBounds {
+            system_time: Interval::from_micros(20, 21).unwrap(),
+            valid_time: Interval::ALL,
+        };
+        let mut sources = term_entries(&repaired, &[Vec::new()], "fox", wide, 20)
+            .map(|entry| (entry.version, term_counts(entry).unwrap().0)).collect::<Vec<_>>();
+        sources.sort_unstable();
+        assert_eq!(sources, [(version_of(&events[0]), 2), (version_of(&events[1]), 2)]);
         let repeated = vec![events[0].clone(), events[0].clone()];
         assert!(write_entries(&targets, &repeated, &[], &class).is_err());
         assert!(write_entries(&targets, &events[1..], &[events.to_vec()], &class).is_err());
