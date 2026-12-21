@@ -51,6 +51,12 @@
 -- A keyed open uses the published encoding or resolves an untagged file on the first open.
 -- A resident metadata hit for the same data object reuses that encoding without probing storage.
 -- An InvalidPredicate refusal carries the originating diagnostic code and detail through live and sealed reads.
+-- Arrow temporal merges require ascending non-null composite keys (Int64, Utf8 or Binary) followed by nondecreasing Int64 times within each key.
+-- Series ASOF selects the last right row at or before the instant for backward and the first at or after it for forward.
+-- Nearest prefers backward at equal distance and an optional nonnegative tolerance includes its endpoint.
+-- Timeline containment selects the covering half-open interval with a null end extending indefinitely.
+-- Invalid order, incompatible keys and empty, reversed or overlapping intervals refuse the entire batch.
+-- Both merges append right columns in left row order and either omit missing matches (inner) or null their right columns (left outer).
 -- Typed temporal joins consume one resolved, ordered, disjoint timeline per key at the held knowledge cut.
 -- Predecessor includes equal starts.
 -- As-of also requires coverage, so gaps survive deletes and no earlier winner revives.

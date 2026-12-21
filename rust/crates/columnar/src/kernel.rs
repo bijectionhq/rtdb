@@ -247,6 +247,20 @@ pub fn take_batch_bound(batch: &RecordBatch, indices: &[u32]) -> Result<usize> {
     Ok(bound)
 }
 
+/// Gathers columns of a caller-owned Arrow batch, allowing null indices for missing rows.
+/// The caller supplies the output schema, including any required nullability changes.
+pub fn gather_columns(batch: &RecordBatch, indices: &UInt32Array) -> Result<Vec<ArrayRef>> {
+    if indices.iter().flatten().any(|i| i as usize >= batch.num_rows()) {
+        return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds batch length"));
+    }
+    batch.columns().iter().map(|column| {
+        if indices.null_count() == indices.len() {
+            return Ok(arrow_array::new_null_array(column.data_type(), indices.len()));
+        }
+        arrow_select::take::take(column.as_ref(), indices, None).map_err(super::arrow_error)
+    }).collect()
+}
+
 /// Bounded wrapper around `arrow_select::take::take`.
 pub fn take(
     column: &FundedColumn,

@@ -22,6 +22,7 @@ mod patch_tests;
 #[cfg(test)]
 mod materialized_tests;
 mod join;
+pub mod temporal_join;
 mod sort;
 mod scan;
 pub mod scan_admission;

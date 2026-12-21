@@ -214,3 +214,7 @@ pub const WINDOW_INPUT: Code = Code::new(
     "rtdb.query/window-input",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const TEMPORAL_JOIN_INPUT: Code = Code::new(
+    "rtdb.query/temporal-join-input",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
