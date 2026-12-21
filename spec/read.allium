@@ -608,6 +608,11 @@ entity TypedRead {
     -- On a valid-time table, place and valid start break ties after the order values and id.
     -- The page cursor keeps both so that resumption can continue within a row's surviving valid slices.
     -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
+    -- For one forward point run stopped by row count, exact replay after admission compares scope, delivered hits with payloads and the presence of another hit.
+    -- The identity of that extra hit can change while the answer remains equal.
+    -- The witness still covers it and a conservative history check can conflict.
+    -- Strict continuation retains the original cut and exclusive last delivered key and id.
+    -- Applying that keyset to a fresh read can instead reveal a newly inserted tie.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
     -- The same budget funds the groups a read folds and the copies a row, ranked or fused page keeps, so concurrent operator state adds up.
     -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.

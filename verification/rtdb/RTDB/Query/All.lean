@@ -9,6 +9,7 @@ import RTDB.Query.OuterJoin
 import RTDB.Query.PartitionedTopK
 import RTDB.Query.Phantom
 import RTDB.Query.ProgressWait
+import RTDB.Query.RangeObservation
 import RTDB.Query.RankCutoff
 import RTDB.Query.ReadAdmission
 import RTDB.Query.ScalarTrace
