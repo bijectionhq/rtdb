@@ -104,6 +104,9 @@
 -- A backfill records all of its section runs together or a failure marker with a code.
 -- Installing the runs removes a prior failure for the same projection identity and generation.
 -- The descriptor reaches the unit set, every index run and each failure marker as physical objects.
+-- On the original L0 path the output reference identifies the data object by name and stored digest.
+-- The log-tail claim also reaches the metadata, inline section objects and any unit set in the descriptor.
+-- Reading the data object alone cannot establish that the section objects survived.
 -- TableCat decides publication and supersession and holds each file's lifetime.
 -- For ordinary file replacement on an open table, the bounded retry branch requires nonempty outputs with retained lifetimes and removed lifetimes for every input.
 -- A successful Removed leaves serving unchanged but preserves an existing positive retry exactly when it omits every named input and output.

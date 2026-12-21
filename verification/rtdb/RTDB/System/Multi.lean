@@ -80,6 +80,7 @@ import RTDB.System.Multi.SeatedOpening
 import RTDB.System.Multi.ProducedIncorporation
 import RTDB.System.Multi.ResidualReplay
 import RTDB.System.Multi.NativeReplay
+import RTDB.System.Multi.NativeRecord
 import RTDB.System.Multi.NativeIncorporation
 import RTDB.System.Multi.TwoFile
 import RTDB.System.Multi.OrdinaryReplay
