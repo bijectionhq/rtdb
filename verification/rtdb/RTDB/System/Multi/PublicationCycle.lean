@@ -1,4 +1,6 @@
 import RTDB.System.Multi.CutSelection
+import RTDB.System.Multi.FreshJournal
+import RTDB.System.Multi.FreshRegister
 import RTDB.System.Multi.HistoryReclamation
 
 set_option autoImplicit false
@@ -87,6 +89,7 @@ structure Point (V A D : Type) where
   atHead : Nat
   head : Nat
   tail : List (Chunk V A)
+  generation : Nat
 
 def Point.history (a : Point V A D) := a.before ++ a.tail
 
@@ -139,14 +142,20 @@ inductive Path (line : Log.Logkeeper.Timeline H d0 key states) (src : Source B V
       (issue : Publication line src store i p
         ⟨m, Retained.project (events (b.history ++ xs))⟩ ref)
       (frozen : Frozen issue.tables p.id.through)
+      (current : b.generation ≤ issue.prior.tag)
       (incumbent : issue.prior.value.roots b.cut = b.store.register src.db b.cut)
       (carried : store.lookup b.ref = (trimmed b.store src.db b.cut).lookup b.ref)
+      (reader : Opened store b.ref)
+      (kept : store.pages reader.fetched.bytes.catalog =
+        (trimmed b.store src.db b.cut).pages reader.fetched.bytes.catalog)
       (binding : Binding store) (read : Opened store ref)
       (name : Nat → Nat → D → Core.ObjectName)
       (covered : Suffix line src i p.id.through (b.history ++ xs) issue.j p.endAt ys)
       (live : ∃ out, ys.foldl (advance src) (some m) = some out) :
       Path line src a
-        ⟨store, ref, i, p.id.through, b.history ++ xs, m, issue.j, p.endAt, ys⟩ (count + 1)
+        ⟨store, ref, i, p.id.through, b.history ++ xs, m, issue.j, p.endAt, ys,
+          (p.finish (store.digest (writePages ⟨m, Retained.project (events (b.history ++ xs))⟩))
+            issue.prior issue.checks).tag⟩ (count + 1)
 
 theorem Path.safe (path : Path line src a b count) (initial : Safe line src a) :
     Safe line src b ∧ (∃ extra, b.history = a.history ++ extra) ∧
@@ -154,7 +163,7 @@ theorem Path.safe (path : Path line src a b count) (initial : Safe line src a) :
   induction path with
   | start => exact ⟨initial, ⟨[], (List.append_nil _).symm⟩, le_rfl, le_rfl⟩
   | @publish b count i p xs ys m store ref previous later moved extend applied issue
-      frozen incumbent carried binding read name covered live ih =>
+      frozen current incumbent carried reader kept binding read name covered live ih =>
     obtain ⟨safe, ⟨extra, history⟩, cuts, heads⟩ := ih
     obtain ⟨run, folded, _⟩ := (safe.capture extend applied).sound safe.post.binding
     have cost : p.id.through + 3 ≤ p.endAt := by
@@ -230,18 +239,34 @@ theorem Safe.recover (safe : Safe line src b) (stops : List (D → Prop)) :
   unfold Point.history at full
   rw [full] <;> rfl
 
-/-- For a nonempty path, the predecessor really was addressable in the
-last input. Exclusion alone could also hold on an empty store. -/
+/-- The initial generation is the observed inventory tag, independent of
+the keeper epoch. Intervening edits may advance it further.
+A publication uses both a pending and a promoted inventory edit. -/
+theorem Path.generations (path : Path line src a b count) :
+    a.generation + 2 * count ≤ b.generation := by
+  induction path with
+  | start => exact le_rfl
+  | @publish b count i p xs ys m store ref previous later moved extend applied issue
+      frozen current incumbent carried reader kept binding read name covered live ih =>
+    have edits := issue.generation.1
+    exact Nat.le_trans (show a.generation + 2 * (count + 1) ≤ issue.prior.tag + 2 by omega)
+      (Nat.le_of_eq edits.symm)
+
+/-- The predecessor can still be opened immediately before release.
+Both readers obtain the same material and directory. The old reference
+then disappears from the database's recovery namespace. -/
 theorem Path.removed (path : Path line src a b count) (initial : Safe line src a)
     (positive : 0 < count) :
-    ∃ old : RootRef Nat D, old.db = src.db ∧ old.through < b.cut ∧
-      (∃ obj, b.store.lookup old = some obj) ∧
+    ∃ (old : RootRef Nat D) (reader : Opened b.store old) (before : List (Chunk V A))
+      (material : Material), old.db = src.db ∧ old.through < b.cut ∧
+      reader.view = (material, directory (Retained.project (events before))) ∧
+      (∃ extra, b.before = before ++ extra) ∧
       (trimmed b.store src.db b.cut).lookup old = none := by
   have final := (path.safe initial).1
   cases path with
   | start => exact False.elim (Nat.lt_irrefl 0 positive)
   | @publish prev rounds i p xs ys m store ref previous later moved extend applied issue
-      frozen incumbent carried binding read name covered live =>
+      frozen current incumbent carried reader kept binding read name covered live =>
     have safe := (previous.safe initial).1
     obtain ⟨pub⟩ := safe.post.published
     obtain ⟨old⟩ := safe.post.opened
@@ -249,13 +274,23 @@ theorem Path.removed (path : Path line src a b count) (initial : Safe line src a
     have pos : prev.ref.through = prev.cut :=
       (congrArg RootRef.through pub.emitted).trans pub.through
     have lt : prev.ref.through < p.id.through := pos.symm ▸ moved
-    exact ⟨prev.ref, same, lt, ⟨_, carried.trans old.found⟩, final.post.excluded prev.ref same lt⟩
+    have reply := Option.some.inj (reader.found.symm.trans (carried.trans old.found))
+    have fetched : reader.fetched = old.fetched := congrArg Returned.fetched reply
+    have found := kept.symm.trans reader.available
+    rw [fetched] at found
+    have pages := Option.some.inj (found.symm.trans old.available)
+    have equal : reader.view = old.view := by
+      unfold Opened.view
+      rw [fetched, pages]
+    exact ⟨prev.ref, reader, prev.before, prev.material, same, lt,
+      equal.trans (safe.post.view old), ⟨prev.tail ++ xs, List.append_assoc _ _ _⟩,
+      final.post.excluded prev.ref same lt⟩
 
 open Multi.Record.ExampleA in
 /-- The selected pre-interruption directory and material are realized on
 the actual three-to-six example after every finite sequence of sweep stops.
 This is the control example, independent of any customer instantiation. -/
-theorem exampleRestart (name : Nat → Nat → Token Nat → Core.ObjectName)
+theorem exampleRestart (generation : Nat) (name : Nat → Nat → Token Nat → Core.ObjectName)
     (stops : List (Token Nat → Prop)) :
     let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
     ∃ w : Surviving Multi.Record.ExampleA.row source (front Command) (back Command),
@@ -269,7 +304,7 @@ theorem exampleRestart (name : Nat → Nat → Token Nat → Core.ObjectName)
   intro source
   obtain ⟨w⟩ := recovered_example.surviving
   let base : Point Nat Nat (Token Nat) :=
-    ⟨w.store, w.ref, 0, 3, [front Command], emptyMaterial, 15, 6, [back Command]⟩
+    ⟨w.store, w.ref, 0, 3, [front Command], emptyMaterial, 15, 6, [back Command], generation⟩
   have post := HistoryReclamation.fromWinner w.publication w.binding w.read name
     (by decide : 0 < 3) (by decide : 3 ≤ 6)
   have applied := w.applied
@@ -296,6 +331,85 @@ theorem nextReservation :
     Frozen (reserve frozen 25 rfl rfl) 24 ∧ ¬ Frozen tables 24 := by
   refine ⟨own tables (reserve frozen 25 rfl rfl) rfl rfl rfl rfl, ?_⟩
   exact fun invalid => Nat.lt_irrefl 24 invalid.occupied
+
+section Ordinary
+
+open RegisteredPublication.Installation (checks accepted)
+open _root_.Logkeeper.Ideal (BatchSeal Evidence)
+
+set_option maxRecDepth 32768
+set_option maxHeartbeats 8000000
+
+/-- One positive-length path from the previous covered history.
+The emitter supplies the two files and the journal supplies their decoding.
+The opening evidence and suffix obligations remain local to the same line.
+No combined customer trace is inferred from this ordinary schedule. -/
+theorem one {R : Type} {keepers : Nat → ThirdTenure.Keeper R} {owner : Nat → Nat}
+    {timeline : Log.Logkeeper.Timeline HistoryA.hash [] owner keepers}
+    {source : Source R V A} {start : Point V A (List R)} {disk : Store A (List R)}
+    (initial : Safe timeline source start)
+    (earlier : start.cut < 24) (before : start.head ≤ 24)
+    (more : Suffix timeline source start.atHead start.head start.history i 24 xs)
+    (applied : (start.tail ++ xs).foldl (advance source) (some start.material) = some m)
+    (ready : ThirdTenure.Synchronized (keepers i) 22 24) (later : i ≤ j)
+    (codec : ProducedSuffix.Codec R) (batch : BatchSeal (List R))
+    (installed : (Evidence.committed 3 batch).Installed HistoryA.hash [] (keepers i) 24 batch.chain)
+    (mapped : source.basis.version 24 = some 64) (mask : Nat) (bounded : mask ≤ 24)
+    (left right : Repr.Catalog.Publication) (tag : List R → Nat) (old : List R)
+    (current : start.generation ≤ (FreshRegister.prior old).tag)
+    (incumbent : (FreshRegister.prior old).value.roots start.cut =
+      start.store.register source.db start.cut)
+    (carried : disk.lookup start.ref = (trimmed start.store source.db start.cut).lookup start.ref)
+    (reader : Opened disk start.ref)
+    (kept : disk.pages reader.fetched.bytes.catalog =
+      (trimmed start.store source.db start.cut).pages reader.fetched.bytes.catalog)
+    (binding : Binding disk) (name : Nat → Nat → List R → Core.ObjectName) :
+    let im : Image A := ⟨m, Retained.project (events (start.history ++ xs))⟩
+    let digest := tag (disk.digest (writePages im))
+    let id := (FreshFlush.plan digest).id
+    let data := history (keepers i) 24
+    let cut := codec.putCut 25 data 64 batch
+    let first := codec.putTable 26 cut 0 left
+    let second := codec.putTable 27 first 3 right
+    let pub := codec.putSection 28 second (.publish id 64)
+    let cover := codec.putSection 29 pub (.cover id 28)
+    let next : RootRef Nat (List R) :=
+      ⟨source.db, 24, batch.chain, disk.hash (header disk im 24 64 mask), mask⟩
+    keepers j = FreshFlush.tip29 (keepers i) cut first second pub cover →
+    disk.validHeader (header disk im 24 64 mask) → disk.validPages (writePages im) →
+    Opened disk next →
+    Suffix timeline source i 24 (start.history ++ xs) j 29 ys →
+    (∃ out, ys.foldl (advance source) (some m) = some out) →
+    ∃ finish, Path timeline source start finish 1 ∧ Safe timeline source finish ∧
+      finish.ref = next ∧ finish.cut = 24 ∧ finish.head = 29 ∧ finish.generation = 3 := by
+  intro im digest id data cut first second pub cover next tip canonical encoded read suffix live
+  let media := FreshRegister.media disk source.db digest im old
+  let decoder := FreshFlush.owner codec data batch left right digest
+  obtain ⟨_, a, b, written, closed⟩ := FreshFlush.decoded codec data batch left right digest
+  have packets := FreshFlush.packets ready cut first second pub cover
+  dsimp only at packets
+  rw [← tip] at packets
+  obtain ⟨_, _, committed, _, _, hot, _, rows⟩ := packets
+  let issue : Publication timeline source media i (FreshFlush.plan digest) im next :=
+    RegisteredPublication.issueAt (line := timeline) (src := source) (store := media) (image := im)
+      (ref := next) (digest := digest) (a := first) (b := second) (pub := pub) (cover := cover)
+      25 (by decide) later hot committed rows (.committed 3 batch) installed mapped bounded
+      rfl canonical encoded tag rfl checks accepted FreshJournal.tables FreshJournal.publish
+      FreshJournal.coverage (FreshFlush.tableOf codec decoder) a b
+      (FreshFlush.sectionOf codec decoder) written closed (FreshRegister.prior old)
+      (FreshRegister.current old) (FreshRegister.free old)
+      (FreshRegister.sample disk source.db digest im old)
+  have path := Path.publish (a := start) (b := start) (count := 0)
+    (p := FreshFlush.plan digest) (i := i) (xs := xs) (ys := ys) (m := m)
+    (line := timeline) (src := source) (store := media) (ref := next)
+    .start before earlier more applied issue nextReservation.1 current incumbent carried
+    (FreshRegister.opened source.db digest im old reader) kept
+    (FreshRegister.binding source.db digest im old binding)
+    (FreshRegister.opened source.db digest im old read) name suffix live
+  refine ⟨_, path, (path.safe initial).1, rfl, rfl, rfl, ?_⟩
+  exact (FreshRegister.installed disk source.db digest im old).2.2.2.2.1
+
+end Ordinary
 
 theorem exhausted (initial : Safe line src a) (limit : Nat)
     (room : b.head ≤ limit) (short : limit < a.head + 3 * count) :
