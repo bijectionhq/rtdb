@@ -38,6 +38,7 @@
 -- A rewrite closes each selected input lifetime at publication, excluding the publication cut.
 -- Earlier readers inside that lifetime and retained checkpoint descriptors independently require the old backing.
 -- In the ordinary clock example the reader at version 53 still needs files one and two after the rewrite at 58.
+-- The selected reservation uses the registered database incarnation as its session name, and the post-expiry admission names a distinct session.
 -- Retiring the old basis and cancelling its sole reader leaves file three and the replacement catalog pages at physical cut 18, with replay through 22.
 -- A second hold at replay cut 11 and version 53 prevents both releases even after the first reader cancels.
 -- The matching session expires against its own renewal revision.

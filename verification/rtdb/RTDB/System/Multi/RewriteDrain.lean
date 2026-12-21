@@ -153,7 +153,7 @@ open Reclaim.Native (Observation LocalEdit)
 /-- A single local identity throughout, with admission at the exact
 revision of the suffix registration. These are observation sequences,
 not journal positions. No grant or provider deletion is reported. -/
-def session : Core.Incarnation := ⟨Vector.replicate 32 7⟩
+def session : Core.Incarnation := ⟨Vector.replicate 32 1⟩
 
 private def cas (seq expected head : Nat) (edit : Native.Edit) : Observation :=
   .committed "ordinary" ⟨seq, expected, expected + 1, some 2, head, edit⟩
