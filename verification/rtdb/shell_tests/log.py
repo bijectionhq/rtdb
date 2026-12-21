@@ -545,8 +545,9 @@ class LogShellTests(ShellCase):
     def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
         for law, original, mutant in (
             ("root retirement excludes the restore basis at the floor",
-             "info.version_frontier.is_some_and(|version| version <= input.restorable_version)",
-             "info.through.0 <= input.restorable_version.0"),
+             "version: info.version_frontier.map(|version| version.0),", "version: Some(info.through.0),"),
+            ("root retirement excludes the restore basis at the floor",
+             "|i| input.claimed_keys.contains(&ordered[i].key)", "|_| false"),
             ("root ranking admits the published version frontier with the physical root coordinates",
              "version_frontier: Some(root.root_publish.frontier),",
              "version_frontier: Some(Version(root.through.0)),"),

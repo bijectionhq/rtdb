@@ -174,42 +174,32 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
         input.checked_ending.is_some_and(|ending| ending.database() == input.database),
     );
 
-    let is_published = |info: &RootObjectInfo| -> bool {
-        info.coord().is_some_and(|(at, digest)| {
+    let is_published = |i: usize| {
+        ordered[i].coord().is_some_and(|(at, digest)| {
             input.roots.published.contains(&(at, digest))
                 || input.roots.checked_head_root == Some((input.database, at, digest))
         })
     };
-
-    let published = kernel_step::published_roots(ordered.len(), |i| is_published(&ordered[i]));
+    let published = kernel_step::published_roots(ordered.len(), is_published);
     let newest_index = published.map(|roots| roots.newest);
-    let oldest_published_index = published.map_or(ordered.len(), |roots| roots.oldest);
     let previous_index = published.and_then(|roots| roots.previous);
 
-    let effective_time_floor = [
-        input.restorable_time,
-        input.pin_floor,
-        input.scoped_hold_floor,
-    ]
-    .into_iter()
-    .flatten()
-    .min();
-
-    let below_restorable = |info: &RootObjectInfo| -> bool {
-        if info.is_birth_or_empty {
-            return true;
-        }
-        info.version_frontier.is_some_and(|version| version <= input.restorable_version)
-            && effective_time_floor.is_none_or(|floor| info.system_time_through.is_some_and(|t| t <= floor))
+    let floor = kernel_step::RestoreFloor {
+        version: input.restorable_version.0,
+        time: input.restorable_time.map(|t| t.0),
+        pin: input.pin_floor.map(|t| t.0),
+        hold: input.scoped_hold_floor.map(|t| t.0),
     };
-
-    let restorable_anchor_index = newest_index.and_then(|newest| {
-        ordered[..=newest].iter().enumerate().rev().find_map(|(idx, info)| {
-            let valid_root = info.is_birth_or_empty
-                || is_published(info)
-                || (idx < oldest_published_index && !input.claimed_keys.contains(&info.key));
-            (valid_root && below_restorable(info)).then_some(idx)
-        })
+    let point_at = |i: usize| {
+        let info = &ordered[i];
+        kernel_step::RootPoint {
+            birth_or_empty: info.is_birth_or_empty,
+            version: info.version_frontier.map(|version| version.0),
+            time: info.system_time_through.map(|t| t.0),
+        }
+    };
+    let restorable_anchor_index = published.and_then(|roots| {
+        kernel_step::restore_anchor(roots, floor, point_at, is_published, |i| input.claimed_keys.contains(&ordered[i].key))
     });
 
     let mut decisions = Vec::with_capacity(ordered.len());
@@ -244,7 +234,7 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
             RemovalDecision::Keep(KeepReason::LiveClaim)
         } else if !own_roots_withheld && !replaced && restorable_anchor_index == Some(idx) {
             RemovalDecision::Keep(KeepReason::RestorableFloor)
-        } else if !own_roots_withheld && !replaced && !below_restorable(info) {
+        } else if !own_roots_withheld && !replaced && !kernel_step::below_restorable(point_at(idx), floor) {
             if input.scoped_hold_floor.is_some_and(|hold| info.system_time_through.is_some_and(|t| t > hold)) {
                 RemovalDecision::Keep(KeepReason::ScopedHold)
             } else if input.pin_floor.is_some_and(|pin| info.system_time_through.is_some_and(|t| t > pin)) {
@@ -359,6 +349,36 @@ mod tests {
             (older.key, RemovalDecision::Delete),
             (anchor.key, RemovalDecision::Keep(KeepReason::RestorableFloor)),
             (previous.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+            (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
+        ]);
+    }
+
+    #[test]
+    fn restore_anchor_skips_claims_and_unpublished_objects_in_the_published_window() {
+        let anchor = root(10, 0, 1, 100);
+        let upload = root(20, 0, 2, 200);
+        let oldest = root(30, 0, 3, 300);
+        let middle = root(40, 0, 4, 240);
+        let newest = root(50, 0, 5, 500);
+        let input = RootRankingInput {
+            database: DB,
+            listed: vec![anchor.clone(), upload.clone(), oldest.clone(), middle.clone(), newest.clone()],
+            roots: RootSet {
+                published: BTreeSet::from([oldest.coord().unwrap(), newest.coord().unwrap()]),
+                ..RootSet::default()
+            },
+            claimed_keys: BTreeSet::from([upload.key.clone()]),
+            restorable_version: Version(50),
+            restorable_time: Some(Timestamp(500)),
+            pin_floor: Some(Timestamp(300)),
+            scoped_hold_floor: Some(Timestamp(250)),
+            ..RootRankingInput::default()
+        };
+        assert_eq!(rank_root_objects(&input), vec![
+            (anchor.key, RemovalDecision::Keep(KeepReason::RestorableFloor)),
+            (upload.key, RemovalDecision::Keep(KeepReason::LiveClaim)),
+            (oldest.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
+            (middle.key, RemovalDecision::Keep(KeepReason::PreviousRoot)),
             (newest.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
         ]);
     }

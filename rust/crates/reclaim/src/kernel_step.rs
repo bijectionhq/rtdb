@@ -66,11 +66,10 @@ pub open spec fn withholds_own_roots(final_retirement: bool, checked_ending: boo
     final_retirement && checked_ending
 }
 
-/// The publication oracle reads the identity (position, digest) of the
-/// ordered candidate, including the checked head on this database.
-pub(crate) open spec fn publication_map<P: Fn(usize) -> bool>(published: P, entries: Seq<bool>) -> bool {
-    &&& forall|i: usize| i < entries.len() ==> #[trigger] call_requires(published, (i,))
-    &&& forall|i: usize, answer: bool| i < entries.len() && #[trigger] call_ensures(published, (i,), answer)
+/// Each supplied ordinal lookup observes the same immutable listing.
+pub(crate) open spec fn index_map<T, P: Fn(usize) -> T>(read: P, entries: Seq<T>) -> bool {
+    &&& forall|i: usize| i < entries.len() ==> #[trigger] call_requires(read, (i,))
+    &&& forall|i: usize, answer: T| i < entries.len() && #[trigger] call_ensures(read, (i,), answer)
         ==> answer == entries[i as int]
 }
 
@@ -104,6 +103,45 @@ pub(crate) open spec fn publication_bounds(entries: Seq<bool>, window: Option<Pu
             &&& predecessor(entries, w.newest, w.previous)
         },
     }
+}
+
+pub(crate) open spec fn time_covered(time: Option<i64>, bound: Option<i64>) -> bool {
+    match bound {
+        None => true,
+        Some(limit) => time matches Some(t) && t <= limit,
+    }
+}
+
+/// Logical frontier and time must both fit. An inherited or empty
+/// root has no history coordinates of its own.
+pub(crate) open spec fn covered_by(point: RootPoint, floor: RestoreFloor) -> bool {
+    point.birth_or_empty || (
+        (point.version matches Some(v) && v <= floor.version)
+        && time_covered(point.time, floor.time)
+        && time_covered(point.time, floor.pin)
+        && time_covered(point.time, floor.hold)
+    )
+}
+
+pub(crate) open spec fn candidate(
+    points: Seq<RootPoint>, publications: Seq<bool>, claims: Seq<bool>, roots: PublishedRoots,
+    floor: RestoreFloor, i: int,
+) -> bool {
+    &&& 0 <= i <= roots.newest
+    &&& covered_by(points[i], floor)
+    &&& points[i].birth_or_empty || publications[i] || (i < roots.oldest && !claims[i])
+}
+
+pub(crate) open spec fn latest_anchor(
+    points: Seq<RootPoint>, publications: Seq<bool>, claims: Seq<bool>, roots: PublishedRoots,
+    floor: RestoreFloor, anchor: Option<usize>,
+) -> bool {
+    &&& match anchor {
+        None => true,
+        Some(i) => candidate(points, publications, claims, roots, floor, i as int),
+    }
+    &&& forall|i: int| #[trigger] candidate(points, publications, claims, roots, floor, i)
+        ==> (anchor matches Some(at) && i <= at)
 }
 
 /// `claim_collectable`: the end releases every claim; otherwise an older writer epoch (a fork child's birth epoch
@@ -313,7 +351,7 @@ pub(crate) struct PublishedRoots {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires end <= entries@.len(), publication_map(published, entries@),
+    requires end <= entries@.len(), index_map(published, entries@),
     ensures last_in(entries@, end, out),
 ))]
 fn latest_publication<P: Fn(usize) -> bool + Copy>(
@@ -323,7 +361,7 @@ fn latest_publication<P: Fn(usize) -> bool + Copy>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= end <= entries@.len(),
-            publication_map(published, entries@),
+            index_map(published, entries@),
             forall|k: int| i <= k < end ==> !#[trigger] entries@[k],
         decreases i,
     ))]
@@ -339,7 +377,7 @@ fn latest_publication<P: Fn(usize) -> bool + Copy>(
 /// Scan from the ends without copying the listing or reading its interior
 /// once the first and the last two publications are known.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count == entries@.len(), publication_map(published, entries@),
+    requires count == entries@.len(), index_map(published, entries@),
     ensures publication_bounds(entries@, out),
 ))]
 pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
@@ -354,7 +392,7 @@ pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             oldest <= newest < entries@.len(),
-            publication_map(published, entries@),
+            index_map(published, entries@),
             forall|i: int| 0 <= i < oldest ==> !#[trigger] entries@[i],
         decreases newest - oldest,
     ))]
@@ -362,6 +400,81 @@ pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
         oldest += 1;
     }
     Some(PublishedRoots { oldest, newest, previous })
+}
+
+/// Coordinates of a listed checkpoint, independent of its physical position.
+#[derive(Clone, Copy)]
+pub(crate) struct RootPoint {
+    pub birth_or_empty: bool,
+    pub version: Option<u64>,
+    pub time: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RestoreFloor {
+    pub version: u64,
+    pub time: Option<i64>,
+    pub pin: Option<i64>,
+    pub hold: Option<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == time_covered(time, bound),
+))]
+fn within_time(time: Option<i64>, bound: Option<i64>) -> bool {
+    match bound {
+        None => true,
+        Some(limit) => matches!(time, Some(t) if t <= limit),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == covered_by(point, floor),
+))]
+pub(crate) fn below_restorable(point: RootPoint, floor: RestoreFloor) -> bool {
+    point.birth_or_empty || (matches!(point.version, Some(v) if v <= floor.version)
+        && within_time(point.time, floor.time)
+        && within_time(point.time, floor.pin)
+        && within_time(point.time, floor.hold))
+}
+
+/// Find the last usable restore basis at or below all four bounds.
+/// A root without publication evidence can supply a historical basis
+/// only before the oldest known publication and without an upload claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        publication_bounds(publications@, Some(roots)),
+        points@.len() == publications@.len() == claims@.len(),
+        index_map(point_at, points@), index_map(published, publications@), index_map(claimed, claims@),
+    ensures latest_anchor(points@, publications@, claims@, roots, floor, out),
+))]
+pub(crate) fn restore_anchor<H: Fn(usize) -> RootPoint, P: Fn(usize) -> bool, C: Fn(usize) -> bool>(
+    roots: PublishedRoots, floor: RestoreFloor, point_at: H, published: P, claimed: C,
+    #[cfg(verus_keep_ghost)] points: Ghost<Seq<RootPoint>>,
+    #[cfg(verus_keep_ghost)] publications: Ghost<Seq<bool>>,
+    #[cfg(verus_keep_ghost)] claims: Ghost<Seq<bool>>,
+) -> Option<usize> {
+    let mut i = roots.newest;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= roots.newest < publications@.len(),
+            points@.len() == publications@.len() == claims@.len(),
+            index_map(point_at, points@), index_map(published, publications@), index_map(claimed, claims@),
+            forall|k: int| #[trigger] candidate(points@, publications@, claims@, roots, floor, k) ==> k <= i,
+        decreases i,
+    ))]
+    loop {
+        let point = point_at(i);
+        if below_restorable(point, floor) && (point.birth_or_empty || published(i)
+            || (i < roots.oldest && !claimed(i)))
+        {
+            return Some(i);
+        }
+        if i == 0 {
+            return None;
+        }
+        i -= 1;
+    }
 }
 
 /// What holds one upload claim, as the collectability rule sees it.

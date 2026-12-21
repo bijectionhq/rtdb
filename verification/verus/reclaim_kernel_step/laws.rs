@@ -5,9 +5,10 @@
 // on a closed graph it terminates after visiting each reachable id once, and `removal_step` deletes only
 // when no kept id among them reaches the object (obligations 1 and 7 end to end).
 use crate::production::{
+    RootPoint, RestoreFloor, below_restorable, candidate, restore_anchor,
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, compact_through, disposal_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step, own_roots_withheld, project_step,
-    publication_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
+    index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step,
 };
 use vstd::prelude::*;
@@ -53,7 +54,7 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
     {
         entries[i]
     };
-    assert(publication_map(published, entries@));
+    assert(index_map(published, entries@));
     let found = published_roots(entries.len(), published, Ghost(entries@));
     if let Some(w) = found {
         assert(entries@[w.newest as int] && entries@[w.oldest as int]);
@@ -68,6 +69,58 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
         if prior < w.newest {
             assert(w.previous matches Some(p) && prior <= p < w.newest && entries@[p as int]);
         }
+    }
+}
+
+/// Compose the two production scans over an arbitrary stable listing.
+/// Every eligible point at or before the winner is covered by the chosen
+/// anchor. A claimed unpublished upload cannot displace it.
+pub(crate) fn restore_selects_the_latest_usable_checkpoint(
+    points: &[RootPoint], published: &[bool], claims: &[bool], floor: RestoreFloor, target: usize,
+)
+    requires points@.len() == published@.len() == claims@.len(),
+{
+    let is_published = |i: usize| -> (answer: bool)
+        requires i < published@.len(),
+        ensures answer == published@[i as int],
+    {
+        published[i]
+    };
+    let is_claimed = |i: usize| -> (answer: bool)
+        requires i < claims@.len(),
+        ensures answer == claims@[i as int],
+    {
+        claims[i]
+    };
+    let point_at = |i: usize| -> (answer: RootPoint)
+        requires i < points@.len(),
+        ensures answer == points@[i as int],
+    {
+        points[i]
+    };
+    let window = published_roots(published.len(), is_published, Ghost(published@));
+    if let Some(roots) = window {
+        let anchor = restore_anchor(roots, floor, point_at, is_published, is_claimed,
+            Ghost(points@), Ghost(published@), Ghost(claims@));
+        if let Some(i) = anchor {
+            let point = points[i];
+            assert(i <= roots.newest);
+            if !point.birth_or_empty {
+                assert(published@[i as int] || (i < roots.oldest && !claims@[i as int]));
+                assert(point.version matches Some(v) && v <= floor.version);
+                assert(floor.time matches Some(t) ==> (point.time matches Some(at) && at <= t));
+                assert(floor.pin matches Some(t) ==> (point.time matches Some(at) && at <= t));
+                assert(floor.hold matches Some(t) ==> (point.time matches Some(at) && at <= t));
+            }
+        }
+        if target <= roots.newest && (published[target] || points[target].birth_or_empty
+            || (target < roots.oldest && !claims[target])) && below_restorable(points[target], floor)
+        {
+            assert(candidate(points@, published@, claims@, roots, floor, target as int));
+            assert(anchor matches Some(i) && target <= i);
+        }
+    } else {
+        assert(forall|i: int| 0 <= i < published@.len() ==> !#[trigger] published@[i]);
     }
 }
 
