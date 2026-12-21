@@ -9989,6 +9989,46 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
 }
 
 #[test]
+fn registered_last_unit_follows_order_and_replays_both_branches() {
+    use rtdb_typed::{procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected}, submit::{BoundedAdd, Branch}};
+
+    for (first, second) in [(3_u8, 4_u8), (4, 3)] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+        def.indexes.clear();
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let cell = |delta| BoundedAdd {
+            table: table(), place: b"one".to_vec(), id: vec![1], column: "n".into(),
+            delta, min: 1, max: i64::MAX, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
+            units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
+        };
+        apply(&mut db, 2, vec![Mutation::Add(cell(2))]);
+        let mut registry = Registry::default();
+        let limits = Limits { fuel: 4, memory_bytes: 4096, reads: 1, writes: 1 };
+        let digest = registry.register(vec![cell(-1)], limits, None).unwrap();
+        let epoch = db.procedure_epoch();
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let execute = |db: &mut MemoryDatabase, tag: u8, amount: i64, time| db.exec_procedure(&registry, ExecProcedure {
+            digest, canonical_args: amount.to_be_bytes(), database_id, retry_key: perpetual_key(tag), epoch, within: None,
+        }, [tag; 32], &DecisionVisibility::unrestricted(), Timestamp(time));
+
+        assert_eq!(execute(&mut db, first, 0, 3), Err(Rejected::InvalidArgs));
+        let winner = execute(&mut db, first, 1, 4).unwrap().unwrap();
+        assert!(matches!(&winner, Evidence::Applied { branch: Branch::Primary, condition_adds, .. }
+            if condition_adds.len() == 1 && condition_adds[0].effective_delta == -1));
+        let empty = execute(&mut db, second, 1, 5).unwrap().unwrap();
+        assert!(matches!(&empty, Evidence::Applied { branch: Branch::Alternative, condition_adds, .. }
+            if condition_adds.is_empty()));
+        assert_eq!(execute(&mut db, first, 2, 6), Ok(Err(Refusal::KeyConflict)));
+        assert_eq!(execute(&mut db, first, 1, 7), Ok(Ok(winner)));
+        apply(&mut db, 8, vec![Mutation::Add(cell(1))]);
+        assert_eq!(execute(&mut db, second, 1, 9), Ok(Ok(empty)));
+        assert!(execute(&mut db, 10, 1, 10).unwrap().unwrap().applied_primary());
+    }
+}
+
+#[test]
 fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
     use rtdb_typed::{procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected}, submit::{BoundedAdd, Branch}};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);

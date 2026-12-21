@@ -2375,3 +2375,229 @@ theorem forged_stock_excluded (orders : Orders (Option Int64)) (root : State (Op
   exact (by decide : Decision.applied (some (99 : Int64)) ≠ reserveDecision 2) impossible
 
 end RTDB.Core.Resolve.Retained
+
+namespace RTDB.Core.Resolve.Retained
+
+section LastUnit
+
+variable {orders : Orders (Option Int64)} {root : State (Option Int64)}
+  {es xs mid ys : List (Event (Option Int64))} {a b : Tx (Option Int64)} {n : Int64}
+
+/-- Registry.register with Bounds and Registry.bind with amount one.
+The answer projects the resulting cell, while the native condition result reports the delta. -/
+theorem registered_reserve_exact (stock next : Int64) :
+    bindDelta (-1) 1 = some (-1) ∧
+    (reserve stock = some next ↔
+      (1 : Int64).toInt ≤ stock.toInt + (-1 : Int64).toInt * (1 : Int64).toInt ∧
+      stock.toInt + (-1 : Int64).toInt * (1 : Int64).toInt ≤ Int64.maxValue.toInt ∧
+      next.toInt = stock.toInt + (-1 : Int64).toInt * (1 : Int64).toInt) := by
+  have bound : bindDelta (-1) 1 = some (-1) := by decide
+  exact ⟨bound, registered_add_exact ⟨-1, 1, Int64.maxValue⟩ 1 (-1) stock next bound⟩
+
+private theorem reserve_cut (legal : ReserveHistory orders root 2 es)
+    (split : es = xs ++ (.tx a :: ys)) :
+    a.decision = reserveDecision ((stockMachine root 2).run xs).2 ∧
+    ((stockMachine root 2).run (xs ++ [.tx a])).2 =
+      (reserve ((stockMachine root 2).run xs).2).getD ((stockMachine root 2).run xs).2 := by
+  obtain ⟨t, _, _, made⟩ := legal.at_tx split
+  obtain ⟨answer, _, stock⟩ := reserve_append root 2 xs t a made
+  exact ⟨answer, stock⟩
+
+/-- Count actual transaction occurrences, even across receipt redaction.
+Control events have no application effect on this cell. -/
+theorem last_unit_prefix (legal : ReserveHistory orders root 2 es) (split : es = xs ++ ys) :
+    ((∀ tx, Event.tx tx ∉ xs) → ((stockMachine root 2).run xs).2 = 2) ∧
+    (∀ tx, Event.tx tx ∈ xs → ((stockMachine root 2).run xs).2 = 1) := by
+  rw [split] at legal
+  have prefixLegal := legal.take_left
+  refine owner_induction root (S := Int64) (E := Int64) ⟨2, fun _ pair => pair.2⟩
+    Option.toList xs (fun pre state =>
+      ((∀ tx, Event.tx tx ∉ pre) → state.2 = 2) ∧
+      (∀ tx, Event.tx tx ∈ pre → state.2 = 1))
+    ⟨fun _ => rfl, fun _ h => by simp at h⟩ ?_
+  intro pre e tail cut ih
+  obtain ⟨empty, prior⟩ := ih
+  cases e with
+  | tx tx =>
+    have post := (reserve_cut prefixLegal cut).2
+    rw [stock_append] at post
+    have one : (reserve ((stockMachine root 2).run pre).2).getD
+        ((stockMachine root 2).run pre).2 = 1 := by
+      by_cases seen : ∃ t, Event.tx t ∈ pre
+      · obtain ⟨t, mem⟩ := seen
+        have atFloor : ((stockMachine root 2).run pre).2 = 1 := prior t mem
+        rw [atFloor]
+        decide
+      · have full : ((stockMachine root 2).run pre).2 = 2 := empty (fun t mem => seen ⟨t, mem⟩)
+        rw [full]
+        decide
+    exact ⟨fun h => False.elim (h tx (by simp)), fun _ _ => post.trans one⟩
+  | erase _ | restore .. | floor _ =>
+    exact ⟨fun h => empty (fun t mem => h t (List.mem_append_left _ mem)),
+      fun t mem => prior t (by simpa using mem)⟩
+
+theorem last_unit_after_tx (legal : ReserveHistory orders root 2 es)
+    (split : es = xs ++ (.tx a :: ys)) :
+    ((stockMachine root 2).run (xs ++ [.tx a])).2 = 1 :=
+  (last_unit_prefix legal (xs := xs ++ [.tx a]) (ys := ys)
+    (by simpa using split)).2 a (by simp)
+
+/-- The second transaction takes the empty alternative even if the first
+answer was lost or its receipt is no longer readable. -/
+theorem last_unit_unique (legal : ReserveHistory orders root 2 es)
+    (split : es = xs ++ (.tx a :: (mid ++ (.tx b :: ys))))
+    (won : a.decision = .applied (some n)) :
+    n = 1 ∧ b.decision = .applied none := by
+  obtain ⟨answer, post⟩ := reserve_cut legal split
+  rw [reserveDecision, won] at answer
+  have spent : reserve ((stockMachine root 2).run xs).2 = some n :=
+    (Decision.applied.inj answer).symm
+  rw [last_unit_after_tx legal split, spent] at post
+  let pre := xs ++ (.tx a :: mid)
+  have later : es = pre ++ (.tx b :: ys) := by simp [pre, split]
+  have atFloor := (last_unit_prefix legal later).2 a (by simp [pre])
+  refine ⟨post.symm, ?_⟩
+  rw [(reserve_cut legal later).1, atFloor]
+  decide
+
+/-- For a mixed interval only concrete writes of this cell need a no-increase
+premise. Refusals, unrelated arms and receipt controls need no such evidence. -/
+private theorem stock_nonincreasing {initial : Int64}
+    (noRefill : ∀ pre tx tail (next : Int64), mid = pre ++ (.tx tx :: tail) →
+      tx.decision = .applied (some next) →
+      next.toInt ≤ ((stockMachine root initial).run (xs ++ pre)).2.toInt) :
+    ((stockMachine root initial).run (xs ++ mid)).2.toInt ≤
+      ((stockMachine root initial).run xs).2.toInt := by
+  induction mid generalizing xs with
+  | nil => simp
+  | cons e rest ih =>
+    rw [show xs ++ e :: rest = (xs ++ [e]) ++ rest by simp]
+    refine Int.le_trans (ih (xs := xs ++ [e]) ?_) ?_
+    · intro pre tx tail next cut put
+      simpa using noRefill (e :: pre) tx tail next (by simp only [cut, List.cons_append]) put
+    · rw [stock_append]
+      change (applyArm (S := Int64) (E := Int64) ⟨initial, fun _ pair => pair.2⟩
+        Option.toList ((stockMachine root initial).run xs).2 e).toInt ≤ _
+      cases e with
+      | tx tx =>
+        cases arm : tx.decision with
+        | applied value =>
+          cases value with
+          | none => simp [applyArm, mutations, arm, Option.toList]
+          | some next =>
+            simpa [applyArm, mutations, arm, Option.toList] using noRefill [] tx rest next rfl arm
+        | refused _ | sourcesRetired => simp [applyArm, mutations, arm]
+      | erase _ | restore .. | floor _ => exact Int.le_refl _
+
+/-- Two admitted reserve turns may straddle arbitrary other transactions.
+Only the two turns use the registered rule. The prefix may include refills. -/
+theorem last_unit_mixed {initial : Int64} {first second : Turn (Option Int64)}
+    (last : ((stockMachine root initial).run xs).2 = 2)
+    (earlier : reserveTurn ((stockMachine root initial).run xs) first = .append a)
+    (noRefill : ∀ pre tx tail (next : Int64), mid = pre ++ (.tx tx :: tail) →
+      tx.decision = .applied (some next) →
+      next.toInt ≤ ((stockMachine root initial).run ((xs ++ [.tx a]) ++ pre)).2.toInt)
+    (later : reserveTurn ((stockMachine root initial).run ((xs ++ [.tx a]) ++ mid)) second =
+      .append b) :
+    a.decision = .applied (some 1) ∧ b.decision = .applied none := by
+  obtain ⟨win, _, post⟩ := reserve_append root initial xs first a earlier
+  rw [last] at win post
+  have limit := stock_nonincreasing (root := root) (initial := initial)
+    (xs := xs ++ [.tx a]) (mid := mid) noRefill
+  rw [post] at limit
+  change _ ≤ (1 : Int64).toInt at limit
+  have answer := (reserve_append root initial _ second b later).1
+  refine ⟨win, ?_⟩
+  rw [answer, reserveDecision]
+  cases choice : reserve ((stockMachine root initial).run ((xs ++ [.tx a]) ++ mid)).2 with
+  | none => rfl
+  | some next =>
+    have lower := ((registered_reserve_exact _ next).2.mp choice).1
+    rw [show (-1 : Int64).toInt = -1 by decide, show (1 : Int64).toInt = 1 by decide] at lower
+    rw [show (1 : Int64).toInt = 1 by decide] at limit
+    omega
+
+private def raceRequest (actor : UInt8) : Request :=
+  ⟨⟨some 1, none, some (Vector.replicate 32 actor), false, [actor], none⟩,
+    [1], none, none, none, [], none, none⟩
+
+private def raceTurn (actor : UInt8) (cut : Predecessor) (pos : Pos) (time : Time)
+    (answer : Option Int64) : Turn (Option Int64) :=
+  ⟨raceRequest actor, cut, some ⟨cut, (raceRequest actor).slot, [1]⟩, [1], [],
+    time, 10, 10, pos, time, some (.applied answer), []⟩
+
+private def raceOrders (first second : UInt8) (later : Option Int64) : Orders (Option Int64) :=
+  fun p => if p = 3 then some (raceTurn first ⟨1, 2, 2⟩ 3 3 (some 1))
+    else if p = 4 then some (raceTurn second ⟨1, 3, 3⟩ 4 4 later)
+    else none
+
+private def raceEvents (first second : UInt8) (later : Option Int64) : List (Event (Option Int64)) :=
+  [.tx ⟨raceRequest first, 3, 3, .applied (some 1), [], 3⟩,
+   .tx ⟨raceRequest second, 4, 4, .applied later, [], 4⟩]
+
+private theorem race_legal (first second : UInt8)
+    (serial : Serialized (raceOrders first second none) (project []) (raceEvents first second none)) :
+    ReserveHistory (raceOrders first second none) (project []) 2 (raceEvents first second none) := by
+  refine ⟨serial, ?_⟩
+  intro pre tx tail t cut issued
+  cases pre with
+  | nil =>
+    simp only [raceEvents, List.nil_append, List.cons.injEq, Event.tx.injEq] at cut
+    rw [← cut.1] at issued
+    simp [raceOrders] at issued
+    subst t
+    rfl
+  | cons e pre =>
+    cases pre with
+    | nil =>
+      simp only [raceEvents, List.cons_append, List.nil_append, List.cons.injEq, Event.tx.injEq] at cut
+      rw [← cut.2.1] at issued
+      simp [raceOrders] at issued
+      subst t
+      rw [← cut.1]
+      rfl
+    | cons f rest =>
+      have lengths := congrArg List.length cut
+      simp only [raceEvents, List.length_cons, List.length_nil, List.length_append] at lengths
+      omega
+
+private def raceObservations (first second : UInt8) : Prop :=
+  let after := (stockMachine (project []) 2).run (raceEvents first second none)
+  let retry := raceTurn first ⟨1, 4, 4⟩ 5 5 none
+  let changed := { retry with request := { retry.request with canonical := [2] } }
+  after.2 = 1 ∧
+  judge after.1 retry = .answer (.original 3 (.applied (some 1))) ∧
+  judge after.1 changed = .answer .conflict ∧
+  observe after.1 (.retry (raceRequest second)) 10 true true = .original 4 (.applied none) ∧
+  observe after.1 (.retry (raceRequest first)) 10 false true = .unavailable ∧
+  observe (project ([] : List (Event (Option Int64)))) (.retry (raceRequest first)) 10 false true =
+    .unavailable
+
+/-- Either caller may take the earlier grant. A failed lookup cannot distinguish
+a missing append from a lost reply. The actor bytes are symbolic comparison inputs. -/
+theorem last_unit_orders :
+    ReserveHistory (raceOrders 3 4 none) (project []) 2 (raceEvents 3 4 none) ∧
+    ReserveHistory (raceOrders 4 3 none) (project []) 2 (raceEvents 4 3 none) ∧
+    raceObservations 3 4 ∧ raceObservations 4 3 := by
+  refine ⟨race_legal _ _ ?_, race_legal _ _ ?_, ?_, ?_⟩
+  all_goals
+    simp only [raceObservations, Serialized, raceEvents, Logkeeper.Fold.guarded, serializedOk]
+    decide
+
+/-- Both distinct keys can pass receipt serialization with a stale primary.
+The two spends even leave the same final cell as one spend. -/
+theorem stale_second_primary :
+    Serialized (raceOrders 3 4 (some 1)) (project []) (raceEvents 3 4 (some 1)) ∧
+    ((stockMachine (project []) 2).run (raceEvents 3 4 (some 1))).2 = 1 ∧
+    ¬ ReserveHistory (raceOrders 3 4 (some 1)) (project []) 2 (raceEvents 3 4 (some 1)) := by
+  refine ⟨?_, by decide, ?_⟩
+  · simp only [Serialized, raceEvents, Logkeeper.Fold.guarded, serializedOk]
+    decide
+  · intro legal
+    have bad := last_unit_unique legal (xs := []) (mid := []) (ys := [])
+      (a := ⟨raceRequest 3, 3, 3, .applied (some 1), [], 3⟩)
+      (b := ⟨raceRequest 4, 4, 4, .applied (some 1), [], 4⟩) (n := 1) rfl rfl
+    cases bad.2
+
+end LastUnit
+end RTDB.Core.Resolve.Retained
