@@ -8,22 +8,97 @@ use retained::Retained;
 
 verus! {
 
-struct Recorded<R> {
-    identity_matches: bool,
-    position: u64,
-    time: Timestamp,
-    frameless: bool,
-    undone: bool,
-    intent: Option<[u8; 32]>,
-    answer: R,
+pub(super) struct Event<Body, Units> {
+    pub(super) op: Operation<Body, Units>,
+    pub(super) position: u64,
+    pub(super) system_time: Timestamp,
+    pub(super) lower: i64,
+    pub(super) upper: i64,
 }
 
-enum Invalid {
+impl<Body, Units> Event<Body, Units> {
+    pub(super) open spec fn coordinate(self) -> Coordinate {
+        Coordinate {
+            system: self.system_time.0,
+            lower: self.lower,
+            upper: self.upper,
+            erase: self.op is Erase,
+        }
+    }
+
+    pub(super) open spec fn occupied(self) -> bool {
+        self.op is Put || self.op is Redacted
+    }
+
+    pub(super) open spec fn presentation(&self) -> Option<ReceiptVersion<&Body>> {
+        match &self.op {
+            Operation::Put(cells) => Some(ReceiptVersion::Body {
+                cells, position: self.position, system_time: self.system_time,
+            }),
+            Operation::Redacted => Some(ReceiptVersion::Redacted {
+                position: self.position, system_time: self.system_time,
+            }),
+            _ => None,
+        }
+    }
+}
+
+pub(super) open spec fn coordinates<B, U>(rows: Seq<Event<B, U>>) -> Seq<Coordinate> {
+    rows.map_values(|e: Event<B, U>| e.coordinate())
+}
+
+/// One winner feeds both observers. The ordinary document projection
+/// cannot distinguish a redaction from absence. The receipt must.
+pub(super) fn read<B, U>(
+    rows: &[Event<B, U>], valid: i64, system: Option<i64>,
+) -> (out: (Option<&B>, Option<ReceiptVersion<&B>>))
+    ensures
+        out.1 is Some <==> (exists|i: int|
+            #[trigger] wins(coordinates(rows@), valid, system, i) && rows@[i].occupied()),
+        out.0 is Some <==> (exists|i: int|
+            #[trigger] wins(coordinates(rows@), valid, system, i) && rows@[i].op is Put),
+        forall|i: int| #[trigger] wins(coordinates(rows@), valid, system, i)
+            ==> out.1 == rows@[i].presentation(),
+        out.1 matches Some(ReceiptVersion::Body { cells, .. }) ==> out.0 == Some(cells),
+{
+    let project = |event: &Event<B, U>| -> (coord: Coordinate)
+        ensures coord == event.coordinate(),
+    {
+        Coordinate {
+            system: event.system_time.0, lower: event.lower, upper: event.upper,
+            erase: event.op.erases_history(),
+        }
+    };
+    let ghost history = coordinates(rows@);
+    let winner = select(rows, valid, system, project, Ghost(history));
+    if let Some(event) = winner {
+        let ghost i = choose|i: int| wins(history, valid, system, i);
+        assert(event == &rows@[i]);
+        let document = event.op.document();
+        let answer = selected_receipt(&event.op, event.position, event.system_time);
+        assert(answer == event.presentation());
+        (document, answer)
+    } else {
+        (None, None)
+    }
+}
+
+pub(super) struct Recorded<R> {
+    pub(super) identity_matches: bool,
+    pub(super) position: u64,
+    pub(super) time: Timestamp,
+    pub(super) frameless: bool,
+    pub(super) undone: bool,
+    pub(super) intent: Option<[u8; 32]>,
+    pub(super) answer: R,
+}
+
+pub(super) enum Invalid {
     Identity,
     Origin,
 }
 
-spec fn expected<'a, R>(
+pub(super) open spec fn expected<'a, R>(
     version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
 ) -> Result<ReceiptStep<&'a R>, Invalid> {
     match version {
@@ -45,13 +120,40 @@ spec fn expected<'a, R>(
     }
 }
 
+pub(super) open spec fn expected_at<'a, R>(
+    version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
+    key_horizon: Option<Timestamp>, expiry: spec_fn(Timestamp) -> Option<Timestamp>,
+) -> Result<ReceiptStep<&'a R>, Invalid> {
+    let answer = expected(version, intent);
+    let expired = match version {
+        None => false,
+        Some(ReceiptVersion::Body { system_time, .. }) => expiry(system_time) is Some,
+        Some(ReceiptVersion::Redacted { system_time, .. }) => expiry(system_time) is Some,
+    };
+    if answer is Ok && key_horizon is None && expired {
+        Ok(ReceiptStep::KeyExpired)
+    } else {
+        answer
+    }
+}
+
+pub(super) open spec fn projects<G: Fn(Timestamp) -> Option<Timestamp>>(
+    expire: G, expiry: spec_fn(Timestamp) -> Option<Timestamp>,
+) -> bool {
+    &&& forall|t: Timestamp| #[trigger] call_requires(expire, (t,))
+    &&& forall|t: Timestamp, end: Option<Timestamp>| #[trigger] call_ensures(expire, (t,), end)
+        ==> end == expiry(t)
+}
+
 /// No comparison can turn an identity or origin failure into a vacancy.
 /// The returned reference is the original recorded answer, including a
 /// refusal. A redaction or an undo cannot supply that reference.
-fn deliver<'a, R>(
+fn deliver<'a, R, G: Fn(Timestamp) -> Option<Timestamp>>(
     version: Option<ReceiptVersion<&'a Recorded<R>>>, intent: [u8; 32],
+    key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
 ) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
-    ensures out == expected(version, intent),
+    requires projects(expire, expiry),
+    ensures out == expected_at(version, intent, key_horizon, expiry),
 {
     let decode = |row: &'a Recorded<R>| -> (out: Result<&'a Recorded<R>, Invalid>)
         ensures out == if row.identity_matches { Ok(row) } else { Err(Invalid::Identity) },
@@ -89,7 +191,23 @@ fn deliver<'a, R>(
             assert(decoded matches Retained::Body(cells) ==> masked == if cells.undone {
                 Retained::Redacted { position: cells.position, system_time: cells.time }
             } else { decoded });
-            Some(masked)
+            let recorded = |body: &&'a Recorded<R>| -> (out: Timestamp)
+                ensures out == body.time,
+            {
+                body.time
+            };
+            let current = masked.at_deadline(key_horizon, recorded, expire);
+            assert(masked matches Retained::Body(body) ==> current == if key_horizon is Some {
+                masked
+            } else {
+                match expiry(body.time) { Some(horizon) => Retained::Expired { horizon }, None => masked }
+            });
+            assert(masked matches Retained::Redacted { system_time, .. } ==> current == if key_horizon is Some {
+                masked
+            } else {
+                match expiry(system_time) { Some(horizon) => Retained::Expired { horizon }, None => masked }
+            });
+            Some(current)
         }
     };
     let borrowed = match &checked {
@@ -118,17 +236,19 @@ fn deliver<'a, R>(
     Ok(result)
 }
 
-fn retry_at<'a, R, U>(
+pub(super) fn retry_at<'a, R, U, G: Fn(Timestamp) -> Option<Timestamp>>(
     history: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+    key_horizon: Option<Timestamp>, expire: G, Ghost(expiry): Ghost<spec_fn(Timestamp) -> Option<Timestamp>>,
 ) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
+    requires projects(expire, expiry),
     ensures
         (out == Ok(ReceiptStep::Proceed)) <==> !(exists|i: int|
             #[trigger] wins(coordinates(history@), valid, system, i) && history@[i].occupied()),
         forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
-            out == expected(history@[i].presentation(), intent),
+            out == expected_at(history@[i].presentation(), intent, key_horizon, expiry),
 {
     let (_, version) = read(history, valid, system);
-    deliver(version, intent)
+    deliver(version, intent, key_horizon, expire, Ghost(expiry))
 }
 
 } // verus!

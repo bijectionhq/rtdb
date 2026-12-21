@@ -20,6 +20,7 @@ pub mod judge_step;
 mod retained;
 
 mod delivery;
+use delivery::{Event, coordinates, read};
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
@@ -93,81 +94,6 @@ proof fn unsigned_word_insufficient(rank: spec_fn(Option<i64>) -> nat)
     ensures rank(Some(i64::MAX)) > u64::MAX,
 {
     smallest_bucket(rank, i64::MAX);
-}
-
-struct Event<Body, Units> {
-    op: Operation<Body, Units>,
-    position: u64,
-    system_time: Timestamp,
-    lower: i64,
-    upper: i64,
-}
-
-impl<Body, Units> Event<Body, Units> {
-    spec fn coordinate(self) -> Coordinate {
-        Coordinate {
-            system: self.system_time.0,
-            lower: self.lower,
-            upper: self.upper,
-            erase: self.op is Erase,
-        }
-    }
-
-    spec fn occupied(self) -> bool {
-        self.op is Put || self.op is Redacted
-    }
-
-    spec fn presentation(&self) -> Option<ReceiptVersion<&Body>> {
-        match &self.op {
-            Operation::Put(cells) => Some(ReceiptVersion::Body {
-                cells, position: self.position, system_time: self.system_time,
-            }),
-            Operation::Redacted => Some(ReceiptVersion::Redacted {
-                position: self.position, system_time: self.system_time,
-            }),
-            _ => None,
-        }
-    }
-}
-
-spec fn coordinates<B, U>(rows: Seq<Event<B, U>>) -> Seq<Coordinate> {
-    rows.map_values(|e: Event<B, U>| e.coordinate())
-}
-
-/// One winner feeds both observers. The ordinary document projection
-/// cannot distinguish a redaction from absence. The receipt must.
-fn read<B, U>(
-    rows: &[Event<B, U>], valid: i64, system: Option<i64>,
-) -> (out: (Option<&B>, Option<ReceiptVersion<&B>>))
-    ensures
-        out.1 is Some <==> (exists|i: int|
-            #[trigger] wins(coordinates(rows@), valid, system, i) && rows@[i].occupied()),
-        out.0 is Some <==> (exists|i: int|
-            #[trigger] wins(coordinates(rows@), valid, system, i) && rows@[i].op is Put),
-        forall|i: int| #[trigger] wins(coordinates(rows@), valid, system, i)
-            ==> out.1 == rows@[i].presentation(),
-        out.1 matches Some(ReceiptVersion::Body { cells, .. }) ==> out.0 == Some(cells),
-{
-    let project = |event: &Event<B, U>| -> (coord: Coordinate)
-        ensures coord == event.coordinate(),
-    {
-        Coordinate {
-            system: event.system_time.0, lower: event.lower, upper: event.upper,
-            erase: event.op.erases_history(),
-        }
-    };
-    let ghost history = coordinates(rows@);
-    let winner = select(rows, valid, system, project, Ghost(history));
-    if let Some(event) = winner {
-        let ghost i = choose|i: int| wins(history, valid, system, i);
-        assert(event == &rows@[i]);
-        let document = event.op.document();
-        let answer = selected_receipt(&event.op, event.position, event.system_time);
-        assert(answer == event.presentation());
-        (document, answer)
-    } else {
-        (None, None)
-    }
 }
 
 /// In particular an older body cannot make a redacted answer comparable

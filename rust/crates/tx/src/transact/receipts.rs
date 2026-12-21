@@ -125,16 +125,11 @@ impl Retained<&StoredReceipt> {
     /// Bounded keys were judged before lookup. For perpetual keys a lapsed
     /// answer still occupies its slot, even after undo or erasure.
     pub(super) fn at_floor(self, key: &RetryIdentity, retention: std::time::Duration, witnessed: Option<Timestamp>) -> Self {
-        if key.horizon().is_some() { return self; }
-        let recorded = match &self {
-            Self::Expired { .. } => return self,
-            Self::Body(stored) => stored.receipt.system_time,
-            Self::Redacted { system_time, .. } => *system_time,
-        };
-        match super::adapter_resolve::expired_deadline(recorded, retention, witnessed) {
-            Some(horizon) => Self::Expired { horizon },
-            None => self,
-        }
+        self.at_deadline(
+            key.horizon(),
+            |stored| stored.receipt.system_time,
+            |time| super::adapter_resolve::expired_deadline(time, retention, witnessed),
+        )
     }
 }
 

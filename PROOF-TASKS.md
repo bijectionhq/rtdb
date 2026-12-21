@@ -2497,12 +2497,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Redacted receipt status discloses no outcome
 
-- status: todo
+- Partial production refinement with an explicit caller boundary.
 - The [receipt visibility proof](verification/verus/receipt_visibility/proof.rs) checks the shared production selection loop for arbitrary histories, both cuts and the exact stopping criterion under arbitrary older suffixes.
   The selected stored operation projects to the exact body or to a redacted occupancy retaining the original position and time. Ordinary reads return no document on a redaction.
   The checked event key preserves precedence for positioned events and unpositioned commits. Omitting the latter ordinal can swap a put with a redaction at equal time.
   The [delivery proof](verification/verus/receipt_visibility/delivery.rs) composes the selection with the production column and body maps, event origin check, restore mask and publication judge for a live adapter slot. Redaction and undo return the original position without the answer. A malformed address or mismatched origin cannot become a fresh decision.
-  The coordinate projection, physical source ordering, sorting implementation, body codec, retention and remaining answer sites are separate.
+  The [keeper composition](verification/rtdb/dependencies/receipt_lifetime/proof.rs) checks that same read after checkpoint reopening. A bounded key past its horizon answers identically over every possible stored row image. On an empty slot, any lower floor than the reclaimed horizon changes the comparison to `Proceed`.
+  A live bounded answer ignores adapter retention. The first lapsed perpetual answer stays occupied. Undo and physical redaction agree on both sides of the deadline.
+  The coordinate projection, physical ordering, body codec, restore membership, folded-time authenticity and remaining answer sites are separate.
 - files: `rust/crates/tx/src/transact/receipts.rs` (`StoredReceipt::{decide, compare}`, `anchored_tx_status`, `retry_publication`), `rust/crates/tx/src/transact/decide.rs`, `decide/{resolve,router}.rs`; `rust/crates/typed/src/judge/judge_step.rs` (`decide_receipt`, unchanged).
 - obligation: every retained-receipt answer is `decide_receipt` over the stored row (M6), and a `TxStatus` by key of a row without comparable body answers `RetryUnverifiable { position }`, never the recorded outcome. This retires `RTDB.Core.Resolve.erased_receipt_status_retains_outcome` as a production statement: restate it so `lookup` after `erase_redacts_receipt` yields position and unverifiability only, and instantiate `Cell/Receipts.a_repeated_request_answers_the_first_outcome` for the tx publication, resolution and router retries through `decide_receipt`.
 - maps-to: `spec/transaction.allium` one receipt rule and redacted TxStatus; 12-matrix M6 and M23 (answer half).

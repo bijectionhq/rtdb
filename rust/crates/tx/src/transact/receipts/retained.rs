@@ -22,6 +22,38 @@ pub(crate) enum Retained<T> {
 }
 
 impl<T> Retained<T> {
+    /// Only a perpetual key's answer follows the configured retention.
+    /// A redaction keeps the original clock and prior expiry is final.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            self matches Self::Body(b) ==> call_requires(recorded, (&b,)),
+            forall|t: Timestamp| #[trigger] call_requires(expired, (t,)),
+        ensures
+            key_horizon is Some || self is Expired ==> out == self,
+            self matches Self::Body(b) ==> key_horizon is None ==>
+                exists|time: Timestamp, end: Option<Timestamp>|
+                    call_ensures(recorded, (&b,), time)
+                    && #[trigger] call_ensures(expired, (time,), end)
+                    && out == match end { Some(horizon) => Self::Expired { horizon }, None => self },
+            self matches Self::Redacted { system_time, .. } ==> key_horizon is None ==>
+                exists|end: Option<Timestamp>| #[trigger] call_ensures(expired, (system_time,), end)
+                    && out == match end { Some(horizon) => Self::Expired { horizon }, None => self },
+    ))]
+    pub(super) fn at_deadline<F: Fn(&T) -> Timestamp, G: Fn(Timestamp) -> Option<Timestamp>>(
+        self, key_horizon: Option<Timestamp>, recorded: F, expired: G,
+    ) -> Self {
+        if key_horizon.is_some() { return self; }
+        let time = match &self {
+            Self::Expired { .. } => return self,
+            Self::Body(body) => recorded(body),
+            Self::Redacted { system_time, .. } => *system_time,
+        };
+        match expired(time) {
+            Some(horizon) => Self::Expired { horizon },
+            None => self,
+        }
+    }
+
     /// An in-place restore removes the answer while keeping the original
     /// recording coordinates. Prior redactions and expirations are final.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

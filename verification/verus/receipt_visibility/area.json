@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows. The publication judge compares the selected receipt after validation and restore. Redacted and restored bodies supply only the original position, while invalid addresses or coordinates cannot become a fresh decision. A first expiry is terminal. Adapter retention uses the recording time of either a body or a redaction and never overrides a live bounded identity.",
   "flags": [
     "--edition",
     "2024",
@@ -33,7 +33,6 @@
     "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs",
     "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
     "proof::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
-    "proof::read": "verification/verus/receipt_visibility/proof.rs",
     "proof::redaction_does_not_fall_through": "verification/verus/receipt_visibility/proof.rs",
     "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
     "proof::event_order::transaction_version": "rust/crates/value/src/time/event_order.rs",
@@ -50,7 +49,9 @@
     "proof::judge_step::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::judge_step::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
-    "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs"
+    "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::delivery::read": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::retained::Retained::at_deadline": "rust/crates/tx/src/transact/receipts/retained.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -508,6 +509,74 @@
         {
           "file": "rust/crates/tx/src/transact/receipts/retained.rs",
           "function": "publication",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_bounded": {
+      "defect": "A live bounded receipt is forced through adapter retention.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if key_horizon.is_some() { return self; }",
+          "replace": "if false { return self; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_lapse": {
+      "defect": "A perpetual receipt always retains its old answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "match expired(time) {\n            Some(horizon) => Self::Expired { horizon },",
+          "replace": "match expired(time) {\n            Some(_) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redaction_epoch": {
+      "defect": "A redacted receipt loses its recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Redacted { system_time, .. } => *system_time,",
+          "replace": "Self::Redacted { .. } => Timestamp(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_again": {
+      "defect": "Repeated expiry rewrites the original deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Expired { .. } => return self,",
+          "replace": "Self::Expired { .. } => return Self::Expired { horizon: Timestamp(0) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
           "category": "postcondition not satisfied"
         }
       ]

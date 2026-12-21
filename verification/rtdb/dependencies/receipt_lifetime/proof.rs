@@ -34,6 +34,42 @@ mod ledger;
 #[path = "../../../../rust/crates/reclaim/src/kernel_step.rs"]
 mod kernel_step;
 
+extern crate self as rtdb_format;
+extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_typed;
+
+mod persisted {
+    pub use crate::receipt::ReceiptVersion;
+}
+
+mod judge {
+    pub use crate::judge_step;
+}
+
+#[path = "../../../../rust/crates/tx/src/transact/receipts/retained.rs"]
+mod retained;
+
+#[path = "../../../../verification/verus/receipt_visibility/delivery.rs"]
+mod delivery;
+
+#[path = "../../../../rust/crates/fold-persisted/src/persisted/visible/receipt.rs"]
+mod receipt;
+
+#[path = "../../../../rust/crates/typed/src/judge/judge_step.rs"]
+pub mod judge_step;
+
+#[path = "../../../../rust/crates/fold-persisted/src/persisted/visible/selection.rs"]
+mod selection;
+
+#[path = "../../../../rust/crates/format/src/event/operation.rs"]
+mod event;
+
+use delivery::{coordinates, Event, Invalid, Recorded};
+use selection::{Coordinate, select, wins};
+use event::Operation;
+use judge_step::ReceiptStep;
+use receipt::{ReceiptVersion, selected_receipt};
+use retained::Retained;
 use timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -106,6 +142,121 @@ fn one_lapse(
     assert(lease == retry && retry == raw);
     assert(hold == if tombstone || destroyed || lease { None } else { Some(end.0) });
     assert(lease && use_now ==> (lower matches Some(lo) && upper.0 < lo.0));
+}
+
+/// The first branch precedes all decoding. A bounded key at the
+/// restored floor is settled even with an absent or malformed row.
+/// A perpetual slot never disappears when its answer lapses.
+fn retry_after_reopen<'a, R, U>(
+    key: &ledger::RetryIdentity, initial: Option<Timestamp>, span: (u64, u32),
+    history: &'a [Event<Recorded<R>, U>], valid: i64, system: Option<i64>, intent: [u8; 32],
+) -> (out: Result<ReceiptStep<&'a R>, Invalid>)
+    requires key.valid(),
+    ensures
+        ledger::reached(ledger::deadline(key.wire()), initial) ==> out == Ok(ReceiptStep::KeyExpired),
+        out == Ok(ReceiptStep::Proceed) <==>
+            !ledger::reached(ledger::deadline(key.wire()), initial)
+            && !(exists|i: int| #[trigger] wins(coordinates(history@), valid, system, i)
+                && history@[i].occupied()),
+        !ledger::reached(ledger::deadline(key.wire()), initial) ==>
+            forall|i: int| #[trigger] wins(coordinates(history@), valid, system, i) ==>
+                out == delivery::expected_at(history@[i].presentation(), intent,
+                    ledger::deadline(key.wire()), |time: Timestamp| deadline::due(time, span, initial)),
+{
+    let head = witness::HeadWitness(initial);
+    let restored = witness::reopened(head.persisted());
+    assert(restored.0 == initial);
+    let expiry = |time: Timestamp| -> (out: Option<Timestamp>)
+        ensures out == deadline::due(time, span, restored.0),
+    {
+        deadline::expired_deadline(time, span, restored.0)
+    };
+    if let Some(horizon) = key.expired_horizon(restored.0) {
+        let row: Retained<&'a Recorded<R>> = Retained::Expired { horizon };
+        let current = row.at_deadline(key.horizon(), |body: &&'a Recorded<R>| body.time, expiry);
+        assert(current == Retained::Expired { horizon });
+        let result = retained::publication(Some(current), intent, |body: &'a Recorded<R>| {
+            (body.intent, &body.answer)
+        });
+        return Ok(result);
+    }
+    let ghost projected = |time: Timestamp| deadline::due(time, span, initial);
+    assert(delivery::projects(expiry, projected));
+    delivery::retry_at(history, valid, system, intent, key.horizon(), expiry, Ghost(projected))
+}
+
+/// Once a bounded key expires, every row image gives the same answer,
+/// even a conflicting or absent body. Recovery must carry a floor that
+/// covers the planning witness. Planning time is not read on recovery.
+fn compacted_retry<'a, R, U>(
+    key: &ledger::RetryIdentity, planned: Timestamp, recovery: Option<Timestamp>, span: (u64, u32),
+    before: &'a [Event<Recorded<R>, U>], after: &'a [Event<Recorded<R>, U>],
+    valid: i64, system: Option<i64>, intent: [u8; 32],
+)
+    requires
+        key.valid(),
+        recovery matches Some(lo) && planned.0 <= lo.0,
+{
+    if ledger::expired(key.horizon(), Some(planned)) {
+        let first = retry_after_reopen(key, recovery, span, before, valid, system, intent);
+        let last = retry_after_reopen(key, recovery, span, after, valid, system, intent);
+        assert(first == last && last == Ok(ReceiptStep::KeyExpired));
+    }
+}
+
+/// Exact floor requirement for a particular reclaimed key. Every
+/// smaller floor, including silence, turns an empty slot into Proceed
+/// at this comparison step, even for zero retention.
+fn reclaimed_floor(
+    key: &ledger::RetryIdentity, restored: Option<Timestamp>, span: (u64, u32), intent: [u8; 32],
+)
+    requires key.valid(),
+{
+    if let Some(h) = key.horizon() {
+        let empty: [Event<Recorded<u64>, ()>; 0] = [];
+        let expected = retry_after_reopen(key, Some(h), span, &empty, 0, None, intent);
+        let actual = retry_after_reopen(key, restored, span, &empty, 0, None, intent);
+        assert(expected == Ok(ReceiptStep::KeyExpired));
+        assert(actual == expected <==> (restored matches Some(lo) && lo.0 >= h.0));
+        assert(actual != expected ==> actual == Ok(ReceiptStep::Proceed));
+    }
+}
+
+/// An undo and a physical redaction expose the same position until
+/// expiry. Neither a changed request nor retention can make a vacancy.
+fn one_decision<R>(
+    key: &ledger::RetryIdentity, floor: Option<Timestamp>, span: (u64, u32),
+    position: u64, time: Timestamp, answer: R, undone: bool,
+    intent: [u8; 32], requested: [u8; 32],
+)
+    requires key.valid(),
+{
+    let rows: [Event<Recorded<R>, ()>; 1] = [
+        Event {
+            op: Operation::Put(Recorded {
+                identity_matches: true, position, time, frameless: false, undone,
+                intent: Some(intent), answer,
+            }),
+            position, system_time: time, lower: i64::MIN, upper: i64::MAX,
+        },
+    ];
+    let redacted: [Event<Recorded<R>, ()>; 1] = [
+        Event { op: Operation::Redacted, position, system_time: time, lower: i64::MIN, upper: i64::MAX },
+    ];
+    let first = retry_after_reopen(key, floor, span, &rows, 0, None, requested);
+    let masked = retry_after_reopen(key, floor, span, &redacted, 0, None, requested);
+    assert(wins(coordinates(rows@), 0, None, 0));
+    assert(wins(coordinates(redacted@), 0, None, 0));
+    let ghost late = if ledger::deadline(key.wire()) is Some {
+        ledger::reached(ledger::deadline(key.wire()), floor)
+    } else {
+        deadline::due(time, span, floor) is Some
+    };
+    assert(masked == if late { Ok(ReceiptStep::KeyExpired) }
+        else { Ok(ReceiptStep::RetryUnverifiable { position }) });
+    assert(first == if late || undone { masked }
+        else if intent == requested { Ok(ReceiptStep::Replay(&answer)) }
+        else { Ok(ReceiptStep::KeyConflict) });
 }
 
 }

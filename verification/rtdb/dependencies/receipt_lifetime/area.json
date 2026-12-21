@@ -1,5 +1,5 @@
 {
-  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Duration projections, storage authenticity and witness validity are caller obligations.",
+  "summary": "Compose RTDB's deadline, checkpoint, compaction and reclamation rules with the actual Logkeeper grant and settlement at the shared Cargo and Lake revision. Replay the selected receipt through validation, undo, retention and intent comparison. Prove exact expiry after row reclamation. Time validity, duration projection, row ordering, body decoding and the authoritative restore spans remain caller obligations.",
   "flags": [
     "--edition",
     "2024",
@@ -23,13 +23,21 @@
     "rust/release/build.py",
     "rust/release/manifest.py",
     "rust/release/release_support.py",
-    "rust/release/upstream_evidence.py"
+    "rust/release/upstream_evidence.py",
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
   ],
   "required_functions": {
     "proof::tight_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::exact_clock_state": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::reopen_deadline": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::one_lapse": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::retry_after_reopen": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::compacted_retry": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::reclaimed_floor": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+    "proof::one_decision": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
     "proof::lease::Lease::pending_at": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
     "proof::lease::Lease::grant": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
     "proof::lease::Lease::usable": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
@@ -52,7 +60,25 @@
     "proof::deadline::before": "rust/crates/value/src/lapse/deadline.rs",
     "proof::deadline::expired_deadline": "rust/crates/value/src/lapse/deadline.rs",
     "proof::kernel_step::retention_hold_step": "rust/crates/reclaim/src/kernel_step.rs",
-    "proof::ledger::expired": "rust/crates/value/src/retry_identity/ledger.rs"
+    "proof::ledger::expired": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::ledger::RetryIdentity::expired_horizon": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::delivery::read": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::delivery::deliver": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::delivery::retry_at": "verification/verus/receipt_visibility/delivery.rs",
+    "proof::retained::Retained::as_ref": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::try_map": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::after_restore": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::Retained::at_deadline": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::origin_matches": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::from_read": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::retained::publication": "rust/crates/tx/src/transact/receipts/retained.rs",
+    "proof::selection::select": "rust/crates/fold-persisted/src/persisted/visible/selection.rs",
+    "proof::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
+    "proof::judge_step::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::judge_step::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
+    "proof::event::Operation::document": "rust/crates/format/src/event/operation.rs"
   },
   "controls": {
     "truncate": {
@@ -221,6 +247,108 @@
         {
           "file": "rust/crates/value/src/lapse/deadline.rs",
           "function": "lapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_bounded": {
+      "defect": "A live bounded receipt is forced through adapter retention.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if key_horizon.is_some() { return self; }",
+          "replace": "if false { return self; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_lapse": {
+      "defect": "A perpetual receipt always retains its old answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "match expired(time) {\n            Some(horizon) => Self::Expired { horizon },",
+          "replace": "match expired(time) {\n            Some(_) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redaction_epoch": {
+      "defect": "A redacted receipt loses its recorded time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Redacted { system_time, .. } => *system_time,",
+          "replace": "Self::Redacted { .. } => Timestamp(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expired_again": {
+      "defect": "Repeated expiry rewrites the original deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Expired { .. } => return self,",
+          "replace": "Self::Expired { .. } => return Self::Expired { horizon: Timestamp(0) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "function": "at_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_floor": {
+      "defect": "Recovery treats a bounded key as fresh after dropping its witness.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "key.expired_horizon(restored.0)",
+          "replace": "key.expired_horizon(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "retry_after_reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "override_horizon": {
+      "defect": "A still live bounded key acquires adapter retention.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "key.horizon(), expiry, Ghost(projected)",
+          "replace": "None, expiry, Ghost(projected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "retry_after_reopen",
           "category": "postcondition not satisfied"
         }
       ]
