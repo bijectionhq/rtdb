@@ -29,74 +29,8 @@ pub(crate) fn authenticate_frame(
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SealVerificationError {
-    BadSignature,
-    BadSpan,
-}
-
-/// A writer seal that verified under its segment's genesis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VerifiedSeal {
-    segment: SegmentId,
-    seal: BatchSeal,
-}
-
-/// A batch end with its chain digest, including the point before a segment's first batch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BatchEnd {
-    pub segment: SegmentId,
-    pub last: Lsn,
-    pub chain: Digest32,
-}
-
-impl VerifiedSeal {
-    pub fn verify(
-        genesis: &SegmentGenesis,
-        seal: &BatchSeal,
-    ) -> Result<Self, SealVerificationError> {
-        if !seal.verifies_batch(&genesis.header()) {
-            return Err(SealVerificationError::BadSignature);
-        }
-        if !seal.span_valid(genesis.base) || seal.last > genesis.last_allowed {
-            return Err(SealVerificationError::BadSpan);
-        }
-        Ok(Self {
-            segment: genesis.id(),
-            seal: *seal,
-        })
-    }
-
-    pub fn seal(&self) -> &BatchSeal {
-        &self.seal
-    }
-
-    /// Whether the writer had committed this seal's batch when it signed. A seal it sent with the batch's append
-    /// carries the commit before it; a later seal whose commit reaches the batch confirms it.
-    pub fn committed(&self) -> bool {
-        self.seal.commit >= self.seal.last
-    }
-
-    pub fn end(&self) -> BatchEnd {
-        BatchEnd {
-            segment: self.segment,
-            last: self.seal.last,
-            chain: self.seal.chain,
-        }
-    }
-
-    /// Whether this seal's batch holds the position `at`, so that it is the exact seal of a cut there.
-    pub fn holds(&self, at: Lsn) -> bool {
-        self.seal.holds(at)
-    }
-
-    /// Whether this seal and `other` cannot both lie on one history of their segment (Logkeeper's
-    /// `BatchSeal::equivocates`): one batch end under two spans, previous chains or chains, a batch that starts where
-    /// the other ends but names another chain there, or two overlapping batches.
-    pub fn equivocates_with(&self, other: &VerifiedSeal) -> bool {
-        self.segment == other.segment && self.seal.equivocates(&other.seal)
-    }
-}
+mod path;
+pub use path::{BatchEnd, SealVerificationError, VerifiedSeal};
 
 impl BatchEnd {
     /// The point before `genesis`'s first batch, which that batch's seal names as its `previous`.
@@ -107,31 +41,6 @@ impl BatchEnd {
             last: genesis.predecessor_end(),
             chain: chain_base(segment),
         }
-    }
-
-    /// Whether a path of verified seals from this point reaches `target` in the same segment.
-    /// The first seal starts at this point, and each later seal either links to or re-signs the preceding seal.
-    /// A re-signature preserves the batch's span, previous chain, end chain and plaintext root.
-    pub fn reaches(&self, path: &[VerifiedSeal], target: &BatchEnd) -> bool {
-        let mut at = *self;
-        let mut before: Option<&BatchSeal> = None;
-        for next in path {
-            let linked = match before {
-                Some(before) if next.seal.last == before.last => next.seal.reseals(before),
-                Some(before) => next.seal.links_onto(before),
-                None => {
-                    next.seal.previous_last == at.last
-                        && next.seal.previous == at.chain
-                        && next.seal.last > at.last
-                }
-            };
-            if next.segment != at.segment || !linked {
-                return false;
-            }
-            at = next.end();
-            before = Some(&next.seal);
-        }
-        at == *target
     }
 }
 
@@ -221,9 +130,9 @@ impl WriterSegment {
     }
 
     pub fn starts_with(&self, batch: &VerifiedBatch) -> bool {
-        batch.seal.segment == self.0.id()
+        batch.seal.segment_id() == self.0.id()
             && batch.previous_end() == self.before_first_batch()
-            && batch.seal.seal.previous == self.genesis_chain()
+            && batch.seal.seal().previous == self.genesis_chain()
     }
 
     /// Opens a receipt from a verified writer batch. Unlike a single-log
@@ -234,7 +143,7 @@ impl WriterSegment {
     ) -> Result<OpenedFrame, Invalid> {
         let seal = batch.seal.seal();
         let verified = open_receipt(
-            self.0.id().0, batch.seal.segment.0, header, index, siblings, Invalid::Seal, Invalid::Malformed,
+            self.0.id().0, batch.seal.segment_id().0, header, index, siblings, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
                 let header = FrameHeader::decode(bytes).ok()?;
                 let canonical = header.encode().ok()?;
@@ -261,16 +170,16 @@ impl VerifiedBatch {
         self.database
     }
     pub fn segment(&self) -> [u8; 16] {
-        self.seal.segment.0.to_be_bytes()
+        self.seal.segment_id().0.to_be_bytes()
     }
     pub fn end(&self) -> u64 {
-        self.seal.seal.last.0
+        self.seal.seal().last.0
     }
     pub fn chain(&self) -> [u8; 32] {
-        self.seal.seal.chain
+        self.seal.seal().chain
     }
     pub fn previous_end(&self) -> u64 {
-        self.seal.seal.previous_last.0
+        self.seal.seal().previous_last.0
     }
     pub fn committed(&self) -> bool {
         self.seal.committed()
@@ -279,17 +188,17 @@ impl VerifiedBatch {
         self.seal.holds(Lsn(position))
     }
     pub fn commits_through(&self, position: u64) -> bool {
-        self.holds(position) && Lsn(position) <= self.seal.seal.commit
+        self.holds(position) && Lsn(position) <= self.seal.seal().commit
     }
 
     pub fn signed_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::new();
-        self.seal.seal.put(&mut bytes);
+        self.seal.seal().put(&mut bytes);
         bytes
     }
 
     pub fn relation_to(&self, next: &Self) -> BatchRelation {
-        if self.seal.segment != next.seal.segment {
+        if self.seal.segment_id() != next.seal.segment_id() {
             return BatchRelation::Unproved;
         }
         let (before, after) = (self.seal.seal(), next.seal.seal());

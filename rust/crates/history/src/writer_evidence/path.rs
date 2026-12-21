@@ -1,0 +1,270 @@
+//! Writer evidence admitted under one header and one segment limit.
+
+#![allow(unexpected_cfgs)]
+
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
+#[cfg(not(verus_keep_ghost))]
+use logkeeper_contract::SegmentGenesis;
+#[cfg(verus_keep_ghost)]
+use logkeeper_contract::MAX_APPEND_RECORDS;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum SealVerificationError {
+    BadSignature,
+    BadSpan,
+}
+
+/// A writer seal that verified under its segment's genesis.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct VerifiedSeal {
+    segment: SegmentId,
+    seal: BatchSeal,
+}
+
+/// A batch end with its chain digest, including the point before a segment's first batch.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct BatchEnd {
+    pub segment: SegmentId,
+    pub last: Lsn,
+    pub chain: Digest32,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn spans(base: Lsn, limit: Lsn, seal: BatchSeal) -> bool {
+    &&& base.0 <= seal.previous_last.0 + 1
+    &&& seal.last.0 <= limit.0
+    &&& seal.last.0 <= seal.previous_last.0 + MAX_APPEND_RECORDS
+    &&& seal.previous_last.0 < seal.last.0 ||
+        seal.previous_last == seal.last && seal.last.0 + 1 == base.0
+}
+
+impl VerifiedSeal {
+    pub closed spec fn value(self) -> BatchSeal { self.seal }
+
+    pub closed spec fn tip(self) -> BatchEnd {
+        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
+    }
+}
+
+pub open spec fn step(start: BatchEnd, path: Seq<VerifiedSeal>, i: int) -> bool {
+    let next = path[i].value();
+    let prior = if i == 0 { start } else { path[i - 1].tip() };
+    &&& path[i].tip().segment == start.segment
+    &&& (next.previous_last == prior.last && next.previous == prior.chain && prior.last.0 < next.last.0)
+        || (i > 0 && {
+            let prev = path[i - 1].value();
+            &&& next.last == prev.last
+            &&& next.previous_last == prev.previous_last && next.previous == prev.previous
+            &&& next.chain == prev.chain && next.plain_root == prev.plain_root
+        })
+}
+
+pub open spec fn connects(start: BatchEnd, path: Seq<VerifiedSeal>, target: BatchEnd) -> bool {
+    &&& forall|i: int| 0 <= i < path.len() ==> #[trigger] step(start, path, i)
+    &&& target == (if path.len() == 0 { start } else { path.last().tip() })
+}
+
+// A held, nonempty batch can be replayed as the first edge from its
+// authenticated predecessor. Observe only path acceptance, not the
+// separate commit and signature observations of the receipt API.
+pub open spec fn from_held(held: VerifiedSeal, tail: Seq<VerifiedSeal>, target: BatchEnd) -> bool {
+    let start = BatchEnd {
+        segment: held.tip().segment, last: held.value().previous_last, chain: held.value().previous,
+    };
+    connects(start, seq![held] + tail, target)
+}
+
+pub open spec fn same_batch(a: VerifiedSeal, b: VerifiedSeal) -> bool {
+    &&& a.tip() == b.tip()
+    &&& a.value().previous_last == b.value().previous_last
+    &&& a.value().previous == b.value().previous
+    &&& a.value().plain_root == b.value().plain_root
+}
+
+proof fn same_answers(a: VerifiedSeal, b: VerifiedSeal, tail: Seq<VerifiedSeal>, target: BatchEnd)
+    requires same_batch(a, b), from_held(a, tail, target),
+    ensures from_held(b, tail, target),
+{
+    let start = BatchEnd { segment: a.segment, last: a.seal.previous_last, chain: a.seal.previous };
+    let p = seq![a] + tail;
+    let q = seq![b] + tail;
+    assert forall|i: int| 0 <= i < q.len() implies #[trigger] step(start, q, i) by {
+        assert(step(start, p, i));
+        if i > 0 { assert(p[i] == q[i]); }
+        if i > 1 { assert(p[i - 1] == q[i - 1]); }
+    }
+    assert(q.last().tip() == p.last().tip()) by {
+        if tail.len() > 0 { assert(q.last() == p.last()); }
+    }
+}
+
+// Necessity uses only legal evidence already in hand. Stop now to
+// observe the tip, then replay a itself to distinguish a changed batch.
+pub proof fn path_residual(a: VerifiedSeal, b: VerifiedSeal)
+    requires
+        a.value().previous_last.0 < a.value().last.0,
+        b.value().previous_last.0 < b.value().last.0,
+    ensures
+        same_batch(a, b) == (forall|tail: Seq<VerifiedSeal>, target: BatchEnd|
+            #[trigger] from_held(a, tail, target) == from_held(b, tail, target)),
+        same_batch(a, b) == (from_held(b, seq![], a.tip()) && from_held(b, seq![a], a.tip())),
+{
+    if same_batch(a, b) {
+        assert forall|tail: Seq<VerifiedSeal>, target: BatchEnd|
+            #[trigger] from_held(a, tail, target) == from_held(b, tail, target) by {
+            if from_held(a, tail, target) { same_answers(a, b, tail, target); }
+            if from_held(b, tail, target) { same_answers(b, a, tail, target); }
+        }
+    }
+    assert(from_held(a, seq![], a.tip()));
+    assert(from_held(a, seq![a], a.tip()));
+    if from_held(b, seq![], a.tip()) && from_held(b, seq![a], a.tip()) {
+        let start = BatchEnd { segment: b.segment, last: b.seal.previous_last, chain: b.seal.previous };
+        assert(step(start, seq![b] + seq![a], 1));
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl VerifiedSeal {
+    #[cfg(not(verus_keep_ghost))]
+    pub fn verify(genesis: &SegmentGenesis, seal: &BatchSeal) -> Result<Self, SealVerificationError> {
+        let header = genesis.header();
+        Self::checked(header.id(), header.base, header.last_allowed, seal, seal.verifies_batch(&header))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Ok) == (signed && spans(base, limit, *seal)),
+        out matches Ok(verified) ==> verified.segment == segment && verified.seal == *seal,
+        (out matches Err(SealVerificationError::BadSignature)) == !signed,
+        (out matches Err(SealVerificationError::BadSpan)) == (signed && !spans(base, limit, *seal)),
+    ))]
+    fn checked(
+        segment: SegmentId, base: Lsn, limit: Lsn, seal: &BatchSeal, signed: bool,
+    ) -> Result<Self, SealVerificationError> {
+        if !signed {
+            return Err(SealVerificationError::BadSignature);
+        }
+        if !seal.span_within(base, limit) {
+            return Err(SealVerificationError::BadSpan);
+        }
+        Ok(Self { segment, seal: *seal })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tip().segment))]
+    pub(super) fn segment_id(&self) -> SegmentId {
+        self.segment
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.value()))]
+    pub fn seal(&self) -> &BatchSeal {
+        &self.seal
+    }
+
+    /// Whether the writer had committed this seal's batch when it signed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.value().commit.0 >= self.value().last.0)
+    ))]
+    pub fn committed(&self) -> bool {
+        self.seal.commit.0 >= self.seal.last.0
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tip()))]
+    pub fn end(&self) -> BatchEnd {
+        BatchEnd { segment: self.segment, last: self.seal.last, chain: self.seal.chain }
+    }
+
+    /// Whether the batch holds the position `at`, so that it is the exact seal of a cut there.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.value().previous_last.0 < at.0 <= self.value().last.0)
+    ))]
+    pub fn holds(&self, at: Lsn) -> bool {
+        self.seal.holds(at)
+    }
+
+    /// Conflicting seals under the same segment include inconsistent re-signatures and overlapping batches.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.tip().segment == other.tip().segment && {
+            let a = self.value();
+            let b = other.value();
+            if a.last == b.last {
+                a.previous_last != b.previous_last || a.previous != b.previous
+                    || a.chain != b.chain || a.plain_root != b.plain_root
+            } else if b.previous_last == a.last {
+                b.previous != a.chain
+            } else if a.previous_last == b.last {
+                a.previous != b.chain
+            } else {
+                a.previous_last.0 < b.last.0 && b.previous_last.0 < a.last.0 &&
+                    a.previous_last.0 < a.last.0 && b.previous_last.0 < b.last.0
+            }
+        })
+    ))]
+    pub fn equivocates_with(&self, other: &VerifiedSeal) -> bool {
+        self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl BatchEnd {
+    /// The first seal must advance. Each later seal extends the previous batch or
+    /// re-signs exactly its span, previous chain, end chain and plaintext root.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == connects(*self, path@, *target),
+        final(inspected)@ <= path@.len(),
+        forall|i: int| 0 <= i < final(inspected)@ - 1 ==> #[trigger] step(*self, path@, i),
+        !out && final(inspected)@ < path@.len() ==>
+            final(inspected)@ > 0 && !step(*self, path@, final(inspected)@ - 1),
+        out ==> final(inspected)@ == path@.len(),
+    ))]
+    pub fn reaches(
+        &self, path: &[VerifiedSeal], target: &BatchEnd,
+        #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
+    ) -> bool {
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= path@.len(),
+                forall|j: int| 0 <= j < i ==> #[trigger] step(*self, path@, j),
+            decreases path@.len() - i,
+        ))]
+        while i < path.len() {
+            let next = &path[i];
+            let linked = if i == 0 {
+                next.seal.previous_last.0 == self.last.0
+                    && next.seal.previous == self.chain
+                    && next.seal.last.0 > self.last.0
+            } else {
+                let before = &path[i - 1].seal;
+                next.seal.reseals(before) || next.seal.links_onto(before)
+            };
+            if next.segment.0 != self.segment.0 || !linked {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    *inspected = Ghost(i as nat + 1);
+                    assert(!step(*self, path@, i as int));
+                }
+                return false;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if i == 0 { assert(next.seal.previous =~= self.chain); }
+                assert(step(*self, path@, i as int));
+            }
+            i += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { *inspected = Ghost(i as nat); }
+        let at = if i == 0 { *self } else { path[i - 1].end() };
+        let exact = at.segment.0 == target.segment.0 && at.last.0 == target.last.0 && at.chain == target.chain;
+        #[cfg(verus_keep_ghost)]
+        proof! { if exact { assert(at.chain =~= target.chain); } }
+        exact
+    }
+}

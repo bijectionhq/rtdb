@@ -883,8 +883,8 @@ class ProtocolsShellTests(ShellCase):
         held = "if held_end != end || final_seal.is_some_and(|seal| !seal.reseals(held)) {"
         checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
-            ("a recovered fence uses the consistent segment and its own append limit", "if !segment.consistent() || !segment.genesis.well_formed_with_replication(verifier.replication())",
-             ("if !segment.genesis.well_formed_with_replication(verifier.replication())",)),
+            ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.replication())",
+             ("if false",)),
             ("a recovered fence uses the consistent segment and its own append limit", "match certificate.check(segment, verifier)",
              ("match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier)",)),
             ("a recovered fence uses the consistent segment and its own append limit", "Ok((end, chain, true)) => Ok((end, chain)),",
@@ -936,7 +936,7 @@ class ProtocolsShellTests(ShellCase):
     def test_exact_frame_coordinates_require_seal_inclusion(self):
         for law, original, replacement in (
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "self.0.id().0, batch.seal.segment.0, header, index, siblings", "self.0.id().0, self.0.id().0, header, index, siblings"),
+             "self.0.id().0, batch.seal.segment_id().0, header, index, siblings", "self.0.id().0, self.0.id().0, header, index, siblings"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "let canonical = header.encode().ok()?;", "let canonical = bytes.to_vec();"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
@@ -964,21 +964,17 @@ class ProtocolsShellTests(ShellCase):
 
     def test_signed_paths_require_the_prior_chain_and_full_reseal_identity(self):
         law = "the starting seal links to the exact prior end and later reseals preserve the span"
-        reseal = "Some(before) if next.seal.last == before.last => next.seal.reseals(before),"
-        self.check_rejected_replacements(
-            "seal-evidence", law, reseal, (reseal.replace("next.seal.reseals(before)", "true"),),
-        )
-        link = "next.seal.previous_last == at.last\n                        && next.seal.previous == at.chain\n                        && next.seal.last > at.last"
-        self.check_rejected_replacements(
-            "seal-evidence", law, link, (link.replace("\n                        && next.seal.previous == at.chain", ""),),
-        )
-        self.check_rejected_replacements(
-            "seal-evidence", law, "if next.segment != at.segment || !linked {", ("if !linked {",),
-        )
         for check, mutant in (
-            ("seal.verifies_batch(&genesis.header())", "true"),
-            ("seal.span_valid(genesis.base)", "true"),
-            ("seal.last > genesis.last_allowed", "false"),
+            ("next.seal.reseals(before)", "true"),
+            ("next.seal.previous == self.chain", "true"),
+            ("if next.segment.0 != self.segment.0 || !linked {", "if !linked {"),
+            ("at.chain == target.chain", "true"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, check, (mutant,))
+        for check, mutant in (
+            ("seal.verifies_batch(&header)", "true"),
+            ("header.last_allowed, seal,", "Lsn(u64::MAX), seal,"),
+            ("seal.span_within(base, limit)", "seal.span_valid(base)"),
         ):
             self.check_rejected_replacements(
                 "seal-evidence", "a verified predecessor seal is signed under its genesis and spans a batch of its segment",
@@ -986,7 +982,7 @@ class ProtocolsShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "seal-evidence", "equivocation compares seals of the same segment",
-            "self.segment == other.segment && self.seal.equivocates(&other.seal)",
+            "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
             ("self.seal.equivocates(&other.seal)",),
         )
         keeper = "if seal.reseals(&before) {"

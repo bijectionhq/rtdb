@@ -1,5 +1,5 @@
 {
-  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external.",
+  "summary": "Check packet overlap against the selected Logkeeper expectation and re-signature operations. The ordered settlement loop rejects the first incompatible pair, retires outstanding predecessor paths at rolls and preserves the longer unspent suffix. The streaming selector refines the same history for every prefix. Each incoming link is charged once to a comparison, a roll or the final path on success. Compose the production selector and roll traversal from two verified replies. Handle identity, authentication, opening and custody projections and binding those operations to the asynchronous caller remain external. Writer seals use the selected keeper span and cutoff. Given the signed verdict, the path checker proves admission and refusal, exact endpoint equality, first mismatched link and the number of links visited. For nonempty batches, acceptance of every suffix and target requires exactly the batch span, segment, chains and plain root. Genesis extraction and signature verification stay external.",
   "flags": [
     "--edition",
     "2024",
@@ -36,7 +36,11 @@
     "rust/crates/log/src/segment_log.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/log/src/signed_time.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
+    "rust/crates/history/src/writer_evidence.rs",
+    "rust/crates/log/src/segment_continuity.rs",
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
   ],
   "required_functions": {
     "proof::handoff::receive": "verification/rtdb/dependencies/packet_cover/handoff.rs",
@@ -60,7 +64,22 @@
     "proof::cover::initial": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::prefix": "rust/crates/log/src/segment_log/cover.rs",
     "proof::cover::extend": "rust/crates/log/src/segment_log/cover.rs",
-    "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs"
+    "proof::cover::advance_index": "rust/crates/log/src/segment_log/cover.rs",
+    "proof::path::same_answers": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::path_residual": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::checked": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::segment_id": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::seal": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::committed": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::end": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::holds": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::VerifiedSeal::equivocates_with": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::path::BatchEnd::reaches": "rust/crates/history/src/writer_evidence/path.rs",
+    "proof::batch_wire::BatchSeal::span_valid": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::span_within": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::holds": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::equivocates": "verification/rtdb/dependencies/packet_cover/batch_seal.rs",
+    "proof::batch_wire::BatchSeal::links_onto": "verification/rtdb/dependencies/packet_cover/batch_seal.rs"
   },
   "controls": {
     "skip_older_path": {
@@ -409,6 +428,210 @@
         {
           "file": "rust/crates/log/src/segment_log/cover.rs",
           "function": "advance_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchecked_seal": {
+      "defect": "A bad signature reaches the span check.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "if !signed {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchecked_limit": {
+      "defect": "An otherwise valid span extends past the segment cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "!seal.span_within(base, limit)",
+          "replace": "!seal.span_valid(base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "strict_limit": {
+      "defect": "The last legal position is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "!seal.span_within(base, limit)",
+          "replace": "!seal.span_within(base, limit) || seal.last.0 == limit.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_commit": {
+      "defect": "An equal commit watermark is reported uncommitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "self.seal.commit.0 >= self.seal.last.0",
+          "replace": "self.seal.commit.0 > self.seal.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wild_equivocation": {
+      "defect": "Seals in different segments are compared for equivocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "self.segment.0 == other.segment.0 && self.seal.equivocates(&other.seal)",
+          "replace": "self.seal.equivocates(&other.seal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "equivocates_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_first_chain": {
+      "defect": "The first link accepts another predecessor chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "next.seal.previous == self.chain",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "reaches",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forged_reseal": {
+      "defect": "A re-signature under a different span or root is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "next.seal.reseals(before)",
+          "replace": "next.seal.last.0 == before.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "reaches",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "mixed_segment": {
+      "defect": "A later link changes the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "next.segment.0 != self.segment.0 || !linked",
+          "replace": "!linked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "reaches",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "wrong_target": {
+      "defect": "An unrelated target position with the same digest is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "at.last.0 == target.last.0 && at.chain == target.chain",
+          "replace": "at.chain == target.chain"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_path": {
+      "defect": "Accepted paths omit their final read charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "*inspected = Ghost(i as nat);",
+          "replace": "*inspected = Ghost(0nat);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tip_only": {
+      "defect": "A plain root is omitted from the proposed residual.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "&&& a.value().plain_root == b.value().plain_root",
+          "replace": "&&& true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "same_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "retain_commit": {
+      "defect": "Path acceptance wrongly requires the same commit marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "find": "&&& a.value().plain_root == b.value().plain_root",
+          "replace": "&&& a.value().plain_root == b.value().plain_root\n    &&& a.value().commit == b.value().commit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/writer_evidence/path.rs",
+          "function": "path_residual",
           "category": "postcondition not satisfied"
         }
       ]

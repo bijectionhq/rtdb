@@ -50,6 +50,8 @@ pub use witnessed_time::*;
 mod cover;
 #[path = "../../../../rust/crates/log/src/seat/selection.rs"]
 mod selection;
+#[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
+mod path;
 mod handoff;
 
 fn main() {}
