@@ -387,18 +387,24 @@ fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
     use rtdb_value::position::TxId;
 
     let key = |n| TransactionKey { tx_id: TxId(n), system_time: Timestamp(224) };
-    let mut live = LiveIndex::new(Some(key(64)), TrieConfig::default());
-    let empty = live.boundary().unwrap();
+    let base = LiveIndex::new(Some(key(64)), TrieConfig::default());
+    let empty = base.boundary().unwrap();
     assert_eq!(empty.through_tx(), None);
     assert_eq!(empty.replay(Some(64)), Err(BoundaryError::WrongVersion));
-    assert_eq!(live.boundary().unwrap().replay(None), Ok(None));
+    assert_eq!(base.boundary().unwrap().replay(None), Ok(None));
 
-    live.latest_completed_tx = Some(key(70));
+    let applied = |tx| base.apply(&StagedWrite::new(tx, Some(key(64)), BTreeMap::new()).unwrap()).unwrap();
+    let live = applied(key(70));
     let cut = live.boundary().unwrap();
     assert_eq!(cut.through_tx(), Some(70));
     assert_eq!(cut.replay(Some(70)), Ok(Some(key(70))));
     assert_eq!(live.boundary().unwrap().replay(None), Err(BoundaryError::WrongVersion));
     assert_eq!(live.boundary().unwrap().replay(Some(69)), Err(BoundaryError::WrongVersion));
+
+    let local = TransactionKey { system_time: Timestamp(225), ..key(70) };
+    let written = live.boundary().unwrap().through_tx();
+    assert_eq!(applied(local).boundary().unwrap().replay(written), Ok(Some(local)));
+    assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().unwrap().replay(None), Ok(None));
 
     let mut fresh = LiveIndex::new(None, TrieConfig::default());
     fresh.latest_completed_tx = Some(key(-1));

@@ -21,8 +21,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Some(p) if p >= position",
-          "replace": "Some(p) if p > position"
+          "find": "Some(p) if p.tx_id.0 >= key.tx_id.0",
+          "replace": "Some(p) if p.tx_id.0 > key.tx_id.0"
         }
       ],
       "expect": [
@@ -38,7 +38,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "if position < 0 {\n        return Err",
+          "find": "if key.tx_id.0 < 0 {\n        return Err",
           "replace": "if false {\n        return Err"
         }
       ],
@@ -55,14 +55,31 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "Some((v, _)) => Some(*v),",
-          "replace": "Some((v, _)) => None,"
+          "find": "Some(key) => Some(key.tx_id.0 as u64),",
+          "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "through_tx",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_local_key": {
+      "defect": "Discard the selected local transaction and its clock after a version match.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Ok(self.0)",
+          "replace": "Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "replay",
           "category": "postcondition not satisfied"
         }
       ]

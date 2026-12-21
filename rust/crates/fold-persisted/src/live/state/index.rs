@@ -216,11 +216,8 @@ impl LiveIndex {
     pub fn latest_completed_tx(&self) -> Option<TransactionKey> { self.latest_completed_tx }
 
     /// The same selection supplies the writer's cut and checks the replayed section.
-    pub fn boundary(&self) -> std::result::Result<crate::live::Boundary<TransactionKey>, crate::live::BoundaryError> {
-        crate::live::boundary::select(
-            self.flushed.map(|key| key.tx_id.0),
-            self.latest_completed_tx.map(|key| (key.tx_id.0, key)),
-        )
+    pub fn boundary(&self) -> std::result::Result<crate::live::Boundary, crate::live::BoundaryError> {
+        crate::live::boundary::select(self.flushed, self.latest_completed_tx)
     }
 
     pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {

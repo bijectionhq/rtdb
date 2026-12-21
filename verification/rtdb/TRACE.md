@@ -999,7 +999,10 @@ Only an unwritten segment continuing a sealed segment owes a boundary at the suc
 `NativeSegment.Opened.boundary` uses that result for two independently reached clocks with the same journal and absorbed version.
 `Opened.fromPackets` obtains the clock from predecessor packets at the History A offset, tracks the counted control and rules out a second boundary after a lost reply.
 `FrozenPredecessor.version_not_time` exhibits two reachable clocks that accept the same version but recover different times.
-The [production boundary proof](../verus/segment_boundary/laws.rs) covers selection, optional version comparison and local key recovery.
+The [production boundary proof](../verus/segment_boundary/laws.rs) imports the actual `TransactionKey`, `TxId` and `Timestamp` declarations.
+`select` compares the absorbed and latest transaction identifiers directly.
+`Boundary` stores only the selected key, so its projected version and local time cannot come from separate inputs.
+`transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.
 The Lean clock uses natural versions.
 The Rust selector also rejects an unabsorbed negative position.
 The projection still assumes the supplied predecessor packets, publication coverage and a separate recorded section.
