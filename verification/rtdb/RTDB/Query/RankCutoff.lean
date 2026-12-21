@@ -2126,4 +2126,104 @@ theorem selected_controls :
     issue 2 [] = some ([], none) ∧ issue 6 [] = none ∧
     issue 2 [2] ≠ issue 2 [1, 2] := by cbv <;> simp
 
+/-- A layout change may reorder resolved occurrences, including tied
+scores. Filtering by any full cursor preserves their multiplicities. -/
+theorem ranked_permutation (order : Order α) (image cursor : α → Nat)
+    (base side limit bytes : Nat) (after : Option α) (left right : List α)
+    (layout : left.Perm right) :
+    checkedRanked order image cursor base side limit bytes (afterPosition order after left) =
+      checkedRanked order image cursor base side limit bytes (afterPosition order after right) := by
+  have perm : (afterPosition order after left).Perm (afterPosition order after right) :=
+    layout.filter (fun hit => after.all (fun last => !order.le hit last))
+  have sorted : (afterPosition order after left).mergeSort order.le =
+      (afterPosition order after right).mergeSort order.le := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact (List.mergeSort_perm _ order.le).trans (perm.trans (List.mergeSort_perm _ order.le).symm)
+  simp only [checkedRanked, heap_frontier, sorted]
+
+/-- Count overflow needs one bit. Earlier byte overflow encounters the
+same first non-fitting row even if the remaining lengths differ. -/
+private theorem charged_frontier (image : α → Nat) (n b : Nat) (xs ys : List α)
+    (front : xs.take n = ys.take n) (more : n < xs.length ↔ n < ys.length) :
+    (chargedPrefix image n b xs).1 = (chargedPrefix image n b ys).1 ∧
+    (chargedPrefix image n b xs).2.isSome = (chargedPrefix image n b ys).2.isSome := by
+  induction n generalizing b xs ys with
+  | zero => cases xs <;> cases ys <;> simp [chargedPrefix] at more ⊢
+  | succ n ih =>
+    cases xs with
+    | nil => cases ys <;> simp [chargedPrefix] at front ⊢
+    | cons x xs =>
+      cases ys with
+      | nil => simp at front
+      | cons y ys =>
+        simp only [List.take_succ_cons, List.cons.injEq] at front
+        obtain ⟨same, rest⟩ := front
+        subst y
+        obtain ⟨rows, extra⟩ := ih (b - image x) xs ys rest (by simpa using more)
+        by_cases fits : image x ≤ b <;> simp [chargedPrefix, fits, rows, extra]
+
+/-- One successful exact page, after independent opening, scoring,
+residual selection and cursor exclusion at each endpoint.
+The count prefix can come from signed_text_prefix.
+Only boundary validity survives from the new excluded position.
+The encoder and charges are fixed, and the projection includes scores.
+The scope travels with the answer even on exhaustion. -/
+theorem ranked_frontier_delivery {Scope Value : Type} (order : Order α)
+    (image cursor : α → Nat) (base side limit bytes : Nat)
+    (encode : List α × Option α → List UInt8) (old now : List α)
+    (before current : Scope) (project replay : α → Value) (page : List α × Option α)
+    (sent : encodedPage encode bytes
+      (checkedRanked order image cursor base side limit bytes old) = some page)
+    (scope : before = current)
+    (front : (old.mergeSort order.le).take limit = (now.mergeSort order.le).take limit)
+    (more : limit < old.length ↔ limit < now.length)
+    (distinct : let kept := chargedPrefix image limit (bytes - base) (now.mergeSort order.le)
+                distinctFront order kept.1 kept.2 = true)
+    (values : ∀ x ∈ page.1, project x = replay x) :
+    encodedPage encode bytes (checkedRanked order image cursor base side limit bytes now) =
+      some page ∧
+    (before, page.1.map project, page.2) = (current, page.1.map replay, page.2) := by
+  refine ⟨?_, by rw [scope, List.map_congr_left values]⟩
+  obtain ⟨issued, wire⟩ := (encoded_delivery _ _ _ _).mp sent
+  refine (encoded_delivery _ _ _ _).mpr ⟨?_, wire⟩
+  obtain ⟨rows, extra⟩ := charged_frontier image limit (bytes - base)
+    (old.mergeSort order.le) (now.mergeSort order.le) front
+    (by rw [(List.mergeSort_perm old order.le).length_eq,
+      (List.mergeSort_perm now order.le).length_eq]; exact more)
+  have present (excluded : Option α) :
+      excluded.any (fun x => (none : Option α).all (order.le x)) = excluded.isSome := by
+    cases excluded <;> rfl
+  simp only [checkedRanked, heap_frontier] at issued ⊢
+  dsimp only at distinct
+  rw [if_pos distinct]
+  split at issued
+  · simpa only [finishCharged, present, rows, extra] using issued
+  · contradiction
+
+/-- After an equal-score insertion the first logical position survives
+but a second request at each respective ranking distinguishes them.
+A smaller IID wins outright. Losing the last outsider removes the cursor,
+and duplicating the boundary refuses before final trimming. -/
+theorem tied_ranked_changes :
+    let a := textKey 9 2 1 0 1 0
+    let b := textKey 9 4 1 0 1 0
+    let middle := textKey 9 3 1 0 1 0
+    let winner := textKey 9 1 1 0 1 0
+    let readAt := fun pos hits => checkedRanked hitOrder (fun _ => 1) (fun _ => 1) 0 0 1 2
+      (afterPosition hitOrder pos hits)
+    readAt none [b, a] = some ([a], some a) ∧
+    readAt none [middle, b, a] = some ([a], some a) ∧
+    readAt (some a) [b, a] = some ([b], none) ∧
+    readAt (some a) [middle, b, a] = some ([middle], some middle) ∧
+    readAt none [winner, b, a] = some ([winner], some winner) ∧
+    readAt none [a] = some ([a], none) ∧
+    readAt none [a, b, a] = none := by cbv
+
+#print axioms ranked_permutation
+#print axioms ranked_frontier_delivery
+#print axioms tied_ranked_changes
+
 end RTDB.Query

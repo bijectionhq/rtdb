@@ -791,6 +791,9 @@ entity TypedRead {
     -- An equal score alone is not a repeated position.
     -- Without a work stop a successful terminal page exhausts the eligible suffix.
     -- A continuing page without a work stop leaves a nonempty suffix strictly after its last hit.
+    -- For one such exact page under fixed charges and admitted scope, preserve the full positions through the count limit and whether a further hit exists.
+    -- After rechecking uniqueness through the first charged exclusion and preserving delivered projections, the identity of a count overflow hit need not agree.
+    -- This comparison neither replaces the pinned ranking on resumption nor releases the dependencies of examined rows.
     -- A continuation for the same database with a different cut or index generation returns RankedContinuationStale.
     -- Data Read checks an explicit exact selector against the ranked cursor before routing and carries that refusal with definite non-application.
     -- A cursor from another database or with mismatched query, overlay or ranking evidence is an invalid predicate.
