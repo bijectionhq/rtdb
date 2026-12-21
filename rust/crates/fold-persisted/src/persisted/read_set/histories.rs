@@ -82,7 +82,7 @@ pub async fn retained_table_history<T: Send>(
     }
     let mut puts = Vec::new();
     for mut events in rows.into_values() {
-        events.sort_by_key(|event| std::cmp::Reverse(visible::recency(event.header.system_from, event.header.position)));
+        events.sort_by_key(|event| std::cmp::Reverse(event.header.precedence()));
         puts.extend(events.into_iter().take_while(|event| event.header.op != EventOp::Erase).filter_map(|event| event.put));
     }
     Ok(puts)

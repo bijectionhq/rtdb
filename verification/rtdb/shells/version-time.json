@@ -200,7 +200,19 @@
     {
       "paths": ["rust/crates/value/src/time.rs"],
       "require": {
-        "positioned buckets start strictly above unpositioned commits": "(?s)let bucket = self\\.position\\.map_or\\(0, .*?i128::from\\(position\\.transaction\\.0\\) - i128::from\\(i64::MIN\\) \\+ 1.*?\\(self\\.system_from, \\(bucket, self\\.ordinal\\(\\)\\)\\)"
+        "positioned buckets start strictly above unpositioned commits": "(?s)pub fn precedence\\(self\\).*?self\\.version\\(\\)\\.precedence\\(\\).*?let position = self\\.position\\.map\\(\\|p\\| \\(p\\.transaction\\.0, p\\.ordinal\\)\\);\\s*event_order::precedence\\(self\\.system_from, position, self\\.commit_position\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/visible.rs"],
+      "require": {
+        "settled histories use full event precedence": "(?s)header\\.precedence\\(\\) > last\\.header\\(\\)\\.precedence\\(\\).*?let order = event\\.header\\(\\)\\.precedence\\(\\);\\s*let at = self\\.events\\.partition_point\\(\\|held\\| held\\.header\\(\\)\\.precedence\\(\\) >= order\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/reader.rs"],
+      "require": {
+        "retained event reads order by full event precedence": "fn newest_first\\(events: &mut \\[StoredEvent\\]\\) \\{\\s*events\\.sort_by_key\\(\\|event\\| std::cmp::Reverse\\(event\\.header\\(\\)\\.precedence\\(\\)\\)\\);"
       }
     },
     {

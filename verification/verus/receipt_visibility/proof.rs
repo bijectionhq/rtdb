@@ -6,6 +6,9 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
 
+#[path = "../../../rust/crates/value/src/time/event_order.rs"]
+mod event_order;
+
 #[path = "../../../rust/crates/format/src/event/operation.rs"]
 mod event;
 
@@ -22,6 +25,57 @@ use receipt::{ReceiptVersion, selected_receipt};
 use timestamp::Timestamp;
 
 verus! {
+
+/// Lexicographic order of the actual sort key.
+spec fn before(x: event_order::Key, y: event_order::Key) -> bool {
+    x.0.0 < y.0.0 || (x.0 == y.0 && (x.1.0 < y.1.0 || (x.1.0 == y.1.0 && x.1.1 < y.1.1)))
+}
+
+spec fn earlier(left: Option<(i64, u64)>, a: u32, right: Option<(i64, u64)>, b: u32) -> bool {
+    match (left, right) {
+        (None, None) => a < b,
+        (None, Some(_)) => true,
+        (Some(_), None) => false,
+        (Some((tx, i)), Some((ty, j))) => tx < ty || (tx == ty && i < j),
+    }
+}
+
+/// Different source coordinates collide only if they differ on the
+/// unused commit position of an already positioned event.
+fn order_embedding(
+    x: Timestamp, left: Option<(i64, u64)>, a: u32,
+    y: Timestamp, right: Option<(i64, u64)>, b: u32,
+) {
+    let first = event_order::precedence(x, left, a);
+    let second = event_order::precedence(y, right, b);
+    assert(before(first, second) <==> x.0 < y.0 || (x == y && earlier(left, a, right, b)));
+    assert(first == second <==> x == y && left == right && (left is Some || a == b));
+}
+
+/// With the unpositioned class below every signed transaction, no
+/// strictly increasing nonnegative numbering can use a smaller bucket.
+proof fn smallest_bucket(rank: spec_fn(Option<i64>) -> nat, tx: i64)
+    requires
+        rank(None) < rank(Some(i64::MIN)),
+        forall|a: i64, b: i64| a < b ==> #[trigger] rank(Some(a)) < #[trigger] rank(Some(b)),
+    ensures rank(Some(tx)) >= event_order::bucket(Some((tx, 0))),
+    decreases tx - i64::MIN,
+{
+    if tx > i64::MIN {
+        let prior = (tx - 1) as i64;
+        smallest_bucket(rank, prior);
+        assert(rank(Some(prior)) < rank(Some(tx)));
+    }
+}
+
+proof fn unsigned_word_insufficient(rank: spec_fn(Option<i64>) -> nat)
+    requires
+        rank(None) < rank(Some(i64::MIN)),
+        forall|a: i64, b: i64| a < b ==> #[trigger] rank(Some(a)) < #[trigger] rank(Some(b)),
+    ensures rank(Some(i64::MAX)) > u64::MAX,
+{
+    smallest_bucket(rank, i64::MAX);
+}
 
 struct Event<Body, Units> {
     op: Operation<Body, Units>,
@@ -113,6 +167,34 @@ fn redaction_does_not_fall_through<B>(body: B, position: u64, time: i64, at: i64
     assert(wins(coordinates(rows@), at, None, 0));
     assert(ordinary is None);
     assert(receipt == Some(ReceiptVersion::Redacted { position, system_time: Timestamp(time) }));
+}
+
+/// Dropping the commit position on unpositioned events makes the two
+/// orders tie, even though opposite orders disclose different answers.
+fn tied_unpositioned_events(time: Timestamp, a: u32, b: u32)
+    requires a < b,
+{
+    let older = event_order::precedence(time, None, a);
+    let newer = event_order::precedence(time, None, b);
+    assert(older.0 == newer.0 && older.1.0 == newer.1.0 && before(older, newer));
+    let put = || -> (row: Event<u64, ()>)
+        ensures row.op == Operation::<u64, ()>::Put(7), row.lower == 0, row.upper == 1,
+    {
+        Event { op: Operation::Put(7), position: 0, system_time: time, lower: 0, upper: 1 }
+    };
+    let redact = || -> (row: Event<u64, ()>)
+        ensures row.op is Redacted, row.lower == 0, row.upper == 1,
+    {
+        Event { op: Operation::Redacted, position: 0, system_time: time, lower: 0, upper: 1 }
+    };
+    let ordered = [redact(), put()];
+    let reversed = [put(), redact()];
+    let (fresh, hidden) = read(&ordered, 0, None);
+    let (stale, exposed) = read(&reversed, 0, None);
+    assert(wins(coordinates(ordered@), 0, None, 0));
+    assert(wins(coordinates(reversed@), 0, None, 0));
+    assert(fresh is None && hidden matches Some(ReceiptVersion::Redacted { .. }));
+    assert(stale == Some(&7u64) && exposed matches Some(ReceiptVersion::Body { .. }));
 }
 
 fn selected(rows: &[Coordinate], valid: i64, system: Option<i64>) -> (out: Option<&Coordinate>)

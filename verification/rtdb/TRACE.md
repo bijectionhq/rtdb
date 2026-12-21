@@ -785,7 +785,11 @@ For a supplied newest-first history it returns precisely the first covering even
 The [operation](../../rust/crates/format/src/event/operation.rs) and [receipt projection](../../rust/crates/fold-persisted/src/persisted/visible/receipt.rs) share the same winner.
 `read` recovers the exact selected body for a put and only the original position and recording time for a redacted receipt, while a delete answers neither observer.
 `redaction_does_not_fall_through` places an arbitrary older body under a redaction and proves that neither observer obtains it.
-The caller supplies the coordinates, event ordering, masking and cut. The proof does not establish that every physical reader supplied all relevant rows.
+The [event precedence key](../../rust/crates/value/src/time/event_order.rs) is shared by the read set, visible history, compaction and temporal resolver.
+`order_embedding` proves that its lexical order preserves system time, position presence, signed transaction and ordinal, using the commit position when a transaction position is absent.
+`smallest_bucket` derives the minimal nonnegative transaction rank under that ordering. `unsigned_word_insufficient` shows why a single unsigned 64-bit rank cannot also reserve a bucket for unpositioned commits.
+`tied_unpositioned_events` exhibits opposite document and occupancy answers when the commit order of two such rows is lost. This is a witness over input events to the reader.
+The caller supplies the coordinates, masking, order and cut. Checking the sort key does not establish the sort implementation or that every physical reader supplied all relevant rows.
 
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.

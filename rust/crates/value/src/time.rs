@@ -1,6 +1,8 @@
 use crate::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, interval_step, coord::Version};
 use serde::{Deserialize, Serialize};
 
+mod event_order;
+
 /// Exclusive log cutoff bound to the exact clock certificate that authorized it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimedLogCutoff {
@@ -137,10 +139,7 @@ impl EventHeader {
     /// Partition-local order. Reserve bucket zero for unpositioned commits.
     /// All 2^64 signed transaction IDs and all 2^64 ordinals remain distinct.
     pub fn precedence(self) -> (Timestamp, (u128, u64)) {
-        let bucket = self.position.map_or(0, |position| {
-            (i128::from(position.transaction.0) - i128::from(i64::MIN) + 1) as u128
-        });
-        (self.system_from, (bucket, self.ordinal()))
+        self.version().precedence()
     }
 
     /// Its order among the events of its system time.
@@ -170,15 +169,21 @@ pub struct RowVersion {
 }
 
 impl RowVersion {
+    fn precedence(self) -> (Timestamp, (u128, u64)) {
+        let position = self.position.map(|p| (p.transaction.0, p.ordinal));
+        event_order::precedence(self.system_from, position, self.commit_position)
+    }
+
     /// The transaction version, or zero when the source has no recorded transaction.
     pub fn transaction_version(self) -> Version {
-        self.position.and_then(|position| u64::try_from(position.transaction.0).ok()).map_or(Version(0), Version)
+        Version(event_order::transaction_version(self.position.map(|p| p.transaction.0)))
     }
 
     /// Its order among the events of its system time: the position's ordinal, or the commit position of an event
     /// written with none.
     pub fn ordinal(self) -> u64 {
-        self.position.map_or_else(|| u64::from(self.commit_position), |position| position.ordinal)
+        let (_, (_, ordinal)) = self.precedence();
+        ordinal
     }
 }
 

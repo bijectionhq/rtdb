@@ -37,6 +37,9 @@
 -- A missing code, dangling escape or unavailable cell invalidates the whole accelerated mask even after a decisive comparison.
 -- The ordinary gather and bound evaluator then determine the answer or refusal, without reviving shadowed or deleted puts.
 -- At every retained cut the point index and ordered row scan expose the same event history, including deletes and purged slots.
+-- At equal system times, every positioned event follows every unpositioned commit.
+-- Positioned events order by signed transaction and ordinal, unpositioned events by commit position.
+-- The same precedence selects a receipt, settles a visible history and orders a retained scan.
 -- A replacement publishes one complete slot sequence under the full place and id in both indexes.
 -- Splitting a bucket changes no retained cut, and a hash match alone never identifies a row.
 -- Within one admitted place and allocation a rebuild may reorder different ids while preserving the ordered events of each id.

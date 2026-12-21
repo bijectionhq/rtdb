@@ -9,7 +9,7 @@
 use std::borrow::Borrow;
 
 use rtdb_format::event::StoredEvent;
-use rtdb_value::time::{EventHeader, EventOp, EventPosition, Interval};
+use rtdb_value::time::{EventHeader, EventOp, Interval};
 use rtdb_value::timestamp::Timestamp;
 
 mod receipt;
@@ -35,19 +35,6 @@ pub fn selected_event<E: Borrow<StoredEvent>>(
         }
     })?;
     Some(winner.borrow())
-}
-
-/// The order of versions within one key's history: by system time, then by the position that wrote them.
-pub(super) fn recency(system_from: Timestamp, position: Option<EventPosition>) -> (Timestamp, Option<(i64, u64)>) {
-    (system_from, position.map(|position| (position.transaction.0, position.ordinal)))
-}
-
-fn header_recency(header: &EventHeader) -> (Timestamp, Option<(i64, u64)>) {
-    recency(header.system_from, header.position)
-}
-
-fn event_recency(event: &impl HistoryEvent) -> (Timestamp, Option<(i64, u64)>) {
-    header_recency(&event.header())
 }
 
 pub(super) trait HistoryEvent {
@@ -125,13 +112,13 @@ impl<E: HistoryEvent> VisibleHistory<E> {
     /// after, only one newer than the version that settled it. A closure read takes no version offered by recency.
     pub(super) fn wants(&self, header: &EventHeader) -> bool {
         if self.closure { return false; }
-        !self.settled || self.events.last().is_none_or(|last| header_recency(header) > event_recency(last))
+        !self.settled || self.events.last().is_none_or(|last| header.precedence() > last.header().precedence())
     }
 
     /// Places `event`, which [`Self::wants`], among the held versions, and drops every version it leaves superseded.
     pub(super) fn insert(&mut self, event: E) {
-        let order = event_recency(&event);
-        let at = self.events.partition_point(|held| event_recency(held) >= order);
+        let order = event.header().precedence();
+        let at = self.events.partition_point(|held| held.header().precedence() >= order);
         self.events.insert(at, event);
         self.settle();
     }
@@ -214,7 +201,7 @@ fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
 mod tests {
     use std::borrow::Cow;
     use rtdb_format::event::StoredOperation;
-    use rtdb_value::{id::Iid, position::TxId};
+    use rtdb_value::{id::Iid, position::TxId, time::EventPosition};
 
     use super::*;
 
@@ -234,6 +221,14 @@ mod tests {
     const ALWAYS: (i64, i64) = (i64::MIN, i64::MAX);
 
     #[test]
+    fn a_later_commit_position_can_displace_a_settled_unpositioned_put() {
+        let earlier = StoredEvent { position: None, commit_position: 1, ..put(4, ALWAYS) };
+        let later = StoredEvent { commit_position: 2, operation: StoredOperation::Redacted, ..earlier.clone() };
+        assert_eq!(visible([earlier.clone(), later.clone()]), vec![later.clone()]);
+        assert_eq!(visible([later.clone(), earlier]), vec![later]);
+    }
+
+    #[test]
     fn a_cut_selects_occupancy_before_the_reader_projects_its_answer() {
         let rows = [
             event(9, (2, 4), StoredOperation::Redacted),
@@ -251,7 +246,7 @@ mod tests {
 
     /// What the seek returned before: every version, newest first.
     fn retained(mut events: Vec<StoredEvent>) -> Vec<StoredEvent> {
-        events.sort_by(|left, right| event_recency(right).cmp(&event_recency(left)));
+        events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
         events
     }
 

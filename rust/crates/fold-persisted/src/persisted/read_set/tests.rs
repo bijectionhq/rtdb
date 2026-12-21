@@ -446,6 +446,17 @@ fn a_receipt_is_resolved_at_the_new_cut_even_without_another_write_of_its_key() 
 }
 
 #[test]
+fn receipt_order_at_a_tied_unpositioned_time_is_independent_of_the_source_order() {
+    let earlier = put(1, 4, (0, i64::MAX), StructFields::from([("receipt".into(), Value::I64(1))]));
+    let later = StoredEvent { commit_position: u32::MAX, operation: StoredOperation::Redacted, ..earlier.clone() };
+    for mut events in [vec![earlier.clone(), later.clone()], vec![later.clone(), earlier.clone()]] {
+        reader::newest_first(&mut events);
+        let read = ReceiptRead { iid: earlier.iid, events, at: Timestamp(4) };
+        assert_eq!(read.visible(), Some(ReceiptVersion::Redacted { position: 0, system_time: Timestamp(4) }));
+    }
+}
+
+#[test]
 fn a_redacted_receipt_occupies_its_key_and_shows_no_body() {
     let anchor = rtdb_value::id::Place::Home;
     let key = b"retry";

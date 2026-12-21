@@ -1325,7 +1325,7 @@ impl<'a> Reader<'a> {
                 }
             }
             headers.sort_by(|(left, _), (right, _)| {
-                visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                right.precedence().cmp(&left.precedence())
             });
             let newest_first: Vec<_> = headers.iter().map(|(header, _)| *header).collect();
             Ok(history.live_closure(&newest_first).map(|kept| {
@@ -1340,7 +1340,7 @@ impl<'a> Reader<'a> {
                     .map(|(ordinal, source)| source.map(|(header, row)| (header, row, ordinal)))
                     .collect::<Result<Vec<_>>>()?;
                 located.sort_by(|(left, ..), (right, ..)| {
-                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                    right.precedence().cmp(&left.precedence())
                 });
                 for (header, row, ordinal) in located {
                     if live_closures[index].as_ref().is_some_and(|kept| !kept.contains(&(segment_at, ordinal))) { continue; }
@@ -1400,7 +1400,7 @@ impl<'a> Reader<'a> {
             }
             decoded.insert((trie, page), events.len() as u64);
             let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
-            held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+            held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
             let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
             for (index, row, header) in held {
                 if !histories[index].wants(&header) { continue; }
@@ -1445,10 +1445,7 @@ impl<'a> Reader<'a> {
             }
             // Each slice crossing an edge of the window: the pages that could hold a nearer newer bound, nearest first.
             loop {
-                collected.sort_by_key(|event| {
-                    let header = event.header();
-                    std::cmp::Reverse(visible::recency(header.system_from, header.position))
-                });
+                collected.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
                 let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
                 let index_of = visible::HeadersByValid(&headers);
                 let (_, edges) = rtdb_typed::changes::window_edges(&index_of, from, to);
@@ -1533,7 +1530,7 @@ impl<'a> Reader<'a> {
                     live_versions = live_versions.saturating_add(1);
                 }
                 located.sort_by(|(left, _), (right, _)| {
-                    visible::recency(right.system_from, right.position).cmp(&visible::recency(left.system_from, left.position))
+                    right.precedence().cmp(&left.precedence())
                 });
                 for (header, row) in located {
                     if !admitted(header) || !histories[index].wants(&header) { continue; }
@@ -1613,7 +1610,7 @@ impl<'a> Reader<'a> {
                 // An earlier result may have settled this page while it was in flight.
                 if !needs_history_page(iids, &histories, bounds, newest) { continue; }
                 let mut held = collect_matching_page_rows(tries[trie], &events, iids_sorted, iids, bounds, &admitted)?;
-                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(visible::recency(header.system_from, header.position)));
+                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
                 let mut page_leaves: Option<Vec<rtdb_history::merkle::Hash>> = None;
                 for (index, row, header) in held {
                     if !histories[index].wants(&header) { continue; }
@@ -1790,8 +1787,7 @@ pub(super) fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Re
 }
 
 pub(super) fn newest_first(events: &mut [StoredEvent]) {
-    let order = |event: &StoredEvent| visible::recency(event.system_from, event.position);
-    events.sort_by(|left, right| order(right).cmp(&order(left)));
+    events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
 }
 
 /// Which versions of each key a seek resolves.
@@ -1940,10 +1936,7 @@ impl<E: HistoryEvent> SoughtHistory<E> {
     pub(super) fn into_events(self) -> Vec<E> {
         match self {
             Self::Retained(mut events) => {
-                events.sort_by_key(|event| {
-                    let header = event.header();
-                    std::cmp::Reverse(visible::recency(header.system_from, header.position))
-                });
+                events.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));
                 events
             }
             Self::Visible(history) => history.into_events(),

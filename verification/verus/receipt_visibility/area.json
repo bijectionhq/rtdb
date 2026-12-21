@@ -1,5 +1,5 @@
 {
-  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction.",
+  "summary": "At the chosen system cut the first covering row ahead of an active erase wins. A covering row, an active erase or an unrepresentable upper endpoint settles all possible older suffixes. The actual stored operation and receipt projection recover the selected position, system time and present body, preserving occupancy after redaction. The event precedence key preserves signed transactions and full-width ordinals, including the commit order of unpositioned rows.",
   "flags": [
     "--edition",
     "2024",
@@ -16,7 +16,10 @@
     "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
     "rust/crates/tx/src/transact/adapter_resolve/erasure.rs",
     "rust/crates/format/src/event.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set.rs"
+    "rust/crates/fold-persisted/src/persisted/read_set.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/histories.rs",
+    "rust/crates/value/src/time.rs"
   ],
   "required_functions": {
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
@@ -29,7 +32,13 @@
     "proof::event::Operation::erases_history": "rust/crates/format/src/event/operation.rs",
     "proof::receipt::selected_receipt": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
     "proof::read": "verification/verus/receipt_visibility/proof.rs",
-    "proof::redaction_does_not_fall_through": "verification/verus/receipt_visibility/proof.rs"
+    "proof::redaction_does_not_fall_through": "verification/verus/receipt_visibility/proof.rs",
+    "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
+    "proof::event_order::transaction_version": "rust/crates/value/src/time/event_order.rs",
+    "proof::order_embedding": "verification/verus/receipt_visibility/proof.rs",
+    "proof::smallest_bucket": "verification/verus/receipt_visibility/proof.rs",
+    "proof::unsigned_word_insufficient": "verification/verus/receipt_visibility/proof.rs",
+    "proof::tied_unpositioned_events": "verification/verus/receipt_visibility/proof.rs"
   },
   "controls": {
     "drop_same_cut": {
@@ -232,6 +241,91 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
           "function": "selected_receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_commit_order": {
+      "defect": "Unpositioned commits at a time all tie.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "None => (0, commit as u64)",
+          "replace": "None => (0, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "minimum_tx_collision": {
+      "defect": "The minimum signed transaction shares bucket zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "i64::MIN as i128 + 1",
+          "replace": "i64::MIN as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "positioned_uses_commit": {
+      "defect": "A positioned event loses its full-width ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "(bucket, ordinal)",
+          "replace": "(bucket, commit as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "precedence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_as_version": {
+      "defect": "An unrecorded negative transaction becomes a large receipt position.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "Some(t) if t >= 0 => t as u64",
+          "replace": "Some(t) => t as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "transaction_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prefix_only_version": {
+      "defect": "A positive transaction is truncated to 32 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "find": "Some(t) if t >= 0 => t as u64",
+          "replace": "Some(t) if t >= 0 => t as u32 as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time/event_order.rs",
+          "function": "transaction_version",
           "category": "postcondition not satisfied"
         }
       ]
