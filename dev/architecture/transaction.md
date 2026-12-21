@@ -96,6 +96,11 @@ A fence-only no-op carries the committed cut and fence values without allocating
 The embedded database is a Passive Object that owns its current state, receipts, retained history, fork and restore state and family erase ledger.
 Its submit methods complete on the caller's task and use the caller's supplied time.
 The embedded submission module reads a retained receipt under the family erase lock and calls the same SubmitJudge::compare_receipt as the hosted retry adapter.
+The passive judge compares all 32 ordered bytes of the requested fingerprint against the retained body, stopping at the first difference.
+Native receipt lookup uses the same comparison directly.
+Publish supplies the retained publication intent instead, so an inline body with no intent conflicts even when its fingerprint equals the requested intent.
+The Verus boundary starts at these operands and the recorded value.
+Slot selection, retention, decoding, canonical request construction, digest collision resistance and durable ordering remain separate obligations.
 Only a vacant slot proceeds to reservation admission, family reflection and fresh predecessor validation.
 The embedded read module captures the closed units and grouped carries under one family ledger lock.
 

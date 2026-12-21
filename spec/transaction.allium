@@ -678,7 +678,10 @@ entity KeyedAttempt {
     adapter_lapsed: Boolean
     retained_receipt: Boolean
     comparable: Boolean
-    fingerprint_matches: Boolean
+    -- Submit and native retries compare fingerprints, Publish compares intent.
+    -- A comparable inline body has no Publish intent and conflicts even with an all-zero requested intent.
+    retained_commitment: Bytes?
+    requested_commitment: Bytes
     replayed: Boolean
     fresh_checks_run: Boolean
     turn_spent: Boolean
@@ -690,12 +693,20 @@ rule ReplayRetainedReceiptBeforeFreshAdmission {
     -- Database identity, principal partition and erasure visibility still govern access to that receipt.
     -- Fresh checks are the current fence incarnation and enrollment, serving scope, authority, generation and reservation ticket admission.
     when: KeyedAttemptOrdered(attempt)
-    requires: not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.fingerprint_matches
+    requires: not attempt.horizon_reached and not attempt.adapter_lapsed and attempt.retained_receipt and attempt.comparable and attempt.retained_commitment == attempt.requested_commitment
     ensures:
         attempt.replayed = true
         attempt.fresh_checks_run = false
         attempt.turn_spent = false
         attempt.position_assigned = false
+}
+
+invariant ReplayRequiresTheRetainedCommitment {
+    for attempt in KeyedAttempt:
+        attempt.replayed implies
+            attempt.retained_receipt and attempt.comparable
+            and attempt.retained_commitment != null
+            and attempt.retained_commitment == attempt.requested_commitment
 }
 
 -- A principal and the tagged ticket derive separate Submit and Publish keys.

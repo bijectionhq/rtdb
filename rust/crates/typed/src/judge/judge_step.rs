@@ -66,14 +66,21 @@ pub open spec fn within_verdict(within: Option<WindowBounds>, assigned: i64) -> 
     }
 }
 
+pub open spec fn agrees(retained: Option<[u8; 32]>, requested: [u8; 32]) -> bool {
+    match retained {
+        None => false,
+        Some(bytes) => forall|i: int| 0 <= i < 32 ==> #[trigger] bytes@[i] == requested@[i],
+    }
+}
+
 /// The single receipt rule over `(principal, retry_key)`.
 pub open spec fn receipt_rule<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
     match receipt {
         ReceiptState::Absent => ReceiptStep::Proceed,
         ReceiptState::Redacted { position } => ReceiptStep::RetryUnverifiable { position },
         ReceiptState::Expired => ReceiptStep::KeyExpired,
-        ReceiptState::Comparable { fingerprint_matches, recorded } =>
-            if fingerprint_matches { ReceiptStep::Replay(recorded) } else { ReceiptStep::KeyConflict },
+        ReceiptState::Comparable { retained, requested, recorded } =>
+            if agrees(retained, requested) { ReceiptStep::Replay(recorded) } else { ReceiptStep::KeyConflict },
     }
 }
 
@@ -238,7 +245,8 @@ pub enum ReceiptState<R> {
     Absent,
     Redacted { position: u64 },
     Expired,
-    Comparable { fingerprint_matches: bool, recorded: R },
+    /// An inline receipt has no retained Publish intent, but still occupies its slot.
+    Comparable { retained: Option<[u8; 32]>, requested: [u8; 32], recorded: R },
 }
 
 /// Decision of the single receipt rule over `(principal, retry_key)`.
@@ -251,6 +259,31 @@ pub enum ReceiptStep<R> {
     KeyConflict,
 }
 
+/// Compare the ordered commitment bytes of a retained body, including the final byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == agrees(retained, requested),
+))]
+pub fn same_commitment(retained: Option<[u8; 32]>, requested: [u8; 32]) -> bool {
+    let bytes = match retained {
+        Some(bytes) => bytes,
+        None => return false,
+    };
+    let mut index: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
+        retained == Some(bytes),
+        index <= 32,
+        forall|i: int| 0 <= i < index ==> #[trigger] bytes@[i] == requested@[i],
+        decreases 32 - index,
+    ))]
+    while index < 32 {
+        if bytes[index] != requested[index] {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
 /// Applies the single receipt rule over `(principal, retry_key)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == receipt_rule(receipt),
@@ -261,10 +294,11 @@ pub fn decide_receipt<R>(receipt: ReceiptState<R>) -> ReceiptStep<R> {
         ReceiptState::Redacted { position } => ReceiptStep::RetryUnverifiable { position },
         ReceiptState::Expired => ReceiptStep::KeyExpired,
         ReceiptState::Comparable {
-            fingerprint_matches,
+            retained,
+            requested,
             recorded,
         } => {
-            if fingerprint_matches {
+            if same_commitment(retained, requested) {
                 ReceiptStep::Replay(recorded)
             } else {
                 ReceiptStep::KeyConflict
@@ -525,14 +559,16 @@ mod tests {
         );
         assert_eq!(
             decide_receipt(ReceiptState::Comparable {
-                fingerprint_matches: true,
+                retained: Some([1; 32]),
+                requested: [1; 32],
                 recorded: 42u32,
             }),
             ReceiptStep::Replay(42)
         );
         assert_eq!(
             decide_receipt(ReceiptState::Comparable {
-                fingerprint_matches: false,
+                retained: Some([1; 32]),
+                requested: [2; 32],
                 recorded: 42u32,
             }),
             ReceiptStep::KeyConflict

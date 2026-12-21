@@ -93,12 +93,8 @@ impl StoredReceipt {
     }
 
     /// Compare only a body that survived the caller's retention policy.
-    pub(super) fn compare(&self, wanted: [u8; 32]) -> Result<bool> {
-        match decide_receipt(ReceiptState::Comparable { fingerprint_matches: self.fingerprint == wanted, recorded: () }) {
-            ReceiptStep::Replay(()) => Ok(true),
-            ReceiptStep::KeyConflict => Ok(false),
-            ReceiptStep::RetryUnverifiable { .. } | ReceiptStep::Proceed | ReceiptStep::KeyExpired => Err(invalid_record()),
-        }
+    pub(super) fn compare(&self, wanted: [u8; 32]) -> bool {
+        rtdb_typed::judge::judge_step::same_commitment(Some(self.fingerprint), wanted)
     }
 }
 
@@ -315,7 +311,7 @@ pub(super) fn publication_step(row: Option<Retained<&StoredReceipt>>, intent: [u
     decide_receipt(match row {
         None => ReceiptState::Absent,
         Some(Retained::Body(stored)) => ReceiptState::Comparable {
-            fingerprint_matches: stored.publication_intent == Some(intent), recorded: &stored.receipt,
+            retained: stored.publication_intent, requested: intent, recorded: &stored.receipt,
         },
         Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },
         Some(Retained::Expired { .. }) => ReceiptState::Expired,
@@ -426,7 +422,7 @@ impl TransactState {
                     let meta = &self.head().meta;
                     let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
                     let stored = retained.as_ref().at_floor(key, retention, meta.effective_retry_floor()).body()?;
-                    if !stored.compare(fingerprint)? || (stored.receipt.adapter.is_none() && retired_sources_evidence(&stored.receipt).is_none()) {
+                    if !stored.compare(fingerprint) || (stored.receipt.adapter.is_none() && retired_sources_evidence(&stored.receipt).is_none()) {
                         return Err(conflicting_key());
                     }
                     stored
@@ -519,7 +515,7 @@ impl TransactState {
                 ).map(|receipt| Some(RetryVerdict::Replay(receipt)));
             }
             let stored = retained.body()?;
-            if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {
+            if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
                 return Ok(Some(RetryVerdict::KeyConflict(stored.receipt)));
             }
             Ok(Some(RetryVerdict::Replay(replay(&stored.receipt))))

@@ -63,7 +63,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some(retained) = stored {
         // A redacted receipt still occupies the key: the request is unverifiable at its position, never executed again.
         let stored = retained.body()?;
-        if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {
+        if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {
             return Err(super::receipts::conflicting_key());
         }
         return Ok(Decision::Answer(replay(&stored.receipt)));

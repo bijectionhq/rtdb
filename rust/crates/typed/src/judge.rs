@@ -2093,7 +2093,8 @@ impl SubmitJudge {
                 fingerprint: original,
                 recorded,
             }) => judge_step::ReceiptState::Comparable {
-                fingerprint_matches: original == fingerprint()?,
+                retained: Some(original),
+                requested: fingerprint()?,
                 recorded,
             },
         };

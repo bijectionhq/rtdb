@@ -27,6 +27,8 @@
     "proof::production::judge_within": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::retry_route": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::laws::route_refines_receipt": "verification/verus/adapter_submit_judge/laws.rs",
+    "proof::production::same_commitment": "rust/crates/typed/src/judge/judge_step.rs",
+    "proof::laws::an_inline_body_cannot_replay_a_publish_intent": "verification/verus/adapter_submit_judge/laws.rs",
     "proof::production::decide_receipt": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::next_position": "rust/crates/typed/src/judge/judge_step.rs",
     "proof::production::check_unchanged_basis": "rust/crates/typed/src/judge/judge_step.rs",
@@ -214,12 +216,29 @@
         }
       ]
     },
+    "omit_last_commitment_byte": {
+      "defect": "A retry differing only at byte 31 replays the original decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "find": "while index < 32 {",
+          "replace": "while index < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_step.rs",
+          "function": "same_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replay_on_mismatch": {
       "defect": "A retained receipt whose fingerprint differs replays its recorded outcome.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/judge_step.rs",
-          "find": "            if fingerprint_matches {\n                ReceiptStep::Replay(recorded)",
+          "find": "            if same_commitment(retained, requested) {\n                ReceiptStep::Replay(recorded)",
           "replace": "            if true {\n                ReceiptStep::Replay(recorded)"
         }
       ],

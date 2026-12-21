@@ -6,7 +6,7 @@
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
     GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
-    check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
+    agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
 use vstd::prelude::*;
@@ -89,7 +89,7 @@ pub fn an_inverted_window_would_admit_no_time(not_before: i64, before: i64, assi
 // A reservation sees only occupancy. The full decision sees the current
 // mask and fingerprint. The former may spend a fresh turn exactly when
 // the latter proceeds, never when replay discloses only a refusal cut.
-pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, same: bool, cut: u64) {
+pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, retained: Option<[u8; 32]>, requested: [u8; 32], cut: u64) {
     let route = retry_route(expired, occupied);
     let state = if expired {
         ReceiptState::Expired
@@ -98,7 +98,7 @@ pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, same
     } else if redacted {
         ReceiptState::Redacted { position: cut }
     } else {
-        ReceiptState::Comparable { fingerprint_matches: same, recorded: cut }
+        ReceiptState::Comparable { retained, requested, recorded: cut }
     };
     let step = decide_receipt(state);
     assert((route is Fresh) == (step is Proceed));
@@ -106,10 +106,9 @@ pub fn route_refines_receipt(expired: bool, occupied: bool, redacted: bool, same
     if let RetryRoute::Retained = route {
         if redacted {
             assert(step == ReceiptStep::<u64>::RetryUnverifiable { position: cut });
-        } else if same {
-            assert(step == ReceiptStep::Replay(cut));
         } else {
-            assert(step is KeyConflict);
+            assert(agrees(retained, requested) ==> step == ReceiptStep::Replay(cut));
+            assert(!agrees(retained, requested) ==> step is KeyConflict);
         }
     }
 }
@@ -119,13 +118,22 @@ pub fn an_absent_receipt_proceeds() {
     assert(step is Proceed);
 }
 
-pub fn a_matching_receipt_replays_its_recorded_outcome(recorded: u64) {
-    let step = decide_receipt(ReceiptState::Comparable { fingerprint_matches: true, recorded });
+pub fn a_matching_receipt_replays_its_recorded_outcome(bytes: [u8; 32], recorded: u64) {
+    let step = decide_receipt(ReceiptState::Comparable { retained: Some(bytes), requested: bytes, recorded });
     assert(step == ReceiptStep::Replay(recorded));
 }
 
-pub fn a_mismatched_fingerprint_is_a_key_conflict(recorded: u64) {
-    let step = decide_receipt(ReceiptState::Comparable { fingerprint_matches: false, recorded });
+pub fn a_mismatched_fingerprint_is_a_key_conflict(
+    original: [u8; 32], requested: [u8; 32], index: usize, recorded: u64,
+)
+    requires index < 32, original@[index as int] != requested@[index as int],
+{
+    let step = decide_receipt(ReceiptState::Comparable { retained: Some(original), requested, recorded });
+    assert(step is KeyConflict);
+}
+
+pub fn an_inline_body_cannot_replay_a_publish_intent(requested: [u8; 32], recorded: u64) {
+    let step = decide_receipt(ReceiptState::Comparable { retained: None, requested, recorded });
     assert(step is KeyConflict);
 }
 

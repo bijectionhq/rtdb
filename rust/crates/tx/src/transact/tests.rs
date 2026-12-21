@@ -168,8 +168,8 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     let key = &stored.receipt.key;
     let retention = std::time::Duration::from_micros(100);
     let live = Retained::Body(&stored).at_floor(key, retention, None);
-    assert!(live.clone().body()?.compare(stored.fingerprint)?);
-    assert!(!live.clone().body()?.compare([0; 32])?);
+    assert!(live.clone().body()?.compare(stored.fingerprint));
+    assert!(!live.clone().body()?.compare([0; 32]));
     let undone = Retained::<&StoredReceipt>::Redacted { position: 3, system_time: Timestamp(30) };
     assert_eq!(undone.clone().at_floor(key, retention, Some(Timestamp(129))).body().unwrap_err().code,
         crate::ledger::retry_unverifiable(3).code);
@@ -179,6 +179,27 @@ fn a_stored_receipt_answers_by_the_one_receipt_rule() -> Result<()> {
     }
     assert!(Retained::Body(&stored).at_floor(key, std::time::Duration::MAX, Some(Timestamp(i64::MAX))).body().is_ok());
     Ok(())
+}
+
+#[test]
+fn retry_compares_every_byte_in_the_requested_domain() {
+    use super::receipts::{Retained, publication_step};
+    use rtdb_typed::judge::judge_step::ReceiptStep;
+
+    let mut row = stored(b"same-key");
+    row.fingerprint = [0; 32];
+    row.publication_intent = None;
+    assert!(row.compare([0; 32]));
+    assert_eq!(publication_step(Some(Retained::Body(&row)), [0; 32]), ReceiptStep::KeyConflict);
+    for index in 0..32 {
+        let mut intent = row.fingerprint;
+        intent[index] = 1;
+        row.publication_intent = Some(intent);
+        let row = StoredReceipt::decode(&row.encode().unwrap(), row.anchor, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
+        assert!(!row.compare(intent));
+        assert_eq!(publication_step(Some(Retained::Body(&row)), row.fingerprint), ReceiptStep::KeyConflict);
+        assert_eq!(publication_step(Some(Retained::Body(&row)), intent), ReceiptStep::Replay(&row.receipt));
+    }
 }
 
 #[test]

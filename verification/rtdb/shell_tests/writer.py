@@ -230,7 +230,7 @@ class WriterShellTests(ShellCase):
             ("ordered retries compare the retained body before key admission",
              "request.retry_fingerprint(&request.canonical_request()?)", "stored.fingerprint"),
             ("retained and joined retries compare their own canonical fingerprints",
-             "if !stored.compare(request.retry_fingerprint(&request.canonical_request()?))? {",
+             "if !stored.compare(request.retry_fingerprint(&request.canonical_request()?)) {",
              "if false {"),
             ("joined retries consult the durable receipt at their own anchor",
              "match view.retry_receipt(&retry.request, scope, None).await?", "match view.retry_receipt(&work.request, scope, None).await?"),
@@ -2153,6 +2153,9 @@ class WriterShellTests(ShellCase):
 
     def test_adapter_retry_cannot_ignore_a_recorded_frame(self):
         law = "a recorded retry denies a frame and needs a clear scan from its stored attempt"
+        self.check_rejected_replacements(
+            "adapter-erase", law, "requested: fingerprint()?,", ("requested: original,",),
+        )
         expired = "judge_step::ReceiptStep::KeyExpired => Err(Refusal::KeyExpired),"
         self.check_rejected_replacements(
             "adapter-erase", law, expired, ("judge_step::ReceiptStep::KeyExpired => {}",),
