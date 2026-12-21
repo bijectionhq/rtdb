@@ -26,7 +26,7 @@ Laws.
   predecessor, the maximal restore basis and every root above the folded floor survive unless superseded by a checked
   replacement. The ranking takes no end-of-life input: a database's own roots are released only by disposal after its
   terminal retention hold, which the ranking never duplicates.
-- `independent_kept` (and `fork_kept`): a registered, fork-edge, birth, pinned or claimed root survives every policy,
+- `independent_kept` (and `fork_kept`): a registered, fork-edge, birth or claimed root survives every policy,
   including a replaced one.
 - `released`: the positive converse: outside the failover window, below the anchor, covered and unheld is `Delete`.
 - `scanDown_sound`, `scanDown_complete`, `anchor_maximal`: the anchor is a candidate and every candidate at or below
@@ -97,7 +97,6 @@ structure Holds where
   registered : Bool := false
   fork : Bool := false
   birth : Bool := false
-  pinned : Bool := false
   claimed : Bool := false
   deriving DecidableEq, Repr
 
@@ -233,7 +232,7 @@ def replaced (pol : Policy) (e : Entry) : Bool :=
   | some position => if e.point.birthOrEmpty then e.mark.materializedBirth else decide (e.through < position)
 
 def independent (h : Holds) : Bool :=
-  h.registered || h.fork || h.birth || h.pinned || h.claimed
+  h.registered || h.fork || h.birth || h.claimed
 
 def inWindow (w : Window) (i : Nat) : Bool :=
   match w.previous with
@@ -260,7 +259,6 @@ def custody (pol : Policy) (i : Nat) (e : Entry) : Decision :=
   if e.holds.registered then .registeredRoot
   else if e.holds.fork then .forkEdge
   else if e.holds.birth then .birthReference
-  else if e.holds.pinned then .pinned
   else if e.holds.claimed then .liveClaim
   else if !replaced pol e then
     if isAnchor pol i then .restorableFloor
@@ -311,7 +309,7 @@ theorem custody_delete_iff (pol : Policy) (i : Nat) (e : Entry) :
         (replaced pol e = true ∨ (isAnchor pol i = false ∧ covered e.point pol.floor = true))) := by
   unfold custody independent
   cases hr : e.holds.registered <;> cases hf : e.holds.fork <;> cases hb : e.holds.birth <;>
-    cases hp : e.holds.pinned <;> cases hc : e.holds.claimed <;>
+    cases hc : e.holds.claimed <;>
     cases hx : replaced pol e <;> cases ha : isAnchor pol i <;>
     cases hv : covered e.point pol.floor <;> cases hh : aboveHold e.point pol.floor <;>
     cases hq : abovePin e.point pol.floor <;> simp

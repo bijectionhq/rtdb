@@ -5,7 +5,7 @@
 //!   `live_scoped_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
 //! - A root object is ranked by [`rtdb_reclaim::rank_root_objects`]: never the newest published root's nor the one before it, never
-//!   one above the newest published, never one a registered, pinned or fork-edge root names, never one a fork child's
+//!   one above the newest published, never one a registered or fork-edge root names, never one a fork child's
 //!   `ForkRoot` is born on, and never the newest at or below the database's restore floor or any above it.
 //!   An explicit raise can replace the old recovery and restore bases once the pruned root is the checked recovery
 //!   basis, the floor's seal is archived, and the old roots have no remaining references.
@@ -126,7 +126,6 @@ pub(super) async fn retire_root_objects(
         listed,
         roots: cut,
         claimed_keys: tagged,
-        pinned_roots: BTreeSet::new(),
         scoped_hold_floor,
         pin_floor,
         restorable_version: Version(restorable.position),

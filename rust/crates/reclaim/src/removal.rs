@@ -126,7 +126,6 @@ pub struct RootRankingInput {
     pub listed: Vec<RootObjectInfo>,
     pub roots: RootSet,
     pub claimed_keys: BTreeSet<ObjectKey>,
-    pub pinned_roots: BTreeSet<(u64, [u8; 32])>,
     pub scoped_hold_floor: Option<Timestamp>,
     pub pin_floor: Option<Timestamp>,
     pub restorable_version: Version,
@@ -183,7 +182,6 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RootDecisi
             registered: coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest))),
             fork: coord.is_some_and(|c| input.fork_edge_roots.contains(&c)),
             birth: coord.is_some_and(|c| input.birth_roots.contains(&c)),
-            pinned: coord.is_some_and(|c| input.pinned_roots.contains(&c)),
             claimed: input.claimed_keys.contains(&info.key),
         }
     };
@@ -546,12 +544,12 @@ mod tests {
             })
             .collect();
         let published: BTreeSet<_> = objects.iter().filter_map(RootObjectInfo::coord).collect();
-        let pinned = objects[1].coord().unwrap();
+        let forked = objects[1].coord().unwrap();
         let input = RootRankingInput {
             database: DB,
             listed: objects.clone(),
             roots: RootSet { published, ..RootSet::default() },
-            pinned_roots: BTreeSet::from([pinned]),
+            fork_edge_roots: BTreeSet::from([forked]),
             restorable_version: Version(u64::MAX),
             restorable_time: Some(Timestamp(450)),
             ..RootRankingInput::default()
@@ -654,7 +652,7 @@ mod tests {
                 published: BTreeSet::from([held.coord().unwrap(), superseded.coord().unwrap(), newest.coord().unwrap()]),
                 ..RootSet::default()
             },
-            pinned_roots: BTreeSet::from([held.coord().unwrap()]),
+            birth_roots: BTreeSet::from([held.coord().unwrap()]),
             restorable_version: Version(20),
             restorable_time: Some(Timestamp(200)),
             replacement: replacing(&newest),

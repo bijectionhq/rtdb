@@ -168,7 +168,7 @@ pub(crate) open spec fn replaced(point: RootPoint, through: u64, mark: Replaceme
 }
 
 pub(crate) open spec fn independent_hold(holds: RootHolds) -> bool {
-    holds.registered || holds.fork || holds.birth || holds.pinned || holds.claimed
+    holds.registered || holds.fork || holds.birth || holds.claimed
 }
 
 /// A deletion requires discharge of both independent and local obligations.
@@ -210,7 +210,6 @@ pub(crate) open spec fn root_reason(
     let protected = if holds.registered { RootDecision::RegisteredRoot }
         else if holds.fork { RootDecision::ForkEdge }
         else if holds.birth { RootDecision::BirthReference }
-        else if holds.pinned { RootDecision::Pinned }
         else if holds.claimed { RootDecision::LiveClaim }
         else { restore };
     match policy.published {
@@ -650,7 +649,6 @@ pub(crate) struct RootHolds {
     pub registered: bool,
     pub fork: bool,
     pub birth: bool,
-    pub pinned: bool,
     pub claimed: bool,
 }
 
@@ -697,9 +695,6 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
     }
     if holds.birth {
         return RootDecision::BirthReference;
-    }
-    if holds.pinned {
-        return RootDecision::Pinned;
     }
     if holds.claimed {
         return RootDecision::LiveClaim;

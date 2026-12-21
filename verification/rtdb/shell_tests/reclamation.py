@@ -1014,12 +1014,11 @@ class ReclamationShellTests(ShellCase):
             "let image = RootObject::stored(db, &key, &store.read_object(&key, ObjectRead::Whole).await?)?;",
             ("let Ok(bytes) = store.read_object(&key, ObjectRead::Whole).await else { continue }; let Ok(image) = RootObject::decode(&bytes).and_then(|o| o.image()) else { continue };",),
         )
-        ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and pinned roots"
+        ranking_keeps = "root ranking keeps registered, fork-edge, birth-referenced and claimed roots"
         for original in (
             "coord.is_some_and(|(at, digest)| input.roots.live.contains(&(input.database, at, digest)))",
             "coord.is_some_and(|c| input.fork_edge_roots.contains(&c))",
             "coord.is_some_and(|c| input.birth_roots.contains(&c))",
-            "coord.is_some_and(|c| input.pinned_roots.contains(&c))",
             "input.claimed_keys.contains(&info.key)",
         ):
             self.check_rejected_replacements("reverse-birth", ranking_keeps, original, ("false",))
