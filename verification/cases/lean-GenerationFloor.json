@@ -12,7 +12,7 @@
     {
       "name": "lean-generation-floor-baseline",
       "expect": {
-        "axiom_reports": 7
+        "axiom_reports": 10
       }
     },
     {
