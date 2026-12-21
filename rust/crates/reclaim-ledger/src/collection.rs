@@ -376,10 +376,14 @@ impl RootRegister {
 
     pub fn pending(&self) -> &[RegisteredRoot] { &self.pending }
 
-    fn protect(&mut self, root: RegisteredRoot) {
-        if !self.covered.iter().any(|entry| entry.root == root) && !self.pending.contains(&root) {
+    /// Coverage is unique by position. A different catalog at the same position
+    /// stays pending even though the incumbent wins the register read.
+    fn protect(&mut self, root: RegisteredRoot) -> Option<RegisteredRoot> {
+        let winner = self.root_published().find(|held| held.0 == root.0);
+        if winner != Some(root) && !self.pending.contains(&root) {
             self.pending.push(root);
         }
+        winner
     }
 
     fn insert(&mut self, record: CoveredRoot) -> RegisteredRoot {
@@ -396,11 +400,6 @@ impl RootRegister {
         staging: Option<RegisteredRoot>, required: &BTreeSet<u64>,
     ) -> (Self, Option<RegisteredRoot>) {
         let same_epoch = self.epoch == epoch;
-        let mut next = Self {
-            epoch,
-            first_split_scan: same_epoch.then_some(self.first_split_scan).flatten(),
-            ..Self::default()
-        };
         // A delayed projection cannot undo coverage observed in this epoch.
         // On takeover only installed seals survive independently of replay.
         let mut bases = required.clone();
@@ -408,14 +407,14 @@ impl RootRegister {
         let hot = history.projection(u64::MAX, &bases);
         let retained = self.covered.iter().filter(|record| same_epoch || matches!(record.evidence, Coverage::Seal { .. }))
             .chain(&hot);
-        next.covered = RootHistory::retained(retained, &bases);
+        let mut next = Self::successor(self, epoch, RootHistory::retained(retained, &bases), Vec::new());
         if same_epoch {
             for &root in &self.pending {
-                if required.contains(&root.0) { next.protect(root); }
+                if required.contains(&root.0) { let _ = next.protect(root); }
             }
         }
-        for root in newest.into_iter().chain(staging) { next.protect(root); }
-        let winner = newest.and_then(|point| next.root_published().find(|held| held.0 == point.0));
+        let winner = newest.and_then(|root| next.protect(root));
+        if let Some(root) = staging { let _ = next.protect(root); }
         (next, winner)
     }
 
@@ -1206,8 +1205,7 @@ impl<'a> CollectionRecords<'a> {
         self.edit_roots(database, epoch, |current| {
             if current.root_published().any(|held| held.0 > root.0) { return (current.clone(), None); }
             let mut next = RootRegister::successor(current, epoch, current.covered.clone(), current.pending.clone());
-            next.protect(root);
-            let held = next.root_published().find(|held| held.0 == root.0).unwrap_or(root);
+            let held = next.protect(root).unwrap_or(root);
             (next, Some(held))
         }).await
     }
@@ -3418,6 +3416,25 @@ mod tests {
         history.publish(root.0 + 1, root).unwrap();
         history.cover(root.0 + 2, root.0 + 1, root).unwrap();
         history
+    }
+
+    #[test]
+    fn fresh_cut_selects_only_the_covered_catalog_and_keeps_a_rival_pending() {
+        let old = (20, [1; 32]);
+        let cut = (24, [2; 32]);
+        let rival = (24, [3; 32]);
+        let required = BTreeSet::from([20, 24]);
+        let mut history = logged(old);
+        let (stage, selected) = RootRegister::default().for_writer(3, &history, Some(old), Some(cut), &required);
+        assert_eq!(selected, Some(old));
+        assert_eq!(stage.pending(), &[cut]);
+        history.publish(28, cut).unwrap();
+        assert_eq!(stage.for_writer(3, &history, Some(cut), None, &required), (stage.clone(), None));
+        history.cover(29, 28, cut).unwrap();
+        let (book, winner) = stage.for_writer(3, &history, Some(cut), Some(rival), &required);
+        assert_eq!(winner, Some(cut));
+        assert_eq!(book.pending(), &[rival]);
+        assert_eq!(book.for_writer(3, &history, Some(rival), None, &required), (book.clone(), Some(cut)));
     }
 
     #[tokio::test]

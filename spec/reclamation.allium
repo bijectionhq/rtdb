@@ -241,7 +241,11 @@ entity SegmentRetirement {
     -- Without a seal the publication selects the image directly.
     -- Neither a listing nor a pending registration supplies the carried checkpoint.
     -- The checkpoint a writer hands over when it rolls or reseals is held to the same rule (PublishedCheckpoint::newest_in): a writer with no published root in its segment hands over none.
+    -- The hot writer protects the pending catalog before putting the certified root object.
     -- The order is root object, RootPublish, erase coverage, RootCovered and projection.
+    -- At a given position the unique covered catalog determines both the returned winner and whether the proposed identity still needs pending protection.
+    -- A different catalog at that position remains pending and cannot displace the winner.
+    -- A tag conflict discards the tentative answer, and a newer epoch on refetch fences the old writer.
     -- A crash before projection leaves the committed observation available for replay.
     -- Select requested positions and the newest visible hot basis before joining the current register.
     -- The epoch-eligible register wins a tie, including an installed seal observed after a lost reply.
