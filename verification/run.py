@@ -148,6 +148,17 @@ def run_verus_in_slot(command):
             return VERUS_TIMEOUT_STATUS
 
 
+def logkeeper_sources(config):
+    """Only direct modules from the pinned law and contract crates can be mounted."""
+    paths = config.get("logkeeper_sources")
+    if (not isinstance(paths, list) or not paths
+            or any(not isinstance(path, str) or not re.fullmatch(
+                r"(?:law|contract)/src/[a-z][a-z0-9_]*\.rs", path) for path in paths)
+            or len({Path(path).name for path in paths}) != len(paths)):
+        raise ValueError("expected distinct Logkeeper module names under law/src or contract/src")
+    return paths
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None, dependencies=None):
     dependencies = dependencies or {}
     for manifest in sorted([*(ROOT / "verification/verus").glob("*/area.json"), *dependencies]):
@@ -160,14 +171,14 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
         if manifest in dependencies:
-            if list(dependencies[manifest]) != config.get("logkeeper_law"):
+            if list(dependencies[manifest]) != logkeeper_sources(config):
                 raise ValueError(f"{area.name}: mounted modules differ from the selected Logkeeper sources")
             if not config.get("required_functions") or not config.get("controls"):
                 raise ValueError(f"{area.name}: dependency areas require named functions and controls")
-            for name, data in dependencies[manifest].items():
-                path = area / f"{name}.rs"
+            for source, data in dependencies[manifest].items():
+                path = area / Path(source).name
                 if path in paths:
-                    raise ValueError(f"{area.name}: local source shadows pinned {name}")
+                    raise ValueError(f"{area.name}: local source shadows pinned {source}")
                 paths.add(path)
                 sources[path] = data
         callers = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
@@ -280,16 +291,20 @@ def verus_coverage_selftest():
 
         def test_upstream_modules_are_exact_and_cannot_replace_the_harness(self):
             manifest = {
-                "logkeeper_law": ["lease"],
+                "logkeeper_sources": ["law/src/lease.rs"],
                 "required_functions": {"proof::lease::grant": "dependencies/fixture/lease.rs"},
                 "controls": {"missing": {}},
             }
             with self.assertRaisesRegex(ValueError, "mounted modules differ"):
-                self.verify_area(manifest, [], pinned={"other": b""})
-            with self.assertRaisesRegex(ValueError, "shadows pinned proof"):
-                self.verify_area({**manifest, "logkeeper_law": ["proof"]}, [], pinned={"proof": b""})
+                self.verify_area(manifest, [], pinned={"contract/src/lease.rs": b""})
+            with self.assertRaisesRegex(ValueError, "shadows pinned contract/src/proof.rs"):
+                self.verify_area({**manifest, "logkeeper_sources": ["contract/src/proof.rs"]},
+                                 [], pinned={"contract/src/proof.rs": b""})
+            for invalid in [[], ["law/src/../lease.rs"], ["src/lease.rs"], ["law/src/lease.rs", "contract/src/lease.rs"]]:
+                with self.assertRaisesRegex(ValueError, "distinct Logkeeper module names"):
+                    self.verify_area({**manifest, "logkeeper_sources": invalid}, [], pinned={})
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence"):
-                self.verify_area(manifest, [], pinned={"lease": b"pub fn grant() {}"})
+                self.verify_area(manifest, [], pinned={"law/src/lease.rs": b"pub fn grant() {}"})
 
         def test_caller_is_context_only_and_baseline_cannot_be_shadowed(self):
             self.verify_area({"caller_sources": ["caller.rs"]}, [])

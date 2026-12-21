@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -41,14 +40,14 @@ def manifests(include_dependencies=True):
     return available
 
 
-def pinned_law(objects, manifests):
+def pinned_sources(objects, manifests):
     """Read immutable Logkeeper blobs. Never use checkout bytes or fetch a missing revision."""
     sys.path.insert(0, str(ROOT / "rust/release"))
     from build import locked_logkeeper_revision, selected_logkeeper_revision
     from manifest import proof_logkeeper_ref
 
     revision = selected_logkeeper_revision(ROOT)
-    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law"}) != revision
+    if (locked_logkeeper_revision(ROOT / "Cargo.lock", {"logkeeper-law", "logkeeper-contract"}) != revision
             or proof_logkeeper_ref(ROOT) != revision):
         raise ValueError("the Logkeeper Cargo and Lake revisions must agree")
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
@@ -61,14 +60,8 @@ def pinned_law(objects, manifests):
         raise ValueError(f"expected Logkeeper commit {revision}")
     captured = {}
     for manifest in manifests:
-        names = json.loads(manifest.read_bytes())["logkeeper_law"]
-        if (not isinstance(names, list) or not names
-                or any(not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in names)
-                or len(set(names)) != len(names)):
-            raise ValueError(f"invalid Logkeeper law modules in {manifest}")
-        captured[manifest] = {
-            name: read("cat-file", "blob", f"{revision}:law/src/{name}.rs") for name in names
-        }
+        paths = run.logkeeper_sources(json.loads(manifest.read_bytes()))
+        captured[manifest] = {path: read("cat-file", "blob", f"{revision}:{path}") for path in paths}
     return revision, captured
 
 
@@ -133,7 +126,7 @@ def main():
             dependencies = {}
             pins = {}
             if upstream:
-                revision, dependencies = pinned_law(args.logkeeper_objects, upstream)
+                revision, dependencies = pinned_sources(args.logkeeper_objects, upstream)
                 pins["logkeeper_revision"] = revision
             (evidence / "run.json").write_text(json.dumps({
                 "revision": git("rev-parse", "HEAD"),

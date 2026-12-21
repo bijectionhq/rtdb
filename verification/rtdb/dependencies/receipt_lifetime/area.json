@@ -7,13 +7,13 @@
     "--triggers-mode",
     "silent"
   ],
-  "logkeeper_law": [
-    "segment",
-    "settlement",
-    "acceptance",
-    "head",
-    "lease",
-    "witnessed_time"
+  "logkeeper_sources": [
+    "law/src/segment.rs",
+    "law/src/settlement.rs",
+    "law/src/acceptance.rs",
+    "law/src/head.rs",
+    "law/src/lease.rs",
+    "law/src/witnessed_time.rs"
   ],
   "caller_sources": [
     "rust/crates/value/src/lapse.rs",

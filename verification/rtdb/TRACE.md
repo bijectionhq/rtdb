@@ -8,7 +8,7 @@ Changing either caller invalidates attribution even if the copied judge bytes st
 Caller hashes do not establish operand flow, execution order or a Lean theorem.
 
 For opt-in dependency proofs, pass `--logkeeper-objects <local Logkeeper Git repository>` to `run_area.py` with the area name.
-The runner accepts only the common declared and resolved Cargo and Lake revision. It reads committed blobs from `law/src` without fetching or using checkout files.
+The runner accepts only the common declared and resolved Cargo and Lake revision. It reads committed modules from `law/src` or `contract/src` without fetching or using checkout files.
 The run record pins the commit and the completed area records each mounted module's digest beside the RTDB sources.
 The ordinary Verus run omits these dependency areas.
 
