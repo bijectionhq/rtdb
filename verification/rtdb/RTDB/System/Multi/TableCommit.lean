@@ -83,8 +83,10 @@ def planTables (catalog : TableCat) (version : Nat) (upload : Option Entry) : Op
   | .applied => some entry
   | .alreadyApplied | .refused _ => none
 
-/-- Identities represent Arc identity, even for equal contents.
-The tip identity includes its seal. -/
+/-- Metadata and catalog tokens represent Arc identity, even for equal contents.
+The tip token identifies the cut variant and its seal, distinct from the LSN.
+Faithful sampling of both snapshots is an environment premise.
+Token equality alone cannot detect two stale observations. -/
 structure Basis where
   cutAt : Nat
   tip : Nat
@@ -93,20 +95,28 @@ structure Basis where
   erase : List (Nat × Nat)
   deriving DecidableEq
 
-/-- Projection of completed effects for this database and upload only. -/
+structure Scope where
+  db : Compose.DatabaseId
+  basis : Basis
+  issued : Nat
+  deriving DecidableEq
+
+/-- Completed effects in the projection of one upload. -/
 inductive Effect where
   | put (file : File)
   | claim (through name : Nat)
   | keyring (name : Nat)
   deriving DecidableEq
 
-def effects (through : Nat) (file : File) : List Effect :=
-  [.put file, .claim through file.name, .keyring file.name]
+abbrev Receipt := Scope × Effect
 
-def prepare (through : Nat) (done : List Effect) (plan : Option Entry) : Option Entry := do
+def effects (scope : Scope) (through : Nat) (file : File) : List Receipt :=
+  [(scope, .put file), (scope, .claim through file.name), (scope, .keyring file.name)]
+
+def prepare (scope : Scope) (through : Nat) (done : List Receipt) (plan : Option Entry) : Option Entry := do
   let entry ← plan
   match entry.2.outputs with
-  | [file] => if done = effects through file then some entry else none
+  | [file] => if done = effects scope through file then some entry else none
   | _ => none
 
 /-- Only the nonempty group path. No entry means no append authority here.
@@ -115,9 +125,9 @@ def commitTables {ack : Nat} (r : Reservation 2 ack)
     {db : Compose.DatabaseId} {current : ServingAuthority.Current}
     (_grant : ServingAuthority.Eligible current db ⟨0, 2⟩ 2)
     (basis : Basis) (pending : Option Basis) (issued checked : Nat)
-    (catalog : TableCat) (done : List Effect) (upload : Option Entry) : Option Entry :=
+    (catalog : TableCat) (done : List Receipt) (upload : Option Entry) : Option Entry :=
   if pending = some basis ∧ margin issued checked = true then
-    prepare (basis.cutAt - 1) done (planTables catalog (r.window.position + 40) upload)
+    prepare ⟨db, basis, issued⟩ (basis.cutAt - 1) done (planTables catalog (r.window.position + 40) upload)
   else none
 
 /-- Environmental observations on the unchanged-cut branch.
@@ -130,9 +140,9 @@ structure Work (through : Nat) (file : File) where
   cut : basis.cutAt = through + 1
   pending : Option Basis
   same : pending = some basis
-  done : List Effect
-  recorded : done = effects through file
   issued : Nat
+  done : List Receipt
+  recorded : done = effects ⟨db, basis, issued⟩ through file
   checked : Nat
   ordered : issued ≤ checked
   finite : issued + 900000000 < 2 ^ 63
@@ -148,9 +158,10 @@ def Work.ofSamples (db : Compose.DatabaseId) (current : ServingAuthority.Current
     (ordered : issued ≤ checked) (finite : issued + 900000000 < 2 ^ 63)
     (timely : checked + 300000000 < issued + 900000000) : Work through file :=
   let captured : Basis := ⟨through + 1, tip, meta, catalog, mark⟩
-  ⟨db, current, grant, captured, rfl, some captured, rfl,
-    [.put file, .claim through file.name, .keyring file.name], rfl,
-    issued, checked, ordered, finite, timely⟩
+  ⟨db, current, grant, captured, rfl, some captured, rfl, issued,
+    effects ⟨db, captured, issued⟩ through file, rfl, checked, ordered, finite, timely⟩
+
+def Work.scope (w : Work through file) : Scope := ⟨w.db, w.basis, w.issued⟩
 
 theorem Work.margin_ok (w : Work through file) : margin w.issued w.checked = true :=
   decide_eq_true ⟨w.finite, w.timely⟩
@@ -162,9 +173,9 @@ def Work.commit (w : Work through file) (r : Reservation 2 ack)
 theorem Work.prepared (w : Work through file) (r : Reservation 2 ack)
     (catalog : TableCat) (upload : Option Entry) :
     w.commit r catalog upload =
-      prepare through (effects through file) (planTables catalog (ack + 1 + 40) upload) := by
+      prepare w.scope through (effects w.scope through file) (planTables catalog (ack + 1 + 40) upload) := by
   unfold Work.commit commitTables
-  rw [if_pos (And.intro w.same w.margin_ok), w.cut, Nat.add_sub_cancel, w.recorded, r.next]
+  rw [if_pos (And.intro w.same w.margin_ok), w.cut, Nat.add_sub_cancel, w.recorded, r.next] <;> rfl
 
 theorem Work.blocked (w : Work through file) (r : Reservation 2 ack)
     (catalog : TableCat) (upload : Option Entry) (other : Option Basis)
@@ -202,7 +213,7 @@ theorem First.live (x : First digest) (s : ServingAuthority.Samples)
 theorem First.committed (x : First digest) :
     x.work.commit x.reserve {} (boundaryUpload digest) = some x.entry := by
   rw [Work.prepared, boundary_uploaded]
-  change (if effects 6 (predecessor digest) = effects 6 (predecessor digest)
+  change (if effects x.work.scope 6 (predecessor digest) = effects x.work.scope 6 (predecessor digest)
     then some x.entry else none) = some x.entry
   exact if_pos rfl
 
@@ -243,11 +254,24 @@ theorem First.locked (x : First digest) :
   rw [x.position]
   exact ⟨kept.trans cut, frame, x.committed⟩
 
-theorem incomplete_custody (through : Nat) (file : File) (table : Nat) (pub : Publication)
+theorem incomplete_custody (s : Scope) (through : Nat) (file : File) (table : Nat) (pub : Publication)
     (one : pub.outputs = [file]) :
-    prepare through [.put file] (some (table, pub)) = none ∧
-    prepare through [.put file, .claim through file.name] (some (table, pub)) = none := by
+    prepare s through [(s, .put file)] (some (table, pub)) = none ∧
+    prepare s through [(s, .put file), (s, .claim through file.name)] (some (table, pub)) = none := by
   simp [prepare, one, effects]
+
+theorem foreign_custody (s other : Scope) (different : other.db ≠ s.db)
+    (n : Nat) (f : File) (plan : Option Entry) :
+    prepare s n (effects other n f) plan = none := by
+  have mismatch (g : File) : effects other n f ≠ effects s n g := by
+    intro h
+    exact different (congrArg Scope.db (congrArg Prod.fst (List.cons.inj h).1))
+  cases plan with
+  | none => rfl
+  | some e =>
+    cases h : e.2.outputs with
+    | nil => simp [prepare, h]
+    | cons g rest => cases rest <;> simp [prepare, h, mismatch]
 
 theorem erase_during_upload (digest : Nat) :
     Repr.Catalog.decide { erased := [47] } 49 (boundaryOutput digest) =
@@ -312,7 +336,7 @@ theorem Second.committed (x : Second old digest) :
   rw [Work.prepared]
   unfold repack
   rw [tail_uploaded]
-  change (if effects 11 (packedFile digest) = effects 11 (packedFile digest)
+  change (if effects x.work.scope 11 (packedFile digest) = effects x.work.scope 11 (packedFile digest)
     then some x.entry else none) = some x.entry
   exact if_pos rfl
 
