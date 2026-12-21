@@ -303,6 +303,64 @@ theorem split_without_validation (tx : Retained.Tx A) (fp : Core.Digest) (facts 
   refine ⟨opened, ?_⟩
   simp [recover, stage, opened, readStored, encodeStored, receipt, wrong]
 
+/-- The comparison part of adapter_resolve/replay.rs check_typed_identity
+    on aligned Submit after successful scope and canonical opening. The
+    comparison function is defined on this supported domain. In particular
+    this gate is not run on a plain session-intent transaction. -/
+def checkIdentity (orderedFingerprint : Retained.Request → Core.Digest)
+    (w : RecordFields A) : Option (Retained.Tx A) :=
+  match decodeRecord aligned w with
+  | some (tx, fp, none) =>
+    if tx.request.slot.namespace = none ∧ orderedFingerprint tx.request = fp then some tx
+    else none
+  | _ => none
+
+theorem checked_binding (orderedFingerprint : Retained.Request → Core.Digest)
+    (w : RecordFields A) (tx : Retained.Tx A) (accepted : checkIdentity orderedFingerprint w = some tx) :
+    tx.request.slot.namespace = none ∧
+    decodeRecord aligned w = some (tx, orderedFingerprint tx.request, none) := by
+  revert accepted
+  unfold checkIdentity
+  cases h : decodeRecord aligned w with
+  | none => simp
+  | some result =>
+    obtain ⟨record, fp, ext⟩ := result
+    cases ext with
+    | some bs => simp
+    | none =>
+      change (if record.request.slot.namespace = none ∧ orderedFingerprint record.request = fp
+        then some record else none) = some tx → _
+      split
+      · rename_i good
+        intro same
+        have eq := Option.some.inj same
+        subst tx
+        exact ⟨good.1, by rw [good.2]⟩
+      · intro impossible
+        cases impossible
+
+theorem checked_recovery (orderedFingerprint : Retained.Request → Core.Digest)
+    (w : RecordFields A) (tx : Retained.Tx A) (accepted : checkIdentity orderedFingerprint w = some tx) :
+    recover aligned tx.request.slot tx.pos tx.time w =
+      some (Body.ofTx tx (orderedFingerprint tx.request) none none) := by
+  unfold recover stage
+  rw [(checked_binding orderedFingerprint w tx accepted).2]
+  exact stored_roundtrip tx _ none none aligned rfl rfl
+
+theorem identity_on_record (orderedFingerprint : Retained.Request → Core.Digest)
+    (tx : Retained.Tx A) (fp : Core.Digest) (ordered : tx.admittedAt ≤ tx.time) :
+    checkIdentity orderedFingerprint (encodeRecord tx fp none) =
+      if tx.request.slot.namespace = none ∧ orderedFingerprint tx.request = fp then some tx else none := by
+  unfold checkIdentity
+  rw [aligned_record tx fp ordered]
+
+theorem mismatch_stops_adoption (orderedFingerprint : Retained.Request → Core.Digest)
+    (tx : Retained.Tx A) (fp : Core.Digest) (ordered : tx.admittedAt ≤ tx.time)
+    (wrong : orderedFingerprint tx.request ≠ fp) :
+    checkIdentity orderedFingerprint (encodeRecord tx fp none) = none := by
+  rw [identity_on_record orderedFingerprint tx fp ordered]
+  simp [wrong]
+
 /-- Plain guarded writes have no submit frame. The refusal pair is the
     normalized code and detail payload after the recorded-refusal leaf
     codec, excluding the special firing refusal. -/

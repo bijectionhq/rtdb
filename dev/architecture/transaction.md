@@ -26,6 +26,9 @@ The aligned runtime rejects every present extension.
 
 `retry_agrees` connects this projection to `Retained.compareBody` for one live comparison under pairwise agreement with the ordered fingerprint.
 `substituted_fingerprint` explains why the authenticated producer binding remains necessary.
+For aligned Submit, `checked_binding` derives the decoded fingerprint equality from the comparison and namespace gates in `adapter_resolve/replay.rs` (`check_typed_identity`).
+`checked_recovery` carries it to the retained body.
+A consistent replacement of both request and digest still requires independent authentication of the selected record.
 The symbolic request and scoped key require faithful canonical opening and identity correspondence.
 The model assumes leaf codecs, including fixed widths, validated refusal codes and details, frame digest and payload, ordered unit names and extension framing.
 Database origin, replay selection, effects, erasure dependencies, disclosure, availability and byte integrity remain separate.
