@@ -801,7 +801,7 @@ theorem local_chain_verified (row : Nat → R)
 /-! ## Disjoint Hot vs Cold retirement gates, coupled dropTail, and race theorem -/
 
 /-- Live-writer retirement gate (`flush.rs::drop_prepared_segments`, `segment_log.rs::drop_covered`,
-    `cut_evidence.rs::drop_journalled_segment`): requires an actual installed `Hot` successor
+    `CollectionRecords::drop_journalled_segment`): requires an actual installed `Hot` successor
     (`succId ≠ seg.id`, no `seg.id + 1` assumption), exact sealed predecessor `E = seg.end`,
     verified covering checkpoint backed by the promoted 03 register winner at `cp.through`,
     reader floor coverage, no older pending drop, live `K_S`, and complete pre-drop manifest
@@ -954,7 +954,7 @@ theorem drop_refusals (row : Nat → R) (catalog : D) :
     cases hread
 
 /-- Disposition of a single journalled drop attempt driven directly by gate admission
-    and regional key-home acknowledgement (`cut_evidence.rs::drop_journalled_segment`). -/
+    and regional key-home acknowledgement (`CollectionRecords::drop_journalled_segment`). -/
 def journalledDisposition (admitted : Prop) (prior : LedgerState) (ack : LedgerAck) :
     StepDisposition × LedgerState :=
   if admitted then

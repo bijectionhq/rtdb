@@ -147,7 +147,8 @@ Root collection grants keys through the ranking of the [root retention model](..
   Restart through `keeper/src/store.rs` and `keeper/src/store/wal.rs` (`Wal::recover`) depends on durable storage and faithful replay.
 * **Disposal and reopen.** RTDB `writer/src/pipeline/flush.rs` (`drop_prepared_segments`) rechecks the seat, root and protected predecessor boundary for rolled segments.
   `suspension.rs` (`release_segments`, `drop_limit`) records a read frontier separately from reader release.
-  `cut_evidence.rs` (`drop_journalled_segment`) checks predecessor coverage and prepares fresh work before `reclaim-ledger/src/collection.rs` (`send_segment_drop`) registers a sender.
+  `CollectionRecords::drop_journalled_segment` checks predecessor coverage and keeper admission and awaits the writer's preparation callback before registering a sender.
+  Only the collection ledger can construct the prepared send or switch to retry under an existing registration.
   Logkeeper `src/log/maintenance.rs` (`drop_segment`) retires the key before best-effort ciphertext removal.
   RTDB `log/src/database_scope.rs` (`confirm_tombstoned_segment_drop`) requires positive regional evidence on reconciliation.
   `acknowledge_segment_drop` in the collection ledger retires recovery and obtains a lease deadline before settlement.

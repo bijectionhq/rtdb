@@ -2129,8 +2129,8 @@ impl FlushWriter<'_> {
                                 && described.db().same_database(&log.db)
                                 && described.genesis.base.0 == record.extent.base =>
                         {
-                            super::cut_evidence::drop_journalled_segment(
-                                database.store.as_ref(), log, &described, end, basis, roots,
+                            records.drop_journalled_segment(
+                                log, &described, end, (basis, roots),
                                 || async {
                                     let writes = database.write_view();
                                     if parked.is_none() {
@@ -2156,12 +2156,13 @@ impl FlushWriter<'_> {
                     }
                 }
             }
+            let ledger = &records;
             match sweep_result {
                 Err(error) => Err(error),
                 Ok(()) if blocked_tail => Ok(()),
                 Ok(()) => match (through, head.as_ref()) {
                     (Some(through), Some(head)) => database.db_log.drop_covered(coverage, through.min(database.drop_limit()), |segment, end| async move {
-                        super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {
+                        ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {
                             let writes = database.write_view();
                             writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
                             writes.puncture_segment_records(log, &segment, end, checkpoint).await

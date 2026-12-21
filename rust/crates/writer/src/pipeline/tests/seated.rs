@@ -1377,8 +1377,8 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
 
     let records = CollectionRecords::new(cell.store.as_ref());
     let roots = cell.storage.parent_roots();
-    let send = super::super::cut_evidence::drop_journalled_segment(
-        cell.store.as_ref(), &writing, &segment, coverage.through, coverage, roots.as_ref(), || async { Ok(()) },
+    let send = records.drop_journalled_segment(
+        &writing, &segment, coverage.through, (coverage, roots.as_ref()), || async { Ok(()) },
     );
     let collect = async {
         gate.entered.notified().await;
@@ -1784,15 +1784,20 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let extent = SegmentExtent::fenced(&segment.genesis, coverage.through);
     let id = Uuid::from_u128(segment.id.0);
     records.record_outstanding_segment_drop(DATABASE, id, extent).await.unwrap();
+    let rejected = records.drop_journalled_segment(
+        &log, &segment, coverage.through, (coverage, roots.as_ref()), || async { Err(rtdb_log::no_writer()) },
+    ).await;
+    assert!(matches!(rejected, Err(rtdb_log::segment_log::DropCoveredError::Evidence(_))));
+    assert_eq!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
-    assert!(matches!(super::super::cut_evidence::drop_journalled_segment(
-        cell.store.as_ref(), &log, &segment, coverage.through, coverage, roots.as_ref(), || async { Ok(()) },
+    assert!(matches!(records.drop_journalled_segment(
+        &log, &segment, coverage.through, (coverage, roots.as_ref()), || async { Ok(()) },
     ).await, Ok(DropDisposition::Pending)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::First(_))));
 
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
-    assert!(matches!(super::super::cut_evidence::drop_journalled_segment(
-        cell.store.as_ref(), &log, &segment, coverage.through, coverage, roots.as_ref(),
+    assert!(matches!(records.drop_journalled_segment(
+        &log, &segment, coverage.through, (coverage, roots.as_ref()),
         || async { panic!("a pending retry already prepared its evidence") },
     ).await, Ok(DropDisposition::Pending)));
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::NotFound));
@@ -1807,8 +1812,10 @@ async fn a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending() {
     let keys = world.roles().0;
     keys.mark_unsettled_retirement(&log.db, segment.id);
     faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
-    assert!(matches!(records.drop_prepared_segment(&log, &segment, extent, coverage).await,
-        Ok(DropDisposition::Dropped)));
+    assert!(matches!(records.drop_journalled_segment(
+        &log, &segment, coverage.through, (coverage, roots.as_ref()),
+        || async { panic!("a shared send already prepared its evidence") },
+    ).await, Ok(DropDisposition::Dropped)));
     assert!(matches!(records.segment_drop(DATABASE, id, extent).await.unwrap(), Some(SegmentRetirementState::Settled(_))));
     assert_eq!(keys.deletes(), 0);
 }
@@ -5789,13 +5796,11 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     let roots = cell.storage.parent_roots();
     let s2_end = s3.genesis.predecessor_end();
     assert!(matches!(
-        super::super::cut_evidence::drop_journalled_segment(
-            cell.store.as_ref(),
+        CollectionRecords::new(cell.store.as_ref()).drop_journalled_segment(
             &handle,
             &s2,
             s2_end,
-            published_cp.checkpoint(),
-            roots.as_ref(),
+            (published_cp.checkpoint(), roots.as_ref()),
             || async { Ok(()) },
         )
         .await,

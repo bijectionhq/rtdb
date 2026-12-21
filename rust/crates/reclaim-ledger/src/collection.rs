@@ -1553,10 +1553,41 @@ impl<'a> CollectionRecords<'a> {
             .map(drop).ok_or_else(malformed_retirement)
     }
 
-    /// Sends a live drop after the writer's preflight and preparation.
-    pub async fn drop_prepared_segment(
-        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, coverage: &Checkpoint,
-    ) -> std::result::Result<DropDisposition, DropCoveredError> {
+    /// Recheck a prepared send or admit and prepare fresh work. The
+    /// preparation callback runs only after predecessor and keeper
+    /// admission and must complete before sender authority is installed.
+    pub async fn drop_journalled_segment<Prepare>(
+        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, (coverage, roots): DropCoverage<'_>,
+        prepare: impl FnOnce() -> Prepare + Send,
+    ) -> std::result::Result<DropDisposition, DropCoveredError>
+    where
+        Prepare: std::future::Future<Output = Result<()>> + Send,
+    {
+        let segment_id = Uuid::from_u128(segment.id.0);
+        let extent = SegmentExtent::fenced(&segment.genesis, end);
+        match self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
+            Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
+            Some(state) if state.prepared() => {
+                return self.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
+            }
+            Some(SegmentRetirementState::Terminal) => {
+                return self.reconcile_segment_drop_if_tombstoned(log, segment.id, extent).await.map_err(DropCoveredError::Evidence);
+            }
+            _ => {}
+        }
+        let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
+        if !predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
+            return Ok(DropDisposition::StillNeeded);
+        }
+        let admission = logkeeper_contract::admit_drop(
+            log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,
+        ).await;
+        match admission {
+            Ok(()) => {}
+            Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
+            Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
+        }
+        prepare().await.map_err(DropCoveredError::Evidence)?;
         let owner = u128::from_be_bytes(rtdb_effects::entropy::random_uuid_bytes());
         self.send_segment_drop(log, segment, extent, coverage, LiveDrop::Prepared(owner)).await
     }

@@ -795,7 +795,7 @@ class LogShellTests(ShellCase):
              "Ok(settled) if matches!(settled.held, keyhome::Held::Retired)", "Ok(_)"),
             ("the writer propagates the pending retry disposition", "Some(state) if state.prepared() => {", "Some(_) => {"),
             ("the writer propagates the pending retry disposition",
-             "return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;",
+             "return self.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;",
              "return Ok(DropDisposition::Dropped);"),
             ("terminal deletion is confined to the checked dropped ending and its exact local extents",
              "for candidate in local {", "for candidate in self.segment_retirements(log.database()).await? {"),

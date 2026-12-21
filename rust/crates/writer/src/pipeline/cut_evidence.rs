@@ -364,7 +364,8 @@ impl WriteView<'_> {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
 
         let roots = &self.database.options.parent_roots;
-        let drop = drop_journalled_segment(self.database.store.as_ref(), log, segment, coverage.through, coverage, roots.as_ref(),
+        let records = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref());
+        let drop = records.drop_journalled_segment(log, segment, coverage.through, (coverage, roots.as_ref()),
             || self.puncture_segment_records(log, segment, coverage.through, coverage)).await;
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
@@ -424,48 +425,6 @@ impl WriteView<'_> {
         Ok(())
     }
 
-}
-
-/// Prepares one covered drop and journals its exact extent before Logkeeper admits and sends the deletion.
-/// A pending retry either reopens the segment under verified coverage or reconciles an existing key tombstone.
-pub async fn drop_journalled_segment<Prepare>(
-    store: &UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
-    coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch,
-    prepare: impl FnOnce() -> Prepare + Send,
-) -> std::result::Result<rtdb_log::segment_log::DropDisposition, rtdb_log::segment_log::DropCoveredError>
-where
-    Prepare: std::future::Future<Output = Result<()>> + Send,
-{
-    use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
-    use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
-
-    let segment_id = Uuid::from_u128(segment.id.0);
-    let records = CollectionRecords::new(store);
-    let extent = SegmentExtent::fenced(&segment.genesis, end);
-    match records.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
-        Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
-        Some(state) if state.prepared() => {
-            return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
-        }
-        Some(SegmentRetirementState::Terminal) => {
-            return records.reconcile_segment_drop_if_tombstoned(log, segment.id, extent).await.map_err(DropCoveredError::Evidence);
-        }
-        _ => {}
-    }
-    let retirements = records.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
-    if !rtdb_reclaim_ledger::collection::predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
-        return Ok(DropDisposition::StillNeeded);
-    }
-    let admission = logkeeper_contract::admit_drop(
-        log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,
-    ).await;
-    match admission {
-        Ok(()) => {}
-        Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),
-        Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
-    }
-    prepare().await.map_err(DropCoveredError::Evidence)?;
-    records.drop_prepared_segment(log, segment, extent, coverage).await
 }
 
 /// The store, domain, and lineage keys for the Home log's original seals.

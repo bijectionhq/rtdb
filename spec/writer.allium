@@ -505,6 +505,8 @@ use "./read.allium" as read
 -- A failed arm stops this send and a crash before the arm can leave only the pending name.
 -- No discovery guarantee follows from registration alone or from a standalone writer without a reporter.
 -- A missing reporter refuses the send and leaves the durable hold.
+-- The writer delegates the exact log, segment, end, checkpoint and preparation callback to the collection ledger.
+-- Failed admission or preparation leaves the journal without any new live authority.
 -- A live retry requires prepared sender evidence at the exact segment and extent, both on entry and at the final journal decision.
 -- Terminal work permits only reconciliation on the live path.
 -- An empty rolled tail with pending segment leases still runs the seated drop pass under current authority.

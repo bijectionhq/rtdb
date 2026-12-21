@@ -161,7 +161,9 @@ Positive maximum ages also arm the idle writer.
 Two table uploads can overlap under the same frozen prefix.
 Once a root is registered, a byte-due successor can freeze and upload its files while the previous root supplies evidence for segment retirement.
 A [prepared sender](reclamation.md#pending-segment-attempts) can retry after rechecking the checkpoint and tiled predecessor.
-The writer reads that authority with the extent and the ledger checks it again at the send decision.
+The writer supplies the log, segment, checkpoint and preparation callback to `CollectionRecords::drop_journalled_segment`.
+The ledger derives the extent from that segment, checks predecessor and keeper admission, and awaits preparation before creating sender authority.
+For a retry it reads that authority with the extent and checks it again at the send decision.
 Every unsettled row still blocks parking.
 An explicit drain or waiting derived publication excludes this scheduling choice.
 The writer settles the segment evidence before acting on the successor files.

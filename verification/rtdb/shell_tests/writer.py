@@ -1448,8 +1448,8 @@ class WriterShellTests(ShellCase):
         shell = "shard-disposal"
         journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, "the writer delegates the exact prepared extent to the journalled drop (SHARD-v2 R1)",
-            "records.drop_prepared_segment(log, segment, extent, coverage).await", ("Ok(DropDisposition::Dropped)",))
+            shell, "the journal admits and prepares fresh live drops before recording the sender (SHARD-v2 R1)",
+            "prepare().await.map_err(DropCoveredError::Evidence)?;", ("", "let _ = prepare().await;"))
         self.check_rejected_replacements(
             shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
             ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
@@ -1461,7 +1461,7 @@ class WriterShellTests(ShellCase):
             ("", "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
-            "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
+            "ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {",
             ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
         self.check_rejected_replacements(
             shell, "the cell disposes of an ended shard database as of any ended database, and reports Gone only for a gone one (SHARD-v2 R1)",
@@ -2612,7 +2612,7 @@ class WriterShellTests(ShellCase):
              "drop_covered(coverage, through.min(database.drop_limit()),",
              "drop_covered(&coverage, Lsn(u64::MAX),"),
             ("dropping covered segments honours suspension retention",
-             "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
+             "ledger.drop_journalled_segment(log, &segment, end, (checkpoint, roots), || async {",
              "let _ = &segment;"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
