@@ -250,6 +250,7 @@ impl<'a> PredecessorView<'a> {
             if db.state.tables.get(&predicate.table).is_none_or(|table| predicate.check_read(&table.def.def).is_err()) { continue; }
             self.indexed_guards.entry(since).or_default().entry(predicate).or_insert_with(|| Self::indexed_guard(db, predicate, since, erased, scope));
         }
+        let mut pending = BTreeMap::<_, BTreeMap<_, _>>::new();
         for guard in guards {
             let Guard::Unchanged { predicate, since } = guard else { continue };
             let predicate = if predicate.has_membership() {
@@ -258,45 +259,70 @@ impl<'a> PredecessorView<'a> {
                 // Registry expansion belongs to this view, unlike the request predicates.
                 Cow::Owned(data.clone())
             } else { Cow::Borrowed(predicate) };
-            let by_predicate = self.changes.entry(Version(*since)).or_default();
-            if by_predicate.contains_key(predicate.as_ref()) { continue; }
-            let Ok(since_state) = db.retained(*since) else { continue };
-            let result = Self::unchanged_changes(db, since_state, *since, &predicate, erased, commit_time);
-            by_predicate.insert(predicate, result);
+            if self.changes.get(&Version(*since)).is_some_and(|seen| seen.contains_key(predicate.as_ref())) { continue; }
+            pending.entry((*since, predicate.table.clone())).or_default()
+                .entry(predicate).or_insert_with(|| Ok(TableChanges::default()));
+        }
+        for ((since, table), mut answers) in pending {
+            let window = db.retained(since).map_err(|_| ChangeError::Retired { floor: Version(db.retention.floor) })
+                .and_then(|state| {
+                    Self::unchanged_changes(db, state, since, &table, &mut answers)?;
+                    Ok(state)
+                });
+            for (predicate, answer) in &mut answers {
+                match window {
+                    Err(error) => *answer = Err(error),
+                    Ok(state) => if let Ok(changes) = answer {
+                        Self::expiring_changes(state, predicate, erased, commit_time, changes);
+                    },
+                }
+            }
+            self.changes.entry(Version(since)).or_default().extend(answers);
         }
     }
 
+    /// Share the position walk, never a predicate's answer. A gap invalidates the
+    /// entire window, whereas an inherited erase can obscure just one selection.
     fn unchanged_changes(
-        db: &MemoryDatabase, since_state: &State, since: u64, predicate: &Predicate,
-        erased: &BTreeSet<UnitDigest>, commit_time: Timestamp,
-    ) -> Result<TableChanges, ChangeError> {
-        let mut changes = TableChanges::default();
-        let since_table = since_state.tables.get(&predicate.table);
+        db: &MemoryDatabase, since_state: &State, since: u64, table: &TableName,
+        answers: &mut BTreeMap<Cow<'a, Predicate>, Result<TableChanges, ChangeError>>,
+    ) -> Result<(), ChangeError> {
         let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
-        let erased_addresses = predicate.erased_addresses();
-        // Embedded publication assigns one position to every entry, including controls.
-        // An omitted entry cannot certify even a table with no surviving images.
+        let mut selections: Vec<_> = answers.iter_mut().map(|(predicate, answer)|
+            (predicate.as_ref(), predicate.erased_addresses(), answer)).collect();
         let mut through = since;
         for (&at, entry) in db.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded)) {
             if through.checked_add(1) != Some(at) || at > db.head { return Err(ChangeError::Unavailable); }
             through = at;
-            if let Some(change) = entry.changes.get(&predicate.table) {
-                // A new put must be live at its own commit, hence also at this earlier time.
-                // Only a before-image (for example a sweep victim) can already have expired.
-                changes.images.extend(change.images.iter().filter(|(_, row)|
-                    row.live_at(since_time) && predicate.admits_place(&row.place)).cloned());
-                changes.wholesale = changes.wholesale.or(change.wholesale);
-            }
-            let mut removed = entry.erased.of(&predicate.table);
-            if entry.erased.inherited {
-                if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
-                    return Err(ChangeError::Unavailable);
+            let change = entry.changes.get(table);
+            let erasures = entry.erased.of(table);
+            for (predicate, addresses, answer) in &mut selections {
+                let Ok(changes) = &mut **answer else { continue };
+                if let Some(change) = change {
+                    changes.images.extend(change.images.iter().filter(|(_, row)|
+                        row.live_at(since_time) && predicate.admits_place(&row.place)).cloned());
+                    changes.wholesale = changes.wholesale.or(change.wholesale);
                 }
-            } else if removed.any(|(key, valid)| erased_addresses.admits(key, valid)) {
-                changes.redacted = changes.redacted.or(Some(Version(at)));
+                let mut removed = erasures.clone();
+                if entry.erased.inherited {
+                    if removed.any(|(key, _)| inherited_erase_touches(predicate, key)) {
+                        **answer = Err(ChangeError::Unavailable);
+                    }
+                } else if removed.any(|(key, valid)| addresses.admits(key, valid)) {
+                    changes.redacted = changes.redacted.or(Some(Version(at)));
+                }
             }
         }
         if through != db.head { return Err(ChangeError::Unavailable); }
+        Ok(())
+    }
+
+    fn expiring_changes(
+        since_state: &State, predicate: &Predicate, erased: &BTreeSet<UnitDigest>, commit_time: Timestamp,
+        changes: &mut TableChanges,
+    ) {
+        let since_table = since_state.tables.get(&predicate.table);
+        let since_time = since_state.time.unwrap_or(Timestamp::MIN).0;
         if let Some(table) = since_table
             && table.def.def.expires
             && let Some(expiries) = since_state.expiries_by_table.get(&predicate.table)
@@ -321,7 +347,6 @@ impl<'a> PredecessorView<'a> {
                 }
             }
         }
-        Ok(changes)
     }
 }
 
@@ -505,7 +530,6 @@ impl Predecessor for PredecessorView<'_> {
             .as_ref().map_err(|error| *error)
     }
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
-        if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.retention.floor) }); }
         self.changes.get(&after).and_then(|changes| changes.get(predicate)).ok_or(ChangeError::Unavailable)?
             .as_ref().map_err(|error| *error)
     }

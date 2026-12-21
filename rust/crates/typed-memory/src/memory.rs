@@ -515,7 +515,7 @@ struct ErasedAddresses {
 }
 
 impl ErasedAddresses {
-    fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> {
+    fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> + Clone {
         self.by_table.get(table).into_iter().flatten()
     }
 }

@@ -67,6 +67,27 @@ mod tests {
     }
 
     #[test]
+    fn compressed_crossings_match_ordered_debits_including_equal_final_balances() {
+        for deltas in [[3, -2, 2, -3], [3, 2, -2, -3], [0, -2, 2, 0], [1, 1, -1, -1]] {
+            let mut prefix = Prefix::default();
+            let limits = [4, 4, 3, 5];
+            let dispositions = [OweDebt, Refuse, Refuse, Refuse];
+            for (i, delta) in deltas.into_iter().enumerate() {
+                let (site, ordinal) = if i == 0 { (SubmitSite::Condition, 0) } else { (SubmitSite::Primary, i as u32 - 1) };
+                prefix.record(limits[i], delta, dispositions[i], i, site, ordinal).unwrap();
+            }
+            for opening in -4..=6 {
+                let mut exposure = opening;
+                let first = deltas.into_iter().enumerate().find_map(|(i, delta)| {
+                    exposure += delta;
+                    (delta > 0 && dispositions[i] == Refuse && exposure > i128::from(limits[i])).then_some(i)
+                });
+                assert_eq!(prefix.first(opening).unwrap().map(|step| step.order), first);
+            }
+        }
+    }
+
+    #[test]
     fn debt_and_later_cancellation_do_not_hide_a_crossing_or_overflow() {
         let mut prefix = Prefix::default();
         prefix.record(10, 12, OweDebt, 0, SubmitSite::Condition, 0).unwrap();

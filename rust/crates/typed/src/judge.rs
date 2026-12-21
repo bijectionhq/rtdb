@@ -469,7 +469,9 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
     let adds = group.adds();
     let mut inputs = group.procedure.as_ref().map(|_| Vec::with_capacity(adds.len()));
     let mut writes = Vec::with_capacity(adds.len());
-    let mut rows: BTreeMap<_, Row> = BTreeMap::new();
+    // The opening decides each distinct cell and its expiry independently. Only the
+    // output image accumulates edits. Keep its index instead of cloning it into the map.
+    let mut rows: BTreeMap<_, (Option<Row>, Option<usize>)> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
         if let Some(work) = view.work { work.mutation_checked(); }
         // A condition is judged before any binding is ordered, so its adds carry none.
@@ -477,8 +479,14 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
         let key = row_key(&add.place, &add.id);
-        let live = view.row(&add.table, &key)?;
-        let live = live.as_ref();
+        let (opening, last) = match rows.entry((&add.table, key)) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let opening = view.row(&add.table, &entry.key().1)?;
+                entry.insert((opening, None))
+            }
+        };
+        let live = opening.as_ref();
         if group.procedure.is_some() && let Some(row) = live {
             unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
         }
@@ -487,14 +495,19 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
         let expires = added_expiry(live, add.expires);
         if !expiry_live_at(expires, view.time) { return Ok(None); }
-        let address = (&add.table, key);
-        let accumulated = rows.get(&address);
+        let accumulated = match *last {
+            None => None,
+            Some(index) => {
+                let Write::Put { row, .. } = &writes[index] else { return Err(Refusal::EvidenceUnavailable) };
+                Some(row)
+            }
+        };
         if live.is_none() && accumulated.is_some_and(|row| row.units != add.units_on_create) {
             return Err(Refusal::InvalidMutation { mutation });
         }
         let expires = added_expiry(accumulated.or(live), add.expires);
         let row = added_row(accumulated.or(live).cloned(), add, next, expires);
-        rows.insert(address, row.clone());
+        *last = Some(writes.len());
         writes.push(Write::Put { table: add.table.clone(), row });
     }
     if let (Some(proc), Some(values)) = (&group.procedure, inputs) && !proc.accepts(&values) {

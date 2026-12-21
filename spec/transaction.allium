@@ -1276,6 +1276,10 @@ rule JudgeTypedGuards {
     -- Fast rebinding must consume that same population in both the staged batches and log effects.
     -- A malformed posting or unavailable history cannot certify absence.
     -- The embedded reader visits every retained position through the predecessor, including controls, and refuses a gap.
+    -- A shared walk has one table and basis within one predecessor and observation phase.
+    -- A gap invalidates every selection in that walk.
+    -- Keep images, inherited erase uncertainty, redaction positions and expiring rows specific to each selection.
+    -- Reuse identical selections without changing the order or number of guard verdicts.
     -- Partial overwrites include the original visible slice and the surviving pieces whose endpoints changed.
     -- For one predicate and basis, an already recorded identical slice at an earlier or equal in-window position
     -- supplies the later before-image, including its visibility check and earliest matching position.
@@ -1386,6 +1390,10 @@ rule ApplyBoundedAdd {
     -- a created row carries the bound units with its creation units, and a live row must already carry them.
     -- An add condition member binds nothing.
     -- All members of an add condition use one predecessor, and successful deltas to distinct cells of a row compose.
+    -- Read each address on first demand, including absence, within this condition only.
+    -- Check each member against the opening row before combining its expiry with earlier successful writes.
+    -- A later member cannot borrow an earlier extension to pass its own expiry check.
+    -- Preserve every intermediate write for signed bound crossings, even when the final exposure is unchanged.
     -- Add condition members that create one row agree on the new row's units.
     -- A successful condition records each effective delta by group index, including zero.
     -- The selected arm records its own effective deltas by mutation index.

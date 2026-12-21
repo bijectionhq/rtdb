@@ -22,6 +22,7 @@ const PRINCIPAL: Digest = [8; 32];
 
 #[derive(Default)]
 struct View {
+    row_reads: std::cell::Cell<usize>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
@@ -78,7 +79,10 @@ impl Predecessor for View {
         self.reaction_keys.get(table).map_or(&[], Vec::as_slice)
     }
 
-    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> { Ok(self.versions(table, id)?.first().cloned()) }
+    fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> {
+        self.row_reads.set(self.row_reads.get() + 1);
+        Ok(self.versions(table, id)?.first().cloned())
+    }
 
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<Cow<'_, [Row]>, Refusal> {
         if rtdb_typed::bound::is_bound_table(table) && self.bounds_unread.contains(id) {
@@ -470,12 +474,51 @@ fn a_counter_group_keeps_every_delta_on_the_same_row() {
     let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } =
         outcome(&view, &guarded(vec![add.clone(), second.clone()])) else { panic!("primary writes") };
     let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
+    assert_eq!(view.row_reads.get(), 1);
     assert_eq!(row.units, add.units_on_create);
     assert_eq!(row.columns["balance"], Value::Int64(2));
     assert_eq!(row.columns["other"], Value::Int64(3));
     let wrong = BoundedAdd { units_on_create: [b"unit/another".to_vec()].into(), ..second };
     assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 1 }.at(rtdb_typed::submit::SubmitSite::Condition));
+}
+
+#[test]
+fn shared_opening_keeps_interleaved_ordinals_and_checks_expiry_before_merging() {
+    let mut view = holding(counter_row(4, Some(120)));
+    view.definitions.get_mut(&table()).unwrap().def.columns.push(ColumnDef {
+        name: "other".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
+    });
+    let request = |expiry| Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![
+                counter(2, Some(180)),
+                BoundedAdd { id: b"d".to_vec(), ..counter(0, None) },
+                BoundedAdd { column: "other".into(), ..counter(3, Some(expiry)) },
+            ]).unwrap()),
+            on_false: Vec::new(),
+        }),
+        ..submit(Vec::new())
+    };
+    assert!(matches!(decide(&view, &request(120)), Ok(Resolution::Validated { branch: Branch::Alternative, .. })));
+    assert_eq!(view.row_reads.get(), 2);
+    let Resolution::Append(batch) = decide(&view, &request(130)).unwrap() else { panic!("primary") };
+    assert_eq!(view.row_reads.get(), 4);
+    let frame = SubmitFrame::from_batch(batch).encode().unwrap();
+    let decoded = SubmitFrame::decode(&frame).unwrap();
+    let BatchOutcome::Writes { writes, .. } = decoded.outcome() else { panic!("writes") };
+    let Write::Put { row, .. } = &writes[2] else { panic!("composed row") };
+    assert_eq!(row.expires, Some(180));
+    assert_eq!(row.columns["balance"], Value::Int64(2));
+    assert_eq!(row.columns["other"], Value::Int64(3));
+    let RetainedReceipt::Comparable { recorded: Recorded::Applied { condition_adds, .. }, .. } =
+        decoded.retained_receipt(decoded.head(), rtdb_typed::submit::batch_digest(&frame)).unwrap()
+        else { panic!("recorded condition") };
+    assert_eq!(condition_adds, [
+        AddResult { mutation_ordinal: 0, effective_delta: 2 },
+        AddResult { mutation_ordinal: 1, effective_delta: 0 },
+        AddResult { mutation_ordinal: 2, effective_delta: 3 },
+    ]);
 }
 
 #[test]

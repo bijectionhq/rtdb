@@ -121,6 +121,42 @@ private def firstConflict (projection : TouchProjection) (h : List (Option (Entr
     (guards.findIdx? fun guard => decide (guard.since < pos) && entryTouchesWithEraseRanges projection guard entry).map
       (fun index => (index, pos))
 
+/-- The table lookup for one retained position. A control consumes its
+position even though it has no row operations. -/
+def tableChanges (table : TableRef) : Option (Entry V) → List (Op V)
+  | some (.batch batch) => batch.ops.filter fun
+    | .put t .. | .delete t .. | .dropTable t => t == table
+    | .erase scope _ => scope.table == table
+    | _ => false
+  | _ => []
+
+private theorem tableChanges_touch (projection : TouchProjection) (guard : Guard)
+    (entry : Option (Entry V)) :
+    (tableChanges guard.table entry).any (opTouches projection guard) =
+      entryTouchesWithEraseRanges projection guard entry := by
+  cases entry with
+  | none => rfl
+  | some e =>
+    cases e <;> try rfl
+    rw [Bool.eq_iff_iff]
+    simp only [tableChanges, entryTouchesWithEraseRanges, List.any_eq_true, List.mem_filter]
+    constructor
+    · rintro ⟨op, ⟨member, _⟩, hit⟩
+      exact ⟨op, member, hit⟩
+    · rintro ⟨op, member, hit⟩
+      refine ⟨op, ⟨member, ?_⟩, hit⟩
+      cases op <;> simp [opTouches] at hit ⊢ <;> first | exact hit | exact hit.1
+
+/-- Sharing a table's changes does not sort or deduplicate the guards.
+The first conflicting position and the original ordinal both survive. -/
+theorem firstConflict_by_table (projection : TouchProjection) (h : List (Option (Entry V)))
+    (guards : List Guard) :
+    ((h.zipIdx 1).findSome? fun (entry, pos) =>
+      (guards.findIdx? fun guard => decide (guard.since < pos) &&
+        (tableChanges guard.table entry).any (opTouches projection guard)).map
+          (fun index => (index, pos))) = firstConflict projection h guards := by
+  simp only [tableChanges_touch, firstConflict]
+
 def admitWithEraseRanges (projection : TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) : Except Refusal Unit :=
   match unavailable guards floor h.length with
   | some (guard, index) =>

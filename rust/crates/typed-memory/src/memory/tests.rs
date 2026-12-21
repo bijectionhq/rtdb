@@ -784,6 +784,28 @@ fn an_overwrite_creates_a_matching_endpoint_on_a_surviving_slice() {
 }
 
 #[test]
+fn shared_history_keeps_guard_ordinals_bases_and_missing_positions() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let empty = db.head;
+    apply(&mut db, 2, vec![put(1, "fox", b"unit/one")]);
+    let first = db.head;
+    db.publish_control(first + 1, Timestamp(3));
+    apply(&mut db, 4, vec![put(2, "owl", b"unit/two")]);
+    let guard = |body, since| Guard::Unchanged { predicate: filtered_at(b"one", body), since };
+    let request = |retry, guards| Submit {
+        fence_lineage: None, database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: perpetual_key(retry), guards, ops: Vec::new(), alternative: None, within: None,
+    };
+    let guards = vec![guard("owl", empty), guard("fox", first), guard("fox", empty), guard("fox", empty)];
+    let scope = DecisionVisibility::unrestricted();
+    assert_eq!(db.submit(&request(5, guards.clone()), [4; 32], &scope, Timestamp(5)),
+        Err(Refusal::AssertFailed { guard: 2, competitor: Some(first) }));
+    db.history.remove(&(first + 1));
+    assert_eq!(db.submit(&request(6, guards), [4; 32], &scope, Timestamp(6)), Err(Refusal::EvidenceUnavailable));
+}
+
+#[test]
 fn an_omitted_control_cannot_certify_a_quiet_table() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -954,6 +976,20 @@ fn a_member_settling_an_ancestor_erase_has_no_evidence_only_at_the_erased_places
     child.purge(Timestamp(5)).unwrap();
     assert!(matches!(unchanged_guard(&mut child, 6, &filtered_at(b"p2", "occupied"), since), Ok(Evidence::Validated { .. })));
     assert_eq!(unchanged_guard(&mut child, 7, &filtered_at(b"p1", "occupied"), since), Err(Refusal::EvidenceUnavailable));
+    let clear = Guard::Unchanged { predicate: filtered_at(b"p2", "occupied"), since };
+    let affected = Guard::Unchanged { predicate: filtered_at(b"p1", "occupied"), since };
+    let future = Guard::Unchanged { predicate: filtered_at(b"p3", "occupied"), since: child.head + 1 };
+    let predecessor = Version(child.head);
+    let database_id = LogId::of(DatabaseId(child.id)).bytes();
+    let request = |retry, guards| Submit {
+        fence_lineage: None, database_id, retry_key: perpetual_key(retry), guards,
+        ops: Vec::new(), alternative: None, within: None,
+    };
+    let scope = DecisionVisibility::unrestricted();
+    assert_eq!(child.submit(&request(8, vec![clear.clone(), future.clone(), affected.clone()]), [4; 32], &scope, Timestamp(8)),
+        Err(Refusal::BasisAfterPredecessor { guard: 1, predecessor }));
+    assert_eq!(child.submit(&request(9, vec![clear, affected, future]), [4; 32], &scope, Timestamp(9)),
+        Err(Refusal::EvidenceUnavailable));
 }
 
 fn census_page(
