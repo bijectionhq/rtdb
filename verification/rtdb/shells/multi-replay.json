@@ -3,6 +3,12 @@
     {
       "paths": ["rust/crates/tx/src/replay.rs"],
       "require": {
+        "a warmed reader uses the resume decision for its exact cut and held record": "let \\(mut verify, mut from\\) = match replay_order::resume\\(state\\.head\\.0, end\\.0, !state\\.records\\.is_empty\\(\\)\\) \\{\\s+replay_order::Resume::Regressed => return Err\\(ReplayError::Regressed\\(log_head_regressed\\(end, state\\.head\\)\\)\\),\\s+replay_order::Resume::Current => return Ok\\(state\\),\\s+replay_order::Resume::Verify => \\(Some\\(state\\.head\\), state\\.head\\),\\s+replay_order::Resume::Advance\\(from\\) => \\(None, Lsn\\(from\\)\\),\\s+\\};\\s+'rescan: loop \\{\\s+let mut records = db_log\\.records_for_replay\\(from\\.\\.=end\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/replay.rs"],
+      "require": {
         "a synthetic opening cannot stand for an applied publication": "pub fn contains_root_publish\\(&self, root_publish: &RootPublish\\) -> bool \\{\\s+let applied = \\|root: &RootPublished\\| \\{\\s+root\\.at\\.0 > root_publish\\.through\\.0 && root\\.at <= self\\.head && &root\\.root_publish == root_publish\\s+\\};\\s+self\\.root_publishes\\.as_ref\\(\\)\\.is_some_and\\(\\|\\(older, newest\\)\\| \\{\\s+applied\\(newest\\) \\|\\| older\\.as_ref\\(\\)\\.is_some_and\\(applied\\)\\s+\\}\\)"
       }
     },

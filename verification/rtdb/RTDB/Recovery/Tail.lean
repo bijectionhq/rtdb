@@ -112,6 +112,67 @@ theorem afterPage_admitted {expected target : Nat} (le : expected ≤ target) :
   · have go : expected < target ∧ expected < expected + 1 := ⟨by omega, by omega⟩
     simp [done, go]
 
+theorem step_admitted {target expected : Nat} {r : Read E}
+    (adm : admitsPagePosition r.floor r.head target expected r.position = true) :
+    step target expected r = .ok (r.entry, if expected = target then none else some (expected + 1)) := by
+  obtain ⟨floor0, floorLe, hi, upper, same⟩ := admits_iff.mp adm
+  have read : Log.Page.start r.floor r.head expected false false = .read := by
+    simp [Log.Page.start, Nat.ne_of_gt floor0, Nat.not_lt.mpr (show r.floor - 1 ≤ r.head by omega),
+      Nat.not_lt.mpr (show r.floor ≤ expected by omega)]
+  simp only [step, read, deliverRecord, adm, ↓reduceIte]
+  rw [same, afterPage_admitted (by omega)]
+  by_cases done : expected = target <;> simp [done]
+
+/-- Starting a warm scan distinguishes an applied record still held in
+memory from a checkpoint with no anchor to compare. -/
+inductive Resume where
+  | regressed
+  | current
+  | verify
+  | advance (first : Nat)
+  deriving DecidableEq, Repr
+
+def resume (applied target : Nat) (recorded : Bool) : Resume :=
+  if target < applied then .regressed
+  else if recorded then .verify
+  else if target = applied then .current
+  else .advance (applied + 1)
+
+/-- The anchor is checked before decoding any new entry. The comparison
+function projects a completed `Committed::replayed` call to its answer. -/
+def warm (applied target : Nat) (recorded : Bool) (agrees : E → Bool)
+    (reads : List (Read E)) : Except Refusal (List (Nat × E)) :=
+  match resume applied target recorded with
+  | .regressed => .error .regressed
+  | .current => .ok []
+  | .advance first => scan target first reads
+  | .verify =>
+    match reads with
+    | [] => .error .gap
+    | anchor :: rest =>
+      match step target applied anchor with
+      | .error refusal => .error refusal
+      | .ok (entry, next) =>
+        if agrees entry then
+          match next with
+          | none => .ok []
+          | some first => scan target first rest
+        else .error .regressed
+
+/-- A matching anchor consumes a record but adds no fold work. A different
+record at the same ordinal refuses even when there is no further tail. -/
+theorem warm_anchor (applied target : Nat) (agrees : E → Bool)
+    (anchor : Read E) (rest : List (Read E))
+    (adm : admitsPagePosition anchor.floor anchor.head target applied anchor.position = true) :
+    warm applied target true agrees (anchor :: rest) =
+      if agrees anchor.entry then warm applied target false agrees rest else .error .regressed := by
+  obtain ⟨_, _, _, hi, same⟩ := admits_iff.mp adm
+  have valid : ¬target < applied := by omega
+  simp only [warm, resume, valid, ↓reduceIte, Bool.false_eq_true, step_admitted adm]
+  by_cases done : applied = target
+  · simp [done]
+  · simp [done, Ne.symm done]
+
 theorem scan_cons (target expected : Nat) (r : Read E) (rest : List (Read E))
     (out : List (Nat × E)) :
     scan target expected (r :: rest) = .ok out ↔
@@ -121,12 +182,9 @@ theorem scan_cons (target expected : Nat) (r : Read E) (rest : List (Read E))
         out = (expected, r.entry) :: more := by
   rw [scan]
   by_cases adm : admitsPagePosition r.floor r.head target expected r.position = true
-  · obtain ⟨floor0, floorLe, hi, upper, same⟩ := admits_iff.mp adm
-    have read : Log.Page.start r.floor r.head expected false false = .read := by
-      simp [Log.Page.start, Nat.ne_of_gt floor0, Nat.not_lt.mpr (show r.floor - 1 ≤ r.head by omega),
-        Nat.not_lt.mpr (show r.floor ≤ expected by omega)]
-    simp only [step, read, deliverRecord, adm, ↓reduceIte, true_and]
-    rw [same, afterPage_admitted (by omega)]
+  · obtain ⟨_, _, _, _, same⟩ := admits_iff.mp adm
+    simp only [step_admitted adm, adm, true_and]
+    rw [same]
     by_cases done : expected = target
     · simp [done] <;> exact eq_comm
     · rw [ite_eq_right done, ite_eq_right done]
@@ -422,6 +480,43 @@ theorem covered_restore {M R : Type} (F : Fold E M) (answer : Nat → E → Opti
   refine ⟨out, scanned, by omega, work, by omega, reached, held, summary, ?_⟩
   rw [receipts_preserved answer log epoch target _ reads out auth scanned, Nat.add_sub_add_right]
 
+/-- Warm replay, including an empty suffix at the applied cut. A retained
+anchor is compared once and contributes neither an application nor a
+receipt. The resource bound counts suffix replies only. -/
+theorem warm_restore {M R : Type} (F : Fold E M) (answer : Nat → E → Option R)
+    (r : Reader M) (epoch target limit : Nat) (pages : List (Reply log)) (agrees : E → Bool)
+    (holds : Holds F log r) (fresh : r.epoch ≤ epoch)
+    (covered : covers r.applied target pages)
+    (bounded : ∀ p ∈ pages, p.page.through - p.page.after ≤ limit) :
+    ∃ out, warm r.applied target false agrees (pages.flatMap Reply.reads) = .ok out ∧
+      (∀ a : Read E, admitsPagePosition a.floor a.head target r.applied a.position = true →
+        warm r.applied target true agrees (a :: pages.flatMap Reply.reads) =
+          if agrees a.entry then .ok out else .error .regressed) ∧
+      pages.length ≤ out.length ∧ out.length = target - r.applied ∧ out.length ≤ pages.length * limit ∧
+      (replay F r (out.map (deliver epoch))).applied = target ∧
+      Holds F log (replay F r (out.map (deliver epoch))) ∧
+      (replay F r (out.map (deliver epoch))).summary = F.run (log.take target) ∧
+      receipts answer out = (inOrder log epoch (r.applied + 1) (target - r.applied)).filterMap
+        (fun d => answer d.position d.entry) := by
+  have anchor (out : List (Nat × E))
+      (read : warm r.applied target false agrees (pages.flatMap Reply.reads) = .ok out)
+      (a : Read E) (adm : admitsPagePosition a.floor a.head target r.applied a.position = true) :
+      warm r.applied target true agrees (a :: pages.flatMap Reply.reads) =
+        if agrees a.entry then .ok out else .error .regressed := by
+    rw [warm_anchor _ _ _ a _ adm, read]
+  obtain ⟨within, _, least, _⟩ := covered_range _ _ _ pages covered bounded
+  rcases Nat.eq_or_lt_of_le within with same | due
+  · subst target
+    have read : warm r.applied r.applied false agrees (pages.flatMap Reply.reads) = .ok [] := by
+      simp [warm, resume]
+    rw [Nat.sub_self] at least ⊢
+    exact ⟨[], read, anchor [] read, least, rfl, Nat.zero_le _, rfl, holds, holds.2, rfl⟩
+  · obtain ⟨out, scanOk, rest⟩ := covered_restore F answer r epoch target limit pages holds fresh due covered bounded
+    have read : warm r.applied target false agrees (pages.flatMap Reply.reads) = .ok out := by
+      simpa only [warm, resume, Nat.not_lt_of_ge within, Bool.false_eq_true, Nat.ne_of_gt due, ↓reduceIte]
+        using scanOk
+    exact ⟨out, read, anchor out read, rest⟩
+
 /-! ## A tail with controls and customer decisions -/
 
 /-- Controls and customer decisions as they occupy ordinals of one stream. -/
@@ -489,6 +584,14 @@ theorem at_checkpoint (target : Nat) (reads : List (Read E)) (out : List (Nat ×
   intro scanned
   have := (scan_positions target reads (target + 1) out scanned).2.1
   omega
+
+theorem exhausted_checkpoint :
+    let last := 2 ^ 64 - 1
+    warm (E := Item) last last false (fun _ => false) [] = .ok [] ∧
+    warm last last true (fun _ => false) [⟨last, last, last, Item.publish⟩] = .error .regressed ∧
+    warm last last true (fun _ => true) [⟨last, last, last, Item.publish⟩] = .ok [] ∧
+    warm (E := Item) last (last - 1) true (fun _ => true) [] = .error .regressed := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- At the same requested position a malformed page takes precedence over
 both trim and ordinal comparison. The actual first retained slot still trims. -/

@@ -1,5 +1,19 @@
 [
   {
+    "name": "bypass_the_applied_anchor",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "} else if recorded {\n        Resume::Verify",
+    "replace": "} else if recorded && applied < target {\n        Resume::Verify",
+    "theorem": "link_resume"
+  },
+  {
+    "name": "repeat_the_checkpoint",
+    "file": "rust/crates/log/src/segment_log/replay_order.rs",
+    "find": "Resume::Advance((applied + 1) as u64)",
+    "replace": "Resume::Advance(applied)",
+    "theorem": "link_resume"
+  },
+  {
     "name": "repeat_accepted_cursor",
     "file": "rust/crates/log/src/segment_log/replay_order.rs",
     "find": "Delivery::Record(payload, if position == target { None } else { Some((position + 1) as u64) })",

@@ -34,6 +34,10 @@ ENUMS = {
         "Record": (".record", (ty("T"), ty("Option", ty("u64")))),
         "Regressed": (".regressed", ()), "Gap": (".gap", ()), "Corrupted": (".torn", ()),
     }),
+    "Resume": ("RTDB.Recovery.Tail.Resume", (), {
+        "Regressed": (".regressed", ()), "Current": (".current", ()),
+        "Verify": (".verify", ()), "Advance": (".advance", (ty("u64"),)),
+    }),
     "TrimProgress": ("Logkeeper.Fold.Fold.TrimProgress", (), {
         "RetainPrefix": (".retainPrefix", ()), "Restart": (".restart", ()),
         "Unavailable": (".unavailable", ()),

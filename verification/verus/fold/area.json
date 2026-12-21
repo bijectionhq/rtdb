@@ -24,6 +24,7 @@
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::only_unpromised_tail_can_end": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::resume_preserves_the_anchor": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_and_open_leave_no_hole": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
@@ -54,6 +55,7 @@
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::observed_head": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::page_start": "rust/crates/log/src/segment_log/replay_order.rs",
+    "proof::replay_order::resume": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::version_line::alignment": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::earlier_cut": "rust/crates/history/src/frame_header/version_line.rs",
     "proof::version_line::position": "rust/crates/history/src/frame_header/version_line.rs",
@@ -197,6 +199,62 @@
         {
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "physical_checkpoint_readback",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "regress_at_the_applied_cut": {
+      "defect": "Refuse an exact checkpoint or an anchor at the requested cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "if applied > target {\n        return Resume::Regressed;",
+          "replace": "if applied >= target {\n        return Resume::Regressed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_reapplies_the_checkpoint_record": {
+      "defect": "Start the application suffix on a position that was already folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "Resume::Advance(applied + 1)",
+          "replace": "Resume::Advance(applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "function": "resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "current_contract_skips_terminal_anchor": {
+      "defect": "Change the implementation and contract to bypass the anchor comparison at the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "else if recorded {\n        Resume::Verify",
+          "replace": "else if recorded && applied < target {\n        Resume::Verify"
+        },
+        {
+          "file": "rust/crates/log/src/segment_log/replay_order.rs",
+          "find": "if recorded {\n        return Resume::Verify;",
+          "replace": "if recorded && applied < target {\n        return Resume::Verify;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "resume_preserves_the_anchor",
           "category": "assertion failed"
         }
       ]
@@ -760,8 +818,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/segment_log/replay_order.rs",
-          "find": "    if applied == target {\n",
-          "replace": "    if applied <= target {\n"
+          "find": "    if applied == target {\n        return PageProgress::Complete;",
+          "replace": "    if applied <= target {\n        return PageProgress::Complete;"
         }
       ],
       "expect": [

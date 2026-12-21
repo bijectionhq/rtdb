@@ -61,6 +61,18 @@ theorem link_following (head : Nat) :
   · rw [clipUnsigned_nat 64 _ (by omega)]
   · rfl
 
+theorem link_resume (applied target : Nat) (recorded : Bool) (bounded : target < 2 ^ 64) :
+    resume applied target recorded = RTDB.Recovery.Tail.resume applied target recorded := by
+  unfold resume RTDB.Recovery.Tail.resume
+  split
+  · rfl
+  split
+  · rfl
+  by_cases same : applied = target
+  · simp [same]
+  · have cast : ((applied : Int) + 1) = ((applied + 1 : Nat) : Int) := by omega
+    rw [ite_eq_right same, ite_eq_right (Ne.symm same), cast, clipUnsigned_nat 64 _ (by omega)]
+
 theorem link_admits_checkpoint (predecessor through : Nat) :
     admits_checkpoint predecessor through ↔
       RTDB.Recovery.Cover.admitsCheckpoint predecessor through = true := by
@@ -138,6 +150,7 @@ theorem link_after_trim (requestedFrom : Nat) (verify : Option Nat) (target floo
   simp only [same, checkpoint, and_assoc]
 
 #print axioms link_following
+#print axioms link_resume
 #print axioms link_deliver
 #print axioms link_admits_checkpoint
 #print axioms link_after_page

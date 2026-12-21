@@ -1,6 +1,6 @@
 use crate::replay_order::{
-    Delivery, PageProgress, PageStart, TrimProgress, admits_checkpoint, admits_page_position,
-    after_page, after_trim, deliver, following, observed_head, page_start,
+    Delivery, PageProgress, PageStart, Resume, TrimProgress, admits_checkpoint, admits_page_position,
+    after_page, after_trim, deliver, following, observed_head, page_start, resume,
 };
 use vstd::prelude::*;
 
@@ -22,10 +22,9 @@ fn admitted_page_extends_the_applied_prefix(
     initial: u64,
     records: &[(u64, u64, u64)],
 ) -> (out: Option<(u64, Option<u64>, Option<u64>)>)
-    requires
-        initial <= target,
     ensures
-        (out is Some) <==> ((initial == target || records@.len() > 0) && ordered(target, initial, records@)),
+        (out is Some) <==> (initial <= target && (initial == target || records@.len() > 0)
+            && ordered(target, initial, records@)),
         out matches Some((last, cursor, promise)) ==> (
             last as int == initial as int + records@.len()
             && last <= target
@@ -38,10 +37,16 @@ fn admitted_page_extends_the_applied_prefix(
             ))
         ),
 {
-    if initial < target && records.len() == 0 {
-        return None;
-    }
-    let mut cursor = if initial == target { None } else { following(initial) };
+    let mut cursor = match resume(initial, target, false) {
+        Resume::Current => None,
+        Resume::Advance(from) => {
+            if records.len() == 0 {
+                return None;
+            }
+            Some(from)
+        }
+        _ => return None,
+    };
     let mut applied = initial;
     let mut promise: Option<u64> = None;
     let mut i = 0usize;
@@ -77,6 +82,34 @@ fn admitted_page_extends_the_applied_prefix(
         i += 1;
     }
     Some((applied, cursor, promise))
+}
+
+// If the caller must compare the anchor, accepting it leaves the exact
+// cursor the checkpoint-only reader would use. It never advances the fold.
+fn resume_preserves_the_anchor(
+    applied: u64, target: u64, recorded: bool, floor: u64, head: u64, position: u64,
+) {
+    let action = resume(applied, target, recorded);
+    assert((action is Regressed) <==> target < applied);
+    assert((action is Current) <==> (!recorded && applied == target));
+    assert((action is Verify) <==> (recorded && applied <= target));
+    let (verify, from) = match action {
+        Resume::Verify => (Some(applied), applied),
+        Resume::Advance(from) => (None, from),
+        _ => return,
+    };
+    assert(applied <= from <= target);
+    assert((verify is Some) <==> from == applied);
+    let record = deliver(floor, head, target, from, position, position);
+    if let Delivery::Record(at, next) = record {
+        assert(at == position && at == from);
+        assert((at == applied) <==> recorded);
+        assert(!recorded ==> at as int == applied as int + 1);
+        let after = resume(at, target, false);
+        assert((after is Current) <==> (next is None));
+        assert((after is Advance) <==> (next is Some));
+        assert(after matches Resume::Advance(n) ==> next == Some(n));
+    }
 }
 
 fn only_unpromised_tail_can_end(floor: u64, head: u64, expected: u64, probe: bool, empty: bool) {

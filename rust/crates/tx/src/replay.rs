@@ -974,20 +974,17 @@ impl Committed {
         db_log: &SegmentLog,
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
-        mut previous: Option<Self>,
+        previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
-            return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
-        }
-        let Some(mut state) = previous.take() else {
+        let Some(mut state) = previous else {
             return Self::open(db_log, catalogs, receipt_retention, end, None).await;
         };
         state.frame_facts = db_log.facts();
-        let mut verify = (!state.records.is_empty()).then_some(state.head);
-        let mut from = match verify {
-            Some(head) => head,
-            None if state.head == end => return Ok(state),
-            None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
+        let (mut verify, mut from) = match replay_order::resume(state.head.0, end.0, !state.records.is_empty()) {
+            replay_order::Resume::Regressed => return Err(ReplayError::Regressed(log_head_regressed(end, state.head))),
+            replay_order::Resume::Current => return Ok(state),
+            replay_order::Resume::Verify => (Some(state.head), state.head),
+            replay_order::Resume::Advance(from) => (None, Lsn(from)),
         };
         'rescan: loop {
             let mut records = db_log.records_for_replay(from..=end);

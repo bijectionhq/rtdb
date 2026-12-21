@@ -2187,6 +2187,12 @@ class WriterShellTests(ShellCase):
     def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
         cursor = "Delivery::Record(payload, next) => (payload, next.map(Lsn)),"
         for shell, law, original, replacement in (
+            ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
+             "resume(state.head.0, end.0, !state.records.is_empty())", "resume(state.head.0, end.0, false)"),
+            ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
+             "Resume::Verify => (Some(state.head), state.head)", "Resume::Verify => (None, state.head)"),
+            ("multi-replay", "a warmed reader uses the resume decision for its exact cut and held record",
+             "Resume::Advance(from) => (None, Lsn(from))", "Resume::Advance(from) => (None, state.head)"),
             ("multi-replay", "the shared scan validates each position against its page and selected end",
              cursor, cursor.replace("next.map(Lsn)", "None")),
             ("multi-replay", "resuming rechecks the applied record before extending the prefix",

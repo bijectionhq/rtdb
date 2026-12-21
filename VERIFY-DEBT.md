@@ -1171,3 +1171,7 @@ Written, not run (no cargo, no terraform under the owner rule):
   The native stream cases remain unrun (`cargo test --locked -p rtdb-log --lib segment_log::scan::tests`).
   The caller substitutions in `multi-replay` and `suspension` await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_retained_replay_requires_every_evidenced_position shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
   Verus proves the mounted production decisions and finite scan composition, leaving the asynchronous stream, keeper response authenticity and physical I/O outside the proof.
+- refactor(replay): verify the initial warm cursor and one-time anchor comparison.
+  The native replay cases remain unrun (`cargo test --locked -p rtdb-tx --lib replay::`).
+  The new resume substitutions await `cd verification/rtdb && python3 -B -m unittest shell_tests.writer.WriterShellTests.test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results`.
+  The anchor comparison and I/O remain external to the verified cursor.

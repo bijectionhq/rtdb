@@ -15,6 +15,40 @@ pub fn following(head: u64) -> Option<u64> {
     head.checked_add(1)
 }
 
+pub enum Resume {
+    Regressed,
+    Current,
+    Verify,
+    Advance(u64),
+}
+
+/// A retained record must still be compared at the target. An installed
+/// checkpoint without that record already answers its own cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if target < applied {
+        Resume::Regressed
+    } else if recorded {
+        Resume::Verify
+    } else if applied == target {
+        Resume::Current
+    } else {
+        Resume::Advance((applied + 1) as u64)
+    },
+))]
+pub fn resume(applied: u64, target: u64, recorded: bool) -> Resume {
+    if applied > target {
+        return Resume::Regressed;
+    }
+    if recorded {
+        return Resume::Verify;
+    }
+    if applied == target {
+        Resume::Current
+    } else {
+        Resume::Advance(applied + 1)
+    }
+}
+
 /// After selection at the requested head, the image must reach the last removed position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (predecessor <= through),

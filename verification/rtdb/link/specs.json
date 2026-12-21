@@ -39,6 +39,7 @@
       "page_start": "RTDB.Log.Page.start",
       "observed_head": "RTDB.Log.Page.observedHead",
       "deliver": "RTDB.Recovery.Tail.deliverRecord",
+      "resume": "RTDB.Recovery.Tail.resume",
       "after_page": "Logkeeper.Fold.Fold.afterPage",
       "after_trim": "Logkeeper.Fold.Fold.afterTrim"
     }

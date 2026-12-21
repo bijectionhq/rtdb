@@ -1076,6 +1076,10 @@ Each page's view names a prefix of one history, without ordering the evidence he
 `scan_range` characterizes success on the demanded prefix and permits arbitrary input after the target.
 For a suffix of length `n` and reply cap `k`, `covered_range` bounds the count `p` of nonempty replies by `p ≤ n ≤ p * k`.
 This bound counts a successful pass and excludes restarts, retries and transport work.
+`Committed::read_prefix` chooses between a regressed head, an exact checkpoint, anchor comparison and a new suffix with `replay_order::resume`.
+`link_resume` relates the production decision to `Tail.resume`, including the representable ceiling.
+`warm_anchor` and `warm_restore` account for a matched record exactly once, including a target with an empty suffix.
+The comparison result is an input until the call to `Committed::replayed` is refined.
 `admitted_page_extends_the_applied_prefix` proves both directions of admission on any finite sequence of position and page bounds after a captured prefix.
 It requires a nonempty sequence unless already at the target, and identifies the greatest observed head with an actual occurrence.
 The [source rules](shells/multi-replay.json) bind the asynchronous stream to these functions.
