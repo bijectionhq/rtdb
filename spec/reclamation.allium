@@ -34,6 +34,9 @@
 -- Releasing the reader cannot substitute for that reading or for the protected predecessor basis.
 -- Trimming present members gives no acknowledgement from a member that was never created.
 -- Keeper manifest durability alone cannot release a reader.
+-- In the two-publication projection the sealed predecessor and the replacement must both remain selected in the final inventory.
+-- A pending upload at the append lease margin cannot supply the replacement winner.
+-- Completion projects the authorized inclusive floor onto the released graph without changing the installed epoch or the recovery suffix.
 -- Custody groups leave RTDB per cross-pass X13.
 
 use "./history.allium" as history

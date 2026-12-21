@@ -11,6 +11,13 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 `rtdb-reclaim` is a pure decision kernel computing reachability, orphan/retired-artefact collection verdicts, two-phase disposed fork-leaf birth release (`BirthReleaseCheck`), and disposal verdicts (only its `Gone` verdict authorizes key-series destruction); `rtdb-erasure` executes physical erasure, page patching, collection, and generation-series destruction through `KeyRetirement<CondemnedSeries>`.
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
+The [two-publication model](../../verification/rtdb/RTDB/System/Multi/LawfulReclamation.lean) reads both selected slots after the second edit and uses the [reader succession](../../verification/rtdb/RTDB/Reclaim/ReaderDuty.lean) graph.
+In its single-image projection a reader starting at one blocks the sealed segment ending at six.
+After its release, a second such hold still blocks six.
+With only the recovery root left, completion advances the inclusive floor to eleven and preserves controls twelve through fifteen.
+The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
+Neither a logical floor nor a journal decision establishes physical cleanup.
+
 Collection groups recorded seals, settled punctures and upload claims by keyring in a passive `RetirementBatch`.
 Its `RetirementLeases` remembers only successful witnessed writes for this database and this pass.
 The durable CAS ledger merges overlapping deadlines by maximum and collapses excess scopes to the unbounded maximum.
