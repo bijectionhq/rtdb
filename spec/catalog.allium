@@ -30,6 +30,8 @@
 -- The selected table page binds both ordered children and their bounds, with both data objects required in the reader's current lineage.
 -- Missing optional sketch bytes do not excuse a missing or substituted boundary object.
 -- The held earlier generation retains its own page references and the shared boundary object.
+-- The guarded singleton addition publishes the two-file root after the table entry and covers that exact publication after settlement.
+-- A receiver needs the selected full reference and delivered evidence even when both catalog slots remain promoted.
 -- In the single-table projection the packed output names its last data version separately from the covered control tip.
 -- Its replacement consumes the boundary file and adjacent tail, retaining the removed lifetime and allocating distinct catalog pages for the new cut.
 -- Equal live outputs do not determine the predecessor digest in the retained lifetime.
