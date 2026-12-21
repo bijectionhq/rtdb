@@ -2001,6 +2001,142 @@ theorem absorbed_retry (es : List (Retained.Event A)) (legal : orderedEvents (Re
     exact ⟨eq, rfl, rfl⟩
   · contradiction
 
+/-- A replacement judges the turn at its installed predecessor.
+The suffix may include arbitrary other grants, including a restock.
+Even a newly selected result cannot replace the original recorded refusal or empty arm. -/
+theorem Placement.original_turn (placed : Placement line src store i n xs s) (binding : Binding store)
+    (front back : List (Retained.Event A)) (tx : Retained.Tx A)
+    (splitHistory : events xs = front ++ .tx tx :: back)
+    (t : Retained.Turn A) (same : t.request.slot = tx.request.slot) :
+    let d := directory s.receipts
+    let answer : Retained.Observation A :=
+      if Retained.reached d.floor tx.request.slot.horizon then .expired
+      else if Retained.lapsed d.floor tx.request.slot tx.time t.retention then .expired
+      else if back.any (masks tx) then .unverifiable tx.pos
+      else if t.request = tx.request then .original tx.pos tx.decision else .conflict
+    d.lookup t.request.slot = some ⟨tx.pos, tx.time,
+      if back.any (masks tx) then none else some ⟨tx.request, tx.decision, tx.units⟩⟩ ∧
+    d.observe (.retry t.request) t.retention true true = answer ∧
+    Retained.judge s.receipts t =
+      (if t.pending.any (Retained.joins t.request.slot) then .join
+       else if !t.ready s.receipts then
+         (if Retained.reached d.floor tx.request.slot.horizon then .answer .expired else .unavailable)
+       else .answer answer) ∧
+    ∀ next, Retained.judge s.receipts t ≠ .append next := by
+  intro d answer
+  obtain ⟨run, _, rows⟩ := placed.sound binding
+  have legal := run.journal.ordered
+  rw [splitHistory] at legal rows
+  have found := ordered_row front back tx legal
+  rw [← rows] at found
+  have observed : Retained.observe s.receipts (.retry t.request) t.retention true true = answer := by
+    cases masked : back.any (masks tx) <;>
+      simp [answer, d, directory, Retained.observe, Retained.Query.slot, same, found, masked,
+        Retained.compareBody]
+  have occupied : answer ≠ .miss := by
+    rw [← observed, rows]
+    exact (absorbed_retry _ legal t.request t.retention true true tx (by simp) same).1
+  refine ⟨?_, (placed.observe binding _ _ _ _).trans observed, ?_, ?_⟩
+  · cases masked : back.any (masks tx) <;> simp [d, directory, same, found, keep, masked]
+  · unfold Retained.judge
+    rw [same, ← observed]
+    rw [← observed] at occupied
+    cases prior : Retained.observe s.receipts (.retry t.request) t.retention true true
+    all_goals first | rfl | exact False.elim (occupied prior)
+  · intro next appended
+    obtain ⟨_, _, req, _, _, _, _, _, fresh⟩ := Retained.judge_append _ _ _ appended
+    have empty := fresh.1.2
+    rw [← req, same, found] at empty
+    contradiction
+
+/-- At a ready retry the new result, grant and application reads do not
+select the answer. Full equality is required even with identical canonical bytes. -/
+theorem Placement.live_retry (placed : Placement line src store i n xs s) (binding : Binding store)
+    (front back : List (Retained.Event A)) (tx : Retained.Tx A)
+    (splitHistory : events xs = front ++ .tx tx :: back)
+    (t : Retained.Turn A) (same : t.request.slot = tx.request.slot)
+    (alone : t.pending.any (Retained.joins t.request.slot) = false)
+    (ready : t.ready s.receipts = true)
+    (bounded : Retained.reached s.receipts.floor tx.request.slot.horizon = false)
+    (live : Retained.lapsed s.receipts.floor tx.request.slot tx.time t.retention = false)
+    (visible : back.any (masks tx) = false) :
+    (t.request = tx.request →
+      Retained.judge s.receipts t = .answer (.original tx.pos tx.decision)) ∧
+    (t.request.canonical ≠ tx.request.canonical →
+      Retained.judge s.receipts t = .answer .conflict) := by
+  have verdict := (placed.original_turn binding front back tx splitHistory t same).2.2.1
+  simp [alone, ready, directory, bounded, live, visible] at verdict
+  constructor
+  · intro identical
+    simpa [identical] using verdict
+  · intro changed
+    have different : t.request ≠ tx.request := fun h => changed (congrArg Retained.Request.canonical h)
+    simpa [different] using verdict
+
+private theorem absent_rows (es : List (Retained.Event A)) (r : Retained.State A) (k : Retained.Slot)
+    (empty : r.rows k = none) (unused : ∀ tx, Retained.Event.tx tx ∈ es → k ≠ tx.request.slot) :
+    (es.foldl Retained.step r).rows k = none := by
+  induction es generalizing r with
+  | nil => exact empty
+  | cons e es ih =>
+    refine ih (Retained.step r e) ?_ (fun tx h => unused tx (List.mem_cons_of_mem _ h))
+    cases e with
+    | tx tx =>
+      have other := unused tx (List.mem_cons_self ..)
+      by_cases ok : Retained.admissible r tx.request.slot <;> simp [Retained.step, ok, other, empty]
+    | floor _ => exact empty
+    | erase _ | restore _ _ => simp [Retained.step, Retained.redact, empty]
+
+/-- At the same predecessor, derive the miss from the absence of an order.
+An ordinary unrecorded refusal leaves the slot free for a subsequent turn. -/
+theorem Placement.fresh_turn (placed : Placement line src store i n xs s) (binding : Binding store)
+    (t : Retained.Turn A)
+    (unused : ∀ tx, Retained.Event.tx tx ∈ events xs → t.request.slot ≠ tx.request.slot)
+    (live : Retained.reached s.receipts.floor t.request.slot.horizon = false)
+    (alone : t.pending.any (Retained.joins t.request.slot) = false)
+    (ready : t.ready s.receipts = true) :
+    (directory s.receipts).observe (.retry t.request) t.retention true true = .miss ∧
+    Retained.judge s.receipts t =
+      match Retained.checkWindow s.receipts t with
+      | .expired => .answer .expired
+      | .tooLong => .tooLong
+      | .valid =>
+        match t.result with
+        | none => .unrecorded
+        | some decision => .append ⟨t.request, t.grant, t.assigned, decision, t.units, t.sample⟩ := by
+  have empty : s.receipts.rows t.request.slot = none := by
+    rw [(placed.sound binding).2.2]
+    exact absent_rows _ (Retained.project []) _ rfl unused
+  have miss : Retained.observe s.receipts (.retry t.request) t.retention true true = .miss := by
+    simp [Retained.observe, Retained.Query.slot, live, empty]
+  exact ⟨(placed.observe binding _ _ _ _).trans miss, by simp [Retained.judge, alone, ready, miss]⟩
+
+/-- At a fixed readable cut a position-only marker answers status.
+The precise extra information needed for retry is the lapse comparison at this policy.
+See masked_distinctions for two histories where it differs. -/
+theorem marker_retry_iff (x y : Directory A) (r : Retained.Request) (p : Core.Pos)
+    (a b : Core.Time) (duration : Nat)
+    (left : x.lookup r.slot = some ⟨p, a, none⟩) (right : y.lookup r.slot = some ⟨p, b, none⟩)
+    (floor : x.floor = y.floor) (live : Retained.reached x.floor r.slot.horizon = false) :
+    x.observe (.status r.slot) duration true true = .unverifiable p ∧
+    y.observe (.status r.slot) duration true true = .unverifiable p ∧
+    (x.observe (.retry r) duration true true = y.observe (.retry r) duration true true ↔
+      Retained.lapsed x.floor r.slot a duration = Retained.lapsed x.floor r.slot b duration) := by
+  cases ha : Retained.lapsed x.floor r.slot a duration <;>
+    cases hb : Retained.lapsed x.floor r.slot b duration <;>
+      simp [Directory.observe, annotate, Retained.observe, Retained.Query.slot, left, right,
+        ← floor, live, ha, hb]
+
+/-- The trusted bounded floor suffices even after row collection.
+An in-flight join may still delay the reply, independently of point-read readiness. -/
+theorem expired_turn (r : Retained.State A) (t : Retained.Turn A)
+    (passed : Retained.reached r.floor t.request.slot.horizon = true) :
+    Retained.judge r t =
+      (if t.pending.any (Retained.joins t.request.slot) then .join else .answer .expired) := by
+  have expired := (Retained.expired_without_row r [] (.retry t.request) t.retention true passed).1
+  change Retained.observe r (.retry t.request) t.retention true true = .expired at expired
+  cases ready : t.ready r <;> simp [Retained.judge, expired, passed, ready]
+
 /-- An original in the protected prefix need never be supplied to the
 operational suffix reader again. Failure to install supplies no observation. -/
 theorem Suffix.absorbed (tail : Suffix line src i n xs j k ys)
