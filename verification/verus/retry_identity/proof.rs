@@ -1,0 +1,170 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+
+#[path = "../../../rust/crates/value/src/retry_identity/ledger.rs"]
+mod ledger;
+
+use ledger::{RetryIdentity, bounded, decode, expired, inspect, is_bounded,
+    is_perpetual, nonce_ok, nonzero, opens, payload_ok, perpetual, prefix};
+use timestamp::Timestamp;
+use vstd::prelude::*;
+
+verus! {
+
+/// One ledger word identifies one class, horizon and complete payload. Equality
+/// never relies on a digest comparison or on an independently supplied time.
+proof fn identity_injective(
+    left: Option<i64>, first: Seq<u8>, right: Option<i64>, second: Seq<u8>,
+)
+    requires
+        match left { None => payload_ok(first), Some(t) => nonce_ok(t, first) },
+        match right { None => payload_ok(second), Some(t) => nonce_ok(t, second) },
+        (match left { None => seq![0u8], Some(t) => prefix(t) }) + first
+            == (match right { None => seq![0u8], Some(t) => prefix(t) }) + second,
+    ensures left == right, first == second,
+{
+    let bytes = (match left { None => seq![0u8], Some(t) => prefix(t) }) + first;
+    if let Some(t) = left {
+        ledger::prefix_opens(t);
+        assert(bytes[0] >= 128 && opens(bytes) == t);
+        assert(bytes.skip(8) =~= first);
+    } else {
+        assert(bytes[0] == 0);
+        assert(bytes.skip(1) =~= first);
+    }
+    if let Some(t) = right {
+        ledger::prefix_opens(t);
+        assert(bytes[0] >= 128 && opens(bytes) == t);
+        assert(bytes.skip(8) =~= second);
+    } else {
+        assert(bytes[0] == 0);
+        assert(bytes.skip(1) =~= second);
+    }
+}
+
+fn perpetual_round_trip(payload: &[u8], at: Option<Timestamp>) {
+    let result = perpetual(payload);
+    assert(result is Ok <==> (16 <= payload@.len() <= 63 && nonzero(payload@)));
+    if let Ok(p) = result {
+        let bytes = p.as_bytes();
+        let opened = decode(bytes);
+        assert(opened matches Ok(RetryIdentity::Perpetual(_)));
+        if let Ok(RetryIdentity::Perpetual(recovered)) = opened {
+            let original = recovered.payload();
+            assert(original@ =~= payload@);
+            let key = RetryIdentity::Perpetual(recovered);
+            let horizon = key.horizon();
+            let lapsed = key.expired(at);
+            assert(horizon is None && !lapsed);
+        }
+    }
+}
+
+fn bounded_round_trip(h: Timestamp, nonce: &[u8], at: Timestamp) {
+    let result = bounded(h, nonce);
+    assert(result is Ok <==> (h.0 >= 0 && 16 <= nonce@.len() <= 56 && nonzero(nonce@)));
+    if let Ok(b) = result {
+        let bytes = b.as_bytes();
+        let opened = decode(bytes);
+        assert(opened matches Ok(RetryIdentity::Bounded(_)));
+        if let Ok(RetryIdentity::Bounded(recovered)) = opened {
+            let original = recovered.nonce();
+            let horizon = recovered.horizon();
+            assert(original@ =~= nonce@);
+            assert(horizon == h);
+            let key = RetryIdentity::Bounded(recovered);
+            let silent = key.expired(None);
+            let exact = key.expired(Some(h));
+            let lapsed = key.expired(Some(at));
+            assert(!silent && exact && lapsed == (at.0 >= h.0));
+        }
+    }
+}
+
+/// Every accepted word reconstructs exactly, including words not supplied
+/// by a trusted encoder. A nonce can have any nonzero byte at any offset.
+fn canonical_inverse(bytes: &[u8]) {
+    let opened = decode(bytes);
+    if let Ok(key) = opened {
+        match key {
+            RetryIdentity::Perpetual(p) => {
+                let original = p.payload();
+                let result = perpetual(original);
+                assert(result is Ok);
+                if let Ok(rebuilt) = result {
+                    let exact = rebuilt.into_bytes();
+                    assert(exact@ =~= bytes@);
+                }
+            },
+            RetryIdentity::Bounded(b) => {
+                let original = b.nonce();
+                let h = b.horizon();
+                let result = bounded(h, original);
+                assert(result is Ok);
+                if let Ok(rebuilt) = result {
+                    proof { ledger::opens_prefix(bytes@); }
+                    let exact = rebuilt.into_bytes();
+                    assert(exact@ =~= bytes@);
+                }
+            },
+        }
+    } else {
+        assert(!is_perpetual(bytes@) && !is_bounded(bytes@));
+    }
+}
+
+fn derived_key_retains_the_original_deadline(bytes: &[u8], digest: &[u8; 32]) {
+    if let Ok(key) = decode(bytes) {
+        let derived = key.derive_key(digest);
+        let original = key.horizon();
+        assert(derived is Ok <==> nonzero(digest@));
+        if let Ok(id) = derived {
+            let h = id.horizon();
+            assert(h == original);
+            let raw = id.as_bytes();
+            if let Some(_) = original {
+                assert(raw@.len() == 40 && raw@.skip(8) =~= digest@);
+            } else {
+                assert(raw@.len() == 33 && raw@.skip(1) =~= digest@);
+            }
+        }
+    }
+}
+
+/// Reclamation at a reached deadline implies refusal at every successor
+/// with an equal or stronger witness, even if the row is gone by then.
+fn compaction_and_retry_agree(bytes: &[u8], planned: Timestamp, reopened: Timestamp)
+    requires planned.0 <= reopened.0,
+{
+    let summary = inspect(bytes);
+    let opened = decode(bytes);
+    assert(summary is Ok <==> opened is Ok);
+    if let (Ok(h), Ok(key)) = (summary, opened) {
+        let at_plan = expired(h, Some(planned));
+        let at_lookup = key.expired(Some(planned));
+        let after_reopen = key.expired(Some(reopened));
+        assert(at_plan == at_lookup);
+        assert(at_plan ==> after_reopen && key is Bounded);
+        assert(at_plan ==> (h matches Some(limit) && limit.0 <= planned.0));
+    }
+}
+
+fn malformed_cannot_be_perpetual(bytes: &[u8]) {
+    let summary = inspect(bytes);
+    let opened = decode(bytes);
+    if bytes.len() < 17 || bytes.len() > 64 || (bytes[0] > 0 && bytes[0] < 128)
+        || (bytes[0] >= 128 && bytes.len() < 24)
+    {
+        assert(opened is Err && summary is Err);
+    }
+    assert(bytes@.len() > 0 && bytes@[0] == 0 && !nonzero(bytes@.skip(1))
+        ==> opened is Err && summary is Err);
+    assert(bytes@.len() >= 8 && bytes@[0] >= 128 && !nonzero(bytes@.skip(8))
+        ==> opened is Err && summary is Err);
+}
+
+}
+
+fn main() {}

@@ -736,6 +736,12 @@ Its selected mutations exclude refusal housekeeping and the proof does not verif
 Read.Fresh.WireClock.applyRetryFloor projects Core.FoldMetaLaws.State.witnessLower into Core.Resolve.Retained.step.
 silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt observation at equality.
 `Retained.expired_without_row` extends that answer to every later floor, whether or not the receipt row survives.
+The [retry_identity](../verus/retry_identity/area.json) Verus area mounts [the ledger codec](../../rust/crates/value/src/retry_identity/ledger.rs) and the production timestamp.
+For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
+Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
+`compaction_and_retry_agree` needs no row at lookup and takes a nondecreasing witnessed bound.
+The caller still supplies the stored key, the row's horizon after redaction and the recovered bound.
+Transport, serde, anomaly projection and extraction of these inputs are outside this area.
 Cell.ReceiptRace.Clock.recurrent_batch counts missed visits to one target across intervening completed batches after the last interruption.
 
 ## Simulation oracles

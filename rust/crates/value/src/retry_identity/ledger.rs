@@ -1,0 +1,513 @@
+//! Canonical ledger representation. Only the bytes survive construction.
+//! Receipt replay and compaction open the same tag and deadline.
+
+#![allow(unexpected_cfgs)]
+
+use crate::timestamp::Timestamp;
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The first byte of a perpetual identity.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const PERPETUAL_TAG: u8 = 0x00;
+/// The high bit of the first byte marks a bounded identity.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const BOUNDED_BIT: u8 = 0x80;
+/// Width of a bounded identity's tagged horizon.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const HORIZON_BYTES: usize = 8;
+/// Minimum payload length, excluding the tag.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MIN_PERPETUAL_PAYLOAD_BYTES: usize = 16;
+/// Maximum payload length, excluding the tag.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_PERPETUAL_PAYLOAD_BYTES: usize = 63;
+/// Minimum perpetual ledger length, including the tag.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MIN_PERPETUAL_LEDGER_BYTES: usize = 1 + MIN_PERPETUAL_PAYLOAD_BYTES;
+/// Minimum nonce length, excluding the tagged horizon.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MIN_NONCE_BYTES: usize = 16;
+/// Maximum nonce length, excluding the tagged horizon.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_NONCE_BYTES: usize = 56;
+/// Minimum bounded ledger length, including the tagged horizon.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MIN_BOUNDED_LEDGER_BYTES: usize = HORIZON_BYTES + MIN_NONCE_BYTES;
+/// Maximum length of either class of ledger word.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_LEDGER_BYTES: usize = 64;
+
+/// The public boundary maps these distinctions to INVALID_RETRY_IDENTITY.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(super) enum Invalid {
+    Empty,
+    TooLong,
+    Untagged,
+    InvalidPayloadLength,
+    ZeroPayload,
+    Truncated,
+    InvalidHorizonOrNonceLength,
+    ZeroNonce,
+}
+
+/// A perpetual retry identity. The leading zero is separate from every payload byte.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub struct PerpetualIdentity {
+    bytes: Vec<u8>,
+}
+
+/// A bounded retry identity. Its horizon is the low 63 bits of its big-endian prefix.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+pub struct BoundedIdentity {
+    bytes: Vec<u8>,
+}
+
+/// Sealed retry identity carrying its lifetime class explicitly.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq, Hash))]
+pub enum RetryIdentity {
+    Perpetual(PerpetualIdentity),
+    Bounded(BoundedIdentity),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn prefix(h: i64) -> Seq<u8> {
+    let n = h as u64;
+    seq![
+        ((n >> 56u64) as u8) | 0x80u8, (n >> 48u64) as u8, (n >> 40u64) as u8,
+        (n >> 32u64) as u8, (n >> 24u64) as u8, (n >> 16u64) as u8,
+        (n >> 8u64) as u8, n as u8,
+    ]
+}
+
+pub open spec fn opens(bytes: Seq<u8>) -> i64 {
+    (((((bytes[0] & 0x7fu8) as u64) << 56u64)
+        | ((bytes[1] as u64) << 48u64)
+        | ((bytes[2] as u64) << 40u64)
+        | ((bytes[3] as u64) << 32u64)
+        | ((bytes[4] as u64) << 24u64)
+        | ((bytes[5] as u64) << 16u64)
+        | ((bytes[6] as u64) << 8u64)
+        | (bytes[7] as u64)) as i64)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires horizon.0 >= 0,
+    ensures out@ == prefix(horizon.0),
+))]
+fn header(horizon: Timestamp) -> [u8; HORIZON_BYTES] {
+    let n = horizon.0 as u64;
+    let bytes = [
+        ((n >> 56) as u8) | BOUNDED_BIT, (n >> 48) as u8, (n >> 40) as u8, (n >> 32) as u8,
+        (n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8,
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= prefix(horizon.0)); };
+    bytes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires bytes@.len() >= 8,
+    ensures out.0 == opens(bytes@),
+))]
+fn open_horizon(bytes: &[u8]) -> Timestamp {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(!0x80u8 == 0x7fu8) by (bit_vector); };
+    Timestamp((((bytes[0] & !BOUNDED_BIT) as u64) << 56
+        | (bytes[1] as u64) << 48
+        | (bytes[2] as u64) << 40
+        | (bytes[3] as u64) << 32
+        | (bytes[4] as u64) << 24
+        | (bytes[5] as u64) << 16
+        | (bytes[6] as u64) << 8
+        | bytes[7] as u64) as i64)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn nonzero(data: Seq<u8>) -> bool {
+    exists|k: int| 0 <= k < data.len() && #[trigger] data[k] != 0
+}
+
+pub open spec fn payload_ok(payload: Seq<u8>) -> bool {
+    16 <= payload.len() <= 63 && nonzero(payload)
+}
+
+pub open spec fn nonce_ok(h: i64, nonce: Seq<u8>) -> bool {
+    h >= 0 && 16 <= nonce.len() <= 56 && nonzero(nonce)
+}
+
+pub open spec fn is_perpetual(bytes: Seq<u8>) -> bool {
+    &&& 17 <= bytes.len() <= 64
+    &&& bytes[0] == 0
+    &&& nonzero(bytes.skip(1))
+}
+
+pub open spec fn is_bounded(bytes: Seq<u8>) -> bool {
+    &&& 24 <= bytes.len() <= 64
+    &&& bytes[0] >= 128
+    &&& nonzero(bytes.skip(8))
+}
+
+pub open spec fn canonical(bytes: Seq<u8>) -> bool {
+    is_perpetual(bytes) || is_bounded(bytes)
+}
+
+pub open spec fn deadline(bytes: Seq<u8>) -> Option<Timestamp> {
+    if is_bounded(bytes) { Some(Timestamp(opens(bytes))) } else { None }
+}
+
+pub open spec fn reached(key: Option<Timestamp>, floor: Option<Timestamp>) -> bool {
+    match (key, floor) {
+        (Some(h), Some(w)) => h.0 <= w.0,
+        _ => false,
+    }
+}
+
+impl PerpetualIdentity {
+    pub closed spec fn wire(&self) -> Seq<u8> { self.bytes@ }
+}
+
+impl BoundedIdentity {
+    pub closed spec fn wire(&self) -> Seq<u8> { self.bytes@ }
+}
+
+impl RetryIdentity {
+    pub open spec fn wire(&self) -> Seq<u8> {
+        match self {
+            Self::Perpetual(p) => p.wire(),
+            Self::Bounded(b) => b.wire(),
+        }
+    }
+
+    pub open spec fn valid(&self) -> bool {
+        match self {
+            Self::Perpetual(p) => is_perpetual(p.wire()),
+            Self::Bounded(b) => is_bounded(b.wire()),
+        }
+    }
+}
+
+pub(super) proof fn prefix_opens(h: i64)
+    requires h >= 0,
+    ensures prefix(h).len() == 8, prefix(h)[0] >= 128, opens(prefix(h)) == h,
+{
+    let n = h as u64;
+    assert((((n >> 56u64) as u8) | 0x80u8) >= 128u8) by (bit_vector);
+    assert(
+        ((((((((n >> 56u64) as u8) | 0x80u8) & 0x7fu8) as u64) << 56u64)
+            | (((n >> 48u64) as u8 as u64) << 48u64)
+            | (((n >> 40u64) as u8 as u64) << 40u64)
+            | (((n >> 32u64) as u8 as u64) << 32u64)
+            | (((n >> 24u64) as u8 as u64) << 24u64)
+            | (((n >> 16u64) as u8 as u64) << 16u64)
+            | (((n >> 8u64) as u8 as u64) << 8u64)
+            | (n as u8 as u64)) as i64) == h
+    ) by (bit_vector) requires h >= 0, n == h as u64;
+}
+
+pub(super) proof fn opens_prefix(bytes: Seq<u8>)
+    requires bytes.len() >= 8, bytes[0] >= 128,
+    ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),
+{
+    let a = bytes[0];
+    let b = bytes[1];
+    let c = bytes[2];
+    let d = bytes[3];
+    let e = bytes[4];
+    let f = bytes[5];
+    let g = bytes[6];
+    let h = bytes[7];
+    let word = opens(bytes);
+    assert(word >= 0
+        && (((word as u64 >> 56u64) as u8) | 0x80u8) == a
+        && (word as u64 >> 48u64) as u8 == b
+        && (word as u64 >> 40u64) as u8 == c
+        && (word as u64 >> 32u64) as u8 == d
+        && (word as u64 >> 24u64) as u8 == e
+        && (word as u64 >> 16u64) as u8 == f
+        && (word as u64 >> 8u64) as u8 == g
+        && word as u8 == h
+    ) by (bit_vector) requires a >= 128u8,
+        word == (((((a & 0x7fu8) as u64) << 56u64)
+            | ((b as u64) << 48u64)
+            | ((c as u64) << 40u64)
+            | ((d as u64) << 32u64)
+            | ((e as u64) << 24u64)
+            | ((f as u64) << 16u64)
+            | ((g as u64) << 8u64)
+            | (h as u64)) as i64);
+    assert(prefix(word) =~= bytes.take(8));
+}
+
+}
+
+/// Validate only the payload, never the prefix. A nonzero deadline cannot
+/// turn a zero nonce into a valid identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= bytes@.len(),
+    ensures out == nonzero(bytes@.skip(start as int)),
+))]
+fn has_payload(bytes: &[u8], start: usize) -> bool {
+    let mut i = start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= i <= bytes@.len(),
+            forall|k: int| start <= k < i ==> #[trigger] bytes@[k] == 0,
+        decreases bytes@.len() - i,
+    ))]
+    while i < bytes.len() {
+        if bytes[i] != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@.skip(start as int)[i - start] != 0); };
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> canonical(bytes@),
+        out matches Ok(h) ==> h == deadline(bytes@),
+))]
+pub(super) fn inspect(bytes: &[u8]) -> Result<Option<Timestamp>, Invalid> {
+    if bytes.is_empty() {
+        return Err(Invalid::Empty);
+    }
+    if bytes.len() > MAX_LEDGER_BYTES {
+        return Err(Invalid::TooLong);
+    }
+    if bytes[0] == PERPETUAL_TAG {
+        if bytes.len() < MIN_PERPETUAL_LEDGER_BYTES {
+            return Err(Invalid::InvalidPayloadLength);
+        }
+        if !has_payload(bytes, 1) {
+            return Err(Invalid::ZeroPayload);
+        }
+        return Ok(None);
+    }
+    if bytes[0] < BOUNDED_BIT {
+        return Err(Invalid::Untagged);
+    }
+    if bytes.len() < MIN_BOUNDED_LEDGER_BYTES {
+        return Err(Invalid::Truncated);
+    }
+    if !has_payload(bytes, HORIZON_BYTES) {
+        return Err(Invalid::ZeroNonce);
+    }
+    Ok(Some(open_horizon(bytes)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> payload_ok(payload@),
+        out matches Ok(p) ==> p.wire() == seq![0u8] + payload@ && is_perpetual(p.wire()),
+))]
+pub(super) fn perpetual(payload: &[u8]) -> Result<PerpetualIdentity, Invalid> {
+    if payload.len() < MIN_PERPETUAL_PAYLOAD_BYTES || payload.len() > MAX_PERPETUAL_PAYLOAD_BYTES {
+        return Err(Invalid::InvalidPayloadLength);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(payload@.skip(0) =~= payload@); };
+    if !has_payload(payload, 0) {
+        return Err(Invalid::ZeroPayload);
+    }
+    let mut bytes = Vec::with_capacity(1 + payload.len());
+    bytes.push(PERPETUAL_TAG);
+    bytes.extend_from_slice(payload);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.skip(1) =~= payload@); };
+    Ok(PerpetualIdentity { bytes })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> nonce_ok(horizon.0, nonce@),
+        out matches Ok(b) ==> b.wire() == prefix(horizon.0) + nonce@
+            && is_bounded(b.wire()) && opens(b.wire()) == horizon.0,
+))]
+pub(super) fn bounded(horizon: Timestamp, nonce: &[u8]) -> Result<BoundedIdentity, Invalid> {
+    if horizon.0 < 0 || nonce.len() < MIN_NONCE_BYTES || nonce.len() > MAX_NONCE_BYTES {
+        return Err(Invalid::InvalidHorizonOrNonceLength);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(nonce@.skip(0) =~= nonce@); };
+    if !has_payload(nonce, 0) {
+        return Err(Invalid::ZeroNonce);
+    }
+    let mut bytes = Vec::with_capacity(HORIZON_BYTES + nonce.len());
+    bytes.extend_from_slice(&header(horizon));
+    bytes.extend_from_slice(nonce);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        prefix_opens(horizon.0);
+        assert(bytes@.skip(8) =~= nonce@);
+    };
+    Ok(BoundedIdentity { bytes })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Ok <==> canonical(bytes@),
+        out matches Ok(key) ==> key.valid() && key.wire() == bytes@,
+))]
+pub(super) fn decode(bytes: &[u8]) -> Result<RetryIdentity, Invalid> {
+    let horizon = inspect(bytes)?;
+    let mut owned = Vec::with_capacity(bytes.len());
+    owned.extend_from_slice(bytes);
+    let key = match horizon {
+        None => RetryIdentity::Perpetual(PerpetualIdentity { bytes: owned }),
+        Some(_) => RetryIdentity::Bounded(BoundedIdentity { bytes: owned }),
+    };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(key.wire() =~= bytes@);
+        assert(horizon == deadline(bytes@));
+        assert(key.valid());
+    };
+    Ok(key)
+}
+
+impl PerpetualIdentity {
+    /// The caller payload without the leading zero tag.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires is_perpetual(self.wire()),
+        ensures out@ == self.wire().skip(1),
+    ))]
+    pub fn payload(&self) -> &[u8] {
+        &self.bytes[1..]
+    }
+
+    /// The canonical ledger bytes, including the leading zero tag.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Consume the identity, returning its canonical ledger bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+impl BoundedIdentity {
+    /// The horizon encoded into the prefix of this identity.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires is_bounded(self.wire()),
+        ensures out.0 == opens(self.wire()), out.0 >= 0,
+    ))]
+    pub fn horizon(&self) -> Timestamp {
+        #[cfg(verus_keep_ghost)]
+        proof! { opens_prefix(self.wire()); };
+        open_horizon(&self.bytes)
+    }
+
+    /// The caller nonce without the tagged eight-byte horizon.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires is_bounded(self.wire()),
+        ensures out@ == self.wire().skip(8),
+    ))]
+    pub fn nonce(&self) -> &[u8] {
+        &self.bytes[HORIZON_BYTES..]
+    }
+
+    /// The canonical ledger bytes, including the tagged horizon.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Consume the identity, returning its canonical ledger bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    /// Silence is insufficient. A witnessed bound at the deadline suffices.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires is_bounded(self.wire()),
+        ensures out == reached(deadline(self.wire()), witnessed),
+    ))]
+    pub fn expired(&self, witnessed: Option<Timestamp>) -> bool {
+        expired(Some(self.horizon()), witnessed)
+    }
+}
+
+/// A missing floor or a perpetual identity never expires a retry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == reached(horizon, witnessed),
+))]
+pub(super) fn expired(horizon: Option<Timestamp>, witnessed: Option<Timestamp>) -> bool {
+    match (horizon, witnessed) {
+        (Some(h), Some(w)) => w.0 >= h.0,
+        _ => false,
+    }
+}
+
+impl RetryIdentity {
+    /// The horizon of a bounded identity, or `None` for a perpetual identity.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures out == deadline(self.wire()),
+    ))]
+    pub fn horizon(&self) -> Option<Timestamp> {
+        match self {
+            Self::Perpetual(_) => None,
+            Self::Bounded(bounded) => Some(bounded.horizon()),
+        }
+    }
+
+    /// Whether a witnessed floor has reached the key's deadline.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures out == reached(deadline(self.wire()), witnessed),
+    ))]
+    pub fn expired(&self, witnessed: Option<Timestamp>) -> bool {
+        expired(self.horizon(), witnessed)
+    }
+
+    /// The canonical bytes under which this key occupies a ledger slot.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Perpetual(perpetual) => perpetual.as_bytes(),
+            Self::Bounded(bounded) => bounded.as_bytes(),
+        }
+    }
+
+    /// Consume the identity, returning its canonical ledger bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    pub fn into_bytes(self) -> Vec<u8> {
+        match self {
+            Self::Perpetual(perpetual) => perpetual.into_bytes(),
+            Self::Bounded(bounded) => bounded.into_bytes(),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out is Ok <==> nonzero(digest@),
+            out matches Ok(key) ==> key.valid() && deadline(key.wire()) == deadline(self.wire())
+                && match self {
+                    Self::Perpetual(_) => key.wire() == seq![0u8] + digest@,
+                    Self::Bounded(b) => key.wire() == prefix(opens(b.wire())) + digest@,
+                },
+    ))]
+    pub(super) fn derive_key(&self, digest: &[u8; 32]) -> Result<Self, Invalid> {
+        match self {
+            Self::Perpetual(_) => Ok(Self::Perpetual(perpetual(digest)?)),
+            Self::Bounded(b) => Ok(Self::Bounded(bounded(b.horizon(), digest)?)),
+        }
+    }
+}

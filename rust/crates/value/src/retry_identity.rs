@@ -1,17 +1,11 @@
-//! Typed retry identity: the one representation of a retry key's lifetime, horizon, and canonical ledger bytes.
+//! The retry key's canonical bytes determine its lifetime and horizon.
 //!
-//! Every retry key belongs to exactly one closed lifetime class:
-//! - [`RetryIdentity::Perpetual`] (`[0x00, ..payload]`, 17..=64 ledger bytes, 16..=63 non-zero payload bytes): never
-//!   expires, and its leading `0x00` tag byte is disjoint from both bounded keys (`>= 0x80`) and rejected untagged
-//!   raw byte slices (`0x01..=0x7F`).
-//! - [`RetryIdentity::Bounded`] (`[(horizon_be | 0x80), ..nonce]`, 24..=64 ledger bytes, nonnegative `i64` horizon in
-//!   microseconds since the Unix epoch, 16..=56 non-zero nonce bytes): carries its own horizon in its canonical ledger
-//!   bytes so no caller can present the identity with another horizon, and admission, replay, and reclamation all judge
-//!   expiry from the same typed horizon.
-//!
-//! No public constructor accepts an untagged raw byte slice as an arbitrary retry key without explicit lifetime decoding;
-//! untagged `0x01..=0x7F` prefixes, truncated bounded keys (`< 24` bytes), negative horizons, all-zero payloads/nonces,
-//! and out-of-range lengths are rejected at construction and deserialization.
+//! A [`RetryIdentity::Perpetual`] has a leading zero and 16 to 63 payload bytes.
+//! A [`RetryIdentity::Bounded`] starts with a big-endian horizon in microseconds
+//! since the Unix epoch, tagged with the high bit, followed by 16 to 56 nonce bytes.
+//! Each payload or nonce must contain at least one nonzero byte.
+//! Construction and deserialization reject untagged prefixes (`0x01..=0x7f`),
+//! negative horizons, invalid lengths and all-zero payloads or nonces.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -22,25 +16,28 @@ use crate::{
 
 pub const INVALID_RETRY_IDENTITY: Code = Code::new("rtdb/invalid-retry-identity", Kind::Incorrect(IncorrectKind::Invalid));
 
-/// Leading canonical ledger byte identifying a [`RetryIdentity::Perpetual`] key.
-pub const PERPETUAL_TAG: u8 = 0x00;
-/// High bit on the leading canonical ledger byte identifying a [`RetryIdentity::Bounded`] key.
-pub const BOUNDED_BIT: u8 = 0x80;
+mod ledger;
+pub use ledger::{
+    BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
+    MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,
+    PERPETUAL_TAG, PerpetualIdentity, RetryIdentity,
+};
 
-/// The bytes of a bounded key that hold its class bit and big-endian horizon.
-pub const HORIZON_BYTES: usize = 8;
-/// Payload length bounds for a perpetual key (excluding its leading [`PERPETUAL_TAG`] byte).
-pub const MIN_PERPETUAL_PAYLOAD_BYTES: usize = 16;
-pub const MAX_PERPETUAL_PAYLOAD_BYTES: usize = 63;
-/// Total canonical ledger length of the shortest perpetual key (`1 + 16 = 17` bytes).
-pub const MIN_PERPETUAL_LEDGER_BYTES: usize = 1 + MIN_PERPETUAL_PAYLOAD_BYTES;
-/// Nonce length bounds for a bounded key (excluding its 8-byte horizon header).
-pub const MIN_NONCE_BYTES: usize = 16;
-pub const MAX_NONCE_BYTES: usize = 56;
-/// Total canonical ledger length of the shortest bounded key (`8 + 16 = 24` bytes).
-pub const MIN_BOUNDED_LEDGER_BYTES: usize = HORIZON_BYTES + MIN_NONCE_BYTES;
-/// Maximum canonical ledger length for any retry identity.
-pub const MAX_LEDGER_BYTES: usize = 64;
+fn invalid(error: ledger::Invalid) -> Anomaly {
+    use ledger::Invalid;
+    let message = match error {
+        Invalid::Empty => "A retry identity cannot be empty",
+        Invalid::TooLong => "A retry identity exceeds 64 bytes",
+        Invalid::Untagged => "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused",
+        Invalid::InvalidPayloadLength => "A perpetual retry identity needs a payload of 16 to 63 bytes",
+        Invalid::ZeroPayload => "A perpetual retry identity payload must not be all zero",
+        Invalid::Truncated => "A bounded retry identity must contain 24 to 64 bytes",
+        Invalid::InvalidHorizonOrNonceLength =>
+            "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
+        Invalid::ZeroNonce => "A bounded retry identity nonce must not be all zero",
+    };
+    Anomaly::from_code(INVALID_RETRY_IDENTITY, message)
+}
 
 /// Closed lifetime classification of a [`RetryIdentity`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -49,96 +46,22 @@ pub enum RetryLifetime {
     Bounded,
 }
 
-/// A validated perpetual retry identity whose canonical ledger form is `[0x00, ..payload]` (17..=64 bytes).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PerpetualIdentity {
-    bytes: Vec<u8>,
-}
-
 impl PerpetualIdentity {
     /// Constructs a perpetual identity from a caller payload of 16..=63 non-zero bytes.
     pub fn new(payload: impl AsRef<[u8]>) -> Result<Self> {
-        let payload = payload.as_ref();
-        if !(MIN_PERPETUAL_PAYLOAD_BYTES..=MAX_PERPETUAL_PAYLOAD_BYTES).contains(&payload.len()) {
-            return Err(Anomaly::from_code(
-                INVALID_RETRY_IDENTITY,
-                "A perpetual retry identity needs a payload of 16 to 63 bytes",
-            ));
-        }
-        if payload.iter().all(|&byte| byte == 0) {
-            return Err(Anomaly::from_code(
-                INVALID_RETRY_IDENTITY,
-                "A perpetual retry identity payload must not be all zero",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(1 + payload.len());
-        bytes.push(PERPETUAL_TAG);
-        bytes.extend_from_slice(payload);
-        Ok(Self { bytes })
+        ledger::perpetual(payload.as_ref()).map_err(invalid)
     }
 
     /// Constructs a perpetual identity preserving all 32 bytes of a non-zero digest (`[0x00, ..digest]`, 33 ledger bytes).
     pub fn from_digest(digest: [u8; 32]) -> Result<Self> {
         Self::new(digest)
     }
-
-    /// The perpetual payload bytes without the leading [`PERPETUAL_TAG`] byte.
-    pub fn payload(&self) -> &[u8] {
-        &self.bytes[1..]
-    }
-
-    /// Canonical ledger bytes (`[0x00, ..payload]`, 17..=64 bytes).
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// Consumes the identity and returns its canonical ledger bytes.
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
-}
-
-/// A validated bounded retry identity whose canonical ledger form is `[(horizon_be | 0x80), ..nonce]` (24..=64 bytes).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct BoundedIdentity {
-    bytes: Vec<u8>,
-    horizon: Timestamp,
-}
-
-impl PartialOrd for BoundedIdentity {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for BoundedIdentity {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.bytes.cmp(&other.bytes)
-    }
 }
 
 impl BoundedIdentity {
     /// Constructs a bounded retry identity valid until `horizon` (`>= 0`) with a non-zero `nonce` of 16..=56 bytes.
     pub fn new(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
-        let nonce = nonce.as_ref();
-        if horizon.0 < 0 || !(MIN_NONCE_BYTES..=MAX_NONCE_BYTES).contains(&nonce.len()) {
-            return Err(Anomaly::from_code(
-                INVALID_RETRY_IDENTITY,
-                "A bounded retry identity needs a horizon at or after the Unix epoch and a nonce of 16 to 56 bytes",
-            ));
-        }
-        if nonce.iter().all(|&byte| byte == 0) {
-            return Err(Anomaly::from_code(
-                INVALID_RETRY_IDENTITY,
-                "A bounded retry identity nonce must not be all zero",
-            ));
-        }
-        let mut head = horizon.0.to_be_bytes();
-        head[0] |= BOUNDED_BIT;
-        let mut bytes = Vec::with_capacity(HORIZON_BYTES + nonce.len());
-        bytes.extend_from_slice(&head);
-        bytes.extend_from_slice(nonce);
-        Ok(Self { bytes, horizon })
+        ledger::bounded(horizon, nonce.as_ref()).map_err(invalid)
     }
 
     /// Constructs a bounded retry identity minted for one call under a non-zero 16-byte random `nonce`.
@@ -146,38 +69,6 @@ impl BoundedIdentity {
     pub fn minted(horizon: Timestamp, nonce: [u8; 16]) -> Result<Self> {
         Self::new(Timestamp(horizon.0.max(0)), nonce)
     }
-
-    /// The horizon encoded into this identity.
-    pub fn horizon(&self) -> Timestamp {
-        self.horizon
-    }
-
-    /// The caller nonce bytes without the 8-byte horizon header.
-    pub fn nonce(&self) -> &[u8] {
-        &self.bytes[HORIZON_BYTES..]
-    }
-
-    /// Canonical ledger bytes (`[(horizon_be | 0x80), ..nonce]`, 24..=64 bytes).
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    /// Consumes the identity and returns its canonical ledger bytes.
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
-
-    /// Whether this bounded identity has reached its horizon at `witnessed`.
-    pub fn expired(&self, witnessed: Option<Timestamp>) -> bool {
-        witnessed.is_some_and(|witnessed| witnessed >= self.horizon)
-    }
-}
-
-/// Sealed retry identity carrying its lifetime class explicitly.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum RetryIdentity {
-    Perpetual(PerpetualIdentity),
-    Bounded(BoundedIdentity),
 }
 
 impl PartialOrd for RetryIdentity {
@@ -205,7 +96,7 @@ impl From<BoundedIdentity> for RetryIdentity {
 }
 
 impl RetryIdentity {
-    /// Constructs a perpetual retry identity from 16..=63 non-zero payload bytes.
+    /// Constructs a perpetual retry identity from 16..=63 payload bytes with at least one nonzero byte.
     pub fn perpetual(payload: impl AsRef<[u8]>) -> Result<Self> {
         PerpetualIdentity::new(payload).map(Self::Perpetual)
     }
@@ -215,7 +106,7 @@ impl RetryIdentity {
         PerpetualIdentity::from_digest(digest).map(Self::Perpetual)
     }
 
-    /// Constructs a bounded retry identity from a nonnegative `horizon` and 16..=56 non-zero nonce bytes.
+    /// Constructs a bounded retry identity from a nonnegative `horizon` and 16..=56 nonce bytes with at least one nonzero byte.
     pub fn bounded(horizon: Timestamp, nonce: impl AsRef<[u8]>) -> Result<Self> {
         BoundedIdentity::new(horizon, nonce).map(Self::Bounded)
     }
@@ -226,32 +117,7 @@ impl RetryIdentity {
     /// - `>= 0x80` prefix requires 24..=64 bytes with a nonnegative horizon and non-zero nonce ([`Self::Bounded`]).
     /// - `0x01..=0x7F` prefixes, empty inputs, and out-of-range lengths are rejected.
     pub fn decode_ledger_bytes(bytes: &[u8]) -> Result<Self> {
-        let Some((&first, rest)) = bytes.split_first() else {
-            return Err(Anomaly::from_code(INVALID_RETRY_IDENTITY, "A retry identity cannot be empty"));
-        };
-        if bytes.len() > MAX_LEDGER_BYTES {
-            return Err(Anomaly::from_code(INVALID_RETRY_IDENTITY, "A retry identity exceeds 64 bytes"));
-        }
-        if first == PERPETUAL_TAG {
-            return PerpetualIdentity::new(rest).map(Self::Perpetual);
-        }
-        if first & BOUNDED_BIT != 0 {
-            if bytes.len() < MIN_BOUNDED_LEDGER_BYTES {
-                return Err(Anomaly::from_code(
-                    INVALID_RETRY_IDENTITY,
-                    "A bounded retry identity must contain 24 to 64 bytes",
-                ));
-            }
-            let mut head = [0u8; HORIZON_BYTES];
-            head.copy_from_slice(&bytes[..HORIZON_BYTES]);
-            head[0] &= !BOUNDED_BIT;
-            let horizon = Timestamp(i64::from_be_bytes(head));
-            return BoundedIdentity::new(horizon, &bytes[HORIZON_BYTES..]).map(Self::Bounded);
-        }
-        Err(Anomaly::from_code(
-            INVALID_RETRY_IDENTITY,
-            "Untagged retry identity bytes (leading byte 0x01..=0x7F) are refused",
-        ))
+        ledger::decode(bytes).map_err(invalid)
     }
 
     /// The lifetime class of this identity.
@@ -262,57 +128,21 @@ impl RetryIdentity {
         }
     }
 
-    /// The horizon of a bounded identity, or `None` for a perpetual identity.
-    pub fn horizon(&self) -> Option<Timestamp> {
-        match self {
-            Self::Perpetual(_) => None,
-            Self::Bounded(bounded) => Some(bounded.horizon()),
-        }
-    }
-
-    /// Whether this identity has reached its horizon at `witnessed`. A perpetual identity never expires, and nothing
-    /// expires while no bound is witnessed.
-    pub fn expired(&self, witnessed: Option<Timestamp>) -> bool {
-        match self {
-            Self::Perpetual(_) => false,
-            Self::Bounded(bounded) => bounded.expired(witnessed),
-        }
-    }
-
-    /// Canonical ledger bytes (`17..=64` bytes for perpetual, `24..=64` bytes for bounded).
-    pub fn as_bytes(&self) -> &[u8] {
-        match self {
-            Self::Perpetual(perpetual) => perpetual.as_bytes(),
-            Self::Bounded(bounded) => bounded.as_bytes(),
-        }
-    }
-
-    /// Consumes this identity and returns its canonical ledger bytes.
-    pub fn into_bytes(self) -> Vec<u8> {
-        match self {
-            Self::Perpetual(perpetual) => perpetual.into_bytes(),
-            Self::Bounded(bounded) => bounded.into_bytes(),
-        }
-    }
-
     /// Derives a ledger identity from `digest` preserving this identity's lifetime class and horizon.
     pub fn derived(&self, digest: [u8; 32]) -> Result<Self> {
-        match self {
-            Self::Perpetual(_) => Self::perpetual_digest(digest),
-            Self::Bounded(bounded) => Self::bounded(bounded.horizon(), digest),
-        }
+        self.derive_key(&digest).map_err(invalid)
     }
 
     /// Decodes canonical ledger bytes and returns their horizon (`None` for perpetual, `Some(h)` for bounded).
     /// Malformed or untagged bytes return `Err(INVALID_RETRY_IDENTITY)` instead of silently reading as perpetual.
     pub fn horizon_of_ledger_bytes(bytes: &[u8]) -> Result<Option<Timestamp>> {
-        Ok(Self::decode_ledger_bytes(bytes)?.horizon())
+        ledger::inspect(bytes).map_err(invalid)
     }
 
     /// Decodes canonical ledger bytes and reports whether the identity has expired at `witnessed`.
     /// Malformed or untagged bytes return `Err(INVALID_RETRY_IDENTITY)` instead of silently reading as perpetual.
     pub fn expired_ledger_bytes(bytes: &[u8], witnessed: Option<Timestamp>) -> Result<bool> {
-        Ok(Self::decode_ledger_bytes(bytes)?.expired(witnessed))
+        Ok(ledger::expired(Self::horizon_of_ledger_bytes(bytes)?, witnessed))
     }
 }
 
@@ -409,6 +239,24 @@ mod tests {
             assert!(!key.expired(None));
             if at > 0 {
                 assert!(!key.expired(Some(Timestamp(at - 1))));
+            }
+        }
+    }
+
+    #[test]
+    fn borrowed_receipt_inspection_and_recovered_key_agree_at_every_prefix_boundary() {
+        let mut nonce = [0; MAX_NONCE_BYTES];
+        nonce[MAX_NONCE_BYTES - 1] = 1;
+        for at in [0, 1, 255, 256, 1 << 56, i64::MAX] {
+            let key = RetryIdentity::bounded(Timestamp(at), nonce).unwrap();
+            let mut prefix = at.to_be_bytes();
+            prefix[0] |= BOUNDED_BIT;
+            assert_eq!(key.as_bytes(), [prefix.as_slice(), nonce.as_slice()].concat());
+            let bytes = key.into_bytes();
+            let recovered = RetryIdentity::decode_ledger_bytes(&bytes).unwrap();
+            assert_eq!(recovered.horizon(), RetryIdentity::horizon_of_ledger_bytes(&bytes).unwrap());
+            for floor in [None, Some(Timestamp(at - 1)), Some(Timestamp(at)), Some(Timestamp::MAX)] {
+                assert_eq!(recovered.expired(floor), RetryIdentity::expired_ledger_bytes(&bytes, floor).unwrap());
             }
         }
     }

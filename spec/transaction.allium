@@ -609,7 +609,11 @@ rule CommitTransaction {
 -- An in-place restore leaves every receipt row in place, and the row's position against the restored intervals says whether the restore undid it (history.allium UndoneReceiptReadsAsRedacted).
 -- Every retained-receipt lookup that finds an undone row answers it as a redacted receipt, RetryUnverifiable at its recorded position with key-relative MAY_HAVE_APPLIED, with or without a ticket (every SQL session commit included), and TxStatus answers the same.
 -- The undone receipt is evidence that the key was used, not that its effect survives, and it grants no fresh decision under that key: an APPLIED reported before the restore is answered MAY_HAVE_APPLIED and is never applied again under the same key.
--- A retry identity holds its own horizon: a key whose first byte has its top bit set is bounded and carries its horizon in its first 8 bytes, and any other key is perpetual (value retry_identity).
+-- The first byte of a perpetual retry identity is zero and its payload has 16 to 63 bytes.
+-- A bounded identity sets the high bit of an eight-byte big-endian prefix whose remaining 63 bits are its horizon, followed by a nonce of 16 to 56 bytes.
+-- Both payload and nonce require at least one nonzero byte.
+-- An empty identity, any other tag or any other length is invalid even for a horizon-only lookup.
+-- Derivation keeps the exact prefix and replaces the payload or nonce with all 32 digest bytes, rejecting an all-zero digest.
 -- No request, receipt or fingerprint carries a horizon beside the key, so the same key cannot be presented under another horizon: other horizon bytes are another key.
 -- A bounded key at or past its horizon at the keeper-witnessed lower bound of the folded head refuses KeyExpired with MAY_HAVE_APPLIED, judged from the key before its row is read.
 -- A row compaction dropped, a row it has not reached and a row that never existed therefore answer alike, and the refusal claims nothing about what the key decided.
