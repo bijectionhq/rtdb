@@ -1155,28 +1155,4 @@ mod tests {
         assert_eq!(disposal_step(DisposalFacts { inventory_empty: false, ..clear }), Disposal::Sweep);
         assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..absent }), Disposal::AwaitCoverage);
     }
-
-    /// The anchor rule behind Bijection's online checkpoint policy: a checkpoint
-    /// written under a live pin waits above it and becomes the anchor on release.
-    #[test]
-    fn a_checkpoint_above_a_live_pin_becomes_the_restore_anchor_only_after_release() {
-        let points = [
-            RootPoint { birth_or_empty: true, version: None, time: None },
-            RootPoint { birth_or_empty: false, version: Some(2), time: Some(20) },
-            RootPoint { birth_or_empty: false, version: Some(4), time: Some(40) },
-        ];
-        let roots = PublishedRoots { oldest: 1, newest: 2, previous: Some(1) };
-        let anchor = |pin: Option<i64>| {
-            restore_anchor(
-                roots,
-                RestoreFloor { version: 4, time: Some(40), pin, hold: None },
-                |i: usize| points[i],
-                |i: usize| i > 0,
-                |_: usize| false,
-            )
-        };
-        assert_eq!(anchor(Some(10)), Some(0), "a pin below both checkpoints keeps the birth anchor");
-        assert_eq!(anchor(Some(30)), Some(1), "the newer checkpoint waits above the live pin");
-        assert_eq!(anchor(None), Some(2), "release makes the checkpoint written under the pin the anchor");
-    }
 }

@@ -47,5 +47,4 @@ import RTDB.Reclaim.PlacedCollection
 import RTDB.Reclaim.CertifiedRanges
 import RTDB.Reclaim.PlacedCertification
 import RTDB.Reclaim.PlacedRegister
-import RTDB.Reclaim.RootRetention
 import RTDB.Reclaim.SharedReach

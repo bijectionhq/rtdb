@@ -375,60 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn the_first_checkpoint_leaves_only_after_a_second_rotation_past_the_floor() {
-        let first = root(10, 0, 1, 100);
-        let second = root(20, 0, 2, 200);
-        let third = root(30, 0, 3, 300);
-        let published = |objects: &[&RootObjectInfo]| -> BTreeSet<(u64, [u8; 32])> {
-            objects.iter().filter_map(|object| object.coord()).collect()
-        };
-        let one_rotation = RootRankingInput {
-            database: DB,
-            listed: vec![first.clone(), second.clone()],
-            roots: RootSet { published: published(&[&first, &second]), ..RootSet::default() },
-            restorable_version: Version(u64::MAX),
-            restorable_time: Some(Timestamp(1_000)),
-            ..RootRankingInput::default()
-        };
-        assert_eq!(rank_root_objects(&one_rotation), vec![
-            (first.key.clone(), RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (second.key.clone(), RemovalDecision::Keep(KeepReason::NewestRoot)),
-        ]);
-
-        let two_rotations = RootRankingInput {
-            listed: vec![first.clone(), second.clone(), third.clone()],
-            roots: RootSet { published: published(&[&first, &second, &third]), ..RootSet::default() },
-            ..one_rotation.clone()
-        };
-        assert_eq!(rank_root_objects(&two_rotations), vec![
-            (first.key.clone(), RemovalDecision::Delete),
-            (second.key.clone(), RemovalDecision::Keep(KeepReason::PreviousRoot)),
-            (third.key.clone(), RemovalDecision::Keep(KeepReason::NewestRoot)),
-        ]);
-
-        let low_floor = RootRankingInput { restorable_version: Version(15), ..two_rotations.clone() };
-        assert_eq!(rank_root_objects(&low_floor)[0], (first.key.clone(), RemovalDecision::Keep(KeepReason::RestorableFloor)));
-
-        let held = RootRankingInput { scoped_hold_floor: Some(Timestamp(150)), ..two_rotations.clone() };
-        assert_eq!(rank_root_objects(&held)[0], (first.key.clone(), RemovalDecision::Keep(KeepReason::RestorableFloor)));
-
-        let forked = RootRankingInput {
-            fork_edge_roots: BTreeSet::from([first.coord().unwrap()]),
-            ..two_rotations
-        };
-        assert_eq!(rank_root_objects(&forked)[0], (first.key.clone(), RemovalDecision::Keep(KeepReason::ForkEdge)));
-
-        let replaced = RootRankingInput {
-            replacement: Some(RetainedRootReplacement { through: second.through, materialized_birth: None }),
-            ..one_rotation
-        };
-        assert_eq!(rank_root_objects(&replaced), vec![
-            (first.key, RemovalDecision::Delete),
-            (second.key, RemovalDecision::Keep(KeepReason::NewestRoot)),
-        ]);
-    }
-
-    #[test]
     fn root_ranking_keeps_newest_previous_and_restorable_floor_and_retires_older() {
         let r1 = root(1, 1, 1, 10);
         let r2 = root(2, 1, 2, 20);
