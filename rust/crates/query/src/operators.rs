@@ -632,7 +632,7 @@ fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
         }
         Op::Project { expressions, .. } | Op::Rename { expressions, .. } => {
             let child = runtime.child(0)?;
-            let positions = expressions.iter().map(|named| match &named.expr { Expr::Column { id, .. } => child.schema().position(*id), _ => None })
+            let positions = expressions.iter().map(|named| child.schema().position(named.expr.direct_column_id()?))
                 .collect::<Option<Arc<[usize]>>>();
             let projections = Projections::new(Arc::new(child.schema().clone()), expressions.iter().map(|named| named.expr.clone()).collect())?;
             OperatorTemplate::Project { positions, expressions: projections }

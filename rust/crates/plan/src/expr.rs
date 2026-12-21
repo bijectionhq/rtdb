@@ -205,6 +205,14 @@ impl Expr {
         });
         level
     }
+    /// A positional projection can copy this column without evaluating a scalar.
+    pub fn direct_column_id(&self) -> Option<ColumnId> {
+        match self {
+            Self::Column { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
     pub fn column(id: ColumnId, data_type: LogicalType) -> Self { Self::Column { id, data_type } }
     pub fn binary(op: BinaryOp, left: Self, right: Self) -> Self { Self::Binary { op, left: Box::new(left), right: Box::new(right) } }
     pub fn unary(op: UnaryOp, expr: Self) -> Self { Self::Unary { op, expr: Box::new(expr) } }

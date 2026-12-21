@@ -77,7 +77,7 @@ impl WindowInputOrder {
         let mut columns = Vec::with_capacity(width);
         columns.extend_from_slice(partition_by);
         for order in order_by {
-            columns.push(column_id(&order.expr)?);
+            columns.push(order.expr.direct_column_id()?);
         }
         let mut keys = Vec::with_capacity(width);
         for (index, &id) in columns.iter().enumerate() {
@@ -103,9 +103,9 @@ impl WindowInputOrder {
                             (Expr::Call { dispatch, args, .. }, WindowKeyLayout::F32 | WindowKeyLayout::F64)
                                 if dispatch.scalar_id() == ScalarId::FloatSortKey => {
                                     let [input] = args.as_slice() else { return None; };
-                                    column_id(input)?
+                                    input.direct_column_id()?
                                 }
-                            (expression, _) => column_id(expression)?,
+                            (expression, _) => expression.direct_column_id()?,
                         };
                         if provided != id { return None; }
                     }
@@ -203,15 +203,8 @@ impl WindowRowNumberLimit {
     }
 }
 
-fn column_id(expr: &Expr) -> Option<ColumnId> {
-    match expr {
-        Expr::Column { id, .. } => Some(*id),
-        _ => None,
-    }
-}
-
 fn projection_source(projections: &[NamedExpr], id: ColumnId) -> Option<ColumnId> {
-    column_id(&projections.iter().find(|projection| projection.field.id == id)?.expr)
+    projections.iter().find(|projection| projection.field.id == id)?.expr.direct_column_id()
 }
 
 fn replayable(mut input: &PhysicalNode) -> bool {
