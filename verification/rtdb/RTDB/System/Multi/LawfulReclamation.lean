@@ -144,7 +144,7 @@ theorem second_pin (h : Permission run db) :
   intro allowed
   exact (by decide : ¬ 6 ≤ 0) (Nat.le_trans allowed.2.2.2.2.2 (Nat.le_of_eq cap))
 
-private theorem release_reader {s : Reclaim.State} {i : RootId} {r : Root}
+theorem release_reader {s : Reclaim.State} {i : RootId} {r : Root}
     (legal : s.inv) (held : s.live i r) (ordinary : recoveryOwner r.owner = false) :
     Reclaim.apply s none (.release i .released) =
       .ok { s with released := put i (some .released) s.released } := by

@@ -369,8 +369,8 @@ def drained (image : RTDB.Core.ObjectName) (prior cut head : Nat) :=
 def installed (image : RTDB.Core.ObjectName) (prior cut head : Nat) : State :=
   { drained image prior cut head with floor := (finished prior cut).floor }
 
-private theorem pin_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat)
-    (advance : prior < cut) : TrimSafe (pinned image prior cut head) prior := by
+theorem pin_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat)
+    (advance : prior ≤ cut) : TrimSafe (pinned image prior cut head) prior := by
   let s := pinned image prior cut head
   have seeds : Subset s.seeds (allowed image prior) := by
     intro x seed
@@ -385,7 +385,7 @@ private theorem pin_safe (image : RTDB.Core.ObjectName) (prior cut head : Nat)
         rcases expanded image cut head x target with obj | c | ⟨n, same, lo⟩
         · exact .inl obj
         · exact .inr (.inl c)
-        · exact .inr (.inr ⟨n, same, Nat.lt_trans advance lo⟩)
+        · exact .inr (.inr ⟨n, same, Nat.lt_of_le_of_lt advance lo⟩)
       · by_cases one : id = 1
         · subst id
           have eq : (⟨.session image.incarnation, replayTarget prior⟩ : Root) = root :=
@@ -472,7 +472,7 @@ theorem handoff (image : RTDB.Core.ObjectName) (prior cut head : Nat)
     have same : root = r := Option.some.inj live.1
     subst r
     exact k
-  have held := pin_safe image prior cut head advance
+  have held := pin_safe image prior cut head advance.le
   have included : Subset b.seeds c.seeds := by
     intro x h
     rcases h with h | h | ⟨id, r, live, target⟩

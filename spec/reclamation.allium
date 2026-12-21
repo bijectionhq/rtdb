@@ -27,6 +27,9 @@
 -- Its recorded release removes that root alone, leaving independent pins, erase reads and recovery dependencies intact.
 -- In the replay graph, installing a successor fences older writer grants and preserves session roots and their trim bound.
 -- Count a cancellation against a reader only with a live match on root ID, session and predecessor cut.
+-- In the single-image replay projection, enrollment precedes access to the first record and survives the change of writer at six.
+-- When reader one leaves and session pin three remains, a cut must fit both the replacement checkpoint and the predecessor of pin three.
+-- Matching every pin ID and session without matching replay offsets cannot determine that decision.
 -- The release operation names only the ID, so authenticating the caller remains external.
 -- At an applied cut, trim after that release is safe exactly when no dependency from the head, in-flight allocations or other live roots reaches a positive position through the cut.
 -- Replica trim authorization bounds physical completion, including across a lost release.

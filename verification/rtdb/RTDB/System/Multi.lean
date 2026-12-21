@@ -17,6 +17,7 @@ import RTDB.System.Multi.InterruptedDurability
 import RTDB.System.Multi.LawfulReclamation
 import RTDB.System.Multi.LiveProtection
 import RTDB.System.Multi.Logkeeper
+import RTDB.System.Multi.ReaderEnrollment
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.ReceiptReplay
 import RTDB.System.Multi.RecoveredA

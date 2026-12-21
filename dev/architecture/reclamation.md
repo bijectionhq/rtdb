@@ -26,6 +26,10 @@ For a general ledger at the same head, the release uses its actual version and t
 A journal at fifteen cannot supply the ledger head or its roots.
 In its single-image projection a reader starting at one blocks the sealed segment ending at six.
 After its release, a second such hold still blocks six.
+The [enrollment model](../../verification/rtdb/RTDB/System/Multi/ReaderEnrollment.lean) reads the published log page from one through fifteen under the session reservation acquired at zero.
+With a second session pin at ID three and reader one released, the exact upper bound in this graph is the smaller of eleven and the second pin's predecessor.
+Changing only that predecessor from zero to eleven preserves the owner at every ID and reverses the decision at eleven.
+This models replay protection, leaving provider census completeness, release authentication, physical access and disclosure authority external.
 A second hold starting at seven instead allows six, then permits eleven when it too leaves.
 With only the recovery root left, completion advances the inclusive floor to eleven and preserves controls twelve through fifteen.
 The [archive gate](../../verification/rtdb/RTDB/System/Multi/RetirementA.lean) additionally needs the recorded suspension reading and issued pack coverage.
