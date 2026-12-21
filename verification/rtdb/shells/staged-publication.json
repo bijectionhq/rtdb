@@ -184,10 +184,11 @@
         "rust/crates/fold-persisted/src/history/staging/body.rs"
       ],
       "require": {
-        "a part load authenticates the body size and digest": "(?s)let body = match &self\\.body \\{.*?if Self::digest_body\\(&body\\) != self\\.digest \\{.*?async fn open_tree\\(.*?if index == 0 \\|\\| remaining != 0",
-        "the complete part tree must have the declared page sequence": "(?s)rtdb_cow_tree::visit_all\\(pages, root, memory, \\|row\\| \\{\\s*if \\(index != 0 && remaining == 0\\) \\|\\| row\\.key\\.as_slice\\(\\) != index\\.to_be_bytes\\(\\)\\.as_slice\\(\\)\\s*\\|\\| row\\.value\\.len\\(\\) != remaining\\.min\\(BODY_PAGE_BYTES\\).*?remaining -= row\\.value\\.len\\(\\);\\s*body\\.extend\\(row\\.value\\);",
+        "a part load authenticates the body size and digest": "(?s)if self\\.body_bytes > isize::MAX as u64 \\{\\s*return Err\\(invalid\\(.*?let body = match &self\\.body \\{.*?if body\\.len\\(\\) as u64 != self\\.body_bytes \\|\\| Self::digest_body\\(&body\\) != self\\.digest \\{\\s*return Err\\(invalid\\(",
+        "the complete part tree must have the declared page sequence": "(?s)async fn open_tree\\(.*?let mut sequence = begin\\(self\\.body_bytes\\);.*?rtdb_cow_tree::visit_all\\(pages, root, memory, \\|row\\| \\{\\s*if !sequence\\.tree_row\\(&row\\.key, row\\.value\\.len\\(\\)\\) \\{\\s*return Err\\(invalid\\(.*?body\\.extend\\(row\\.value\\);\\s*Ok\\(true\\)\\s*\\}\\)\\.await\\?;\\s*if !sequence\\.complete\\(\\) \\{\\s*return Err\\(invalid\\(",
         "protected staged pages authenticate each chunk against its reference": "(?s)let bytes = pages\\.get_page\\(page\\)\\.await\\?;\\s*if bytes\\.len\\(\\) as u64 != page\\.length \\|\\| cow_page::digest\\(&bytes\\) != page\\.digest",
-        "protected staged pages form one complete ordered sequence of distinct allocations": "(?s)for page in pages \\{\\s*if remaining == 0 \\|\\| page\\.length != remaining\\.min\\(BODY_PAGE_BYTES as u64\\) \\|\\| page\\.height != 0\\s*\\|\\| !page\\.summary\\.is_empty\\(\\) \\|\\| !allocations\\.insert\\(page\\.address\\).*?remaining -= page\\.length;\\s*\\}\\s*if remaining != 0"
+        "protected staged pages form one complete ordered sequence of distinct allocations": "(?s)fn validate_protected_pages\\(.*?let mut sequence = begin\\(size\\);.*?for page in pages \\{\\s*if !sequence\\.protected\\(page\\.length, page\\.height, &page\\.summary\\) \\|\\| !allocations\\.insert\\(page\\.address\\)\\s*\\{\\s*return Err\\(invalid\\(.*?\\}\\s*\\}\\s*if !sequence\\.complete\\(\\) \\{\\s*return Err\\(invalid\\(",
+        "the protected page charge uses the canonical reference count": "fn charge_protected_references\\(body_bytes: u64\\) -> u64 \\{\\s*reference_bytes\\(body_bytes\\)\\s*\\}"
       }
     },
     {

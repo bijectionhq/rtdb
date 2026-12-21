@@ -1,0 +1,170 @@
+{
+  "summary": "Tree rows and protected references cover the same canonical body lengths with distinct empty-body conventions. Every accepted protected inventory has the least possible number of 64 KiB references for its declared byte count.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/staging.rs",
+    "rust/crates/fold-persisted/src/history/staging/body.rs",
+    "rust/crates/format/src/cow_page.rs",
+    "rust/crates/writer/src/publication/directory.rs"
+  ],
+  "required_functions": {
+    "proof::visit": "verification/verus/staged_payload/proof.rs",
+    "proof::reference_stock": "verification/verus/staged_payload/proof.rs",
+    "proof::capacity": "verification/verus/staged_payload/proof.rs",
+    "proof::minimum_charge": "verification/verus/staged_payload/proof.rs",
+    "proof::equal_cost_is_insufficient": "verification/verus/staged_payload/proof.rs",
+    "proof::pages::reference_bytes": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::pages::begin": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::pages::Pages::consume": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::pages::Pages::tree_row": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::pages::Pages::protected": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::pages::Pages::complete": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
+    "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs"
+  },
+  "controls": {
+    "partial_reference_free": {
+      "defect": "A short final page has no reference cost.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "1 + (bytes - 1) / BODY_PAGE_BYTES as u64",
+          "replace": "bytes / BODY_PAGE_BYTES as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "reference_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_page_ordinal": {
+      "defect": "An out-of-order tree row substitutes another body slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "index != self.index",
+          "replace": "index < self.index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "tree_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "allow_key_suffix": {
+      "defect": "The canonical tree key can be extended with arbitrary bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "index != self.index || !suffix.is_empty()",
+          "replace": "index != self.index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "tree_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_leaf_check": {
+      "defect": "A protected payload can be an interior tree node.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "height == 0 && summary.is_empty()",
+          "replace": "summary.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_summary": {
+      "defect": "A protected reference can smuggle an uncharged summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "height == 0 && summary.is_empty()",
+          "replace": "height == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_direct_page": {
+      "defect": "A clear empty-row convention applies to protected pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "length != 0 && height == 0",
+          "replace": "height == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "protected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_empty_stream": {
+      "defect": "Omitting the sole empty row becomes a valid tree encoding.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "self.index != 0 && self.remaining == 0\n    }",
+          "replace": "self.remaining == 0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_final_page": {
+      "defect": "A short final page is treated as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "find": "self.index != 0 && self.remaining == 0\n    }",
+          "replace": "self.index != 0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/staging/pages.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

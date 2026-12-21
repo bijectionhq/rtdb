@@ -1307,7 +1307,10 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A descriptor naming an ordinary body tree and a protected unit is invalid even if the protobuf representation is canonical.
     -- Reachability reads the authenticated inventory without opening those payloads, even after key puncture.
     -- Opening a staged body authenticates every page and the complete byte digest.
-    -- Its fixed-size chunks form one canonical sequence, including an explicit empty chunk for a zero-byte body.
+    -- Its fixed-size chunks form one canonical sequence. Ordinary trees have an explicit empty row for a zero-byte body.
+    -- Protected pages are nonempty leaves with no summary and distinct allocation addresses. A zero-byte protected body is invalid.
+    -- Each complete nonempty chunk occupies 65,536 bytes except for a final remainder. One direct reference costs 75 bytes.
+    -- Recovery checks the complete declared length against the opened body in either representation and rejects sizes above the buffer address limit.
     -- A declared length limits the bytes accumulated from its pages, and an extra chunk refuses the body.
     -- Checkpoint reachability includes the unit-to-part custody tree, and its pages retire when superseded.
     -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.

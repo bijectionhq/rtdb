@@ -803,9 +803,19 @@ rust/crates/value/src/unit_digest/stored.rs	retry_identity	verus	keep	r-w1-core	
 rust/crates/fold-persisted/src/history/staging/custody.rs	retry_identity	verus	keep	r-w1-core	Directory and custody ranges isolate exact receipts and reverse rows [P7-05]	design	active
 rust/crates/writer/src/publication.rs	retry_identity	verus	keep	r-w1-core	Exact stage stock from the part, unit descriptor and encoded custody address [P7-05]	design	active
 rust/crates/writer/src/publication/stock.rs	retry_identity	verus	keep	r-w1-core	Exact stage stock from the part, unit descriptor and encoded custody address [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging/pages.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/value/src/big_endian.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/fold-persisted/src/history/staging/body.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/format/src/cow_page.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+rust/crates/writer/src/publication/directory.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+verification/verus/staged_payload/area.json	-	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+verification/verus/staged_payload/area.json	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+verification/verus/staged_payload/proof.rs	-	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
+verification/verus/staged_payload/proof.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 verification/verus/retry_identity/area.json	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/area.json	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/proof.rs	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

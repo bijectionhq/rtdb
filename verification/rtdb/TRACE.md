@@ -756,6 +756,12 @@ Those are statements about byte order. The tree's scan, reverse index completene
 It counts the descriptor digest and complete reverse key once per protected unit and refuses exactly when the total exceeds `u64::MAX`.
 The fixed-width formula used before this change omitted one byte per unit for a perpetual receipt and eight for a bounded receipt.
 The proof takes body bytes, unit count and extension bytes from the caller. It covers the specified stock, which excludes storage engine overhead.
+The [staged_payload](../verus/staged_payload/area.json) area mounts the [page cursor](../../rust/crates/fold-persisted/src/history/staging/pages.rs) used by the tree reader and protected reference validator.
+`visit` proves exact acceptance of successive big-endian ordinals and canonical page lengths, or direct nonempty leaves with no summary.
+Only an ordinary tree can represent zero bytes, with one empty row.
+`reference_stock` equates the direct charge with 75 bytes per accepted page. `minimum_charge` gives the lower bound for decompositions with the same total byte count and a 64 KiB cap.
+`equal_cost_is_insufficient` exhibits equally sized inventories with different acceptance.
+The 75-byte reference width, allocation uniqueness, the trustworthiness of page reads and the digest and protobuf implementations remain separate.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.

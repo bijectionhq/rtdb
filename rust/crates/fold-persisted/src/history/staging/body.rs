@@ -8,11 +8,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_cow_tree::{AllocatedPageStore, Edit, PageReader};
 
-use super::{PartBody, StagingPartRef};
-
-const BODY_PAGE_BYTES: usize = 64 << 10;
-// RootRef's fixed encoding plus the protobuf tag and length for each direct page.
-const PROTECTED_PAGE_REFERENCE_BYTES: u64 = 8 + 24 + 41 + 2;
+use super::{PartBody, StagingPartRef, pages::{BODY_PAGE_BYTES, begin, reference_bytes}};
 
 impl StagingPartRef {
     pub fn digest_body(bytes: &[u8]) -> Digest {
@@ -33,7 +29,7 @@ impl StagingPartRef {
     }
 
     pub fn charge_protected_references(body_bytes: u64) -> u64 {
-        body_bytes.div_ceil(BODY_PAGE_BYTES as u64) * PROTECTED_PAGE_REFERENCE_BYTES
+        reference_bytes(body_bytes)
     }
 
     /// Writes one canonical body under the digest its Stage compared to the directory.
@@ -67,6 +63,9 @@ impl StagingPartRef {
     /// Reassembles the authenticated body in an already admitted buffer of up to `body_bytes`.
     /// The visitor accounts each source page under the page memory budget.
     pub async fn open_body(&self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+        if self.body_bytes > isize::MAX as u64 {
+            return Err(invalid("A part body exceeds the address space"));
+        }
         let body = match &self.body {
             PartBody::Tree(root) => self.open_tree(root, pages, memory).await?,
             PartBody::Protected { chunks, .. } => {
@@ -82,48 +81,42 @@ impl StagingPartRef {
                 body
             }
         };
-        if Self::digest_body(&body) != self.digest {
+        if body.len() as u64 != self.body_bytes || Self::digest_body(&body) != self.digest {
             return Err(invalid("A staged part body differs from its manifest"));
         }
         Ok(body)
     }
 
     async fn open_tree(&self, root: &RootRef, pages: &dyn PageReader, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
-        let mut remaining = usize::try_from(self.body_bytes).map_err(|_| invalid("A part body exceeds the address space"))?;
+        let mut sequence = begin(self.body_bytes);
         let mut body = Vec::new();
-        let mut index = 0u64;
         rtdb_cow_tree::visit_all(pages, root, memory, |row| {
-            if (index != 0 && remaining == 0) || row.key.as_slice() != index.to_be_bytes().as_slice()
-                || row.value.len() != remaining.min(BODY_PAGE_BYTES)
-            {
+            if !sequence.tree_row(&row.key, row.value.len()) {
                 return Err(invalid("A staged part body has an invalid page sequence"));
             }
-            remaining -= row.value.len();
             body.extend(row.value);
-            index += 1;
             Ok(true)
         }).await?;
-        if index == 0 || remaining != 0 {
+        if !sequence.complete() {
             return Err(invalid("A staged part body has an invalid page sequence"));
         }
         Ok(body)
     }
 }
 
-pub(super) fn validate_protected_pages(mut remaining: u64, pages: &[RootRef]) -> Result<()> {
+pub(super) fn validate_protected_pages(size: u64, pages: &[RootRef]) -> Result<()> {
     let mut allocations = BTreeSet::new();
+    let mut sequence = begin(size);
     if pages.is_empty() {
         return Err(invalid("A protected stage must name its body pages"));
     }
     for page in pages {
-        if remaining == 0 || page.length != remaining.min(BODY_PAGE_BYTES as u64) || page.height != 0
-            || !page.summary.is_empty() || !allocations.insert(page.address)
+        if !sequence.protected(page.length, page.height, &page.summary) || !allocations.insert(page.address)
         {
             return Err(invalid("A protected stage has an invalid body page sequence"));
         }
-        remaining -= page.length;
     }
-    if remaining != 0 {
+    if !sequence.complete() {
         return Err(invalid("A protected stage is missing body pages"));
     }
     Ok(())
@@ -171,6 +164,8 @@ mod tests {
         let decoded = StagingPartRef::decode(&held.encode()).unwrap();
         assert_eq!(decoded.units(), &BTreeSet::from([UnitDigest::of(b"subject")]));
         assert_eq!(decoded.open_body(&pages, &memory).await.unwrap(), bytes);
+        let changed = StagingPartRef { body_bytes: decoded.body_bytes - 1, ..decoded.clone() };
+        assert!(changed.open_body(&pages, &memory).await.is_err());
 
         let unavailable = PackedPageStore::default();
         assert!(decoded.open_body(&unavailable, &memory).await.is_err());

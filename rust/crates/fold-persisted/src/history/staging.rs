@@ -12,6 +12,7 @@ mod body;
 mod custody;
 mod fold_set;
 mod objects;
+mod pages;
 pub use custody::{unit_custody_address, unit_custody_key, staging_range};
 pub use fold_set::StagedFoldSet;
 pub use objects::StagingPageReader;
