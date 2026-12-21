@@ -10,6 +10,10 @@ A refused edit (`none`) leaves the stored row unchanged, as `edit_segment_drop` 
 The row licenses journal accounting only.
 Logkeeper's `drop_segment` admits the exact segment again in the call that deletes its key,
 so these laws bound what a delayed sender can do to the row, not when a key may be deleted.
+No phase before `settled` implies the key is destroyed: a row is `first g` while the key is live
+before `drop_segment` runs, and stays `first g` after the key is retired when the reply is lost.
+`settled` is written only after the regional tombstone acknowledgement (`acknowledge_segment_drop`),
+so it certifies key retirement and never removal of keeper member bytes, which `drop_segment` drops best effort.
 -/
 
 namespace RTDB.Reclaim.SegmentDropJournal
@@ -262,5 +266,87 @@ theorem withdrawn_settles_only_through_terminal :
     run (none : Option (State Nat)) [.send .prepared, .withdraw 0, .settle 5] = some (.withdrawn 0) ∧
     run (none : Option (State Nat)) [.send .prepared, .withdraw 0, .finish, .settle 5] = some (.settled 5) := by
   decide
+
+/-! ### One equation per arm of the Rust `transition` (`collection/retirement.rs`, R 3965915) -/
+
+/-- `:210`: an absent row refuses a withdrawal, a settlement and a retry. -/
+theorem arm_absent_refused (g : Nat) (d : D) :
+    transition (none : Option (State D)) (.withdraw g) = none ∧
+    transition (none : Option (State D)) (.settle d) = none ∧
+    transition (none : Option (State D)) (.send .retry) = none := ⟨rfl, rfl, rfl⟩
+
+/-- `:211`: any other edit of an absent row starts from `Pending`. -/
+theorem arm_absent_pending :
+    transition (none : Option (State D)) .observe = some .pending ∧
+    transition (none : Option (State D)) .finish = some .terminal ∧
+    transition (none : Option (State D)) (.send .prepared) = some (.first 0) := ⟨rfl, rfl, rfl⟩
+
+/-- `:215`, first alternative: `settled_absorbing`. Second alternative: observation changes no phase. -/
+theorem arm_observe (state : State D) : step state .observe = some state := by
+  cases state <;> rfl
+
+/-- `:216`. -/
+theorem arm_finish (state : State D) (live : ∀ d, state ≠ .settled d) :
+    step state .finish = some .terminal := by
+  cases state with
+  | pending => rfl
+  | first g => rfl
+  | shared => rfl
+  | withdrawn g => rfl
+  | terminal => rfl
+  | settled d => exact absurd rfl (live d)
+
+/-- `:217` is `withdrawn_never_settles`; `:218`. -/
+theorem arm_settle (state : State D) (d : D) (live : ∀ e, state ≠ .settled e)
+    (admitted : ∀ g, state ≠ .withdrawn g) : step state (.settle d) = some (.settled d) := by
+  cases state with
+  | pending => rfl
+  | first g => rfl
+  | shared => rfl
+  | withdrawn g => exact absurd rfl (admitted g)
+  | terminal => rfl
+  | settled e => exact absurd rfl (live e)
+
+/-- `:219`. -/
+theorem arm_withdraw_own (g : Nat) : step (.first g : State D) (.withdraw g) = some (.withdrawn g) := by
+  simp [step]
+
+/-- `:220`, for a row whose sender is another generation (`stale_withdraw_inert`) or holds none. -/
+theorem arm_withdraw_other (state : State D) (unsent : ∀ g, state ≠ .first g) (sender : Nat) :
+    step state (.withdraw sender) = some state := by
+  cases state with
+  | pending => rfl
+  | first g => exact absurd rfl (unsent g)
+  | shared => rfl
+  | withdrawn g => rfl
+  | terminal => rfl
+  | settled d => rfl
+
+/-- `:221`. -/
+theorem arm_send_live (g : Nat) (live : Live) :
+    step (.first g : State D) (.send live) = some .shared ∧
+    step (.shared : State D) (.send live) = some .shared := ⟨rfl, rfl⟩
+
+/-- `:222`. -/
+theorem arm_send_terminal (live : Live) : step (.terminal : State D) (.send live) = some .terminal := rfl
+
+/-- `:223`. -/
+theorem arm_admit : step (.pending : State D) (.send .prepared) = some (.first 0) := rfl
+
+/-- `:224`–`:229`. -/
+theorem arm_readmit (last : Nat) :
+    step (.withdrawn last : State D) (.send .prepared) =
+      if last = maxGeneration then none else some (.first (last + 1)) := rfl
+
+/-- `:231`. -/
+theorem arm_retry (g : Nat) :
+    step (.pending : State D) (.send .retry) = some .pending ∧
+    step (.withdrawn g : State D) (.send .retry) = some (.withdrawn g) := ⟨rfl, rfl⟩
+
+/-- Readmission is strict: no edit of a withdrawn row returns to the sender generation it withdrew. -/
+theorem readmission_strict {generation next : Nat} {edit : Edit D}
+    (h : step (.withdrawn generation) edit = some (.first next)) : generation < next := by
+  have := (readmission_advances h).2
+  omega
 
 end RTDB.Reclaim.SegmentDropJournal

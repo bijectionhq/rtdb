@@ -254,6 +254,7 @@ entity SegmentRetirement {
     -- No edit lowers a held generation, and a delayed refusal of an older generation leaves a readmitted First, a Shared, a Terminal or a Settled row unchanged (RTDB.Reclaim.SegmentDropJournal).
     -- The row licenses journal accounting only, never a key deletion: readmission after Withdrawn passes predecessor tiling, Logkeeper admission and preparation again, and Logkeeper's drop admits the exact segment once more in the call that deletes its key.
     -- That Logkeeper call re-reads no head between its admission and the key deletion, so a drop rests on the premise that no head transition in that window makes the admitted segment needed again.
+    -- No phase before Settled implies a destroyed key, and Settled certifies the acknowledged two-region key tombstone, never removal of keeper member bytes.
     -- After 2^128 such intervals a further live registration refuses without wraparound, leaving terminal work available.
     -- Duplicate delivery cannot apply a changed proposal twice within a single journal lifetime.
     -- Crashes, timeouts and canceled futures count every installed effect even when the reply is lost.
