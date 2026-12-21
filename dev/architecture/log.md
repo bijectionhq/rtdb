@@ -14,6 +14,9 @@ Only a wholly refused batch can report definite `WallAhead` with the greatest re
 Possible acceptance or a committed prefix keeps the outcome unknown.
 
 A keeper can replay a complete change after a lost reply.
+`Seat::send_on` refines the pre-send commitments and verifies the returned packet before ordered delivery.
+`Landed` advances from the requested start using the delivered ends, retaining the longest compatible covering suffix until a direct roll.
+A missing reply stops the prefix even if a later signed vote names its end.
 The seat still needs authenticated packet settlement against the sending segment.
 `InstalledCut::settle` judges the packet against the first successor, including a split or a different packet below the same tip.
 `settlement_agrees` accepts its exclusion only for an uncertain claim.

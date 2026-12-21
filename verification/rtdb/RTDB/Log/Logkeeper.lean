@@ -757,6 +757,30 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
   · exact .inl ⟨kept.trans bytes, bound⟩
   · exact .inr lost
 
+/-- The selected writer occurrence lies above the installed predecessor.
+Its physical partition therefore has a last send, even if a signed vote
+also reaches a later packet. Delivery itself remains an external event. -/
+theorem Prefix.deliveredPacket {a : Sys Nat W R X} (origin : Prefix H d0 key a)
+    (inj : ChainInjective H) {f : Fact Nat} (recorded : f ∈ a.facts)
+    (writer : f.src = .writer) (gen : a.gen f.seg = some g)
+    {packets : List (BatchSeal D)}
+    (run : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (a.log f.seg)
+      (g.base - 1) f.pos packets) :
+    ∃ packet, packets.head? = some packet ∧ packet ∈ packets ∧ packet.last = f.pos ∧
+      packet.previousLast < packet.last := by
+  have reached := origin.rooted.syncTrace.reachable
+  obtain ⟨installed, _, named, _, _, _, _, _, bound⟩ :=
+    (reachable_inv inj reached).facts_ok f recorded
+  have same : installed = g := Option.some.inj (named.symm.trans gen)
+  have lower := bound writer
+  rw [same] at lower
+  have positive := _root_.Logkeeper.Ideal.Export.gen_base_pos reached gen
+  have above : g.base - 1 < f.pos := by omega
+  generalize f.pos = tip at above run ⊢
+  cases run with
+  | start => exact False.elim (Nat.lt_irrefl _ above)
+  | append packet _ grows _ _ => exact ⟨packet, rfl, List.mem_cons_self, rfl, grows⟩
+
 /-- The suffix of the sent packet is strictly shorter than that packet.
 The endpoint and the suffix count determine the slot. The unique packet
 at that slot follows from the actual writer partition, even if an earlier

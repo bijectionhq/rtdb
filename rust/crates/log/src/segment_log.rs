@@ -10,8 +10,9 @@ use std::{fmt, future::Future};
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesOrdered};
 use logkeeper_contract::{
-    AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentId,
-    SegmentRef, Stamps, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError, WriteError, WriteResult,
+    AppendCommitment, AppendExpectation, AppendVerificationError, BatchSeal, Fresh, Lsn, Record as KeeperRecord,
+    Refusal, SegmentId, SegmentRef, Stamps, Unknown, UnknownCause, VerifiedAppend, VerifiedAppendError,
+    VerifiedPacket, WriteError, WriteResult,
 };
 use rtdb_history::frame_header::{
     ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
@@ -1347,9 +1348,8 @@ impl SegmentLog {
         let mut refused = None;
         while let Some(range) = groups.next() {
             let group = &records[range.clone()];
-            let at = group[0].0;
             match seat.send_group(group, kind, max_wall_us).await {
-                Ok(pending) => sent.push((at, Lsn(at.0 + (group.len() as u64 - 1)), pending)),
+                Ok(pending) => sent.push(pending),
                 Err(WriteError::Definite(Refusal::Busy)) if sent.is_empty() => return Ok(Claim::Busy),
                 Err(WriteError::Definite(Refusal::Expired | Refusal::Busy)) => {
                     deferred.push(range);
@@ -1365,19 +1365,18 @@ impl SegmentLog {
         let holds = !deferred.is_empty();
         let sent_stand = sent
             .first()
-            .map(|(_, _, pending)| Arc::clone(pending.stand()))
+            .map(|pending| Arc::clone(pending.stand()))
             .unwrap_or_else(|| seat.stand());
         let completed_stand = Arc::clone(&sent_stand);
         let outcome = async move {
             let mut landed = Landed::open(first_at);
             let _ = async {
                 if sent.len() == 1 && !holds && refused.is_none() {
-                    let (at, expected, pending) = sent.pop().expect("one sent group");
-                    landed.group(at, expected, pending.await)?;
+                    let pending = sent.pop().expect("one sent group");
+                    landed.group(pending.await)?;
                     return Ok::<(), ()>(());
                 }
-                let mut inflight = sent.into_iter().map(|(at, expected, pending)| delivery(at, expected, pending))
-                    .collect::<FuturesOrdered<_>>();
+                let mut inflight = sent.into_iter().collect::<FuturesOrdered<_>>();
                 if let Some(error) = refused {
                     let _ = landed.drain(&mut inflight).await;
                     landed.record_send_error(error, &completed_stand);
@@ -1385,8 +1384,8 @@ impl SegmentLog {
                 }
                 // The first deferred send already encountered Busy or Expired. Release one
                 // slot before retrying it, keeping the rest of the prefix in flight.
-                if holds && let Some((first, last, outcome)) = inflight.next().await {
-                    landed.step(&mut inflight, first, last, outcome).await?;
+                if holds && let Some(outcome) = inflight.next().await {
+                    landed.step(&mut inflight, outcome).await?;
                 }
                 for range in deferred {
                     let current_stand = seat.stand();
@@ -1404,14 +1403,13 @@ impl SegmentLog {
                     let at = group[0].0;
                     // A frame bound to this segment cannot roll on pending expiry. Refill the
                     // seat in order, never waiting for the capability while still holding it.
-                    let expected = Lsn(at.0 + (group.len() as u64 - 1));
                     if commitment::StoredFrame::bound_segment(&group[0].1.bytes).is_some() {
                         loop {
                             match seat.send_group(group, kind, max_wall_us).await {
-                                Ok(pending) => inflight.push_back(delivery(at, expected, pending)),
+                                Ok(pending) => inflight.push_back(pending),
                                 Err(WriteError::Definite(Refusal::Busy)) => {
-                                    if let Some((first, last, outcome)) = inflight.next().await {
-                                        landed.step(&mut inflight, first, last, outcome).await?;
+                                    if let Some(outcome) = inflight.next().await {
+                                        landed.step(&mut inflight, outcome).await?;
                                     } else {
                                         seat.writer.ready().await;
                                     }
@@ -1429,11 +1427,7 @@ impl SegmentLog {
                     }
                     landed.drain(&mut inflight).await?;
                     let packet = group.iter().map(|(_, record)| record.clone()).collect();
-                    landed.group(
-                        at,
-                        expected,
-                        seat.append_group(at, packet, kind, max_wall_us).await,
-                    )?;
+                    landed.group(seat.append_group(at, packet, kind, max_wall_us).await)?;
                 }
                 landed.drain(&mut inflight).await
             }.await;
@@ -1582,7 +1576,7 @@ pub struct PacketSettlement {
     writer: std::sync::Weak<crate::seat::Seat>,
     witnessed: std::sync::Weak<crate::WitnessedTime>,
     stand: Arc<crate::seat::Stand>,
-    receipt: logkeeper_contract::VerifiedPacket,
+    receipt: VerifiedPacket,
     // A prior vote may name a seal beyond the next reply. Keep the
     // outstanding signed path until the whole submission settles.
     links: Vec<BatchSeal>,
@@ -1599,14 +1593,19 @@ fn continuous_opening(before: &crate::seat::Stand, after: &crate::seat::Stand) -
 // packets, allowing commit re-signing. Keep the longer suffix, including
 // when the next reply itself carries no covering votes.
 fn advance_cover<'a>(
-    outstanding: &'a [BatchSeal], claim: AppendExpectation, links: &'a [BatchSeal],
+    outstanding: &'a [BatchSeal], packet: VerifiedPacket, links: &'a [BatchSeal],
 ) -> Option<&'a [BatchSeal]> {
     let Some((first, rest)) = outstanding.split_first() else { return Some(links) };
-    let expected = AppendExpectation::sealed(
-        claim.segment(), Lsn(first.previous_last.0.checked_add(1)?), first.last,
-        first.plain_root, first.previous, first.chain, claim.max_wall_us(),
-    )?;
-    if claim != expected || rest.iter().zip(links).any(|(held, next)| !next.reseals(held)) {
+    // The covering seal never carried the next send's wall ceiling.
+    // Compare exactly the signed span and chain under the common opening.
+    let claim = packet.expectation();
+    let sealed = AppendCommitment::Sealed {
+        plain_root: first.plain_root, previous: first.previous, chain: first.chain,
+    };
+    if first.previous_last.0.checked_add(1) != Some(claim.at().0)
+        || first.last != claim.last() || sealed != claim.commitment()
+        || rest.iter().zip(links).any(|(held, next)| !next.reseals(held))
+    {
         return None;
     }
     Some(if rest.len() > links.len() { rest } else { links })
@@ -1619,7 +1618,7 @@ impl PacketSettlement {
             let (before, next) = (&pair[0], &pair[1]);
             if !next.adjacent(before) { return None; }
             if before.stand.segment.id != next.stand.segment.id { outstanding = &[]; }
-            outstanding = advance_cover(outstanding, next.receipt.expectation(), &next.links)?;
+            outstanding = advance_cover(outstanding, next.receipt, &next.links)?;
         }
         Some(outstanding)
     }
@@ -1631,7 +1630,7 @@ impl PacketSettlement {
 
     pub fn follows(&self, before: &Self) -> bool {
         self.adjacent(before) && (self.stand.segment.id != before.stand.segment.id
-            || advance_cover(&before.links, self.receipt.expectation(), &self.links).is_some())
+            || advance_cover(&before.links, self.receipt, &self.links).is_some())
     }
 
     fn adjacent(&self, before: &Self) -> bool {
@@ -1761,7 +1760,7 @@ impl VerifiedGroupObservation {
             && continuous_opening(&before.stand, &self.origin.sent_stand)
             && self.reply().packet().follows(before.receipt, &self.origin.sent_stand.segment)
             && (before.stand.segment.id != self.segment()
-                || advance_cover(outstanding, self.reply().packet().expectation(), self.reply().links()).is_some())
+                || advance_cover(outstanding, self.reply().packet(), self.reply().links()).is_some())
     }
 
     fn bind(
@@ -1873,12 +1872,9 @@ impl fmt::Debug for SeatedPending {
     }
 }
 
-type Delivery = (Lsn, Lsn, std::result::Result<VerifiedGroupObservation, VerifiedAppendError>);
-
-/// Carry the requested span through concurrent polling for ordered observation.
-async fn delivery(at: Lsn, expected: Lsn, pending: SeatedPending) -> Delivery {
-    (at, expected, pending.await)
-}
+// Seat::send_on verifies the exact pre-send claim before releasing a reply.
+// FuturesOrdered preserves its occurrence even when a later send finishes first.
+type Delivery = std::result::Result<VerifiedGroupObservation, VerifiedAppendError>;
 
 /// A completed claim still awaiting ordered observation by its owner.
 /// Dropping an unobserved completion whose outcome is not a definite initial refusal marks
@@ -1941,7 +1937,7 @@ impl VerifiedPrefix {
             if !previous.origin.same_seat(&observation.origin)
                 || !continuous_opening(&previous.origin.sent_stand, &observation.origin.sent_stand)
                 || !observation.reply().packet().follows(previous.reply().packet(), &observation.origin.sent_stand.segment)
-                || advance_cover(remaining, observation.reply().packet().expectation(), observation.reply().links()).is_none()
+                || advance_cover(remaining, observation.reply().packet(), observation.reply().links()).is_none()
             {
                 observation.origin.sent_stand.mark_unknown();
                 return Err(());
@@ -2099,17 +2095,15 @@ impl Landed {
     async fn step(
         &mut self,
         inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
-        at: Lsn,
-        expected: Lsn,
-        outcome: std::result::Result<VerifiedGroupObservation, VerifiedAppendError>,
+        outcome: Delivery,
     ) -> std::result::Result<(), ()> {
-        if self.group(at, expected, outcome).is_ok() {
+        if self.group(outcome).is_ok() {
             return Ok(());
         }
         // If nothing committed and the first group failed definitely, drain trailing in-flight
         // groups to confirm they also failed definitely rather than dropping them unsettled.
         if self.is_definite_initial_refusal() {
-            while let Some((_, _, trailing)) = inflight.next().await {
+            while let Some(trailing) = inflight.next().await {
                 match trailing {
                     Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Equivocated { held, sent }))) => {
                         self.stop(
@@ -2144,19 +2138,17 @@ impl Landed {
         &mut self,
         inflight: &mut FuturesOrdered<impl Future<Output = Delivery>>,
     ) -> std::result::Result<(), ()> {
-        while let Some((first, last, outcome)) = inflight.next().await {
-            self.step(inflight, first, last, outcome).await?;
+        while let Some(outcome) = inflight.next().await {
+            self.step(inflight, outcome).await?;
         }
         Ok(())
     }
 
-    /// Only a contiguous origin-bound verified group matching `[next_at, expected]` enters the prefix.
+    /// Only a contiguous origin-bound verified group starting at `next_at` enters the prefix.
     /// Once stopped or refused, no later verified group can ever fill an unresolved hole.
     fn group(
         &mut self,
-        at: Lsn,
-        expected: Lsn,
-        outcome: std::result::Result<VerifiedGroupObservation, VerifiedAppendError>,
+        outcome: Delivery,
     ) -> std::result::Result<(), ()> {
         let Self::Open { next_at, prefix } = self else {
             if let Ok(observation) = outcome {
@@ -2185,14 +2177,9 @@ impl Landed {
                 return Err(());
             }
         };
-        if observation.at() != *next_at || observation.at() != at {
+        if observation.at() != *next_at {
             observation.origin.sent_stand.mark_unknown();
             self.stop(StoppedCause::DiscontiguousReply, SegmentLogError::Corrupted);
-            return Err(());
-        }
-        if observation.end() != expected {
-            observation.origin.sent_stand.mark_unknown();
-            self.stop(StoppedCause::EndMismatch { expected, actual: observation.end() }, SegmentLogError::Unavailable);
             return Err(());
         }
         let Some(following) = observation.end().0.checked_add(1) else {
@@ -2790,11 +2777,11 @@ mod tests {
         let second_verified = fixture.verify_observation(Lsn(3), Lsn(3), &[30, 40], logkeeper_contract::ClockBounds::DEFAULT, None);
         let first = async move {
             held.await.unwrap();
-            (Lsn(1), Lsn(2), first_verified)
+            first_verified
         };
         let second = async move {
             started.send(()).unwrap();
-            (Lsn(3), Lsn(3), second_verified)
+            second_verified
         };
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
         inflight.push_back(Box::pin(first));
@@ -2828,8 +2815,8 @@ mod tests {
         assert!(matches!(second, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InsufficientQuorum { .. }))));
 
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
-        inflight.push_back(Box::pin(std::future::ready((Lsn(5), Lsn(5), first))));
-        inflight.push_back(Box::pin(std::future::ready((Lsn(6), Lsn(6), second))));
+        inflight.push_back(Box::pin(std::future::ready(first)));
+        inflight.push_back(Box::pin(std::future::ready(second)));
         let mut landed = Landed::open(Lsn(5));
         assert!(landed.drain(&mut inflight).await.is_err());
         assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
@@ -2847,13 +2834,13 @@ mod tests {
         let extra_after_stop = fixture.verify_observation(Lsn(3), Lsn(3), &[40, 50], logkeeper_contract::ClockBounds::DEFAULT, None);
 
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
-        inflight.push_back(Box::pin(std::future::ready((Lsn(1), Lsn(1), first))));
-        inflight.push_back(Box::pin(std::future::ready((Lsn(2), Lsn(2), second))));
-        inflight.push_back(Box::pin(std::future::ready((Lsn(3), Lsn(3), third))));
+        inflight.push_back(Box::pin(std::future::ready(first)));
+        inflight.push_back(Box::pin(std::future::ready(second)));
+        inflight.push_back(Box::pin(std::future::ready(third)));
         let mut landed = Landed::open(Lsn(1));
         assert!(landed.drain(&mut inflight).await.is_err());
         // Even an explicit later group() call after stopping cannot fill the hole at Lsn(2).
-        assert!(landed.group(Lsn(3), Lsn(3), extra_after_stop).is_err());
+        assert!(landed.group(extra_after_stop).is_err());
         assert!(fixture.stand.unknown_seen());
         assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
         assert_eq!(fixture.witnessed.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
@@ -2887,8 +2874,8 @@ mod tests {
             ));
 
             let mut landed = Landed::open(Lsn(5));
-            landed.group(Lsn(5), Lsn(5), first).unwrap();
-            assert!(landed.group(Lsn(6), Lsn(6), second).is_err());
+            landed.group(first).unwrap();
+            assert!(landed.group(second).is_err());
             assert!(matches!(&landed, Landed::Stopped {
                 cause: StoppedCause::EndMismatch { expected: Lsn(6), actual }, ..
             } if *actual == actual_end));
@@ -2906,7 +2893,7 @@ mod tests {
             let fixture = VerifiedFixture::new();
             let mut landed = Landed::open(Lsn(1));
             let outcome = fixture.verify_observation(Lsn(1), Lsn(1), &[], wide, None);
-            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(fixture.witnessed.latest(), None);
             assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
@@ -2917,7 +2904,7 @@ mod tests {
             let mut landed = Landed::open(Lsn(1));
             let outcome = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], wide, Some(19));
             assert!(matches!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::CeilingExceeded { ceiling: 19, actual: 20 }))));
-            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(fixture.witnessed.latest(), None);
             assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
@@ -2936,7 +2923,7 @@ mod tests {
                 .map_err(VerifiedAppendError::InvalidAck)
                 .and_then(|verified| VerifiedGroupObservation::bind(fixture.origin(), Lsn(1), Lsn(1), verified));
             assert!(matches!(outcome, Err(VerifiedAppendError::InvalidAck(AppendVerificationError::InvalidWriterBinding))));
-            assert!(landed.group(Lsn(1), Lsn(1), outcome).is_err());
+            assert!(landed.group(outcome).is_err());
             assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
             assert_eq!(fixture.witnessed.latest(), None);
             assert_eq!(fixture.log.clock_bounds(), logkeeper_contract::ClockBounds::DEFAULT);
@@ -3009,6 +2996,11 @@ mod tests {
         let good = prefix.observe_all().unwrap();
         assert_eq!(good.head, Lsn(3));
         assert!(PacketSettlement::remaining(&good.packets).is_some());
+        assert_ne!(good.packets[0].links[1].commit, good.packets[2].end());
+        let limited = f.verify_observation(Lsn(3), Lsn(3), &[10, 20], bounds, Some(21)).unwrap();
+        assert!(limited.follows(&good.packets[..2]));
+        let _ = limited.observe();
+        assert!(PacketSettlement::remaining(&[good.packets[0].clone(), good.packets[2].clone()]).is_none());
 
         let mut bad = VerifiedPrefix::default();
         bad.push(first(true)).unwrap();
@@ -3019,6 +3011,31 @@ mod tests {
         assert!(!group(3).follows(&prior));
         let packets = [prior[0].clone(), prior[1].clone(), good.packets[2].clone()];
         assert!(PacketSettlement::remaining(&packets).is_none());
+    }
+
+    #[test]
+    fn ordered_delivery_rejects_a_gap_and_a_changed_opening_on_the_same_segment() {
+        let f = VerifiedFixture::new();
+        let group = |n| f.verify_observation(
+            Lsn(n), Lsn(n), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None,
+        );
+        let mut landed = Landed::open(Lsn(1));
+        landed.group(group(1)).unwrap();
+        assert!(landed.group(group(3)).is_err());
+        assert_eq!(landed.observe(), Err(AppendFailure::Unknown(SegmentLogError::Corrupted)));
+        assert_eq!(f.witnessed.unfolded(Lsn(4)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
+
+        let f = VerifiedFixture::new();
+        let first = f.verify_observation(Lsn(1), Lsn(1), &[10, 20],
+            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap().observe().packet;
+        let mut next = f.verify_observation(Lsn(2), Lsn(2), &[10, 20],
+            logkeeper_contract::ClockBounds::DEFAULT, None).unwrap();
+        assert!(next.follows(std::slice::from_ref(&first)));
+        next.origin.sent_stand = crate::seat::Seat::reading(
+            f.segment.clone(), Vec::new(), std::time::Instant::now,
+        ).stand();
+        assert!(!next.follows(std::slice::from_ref(&first)));
+        assert!(!next.observe().packet.follows(&first));
     }
 
     #[test]
@@ -3088,14 +3105,14 @@ mod tests {
         let fixture = VerifiedFixture::new();
         let refusal = || Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full)));
         let mut empty = Landed::open(Lsn(1));
-        assert!(empty.group(Lsn(1), Lsn(1), refusal()).is_err());
+        assert!(empty.group(refusal()).is_err());
         assert_eq!(empty.observe(), Err(AppendFailure::Definite(SegmentLogError::Full)));
         assert_eq!(fixture.witnessed.latest(), None);
 
         let mut split = Landed::open(Lsn(1));
         let first = fixture.verify_observation(Lsn(1), Lsn(1), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
-        split.group(Lsn(1), Lsn(1), first).unwrap();
-        assert!(split.group(Lsn(2), Lsn(2), refusal()).is_err());
+        split.group(first).unwrap();
+        assert!(split.group(refusal()).is_err());
         assert_eq!(fixture.witnessed.latest(), None);
         assert_eq!(split.observe(), Err(AppendFailure::Unknown(SegmentLogError::Full)));
         assert_eq!(fixture.witnessed.unfolded(Lsn(3)).iter().map(|w| w.through).collect::<Vec<_>>(), [Lsn(1)]);
@@ -3297,11 +3314,9 @@ mod tests {
         // Case 1: Group 0 returns definite refusal while trailing immediate send error is Unknown.
         let fixture = VerifiedFixture::new();
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
-        inflight.push_back(Box::pin(std::future::ready((
-            Lsn(1),
-            Lsn(1),
+        inflight.push_back(Box::pin(std::future::ready(
             Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full))),
-        ))));
+        )));
         let mut landed = Landed::open(Lsn(1));
         let _ = landed.drain(&mut inflight).await;
         assert!(landed.is_definite_initial_refusal());
@@ -3314,12 +3329,10 @@ mod tests {
         let fixture = VerifiedFixture::new();
         let ok_group_1 = fixture.verify_observation(Lsn(2), Lsn(2), &[10, 20], logkeeper_contract::ClockBounds::DEFAULT, None);
         let mut inflight: FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = Delivery> + Send>>> = FuturesOrdered::new();
-        inflight.push_back(Box::pin(std::future::ready((
-            Lsn(1),
-            Lsn(1),
+        inflight.push_back(Box::pin(std::future::ready(
             Err(VerifiedAppendError::Write(WriteError::Definite(Refusal::Full))),
-        ))));
-        inflight.push_back(Box::pin(std::future::ready((Lsn(2), Lsn(2), ok_group_1))));
+        )));
+        inflight.push_back(Box::pin(std::future::ready(ok_group_1)));
         let mut landed = Landed::open(Lsn(1));
         assert!(landed.drain(&mut inflight).await.is_err());
         assert!(fixture.stand.unknown_seen());

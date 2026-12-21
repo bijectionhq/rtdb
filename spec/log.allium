@@ -1096,6 +1096,8 @@ invariant DeclaredLossCoversSuffix {
 -- Cancellation while rechecking the cell fence retains the sealed verified packet and prevents a resend until recovery.
 -- A resumption on the same segment starts a distinct opening even when its signed chain continues.
 -- Consecutive replies must link by chain and position or cross a direct owned roll at the exact predecessor end and digest with a fresh chain base.
+-- Ordered polling carries the verified reply itself, with no second caller-supplied span.
+-- The first requested position anchors the prefix and each delivered packet advances it by its own signed end.
 -- A covering vote names an exact signed endpoint and never extends the acknowledged packet.
 -- Until settlement, compare all overlapping same-segment covering links with subsequent replies.
 -- The longest outstanding path survives a shorter reply, allowing only commit re-signing.
