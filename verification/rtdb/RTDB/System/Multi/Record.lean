@@ -651,6 +651,37 @@ theorem interpreted (C : Type) :
   · exact List.mem_append.mpr (.inl (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
   · exact List.mem_append.mpr (.inr (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
 
+/-- A separate branch after the first keyed application.
+The empty unkeyed batch has its own symbolic name and no owner event. -/
+private def silent : Core.Framed Nat :=
+  ⟨3, ⟨digest 2, none⟩, ⟨.batch ⟨110, [], none, none⟩, digest 6⟩⟩
+
+/-- At the writer boundary, count opened records for the guard and fold
+owner events for the read round. No append or quorum is presumed. -/
+private def nextProposal (extra : List (Option (Core.Framed Nat))) :
+    Option (Nat × Core.Time × Nat × Option (Retained.Tx Nat)) := do
+  let frames ← pageFrames basis openFrame 0 ([row 1, row 2] ++ extra)
+  let reader : Codec Nat Nat Nat := ⟨fun v f =>
+    if f = silent then some (.control .noop) else (codec Nat).decode v f⟩
+  let items ← frames.mapM (reader.read basis)
+  let state := Retained.project (items.map Item.events).flatten
+  let (pos, time) ← state.lastTx
+  let prior : Retained.Predecessor := ⟨1, pos, time⟩
+  let reads := [1, pos]
+  let i ← Input.keyedWrites (V := Nat) basis frames.length prior (req 3)
+    (some ⟨prior, (req 3).slot, reads⟩) reads [] 90 120 3600 1000 (.notBefore 90) []
+    (fun v _ _ _ => some v) (fun _ => none)
+  return (pos, time, i.globalThrough, i.append? state)
+
+/-- An intervening control changes the grant without changing the last
+transaction. The keyed empty batch at the same slot already occupies
+the request and cannot yield another append. -/
+theorem control_gap :
+    nextProposal [] = some (42, 100, 42, some (issued 3 43 120 90)) ∧
+    nextProposal [some silent] = some (42, 100, 43, some (issued 3 44 120 90)) ∧
+    nextProposal [row 3] = some (43, 120, 43, none) :=
+  ⟨rfl, rfl, rfl⟩
+
 theorem substitutions (C : Type) :
     (codec C).read basis (batch 5 200 "2" [effect 11]) = none ∧
     (codec C).read basis (batch 5 200 "5" [effect 10]) = none ∧

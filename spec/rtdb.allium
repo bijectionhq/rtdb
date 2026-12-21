@@ -1547,6 +1547,7 @@ guarantee BoundedResources {
 -- Physical positions index the packet, commitment, chain and stored frames, including a boundary with no receipt.
 -- decodedPacket opens the selected frame and its following digests in one ordered packet.
 -- Record.Valid.packet_coordinates counts all prior members from the packet base, even controls that leave the transaction predecessor unchanged.
+-- ExampleA.control_gap contrasts an event-free batch with a keyed empty application that already occupies the retry slot.
 -- A shared packet endpoint alone cannot identify the member or its database version.
 -- A reopened root and each authenticated frame preserve this mapping even across separate observations.
 -- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
