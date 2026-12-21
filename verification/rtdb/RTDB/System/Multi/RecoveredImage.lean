@@ -3946,6 +3946,19 @@ theorem Surviving.placements {source : Source (Packet V) V A}
   rw [List.foldl_append]
   exact (congrArg (fun prior => advance source prior ys) w.folded).trans applied
 
+/-- The selected pages reconstruct the very same historical prefix.
+The reattachment of historical annotations adds no new receipt identity. -/
+theorem Surviving.rootPlacement {source : Source (Packet V) V A}
+    (w : Surviving row source xs ys) :
+    Placement (HistoryA.line row) source w.store 0 3 [xs] (initialA xs) := by
+  have root := w.placements.1
+  rw [w.publication.opened w.binding w.read] at root
+  change Placement (HistoryA.line row) source w.store 0 3 [xs]
+    ⟨emptyMaterial, annotate (directory (Retained.project (events [xs])))
+      (Retained.project (events [xs]))⟩ at root
+  rw [annotate_self _ (coherent _)] at root
+  exact root
+
 theorem Surviving.resumed {source : Source (Packet V) V A}
     (w : Surviving row source xs ys) :
     replay source w.read.view [ys] = some (emptyMaterial, w.rows) :=
@@ -4077,15 +4090,9 @@ theorem RecoveredA.cuts {source : Source (Packet V) V A}
         (emptyMaterial, directory (initialA xs).receipts) [row 4, row 5, row 6] =
           some (emptyMaterial, directory (Retained.project (events [xs,ys]))) := by
   obtain ⟨w⟩ := h.surviving
-  obtain ⟨root, restored, _⟩ := w.placements
-  have opened := w.publication.opened w.binding w.read
   have live := w.live
-  rw [opened, w.installed.2] at live
-  rw [opened] at root
-  change Placement _ _ _ _ _ _ ⟨emptyMaterial, annotate (directory (Retained.project (events [xs])))
-    (Retained.project (events [xs]))⟩ at root
-  rw [annotate_self _ (coherent _)] at root
-  exact ⟨w.store, w.binding, root, restored, live⟩
+  rw [w.publication.opened w.binding w.read, w.installed.2] at live
+  exact ⟨w.store, w.binding, w.rootPlacement, w.placements.2.1, live⟩
 
 /-- Every later full read uses the very same suffix, even when the
 response arrived in fragments. No separate producer run is needed. -/
@@ -4945,6 +4952,8 @@ end Witnesses
 #print axioms Surviving.covered
 #print axioms Surviving.live
 #print axioms RecoveredA.recovered
+#print axioms checkpointPagesA_selected
+#print axioms Surviving.rootPlacement
 #print axioms checkpointA
 #print axioms RecoveredA.cuts
 #print axioms RecoveredA.authenticated
