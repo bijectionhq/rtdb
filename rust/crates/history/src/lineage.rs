@@ -267,9 +267,9 @@ impl ForkGenesis {
 
     pub fn encode(origin: ForkedBirth, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>) -> Result<(Self, Entry)> {
         let genesis = Self::check(origin, catalog, opening)?;
-        let mut sections = vec![Framed::encode(&catalog)?.into_untyped()];
+        let mut sections = vec![Framed::encode(&catalog)?];
         if let Some(opening) = opening {
-            sections.push(Framed::encode(opening)?.into_untyped());
+            sections.push(Framed::encode(opening)?);
         }
         Ok((genesis, Entry::new(sections)?))
     }
@@ -597,7 +597,7 @@ mod tests {
         let (_, empty_filter) = ForkGenesis::encode(unfiltered, catalog, None).unwrap();
         assert!(ForkGenesis::decode(filtered, &empty_filter).is_err());
         let mut sections = entry.sections().to_vec();
-        sections.push(Framed::encode(&Birth::Forked(filtered)).unwrap().into_untyped());
+        sections.push(Framed::encode(&Birth::Forked(filtered)).unwrap());
         assert!(ForkGenesis::decode(filtered, &Entry::new(sections).unwrap()).is_err());
         let wrong_salt = ForkFilterOpening { salt: [2; 32], ..opening.clone() };
         assert!(ForkGenesis::encode(filtered, catalog, Some(&wrong_salt)).is_err());

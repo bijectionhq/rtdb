@@ -992,7 +992,7 @@ mod tests {
         let evidence = head.prepare_text_erase(erase, BTreeMap::from([((key.clone(), place.clone()), SourceErase {
             retired: BTreeSet::from([row(0)]), changes: BTreeMap::new(),
         })]))?;
-        let section = Framed::encode(&evidence)?.into_untyped();
+        let section = Framed::encode(&evidence)?;
         let decoded: TextEraseCorrections = section.decode()?;
         assert_eq!(decoded, evidence);
         assert!(head.with_text_erase_corrections(decoded.clone()).is_err());
@@ -1088,7 +1088,7 @@ mod tests {
             retired: [erase].into_iter().collect(), changes: BTreeMap::from([(inserted, delta(1, 2))]),
         })]);
         let evidence = head.prepare_text_erase(cut(12, 120), sources)?;
-        let frame = Framed::encode(&evidence)?.into_untyped();
+        let frame = Framed::encode(&evidence)?;
         let opened: TextEraseCorrections = frame.decode()?;
         assert_eq!(opened, evidence);
         let (mut partitions, sources) = opened.into_transitions();
@@ -1168,7 +1168,7 @@ mod tests {
         let edits = plan.corrections.source_transitions();
         assert_eq!(edits[&(key.clone(), b"left".to_vec())].retired, BTreeSet::from([a]));
         assert_eq!(edits[&(key.clone(), b"right".to_vec())].retired, BTreeSet::from([b]));
-        let section = Framed::encode(&plan.corrections)?.into_untyped();
+        let section = Framed::encode(&plan.corrections)?;
         let evidence: TextEraseCorrections = section.decode()?;
         assert!(head.with_corrected_lineage_mask(Version(21), &erases, evidence.clone()).is_err());
         let reflected = head.with_corrected_lineage_mask(Version(20), &erases, evidence)?;
@@ -1274,7 +1274,7 @@ mod tests {
         let other = OwnerPartial::default().apply(Version(11), &grown)?;
         let sum = sum_partials([&own, &other])?;
         let record = anchor.text_sample(&key, b"place", cut(12, 120), sum, Vec::new())?;
-        let section = Framed::encode(&record)?.into_untyped();
+        let section = Framed::encode(&record)?;
         let decoded: crate::history::TextSamplePublished = section.decode()?;
         assert_eq!(decoded, record, "the record round-trips");
 
@@ -1292,14 +1292,14 @@ mod tests {
 
         let mut forged = record.clone();
         forged.published[0] ^= 1;
-        assert!(anchor.fold_control(&Framed::encode(&forged)?.into_untyped(), 13).is_err(), "a fold must reproduce the record");
+        assert!(anchor.fold_control(&Framed::encode(&forged)?, 13).is_err(), "a fold must reproduce the record");
 
         // A new anchor owner takes the history at handoff and continues from it with its next sample.
         let keep = |table: &TableRef, place: &[u8]| *table == key.table && place == b"place";
         let successor = DbHead::genesis([1; 16]).advance(cut(13, 130))?
             .with_text_histories(keep, &published.moved_text_histories(keep))?;
         let next = successor.text_sample(&key, b"place", cut(14, 140), sum_partials([&own])?, Vec::new())?;
-        let continued = successor.fold_control(&Framed::encode(&next)?.into_untyped(), 15)?;
+        let continued = successor.fold_control(&Framed::encode(&next)?, 15)?;
         assert_eq!(documents(&continued, 12), 300, "the new anchor holds what the old one published");
         assert_eq!(documents(&continued, 14), 200, "and publishes its own sample after it");
         Ok(())
@@ -1375,9 +1375,9 @@ mod tests {
         let sum = |head: &DbHead| sum_partials(head.text_partials(&key, b"place").unwrap().iter().map(|(_, partial)| partial.as_ref()));
         let record = erased.text_sample(&key, b"place", cut(13, 130), sum(&erased)?, owed.clone())?;
         assert_eq!(record.corrections.len(), 1);
-        let decoded: crate::history::TextSamplePublished = Framed::encode(&record)?.into_untyped().decode()?;
+        let decoded: crate::history::TextSamplePublished = Framed::encode(&record)?.decode()?;
         assert_eq!(decoded, record, "the record carries its corrections");
-        let published = erased.advance(cut(13, 130))?.fold_control(&Framed::encode(&record)?.into_untyped(), 14)?;
+        let published = erased.advance(cut(13, 130))?.fold_control(&Framed::encode(&record)?, 14)?;
         assert_eq!(documents(&published, 10), 2, "the correction subtracted the erased row from the sample it was published in");
         assert!(published.text_correction_settled(&key, b"place", 12, 1));
 
@@ -1385,7 +1385,7 @@ mod tests {
         assert!(again.corrections.is_empty(), "a correction the ledger holds is applied once, though the owner still shows it owed");
         let mut replayed = record.clone();
         replayed.sample = cut(15, 150);
-        assert!(published.fold_control(&Framed::encode(&replayed)?.into_untyped(), 16).is_err(), "a settled correction is never applied again");
+        assert!(published.fold_control(&Framed::encode(&replayed)?, 16).is_err(), "a settled correction is never applied again");
 
         let reopened = DbHead::restore(&published.snapshots()?, &crate::catalog::roots::base_inventory())?;
         assert!(reopened.text_correction_settled(&key, b"place", 12, 1), "the settle-once ledger is durable");
@@ -1426,7 +1426,7 @@ mod tests {
         assert_eq!(edits[&(key.clone(), b"split".to_vec())].retired, BTreeSet::from([a]), "the owner's partial holds the row's record");
         assert!(plan.corrections.covers(&key, b"split"));
 
-        let section = rtdb_value::schema::Framed::encode(&plan.corrections)?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&plan.corrections)?;
         let evidence: TextEraseCorrections = section.decode()?;
         assert!(head.fold_corrected_lineage_mask(Version(20), &erases, evidence.clone(), None).is_err(),
             "a partial is only ever corrected as a shard's");
@@ -1477,7 +1477,7 @@ mod tests {
 
         let sum = sum_partials(anchor.text_partials(&key, b"place")?.iter().map(|(_, partial)| partial.as_ref()))?;
         let record = anchor.text_sample(&key, b"place", cut(12, 120), sum.clone(), Vec::new())?;
-        let section = Framed::encode(&record)?.into_untyped();
+        let section = Framed::encode(&record)?;
         let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let published = anchor.fold_control(&section, 13)?;
         let replayed = before.fold_control(&section, 13)?;
@@ -1492,11 +1492,11 @@ mod tests {
 
         let mut forged = record.clone();
         forged.published[0] ^= 1;
-        assert!(anchor.fold_control(&Framed::encode(&forged)?.into_untyped(), 13).is_err(), "a fold must reproduce the record");
+        assert!(anchor.fold_control(&Framed::encode(&forged)?, 13).is_err(), "a fold must reproduce the record");
 
         // The next sample advances the history it started, and starts none again.
         let later = published.text_sample(&key, b"place", cut(14, 140), sum, Vec::new())?;
-        assert!(published.fold_control(&Framed::encode(&later)?.into_untyped(), 15).is_ok());
+        assert!(published.fold_control(&Framed::encode(&later)?, 15).is_ok());
         Ok(())
     }
 }

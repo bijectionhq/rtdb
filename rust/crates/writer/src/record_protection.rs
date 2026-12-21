@@ -243,7 +243,7 @@ mod tests {
                 kept: None,
                 scope_change: None,
                 previous_marker: None,
-            }).unwrap().into_untyped(),
+            }).unwrap(),
         ]).unwrap();
         let encoded_record = sections.encode().unwrap();
         let fields = rtdb_tx::log_entry::restored_control_fields(Lsn(5), FrameCoordinates::default(), &sections).unwrap().unwrap();

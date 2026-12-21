@@ -134,11 +134,11 @@ impl Forks<'_> {
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
             let mut sections = vec![
-                rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
-                rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
+                rtdb_value::schema::Framed::encode(&restored_section)?,
+                rtdb_value::schema::Framed::encode(&census_section)?,
             ];
             if let Some(edit) = self.database.prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time).await? {
-                sections.push(rtdb_value::schema::Framed::encode(&edit)?.into_untyped());
+                sections.push(rtdb_value::schema::Framed::encode(&edit)?);
             }
             let sections = rtdb_history::Entry::new(sections)?;
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
@@ -422,15 +422,15 @@ impl Forks<'_> {
                 };
                 let census_section = rtdb_fold_persisted::sections::CensusSnapshot::base(stored_census.digest);
                 let mut sections = vec![
-                    rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
-                    rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
+                    rtdb_value::schema::Framed::encode(&restored_section)?,
+                    rtdb_value::schema::Framed::encode(&census_section)?,
                 ];
                 if let Some(edit) = self.database.prepare_restore_staging_release(epoch, at, version.0, to.position, time).await? {
-                    sections.push(rtdb_value::schema::Framed::encode(&edit)?.into_untyped());
+                    sections.push(rtdb_value::schema::Framed::encode(&edit)?);
                 }
                 if let Some(cover) = custody_edep {
                     use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
-                    sections.push(rtdb_value::schema::Framed::encode(&CustodyEdep(cover))?.into_untyped());
+                    sections.push(rtdb_value::schema::Framed::encode(&CustodyEdep(cover))?);
                 }
                 let sections = rtdb_history::Entry::new(sections)?;
                 let mut entry = Entry {
@@ -680,7 +680,7 @@ impl Forks<'_> {
                     && let Some(admission) = self.database.head().meta.inherited_birth_admission()?
                 {
                     let mut sections = entry.sections.sections().to_vec();
-                    sections.push(rtdb_value::schema::Framed::encode(&admission)?.into_untyped());
+                    sections.push(rtdb_value::schema::Framed::encode(&admission)?);
                     entry.sections = rtdb_history::Entry::new(sections)?;
                 }
                 frame_log.encode_genesis(at, stream, &mut entry, &first).await?

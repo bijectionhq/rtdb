@@ -292,7 +292,7 @@ mod tests {
         ])));
         history.advance_all(Version(1));
         history.advance_all(Version(2));
-        let reopened: StructuralEpochHistory = Framed::encode(&history)?.into_untyped().decode()?;
+        let reopened: StructuralEpochHistory = Framed::encode(&history)?.decode()?;
         let initial = reopened.at(Version(0)).unwrap();
         let exhausted = reopened.at(Version(1)).unwrap();
         assert_eq!(reopened.head(), &exhausted);
@@ -341,7 +341,7 @@ mod tests {
         assert_eq!(history.at(Version(8)).unwrap().domain(&name("control")).and_then(DomainEpoch::whole), Some(1));
         assert_eq!(history.head().domain(&name("control")).and_then(DomainEpoch::whole), Some(STRUCTURAL_HISTORY as u64));
 
-        let reopened: StructuralEpochHistory = Framed::encode(&history)?.into_untyped().decode()?;
+        let reopened: StructuralEpochHistory = Framed::encode(&history)?.decode()?;
         assert_eq!(reopened, history);
         assert!(Framed::encode(&StructuralEpochHistory::default()).is_err());
         Ok(())
@@ -353,7 +353,7 @@ mod tests {
             let mut history = StructuralEpochHistory::default();
             history.advance(Version(at), StructuralMask::CATALOG_ONLY);
             history.advance(Version(at), StructuralMask::ERASURE_ONLY);
-            Framed::encode(&history)?.into_untyped().decode()
+            Framed::encode(&history)?.decode()
         };
         let early = recover(1)?;
         let late = recover(2)?;

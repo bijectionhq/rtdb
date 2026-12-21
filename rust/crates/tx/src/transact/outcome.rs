@@ -824,7 +824,7 @@ mod tests {
         let restore = Framed::encode(&Restored {
             cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),
             root: [1; 32], kept: None, scope_change: None, previous_marker: None,
-        }).unwrap().into_untyped();
+        }).unwrap();
         let sections = rtdb_history::Entry::new(batch.sections().iter().cloned().chain([restore]).collect()).unwrap();
         let mut entry = Entry {
             epoch: WriterEpoch(2), record: ContinuingRecord::Beacon, sections,

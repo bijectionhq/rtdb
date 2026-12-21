@@ -36,7 +36,7 @@ impl Entry {
     }
 
     pub fn single<T: Schema>(value: &T) -> Result<Self> {
-        Self::new(vec![Framed::encode(value)?.into_untyped()])
+        Self::new(vec![Framed::encode(value)?])
     }
 
     pub fn sections(&self) -> &[Section] { &self.sections }
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn entry_round_trip_preserves_section_order_and_empty_payload() {
         let entry = Entry::new(vec![section("rtdb.Z"), section("rtdb.A")]).unwrap();
-        let frame = Framed::encode(&entry).unwrap().into_untyped();
+        let frame = Framed::encode(&entry).unwrap();
         assert_eq!(frame.decode::<Entry>().unwrap(), entry);
         assert_eq!(Entry::try_decode(&[]).unwrap(), Entry::default());
     }

@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(unsectioned.code.name, "rtdb.tx/entry-metadata");
         let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
             payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
-        }).unwrap().into_untyped()]).unwrap();
+        }).unwrap()]).unwrap();
         assert_eq!(EntryBatch::read(&smuggled, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
             "a batch that carries metadata of its own is refused");
 

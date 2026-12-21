@@ -154,7 +154,7 @@ mod tests {
             sample: TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) },
             floor: Version(2), sum: BTreeMap::new(), corrections: Vec::new(), published: [3; 32],
         };
-        let frame = Framed::encode(&sample).unwrap().into_untyped();
+        let frame = Framed::encode(&sample).unwrap();
         let without_corrections = proto::TextSamplePublished {
             key: codec().serialize(&sample.key).unwrap(), place: b"one".to_vec(), database: Some(vec![1; 16]),
             version: Some(12), clock: Some(120), floor: Some(2), sum: codec().serialize(&sample.sum).unwrap(),
@@ -164,6 +164,6 @@ mod tests {
         assert_eq!(frame.decode::<TextSamplePublished>().unwrap(), sample);
 
         sample.corrections.push(HistoryCorrection { decision: 11, owner: 5, correction: BTreeMap::new() });
-        assert_eq!(Framed::encode(&sample).unwrap().into_untyped().decode::<TextSamplePublished>().unwrap(), sample);
+        assert_eq!(Framed::encode(&sample).unwrap().decode::<TextSamplePublished>().unwrap(), sample);
     }
 }

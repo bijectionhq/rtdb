@@ -173,8 +173,7 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
     assert!(wrong_revision.is(&Kind::Incorrect(IncorrectKind::Invalid)));
     let retirement = settle(b.address.clone(), b.revision, Outcome::Retire);
     let section = rtdb_value::schema::Framed::encode(&retirement)
-        .unwrap()
-        .into_untyped();
+        .unwrap();
     counters
         .fold(
             &section.decode::<OwnerCounterEdit>().unwrap(),

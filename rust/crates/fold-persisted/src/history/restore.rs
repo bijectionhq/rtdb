@@ -682,7 +682,7 @@ mod tests {
     #[test]
     fn a_restore_ends_no_fork_claim() -> Result<()> {
         let pinned = rtdb_history::lineage::ForkPinned::new(rtdb_value::coord::DatabaseId([5; 16]), rtdb_value::coord::Lsn(8), [5; 32]);
-        let forked = at(9, 900).fold_control(&rtdb_value::schema::Framed::encode(&pinned)?.into_untyped(), 9)?;
+        let forked = at(9, 900).fold_control(&rtdb_value::schema::Framed::encode(&pinned)?, 9)?;
         let restored = forked.restored(restore(300))?;
         assert_eq!(restored.fork_pin(&[5; 16]), forked.fork_pin(&[5; 16]));
         Ok(())

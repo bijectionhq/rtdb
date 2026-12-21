@@ -2457,13 +2457,13 @@ mod tests {
         // Durable delta replay + Framed Schema checkpoint round-trip produce identical state.
         let decoded_deltas: Vec<InstantSeriesDelta> = delta_log
             .iter()
-            .map(|d| Framed::encode(d).unwrap().into_untyped().decode().unwrap())
+            .map(|d| Framed::encode(d).unwrap().decode().unwrap())
             .collect();
         let replayed = InstantSeriesManifest::replay(&decoded_deltas).unwrap();
         let snap = catalog.snapshot_manifest();
         assert_eq!(replayed, snap);
 
-        let framed_manifest = Framed::encode(&snap).unwrap().into_untyped();
+        let framed_manifest = Framed::encode(&snap).unwrap();
         let reloaded_manifest: InstantSeriesManifest = framed_manifest.decode().unwrap();
         assert_eq!(reloaded_manifest, snap);
         assert!(Framed::encode(&InstantSeriesManifest::default()).is_err());

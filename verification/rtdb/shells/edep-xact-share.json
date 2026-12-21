@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "R123 the Xact author writes a cover only as an optional framed owner share section": "if let Some\\(stamp\\) = record\\.metadata\\.custody_edep\\.take\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&stamp\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}",
+        "R123 the Xact author writes a cover only as an optional framed owner share section": "if let Some\\(stamp\\) = record\\.metadata\\.custody_edep\\.take\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&stamp\\)\\?\\);\\s*\\}",
         "R123 the holder and coordinator pair the authenticated cover section before folding": "tx\\.metadata\\.custody_edep = entry\\.decode_section::<CustodyEdep>\\(\\)\\?;",
         "R123 the owner applies its share stamp when its transaction folds": "if let Some\\(stamp\\) = &self\\.custody_edep \\{\\s*head = head\\.with_custody_edep\\(stamp\\)\\?;\\s*\\}"
       }
@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "PO-1 an unstamped checkpoint omits the cover register": "if !self\\.custody_edep\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.custody_edep\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}"
+        "PO-1 an unstamped checkpoint omits the cover register": "if !self\\.custody_edep\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.custody_edep\\)\\?\\);\\s*\\}"
       }
     },
     {

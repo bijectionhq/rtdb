@@ -382,10 +382,10 @@ mod tests {
         };
         let staged = StagingRoot::new(Some(directory), 2048, None, None)?;
         let unrelated = Framed::from_parts("test.uninstalled".into(), SchemaId([2; 32]), vec![0xff]);
-        let snapshots = Entry::new(vec![Framed::encode(&staged)?.into_untyped(), unrelated])?;
+        let snapshots = Entry::new(vec![Framed::encode(&staged)?, unrelated])?;
         assert_eq!(StagingRoot::restore_snapshot(&snapshots)?, staged);
 
-        let empty = Framed::encode(&StagingRoot::EMPTY)?.into_untyped();
+        let empty = Framed::encode(&StagingRoot::EMPTY)?;
         assert_eq!(StagingRoot::restore_snapshot(&Entry::new(vec![empty])?).unwrap_err().code, crate::errors::INVALID_FOLD);
         Ok(())
     }
@@ -398,10 +398,10 @@ mod tests {
         };
         let held = StagingRoot::new(Some(directory(3)), 2048, None, None)?;
         let renewed = StagingRoot::new(Some(directory(4)), 2048, None, None)?;
-        let open = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, held.clone()))?.into_untyped();
+        let open = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, held.clone()))?;
         let head = crate::history::DbHead::genesis([1; 16]).fold_control(&open, 1)?;
         let renewal = StagingRootEdit::new(held.clone(), renewed.clone()).at_stage_decision(Timestamp(20), Some(Timestamp(30)))?;
-        let section = Framed::encode(&renewal)?.into_untyped();
+        let section = Framed::encode(&renewal)?;
         assert_eq!(head.clone().fold_control(&section, 2)?.staging_root(), &renewed);
 
         let mut wire = proto::StagingRootEdit::decode(renewal.encode()?.as_slice()).unwrap();

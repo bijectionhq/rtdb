@@ -931,7 +931,7 @@ impl Committed {
     fn born_with_window(&mut self, window: std::time::Duration) -> Result<()> {
         let micros = u64::try_from(window.as_micros())
             .map_err(|_| Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "A history window exceeds the microsecond range"))?;
-        let window = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?.into_untyped();
+        let window = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
         self.transactions.fold_control(|meta| meta.fold_control(&window, meta.head().basis.position()))
     }
 
@@ -2292,7 +2292,7 @@ mod schema_admission_tests {
         let singleton = rtdb_history::Entry::single(&ordered)?;
         assert_eq!(singleton.sections(), std::slice::from_ref(&section));
 
-        let batch = Framed::encode(&TxBatch { payload: Vec::new(), objects: Vec::new() })?.into_untyped();
+        let batch = Framed::encode(&TxBatch { payload: Vec::new(), objects: Vec::new() })?;
         let paired = rtdb_history::Entry::new(vec![section, batch])?;
         let error = state.apply(Lsn(1), beacon(paired), 0).await.unwrap_err();
         assert_eq!(error.message.as_deref(), Some("A transaction cannot carry a separately timed Stage decision"));
@@ -2540,8 +2540,8 @@ mod schema_admission_tests {
             sections, fork: None, witnessed: Vec::new(),
         };
         let admission = SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID);
-        let admission = Framed::encode(&admission)?.into_untyped();
-        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?.into_untyped();
+        let admission = Framed::encode(&admission)?;
+        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?;
 
         assert!(state.apply(Lsn(1), entry(rtdb_history::Entry::new(vec![admission.clone(), untimed])?), 0).await.is_err());
         assert_eq!(state.head, Lsn(0));
@@ -2569,8 +2569,8 @@ mod schema_admission_tests {
             sections, fork: None, witnessed: Vec::new(),
         };
         let admission = SchemaAdmitted::from_single(TxBatch::NAME, TxBatch::ID);
-        let admission = Framed::encode(&admission)?.into_untyped();
-        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?.into_untyped();
+        let admission = Framed::encode(&admission)?;
+        let untimed = Framed::encode(&StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY))?;
         let refused = rtdb_history::Entry::new(vec![admission.clone(), untimed])?;
         let applies = rtdb_history::Entry::new(vec![admission])?;
 
@@ -2646,7 +2646,7 @@ mod schema_admission_tests {
     fn folding_an_unreadable_schema_admission_refuses_behind_schema() {
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
         let unknown = SchemaAdmitted::from_single("rtdb.test.UnknownFamily", SchemaId([0xaa; 32]));
-        let section = Framed::encode(&unknown).unwrap().into_untyped();
+        let section = Framed::encode(&unknown).unwrap();
         let decoded: SchemaAdmitted = section.decode().unwrap();
         let meta = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         assert!(meta.admit_schemas(decoded, &inventory).unwrap_err().is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
@@ -2805,8 +2805,8 @@ mod stream_index_tests {
         let entry = |digest| Ok::<_, Anomaly>(Entry {
             epoch: WriterEpoch(2), record: Record::Beacon, fork: None, witnessed: Vec::new(), coordinates,
             sections: rtdb_history::Entry::new(vec![
-                Framed::encode(&mask)?.into_untyped(),
-                Framed::encode(&CensusSnapshot::base(digest))?.into_untyped(),
+                Framed::encode(&mask)?,
+                Framed::encode(&CensusSnapshot::base(digest))?,
             ])?,
         });
         let mut state = Committed::over(actual, &catalogs, std::time::Duration::from_secs(60), lsn, None).await?;

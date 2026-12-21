@@ -763,56 +763,56 @@ impl IndexHead {
     }
 
     fn snapshots(&self) -> Result<Vec<Section>> {
-        let witness = Framed::encode(&self.witness)?.into_untyped();
-        let lineage = Framed::encode(&self.lineage)?.into_untyped();
-        let erasure = Framed::encode(&self.erasure)?.into_untyped();
+        let witness = Framed::encode(&self.witness)?;
+        let lineage = Framed::encode(&self.lineage)?;
+        let erasure = Framed::encode(&self.erasure)?;
         let mut sections = vec![
-            Framed::encode(&HeadCut::anchored(self.cut, witness.bytes(), lineage.bytes(), erasure.bytes()))?.into_untyped(),
+            Framed::encode(&HeadCut::anchored(self.cut, witness.bytes(), lineage.bytes(), erasure.bytes()))?,
             self.admitted.section()?,
             witness,
             lineage,
-            Framed::encode(&self.definitions)?.into_untyped(),
-            Framed::encode(&self.retention)?.into_untyped(),
+            Framed::encode(&self.definitions)?,
+            Framed::encode(&self.retention)?,
             erasure,
-            Framed::encode(&self.text_epochs)?.into_untyped(),
-            Framed::encode(&self.catalog)?.into_untyped(),
-            Framed::encode(&self.live)?.into_untyped(),
+            Framed::encode(&self.text_epochs)?,
+            Framed::encode(&self.catalog)?,
+            Framed::encode(&self.live)?,
         ];
         if self.staging != StagingRoot::EMPTY {
-            sections.push(Framed::encode(&self.staging)?.into_untyped());
+            sections.push(Framed::encode(&self.staging)?);
         }
         if !self.row_addresses.is_empty() {
-            sections.push(Framed::encode(&self.row_addresses)?.into_untyped());
+            sections.push(Framed::encode(&self.row_addresses)?);
         }
         if !self.grouped_expiry_carries.is_empty() {
-            sections.push(Framed::encode(&self.grouped_expiry_carries)?.into_untyped());
+            sections.push(Framed::encode(&self.grouped_expiry_carries)?);
         }
         if !self.global_generations.is_empty() {
-            sections.push(Framed::encode(&self.global_generations)?.into_untyped());
+            sections.push(Framed::encode(&self.global_generations)?);
         }
         if !self.owner_counters.is_empty() {
-            sections.push(Framed::encode(&self.owner_counters)?.into_untyped());
+            sections.push(Framed::encode(&self.owner_counters)?);
         }
         if !self.custody_edep.is_empty() {
-            sections.push(Framed::encode(&self.custody_edep)?.into_untyped());
+            sections.push(Framed::encode(&self.custody_edep)?);
         }
         if !self.generation_floors.0.is_empty() {
-            sections.push(Framed::encode(&self.generation_floors)?.into_untyped());
+            sections.push(Framed::encode(&self.generation_floors)?);
         }
         if !self.revocations.is_empty() {
-            sections.push(Framed::encode(&self.revocations)?.into_untyped());
+            sections.push(Framed::encode(&self.revocations)?);
         }
         if !self.fence_floors.0.is_empty() {
-            sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
+            sections.push(Framed::encode(&self.fence_floors)?);
         }
         if self.structural_epochs != StructuralEpochHistory::default() {
-            sections.push(Framed::encode(&self.structural_epochs)?.into_untyped());
+            sections.push(Framed::encode(&self.structural_epochs)?);
         }
         if !self.cold_index.is_empty() {
-            sections.push(Framed::encode(&self.cold_index)?.into_untyped());
+            sections.push(Framed::encode(&self.cold_index)?);
         }
         if !self.instant_series.is_empty() {
-            sections.push(Framed::encode(&self.instant_series)?.into_untyped());
+            sections.push(Framed::encode(&self.instant_series)?);
         }
         Ok(sections)
     }
@@ -926,7 +926,7 @@ impl IndexHead {
 /// `record` as the section a log entry carries it in, for tests that fold control sections.
 #[cfg(test)]
 pub(crate) fn control_section<T: Schema>(record: &T) -> Section {
-    Framed::encode(record).expect("a test record encodes").into_untyped()
+    Framed::encode(record).expect("a test record encodes")
 }
 
 /// One register's snapshot section, which a restored head requires.
@@ -1370,7 +1370,7 @@ mod tests {
         inventory.add::<Entry>().unwrap();
         let admission = head.index.admitted().admissions(&inventory).unwrap().unwrap();
         let entry = Entry::new(vec![
-            Framed::encode(&admission).unwrap().into_untyped(),
+            Framed::encode(&admission).unwrap(),
             Section::from_parts("rtdb.test.Unclaimed".into(), SchemaId([1; 32]), Vec::new()),
         ]).unwrap();
         assert_eq!(head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap_err().code.name, "rtdb.history/invalid-fold");
@@ -1409,8 +1409,8 @@ mod tests {
         inventory.add::<Entry>().unwrap();
         let admission = head.index.admitted().admissions(&inventory).unwrap().unwrap();
         let entry = Entry::new(vec![
-            Framed::encode(&Entry::default()).unwrap().into_untyped(),
-            Framed::encode(&admission).unwrap().into_untyped(),
+            Framed::encode(&Entry::default()).unwrap(),
+            Framed::encode(&admission).unwrap(),
         ]).unwrap();
         let folded = head.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.rest(), &(SeesAdmission(true),));
@@ -1441,28 +1441,28 @@ mod tests {
         let inventory = crate::catalog::roots::base_inventory();
         let child = rtdb_value::coord::DatabaseId([2; 16]);
         let pinned = Entry::new(vec![
-            Framed::encode(&ForkPinned::new(child, rtdb_value::coord::Lsn(5), [3; 32])).unwrap().into_untyped(),
+            Framed::encode(&ForkPinned::new(child, rtdb_value::coord::Lsn(5), [3; 32])).unwrap(),
         ]).unwrap();
         let after_pin = head.fold(Cut::new([1; 16], 1), None, None, &pinned, &inventory).unwrap();
         assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: rtdb_value::coord::Lsn(5), root: [3; 32] }));
 
         let released = Entry::new(vec![
-            Framed::encode(&ForkReleased { child }).unwrap().into_untyped(),
-            Framed::encode(&ForkMaterialized { at: rtdb_value::coord::Version(5) }).unwrap().into_untyped(),
+            Framed::encode(&ForkReleased { child }).unwrap(),
+            Framed::encode(&ForkMaterialized { at: rtdb_value::coord::Version(5) }).unwrap(),
         ]).unwrap();
         let after_release = after_pin.fold(Cut::new([1; 16], 2), None, None, &released, &inventory).unwrap();
         assert_eq!(after_release.index().fork_pins().fork_pin(&child.0), None);
         assert!(after_release.index().fork_caps().is_empty());
 
         let retention = Entry::new(vec![
-            Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap().into_untyped(),
+            Framed::encode(&HistoryWindow { micros: 60_000_000 }).unwrap(),
             Framed::encode(&HistoryPin {
                 name: "nightly".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
                 settling: None, account: None,
-            }).unwrap().into_untyped(),
+            }).unwrap(),
             Framed::encode(&Punctured {
                 issuer: rtdb_value::coord::DatabaseId([1; 16]), erase: rtdb_value::coord::Version(2),
-            }).unwrap().into_untyped(),
+            }).unwrap(),
         ]).unwrap();
         let after_retention = after_release.fold(Cut::new([1; 16], 3), None, None, &retention, &inventory).unwrap();
         assert_eq!(after_retention.index().history_window(), std::time::Duration::from_micros(60_000_000));
@@ -1470,7 +1470,7 @@ mod tests {
         assert_eq!(after_retention.index().catalog().punctured().len(), 1);
 
         let drop_pin = Entry::new(vec![
-            Framed::encode(&HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped(),
+            Framed::encode(&HistoryPinReleased { name: "nightly".into() }).unwrap(),
         ]).unwrap();
         let after_drop = after_retention.fold(Cut::new([1; 16], 4), None, None, &drop_pin, &inventory).unwrap();
         assert!(after_drop.index().history_pin("nightly").is_none());
@@ -1492,11 +1492,11 @@ mod tests {
             entries: vec![crate::sections::PersistedCensus { shard: HOME_OWNER, digest: [7; 32] }],
         };
         let entry = Entry::new(vec![
-            Framed::encode(&admission).unwrap().into_untyped(),
-            Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap().into_untyped(),
-            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_value::coord::Lsn(4), [9; 32])).unwrap().into_untyped(),
-            Framed::encode(&edit).unwrap().into_untyped(),
-            Framed::encode(&census).unwrap().into_untyped(),
+            Framed::encode(&admission).unwrap(),
+            Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap(),
+            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_value::coord::Lsn(4), [9; 32])).unwrap(),
+            Framed::encode(&edit).unwrap(),
+            Framed::encode(&census).unwrap(),
         ]).unwrap();
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
@@ -1522,7 +1522,7 @@ mod tests {
 
         let uncounted = Entry::new(snapshots.sections().iter()
             .filter(|section| section.family() != LiveRows::NAME).cloned()
-            .chain([Framed::encode(&LiveRows::default()).unwrap().into_untyped()]).collect()).unwrap();
+            .chain([Framed::encode(&LiveRows::default()).unwrap()]).collect()).unwrap();
         assert_eq!(
             DbHead::restore(&uncounted, &inventory).unwrap_err().code.name,
             "rtdb.census/register-mismatch",
@@ -1599,10 +1599,10 @@ mod tests {
         };
         let address = PublicationAddress { table: 3, iid: rtdb_value::id::Iid([6; 16]) };
         let entry = Entry::new(vec![
-            Framed::encode(&TableDefinitions { floor: Timestamp::MIN, defines: vec![(table.clone(), definition.clone())] }).unwrap().into_untyped(),
+            Framed::encode(&TableDefinitions { floor: Timestamp::MIN, defines: vec![(table.clone(), definition.clone())] }).unwrap(),
             Framed::encode(&ScopedHoldEdit {
                 observed_at: Timestamp(20), floor: Timestamp(5), change: HoldChange::Retain { request, address },
-            }).unwrap().into_untyped(),
+            }).unwrap(),
         ]).unwrap();
         let folded = initial(()).fold(Cut::new([1; 16], 1), Some(Timestamp(20)), None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().table(&table), Some(&definition));
@@ -1725,7 +1725,7 @@ mod tests {
         let limits = crate::meta::HeadLimits { pins: rtdb_history::history_pin::PinLimits { read: 1, durable: 1, system: 1 }, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits).unwrap();
         let pin = |name: &str| Framed::encode(&HistoryPin { name: name.into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None })
-            .unwrap().into_untyped();
+            .unwrap();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
         assert_eq!(refused.limit(), Some(rtdb_value::error::LimitKind::PinRead));

@@ -241,7 +241,7 @@ mod tests {
         let mut root = ColdArchiveRoot::default();
         root.push_summary(summary)?;
         let index = ColdArchiveIndex::default().with_table_archive(table, root)?;
-        let encoded = Framed::encode(&index)?.into_untyped();
+        let encoded = Framed::encode(&index)?;
         let decoded: ColdArchiveIndex = encoded.decode()?;
         assert_eq!(decoded, index);
         assert!(Framed::encode(&ColdArchiveIndex::default()).is_err());

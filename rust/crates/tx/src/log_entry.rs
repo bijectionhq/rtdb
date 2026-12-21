@@ -548,7 +548,7 @@ pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec
         Record::Beacon if sections.section(Operation::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() => sections.encode(),
         Record::Reservation(edit) if sections.section(Operation::NAME).is_none() => {
             require_reservation_sections(edit, sections)?;
-            let edit = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
+            let edit = rtdb_value::schema::Framed::encode(edit)?;
             HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
         }
         Record::Extension(operation) if sections.is_empty() => HistoryEntry::single(operation)?.encode(),
@@ -857,7 +857,7 @@ mod tests {
         };
         assert!(matches!(decode_body(&[], &header, Lsn(1)).unwrap(), OpenedBody::Created(sections) if sections.is_empty()));
         let extra = HistoryEntry::new(vec![
-            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
+            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap(),
         ]).unwrap().encode().unwrap();
         assert_eq!(decode_body(&extra, &header, Lsn(1)).unwrap_err().code.name, "rtdb.log/plain-commitment");
         assert!(created_header_matches(database, Lsn(1), epoch, &header).unwrap());
@@ -937,7 +937,7 @@ mod tests {
         let admitted = empty.apply(empty.lazy_admissions(&inventory)?.unwrap(), &inventory)?;
         let admission = admitted.repeat_for_birth(&["rtdb.fold.CustodyEdep", "rtdb.fold.CustodyEdepHistory"])?;
         let mut sections = base.sections().to_vec();
-        sections.push(Framed::encode(&admission)?.into_untyped());
+        sections.push(Framed::encode(&admission)?);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
@@ -1107,12 +1107,12 @@ mod tests {
                     erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
                     rows: Vec::new(),
                     subjects: Default::default(),
-                }).unwrap().into_untyped(),
+                }).unwrap(),
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {
                         shard: HOME_OWNER, digest: [1; 32],
                     }],
-                }).unwrap().into_untyped(),
+                }).unwrap(),
             ]).unwrap(),
             coordinates: FrameCoordinates::default(),
         };
@@ -1131,7 +1131,7 @@ mod tests {
             record: Record::Beacon,
             witnessed: Vec::new(),
             fork: None,
-            sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
+            sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
     }

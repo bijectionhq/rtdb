@@ -1571,7 +1571,7 @@ class WriterShellTests(ShellCase):
             ('the checkpoint preserves the exact footprint of each live dedicated grant',
              'let footprint = Footprint::decode_all(&live.footprint)', ('let footprint = Footprint::decode_all(&[])',)),
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
-             'rtdb_value::schema::Framed::encode(edit)?.into_untyped()', ('rtdb_value::schema::Framed::encode(record)?.into_untyped()',)),
+             'rtdb_value::schema::Framed::encode(edit)?', ('rtdb_value::schema::Framed::encode(record)?',)),
             ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
              'if matches!(edit.event, ReservationEvent::Ended)', ('if true',)),
         ):

@@ -110,7 +110,7 @@ impl Register<IndexHead> for CensusHostRegister {
 
     fn snapshot(&self, index: &IndexHead) -> Result<Section> {
         self.require_counted(index)?;
-        Ok(Framed::encode(self)?.into_untyped())
+        Ok(Framed::encode(self)?)
     }
 
     fn restore(snapshot: &Section, index: &IndexHead) -> Result<Self> {

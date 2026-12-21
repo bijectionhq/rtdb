@@ -454,7 +454,7 @@ impl Forks<'_> {
             }
             let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
                 at: rtdb_value::coord::Version(at),
-            })?.into_untyped();
+            })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(false)
         }).await
@@ -487,7 +487,7 @@ impl Forks<'_> {
             ).await?;
             let (root_lsn, digest) = registered.identity();
             let pinned = rtdb_history::lineage::ForkPinned::new(child, root_lsn, digest);
-            let section = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
+            let section = rtdb_value::schema::Framed::encode(&pinned)?;
             let meta = &self.database.state().transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
             rtdb_lineage::lineage::open_edge(
@@ -516,7 +516,7 @@ impl Forks<'_> {
                 rtdb_lineage::lineage::close_edge(store, self.database.options.database, child).await?;
                 let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
-                })?.into_untyped();
+                })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 released.push(child);
             }

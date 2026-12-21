@@ -220,7 +220,7 @@ async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
     let state = writer.seat.phase.ready_mut().unwrap();
     let version = Version(state.head.0 + 40);
     state.stream = FrameCoordinates::aligned_at(state.head, version).unwrap();
-    let raise = Framed::encode(&HistoryFloorRaised { position: version, time: written.system_time.0 }).unwrap().into_untyped();
+    let raise = Framed::encode(&HistoryFloorRaised { position: version, time: written.system_time.0 }).unwrap();
     state.transactions.fold_control(|head| head.fold_control(&raise, version.0)).unwrap();
 
     assert_eq!(writer.fork_history().retention_floor(None).await.unwrap().position, version.0);
@@ -254,7 +254,7 @@ async fn a_replayed_fork_pin_holds_the_authenticated_version_instead_of_its_root
         .write_root_register(DATABASE, authority.epoch.0, [(physical.0, root.digest)], None).await.unwrap();
 
     let child = DatabaseId::from(CHILD);
-    let record = Framed::encode(&ForkPinned::new(child, physical, root.digest)).unwrap().into_untyped();
+    let record = Framed::encode(&ForkPinned::new(child, physical, root.digest)).unwrap();
     let meta = head.meta.fold_control(&record, head.cut().basis.position()).unwrap();
     let head = head.with_meta(Arc::new(meta));
     assert_eq!(head.meta.fork_pin(&child.0).unwrap().at, physical);

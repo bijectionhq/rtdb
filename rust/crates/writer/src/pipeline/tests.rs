@@ -199,7 +199,7 @@ async fn a_control_in_the_last_frame_replays_the_whole_transaction_group() {
     let window = Duration::from_secs(3600);
     let control = rtdb_fold_persisted::sections::HistoryWindow { micros: window.as_micros() as u64 };
     let mut sections = last.entry.sections.sections().to_vec();
-    sections.push(rtdb_value::schema::Framed::encode(&control).unwrap().into_untyped());
+    sections.push(rtdb_value::schema::Framed::encode(&control).unwrap());
     last.entry.sections = rtdb_history::Entry::new(sections).unwrap();
     let epoch = writer.authority().unwrap();
     let receipts = writer.writes().commit_group(epoch, vec![first, last]).await.unwrap();

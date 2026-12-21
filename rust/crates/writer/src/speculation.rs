@@ -810,7 +810,7 @@ impl SpeculativeHead {
             .ok_or_else(|| order_error("The staging release has no pending transaction"))?;
         let installed = pending.meta.staging_root();
         let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
-        let delta = rtdb_value::schema::Framed::encode(&delta)?.into_untyped();
+        let delta = rtdb_value::schema::Framed::encode(&delta)?;
         let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
         let entry = pending.batch.settle_erased_staging(entry, edit)?;
         pending.meta = meta;
@@ -1140,7 +1140,7 @@ mod tests {
         let mut admission = Admission::read(pipeline.durable().memory())?;
         let mut write = literal_put(5, 1);
         write.key = rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(110), [5; 16]).unwrap();
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 10 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         pipeline.fold_witness(Timestamp(100))?;
         let kernel = Request::Write(Box::new(write));
@@ -1223,7 +1223,7 @@ mod tests {
 
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1327,7 +1327,7 @@ mod tests {
     async fn judge_preresolved_declines_multi_row_put_when_any_row_is_touched() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1361,7 +1361,7 @@ mod tests {
     async fn judge_preresolved_excludes_clock_dependent_rows_and_guards() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1386,7 +1386,7 @@ mod tests {
     async fn judge_preresolved_declines_a_changed_guard_and_dispatch_sees_the_staged_put() -> Result<()> {
         let store = rtdb_unit_store::memory::writer();
         let mut pipeline = speculative(&store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let mut admission = Admission::read(pipeline.durable().memory())?;
@@ -1942,7 +1942,7 @@ mod tests {
         store: &Arc<UnitStore>, valid_time: bool, expires: bool,
     ) -> Result<(SpeculativeHead, Arc<BufferPool>, Admission)> {
         let mut pipeline = speculative(store);
-        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 60_000_000 })?;
         pipeline.fold_control(|meta| meta.fold_control(&section, 0))?;
         let buffers = Arc::new(BufferPool::new(Arc::clone(store), 1 << 20, rtdb_effects::system::monotonic()));
         let admission = Admission::read(pipeline.durable().memory())?;

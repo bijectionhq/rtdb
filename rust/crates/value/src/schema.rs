@@ -1,11 +1,10 @@
 //! Framing and readability for owner-defined persisted schemas.
 
-use std::marker::PhantomData;
+mod frame;
+
+pub use frame::{Framed, SchemaId};
 
 use crate::error::{Anomaly, Result};
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct SchemaId(pub [u8; 32]);
 
 pub trait Schema: Sized + 'static {
     const NAME: &'static str;
@@ -15,37 +14,10 @@ pub trait Schema: Sized + 'static {
     fn try_decode(bytes: &[u8]) -> Result<Self>;
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Framed<T = ()> {
-    family: String,
-    schema: SchemaId,
-    bytes: Vec<u8>,
-    value: PhantomData<fn() -> T>,
-}
-
-impl<T: Schema> Framed<T> {
-    pub fn encode(value: &T) -> Result<Self> {
-        Ok(Self {
-            family: T::NAME.into(),
-            schema: T::ID,
-            bytes: value.encode()?,
-            value: PhantomData,
-        })
-    }
-
-    pub fn into_untyped(self) -> Framed {
-        Framed::from_parts(self.family, self.schema, self.bytes)
-    }
-}
-
 impl Framed {
-    pub fn from_parts(family: String, schema: SchemaId, bytes: Vec<u8>) -> Self {
-        Self { family, schema, bytes, value: PhantomData }
+    pub fn encode<T: Schema>(value: &T) -> Result<Self> {
+        Ok(Self::from_parts(T::NAME.into(), T::ID, value.encode()?))
     }
-
-    pub fn family(&self) -> &str { &self.family }
-    pub fn schema(&self) -> SchemaId { self.schema }
-    pub fn bytes(&self) -> &[u8] { &self.bytes }
 
     pub fn decode<T: Schema>(&self) -> Result<T> {
         if self.family != T::NAME {
@@ -92,7 +64,10 @@ mod tests {
 
     #[test]
     fn framing_preserves_the_family_schema_and_payload_bytes() {
-        let framed = Framed::encode(&Counter(0x1234_5678)).unwrap().into_untyped();
+        let framed = Framed::encode(&Counter(0x1234_5678)).unwrap();
+        assert_eq!(framed, Framed::from_parts(
+            Counter::NAME.into(), Counter::ID, 0x1234_5678_u32.to_le_bytes().to_vec(),
+        ));
         assert_eq!(framed.family(), "rtdb.test.Counter");
         assert_eq!(framed.schema().0, [0x4d; 32]);
         assert_eq!(framed.bytes(), b"\x78\x56\x34\x12");

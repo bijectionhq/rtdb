@@ -463,7 +463,7 @@ mod tests {
             after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Durable,
             settling: None, account: None,
         };
-        let framed = Framed::encode(&pin)?.into_untyped();
+        let framed = Framed::encode(&pin)?;
         assert_eq!(framed.decode::<HistoryPin>()?, pin);
 
         let mut other = framed.schema();

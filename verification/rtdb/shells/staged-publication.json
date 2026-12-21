@@ -75,7 +75,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "stage settlement folds in the same transaction metadata as the receipt": "let folded = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*(//[^\\n]*\\n\\s*)*let structural = crate::record_effect::structural_change\\(metadata\\.defines\\(\\), effects,\\s*&\\|table\\| folded\\.index\\(\\)\\.definition\\(table, cut\\.basis\\)\\.and_then\\(\\|definition\\| definition\\.domain\\.as_ref\\(\\)\\)\\);\\s*let mut meta = folded\\.with_structural_change\\(structural\\);\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
+        "stage settlement folds in the same transaction metadata as the receipt": "let folded = metadata\\.fold\\(&before\\.advance_at\\(cut, census_moment\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*(//[^\\n]*\\n\\s*)*let structural = crate::record_effect::structural_change\\(metadata\\.defines\\(\\), effects,\\s*&\\|table\\| folded\\.index\\(\\)\\.definition\\(table, cut\\.basis\\)\\.and_then\\(\\|definition\\| definition\\.domain\\.as_ref\\(\\)\\)\\);\\s*let mut meta = folded\\.with_structural_change\\(structural\\);\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?;\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {
@@ -92,7 +92,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a checkpoint records a held staging directory and its charge": "if self\\.staging != StagingRoot::EMPTY \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.staging\\)\\?\\.into_untyped\\(\\)\\);"
+        "a checkpoint records a held staging directory and its charge": "if self\\.staging != StagingRoot::EMPTY \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.staging\\)\\?\\);"
       }
     },
     {
@@ -501,7 +501,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "both restore paths carry the release in the marker record": "(?s)prepare_restore_staging_release\\(writer_epoch, at_lsn, at_version\\.0, position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\.into_untyped\\(\\)\\);.*?append_restore\\(writer_epoch, sections\\).*?prepare_restore_staging_release\\(epoch, at, version\\.0, to\\.position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\.into_untyped\\(\\)\\);.*?seal_restore_entry\\(&frame_log, at, &mut entry\\)"
+        "both restore paths carry the release in the marker record": "(?s)prepare_restore_staging_release\\(writer_epoch, at_lsn, at_version\\.0, position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\);.*?append_restore\\(writer_epoch, sections\\).*?prepare_restore_staging_release\\(epoch, at, version\\.0, to\\.position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\);.*?seal_restore_entry\\(&frame_log, at, &mut entry\\)"
       }
     },
     {

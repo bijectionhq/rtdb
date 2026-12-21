@@ -3226,7 +3226,7 @@ impl Writes<'_> {
         }
         let at = self.database.seat.phase.writer().ok_or_else(no_writer)?.next;
         let version = self.database.state().stream.version(at)?;
-        let section = rtdb_value::schema::Framed::encode(&pin)?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&pin)?;
         meta.fold_control(&section, version.0)?;
         let sections = rtdb_history::Entry::new(vec![section])?;
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
@@ -3254,7 +3254,7 @@ impl Writes<'_> {
             return Ok(());
         };
         let sections = rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&admission)?.into_untyped(),
+            rtdb_value::schema::Framed::encode(&admission)?,
         ])?;
         self.append_sections(writer_epoch, sections).await
     }

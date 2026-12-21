@@ -604,7 +604,7 @@ mod tests {
         let mut control = db.writes().reserve_control(epoch, Record::Beacon).unwrap();
         let section = rtdb_fold_persisted::sections::HistoryWindow { micros: window.as_micros() as u64 };
         control.entry.sections = rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&section).unwrap().into_untyped(),
+            rtdb_value::schema::Framed::encode(&section).unwrap(),
         ]).unwrap();
         let head = control.at;
         let version = control.version;

@@ -741,7 +741,7 @@ fn stage_over(
         &|table| folded.index().definition(table, cut.basis).and_then(|definition| definition.domain.as_ref()));
     let mut meta = folded.with_structural_change(structural);
     if let Some(edit) = metadata.staging() {
-        let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
+        let section = rtdb_value::schema::Framed::encode(edit)?;
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
     let mut sections = metadata.sections(floor, &addresses)?;

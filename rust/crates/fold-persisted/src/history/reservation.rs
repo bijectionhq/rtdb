@@ -233,7 +233,7 @@ impl ReservationRegister {
                 through: Some(fence.through), marker: Some(fence.marker), cap: Some(fence.cap), cap_time: fence.cap_time,
             }),
         });
-        Ok(Some(Framed::encode(&snapshot)?.into_untyped()))
+        Ok(Some(Framed::encode(&snapshot)?))
     }
 
     pub(super) fn refuse_retired_snapshot(snapshots: &Entry) -> Result<()> {

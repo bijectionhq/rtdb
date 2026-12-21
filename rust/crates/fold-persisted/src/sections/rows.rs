@@ -148,7 +148,7 @@ mod tests {
         use rtdb_value::schema::Framed;
 
         let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
-        let current = Framed::encode(&batch)?.into_untyped();
+        let current = Framed::encode(&batch)?;
         assert_eq!(current.decode::<TxBatch>()?, batch);
         for id in [
             SchemaId([

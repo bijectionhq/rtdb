@@ -156,7 +156,7 @@ impl Forks<'_> {
                 class,
                 settling: terms.settling,
                 account: terms.account,
-            })?.into_untyped();
+            })?;
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HistoryPinState { at: original_at, ..held })
                 .ok_or_else(|| Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"))?;
@@ -167,7 +167,7 @@ impl Forks<'_> {
                 class,
                 settling: terms.settling,
                 account: terms.account,
-            })?.into_untyped();
+            })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(held)
         }).await
@@ -183,7 +183,7 @@ impl Forks<'_> {
             if !self.database.head().meta.pin_closed(name, None) {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased {
                     name: name.to_owned(),
-                })?.into_untyped();
+                })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             }
             self.database.flush_read().advance_history_floor(writer_epoch).await.map(drop)
@@ -205,7 +205,7 @@ impl Forks<'_> {
             let writer_epoch = self.database.authority()?;
             let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinRequestRefused {
                 request: rtdb_history::history_pin::settling_key(transaction_key),
-            })?.into_untyped();
+            })?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             Ok(!placed || self.database.state().transactions.head().meta.pin_request_refused(transaction_key, None))
         }).await

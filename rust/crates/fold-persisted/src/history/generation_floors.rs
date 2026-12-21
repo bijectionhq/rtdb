@@ -95,7 +95,7 @@ mod tests {
         let mut raised = GenerationFloors::default();
         raised.raise(protection, GenerationFloor::AtLeast(8));
         raised.raise([8; 32], GenerationFloor::Exhausted);
-        let entry = rtdb_history::Entry::new(vec![Framed::encode(&GenerationFloorSection(raised.clone()))?.into_untyped()])?;
+        let entry = rtdb_history::Entry::new(vec![Framed::encode(&GenerationFloorSection(raised.clone()))?])?;
         let predecessor = DbHead::genesis(parent).advance(cut(1, 100))?;
         assert!(predecessor.fold(cut(2, 200).basis, Some(Timestamp(200)), None, &entry, &inventory).is_err());
         let head = predecessor.advance(cut(2, 200))?.with_generation_floors(&raised);

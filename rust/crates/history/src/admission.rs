@@ -237,7 +237,7 @@ impl AdmittedSchemas {
     }
 
     /// The admitted schemas as their snapshot section.
-    pub fn section(&self) -> Result<Section> { Ok(Framed::encode(self.0.as_ref())?.into_untyped()) }
+    pub fn section(&self) -> Result<Section> { Ok(Framed::encode(self.0.as_ref())?) }
 
     pub fn apply(&self, admission: SchemaAdmitted, inventory: &SchemaInventory) -> Result<Self> {
         inventory.require_reads(&self.0)?;
@@ -321,7 +321,7 @@ mod tests {
         inventory.add::<Current>().unwrap();
         let initial = AdmittedSchemas::default();
         let record = initial.admissions(&inventory).unwrap().unwrap();
-        let section = Framed::encode(&record).unwrap().into_untyped();
+        let section = Framed::encode(&record).unwrap();
         let folded = (initial,).fold(&section, &inventory).unwrap().unwrap();
         let snapshots = Entry::new(folded.snapshots(&inventory).unwrap()).unwrap();
         assert_eq!(<(AdmittedSchemas,)>::restore(&snapshots, &inventory).unwrap(), folded);

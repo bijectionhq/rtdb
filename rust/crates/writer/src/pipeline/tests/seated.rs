@@ -270,7 +270,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
     let segment = segment(handle).await;
     let at = Lsn(handle.segments.query(&segment).await.unwrap().target.0 + 1);
     use rtdb_tx::log_entry::RecordLog;
-    let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap().into_untyped();
+    let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros }).unwrap();
     let mut entry = rtdb_log::segment_log::Entry {
         epoch: writer.db_log.seat().expect("a seated writer").epoch,
         record: Record::Beacon,
@@ -391,7 +391,7 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let kept = || read_kept_cut(&cell, old);
     assert!(kept().await.unwrap().is_some());
     let epoch = writer.authority().unwrap();
-    let release = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap().into_untyped();
+    let release = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPinReleased { name: "nightly".into() }).unwrap();
     writer.writes().append_sections(epoch, rtdb_history::Entry::new(vec![release]).unwrap()).await.unwrap();
     let before = log.head().await.unwrap();
     assert!(matches!(before.value, Head::Hot { .. }));

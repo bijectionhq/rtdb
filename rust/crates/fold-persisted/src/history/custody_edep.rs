@@ -66,8 +66,8 @@ impl EdepHeadRestore {
         use rtdb_value::schema::Framed;
 
         rtdb_history::Entry::new(vec![
-            Framed::encode(&self)?.into_untyped(),
-            Framed::encode(&CustodyEdep(dependency))?.into_untyped(),
+            Framed::encode(&self)?,
+            Framed::encode(&CustodyEdep(dependency))?,
         ])
     }
 

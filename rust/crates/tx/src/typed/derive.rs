@@ -1377,7 +1377,7 @@ mod tests {
         derive_write(&write, 3, &histories, &base, &mut decided, &[], None, TextPublication::Author {
             writes: &mut captured, sql: &mut sql, erases: &mut retiring,
         }, None)?;
-        let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?.into_untyped();
+        let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?;
         let evidence = encoded.decode()?;
 
         let mut masks = LineageErasures::default();

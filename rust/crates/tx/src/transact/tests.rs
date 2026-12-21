@@ -128,7 +128,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     assert!(EntryBatch::read(&missing, facts).is_err());
     for substituted in [encoded(None)?, encoded(Some(ClientAdmissionTag::from_versioned(1, &[])?))?] {
         let changed = rtdb_history::Entry::new(stripped.clone().cloned()
-            .chain(std::iter::once(Framed::encode(&substituted)?.into_untyped())).collect())?;
+            .chain(std::iter::once(Framed::encode(&substituted)?)).collect())?;
         assert!(EntryBatch::read(&changed, facts).is_err());
     }
     let Some(EntryBatch::Application(record)) = EntryBatch::read(&entry, &rtdb_format::log_record::AlignedRecordFacts)? else {
@@ -2014,7 +2014,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     assert_eq!(floors.get(&[7; 32]), GenerationFloor::AtLeast(5));
     assert_eq!(floors.get(&[8; 32]), GenerationFloor::Exhausted);
     let mut mixed = entry.sections().to_vec();
-    mixed.push(Framed::encode(&GenerationFloorSection(floors.clone()))?.into_untyped());
+    mixed.push(Framed::encode(&GenerationFloorSection(floors.clone()))?);
     assert!(EntryBatch::read(&rtdb_history::Entry::new(mixed)?, facts).is_err());
     seats.follower.apply_prefetched(&seats.buffers, 2, TransactionRecord::Tx(shared)).await?;
     assert_eq!(seats.follower.head().meta.generation_floors(), floors);

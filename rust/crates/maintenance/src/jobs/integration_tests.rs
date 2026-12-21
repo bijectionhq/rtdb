@@ -235,7 +235,7 @@ async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_th
     let time = Timestamp(25);
     let control = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
         position: Version(2), time: time.0,
-    }).unwrap().into_untyped();
+    }).unwrap();
     let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&control, 3).unwrap();
     let before = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])])
         .with_floor_raised(time).with_head_image_with(&head, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();

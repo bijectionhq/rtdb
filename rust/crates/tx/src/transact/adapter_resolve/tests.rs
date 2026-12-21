@@ -1064,7 +1064,7 @@ async fn staged_present_keeps_guard_answers_and_receipt_coverage_in_both_orders(
     };
     let held = StagingRoot::new(Some(directory), 2048, None, None)?;
     let open = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
-    let meta = state.head().meta.fold_control(&rtdb_value::schema::Framed::encode(&open)?.into_untyped(), 3)?;
+    let meta = state.head().meta.fold_control(&rtdb_value::schema::Framed::encode(&open)?, 3)?;
     let opened = state.head().clone().with_meta(Arc::new(meta)).with_applied_version(Version(3));
     for reverse in [false, true] {
         let mut publication = part(1, reverse, false);

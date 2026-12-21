@@ -970,7 +970,7 @@ impl ForkScan {
         }
         let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkMaterialized {
             at: Version(self.at),
-        })?.into_untyped();
+        })?;
         Ok(Some(MaterializedFork { scan: self, entry: rtdb_history::Entry::new(vec![section])? }))
     }
 }
@@ -1326,7 +1326,7 @@ impl FlushWriter<'_> {
             for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
-                })?.into_untyped();
+                })?;
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
                 let publication = self.database.flush_read().publications()?.publication();
                 rtdb_erase_ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;

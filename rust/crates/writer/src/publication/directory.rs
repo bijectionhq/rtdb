@@ -574,7 +574,7 @@ mod tests {
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
-        let section = rtdb_value::schema::Framed::encode(&edit).unwrap().into_untyped();
+        let section = rtdb_value::schema::Framed::encode(&edit).unwrap();
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
     }
 
@@ -877,7 +877,7 @@ mod tests {
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
         let limit = (body(5).encode().len() + key.cell.encode().len() + key.name.len()) as u64;
         let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit).await.unwrap();
-        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let edit = Framed::encode(&edit.unwrap()).unwrap().decode::<StagingRootEdit>().unwrap();
         let held = edit.apply(&StagingRoot::EMPTY).unwrap();
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
@@ -889,7 +889,7 @@ mod tests {
 
         // A lower limit still permits replacing the exact held contribution.
         let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), 0).await.unwrap();
-        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let edit = Framed::encode(&edit.unwrap()).unwrap().decode::<StagingRootEdit>().unwrap();
         assert!(edit.clone().apply(&StagingRoot::EMPTY).is_err());
         let replaced = edit.apply(&held).unwrap();
         assert_eq!(replaced.charged_bytes(), limit);
@@ -899,7 +899,7 @@ mod tests {
 
         let (released, edit) = directory.abandon(&replaced, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         assert_eq!(released, limit);
-        let edit = Framed::encode(&edit).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let edit = Framed::encode(&edit).unwrap().decode::<StagingRootEdit>().unwrap();
         let abandoned = edit.clone().apply(&replaced).unwrap();
         assert!(edit.apply(&abandoned).is_err());
         assert_eq!(abandoned.charged_bytes(), 0);

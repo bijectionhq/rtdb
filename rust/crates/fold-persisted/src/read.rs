@@ -425,7 +425,7 @@ mod tests {
         use rtdb_value::{coord::Version, schema::Framed};
 
         let timed = |position| TimedCut { basis: Basis::new([7; 16], position), system_time: Timestamp(100) };
-        let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?.into_untyped();
+        let raise = Framed::encode(&HistoryFloorRaised { position: Version(2), time: 100 })?;
         let meta = DbHead::genesis([7; 16]).advance(timed(1))?.advance(timed(2))?.fold_control(&raise, 3)?;
         let root = head();
         let catalog = Arc::new(root.catalog().with_floor_raised(Timestamp(100)));

@@ -405,7 +405,7 @@ mod tests {
         }))]);
         let record = |at, edit| -> Result<TextWriteUpdates> {
             let sql: SqlTextWriteProjections = BTreeMap::from([(key.clone(), BTreeMap::from([(HOME.to_vec(), edit)]))]);
-            let framed = Framed::encode(&TextWriteUpdates::new(at, TextWriteProjections::new(), sql)?)?.into_untyped();
+            let framed = Framed::encode(&TextWriteUpdates::new(at, TextWriteProjections::new(), sql)?)?;
             framed.decode()
         };
         let mut meta = DbHead::genesis([1; 16]).advance(cut(10, 100))?;

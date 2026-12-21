@@ -92,15 +92,15 @@ impl WriterCore {
                 };
                 let evidence = head.meta.prepare_masked_text_erase(cut, &erases, &subjects)?.corrections;
                 head.meta.with_corrected_lineage_mask(version, &erases, evidence.clone())?;
-                sections.push(Framed::encode(&evidence)?.into_untyped());
+                sections.push(Framed::encode(&evidence)?);
             }
             let census = self.persist_census_snapshot(writer_epoch, next, &fold).await?;
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
                 rows: Vec::new(),
                 subjects: Default::default(),
-            })?.into_untyped();
-            let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?.into_untyped();
+            })?;
+            let census_section = Framed::encode(&CensusSnapshot::base(census.digest))?;
             sections.extend([mask_section, census_section]);
             let sections = rtdb_history::Entry::new(sections)?;
             self.writes().append_lineage_mask(writer_epoch, sections, removals).await?;

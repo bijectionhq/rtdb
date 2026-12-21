@@ -345,7 +345,7 @@ impl HoldStep {
 
 /// `value` as its owner frames it: its family, its schema identity and its bytes.
 pub(super) fn owner_section<S: Schema>(value: &S) -> Result<proto::OwnerSection> {
-    let framed = Framed::encode(value)?.into_untyped();
+    let framed = Framed::encode(value)?;
     Ok(proto::OwnerSection {
         family: Some(framed.family().to_owned()), schema: Some(framed.schema().0.to_vec()), body: Some(framed.bytes().to_vec()),
     })
@@ -408,17 +408,17 @@ impl MetadataSections {
 
     fn encode(&self) -> Result<Vec<Section>> {
         let mut sections = Vec::new();
-        if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?.into_untyped()); }
-        if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?.into_untyped()); }
-        if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
-        if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
-        if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?.into_untyped()); }
-        if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?.into_untyped()); }
-        if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?.into_untyped()); }
-        if let Some(stamp) = &self.custody_edep { sections.push(Framed::encode(stamp)?.into_untyped()); }
-        if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
-        if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
-        if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?.into_untyped()); }
+        if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?); }
+        if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?); }
+        if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?); }
+        if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?); }
+        if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?); }
+        if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?); }
+        if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?); }
+        if let Some(stamp) = &self.custody_edep { sections.push(Framed::encode(stamp)?); }
+        if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?); }
+        if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?); }
+        if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?); }
         Ok(sections)
     }
 
@@ -584,13 +584,13 @@ impl TransactionRecord {
         let mut sections = Vec::new();
         let mut record = tx.clone();
         if let Some(stamp) = record.metadata.custody_edep.take() {
-            sections.push(Framed::encode(&stamp)?.into_untyped());
+            sections.push(Framed::encode(&stamp)?);
         }
         if let Some(admission) = record.write_admission.take() {
-            sections.push(Framed::encode(&admission)?.into_untyped());
+            sections.push(Framed::encode(&admission)?);
         }
         if let Some(retirements) = record.reaction_retirements.take() {
-            sections.push(Framed::encode(&retirements)?.into_untyped());
+            sections.push(Framed::encode(&retirements)?);
         }
         let payload = Self::Tx(record).encode()?;
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
@@ -635,13 +635,13 @@ pub(crate) fn encode_tx_entry(tx: &ResolvedTransact, sections: &MetadataSections
     }
     let mut entry = sections.encode()?;
     if let Some(admission) = &tx.write_admission {
-        entry.push(Framed::encode(admission)?.into_untyped());
+        entry.push(Framed::encode(admission)?);
     }
     if let Some(retirements) = &tx.reaction_retirements {
-        entry.push(Framed::encode(retirements)?.into_untyped());
+        entry.push(Framed::encode(retirements)?);
     }
     let batch = TxBatch { payload: super::outcome::encode_for_entry(tx)?, objects: Vec::new() };
-    entry.push(Framed::encode(&batch)?.into_untyped());
+    entry.push(Framed::encode(&batch)?);
     Entry::new(entry)
 }
 
