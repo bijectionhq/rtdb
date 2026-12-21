@@ -32,3 +32,4 @@ import RTDB.System.Multi.StaleWriter
 import RTDB.Writer.Schedule
 import RTDB.System.Multi.Ready
 import RTDB.System.Multi.WriterOpening
+import RTDB.System.Multi.SeatedOpening
