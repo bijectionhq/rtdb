@@ -261,6 +261,10 @@
 -- The adapter checks shape, leaving the installation and ordered page binding to Logkeeper under intact protocol-only writes.
 -- Losing a reply requires a fresh read and neither a saved link nor a page advance proves deletion.
 -- A point asks for the signed packet and one record at the selected physical position.
+-- Kept writer evidence is one complete nonempty segment genesis followed by one fixed-width
+-- signed batch. The batch consumes the final BATCH_SEAL_BYTES bytes and the genesis must
+-- consume the entire prefix. The boundary uses no stored length and no bytes may trail.
+-- An absent seal produces no evidence. Parsing the record alone does not establish authority.
 -- Verify the nominated database, segment, writer binding, replication, span, segment cutoff, committed or fenced bound, header, record commitment and positioned path before returning the frame.
 -- A reader keeps the actual signed commit even when a compatible later seal exists.
 -- Whole-packet history checks every record and opening against one validated tree before returning all paths.

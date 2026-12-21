@@ -63,6 +63,27 @@ impl Roll {
 }
 
 #[test]
+fn kept_seal_uses_the_batch_suffix_to_locate_the_complete_genesis() {
+    use crate::writer_seal::WriterSeal;
+    use logkeeper_contract::BATCH_SEAL_BYTES;
+
+    let roll = Roll::new();
+    let mut witness = WriterSeal { genesis: roll.prior, seal: None };
+    assert!(witness.bytes().is_none());
+    witness.seal = Some(roll.held);
+    let wire = witness.bytes().unwrap();
+    let genesis = witness.genesis.bytes();
+    assert_eq!(wire.len(), genesis.len() + BATCH_SEAL_BYTES);
+    assert_eq!(wire, [genesis.as_slice(), roll.held.bytes().as_slice()].concat());
+    assert_eq!(WriterSeal::decode(&wire).as_ref(), Some(&witness));
+    for n in 0..wire.len() {
+        assert!(WriterSeal::decode(&wire[..n]).is_none());
+    }
+    assert!(WriterSeal::decode(&[wire.as_slice(), &[0]].concat()).is_none());
+    assert!(WriterSeal::decode(&[wire.as_slice(), wire.as_slice()].concat()).is_none());
+}
+
+#[test]
 fn genesis_authenticates_the_domain_and_refuses_prior_formats() {
     let genesis = Roll::new().prior;
     assert_eq!(genesis.format, 29);

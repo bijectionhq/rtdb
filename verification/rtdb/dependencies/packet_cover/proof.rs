@@ -41,7 +41,7 @@ pub use acceptance::{
 };
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, MAX_APPEND_RECORDS};
 pub use append_packet::{Appended, VerifiedPacket};
-pub use batch_wire::BatchSeal;
+pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 pub use identity::Replication;
 pub use lease::head_lease_holds;
 pub use positions::{Lsn, SegmentId};
@@ -61,6 +61,8 @@ mod cover;
 mod selection;
 #[path = "../../../../rust/crates/history/src/writer_evidence/path.rs"]
 mod path;
+#[path = "../../../../rust/crates/log/src/writer_seal/codec.rs"]
+mod codec;
 mod handoff;
 
 fn main() {}
