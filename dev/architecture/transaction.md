@@ -530,6 +530,12 @@ Overlapping predicates still pay per distinct basis and selection.
 The Lean list relation records local reuse witnesses and compares every prefix without modeling tree cost or proving storage completeness.
 Mandatory postings follow indexed puts, deletes and erases through `RowEntries::try_lower` and whole-record replay independently of the seek.
 An empty range cannot detect storage that silently lost a posting.
+`RTDB.Query.Phantom.unchanged_absence` uses the put images in a complete change history for one admitted place at a fixed valid point.
+It reads the retained capture at the held position and the prefetched predecessor, with the assigned clock for expiry.
+Any newly visible equality match needs a later put in that window when scope, mask, key interpretation and expiry per id stay fixed.
+The history must still represent the held read, and the rank must select the complete key after residual comparison.
+This implication does not discharge schema, clearance, redaction, expiry, registry or basis checks in `typed::judge::guard_conflict`.
+`predicate_histories` separates replay, selected changes and whole-domain advancement.
 At a fixed predecessor, combining required guard lists preserves acceptance.
 The first immediate failure in request order wins, otherwise `fold_guards` minimizes the competing position and then the original ordinal.
 Conditional guards and selected observations have their own evaluation order.

@@ -1,3 +1,4 @@
+import RTDB.Core.ChangePosting
 import RTDB.Query.TypedRange
 import RTDB.Read.EpochView
 
@@ -93,6 +94,162 @@ theorem epoch_append_sound (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int)
       RTDB.Repr.Layout.DistinctPage.distinctRuns]
   exact ⟨fun h => h.1, fun h => ⟨h, same⟩⟩
 
+open RTDB.Recovery.OrderedIndex (Hit indexed_eq_scan indexed_empty eventsFor tableAt)
+open RTDB.Core.ChangePosting (Summary seen)
+
+/-- Exhaustion matters even at limit zero. No intermediate answer or
+lookahead is needed for exact replay of an empty suffix. -/
+theorem empty_path_iff (q : OrderedGuard) (old now : GuardCut) (cuts : List GuardCut)
+    (empty : route q old = []) :
+    validatePath q old now cuts = some true ↔ old.scope = now.scope ∧ route q now = [] := by
+  have refines (c : GuardCut) : route q c = literal q c := indexed_eq_scan _ _ _ _ _ _ _
+  rw [indexed_path_iff, ← refines old, ← refines now, empty]
+  apply and_congr_right
+  intro _
+  cases rows : route q now with
+  | nil => simp [page]
+  | cons h rest =>
+    cases size : q.limit <;> simp [page, RTDB.Repr.Layout.OrderedRead.observation, size]
+
+theorem empty_validate_iff (q : OrderedGuard) (old now : GuardCut) (empty : route q old = []) :
+    validate q old now = some true ↔ old.scope = now.scope ∧ route q now = [] :=
+  empty_path_iff q old now [] empty
+
+/-- One selected place, after the equality residual, with an order rank
+for the complete logical key. A cursor would exclude possible rivals. -/
+theorem byKey_empty_iff (q : OrderedGuard) (c : GuardCut) (key : Int)
+    (lo : q.lower = key) (hi : q.upper = key + 1) (first : q.cursor = none) :
+    route q c = [] ↔ ∀ id ∈ c.log.map Prod.fst,
+      tableAt (eventsFor c.log id) c.systemAt c.validAt = some key → visible q c id key = false := by
+  unfold route
+  rw [indexed_empty, first]
+  have hit : insideRun q key = true := by
+    unfold insideRun
+    apply decide_eq_true
+    omega
+  constructor
+  · intro absent id mem found
+    cases allowed : visible q c id key with
+    | false => rfl
+    | true => exact absent id mem key found hit allowed
+  · intro absent id mem value found inside allowed
+    simp only [insideRun, lo, hi, decide_eq_true_eq] at inside
+    have eq : value = key := by omega
+    subst value
+    exact Bool.noConfusion (allowed.symm.trans (absent id mem found))
+
+private theorem new_put (since through : Nat) (point key : Int) (ordered : since ≤ through)
+    (es : List (RTDB.Recovery.OrderedIndex.Event Int))
+    (found : tableAt es through point = some key) (missing : tableAt es since point ≠ some key) :
+    ∃ e ∈ es, since < e.system ∧ e.system ≤ through ∧ e.valid.contains point ∧
+      e.operation = .put key := by
+  revert found missing
+  rw [← List.reverse_reverse es]
+  generalize es.reverse = xs
+  induction xs with
+  | nil => exact fun found missing => False.elim (missing found)
+  | cons e xs ih =>
+    rw [List.reverse_cons]
+    intro found missing
+    simp only [tableAt, List.foldl_append, List.foldl_cons, List.foldl_nil,
+      RTDB.Recovery.OrderedIndex.step] at found missing
+    by_cases active : e.system ≤ through ∧ e.valid.contains point
+    · cases op : e.operation with
+      | erase | delete => simp [op, active] at found
+      | put k =>
+        have same : k = key := by simpa [op, active] using found
+        subst k
+        have after : since < e.system := by
+          apply Classical.byContradiction
+          intro late
+          have before : e.system ≤ since := by omega
+          simp [op, before, active.2] at missing
+        exact ⟨e, by simp, after, active.1, active.2, op⟩
+    · have earlier : ¬ (e.system ≤ since ∧ e.valid.contains point) :=
+        fun h => active ⟨Nat.le_trans h.1 ordered, h.2⟩
+      cases op : e.operation with
+      | erase => simp [op] at found
+      | delete | put _ =>
+        simp only [op, if_neg active, if_neg earlier] at found missing
+        obtain ⟨w, mem, hit⟩ := ih found missing
+        exact ⟨w, List.mem_append.mpr (.inl mem), hit⟩
+
+/-- At a fixed valid point, use the same retained capture for both reads.
+The put side of complete change evidence suffices for absence. A full
+Unchanged judge also checks removals, clock, registry and wholesale changes.
+The capture must still represent the held read after erasure admission. -/
+theorem unchanged_absence {A : Type} (s : State A) (t : Turn A) (tx : Tx A)
+    (made : judge s t = .append tx) (q : OrderedGuard) (capture : GuardCut) (key : Int)
+    (lo : q.lower = key) (hi : q.upper = key + 1) (first : q.cursor = none)
+    (since : Nat) (held : Int) (ordered : since ≤ t.predecessor.pos) (clock : held ≤ t.assigned)
+    (empty : route q { capture with systemAt := since, clock := held } = [])
+    {full kept : List (Nat × Hit)} (summary : Summary since full kept)
+    (posted : ∀ id, ∀ e ∈ eventsFor capture.log id, since < e.system → e.system ≤ t.predecessor.pos →
+      e.valid.contains capture.validAt → e.operation = .put key → (e.system, key, id) ∈ full)
+    (quiet : ¬ seen since t.predecessor.pos (fun h => insideRun q h.1 = true ∧
+      visible q { capture with clock := t.assigned } h.2 h.1 = true) kept) :
+    ∃ r, t.reads = some r ∧ r.cut = t.predecessor ∧ r.slot = tx.request.slot ∧
+      (∀ dep ∈ t.required, dep ∈ r.dependencies) ∧ r.cut.pos < tx.pos ∧
+      route q { capture with systemAt := r.cut.pos, clock := tx.time } = [] := by
+  obtain ⟨r, reads, cut, slot, deps, before⟩ := ordered_read s t tx made
+  refine ⟨r, reads, cut, slot, deps, by rw [cut]; exact before, ?_⟩
+  rw [cut, ← (judge_append s t tx made).2.2.2.2.1]
+  let now := { capture with systemAt := t.predecessor.pos, clock := t.assigned }
+  let old := { now with systemAt := since, clock := held }
+  have absent := (byKey_empty_iff q old key lo hi first).mp empty
+  change route q now = []
+  apply (byKey_empty_iff q now key lo hi first).mpr
+  intro id mem found
+  cases allowed : visible q now id key with
+  | false => rfl
+  | true =>
+    have earlier : visible q old id key = true := by
+      simp only [visible, old, Bool.and_eq_true] at allowed ⊢
+      refine ⟨allowed.1, ?_⟩
+      have live := allowed.2
+      cases expiry : now.expires id with
+      | none => rfl
+      | some stop =>
+        rw [expiry] at live
+        have liveNow : now.clock < stop := of_decide_eq_true live
+        exact decide_eq_true (Int.lt_of_le_of_lt clock liveNow)
+    have missing : tableAt (eventsFor now.log id) since now.validAt ≠ some key := by
+      intro atBasis
+      exact Bool.noConfusion (earlier.symm.trans (absent id mem atBasis))
+    obtain ⟨e, present, after, before, valid, put⟩ :=
+      new_put since now.systemAt now.validAt key ordered _ found missing
+    apply False.elim
+    apply quiet
+    apply (summary.seen_iff _ _).mp
+    refine ⟨e.system, (key, id), posted id e present after before valid put, after, before, ?_, allowed⟩
+    unfold insideRun
+    apply decide_eq_true
+    omega
+
+/-- Retain the actual prefetched predecessor and original receipt slot.
+Scope agreement is still required even when the whole domain is quiet. -/
+theorem epoch_append_absence (suffix : List (Tx Int)) (t : Turn Int) (tx : Tx Int)
+    (made : judge (project (suffix.map Event.tx)) (checkedTurn suffix t) = .append tx)
+    (q : OrderedGuard) (scope : Nat) (same : initialCut.scope = scope) :
+    ∃ r, t.reads = some r ∧ r.slot = tx.request.slot ∧ r.cut = t.predecessor ∧
+      route q (snapshot suffix r.cut scope) = [] := by
+  obtain ⟨_, r, reads, slot, cut, _⟩ :=
+    commit_predecessor _ t tx (whole suffix t.predecessor) expected made
+  refine ⟨r, reads, slot, cut, ?_⟩
+  rw [cut]
+  have empty : route q initialCut = [] := by
+    unfold route
+    rw [indexed_empty]
+    simp [initialCut]
+  exact ((empty_validate_iff q initialCut _ empty).mp
+    ((epoch_append_sound suffix t tx made q scope).2.mpr same)).2
+
+#print axioms empty_path_iff
+#print axioms empty_validate_iff
+#print axioms byKey_empty_iff
+#print axioms unchanged_absence
+#print axioms epoch_append_absence
+
 private def order (ticket : UInt8) (head : Predecessor) (key : Int) : Turn Int :=
   let request : Request :=
     ⟨⟨some 1, none, none, false, [ticket], some 10⟩, [ticket], none, none, none, [], none, none⟩
@@ -103,6 +260,46 @@ private def writer := order 10 ⟨1, 1, 1⟩ 10
 private def putTen : Tx Int := ⟨writer.request, 2, 2, .applied 10, [], 1⟩
 private def reader := order 11 ⟨1, putTen.pos, putTen.time⟩ 11
 private def proposal : Tx Int := ⟨reader.request, 3, 3, .applied 11, [], 2⟩
+
+/-- Fixed public place, one edit per writing record, no clock or schema
+conflict. The last deletion is an ordered table edit outside the put-only
+turn model. Its whole-domain epoch counts both records, even though no
+posting survives. The signed images include the deletion's before-image. -/
+theorem predicate_histories :
+    let q := { threshold 10 with upper := 11 }
+    let otherWriter := order 12 ⟨1, 1, 1⟩ 11
+    let other : Tx Int := ⟨otherWriter.request, 2, 2, .applied 11, [], 1⟩
+    let apart := snapshot [other] reader.predecessor initialCut.scope
+    let removed := { inserted with log := inserted.log ++ [(1, ⟨3, ⟨0, 1⟩, .delete⟩)],
+      systemAt := 3, clock := 3 }
+    let selected := fun h : Hit => insideRun q h.1 = true ∧ visible q inserted h.2 h.1 = true
+    let changes := fun (pos : Nat) (c : GuardCut) => (images q c).map fun h => (pos, h)
+    judge (project []) (checkedTurn [] writer) = .append putTen ∧
+    judge (project []) (checkedTurn [] otherWriter) = .append other ∧
+    validate q initialCut inserted = some false ∧
+    seen 1 2 selected (changes 2 inserted) ∧
+    judge (project [Event.tx putTen]) (checkedTurn [putTen] reader) = .unrecorded ∧
+    validate q initialCut apart = some true ∧
+    ¬ seen 1 2 selected (changes 2 apart) ∧
+    judge (project [Event.tx other]) (checkedTurn [other] reader) = .unrecorded ∧
+    validatePath q initialCut removed [inserted] = some true ∧
+    fired q none removed initialCut [inserted] = true ∧
+    RTDB.Core.ChangePosting.firstMatch 1 2 selected (changes 3 inserted ++ changes 2 inserted) ∧
+    RTDB.Read.CutView.epochSelect 1 (1 + removed.log.length) = .ahead := by
+  intro q otherWriter other apart removed selected changes
+  refine ⟨rfl, rfl, by decide_cbv, ?_, rfl, by decide_cbv, ?_, rfl, by decide_cbv,
+    by decide_cbv, ?_, rfl⟩
+  · exact ⟨2, (10, 1), by decide_cbv, by decide, by decide, by decide_cbv⟩
+  · rintro ⟨p, h, mem, _, _, hit⟩
+    change (p, h) ∈ [(2, (11, 1))] at mem
+    have eq : h = (11, 1) := congrArg Prod.snd (List.mem_singleton.mp mem)
+    subst h
+    exact Bool.noConfusion (show false = true from hit.1)
+  · refine ⟨⟨2, (10, 1), by decide_cbv, by decide, by decide, by decide_cbv⟩, ?_⟩
+    rintro ⟨p, _, _, after, before, _⟩
+    omega
+
+#print axioms predicate_histories
 
 /-- Sibling submissions after one intervening append. Omitting the
 coordinate admits a fresh write despite the first phantom. Checking it
