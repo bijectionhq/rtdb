@@ -136,13 +136,10 @@ impl MemoryDatabase {
             Err(refusal) => return Ok(SubmitOrder::ReservationRefused(refusal)),
         };
         let decided = self.decide_ordered(request, principal, visibility, time, turn, cover, lease);
-        if !matches!(&decided, Ok(OrderedDecision::Deferred { .. })) {
-            self.reservations.finish(turn);
-        }
-        Ok(match decided {
+        let answer = match decided {
             Ok(OrderedDecision::RecordedRefusal { head, cause }) => SubmitOrder::RecordedRefusal { head, cause },
             Ok(OrderedDecision::Settled(evidence)) => SubmitOrder::Settled(evidence),
-            Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
+            Ok(OrderedDecision::Deferred { until }) => return Ok(SubmitOrder::Deferred { until }),
             Err(refusal @ Refusal::AssertFailed { guard, .. }) => SubmitOrder::Conflict {
                 refusal, previous: AfterConflict::new(
                     self.id, principal, self.state.incarnation,
@@ -150,7 +147,9 @@ impl MemoryDatabase {
                 ),
             },
             Err(refusal) => SubmitOrder::Refused(refusal),
-        })
+        };
+        self.reservations.finish(turn);
+        Ok(answer)
     }
 
     fn require_submit_scope(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {

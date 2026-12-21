@@ -2760,11 +2760,24 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let races = submission(&cell, &writer, 2, vec![absent(b"k")], vec![put_value(b"k", b"second")]);
     let pipeline = crate::WriterHandle::new(writer);
 
-    let (creates, created) = queued_submit(epoch, creates, adapter::SubmitSeal::ReceiptOnly);
-    let (races, raced) = queued_submit(epoch, races, adapter::SubmitSeal::ReceiptOnly);
-    pipeline.enqueue_pinned_writes([creates, races]);
+    let enqueue = |request| {
+        let work = rtdb_typed::submit::SubmitWork::default();
+        let ((write, origin), reply) = queued_submit(epoch, request, adapter::SubmitSeal::ReceiptOnly);
+        ((write.with_submit_work(Some(work.clone())), origin), reply, work)
+    };
+    let (retry, replay, retry_work) = enqueue(creates.clone());
+    let (creates, created, first_work) = enqueue(creates);
+    let (races, raced, second_work) = enqueue(races);
+    pipeline.enqueue_pinned_writes([creates, retry, races]);
     let (created, _) = created.await.unwrap().unwrap();
+    let (replayed, _) = replay.await.unwrap().unwrap();
     let (raced, _) = raced.await.unwrap().unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, created.basis);
+    assert!(first_work.report().mutation_checks > 0);
+    assert_eq!((retry_work.report().guard_checks, retry_work.report().mutation_checks), (0, 0));
+    assert!(second_work.report().guard_checks > 0);
+    assert_eq!(second_work.report().mutation_checks, 0);
     assert!(matches!(created.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })), "the first in arrival order wins: {created:?}");
     assert!(matches!(raced.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, competitor: Some(_) }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, competitor: Some(_) }))),
         "the second reads the first's put on the speculative head: {raced:?}");

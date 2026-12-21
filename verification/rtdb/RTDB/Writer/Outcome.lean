@@ -101,8 +101,6 @@ theorem commit_waits_for_apply (group : Group) {first applied : Nat} {uncertain 
       (.pending .committed, none) := by
   simp [step, ackWhenApplied, Session.ackIfApplied, RTDB.Read.Ack.mayAcknowledge, Nat.not_le_of_lt behind]
 
-/-- The sending writer allocation survives an in-place roll. A replacement
-cannot release the old callback, even after installing the identical prefix. -/
 theorem installed_reply (group : Group) (installed applied : Nat) :
     (step group (begin group) (.committed installed applied)).2 = some .ack ↔
       installed = group.sender ∧ group.last ≤ applied := by
@@ -111,6 +109,56 @@ theorem installed_reply (group : Group) (installed applied : Nat) :
     simp [step, begin, same, covered, ackWhenApplied, Session.ackIfApplied,
       RTDB.Read.Ack.mayAcknowledge, positive, finish]
 
+/-- At the preparation boundary one sealed record occupies one position.
+The lengths here are physical payload lengths, independent of retry keys. -/
+def sealedGroup (sender basis : Nat) (prior : List (List UInt8)) (record : List UInt8)
+    (later : List (List UInt8)) : Group :=
+  ⟨sender, basis, basis + (prior ++ record :: later).length, by simp <;> omega⟩
+
+def recordCharges (records : List (List UInt8)) : List Nat :=
+  records.map fun bytes => max bytes.length 1
+
+/-- The known-stock branch of LogBudget.admit, after choosing the class limit. -/
+def admitRecords (held reserve limit : Nat) (records : List (List UInt8)) : Option Nat :=
+  let bytes := (recordCharges records).sum
+  if bytes + reserve ≤ limit - held then some (held + bytes) else none
+
+/-- A prefix can be accounted separately, but cannot acknowledge even its
+last member on behalf of the remaining group.
+The admission reserve buys headroom and is never part of a member's charge. -/
+theorem sealed_member_accounting (sender basis installed applied held reserve limit : Nat)
+    (prior : List (List UInt8)) (record : List UInt8) (later : List (List UInt8))
+    (next : Nat)
+    (admitted : admitRecords held reserve limit (prior ++ record :: later) = some next) :
+    let group := sealedGroup sender basis prior record later
+    let charges := recordCharges (prior ++ record :: later)
+    charges.length = group.last - group.basis ∧
+    charges[prior.length]? = some (max record.length 1) ∧
+    next = held + (recordCharges prior).sum + max record.length 1 + (recordCharges later).sum ∧
+    next + reserve ≤ limit ∧
+    ((step group (begin group) (.committed installed applied)).2 = some .ack ↔
+      installed = sender ∧ basis + prior.length + 1 + later.length ≤ applied) := by
+  dsimp only
+  simp only [admitRecords, recordCharges, List.map_append, List.sum_append, List.map_cons, List.sum_cons] at admitted
+  split at admitted
+  · have charged := Option.some.inj admitted
+    refine ⟨by simp [sealedGroup, recordCharges], ?_, ?_, by omega, ?_⟩
+    · rw [recordCharges, List.map_append, List.getElem?_append_right (by simp)]
+      simp
+    · unfold recordCharges
+      omega
+    · rw [installed_reply]
+      simp only [sealedGroup, List.length_append, List.length_cons]
+      omega
+  · contradiction
+
+theorem equal_count_and_total_do_not_identify_the_member :
+    let a := recordCharges [[1], [2, 3]]
+    let b := recordCharges [[2, 3], [1]]
+    a.length = b.length ∧ a.sum = b.sum ∧ a[1]? ≠ b[1]? := by decide
+
+/-- The sending writer allocation survives an in-place roll.
+A replacement cannot release the old callback, even after installing the identical prefix. -/
 theorem replaced_during_apply (group : Group) (installed applied : Nat)
     (changed : installed ≠ group.sender) :
     step group (.pending .committed) (.applied installed applied) = (.finished .unknown, some .unknown) := by

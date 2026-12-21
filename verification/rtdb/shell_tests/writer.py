@@ -1033,6 +1033,17 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
+    def test_group_admission_uses_the_request_and_only_installs_a_prepared_charge(self):
+        for law, original, replacement in (
+            ("typed intake charges the submitted decision records before the next arrival",
+             "submit.decision_records()", "submit.all_ops().count()"),
+            ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
+             "self.budget = budget;", ""),
+            ("rolling groups hold the pipeline and deadline groups hold it through reservation and settlement",
+             "record_charges(&records), reserve, append", "record_charges(&records), 0, append"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
     def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
         shell = "group-commit"
         for law, original, replacement in (

@@ -130,6 +130,13 @@ A caller reserves a queue slot before it prepares speculative reads.
 The initial prefetch and its refresh share a child budget limited to half the parent so speculation alone cannot exhaust publication memory.
 The catalog checks actual reservations, including growth during decision and transfer to staged state.
 
+The writer counts the typed request before selection with `Submit::decision_records`.
+Common guards, condition members and the two arms consume scheduling capacity even if the request later joins a retry.
+`SubmitWork` reports reached checks instead, including rejudgment and only the selected arm's observations.
+The log budget uses the length of each sealed payload with a one-byte minimum.
+`Authority::prepare_inner` installs the resulting budget with its cursor after the fence and deadline work succeeds.
+A reserve constrains admission without becoming retained bytes, and resending the prepared group reuses that charge.
+
 The passive flow estimate starts with at most 32 decisions per pass and learns retained bytes per newly staged write.
 It keeps one eighth of the unpublished budget clear for transient costs, increasing that allowance up to one quarter for large writes.
 A working cut can pause fresh intake while admitted writes settle and controls remain selectable.
@@ -263,7 +270,9 @@ A repeated redemption returns its original grant without another charge.
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities in the aligned log.
 Each new single-log ticket has a sequence above the current head, so the restore marker fences all tickets from earlier incarnations.
-The writer returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker) for those tickets and for a prior incarnation's deciding conflict before replaying a receipt or a grant, and excludes those turns from both ordering and stock.
+The writer compares a retained receipt before admitting a ticket.
+On a fresh request an earlier ticket returns `rtdb/reservation-restored` (of the `CutUndone` kind, naming the restore marker).
+An earlier deciding conflict receives the same refusal before replaying a grant, and earlier turns contribute neither ordering constraints nor stock.
 A successor database (a fork child or a home-loss successor) refuses a ticket of the database it succeeded with `rtdb/reservation-succeeded`, naming itself and the cut.
 On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
 It stores the end of an appending attempt in the same frame as the transaction and its receipt.

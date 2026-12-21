@@ -5398,15 +5398,34 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     assert_eq!(db.cut(), predecessor);
     assert!(matches!(db.submit_ordered(&write(6), writer, &visibility, Timestamp(6), &neither),
         SubmitOrder::Deferred { until: Timestamp(9) }));
+    assert_eq!(db.reservations.live().count(), 2);
     let mut disjoint = write(12);
     let [Mutation::Put { row, .. }] = disjoint.ops.as_mut_slice() else { unreachable!() };
     row.place = b"two".to_vec();
     assert!(matches!(db.submit_ordered(&disjoint, writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
+    assert_eq!(db.reservations.live().map(|(sequence, _)| sequence).collect::<Vec<_>>(), [second.ticket.sequence()]);
     let SubmitOrder::Settled(original) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield)
     else { panic!("the deferred submission settles after the earlier turn finishes"); };
+    assert_eq!(db.reservations.live().count(), 0);
+    let previous = conflict(&mut db, 9);
+    let failed = db.reserve_after_conflict(previous, Timestamp(9), Timestamp(12)).unwrap();
+    let guarded = Submit { guards: vec![Guard::Absent { predicate: predicate.clone() }], ..write(13) };
+    let order = reservation::Order { attempt: Some(&failed.ticket) };
+    assert!(matches!(db.submit_ordered(&guarded, writer, &visibility, Timestamp(9), &order), SubmitOrder::Conflict { .. }));
+    assert!(db.reservations.get(failed.ticket.sequence()).is_none());
     let previous = conflict(&mut db, 9);
     let lapsed = db.reserve_after_conflict(previous, Timestamp(9), Timestamp(11)).unwrap();
+    let live = reservation::Order { attempt: Some(&lapsed.ticket) };
+    let stale = rtdb_value::epochs::EpochExpectation::new(Some(99), None, Vec::new()).unwrap();
+    let changed = Submit { ops: vec![put(1, "other", b"unit/subject")], ..write(5) };
+    assert!(matches!(db.submit_ordered_with_epochs(&write(5), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
+        Ok(SubmitOrder::Settled(replayed)) if replayed == original));
+    assert!(matches!(db.submit_ordered(&changed, writer, &visibility, Timestamp(10), &live),
+        SubmitOrder::Refused(Refusal::KeyConflict)));
+    assert!(matches!(db.submit_ordered_with_epochs(&write(10), writer, &visibility, Timestamp(10), &live, None, None, Some(&stale)),
+        Err(rtdb_value::epochs::EpochRefusal::Mismatch(_))));
+    assert!(db.reservations.get(lapsed.ticket.sequence()).is_some());
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
         Err(Refusal::ReservationDeferred { until: Timestamp(11) })));
     let predecessor = db.cut();

@@ -1386,7 +1386,7 @@ fn materialize<'v, V: Predecessor>(
         {
             continue;
         }
-        if let Some(work) = judged.work { work.mutation_checked(); }
+        if let Some(work) = judged.work && !matches!(op, Mutation::Observe(_)) { work.mutation_checked(); }
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         // The bound rows are the commit judge's alone (SHARD-v2 R59): no operation defines, drops or writes their tables.
         if writes_bounds(op) {

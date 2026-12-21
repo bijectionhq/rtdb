@@ -196,29 +196,42 @@ impl LogAppend {
 }
 
 impl LogBudget {
-    fn admit(self, bytes: u64, append: LogAppend) -> Result<()> {
-        let exceeds_bytes = self.byte_limit.is_some_and(|total| {
+    /// Compute the next budget without spending it until the whole group is prepared.
+    /// The reserve must fit alongside the sealed records but occupies no log position.
+    fn admit(self, mut charges: impl Iterator<Item = u64>, reserve: u64, append: LogAppend) -> Result<Self> {
+        let pressure = || Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
+            "The retained log needs a flush cut before accepting another append");
+        let bytes = charges.try_fold(0u64, u64::checked_add).ok_or_else(pressure)?;
+        if let Some(total) = self.byte_limit {
             let limit = append.limit(total, (total / 16).min(4_096));
             let retained = self.retained_bytes.unwrap_or(match append {
                 LogAppend::Transaction => total,
                 _ => 0,
             });
-            bytes > limit.saturating_sub(retained)
-        });
-        if exceeds_bytes {
-            return Err(Anomaly::from_code(crate::errors::LOG_FLUSH_PRESSURE,
-                "The retained log needs a flush cut before accepting another append"));
+            if bytes.checked_add(reserve).is_none_or(|needed| needed > limit.saturating_sub(retained)) {
+                return Err(pressure());
+            }
         }
-        Ok(())
+        let retained_bytes = match self.retained_bytes {
+            Some(held) => Some(held.checked_add(bytes).ok_or_else(pressure)?),
+            None => None,
+        };
+        Ok(Self { retained_bytes, ..self })
     }
+}
 
-    /// Counts `bytes` a batch sent and not yet acknowledged as retained, so a batch prepared behind it is admitted
-    /// against the log as it will be once every batch in flight lands.
-    fn charged(&mut self, bytes: u64) {
-        if let Some(retained) = &mut self.retained_bytes {
-            *retained = retained.saturating_add(bytes);
-        }
-    }
+#[test]
+fn log_headroom_is_required_once_and_only_sealed_members_remain_charged() {
+    let budget = LogBudget { byte_limit: Some(100), retained_bytes: Some(40) };
+    let next = budget.admit([10, 20].into_iter(), 5, LogAppend::Transaction).unwrap();
+    assert_eq!(next.retained_bytes, Some(70));
+    assert!(budget.admit([10, 20].into_iter(), 6, LogAppend::Transaction).is_err());
+    assert!(next.admit([6].into_iter(), 0, LogAppend::Transaction).is_err());
+    assert_eq!(next.admit([5].into_iter(), 0, LogAppend::Transaction).unwrap().retained_bytes, Some(75));
+    assert!(budget.admit([u64::MAX, 1].into_iter(), 0, LogAppend::Transaction).is_err());
+    let unknown = LogBudget { retained_bytes: None, ..budget };
+    assert!(unknown.admit([1].into_iter(), 0, LogAppend::Transaction).is_err());
+    assert_eq!(unknown.admit([1].into_iter(), 0, LogAppend::Flush).unwrap().retained_bytes, None);
 }
 
 struct Speculation {

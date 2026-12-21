@@ -511,6 +511,8 @@ rule CommitTransaction {
 -- A table the batch drops or defines anew spends against every bound unlent and reads no bound row of its earlier generation, so a drop and a fresh definition never inherit a bound.
 -- A redefine that moves only a bound's maximum rewrites no row: the next movement of the bound sets the maximum, lowering owes debt that folds pay first, and headroom lent under a higher maximum is unspendable at once.
 
+-- An embedded attempt keeps its ticket on deferral and spends only its own admitted turn on a terminal judgment, including a failed guard.
+-- Neither an occupied key (matching or conflicting) nor a fresh epoch mismatch consumes a presented turn.
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.

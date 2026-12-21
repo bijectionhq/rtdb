@@ -590,6 +590,9 @@ The staged and follower controls duplicate a staged write or drop checked effect
 The `group-commit` handoff follows queue reservation through boxed prefetch, FIFO transfer and loss of the reply sender.
 Its applied-receipt controls remove the database, retry identity, original-receipt or mapped-position comparison.
 The serial and burst bindings compare the complete staged request.
+`Writer.Outcome.sealed_member_accounting` derives the charge at each original offset and the required applied end from the same ordered payload list.
+The `group-commit` controls remove the reserve or the budget installation after deadline preparation.
+`adapter-judge-step` distinguishes a reached observation guard from a mutation check.
 `seal-evidence` follows a supplied Home receipt through the durable row, optional entry disclosure and authenticated clock.
 `RecoveredImage.Run.physical_order` derives ordered coverage from physical replay without requiring a caller observation.
 `Writer.Outcome.poll_cannot_locate_handoff` separates this actor evidence from what the caller can observe.

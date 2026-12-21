@@ -339,7 +339,7 @@ impl Intake {
 /// Both branches can require reads, while applying either is still one transaction.
 fn mutations(request: &GuardedWrite) -> u64 {
     if let Some((_, submit)) = request.adapter_submit() {
-        return submit.all_ops().count().max(1) as u64;
+        return submit.decision_records().max(1) as u64;
     }
     use rtdb_tx::transact::RowEffect;
     request.then.rows.iter().chain(&request.otherwise.rows).map(|effect| match effect {
@@ -354,9 +354,10 @@ fn estimate_bytes(mutations: u64, canonical: Option<u64>) -> u64 {
 }
 
 impl Staged {
-    fn estimated_bytes(&self) -> u64 {
+    fn estimated_cost(&self) -> (u64, u64) {
+        let count = mutations(&self.work.request);
         let canonical = self.write.staged_tx.as_ref().and_then(|tx| tx.canonical_request());
-        estimate_bytes(mutations(&self.work.request), canonical.map(|bytes| bytes.as_bytes().len() as u64))
+        (estimate_bytes(count, canonical.map(|bytes| bytes.as_bytes().len() as u64)), count)
     }
 }
 
@@ -371,7 +372,8 @@ impl GroupBudget {
     fn open(database: &WriterCore, staged: &VecDeque<Staged>) -> Self {
         let mut budget = Self { bytes: MAX_GROUP_BYTES, mutations: database.flush_cut.flow.mutation_limit() };
         for item in staged {
-            budget.charge(item.estimated_bytes(), mutations(&item.work.request));
+            let (bytes, count) = item.estimated_cost();
+            budget.charge(bytes, count);
             if budget.full() { break; }
         }
         budget
@@ -533,7 +535,7 @@ async fn drive(
                 None => {
                     if staged.is_empty() { break; }
                     let Some(resolved) = ResolvedGroup::drain_bounded(
-                        &mut staged, capacity, MAX_GROUP_BYTES, Staged::estimated_bytes,
+                        &mut staged, capacity, MAX_GROUP_BYTES, |item| item.estimated_cost().0,
                     ) else { break };
                     let (waiters, writes, through) = resolved.into_parts();
                     let preparing_at = clock.now();
@@ -1787,24 +1789,28 @@ mod tests {
 
     #[tokio::test]
     async fn intake_charges_whole_typed_requests_across_passes_without_consuming_the_next_arrival() {
-        use rtdb_typed::submit::{Mutation, Submit};
+        use rtdb_typed::submit::{Alternative, BoundedAddGroup, Condition, Mutation, Submit};
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let basis = writer.seat.phase.serving().unwrap().pipeline.generation();
-        let typed = |key, count| GuardedWrite::adapter([4; 32], Submit {
+        let adds = |count| (0..count).map(|id: u8| {
+            let mut add = super::super::transact_kind_tests::add();
+            add.id = vec![id];
+            add
+        });
+        let typed = |key, ops, alternative| GuardedWrite::adapter([4; 32], Submit {
             fence_lineage: None, database_id: [1; 32],
             retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
-            guards: vec![], alternative: None, within: None,
-            ops: (0..count).map(|id: u8| {
-                let mut add = super::super::transact_kind_tests::add();
-                add.id = vec![id];
-                Mutation::Add(add)
-            }).collect(),
+            guards: vec![], alternative, within: None, ops,
         });
-        let (first, _) = work(typed(1, 50), epoch, basis);
-        let (second, _) = work(typed(2, 100), epoch, basis);
+        let condition = Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(adds(49).collect()).unwrap()),
+            on_false: vec![Mutation::Add(super::super::transact_kind_tests::add())],
+        };
+        let (first, _) = work(typed(1, vec![], Some(condition)), epoch, basis);
+        let (second, _) = work(typed(2, adds(100).map(Mutation::Add).collect(), None), epoch, basis);
         let (third, _) = work(put(3, 3, "next"), epoch, basis);
         let (send, mut input) = mpsc::channel(3);
         send.try_send(Submission::Write(second)).unwrap();
@@ -1844,11 +1850,12 @@ mod tests {
         let mut staged = VecDeque::new();
         stage_batch(&mut writer, &mut staged, &mut JoinedRetries::default(), vec![first], &mut SideRefresh::default()).await;
         assert_eq!(staged.len(), 1);
-        assert_eq!(staged[0].estimated_bytes(), expected);
+        let (bytes, count) = staged[0].estimated_cost();
+        assert_eq!((bytes, count), (expected, 1));
         let mut budget = GroupBudget { bytes: 1024, mutations: 1 };
-        budget.charge(staged[0].estimated_bytes(), 1);
+        budget.charge(bytes, count);
         assert!(budget.full());
-        assert_eq!(ResolvedGroup::drain_bounded(&mut staged, 1, 1024, Staged::estimated_bytes)
+        assert_eq!(ResolvedGroup::drain_bounded(&mut staged, 1, 1024, |item| item.estimated_cost().0)
             .unwrap().into_parts().0.len(), 1);
     }
 

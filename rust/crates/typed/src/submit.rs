@@ -1064,6 +1064,25 @@ impl Submit {
         }
     }
 
+    /// Input records for the writer's scheduling estimate, before an arm is selected.
+    /// Each arm observation occupies one operation slot, already included in its arm.
+    pub fn decision_records(&self) -> usize {
+        let condition = match self.alternative.as_ref().map(|arm| &arm.condition) {
+            None => 0,
+            Some(Condition::Guards(group)) => group.guards().len(),
+            Some(Condition::Adds(group)) => group.adds().len(),
+            Some(Condition::RequireUnique(_)) => 1,
+            Some(Condition::RequireUniqueAll(group)) => group.tuples().len(),
+            Some(Condition::AdmittedBoundFit(fit)) => fit.groups().len(),
+            Some(Condition::ScopedUnique(scope)) => scope.held().map_or(0, |(_, tuples)| {
+                tuples.iter().fold(tuples.len(), |count, tuple| {
+                    count.saturating_add(tuple.holders.len()).saturating_add(tuple.final_holders.len())
+                })
+            }),
+        };
+        self.guards.len().saturating_add(condition).saturating_add(self.all_ops().count())
+    }
+
     /// Every operation of either branch.
     pub fn all_ops(&self) -> impl Iterator<Item = &Mutation> {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))

@@ -440,9 +440,7 @@ impl Authority {
                 LogAppend::Control
             }
         };
-        let bytes = record_charges(&records).sum::<u64>();
-        self.budget.admit(bytes.saturating_add(reserve), append).map_err(AttemptError::Local)?;
-        self.budget.charged(bytes);
+        let budget = self.budget.admit(record_charges(&records), reserve, append).map_err(AttemptError::Local)?;
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
             let fence = Timestamp(fence);
             for write in &writes {
@@ -467,7 +465,9 @@ impl Authority {
             self.owner_reactions = None;
         }
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
+        // Commit the provisional charge with the cursor, after the last fallible preparation.
         self.next = next(expected).map_err(AttemptError::Local)?;
+        self.budget = budget;
         let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
         let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min();
         Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, tail, frame_digests, restore_opening })
@@ -1168,6 +1168,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_fence_read_keeps_both_the_cursor_and_the_prior_charge() {
+        struct Unavailable;
+        #[async_trait::async_trait]
+        impl crate::CensusFenceReader for Unavailable {
+            async fn read(&self, _: &rtdb_store::register::Cell, _: rtdb_store::register::Db) -> Result<Option<i64>> {
+                Err(no_writer())
+            }
+        }
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let first = authority.next;
+        authority.budget.retained_bytes = Some(17);
+        authority.census_fence_reader = Some(Arc::new(Unavailable));
+        let write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        assert!(matches!(authority.prepare(vec![write], 0).await, Err(AttemptError::BeforeAppend(_))));
+        assert_eq!(authority.next, first);
+        assert_eq!(authority.budget.retained_bytes, Some(17));
+    }
+
+    #[tokio::test]
     async fn busy_and_definite_retries_send_the_same_sealed_group() {
         use logkeeper_contract::{Refusal, WriteError};
         use logkeeper_testkit::{FaultLog, LogCall};
@@ -1179,10 +1202,12 @@ mod tests {
         let epoch = writer.authority().unwrap();
         let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
         let first = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        authority.budget.retained_bytes = Some(0);
         let Ok(first) = authority.prepare(vec![first], 0).await else { panic!("prepare first") };
+        let prior = record_charges(&first.records).sum::<u64>();
         let Sending::Sent(pending) = authority.send(first, AppendKind::Other).await else { panic!("claim first") };
         let writes = (0..4).map(|_| writer.writes().reserve_control(epoch, Record::Beacon).unwrap()).collect();
-        let Ok(batch) = authority.prepare(writes, 0).await else { panic!("prepare next") };
+        let Ok(batch) = authority.prepare(writes, 4096).await else { panic!("prepare next") };
         let records = Arc::clone(&batch.records);
         let batch = {
             let seat = &authority.db_log.seat().unwrap().writer;
@@ -1200,6 +1225,7 @@ mod tests {
         let Sending::Sent(retry) = authority.send(*batch, AppendKind::Other).await else { panic!("claim retry") };
         let Ok(appended) = retry.await else { panic!("settle retry") };
         let (_, writes, charges, _) = appended.accepted.batch.into_parts();
+        assert_eq!(authority.budget.retained_bytes, Some(prior + charges.iter().sum::<u64>()));
         assert_eq!(charges.len(), records.len());
         for (i, (at, record)) in records.iter().enumerate() {
             assert_eq!(writes[i].at, *at);

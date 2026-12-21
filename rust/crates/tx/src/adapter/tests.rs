@@ -494,6 +494,40 @@ fn equal_counter_writes_preserve_the_selected_arm_and_result_site() {
 }
 
 #[test]
+fn intake_counts_both_arms_but_work_follows_the_reached_checks() {
+    use rtdb_typed::submit::{FieldDelta, SubmitWork};
+    let view = holding(counter_row(8, None));
+    let absent = |owner| Guard::Absent { predicate: owner_is(owner) };
+    let delta = Mutation::Delta(FieldDelta {
+        table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".into(),
+        delta: -1, min_bound: Some(0), max_bound: None,
+    });
+    let mut request = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(3, None)]).unwrap()),
+            on_false: vec![delta, Mutation::Observe(absent("bob"))],
+        }),
+        ..submit(vec![put(b"unused", "bob")])
+    };
+    let run = |request: &Submit| {
+        let work = SubmitWork::default();
+        let result = SubmitJudge::judge_at_reporting(&view, &DecisionVisibility::unrestricted(), PRINCIPAL,
+            request, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)), Some(&work));
+        (result, work.report())
+    };
+    assert_eq!(request.decision_records(), 4);
+    let (result, report) = run(&request);
+    let Ok(Resolution::Append(prepared)) = result else { panic!("expected the field update") };
+    assert!(matches!(prepared.outcome(), BatchOutcome::Writes { branch: Branch::Alternative, .. }));
+    assert_eq!((report.receipt_checks, report.guard_checks, report.mutation_checks), (1, 1, 2));
+    request.guards.push(absent("ada"));
+    assert_eq!(request.decision_records(), 5);
+    let (result, report) = run(&request);
+    assert!(matches!(result, Err(Refusal::AssertFailed { guard: 0, .. })));
+    assert_eq!((report.receipt_checks, report.guard_checks, report.mutation_checks), (1, 1, 0));
+}
+
+#[test]
 fn counter_creation_carries_its_units_and_respects_unit_closure() {
     let subject = b"unit/subject".to_vec();
     let add = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, None) };
