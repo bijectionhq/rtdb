@@ -40,6 +40,8 @@ The judgment supplies the original result, ordered attachment names, admission s
 For ordinary Submit, `Retained.submitFingerprint` takes the normalized Submit and lineage, then binds fence premises, custody stamp and client admission digest in that order.
 The scoped key is checked separately.
 The stamp used for comparison and the receipt units used for erasure are distinct.
+`installed` derives directory admission from the same resumed turn and carries the decoded row through a possibly masking suffix.
+The retained stamp survives even when the answer does not.
 `no_second_section` excludes another same-slot record after any retained event suffix.
 
 The native boundary starts with canonical round-trip validation in `family/request.rs` and typed encoding in `adapter/fingerprint.rs`.

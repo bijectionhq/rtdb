@@ -66,6 +66,32 @@ theorem read_sent (fp : Retained.Request → Core.Digest) (key : Retained.Slot �
     read fp key basis f («section» fp prior i) = some (tx, i.selected) := by
   simp [read, opened fp prior i tx made scope, batch, version, time, identity, effects, arm]
 
+open RecoveredImage
+
+/-- The restored directory used for ordering is also the starting point
+of receipt replay. No separate vacancy check is assumed. The suffix may
+mask the answer while retaining the stamp. The operations are returned
+for the material fold, whose success is a separate obligation. -/
+theorem installed (fp : Retained.Request → Core.Digest) (key : Retained.Slot → Core.RetryKey)
+    (basis : StreamBasis) (f : Core.Framed V) (d : Directory A)
+    (i : Record.Input V A) (tx : Retained.Tx A) (made : i.append? d.resumeState = some tx)
+    (scope : directSlot tx.request.slot = true) (version : basis.version f.pos = some tx.pos)
+    {b : Core.Batch V} (batch : f.stored.entry = .batch b) (time : b.t = tx.time)
+    (identity : b.key = some (key tx.request.slot)) (effects : b.ops = i.selected)
+    (arm : Record.application tx.decision i.selected = true)
+    (suffix : List (Retained.Event A)) :
+    d.permits (.tx tx) ∧
+    (read fp key basis f («section» fp d.resumeState i)).map (fun pair =>
+      ((suffix.foldl Directory.step (d.step (.tx pair.1))).lookup pair.1.request.slot, pair.2)) =
+        some (some ⟨tx.pos, tx.time, if suffix.any (masks tx) then none else
+          some ⟨tx.request, tx.decision, tx.units⟩⟩, i.selected) := by
+  have ordered := judged made
+  obtain ⟨_, _, _, _, _, _, _, _, fresh⟩ := Retained.judge_append _ _ _ ordered
+  have permit : d.permits (.tx tx) := fresh.1
+  refine ⟨permit, ?_⟩
+  rw [read_sent fp key basis f d.resumeState i tx ordered scope version batch time identity effects arm]
+  exact congrArg (fun row => some (row, i.selected)) (grant_row permit suffix)
+
 /-- At the actual split of a serialized run, recover both the ordered
 arm and the original answer. There is no supplied section, stored row,
 fingerprint equality, sample inequality or independent read-round witness.
