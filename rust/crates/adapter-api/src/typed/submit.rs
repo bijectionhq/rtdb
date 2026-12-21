@@ -230,6 +230,7 @@ pub fn submit_to_wire(
             Condition::AdmittedBoundFit(condition) => Wire::AdmittedBoundFit(proto::AdmittedBoundFit {
                 groups: condition.groups().map(super::bound_group_to_wire).collect(),
             }),
+            Condition::Adds(group) if group.procedure_digest().is_some() => return Err(invalid("procedure requires shard-local dispatch")),
             Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
                 adds: group.adds().iter().map(add_to_wire).collect(),
             }),

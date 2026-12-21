@@ -2260,3 +2260,67 @@ fn assert_failed_reports_the_earliest_competing_commit_version() {
         Refusal::AssertFailed { guard: 1, competitor: Some(3) },
     );
 }
+
+#[test]
+fn procedure_frame_replays_without_the_evaluator() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry, ShardProcedure};
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    #[derive(Debug)]
+    struct Gate(AtomicUsize);
+    impl ShardProcedure for Gate {
+        fn artifact(&self) -> &[u8] { b"zero-only/v1" }
+        fn accepts(&self, values: &[i64], amount: i64, _: Limits) -> bool {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            values == [0] && amount == 2
+        }
+    }
+    let gate = Arc::new(Gate(AtomicUsize::new(0)));
+    let mut registry = Registry::default();
+    let digest = registry.register(vec![counter(1, Some(160))],
+        Limits { fuel: 100, memory_bytes: 4096, reads: 1, writes: 1 }, Some(gate.clone())).unwrap();
+    let request = registry.bind(ExecProcedure {
+        digest, canonical_args: 2_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    }).unwrap();
+    let Resolution::Append(batch) = decide(&with_lifetime(), &request).unwrap() else { panic!("append") };
+    let bytes = SubmitFrame::from_batch(batch.clone()).encode().unwrap();
+    drop(request);
+    drop(registry);
+    assert_eq!(SubmitFrame::decode(&bytes).unwrap().outcome(), batch.outcome());
+    assert_eq!(gate.0.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn specialized_inventory_guard_reads_the_predecessor_and_keeps_erasure_checks() {
+    use rtdb_typed::procedure::{ExecProcedure, Limits, Registry};
+    let mut registry = Registry::default();
+    let mut image = b"bijection/inventory/v1\0".to_vec();
+    image.extend([7; 64]);
+    image.extend(b"\0\x04sell");
+    image.extend((0..=10).map(|stock| u8::from(stock > 1)));
+    let limits = Limits { fuel: 5, memory_bytes: 4096, reads: 1, writes: 1 };
+    let digest = registry.register_inventory(counter(-1, None), limits, image).unwrap();
+    let request = registry.bind(ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id: DATABASE_ID.bytes(),
+        retry_key: submit(vec![]).retry_key, epoch: 1, within: None,
+    }).unwrap();
+    assert!(matches!(decide(&holding(counter_row(1, None)), &request),
+        Ok(Resolution::Validated { branch: Branch::Alternative, .. })));
+    let mut live = counter_row(2, None);
+    let subject = b"unit/subject".to_vec();
+    live.units.insert(subject.clone());
+    let mut view = holding(live);
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &request) else { panic!("writes") };
+    let Write::Put { row, .. } = &writes[0] else { panic!("counter") };
+    assert_eq!(row.columns["balance"], Value::Int64(1));
+    assert!(row.units.contains(&subject));
+    view.erased.insert(subject.clone());
+    assert_eq!(decide(&view, &request).unwrap_err(),
+        Refusal::Erased { mutation: 0, unit: subject }.at(rtdb_typed::submit::SubmitSite::Condition));
+    let mut private = counter_row(2, None);
+    private.columns.insert("label".into(), Value::Binary(b"private".to_vec()));
+    let mut protected = holding(private);
+    protected.label_columns.insert(table(), "label".to_owned());
+    let visibility = rtdb_value::labels::ReaderScope::PublicOnly.for_decision();
+    assert_eq!(judge_scoped(&protected, &visibility, &request).unwrap_err(), Refusal::ProtectedRowUnreadable);
+}

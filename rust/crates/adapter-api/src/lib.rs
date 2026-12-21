@@ -114,3 +114,6 @@ pub mod status;
 pub mod typed;
 
 pub use client::{AdminClient, CellClient, DataClient, OperatorClient, operator_paths, admin_paths, cell_paths, data_paths};
+
+/// Co-located RPC contract. Evaluators are installed only by the shard host.
+pub use rtdb_typed::procedure::{ExecProcedure, ProcedureDigest, Refusal as ProcedureRefusal};

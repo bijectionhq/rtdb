@@ -14,6 +14,7 @@ pub mod optimizer;
 pub mod owner_counter;
 pub mod place_census;
 pub mod planning;
+pub mod procedure;
 pub mod query;
 pub mod seek;
 pub mod text;

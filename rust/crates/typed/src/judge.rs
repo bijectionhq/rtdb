@@ -465,7 +465,9 @@ fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
 
 /// The writes of a `Condition::Adds`, or `None` when it is false: an add leaves its bounds, or would write a row already
 /// expired at the commit's time.
-fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
+fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submit::BoundedAddGroup) -> Result<Option<Vec<Write>>, Refusal> {
+    let adds = group.adds();
+    let mut inputs = group.procedure.as_ref().map(|_| Vec::with_capacity(adds.len()));
     let mut writes = Vec::with_capacity(adds.len());
     let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
@@ -477,7 +479,11 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
         let key = row_key(&add.place, &add.id);
         let live = view.row(&add.table, &key)?;
         let live = live.as_ref();
+        if group.procedure.is_some() && let Some(row) = live {
+            unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
+        }
         let previous = counter_value(live, &add.column, mutation)?;
+        if let Some(values) = &mut inputs { values.push(previous); }
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
         let expires = added_expiry(live, add.expires);
         if !expiry_live_at(expires, view.time) { return Ok(None); }
@@ -490,6 +496,9 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
         let row = added_row(accumulated.or(live).cloned(), add, next, expires);
         rows.insert(address, row.clone());
         writes.push(Write::Put { table: add.table.clone(), row });
+    }
+    if let (Some(proc), Some(values)) = (&group.procedure, inputs) && !proc.accepts(&values) {
+        return Ok(None);
     }
     Ok(Some(writes))
 }
@@ -581,7 +590,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     };
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len(), &written)?,
-        Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
+        Condition::Adds(group) => conditional_adds(view, group).map_err(|cause| cause.at(SubmitSite::Condition))?,
         Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {

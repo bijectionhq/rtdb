@@ -1407,6 +1407,10 @@ fn fingerprint(submit: &Submit, cover: Option<u64>) -> Result<Digest, Refusal> {
     let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
     let base: Digest = Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v2\0")
         .chain_update([0; 9]).chain_update(encoded).finalize().into();
+    let base = match submit.procedure_digest() {
+        Some(id) => Sha256::new_with_prefix(b"rtdb.memory/procedure/v1\0").chain_update(base).chain_update(id).finalize().into(),
+        None => base,
+    };
     Ok(match cover {
         Some(cover) => Sha256::new_with_prefix(b"rtdb.memory/custody-edep/v1\0")
             .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into(),

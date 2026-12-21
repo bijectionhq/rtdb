@@ -216,3 +216,17 @@ impl DatabaseHandle {
         Ok(state)
     }
 }
+
+impl DatabaseHandle {
+    /// Co-located ingress supplies authenticated authority, never a guest-selected principal.
+    pub async fn exec_procedure(
+        &self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
+        principal: Digest, visibility: DecisionVisibility, grant: Option<rtdb_typed::submit::SubmitGrant>,
+    ) -> std::result::Result<Result<(AdapterReceipt, Option<SealedFrame>)>, rtdb_typed::procedure::Refusal> {
+        let epoch = call.epoch;
+        let submit = registry.bind(call)?;
+        let options = AdapterSubmitOptions { is_writer_bound: true, ..Default::default() };
+        Ok(self.adapter_submit_ordered(epoch, principal, submit, SubmitSeal::Exact, grant, visibility,
+            Default::default(), None, options, Default::default(), None, None, None).await)
+    }
+}

@@ -1,4 +1,12 @@
 -- allium: 3
+-- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.
+-- The writer epoch or embedded incarnation guards ingress and the history window constrains assigned time.
+-- Each cell consumes one read and one write slot, three fuel units and eight bytes of input scratch beyond the argument, plan and dispatch cost.
+-- At the ordered predecessor only visible live values reach the predicate, with absent counters starting at zero.
+-- A failed bound or false predicate selects the empty alternative without changing any cell.
+-- A successful primary returns the ordered effective deltas and records the concrete writes and procedure-bound fingerprint.
+-- Recovery and receipt replay never invoke a procedure.
+-- An installed inventory predicate binds the IR, runtime, export and exhaustive boolean table for a unit decrement.
 -- Witness invalidation tests for any unpaid family key without copying the unit sets.
 -- The table, admitted places and router footprint still determine which conflict is observable.
 -- A native limit refusal carries its class in status metadata and data replies, including the pin class or account budget.

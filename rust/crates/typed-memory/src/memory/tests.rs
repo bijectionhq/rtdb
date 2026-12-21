@@ -9755,3 +9755,45 @@ fn a_spatial_timeline_crosses_the_posting_batch_and_reopens_at_a_new_cut() {
         }
     }
 }
+
+#[test]
+fn shard_procedure_hot_pair_refuses_atomically_and_replays() {
+    use rtdb_typed::{procedure::{ExecProcedure, Limits, Registry, Refusal as Rejected}, submit::{BoundedAdd, Branch}};
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.columns = vec![ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: false, backfill: None }];
+    def.indexes.clear();
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let cell = |id, delta, max| BoundedAdd {
+        table: table(), place: b"one".to_vec(), id: vec![id], column: "n".into(),
+        delta, min: 0, max, overflow: rtdb_index::total::Overflow::Refuse, expires: None,
+        units_on_create: BTreeSet::from([b"unit/counter".to_vec()]), bindings: Vec::new(), bound_debits: Default::default(),
+    };
+    apply(&mut db, 2, vec![Mutation::Add(cell(1, 201, 201))]);
+    let mut registry = Registry::default();
+    let limits = Limits { fuel: 7, memory_bytes: 4096, reads: 2, writes: 2 };
+    let pair = vec![cell(1, -1, 201), cell(2, 1, 200)];
+    for (budget, error) in [
+        (Limits { fuel: 6, ..limits }, Rejected::Fuel),
+        (Limits { reads: 1, ..limits }, Rejected::Reads),
+        (Limits { writes: 1, ..limits }, Rejected::Writes),
+        (Limits { memory_bytes: 1, ..limits }, Rejected::Memory),
+    ] {
+        assert_eq!(registry.register(pair.clone(), budget, None), Err(error));
+    }
+    let transfer = registry.register(pair, limits, None).unwrap();
+    let drain = registry.register(vec![cell(1, -1, 201)], limits, None).unwrap();
+    let epoch = db.procedure_epoch();
+    let database_id = LogId::of(DatabaseId(db.id)).bytes();
+    let mut execute = |digest, tag: u8| db.exec_procedure(&registry, ExecProcedure {
+        digest, canonical_args: 1_i64.to_be_bytes(), database_id, retry_key: perpetual_key(tag), epoch, within: None,
+    }, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(tag))).unwrap().unwrap();
+    let first = execute(transfer, 3);
+    assert_eq!(execute(transfer, 3), first);
+    for tag in 4..=202 {
+        assert!(matches!(execute(transfer, tag), Evidence::Applied { branch: Branch::Primary, .. }));
+    }
+    assert!(matches!(execute(transfer, 203), Evidence::Validated { branch: Branch::Alternative, .. }));
+    assert!(matches!(execute(drain, 204), Evidence::Applied { branch: Branch::Primary, .. }));
+    assert!(matches!(execute(drain, 205), Evidence::Validated { branch: Branch::Alternative, .. }));
+}

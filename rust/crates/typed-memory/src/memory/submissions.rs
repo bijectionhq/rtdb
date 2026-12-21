@@ -418,3 +418,16 @@ impl MemoryDatabase {
         }
     }
 }
+
+impl MemoryDatabase {
+    pub fn procedure_epoch(&self) -> u64 { self.state.incarnation }
+
+    pub fn exec_procedure(
+        &mut self, registry: &rtdb_typed::procedure::Registry, call: rtdb_typed::procedure::ExecProcedure,
+        principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+    ) -> Result<Result<Evidence, Refusal>, rtdb_typed::procedure::Refusal> {
+        if call.epoch != self.procedure_epoch() { return Err(rtdb_typed::procedure::Refusal::Epoch); }
+        let submit = registry.bind(call)?;
+        Ok(self.submit(&submit, principal, visibility, time))
+    }
+}

@@ -17,6 +17,10 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     digest.update(b"rtdb.data.v1/submit\0");
     let payload = crate::family::typed::submit(submit).encode_to_vec();
     digest.update(payload);
+    if let Some(id) = submit.procedure_digest() {
+        digest.update(b"\0rtdb/procedure/v1\0");
+        digest.update(id);
+    }
     if let Some(lineage) = &submit.fence_lineage {
         digest.update(b"\0rtdb.data.v1/fence-lineage\0");
         digest.update([lineage.as_str().len() as u8]);

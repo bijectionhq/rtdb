@@ -449,6 +449,9 @@ enum ConditionParts {
 
 impl ConditionParts {
     fn append(&mut self, condition: &Condition) -> Result<(), PartError> {
+        if matches!(condition, Condition::Adds(group) if group.procedure_digest().is_some()) {
+            return Err(PartError::MixedConditions);
+        }
         match (self, condition) {
             (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
             (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),

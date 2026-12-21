@@ -650,15 +650,21 @@ pub struct ExpiryEntry {
 
 /// Nonempty bounded adds on distinct cells, each refusing overflow.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct BoundedAddGroup(Vec<BoundedAdd>);
+#[serde(transparent)]
+pub struct BoundedAddGroup {
+    adds: Vec<BoundedAdd>,
+    #[serde(skip)]
+    pub(crate) procedure: Option<crate::procedure::Invocation>,
+}
 
 impl BoundedAddGroup {
-    pub fn adds(&self) -> &[BoundedAdd] { &self.0 }
+    pub fn adds(&self) -> &[BoundedAdd] { &self.adds }
+    pub fn procedure_digest(&self) -> Option<Digest> { self.procedure.as_ref().map(|p| p.digest) }
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
         let cells = adds.iter().map(BoundedAdd::cell).collect::<BTreeSet<_>>();
         (!adds.is_empty() && cells.len() == adds.len()
-            && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self(adds))
+            && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self { adds, procedure: None })
     }
 }
 
@@ -1043,6 +1049,13 @@ impl Submit {
 
     pub fn require_reaction_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
         reaction::require_admission(self.all_ops(), publication)
+    }
+
+    pub fn procedure_digest(&self) -> Option<Digest> {
+        match &self.alternative.as_ref()?.condition {
+            Condition::Adds(group) => group.procedure_digest(),
+            _ => None,
+        }
     }
 
     /// Every bounded add of either branch and of the condition.
