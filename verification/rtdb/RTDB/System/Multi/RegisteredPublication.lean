@@ -314,6 +314,62 @@ theorem stale (s : Store A (List R)) (im : Image A) (digest : Nat)
   have impossible := vacant.symm.trans won
   cases impossible
 
+/-- Keep the same installed book while the backing object is unavailable.
+Restoring custody needs no second register edit. This does not date the
+physical upload relative to the journal reports. -/
+theorem custody {s : Store A D} {r : RootRef Nat D} (db digest : Nat) (im : Image A)
+    (read : Opened s r) :
+    let full := media s db digest im
+    let lost := { full with pages := fun _ => none, lookup := fun _ => none }
+    lost.register = full.register ∧
+    (lost.register db 24).winner = some (s.digest (writePages im)) ∧
+    ¬ Nonempty (Opened lost r) ∧ Nonempty (Opened full r) := by
+  intro full lost
+  have won := (installed s db digest im).2.2.2.2.2.2
+  refine ⟨rfl, won, ?_, ⟨opened db digest im read⟩⟩
+  rintro ⟨bad⟩
+  have impossible : none = some (Returned.mk bad.fetched bad.stored bad.loss) := bad.found
+  cases impossible
+
+def frozen := Schedule.step Schedule.fixed seated .flush
+def firstFile := Schedule.step Schedule.fixed frozen (.file .batches)
+def secondFile := Schedule.step Schedule.fixed firstFile (.file .receipts)
+def published28 := Schedule.step Schedule.fixed secondFile (.publish false)
+
+/-- The same frozen root fails the replay guard on the four-entry branch.
+With a separate cut, all three reservations come from reachable writer
+states, and the beacon must reference 28. No keeper extension is inferred. -/
+theorem shifted (digest : Nat) :
+    let root := seated.rs.current
+    let id := (plan digest).id
+    Schedule.replay Schedule.verify seated.rs
+      [.file .batches, .file .receipts, .publish root, .beacon] = none ∧
+    Schedule.Reachable Schedule.fixed frozen ∧
+    Schedule.Reachable Schedule.fixed secondFile ∧
+    Schedule.Reachable Schedule.fixed published28 ∧
+    (reserve frozen 25 rfl rfl).window.position = 26 ∧
+    (reserve secondFile 27 rfl rfl).window.position = 28 ∧
+    (reserve published28 28 rfl rfl).window.position = 29 ∧
+    Schedule.replay Schedule.verify seated.rs
+      [.cut, .file .batches, .file .receipts, .publish root, .beacon] =
+        some (published28.emit .beacon).rs ∧
+    (∀ n, RTDB.Writer.RootLife.acceptsCoverage id published28.rs.lsn 29 id n = true ↔
+      n = 28) := by
+  intro root id
+  have start : Schedule.Reachable Schedule.fixed seated := ⟨prefixEvents, rfl⟩
+  have cut := Schedule.reachable_step start .flush
+  have one := Schedule.reachable_step cut (.file .batches)
+  have two := Schedule.reachable_step one (.file .receipts)
+  have three := Schedule.reachable_step two (.publish false)
+  refine ⟨rfl, cut, two, three, rfl, rfl, rfl, rfl, ?_⟩
+  intro n
+  have exactRef := Schedule.coverage_after_publish (rs := secondFile.rs) (r := root)
+    (by rfl) digest 29 id n
+  change RTDB.Writer.RootLife.acceptsCoverage id 28 29 id n = true ↔
+    id = id ∧ 28 = n ∧ n < 29 at exactRef
+  rw [show published28.rs.lsn = 28 by rfl, exactRef]
+  exact ⟨fun h => h.2.1.symm, fun h => ⟨rfl, h.symm, by omega⟩⟩
+
 end Installation
 
 end
