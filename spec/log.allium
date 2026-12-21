@@ -96,6 +96,12 @@
 -- Each verified append group propagates its signed clock bounds, clears only pending witnesses carried within its verified range, and records its verified stamps; a batch reports the final verified group's stamps only when every group succeeds.
 -- A split append drives the seat's claimed groups concurrently and separates the verified committed prefix from any uncertain or definite-unsent suffix in position order.
 -- Completing a claimed batch releases the seat slots as its physical appends return.
+-- Each sending opening retains one obligation per exact expectation, including its commitment and ceiling.
+-- Verification and cancelled roll restoration upgrade uncertainty in place and never weaken verified evidence.
+-- Raw reply delivery or ordered group observation releases only that opening's matching verified obligation while it remains known.
+-- A cancelled roll restores its snapshot even across observation, merging with any intervening unknown claim before further observations.
+-- A keeper ticket belongs to exactly one released group or remains outstanding under the same opening's slot dependency.
+-- Later slot reuse, failure and waiter cancellation cannot charge a released ordinal again or supply fresh authority.
 -- The completion retains only verified groups in the prefix until observation in claim order.
 -- Observation folds only the verified committed prefix before returning a suffix error and returns the final group's stamps on success.
 -- A delayed verified completion on a segment the seat rolled off in place still observes cleanly after the successor installs, while a stale predecessor reply for a group sent on the successor is rejected as a segment mismatch.

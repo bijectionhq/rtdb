@@ -113,6 +113,19 @@ enum RetainedClaim {
 }
 
 impl RetainedClaim {
+    /// A snapshot and a delayed completion can name the same obligation.
+    /// Keep its original place and the strongest evidence for that exact packet.
+    fn retain(self, claims: &mut Vec<Self>) {
+        match claims.iter_mut().find(|entry| entry.expectation() == self.expectation()) {
+            Some(entry) => {
+                if matches!(self, Self::Verified(_)) {
+                    *entry = self;
+                }
+            }
+            None => claims.push(self),
+        }
+    }
+
     fn expectation(self) -> AppendExpectation {
         match self {
             Self::Uncertain(claim) | Self::Verified(claim) => claim,
@@ -284,19 +297,18 @@ impl Stand {
 
     /// Retain the original packet even when another unresolved claim starts earlier.
     pub fn mark_unknown_claim(&self, claim: AppendExpectation) {
+        let mut retained = lock(&self.retained_claims);
         if claim.segment() == self.segment.id && !claim.is_empty() {
-            let mut retained = lock(&self.retained_claims);
-            if !retained.iter().any(|entry| entry.expectation() == claim) {
-                retained.push(RetainedClaim::Uncertain(claim));
-            }
+            RetainedClaim::Uncertain(claim).retain(&mut retained);
         }
+        // An observer taking this lock must see the latch with the retained packet.
         self.mark_unknown();
     }
 
     /// Called under the capability read guard. Recovery takes the exclusive
     /// guard before snapshotting, so a later drop cannot add a missing reply.
     fn retain_verified(&self, claim: AppendExpectation) {
-        lock(&self.retained_claims).push(RetainedClaim::Verified(claim));
+        RetainedClaim::Verified(claim).retain(&mut lock(&self.retained_claims));
     }
 
     pub(crate) fn observed_reply(&self, claim: AppendExpectation) {
@@ -1572,9 +1584,7 @@ impl Drop for RollGuard<'_> {
             let mut retained = lock(&stand.retained_claims);
             stand.mark_unknown();
             for entry in snapshot {
-                if !retained.contains(entry) {
-                    retained.push(*entry);
-                }
+                entry.retain(&mut retained);
             }
         }
     }
@@ -4202,6 +4212,28 @@ mod tests {
         assert_eq!(path.len(), 1);
         assert_eq!(path[0].genesis.predecessor_end(), snapshot[0].expectation().last());
         assert!(seat.require_settlement(&[observed.packet]).is_err());
+    }
+
+    #[tokio::test]
+    async fn cancelled_roll_upgrades_a_reclaimed_packet_without_charging_it_twice() {
+        let (world, _handle, capability) = hot_writer().await;
+        let seat = Seat::new(capability, Vec::new(), std::time::Instant::now);
+        let stand = seat.stand();
+        let at = stand.segment.genesis.base;
+        let mut pending = seat.send(at, record(), AppendKind::Other, identities(&world)).await.unwrap();
+        let reply = std::future::poll_fn(|cx| pending.poll_unobserved(cx)).await.unwrap();
+        let claim = reply.packet().expectation();
+        let other = AppendExpectation::for_records(stand.segment.id, at, &record(), Some(7)).unwrap();
+        let snapshot = stand.retained_claims();
+        let guard = RollGuard(Some((&stand, &snapshot)));
+        stand.observed_reply(claim);
+        assert!(stand.retained_claims().is_empty());
+        stand.mark_unknown_claim(claim);
+        stand.mark_unknown_claim(other);
+        drop(guard);
+        stand.observed_reply(claim);
+        stand.mark_unknown_claim(claim);
+        assert_eq!(stand.retained_claims(), vec![RetainedClaim::Verified(claim), RetainedClaim::Uncertain(other)]);
     }
 
     #[tokio::test]

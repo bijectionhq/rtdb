@@ -384,6 +384,60 @@ theorem installed_release (verified : Bool) (sent current first last end_ : Nat)
   cases own <;> simp [Append.CutEnd.read, before, split, Nat.le_of_not_lt split, Append.settle,
     Append.Settled.verdict, retainedRelease, releases, endAgrees]
 
+/-- Project the Stand vector to one exact expectation on one opening.
+Each matching entry contributes its verified bit. Keep the tail so a
+duplicate would remain observable, including after a cancelled roll. -/
+def retainPacket : List Bool → Bool → List Bool
+  | [], verified => [verified]
+  | old :: rest, verified => (old || verified) :: rest
+
+/-- Raw delivery and ordered observation remove one verified entry.
+The unknown latch is sampled under the same lock as the removal. -/
+def observePacket (unknown : Bool) (entries : List Bool) : List Bool :=
+  if unknown then entries else entries.erase true
+
+/-- Merge a sequence of evidence for this packet, including restoration
+of matching snapshot entries. The empty opening owes nothing. -/
+theorem retain_packet_once (evidence : List Bool) :
+    evidence.foldl retainPacket [] =
+      if evidence = [] then [] else [evidence.any id] := by
+  have step (tail : List Bool) (old : Bool) :
+      tail.foldl retainPacket [old] = [old || tail.any id] := by
+    induction tail generalizing old with
+    | nil => simp
+    | cons b tail ih => simp [retainPacket, ih, Bool.or_assoc]
+  cases evidence with
+  | nil => rfl
+  | cons b tail => simp [retainPacket, step]
+
+/-- A verified snapshot can race an observation and another uncertainty
+report. Its restoration keeps exactly one verified obligation. Only a
+matching admission can discharge it through settlement. -/
+theorem restored_verified (reports : List Bool) (end_ first last sent current : Nat)
+    (v : Verdict Append.Decision) (through : Option Nat) :
+    let restored := retainPacket (reports.foldl retainPacket (observePacket false [true])) true
+    observePacket true restored = [true] ∧
+    ((observePacket true restored).all (fun verified =>
+      retainedRelease verified true sent current end_ first last v through) = true →
+      sent = current ∧ v = .decided .admitted ∧ last ≤ end_) := by
+  have once : observePacket true
+      (retainPacket (reports.foldl retainPacket (observePacket false [true])) true) = [true] := by
+    change retainPacket (reports.foldl retainPacket []) true = [true]
+    rw [retain_packet_once]
+    split <;> simp [retainPacket]
+  dsimp only
+  refine ⟨once, ?_⟩
+  rw [once]
+  intro ok
+  apply retained_verified_admitted (installed := true) (first := first) (through := through)
+  simpa using ok
+
+theorem cancelled_roll_control :
+    observePacket false [true] = [] ∧
+    observePacket true (retainPacket [false] true) = [true] ∧
+    observePacket true (retainPacket [true] false) = [true] ∧
+    observePacket false [true, true] = [true] := by decide
+
 theorem same_end_different_custody :
     retainedRelease false true 3 3 5 6 7 (.decided .excluded) (some 5) = true ∧
     retainedRelease true true 3 3 5 6 7 (.decided .excluded) (some 5) = false ∧

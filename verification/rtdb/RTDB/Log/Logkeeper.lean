@@ -1581,10 +1581,89 @@ theorem interval_barrier_failed {State : Type} (cut : Nat) (images : List Nat)
   cases WalNamespace.openInterval cut images (files ++ [f]) <;>
     simp [Receipt.barrier_failed _ f index syncOk directory lost]
 
+/-- Count actual publication intervals, including repeated entries if there were any.
+The slot's current dependency can already refer to a different push. -/
+def ticketReleases (q : Queue) (index : Nat) : Nat :=
+  (q.receipts.filter fun r => decide (r.1 ≤ index ∧ index < r.2.1)).length
+
+private theorem ticket_count {q : Queue} (reach : Reach q) (index : Nat) :
+    ticketReleases q index = if index < q.durable then 1 else 0 := by
+  induction reach with
+  | initial | fresh => simp [ticketReleases, Queue.initial]
+  | @step q _ reach step ih =>
+    cases step with
+    | decide | detach | syncFails => exact ih
+    | syncOk t g staged _ _ =>
+      have advance := ((reach_inv reach).frontier_ok t staged).1
+      unfold ticketReleases at ih ⊢
+      by_cases old : index < q.durable
+      · simp [List.filter_cons, Nat.not_le.mpr old, Nat.lt_trans old advance, ih, old]
+      · have ge := Nat.le_of_not_lt old
+        by_cases inside : index < t <;> simp [List.filter_cons, ge, inside, ih, old]
+
+/-- The selected flight retains both identity lookups and the original bytes.
+Delivery and the current value of the slot are immaterial. -/
+def releasedTicket (q : Queue) (index : Nat) (sent : List UInt8) : Prop :=
+  index < q.durable ∧ ticketReleases q index = 1 ∧
+  ∃ start cut g, (start, cut, g) ∈ q.receipts ∧ g.origin = q.origin ∧
+    Barriers g ∧ start ≤ index ∧ index < cut ∧ g.visible[index - start]? = some sent
+
+/-- Partition a real push, including detached, failed and cancelled waits.
+An outstanding dependency can be covered by a newer ticket, never by
+a receipt for an earlier occupant of the slot. -/
+theorem ticket_transfer {slot index : Nat} {sent : List UInt8} {q : Queue}
+    (ordered : Receipt.Ordered slot sent index q) :
+    (ticketReleases q index = 0 ∧ q.durable ≤ index ∧ index < q.ids slot ∧
+      ∀ delivered, learned q (index + 1) delivered = none) ∨
+    releasedTicket q index sent := by
+  have reach := ordered.position.1
+  have count := ticket_count reach index
+  by_cases published : index < q.durable
+  · obtain ⟨start, cut, g, mem, origin, bars, lo, hi, bytes⟩ := ordered.published_body published
+    exact Or.inr ⟨published, count.trans (if_pos published), start, cut, g, mem, origin, bars, lo, hi,
+      by rw [bars.2.2]; exact bytes⟩
+  · have recorded : (slot, index + 1) ∈ q.log := by
+      clear count reach published
+      induction ordered with
+      | push q _ _ atPush => simp [atPush]
+      | later _ step ih =>
+        cases step with
+        | decide => exact List.mem_cons_of_mem _ ih
+        | detach | syncOk | syncFails => exact ih
+    have dep := ((reach_inv reach).covers slot (index + 1) recorded).resolve_left published
+    refine Or.inl ⟨count.trans (if_neg published), Nat.le_of_not_lt published, dep, ?_⟩
+    intro delivered
+    have short : ¬ index + 1 ≤ q.durable := published
+    cases failed : q.failed <;>
+      simp [learned, _root_.Logkeeper.Keeper.GroupCommit.waitForTicket, failed, short]
+
+/-- Two actual pushes reuse the slot. Neither disappearance of the first
+slot value nor failure of the worker constitutes release. -/
+theorem reused_slot_control (first second : List UInt8) :
+    ∃ q : Queue, Receipt.Ordered 7 first 0 q ∧ Receipt.Ordered 7 second 1 q ∧
+      q.ids 7 = 2 ∧ q.failed = true ∧ ticketReleases q 0 = 0 ∧ ticketReleases q 1 = 0 := by
+  let a := { Queue.initial with
+    latest := 1
+    ids := _root_.Logkeeper.Keeper.GroupCommit.pushTicket Queue.initial.ids 7 1
+    log := [(7, 1)]
+    pending := [first] }
+  have one : Receipt.Ordered 7 first 0 a := .push Queue.initial .initial rfl rfl
+  let b := { a with
+    latest := 2
+    ids := _root_.Logkeeper.Keeper.GroupCommit.pushTicket a.ids 7 2
+    log := (7, 2) :: a.log
+    pending := a.pending ++ [second] }
+  have two : Receipt.Ordered 7 second 1 b := .push a one.position.1 rfl rfl
+  have both : Receipt.Ordered 7 first 0 b := .later one (.decide a 7 second rfl)
+  let c := { b with frontier := some 2, flight := b.pending, pending := [] }
+  have detach : _root_.Logkeeper.Keeper.DoubleBuffer.Step b c := .detach b rfl rfl (Nat.zero_lt_succ 1)
+  exact ⟨{ c with failed := true }, .later (.later both detach) (.syncFails c 2 rfl),
+    .later (.later two detach) (.syncFails c 2 rfl), rfl, rfl, rfl, rfl⟩
+
 /-- The claimant supplies the original Accepted event through the decoder.
-Its queue push determines the change at the recovered ordinal even when
-the waiter never ran or the queue subsequently failed. Refusal to open remains possible. Replacement covers the whole
-acknowledged packet even if delivery was lost, without releasing its callback. -/
+A release determines the recovered bytes even if the waiter never ran.
+Without release the physical tail remains open. Refusal to open remains possible.
+Replacement covers the acknowledged packet independently of this local ticket. -/
 theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
     {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
@@ -1601,28 +1680,43 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     (extent : frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets) ≤ f.codec.extent)
     (writes : Receipt.Writes q priorTickets initialEnd f.codec f.old)
     (power : PowerLoss f.old f.disk (frameEnd initialEnd (Receipt.bodies q priorTickets) (q.durable - priorTickets)))
-    (released : priorTickets + n + 1 ≤ q.durable)
     (accepted : List UInt8 → List (Nat × BatchSeal D))
     (sent : (fact.seg, batch) ∈ accepted sentBody) :
     let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
     let scan := WalNamespace.openInterval cut images (files ++ [f])
     let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
+    (∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
+      ((∃ t, (states i).installed opener = some t) ∨
+       ((line.prefixAt i).tenure.epochOf expected.segment < claim.epoch ∧
+        expected.lastPos ≤ claim.cover ∧
+        Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
+          claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false))) ∧
+    ((ticketReleases q (priorTickets + n) = 0 ∧ q.durable ≤ priorTickets + n ∧
+      priorTickets + n < q.ids fact.seg ∧
+      ∀ delivered, learned q (priorTickets + n + 1) delivered = none) ∨
+    (releasedTicket q (priorTickets + n) sentBody ∧
+    (∀ (start stop : Nat) (g : Flight), (start, stop, g) ∈ q.receipts → start ≤ priorTickets + n →
+      priorTickets + n < stop → Barriers g → g.generation = f.codec.generation) ∧
     (∀ bytes, opened = some (some bytes) → (fact.seg, batch) ∈ accepted bytes) ∧
     Receipt.reload true none sentBody x opened =
       scan.map (fun _ => some (Receipt.read true x)) ∧
     (∀ recovered, Receipt.reload true none sentBody x opened = some (some recovered) →
       recovered = Receipt.read true x ∧
-      ∀ end_ epoch, Settle.retainedRelease true true epoch epoch end_
-        recovered.atPos recovered.lastPos (.decided .excluded) (some end_) = false) ∧
-    ∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
-      ((∃ t, (states i).installed opener = some t) ∨
-       ((line.prefixAt i).tenure.epochOf expected.segment < claim.epoch ∧
-        expected.lastPos ≤ claim.cover ∧
-        Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
-          claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none = false)) := by
+      ∀ end_ epoch,
+        Settle.retainedRelease true true epoch epoch end_
+          recovered.atPos recovered.lastPos (.decided .excluded) (some end_) = false ∧
+        ∀ reports : List Bool,
+          (Settle.observePacket true (Settle.retainPacket
+            (reports.foldl Settle.retainPacket (Settle.observePacket false [true])) true)).all
+              (fun verified => Settle.retainedRelease verified true epoch epoch end_
+                recovered.atPos recovered.lastPos (.decided .excluded) (some end_)) = false))) := by
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
   let scan := WalNamespace.openInterval cut images (files ++ [f])
   let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
+  refine ⟨line.replacement_claim inj le ev segOf guardAt won, ?_⟩
+  rcases ticket_transfer ordered with pending | published
+  · exact Or.inl pending
+  have released := published.1
   have exactBody := (Receipt.ticket_reload (expected := cut + 1 + files.length)
     f ordered earlier extent writes power released false x).2.1
   have physical : opened = scan.map (fun _ => some sentBody) := by
@@ -1633,7 +1727,12 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
       scan.map (fun _ => some (Receipt.read true x)) := by
     rw [Receipt.reload_completion, physical]
     cases scan <;> simp [Receipt.publication, _root_.Logkeeper.Catalog.Factors.publish]
-  refine ⟨?_, ticket, ?_, line.replacement_claim inj le ev segOf guardAt won⟩
+  refine Or.inr ⟨published, ?_, ?_, ticket, ?_⟩
+  · intro start stop g mem _ hi bars
+    obtain ⟨pinned, groups⟩ := writes.2
+    have named := (groups start stop g mem (by omega)).1
+    rw [bars.1.1.1] at named
+    exact congrArg Prod.fst (Option.some.inj named)
   · intro bytes found
     change opened = some (some bytes) at found
     rw [physical] at found
@@ -1646,6 +1745,11 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     cases h : scan <;> simp [h] at found
     refine ⟨found.symm, ?_⟩
     intro end_ epoch
+    refine ⟨by simp [Settle.retainedRelease], ?_⟩
+    intro reports
+    have restored := Settle.restored_verified reports end_ recovered.atPos recovered.lastPos
+      epoch epoch (.decided .excluded) (some end_)
+    rw [restored.1]
     simp [Settle.retainedRelease]
 
 end Physical
