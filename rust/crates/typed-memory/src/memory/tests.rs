@@ -8152,7 +8152,7 @@ mod structural_epochs {
     use super::*;
     use rtdb_value::{
         domain::{DomainBucket, DomainDecl, DomainName, PartitionValue},
-        epochs::{DomainExpectation, EpochExpectation, EpochRefusal, ObservedEpochs},
+        epochs::{DomainExpectation, EpochChange, EpochExpectation, EpochRefusal, ObservedEpochs},
     };
 
     fn domain(name: &str, partition: Option<&[&str]>) -> DomainDecl {
@@ -8186,6 +8186,18 @@ mod structural_epochs {
         db.check_structural_epochs(version.map(Version), &expect(&domains)).unwrap()
     }
 
+    fn submit_expecting(
+        db: &mut MemoryDatabase, retry: u8, time: u8, ops: Vec<Mutation>, epochs: &EpochExpectation,
+    ) -> Result<SubmitOrder, EpochRefusal> {
+        let request = Submit {
+            fence_lineage: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(retry),
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit_ordered_with_epochs(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)),
+            &reservation::Order::default(), None, None, Some(epochs))
+    }
+
     #[test]
     fn writes_advance_the_domain_their_table_declares_and_never_one_its_name_suggests() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -8214,6 +8226,39 @@ mod structural_epochs {
         let watched = [("grants", Some(alice)), ("grants", Some(row)), ("grants", Some(bystander))];
         assert_eq!(observe(&db, None, &watched).domains, vec![Some(2), Some(2), Some(1)],
             "a reader that found no grant of alice's depends on the value's bucket");
+        let stale = expect(&[("grants", Some(alice), Some(1))]);
+        assert!(matches!(submit_expecting(&mut db, 3, 3, vec![put_in("grants", 2, "bob")], &stale),
+            Err(EpochRefusal::Mismatch(_))));
+        assert_eq!(db.cut().basis.position(), 2);
+        let isolated = expect(&[("grants", Some(bystander), Some(1))]);
+        assert!(matches!(submit_expecting(&mut db, 3, 3, vec![put_in("grants", 2, "bob")], &isolated),
+            Ok(SubmitOrder::Settled(Evidence::Applied { .. }))));
+    }
+
+    #[test]
+    fn a_stale_expectation_applies_nothing_and_an_applied_submit_replays_past_it() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![define("rules", Some(domain("control", None))), define("notes", None)]);
+        let current = expect(&[("control", None, Some(1))]);
+
+        let applied = submit_expecting(&mut db, 20, 2, vec![put_in("notes", 1, "first")], &current).unwrap();
+        let SubmitOrder::Settled(applied @ Evidence::Applied { .. }) = applied else { panic!("a met expectation decides") };
+        apply(&mut db, 3, vec![put_in("rules", 1, "moved")]);
+
+        let Err(EpochRefusal::Mismatch(mismatch)) = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &current)
+            else { panic!("a moved domain refuses a fresh decision") };
+        assert_eq!(mismatch.changed, EpochChange { domains: vec![0], ..EpochChange::default() });
+        assert_eq!(db.cut().basis.position(), 3, "a refused expectation takes no position");
+
+        let replayed = submit_expecting(&mut db, 20, 4, vec![put_in("notes", 1, "first")], &current).unwrap();
+        assert!(matches!(replayed, SubmitOrder::Settled(evidence) if evidence == applied), "the receipt answers before the epochs");
+        let undeclared = expect(&[("program", None, Some(0))]);
+        assert!(matches!(submit_expecting(&mut db, 20, 4, vec![put_in("notes", 1, "first")], &undeclared), Ok(SubmitOrder::Settled(_))));
+        assert!(matches!(submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &undeclared), Err(EpochRefusal::Refused(_))),
+            "a checked domain no table declares has no default");
+
+        let replanned = submit_expecting(&mut db, 21, 4, vec![put_in("notes", 2, "late")], &expect(&[("control", None, Some(2))])).unwrap();
+        assert!(matches!(replanned, SubmitOrder::Settled(Evidence::Applied { .. })), "the refusal recorded no receipt");
     }
 
     #[test]

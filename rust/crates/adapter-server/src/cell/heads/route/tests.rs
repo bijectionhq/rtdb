@@ -587,10 +587,10 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let history = SealHistory::new(store.clone(), "domain".into());
     let anchor = WriterSeal { genesis: first.genesis, seal: Some(old[0]) };
     let page = history.page(&log, HistoryStart::After(anchor.clone()), Lsn(4), 2).await.unwrap();
-    assert_eq!(page.iter().map(|entry| entry.witness.seal.unwrap().last).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
-    assert_eq!(page[1].witness.genesis, second.genesis);
-    let end = history.page(&log, HistoryStart::After(page[1].witness.clone()), Lsn(4), 2).await.unwrap();
-    assert_eq!(end[0].witness.seal.unwrap().last, Lsn(4));
+    assert_eq!(page.iter().map(|entry| entry.witness().seal.unwrap().last).collect::<Vec<_>>(), [Lsn(2), Lsn(3)]);
+    assert_eq!(page[1].witness().genesis, second.genesis);
+    let end = history.page(&log, HistoryStart::After(page[1].witness().clone()), Lsn(4), 2).await.unwrap();
+    assert_eq!(end[0].witness().seal.unwrap().last, Lsn(4));
 
     let mut bad = anchor.clone();
     bad.seal.as_mut().unwrap().chain[0] ^= 1;

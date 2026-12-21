@@ -2920,7 +2920,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_read_checks_the_epochs_persisted_at_its_cut() {
+    async fn structural_epochs_at_read_and_submit_cuts() {
         use std::{
             collections::BTreeMap,
             convert::Infallible,
@@ -3159,7 +3159,11 @@ mod tests {
         let current = expect(None, &[(alice, Some(1))]);
 
         // A put advances the bucket of its row and of its holder alice.
-        let applied = match submitted(&mut client, body(&submit(2, vec![put(b"g1", "alice")]))).await {
+        let guarded = |retry| SubmitRequest {
+            expect_epochs: Some(current.clone()),
+            ..body(&submit(retry, vec![put(b"g1", "alice")]))
+        };
+        let applied = match submitted(&mut client, guarded(2)).await {
             proto::submit_reply::Outcome::Applied(applied) => applied,
             other => panic!("the put applies, got {other:?}"),
         };
@@ -3179,6 +3183,16 @@ mod tests {
         // Bob's bucket is isolated from alice's grant, and a read at the earlier cut checks that cut's epochs.
         let isolated = first_page(client.read(read(None, expect(None, &[(bob, Some(1))]))).await.unwrap()).await;
         assert_eq!(isolated.epochs.unwrap().domains[0].epoch, Some(1));
+        match submitted(&mut client, guarded(2)).await {
+            proto::submit_reply::Outcome::Applied(replayed) => assert_eq!(replayed.cut, applied.cut),
+            other => panic!("expected receipt replay, got {other:?}"),
+        }
+        let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, guarded(3)).await else {
+            panic!("a stale grant bucket must refuse the fresh submit");
+        };
+        let mismatch = mismatch_of(refusal);
+        assert_eq!(mismatch.observed, Some(after));
+        assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed.domains, vec![0]);
         let historical = first_page(client.read(read(Some(before), current)).await.unwrap()).await;
         assert_eq!(historical.witnessed_hi_micros, None);
         assert_eq!(historical.epochs.unwrap().domains[0].epoch, Some(1));
@@ -3498,30 +3512,36 @@ mod tests {
 
     #[tokio::test]
     async fn a_non_transactional_read_holds_no_witness_and_flushed_warm_reads_zero_misses() {
-        use std::convert::Infallible;
-        use std::net::SocketAddr;
-        use std::pin::Pin;
-        use std::task::{Context, Poll};
-        use rtdb_adapter_api::data::v1::{data_client::DataClient, SubmitRequest};
-        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RequestOrigin, RightSet};
+        use std::{
+            collections::BTreeMap,
+            convert::Infallible,
+            future::Future,
+            net::SocketAddr,
+            pin::Pin,
+            task::{Context, Poll},
+        };
         use rtdb_blob::key::ObjectKey;
-        use rtdb_cell::test_support::HostedCell;
-        use rtdb_cell_due::store::DueStore;
-        use rtdb_database::{AttachmentAccess, HostedDatabase};
-        use rtdb_grpc::router::GrpcPathRouter;
         use rtdb_reclaim_ledger::held_answers::HeldAnswers;
+        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, RightSet};
+        use rtdb_cell::seat::Seat;
+        use rtdb_cell_due::due_store::DueStore;
+        use rtdb_database::{
+            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
+            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
+        };
+        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
         use rtdb_typed::{
-            filter::{Compare, Filter, Predicate, ValidSelect},
-            model::{Column, TableDef, TableName, Value as TV},
+            filter::{Column, Compare, Filter, Predicate, ValidSelect},
+            model::{TableDef, TableName, Value as TV},
             query::{Projection, Query, Shape},
             submit::{Mutation, PutRow, Submit},
         };
         use rtdb_value::{coord::LogId, timestamp::Timestamp};
+        use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
         use tower::Service;
-        use crate::admission::AdmissionLayer;
-        use crate::catalog::local::{AttachmentGeneration, LocalAttachment, LocalCatalog};
-        use crate::seat::Seat;
+        use uuid::Uuid;
+        use crate::cell::test_support::hosted_cell::HostedCell;
 
         struct OneAttachment {
             name: String,
@@ -3531,8 +3551,10 @@ mod tests {
         }
         impl LocalAttachment for OneAttachment {
             fn name(&self) -> &str { &self.name }
-            fn generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
-            fn cancellation(&self) -> CancellationToken { self.cancellation.clone() }
+            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
+            fn cancel(&self) { self.cancellation.cancel(); }
+        }
+        impl ServingAttachment for OneAttachment {
             fn placed(&self) -> &HostedDatabase { &self.placed }
         }
 
@@ -3722,7 +3744,7 @@ mod tests {
         assert_eq!(held_after_default.len(), 1);
 
         // 3. Flush both sys.definitions and app.items, warm once, then verify warm reads do ZERO BufferPool misses and ZERO new held witnesses.
-        assert!(direct.finish_block().await.unwrap());
+        assert!(direct.health().finish_block().await.unwrap());
         let warm_seed = client.read(Request::new(proto::ReadRequest {
             database: "itemsdb".into(),
             database_id: Some(to_wire(db_id)),

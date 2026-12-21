@@ -99,27 +99,42 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
     ) -> SubmitOrder {
+        self.submit_ordered_with_epochs(request, principal, visibility, time, order, cover, lease, None)
+            .expect("an unconditional decision cannot refuse an epoch")
+    }
+
+    /// The exclusive ordering owner checks a fresh decision before spending a reservation or judging any guard.
+    pub fn submit_ordered_with_epochs(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
+        epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+    ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
         if self.check_fault("submit").is_err() {
-            return SubmitOrder::Refused(Refusal::EvidenceUnavailable);
+            return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
         }
         let route = self.retry_route(principal, &request.retry_key, None);
         if rtdb_effects::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
             let recheck = self.retry_route(principal, &request.retry_key, None);
             debug_assert_eq!(route, recheck);
         }
-        let turn = match route {
-            RetryRoute::Expired => return SubmitOrder::Refused(Refusal::KeyExpired),
-            RetryRoute::Retained => return self.replay_ordered(request, principal, visibility, cover),
-            RetryRoute::Fresh => match self.reservations.admit(self.id, principal, order.attempt, time) {
-                Ok(turn) => turn,
-                Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
-            },
+        match route {
+            RetryRoute::Expired => return Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
+            RetryRoute::Retained => return Ok(self.replay_ordered(request, principal, visibility, cover)),
+            RetryRoute::Fresh => {}
+        }
+        if let Some(expected) = epochs {
+            let independent = self.erasures.lock().expect("memory erase ledger").independent(DatabaseId(self.id));
+            self.state.epochs.require(expected, independent)?;
+        }
+        let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
+            Ok(turn) => turn,
+            Err(refusal) => return Ok(SubmitOrder::ReservationRefused(refusal)),
         };
         let decided = self.decide_ordered(request, principal, visibility, time, turn, cover, lease);
         if !matches!(&decided, Ok(OrderedDecision::Deferred { .. })) {
             self.reservations.finish(turn);
         }
-        match decided {
+        Ok(match decided {
             Ok(OrderedDecision::RecordedRefusal { head, cause }) => SubmitOrder::RecordedRefusal { head, cause },
             Ok(OrderedDecision::Settled(evidence)) => SubmitOrder::Settled(evidence),
             Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
@@ -130,7 +145,7 @@ impl MemoryDatabase {
                 ),
             },
             Err(refusal) => SubmitOrder::Refused(refusal),
-        }
+        })
     }
 
     fn require_submit_scope(&self, request: &Submit, visibility: &DecisionVisibility) -> Result<(), Refusal> {

@@ -278,6 +278,8 @@ pub struct SubmitOrder {
     pub custody_edep: Option<u64>,
     pub client_admission_tag: Option<ClientAdmissionTag>,
     pub generation_lease: Option<GenerationLease>,
+    /// The structural epochs a fresh decision requires.
+    pub epochs: Option<rtdb_tx::adapter::EpochExpectation>,
 }
 
 impl DecodedSubmit {
@@ -285,6 +287,7 @@ impl DecodedSubmit {
         let frame = submit(request, wire_bytes)?;
         let seal = request.seal_evidence();
         let custody_edep = request.custody_edep;
+        let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes),
             turn: dedicated_turn(request.dedicated_turn.as_ref()),
@@ -295,6 +298,7 @@ impl DecodedSubmit {
             custody_edep,
             client_admission_tag: frame.client_admission_tag,
             generation_lease: frame.generation_lease,
+            epochs,
         });
         Ok(Self { database: frame.database, seal, order })
     }

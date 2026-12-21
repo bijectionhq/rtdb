@@ -361,8 +361,8 @@ message SubmitRequest {
   // Required exactly when a branch carries a fence write; every fence write acts in that lineage of the
   // authenticated actor (see SwapFenceLineageReply.namespace).
   optional string fence_lineage = 34;
-  reserved 35;
-  reserved "expect_epochs";
+  // Checked at the deciding head after retained receipt lookup.
+  EpochExpectation expect_epochs = 35;
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
   RetryKey retry_identity = 36;
 }

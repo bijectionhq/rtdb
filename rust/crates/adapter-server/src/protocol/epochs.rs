@@ -1,5 +1,5 @@
-//! The structural epoch envelope of a typed read: the caller's `expect_epochs`, the epochs a hit observed and the
-//! `EpochMismatch` refusal a miss answers (spec/read.allium).
+//! The structural epoch envelope of a typed read or submit: the caller's `expect_epochs`, the epochs a hit observed and
+//! the `EpochMismatch` refusal a miss answers (spec/read.allium, spec/transaction.allium).
 
 use rtdb_adapter_api::typed::epochs as wire;
 use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, ObservedEpochs};

@@ -2349,6 +2349,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn structural_epoch_refusal_leaves_the_key_fresh() {
+        use rtdb_tx::adapter::{EpochExpectation, EpochMismatch, FreshPremises};
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let generation = writer.seat.phase.serving().unwrap().pipeline.generation();
+        let (first, _) = work(put(1, 1, "same"), epoch, generation);
+        let stale = EpochExpectation::new(Some(u64::MAX), None, vec![]).unwrap();
+        let premises = |epochs| FreshPremises { generation: Some(generation), epochs: Some(epochs) };
+        let error = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale))
+            .await.err().unwrap();
+        let mismatch = EpochMismatch::of_anomaly(&error).unwrap();
+        assert!(mismatch.changed.catalog);
+        let fresh = EpochExpectation::new(Some(mismatch.observed.catalog), None, vec![]).unwrap();
+        let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&fresh)).await.unwrap().receipt;
+        let replay = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch }, premises(&stale)).await.unwrap().receipt;
+        assert_eq!(receipt.basis, replay.basis);
+    }
+
+    #[tokio::test]
     async fn only_the_original_at_the_waiters_offset_can_answer_publication() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2358,7 +2379,7 @@ mod tests {
         let (first, _) = work(put(1, 1, "same"), epoch, generation);
         let (other, _) = work(put(2, 1, "same"), epoch, generation);
         let receipt = writer.apply_serial_transaction(&first.request, TransactionOrder::Bound { epoch },
-            rtdb_tx::adapter::FreshPremises { generation: Some(generation) }).await.unwrap().receipt;
+            rtdb_tx::adapter::FreshPremises { generation: Some(generation), epochs: None }).await.unwrap().receipt;
         let at = writer.state().stream.lsn(receipt.basis.version()).unwrap();
         let key = first.key();
         assert_eq!(applied_receipt(&writer, &key.key, at, Some(receipt.clone())).unwrap(), receipt);
@@ -2438,7 +2459,7 @@ mod tests {
         let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let pipeline = &writer.seat.phase.writer().unwrap().pipeline;
         let old_basis = pipeline.generation();
-        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis) })
+        let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, rtdb_tx::adapter::FreshPremises { generation: Some(old_basis), ..rtdb_tx::adapter::FreshPremises::NONE })
             .await.unwrap().receipt;
         let pipeline = &mut writer.seat.phase.writer_mut().unwrap().pipeline;
         pipeline.next_generation();

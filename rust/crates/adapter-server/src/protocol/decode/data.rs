@@ -1706,9 +1706,10 @@ mod tests {
                 ..Default::default()
             }),
             shape: Some(proto::query::Shape::CountContributors(proto::query::CountContributors {
-                witness: Bytes::from_static(b"witness"),
-                limit: 10,
-                after: None,
+                handle: Bytes::from_static(b"witness"),
+                answer_recipe: Bytes::from_static(b"recipe"),
+                columns: vec!["source".into()],
+                offset: 0,
             })),
             ..Default::default()
         };

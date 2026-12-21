@@ -1224,6 +1224,7 @@ impl WriteCall {
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> Outcome<SubmitResult> {
         let basis_generation = order.basis;
+        let expected_epochs = order.epochs;
         let mut transaction = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
@@ -1264,6 +1265,7 @@ impl WriteCall {
             fence_actor,
             decided: Some(decided),
             span,
+            epochs: expected_epochs.clone(),
         };
         let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
@@ -1280,10 +1282,17 @@ impl WriteCall {
         use crate::protocol::status::{indeterminate_submit, reason_for_anomaly};
         let (receipt, exact) = match result {
             Ok(answer) => answer,
-            Err(error) if error.prior_use_unknown() => {
-                return Ok(indeterminate_submit(reason_for_anomaly(&error)));
+            Err(error) => {
+                if error.prior_use_unknown() {
+                    return Ok(indeterminate_submit(reason_for_anomaly(&error)));
+                }
+                if let Some((expected, mismatch)) = expected_epochs.as_ref()
+                    .zip(rtdb_tx::adapter::EpochMismatch::of_anomaly(&error))
+                {
+                    return Err(crate::protocol::epochs::mismatch_reason(expected, &mismatch, None, false));
+                }
+                return Err(refusal_of(&error));
             }
-            Err(error) => return Err(refusal_of(&error)),
         };
         // Failure to disclose an ordered receipt cannot justify refusing a pin
         // or stamping a new refusal at the current head.

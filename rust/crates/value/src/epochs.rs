@@ -1,6 +1,6 @@
 //! The structural epochs a database answers and checks (spec/writer.allium `StructuralEpochs`): the intrinsic catalog and
 //! erasure epochs, one epoch per declared dependency domain ([`crate::domain`]), the changes that advance them and the
-//! expectations a reader states over them. The persisted fold and the in-memory engine advance and check these same
+//! expectations a reader or writer states over them. The persisted fold and the in-memory engine advance and check these same
 //! values; each keeps them at its retained cuts in its own way.
 //!
 //! They are RTDB's one freshness primitive: no committed position or request header stands in for an epoch. Each
@@ -177,6 +177,26 @@ impl StructuralEpochs {
             None if known.len() >= MAX_DOMAINS => Err(refuse(format!("A database declares at most {MAX_DOMAINS} dependency domains"))),
             _ => Ok(()),
         }
+    }
+
+    /// A commit needs the observation only on refusal. The hit path touches only the bounded
+    /// requested coordinates, without constructing an observation or inspecting any rows.
+    pub fn require(&self, expected: &EpochExpectation, complete_erasure: bool) -> Result<(), EpochRefusal> {
+        expected.require_complete_erasure(complete_erasure)?;
+        if expected.catalog.is_none_or(|epoch| self.catalog == epoch)
+            && expected.erasure.is_none_or(|epoch| self.erasure == epoch)
+            && expected.domains.iter().all(|entry| {
+                let Some(domain) = self.domain(&entry.domain) else { return entry.epoch.is_none() };
+                let observed = match entry.bucket {
+                    Some(bucket) => domain.bucket(bucket),
+                    None => domain.whole(),
+                };
+                observed.is_some_and(|epoch| entry.epoch.is_none_or(|want| want == epoch))
+            })
+        {
+            return Ok(());
+        }
+        self.check(expected, complete_erasure).map(drop)
     }
 
     /// Checks `expected` against these epochs. A checked entry must name a domain declared here, and every entry must
@@ -372,11 +392,56 @@ pub enum EpochRefusal {
     Mismatch(EpochMismatch),
 }
 
+impl EpochRefusal {
+    pub fn into_anomaly(self) -> Anomaly {
+        match self {
+            Self::Refused(anomaly) => anomaly,
+            Self::Mismatch(mismatch) => mismatch.into_anomaly(),
+        }
+    }
+}
+
 /// An expectation that differed from the epochs in force: what it observed, and what differed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EpochMismatch {
     pub observed: ObservedEpochs,
     pub changed: EpochChange,
+}
+
+const MISMATCH_CONTEXT: &str = "structural_epochs_mismatch";
+
+impl EpochMismatch {
+    /// The refusal of a fresh write decision whose expectation differed: it is not applied, and carries this mismatch.
+    pub fn into_anomaly(self) -> Anomaly {
+        let Self { observed, changed } = self;
+        Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_MOVED, "The structural epochs differ from the expectation")
+            .with_context(MISMATCH_CONTEXT, serde_json::json!({
+                "catalog": observed.catalog, "erasure": observed.erasure, "domains": observed.domains,
+                "changed_catalog": changed.catalog, "changed_erasure": changed.erasure, "changed_domains": changed.domains,
+            }))
+    }
+
+    /// The mismatch [`EpochMismatch::into_anomaly`] carried, when `error` is that refusal.
+    pub fn of_anomaly(error: &Anomaly) -> Option<Self> {
+        if error.code != crate::errors::STRUCTURAL_EPOCHS_MOVED {
+            return None;
+        }
+        let carried = error.context.get(MISMATCH_CONTEXT)?;
+        // A JSON null is an epoch not observed.
+        let optional = |value: &serde_json::Value| if value.is_null() { Some(None) } else { value.as_u64().map(Some) };
+        let observed = ObservedEpochs {
+            catalog: carried.get("catalog")?.as_u64()?,
+            erasure: optional(carried.get("erasure")?)?,
+            domains: carried.get("domains")?.as_array()?.iter().map(optional).collect::<Option<Vec<_>>>()?,
+        };
+        let changed = EpochChange {
+            catalog: carried.get("changed_catalog")?.as_bool()?,
+            erasure: carried.get("changed_erasure")?.as_bool()?,
+            domains: carried.get("changed_domains")?.as_array()?.iter()
+                .map(|index| index.as_u64().and_then(|index| u32::try_from(index).ok())).collect::<Option<Vec<_>>>()?,
+        };
+        Some(Self { observed, changed })
+    }
 }
 
 #[cfg(test)]
@@ -407,6 +472,7 @@ mod tests {
         let stale = EpochExpectation::new(Some(0), Some(0), vec![entry("grants", Some(alice), Some(0)), entry("control", None, Some(1))]).unwrap();
         let Err(EpochRefusal::Mismatch(mismatch)) = epochs.check(&stale, true) else { panic!("a stale expectation mismatches") };
         assert_eq!(mismatch.changed, EpochChange { catalog: true, erasure: false, domains: vec![0] });
+        assert_eq!(EpochMismatch::of_anomaly(&mismatch.clone().into_anomaly()), Some(mismatch));
 
         for unsupported in [entry("program", None, Some(0)), entry("grants", None, Some(0)), entry("control", Some(alice), None)] {
             let expected = EpochExpectation::new(None, None, vec![unsupported]).unwrap();
