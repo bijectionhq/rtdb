@@ -1,7 +1,14 @@
-use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
+use crate::error::{Anomaly, Result};
 use crate::instant_text::Instant;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
+
+mod key;
+pub use key::{TransactionKey, TxId};
+
+impl fmt::Display for TxId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }
+}
 
 macro_rules! position {
     ($($name:ident: $primitive:ty),+ $(,)?) => { $(
@@ -13,7 +20,7 @@ macro_rules! position {
     )+ };
 }
 
-position!(TxId: i64, ReplicaPosition: i64,
+position!(ReplicaPosition: i64,
     StorageEpoch: i32, StorageVersion: i32);
 
 const OFFSET_LIMIT: i64 = 1_i64 << 48;
@@ -113,9 +120,6 @@ impl PhysicalObjectPublication {
         }
     }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
 impl TransactionKey {
     /// Compare keys already authenticated in the same history and partition.
