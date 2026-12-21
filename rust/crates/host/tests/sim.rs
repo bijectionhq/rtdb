@@ -19,7 +19,7 @@ mod shrink;
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU32,
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 
@@ -30,6 +30,7 @@ use logkeeper_contract::effects::{Skew, Skewed, WallClock, WallTime};
 use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
 use rtdb_host::{
     assemble::assemble,
+    config::NodeConfiguration,
     driver::HostExit,
     handle::HostHandle,
     memory::MEMORY_CELL,
@@ -50,14 +51,40 @@ use rtdb_value::{
 };
 use support::CellMedia;
 
-fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
-    let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
+/// Parse the engine defaults once. An explicit nodeId keeps the initializer off the
+/// thread entropy stream. Each process still draws exactly one UUID, even on a hit.
+fn engine_configuration() -> NodeConfiguration {
+    static ENGINE: OnceLock<NodeConfiguration> = OnceLock::new();
+    let mut configuration = ENGINE.get_or_init(|| {
+        let yaml = rtdb_host::config::yaml::parse_yaml("nodeId: simulation\ncompactor: {threads: 0}").unwrap();
+        let mut configuration = NodeConfiguration::from_engine(yaml, std::time::UNIX_EPOCH).unwrap();
+        configuration.pgwire = None;
+        configuration.grpc = None;
+        configuration
+    }).clone();
+    let id = uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes());
+    configuration.node_id = id.to_string()[..8].to_owned();
+    configuration
+}
+
+#[test]
+fn cached_engine_preserves_process_ids_and_following_entropy() {
+    fn sample(build: impl Fn() -> NodeConfiguration) -> (String, String, [u8; 16]) {
+        let runtime = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+        runtime.block_on(async {
+            (build().node_id, build().node_id, rtdb_effects::entropy::random_uuid_bytes())
+        })
+    }
+    let fresh = sample(|| NodeConfiguration::from_engine(
         rtdb_host::config::yaml::parse_yaml("compactor: {threads: 0}").unwrap(),
         std::time::UNIX_EPOCH,
-    )
-    .unwrap();
-    configuration.pgwire = None;
-    configuration.grpc = None;
+    ).unwrap());
+    assert_eq!(sample(engine_configuration), fresh);
+    assert_eq!(sample(engine_configuration), fresh);
+}
+
+fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> ProcessSpec {
+    let configuration = engine_configuration();
     let allocation_limit_bytes = 256 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
     ProcessSpec {
@@ -480,13 +507,7 @@ fn sim_auth() -> AuthConfig {
 }
 
 fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
-    let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("compactor: {threads: 0}").unwrap(),
-        std::time::UNIX_EPOCH,
-    )
-    .unwrap();
-    configuration.pgwire = None;
-    configuration.grpc = None;
+    let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
     let allocation_limit_bytes = 256 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
@@ -519,13 +540,7 @@ fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) ->
 }
 
 fn sim_follower_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
-    let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("compactor: {threads: 0}").unwrap(),
-        std::time::UNIX_EPOCH,
-    )
-    .unwrap();
-    configuration.pgwire = None;
-    configuration.grpc = None;
+    let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
     let allocation_limit_bytes = 256 << 20;
     let memory = configuration.execution_memory(allocation_limit_bytes).unwrap();
@@ -548,13 +563,7 @@ fn sim_follower_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str
 }
 
 fn sim_worker_spec(zone: &str) -> ProcessSpec {
-    let mut configuration = rtdb_host::config::NodeConfiguration::from_engine(
-        rtdb_host::config::yaml::parse_yaml("compactor: {threads: 0}").unwrap(),
-        std::time::UNIX_EPOCH,
-    )
-    .unwrap();
-    configuration.pgwire = None;
-    configuration.grpc = None;
+    let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
     let memory = configuration.execution_memory(128 << 20).unwrap();
     ProcessSpec {
@@ -579,7 +588,19 @@ fn sim_clock_bounds() -> logkeeper_contract::ClockBounds {
 }
 
 fn sim_control_spec(seed: u64) -> ProcessSpec {
-    let db = Db(uuid::Uuid::from_u128(0x51A0_0000_0000 + u128::from(seed)));
+    use rtdb_cell::lifecycle::desk::{GenesisCreator, GenesisDatabase};
+    const BASE: u128 = 0x51A0_0000_0000;
+    static GENESIS: OnceLock<GenesisDatabase> = OnceLock::new();
+    let mut database = GENESIS.get_or_init(|| GenesisDatabase {
+        access: GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
+        name: rtdb_cell_records::name::DatabaseName::parse("simdb").unwrap(),
+        database_id: Db(uuid::Uuid::from_u128(BASE)),
+        pool: Pool::new("pool-a"),
+        stale_work_bound_micros: None,
+        tenant_grants: None,
+        explicit_ceilings: Default::default(),
+    }).clone();
+    database.database_id = Db(uuid::Uuid::from_u128(BASE + u128::from(seed)));
     ProcessSpec {
         probe: None,
         role: Role::Control(ControlSections {
@@ -588,15 +609,7 @@ fn sim_control_spec(seed: u64) -> ProcessSpec {
             advertise_host: None,
             home_account: None,
             assignment_root: None,
-            genesis_databases: vec![rtdb_cell::lifecycle::desk::GenesisDatabase {
-                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_account(rtdb_auth::ROOT_USERNAME, rtdb_domain::tenant::AccountIncarnation::ROOT),
-                name: rtdb_cell_records::name::DatabaseName::parse("simdb").unwrap(),
-                database_id: db,
-                pool: Pool::new("pool-a"),
-                stale_work_bound_micros: None,
-                tenant_grants: None,
-                explicit_ceilings: Default::default(),
-            }],
+            genesis_databases: vec![database],
             clock_bounds: sim_clock_bounds(),
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             configured_access: sim_auth(),

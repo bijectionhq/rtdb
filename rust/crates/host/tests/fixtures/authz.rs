@@ -20,7 +20,23 @@ pub async fn configured_principal(user: &str, mut grants: BTreeMap<String, Polic
         rules: vec![MethodRule::any(Method::Password)],
         grants: [(user.to_owned(), grants)].into(),
     }, Arc::clone(memory), rtdb_effects::system::monotonic(), None).await.unwrap();
-    auth.verify_password(user, "fixture-password").await.unwrap()
+    // Only the fixed local fixture account has a process-wide password proof.
+    // Open admission on every seed for its entropy draw and apply the caller's own grants and budget.
+    if user == "rtdb" && rtdb_effects::entropy::is_deterministic_thread() {
+        static PROOF: std::sync::OnceLock<rtdb_auth::ProvedAccount> = std::sync::OnceLock::new();
+        // Concurrent cold misses run independently. A cache miss must neither wait on
+        // another paused runtime nor consume a cooperative turn from this seed.
+        let proof = match PROOF.get() {
+            Some(proof) => proof,
+            None => {
+                let proof = tokio::task::unconstrained(auth.prove_password(user, "fixture-password")).await.unwrap();
+                PROOF.get_or_init(|| proof)
+            }
+        };
+        auth.configured(proof.clone()).unwrap()
+    } else {
+        auth.verify_password(user, "fixture-password").await.unwrap()
+    }
 }
 
 pub fn catalog_authentication() -> AuthConfig {

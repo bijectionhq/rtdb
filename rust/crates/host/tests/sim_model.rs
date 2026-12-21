@@ -81,6 +81,32 @@ const ACCOUNTS: i64 = 4;
 const OPENING_BALANCE: i64 = 100;
 const VALID_FOREVER: &str = "TIMESTAMP '2200-01-01T00:00:00Z'";
 
+/// Seed-independent inputs only. PreparedSql owns a mutable plan and a node budget,
+/// so each world binds these templates locally and opens a fresh snapshot on every read.
+struct ModelSql {
+    accounts: String,
+    history: String,
+    docs_at: String,
+    balance_at: String,
+    search: [String; KEYS as usize],
+}
+
+fn model_sql() -> &'static ModelSql {
+    static SQL: OnceLock<ModelSql> = OnceLock::new();
+    SQL.get_or_init(|| ModelSql {
+        accounts: format!(
+            "INSERT INTO acct RECORDS {}",
+            (1..=ACCOUNTS).map(|id| format!("{{_id: {id}, bal: {OPENING_BALANCE}}}")).collect::<Vec<_>>().join(", ")
+        ),
+        history: format!(
+            "SELECT _id, val, n, _system_from, _system_to FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF {VALID_FOREVER}"
+        ),
+        docs_at: format!("SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"),
+        balance_at: format!("SELECT bal FROM acct FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"),
+        search: std::array::from_fn(|i| format!("SELECT _id FROM docs WHERE MATCH(body, 'tok{}') ORDER BY _id", i + 1)),
+    })
+}
+
 struct CatalogFixtures;
 impl CatalogMetrics for CatalogFixtures {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
@@ -291,7 +317,7 @@ struct World {
     check_writer: tokio::sync::Notify,
     seed: u64,
     /// Prepared reads belong to this node. Every execution opens a fresh snapshot, including after failover.
-    reads: Mutex<BTreeMap<String, rtdb_session::PreparedSql>>,
+    reads: Mutex<BTreeMap<&'static str, rtdb_session::PreparedSql>>,
     /// The keyrings the storage oracles have met, and their judgement so far.
     keyrings: Mutex<(BTreeSet<rtdb_keys::names::KeyringId>, storage_law::KeyringWatch)>,
     /// The deadlines the time oracle armed on the first witness, and the witness accumulated since.
@@ -321,7 +347,7 @@ impl World {
         Ok(session)
     }
 
-    async fn rows(&self, sql: &str, at: Option<i64>) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
+    async fn rows(&self, sql: &'static str, at: Option<i64>) -> std::result::Result<Vec<Vec<Value>>, Anomaly> {
         let mut session = self.session().await?;
         let context = session.query_context().await?;
         let arguments: Vec<_> = at.into_iter().map(|value| Value::Timestamp {
@@ -339,7 +365,7 @@ impl World {
                     ..Default::default()
                 };
                 let statement = rtdb_session::PreparedSql::prepare_with_cache(sql, &context, options, session.shared_plans())?;
-                reads.insert(sql.to_owned(), statement.clone());
+                reads.insert(sql, statement.clone());
                 statement
             }
         };
@@ -363,7 +389,7 @@ impl World {
     }
 
     /// Reads `sql`, retrying only while the database is between writers.
-    async fn read(&self, sql: &str, at: Option<i64>) -> Vec<Vec<Value>> {
+    async fn read(&self, sql: &'static str, at: Option<i64>) -> Vec<Vec<Value>> {
         let mut last = None;
         // Preserve the roughly 19s recovery window as retries spread out.
         const ATTEMPTS: u64 = 27;
@@ -480,11 +506,8 @@ impl World {
     }
 
     async fn history(&self) -> Vec<Version> {
-        let sql = format!(
-            "SELECT _id, val, n, _system_from, _system_to FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF {VALID_FOREVER}"
-        );
         let mut versions: Vec<Version> = self
-            .read(&sql, None)
+            .read(&model_sql().history, None)
             .await
             .iter()
             .map(|row| Version {
@@ -499,13 +522,11 @@ impl World {
 
     async fn rows_at(&self, at: Option<i64>) -> Vec<Row> {
         let sql = match at {
-            None => "SELECT _id, val, n FROM docs".to_owned(),
-            Some(_) => format!(
-                "SELECT _id, val, n FROM docs FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"
-            ),
+            None => "SELECT _id, val, n FROM docs",
+            Some(_) => model_sql().docs_at.as_str(),
         };
         let mut rows: Vec<Row> = self
-            .read(&sql, at)
+            .read(sql, at)
             .await
             .iter()
             .map(|row| Row { id: int(&row[0]), val: text(&row[1]), n: int(&row[2]) })
@@ -523,10 +544,9 @@ impl World {
             .collect()
     }
 
-    async fn search_hits(&self, token: &str) -> Vec<i64> {
+    async fn search_hits(&self, sql: &'static str) -> Vec<i64> {
         self.sync_keeper_clock();
-        let sql = format!("SELECT _id FROM docs WHERE MATCH(body, '{token}') ORDER BY _id");
-        self.read(&sql, None).await.iter().map(|row| int(&row[0])).collect()
+        self.read(sql, None).await.iter().map(|row| int(&row[0])).collect()
     }
 
     async fn compact_traced(&self, label: &str) {
@@ -871,12 +891,10 @@ impl World {
     async fn balance_at(&self, at: Option<i64>) -> i64 {
         self.sync_keeper_clock();
         let sql = match at {
-            None => "SELECT bal FROM acct".to_owned(),
-            Some(_) => format!(
-                "SELECT bal FROM acct FOR SYSTEM_TIME AS OF $1 FOR VALID_TIME AS OF {VALID_FOREVER}"
-            ),
+            None => "SELECT bal FROM acct",
+            Some(_) => model_sql().balance_at.as_str(),
         };
-        self.read(&sql, at).await.iter().map(|row| int(&row[0])).sum()
+        self.read(sql, at).await.iter().map(|row| int(&row[0])).sum()
     }
 }
 
@@ -1024,22 +1042,16 @@ fn next_op(rng: &mut Rng, actor: &str, seq: u64, plan: &Plan) -> Op {
 
 async fn setup(world: &World, journal: &Mutex<Journal>) {
     let ddl = [
-        ("ordered-index", "CREATE INDEX docs_n ON docs (n, _id)".to_owned()),
-        ("search-index", "CREATE SEARCH INDEX docs_body ON docs (body)".to_owned()),
-        (
-            "acct-seed",
-            format!(
-                "INSERT INTO acct RECORDS {}",
-                (1..=ACCOUNTS).map(|id| format!("{{_id: {id}, bal: {OPENING_BALANCE}}}")).collect::<Vec<_>>().join(", ")
-            ),
-        ),
+        ("ordered-index", "CREATE INDEX docs_n ON docs (n, _id)"),
+        ("search-index", "CREATE SEARCH INDEX docs_body ON docs (body)"),
+        ("acct-seed", model_sql().accounts.as_str()),
     ];
     for (label, sql) in ddl {
         world.sync_keeper_clock();
         let mut session = world.session().await.unwrap();
         let result = session
             .state_mut()
-            .execute_tx(vec![TxOp::Sql { sql: sql.clone(), args: None }], AutonomousTxOptions::default())
+            .execute_tx(vec![TxOp::Sql { sql: sql.to_owned(), args: None }], AutonomousTxOptions::default())
             .await
             .unwrap_or_else(|error| panic!("seed {}: setup `{sql}` failed: {error:?}", world.seed));
         assert!(result.committed(), "seed {}: setup `{sql}` aborted: {:?}", world.seed, result.error());
@@ -1219,8 +1231,8 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
 
     // Search index agreement: every live key matches its token, and no deleted/erased key matches.
     let live_ids: BTreeSet<i64> = open.iter().map(|row| row.id).collect();
-    for key in 1..=KEYS {
-        let hits = world.search_hits(&format!("tok{key}")).await;
+    for (key, sql) in (1..=KEYS).zip(&model_sql().search) {
+        let hits = world.search_hits(sql).await;
         let expected_hits: Vec<i64> = if live_ids.contains(&key) { vec![key] } else { Vec::new() };
         assert_eq!(
             hits, expected_hits,
@@ -1283,7 +1295,7 @@ async fn final_checks(world: &World, journal: &Mutex<Journal>, phase: &str) {
 async fn verify_cold_parquet_corruption_controls(
     world: &World,
     table: &str,
-    valid_time_sql: &str,
+    valid_time_sql: &'static str,
 ) -> usize {
     let clean_rows = world.rows(valid_time_sql, None).await.unwrap_or_else(|err| {
         panic!(
@@ -1813,6 +1825,20 @@ fn configured_seeds() -> Vec<u64> {
             .collect();
     }
     seeds
+}
+
+#[test]
+fn shared_fixture_proof_keeps_grants_and_entropy_seed_local() {
+    fn sample() -> [u8; 16] {
+        sim_effects(7).block_on(async {
+            let eraser = placed::eraser().await;
+            let writer = placed::principal().await;
+            assert!(eraser.rights_on(DB).contains(rtdb_auth::Right::Erase));
+            assert!(!writer.rights_on(DB).contains(rtdb_auth::Right::Erase));
+            rtdb_effects::entropy::random_uuid_bytes()
+        })
+    }
+    assert_eq!(sample(), sample());
 }
 
 #[test]
