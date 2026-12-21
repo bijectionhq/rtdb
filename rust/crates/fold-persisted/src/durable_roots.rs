@@ -436,17 +436,21 @@ impl RootObject {
 
     /// The root this object holds, decoded, with its basis.
     pub fn image(&self) -> Result<ColdImage> {
-        let image = ColdImage::of(&ColdRoot::decode(&self.root)?, self.basis.clone())?;
+        self.checked_root().map(|(image, _)| image)
+    }
+
+    fn checked_root(&self) -> Result<(ColdImage, ColdRoot)> {
+        let root = ColdRoot::decode(&self.root)?;
+        let image = ColdImage::of(&root, self.basis.clone())?;
         if image.root != self.root {
             return Err(malformed("a stored root is not its canonical encoding"));
         }
-        Ok(image)
+        Ok((image, root))
     }
 
     /// Check the outer object (including the basis) before exposing its inner reference.
     pub fn stored(db: Uuid, key: &ObjectKey, bytes: &[u8]) -> Result<ColdImage> {
-        let image = Self::decode(bytes)?.image()?;
-        let root = image.decode()?;
+        let (image, root) = Self::decode(bytes)?.checked_root()?;
         if Some(root.object_position()) != root_key_position(db, key) {
             return Err(malformed("a root object is named for another database or position"));
         }
@@ -2221,6 +2225,10 @@ pub(crate) mod tests {
             let bytes = image.object().encode().unwrap();
             let key = root_key(db, Lsn(7), 1, &bytes).unwrap();
             let other = Uuid::from_u128(2);
+            assert_eq!(RootObject::stored(db, &key, &bytes).unwrap(), image);
+            let truncated = &bytes[..bytes.len() - 1];
+            let short_key = root_key(db, Lsn(7), 1, truncated).unwrap();
+            assert!(RootObject::stored(db, &short_key, truncated).is_err());
             let copied = root_key(other, Lsn(7), 1, &bytes).unwrap();
             assert!(RootObject::stored(other, &copied, &bytes).is_err());
             let mut unbacked = image.clone();
