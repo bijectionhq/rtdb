@@ -18,8 +18,6 @@ pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evide
 
 pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) request: &'a GuardedWrite,
-    pub(in crate::transact) principal: &'a [u8; 32],
-    pub(in crate::transact) submit: &'a adapter::Submit,
     pub(in crate::transact) stored: Option<&'a crate::transact::receipts::Retained<StoredReceipt>>,
     pub(in crate::transact) position: u64,
     /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
@@ -44,8 +42,10 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, census_moment, witnessed_lower, witnessed_upper, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
+    let AdapterResolve { request, stored, position, time, census_moment, witnessed_lower, witnessed_upper, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let principal = &adapter.principal;
+    let submit = &adapter.submit;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
     }
@@ -66,7 +66,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     request.require_reaction_admission()?;
     if let Some(firing) = firing {
-        return Ok(sources_retired(view, request, adapter, submit, position, time, census_moment, now, input.canonical_request, firing));
+        return Ok(sources_retired(view, request, adapter, position, time, census_moment, now, input.canonical_request, firing));
     }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
@@ -144,8 +144,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Some(Version(position)), adapter.work.as_ref(), adapter.generation_lease.as_ref().and_then(|lease| lease.at(census_moment?)),
             || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
             Err(Refusal::ArmObservationsUnread(branch)) => {
-                predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
-                predecessor.observed_arm = Some(branch);
+                predecessor.read_arm(adapter, branch, assigned, answer_replays)?;
             }
             Err(Refusal::BindingUnread { binding, carrier }) =>
                 predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
@@ -345,11 +344,11 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
 /// the typed Submit's own (key and ordered fingerprint), so an exact retry replays it and any other body conflicts.
 #[allow(clippy::too_many_arguments)]
 fn sources_retired(
-    view: &View<'_>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, submit: &adapter::Submit, position: u64,
+    view: &View<'_>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, position: u64,
     time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
     firing: &super::super::FiringRefusal,
 ) -> Decision {
-    let fingerprint = match crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()) {
+    let fingerprint = match crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()) {
         Ok(fingerprint) => fingerprint,
         Err(refusal) => return Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))),
     };

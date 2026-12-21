@@ -50,9 +50,9 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     // A typed submission on a table placed by its key's place is decided at the place's owner, and its receipt is anchored
     // there (SHARD-v2): an adapter request names the place of its rows as its anchor, as an ordinary transaction does.
     let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;
-    if let Some((principal, submit)) = request.adapter_submit() {
+    if request.adapter.is_some() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
-            request, principal, submit, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, witnessed_upper, now,
+            request, stored: stored.as_ref(), position, time, census_moment, witnessed_lower, witnessed_upper, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
             committed_fence_head, legal_erasure_bound, firing,
         });

@@ -18,7 +18,9 @@
       ],
       "require": {
         "hosted first-round guard reads contain only common and selection premises": "(?s)pub\\(in crate::transact\\) fn read_keys\\(.*?for guard in submit\\.selection_guards\\(\\) \\{.*?predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;",
-        "hosted resolution loads only the arm whose observations the judge requests": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*predecessor\\.read_guards\\(adapter, submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*predecessor\\.observed_arm = Some\\(branch\\);"
+        "hosted resolution loads only the arm whose observations the judge requests": "Err\\(Refusal::ArmObservationsUnread\\(branch\\)\\) => \\{\\s*predecessor\\.read_arm\\(adapter, branch, assigned, answer_replays\\)\\?;",
+        "the predecessor marks the requested arm only after materialization": "self\\.read_guards\\(request, request\\.submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*self\\.observed_arm = Some\\(branch\\);",
+        "the judge takes authority and selection from the guarded request": "let adapter = request\\.adapter\\.as_ref\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*let principal = &adapter\\.principal;\\s*let submit = &adapter\\.submit;"
       }
     },
     {

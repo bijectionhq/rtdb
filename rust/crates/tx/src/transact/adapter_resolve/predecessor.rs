@@ -173,7 +173,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     view: &'view View<'reads>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     pub(super) global_through: Version,
-    pub(super) observed_arm: Option<adapter::Branch>,
+    observed_arm: Option<adapter::Branch>,
     family_erasures: std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>,
     head: Head,
     key: RetryIdentity,
@@ -314,7 +314,16 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         Ok(predecessor)
     }
 
-    pub(super) fn read_guards<'guard>(
+    pub(super) fn read_arm(
+        &mut self, request: &super::super::AdapterSubmission, branch: adapter::Branch,
+        assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
+    ) -> Result<()> {
+        self.read_guards(request, request.submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
+        self.observed_arm = Some(branch);
+        Ok(())
+    }
+
+    fn read_guards<'guard>(
         &mut self, request: &super::super::AdapterSubmission, guards: impl IntoIterator<Item = &'guard adapter::Guard>,
         assigned: Option<Timestamp>, answer_replays: Option<&super::super::answer_replay::AnswerReplays>,
         mut ids: BTreeSet<(TableName, Vec<u8>)>,
