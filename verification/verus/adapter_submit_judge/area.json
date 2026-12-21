@@ -1,6 +1,13 @@
 {
   "summary": "Pass A passive submission judge: counter lifetimes at the opening, the history window before guards, one receipt rule, guard folding against one predecessor, and readable-window basis retirement with the head as reset anchor.",
-  "caller_sources": ["rust/crates/typed/src/judge.rs", "rust/crates/tx/src/transact/receipts.rs"],
+  "caller_sources": [
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/tx/src/transact/receipts.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs",
+    "rust/crates/tx/src/transact/decide.rs",
+    "rust/crates/tx/src/transact/decide/resolve.rs",
+    "rust/crates/tx/src/transact/decide/router.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
