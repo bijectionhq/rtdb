@@ -998,6 +998,63 @@ theorem spatial_interval (key : Nat) (ranges : List (Nat × Nat))
       rw [List.any_cons, miss]
       simp [List.dropWhile, before, reaches]
 
+/-- After sorting, the last output interval is the only mutable one.
+The geometry producer uses nonnegative class keys strictly below i64::MAX. -/
+def mergeSpatial (last : Nat × Nat) : List (Nat × Nat) → List (Nat × Nat)
+  | [] => [last]
+  | r :: rs =>
+    if r.1 ≤ last.2 + 1 then mergeSpatial (last.1, max last.2 r.2) rs
+    else last :: mergeSpatial r rs
+
+private theorem mergeSpatial_spec (key : Nat) (last : Nat × Nat) (rest : List (Nat × Nat))
+    (sorted : (last :: rest).Pairwise (fun a b => a.1 ≤ b.1)) :
+    let out := mergeSpatial last rest
+    let hit := fun r : Nat × Nat => decide (r.1 ≤ key ∧ key ≤ r.2)
+    (∀ r ∈ out, last.1 ≤ r.1) ∧ out.Pairwise (fun a b => a.2 < b.1) ∧
+      out.any hit = (last :: rest).any hit := by
+  induction rest generalizing last with
+  | nil => simp [mergeSpatial]
+  | cons r rs ih =>
+    obtain ⟨first, tail⟩ := List.pairwise_cons.mp sorted
+    have starts := first r (by simp)
+    dsimp only
+    rw [mergeSpatial]
+    split
+    · rename_i adjacent
+      obtain ⟨lower, separated, same⟩ := ih (last.1, max last.2 r.2)
+        (List.pairwise_cons.mpr ⟨fun x hx => first x (by simp [hx]), (List.pairwise_cons.mp tail).2⟩)
+      refine ⟨lower, separated, ?_⟩
+      rw [same]
+      apply Bool.eq_iff_iff.mpr
+      have union : (last.1 ≤ key ∧ key ≤ max last.2 r.2) ↔
+          (last.1 ≤ key ∧ key ≤ last.2) ∨ (r.1 ≤ key ∧ key ≤ r.2) := by omega
+      simp only [List.any_cons, Bool.or_eq_true, decide_eq_true_eq, union, or_assoc]
+    · rename_i gap
+      obtain ⟨lower, separated, same⟩ := ih r tail
+      refine ⟨?_, List.pairwise_cons.mpr ⟨?_, separated⟩, ?_⟩
+      · intro x member
+        rcases List.mem_cons.mp member with eq | later
+        · subst x
+          exact Nat.le_refl _
+        · exact Nat.le_trans starts (lower x later)
+      · intro x member
+        have := lower x member
+        omega
+      · simp only [List.any_cons] at same ⊢
+        rw [same]
+
+/-- Every emitted ancestor singleton and descendant span survives the
+same merge and partition search, including adjacent class intervals. -/
+theorem spatial_merge_seek (key : Nat) (last : Nat × Nat) (rest raw : List (Nat × Nat))
+    (perm : raw.Perm (last :: rest))
+    (sorted : (last :: rest).Pairwise (fun a b => a.1 ≤ b.1)) :
+    (((mergeSpatial last rest).dropWhile (fun r => decide (r.2 < key))).head?.any
+      (fun r => decide (r.1 ≤ key))) = true ↔
+      ∃ r ∈ raw, r.1 ≤ key ∧ key ≤ r.2 := by
+  obtain ⟨_, separated, same⟩ := mergeSpatial_spec key last rest sorted
+  rw [spatial_interval key _ separated, same, List.any_eq_true]
+  simp only [perm.mem_iff, decide_eq_true_eq]
+
 /-- The non-disjoint topology evaluator resolves empty operands before
 the nonempty matrix. Only equality accepts a pair of empty shapes. -/
 def spatialMatch (equals emptyRegion emptyRow matrix : Bool) : Bool :=
@@ -1432,6 +1489,114 @@ theorem retained_vector_prefix (distance image : α → Nat) (opened : α → Bo
     (by simpa only [List.filter_filter, strict, Bool.and_comm] using full)
   rw [split, List.take_append_of_le_length (Nat.le_trans enough (List.length_filter_le strict kept))] at prefixEq
   exact prefixEq
+
+/-- For a positive significand times the window size, rounding up
+requires no floating product. The divisor is the binary scale. -/
+theorem recall_hits_iff (numerator scale hits : Nat)
+    (positive : 0 < numerator) (valid : 0 < scale) :
+    (numerator - 1) / scale + 1 ≤ hits ↔ numerator ≤ hits * scale := by
+  change (numerator - 1) / scale < hits ↔ numerator ≤ hits * scale
+  rw [Nat.div_lt_iff_lt_mul valid]
+  omega
+
+/-- Node::route partitions by the strict right-branch comparison.
+Node::probe visits both children, raising the inherited bound only
+on the opposite side. The numeric split estimate remains external. -/
+inductive ProbeLeaves (distance : α → Nat) :
+    List α → Nat → List (Nat × List α) → Prop where
+  | leaf (rows : List α) (bound : Nat) : ProbeLeaves distance rows bound [(bound, rows)]
+  | split (rows : List α) (bound left right : Nat) (upper : α → Bool)
+      (ls rs : List (Nat × List α))
+      (estimate : ∀ x ∈ rows, (if upper x then right else left) ≤ distance x)
+      (lo : ProbeLeaves distance (rows.filter fun x => !upper x) (max bound left) ls)
+      (hi : ProbeLeaves distance (rows.filter upper) (max bound right) rs) :
+      ProbeLeaves distance rows bound (ls ++ rs)
+
+theorem ProbeLeaves.covers {distance : α → Nat} {rows : List α} {bound : Nat}
+    {cells : List (Nat × List α)} (walk : ProbeLeaves distance rows bound cells)
+    (prior : ∀ x ∈ rows, bound ≤ distance x) :
+    (∀ x ∈ rows, ∃ cell ∈ cells, x ∈ cell.2) ∧
+    (∀ cell ∈ cells, ∀ x ∈ cell.2, cell.1 ≤ distance x) := by
+  induction walk with
+  | leaf rows bound =>
+    constructor
+    · intro x hx
+      exact ⟨(bound, rows), by simp, hx⟩
+    · intro cell member
+      have eq := List.mem_singleton.mp member
+      subst cell
+      exact prior
+  | split rows bound left right upper ls rs estimate lo hi ihl ihr =>
+    obtain ⟨lc, lb⟩ := ihl (by
+      intro x hx
+      obtain ⟨mem, side⟩ := List.mem_filter.mp hx
+      have low : upper x = false := by simpa using side
+      have localBound := estimate x mem
+      simp [low] at localBound
+      exact Nat.max_le.mpr ⟨prior x mem, localBound⟩)
+    obtain ⟨rc, rb⟩ := ihr (by
+      intro x hx
+      obtain ⟨mem, side⟩ := List.mem_filter.mp hx
+      have localBound := estimate x mem
+      simp [side] at localBound
+      exact Nat.max_le.mpr ⟨prior x mem, localBound⟩)
+    constructor
+    · intro x mem
+      cases side : upper x with
+      | false =>
+        obtain ⟨c, hc, entry⟩ := lc x (by simp [mem, side])
+        exact ⟨c, List.mem_append.mpr (.inl hc), entry⟩
+      | true =>
+        obtain ⟨c, hc, entry⟩ := rc x (by simp [mem, side])
+        exact ⟨c, List.mem_append.mpr (.inr hc), entry⟩
+    · intro c hc
+      exact (List.mem_append.mp hc).elim (lb c) (rb c)
+
+/-- Empty pending lists discharge exclusion vacuously. A nonempty
+suffix needs strict exclusion, even if a tie would fill the page. -/
+theorem routed_vector_exact (distance : α → Nat) (opened : α → Bool)
+    (ceiling : Nat) (ordered : List α) (cells visited pending : List (Nat × List α))
+    (walk : ProbeLeaves distance ordered 0 cells)
+    (schedule : cells.Perm (visited ++ pending))
+    (joined : ∀ cell ∈ visited, ∀ x ∈ cell.2, opened x = true)
+    (eligible : ∀ x ∈ ordered, distance x ≤ ceiling)
+    (outside : ∀ cell ∈ pending, ceiling < cell.1) :
+    ordered.filter opened = ordered := by
+  obtain ⟨covers, bounds⟩ := walk.covers (fun _ _ => Nat.zero_le _)
+  apply List.filter_eq_self.mpr
+  intro x mem
+  obtain ⟨cell, member, entry⟩ := covers x mem
+  rcases List.mem_append.mp (schedule.mem_iff.mp member) with seen | later
+  · exact joined cell seen x entry
+  · exact False.elim ((Nat.not_le_of_lt (outside cell later))
+      (Nat.le_trans (bounds cell member x entry) (eligible x mem)))
+
+/-- A successful opened-cell join scores its qualifying occurrences.
+Sorting and splitting the traversal leaves no unaccounted suffix.
+Only the prefix paid for by the encoded recall fraction follows. -/
+theorem routed_vector_prefix (distance image : α → Nat) (opened : α → Bool)
+    (numerator scale limit bytes : Nat) (ordered : List α)
+    (cells visited : List (Nat × List α)) (first : Nat × List α) (rest : List (Nat × List α))
+    (positive : 0 < numerator) (valid : 0 < scale)
+    (sorted : ordered.Pairwise (fun a b => distance a ≤ distance b))
+    (walk : ProbeLeaves distance ordered 0 cells)
+    (schedule : cells.Perm (visited ++ (first :: rest)))
+    (probe : (first :: rest).Pairwise (fun a b => a.1 ≤ b.1))
+    (joined : ∀ cell ∈ visited, ∀ x ∈ cell.2, opened x = true)
+    (enough : numerator ≤ ((chargedPrefix image limit bytes (ordered.filter opened)).1.filter
+      (fun x => decide (distance x < first.1))).length * scale) :
+    (chargedPrefix image limit bytes (ordered.filter opened)).1.take ((numerator - 1) / scale + 1) =
+      ordered.take ((numerator - 1) / scale + 1) := by
+  obtain ⟨covers, bounds⟩ := walk.covers (fun _ _ => Nat.zero_le _)
+  refine retained_vector_prefix distance image opened _ limit bytes ordered first rest sorted probe
+    (fun cell hc => bounds cell (schedule.mem_iff.mpr (List.mem_append.mpr (.inr hc)))) ?_
+    ((recall_hits_iff _ _ _ positive valid).mpr enough)
+  intro x mem missing
+  obtain ⟨cell, member, entry⟩ := covers x mem
+  rcases List.mem_append.mp (schedule.mem_iff.mp member) with seen | pending
+  · have := joined cell seen x entry
+    simp [missing] at this
+  · exact ⟨cell, pending, entry⟩
 
 /-- No spatial work stop. Recover the exact charged prefix and continuation
 from the actual successful width search, including late metadata. -/

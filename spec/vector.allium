@@ -83,11 +83,16 @@ rule StreamCoveredVectorPartition {
     -- Choose the latest active generation at or before the captured version for that table generation, projection and place.
     -- An uncalibrated replacement forces the flat SQL path even if its predecessor was calibrated.
     -- SQL recall determines the minimum probe budget only.
+    -- Calibration ranks refer to the measurement order and never certify omissions after a probe order change.
+    -- A split routes equality left and visits both branches, carrying the maximum of inherited and opposite-side bounds.
+    -- Allow for projection rounding before taking transverse square roots, including at unit endpoints.
+    -- A nonnormal squared direction norm contributes no additional pruning.
     -- Stop only after that budget and the small-population floor, with offset plus fetch distinct live IIDs strictly below the next conservative float32-adjusted bound, or exhaust the cells.
     -- Equality can still win on a secondary sort key.
     -- A typed approximate page may omit rows outside its certified prefix and reports exact false whenever an omitted cell can still meet the ceiling.
     -- Probe stopping and delivery use the same charged window after the cursor, filter and distance ceiling.
     -- Require ceil(recall times limit) retained scores strictly below the least unopened bound for a recall stop.
+    -- Use the exact positive binary64 fraction for both trial and page counts, even when floating multiplication rounds down to an integer.
     -- Insufficient evidence keeps probing until exhaustion, exact ceiling exclusion or refusal at a resource limit.
     -- Rebuild scoring sources with the capture's mask even when the projection identity is unchanged.
     -- A typed exact request or recall one uses the signed flat population.

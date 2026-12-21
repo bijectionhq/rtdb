@@ -14,6 +14,10 @@ Cube-face cell covers supply both index keys and geometry generator covers.
 `rtdb-sql-indexes` claims a `spatial_match(column, region, operation[, radius])` conjunct whose operands are literals or bound parameters as a narrow access.
 An unpartitioned spatial claim with a usable cover seeks its encoded key intervals and the residual prefix at each owned place.
 Partitioned declarations scan each owned place and apply the cover after the encoded partition values.
+`append_cover_ranges` adds shape descendants and all coarser singleton keys directly to the point ranges before one sort and merge.
+`RTDB.Query.spatial_merge_seek` derives separation and closed membership for the nonempty sorted input, including a singleton adjacent to the previous end.
+Without its ancestor singleton, a small query inside a coarse indexed shape can miss the only posting.
+An empty interval list still seeks residuals.
 The merged intervals are sorted and disjoint, so `meets_cover` can binary search their inclusive ends and compare one start (`RTDB.Query.spatial_interval`).
 SQL predicate equality does not constrain the partition prefix used by this reader.
 The SQL reader takes signed posting keys from the active declaration at the admitted capture.

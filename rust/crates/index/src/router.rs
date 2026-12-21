@@ -96,6 +96,23 @@ impl RouterModel {
     pub fn leaves(&self) -> usize { self.root.leaves() }
 }
 
+/// Least number of hits meeting the encoded binary64 target. Both the
+/// trial and page windows have at most 128 slots. A rounded product can
+/// hide a positive remainder (for example 10 times binary64 0.1).
+pub fn recall_hits(limit: usize, recall: f64) -> usize {
+    if limit == 0 { return 0; }
+    if !(0.0 < recall && recall < 1.0) { return limit; }
+    let bits = recall.to_bits();
+    let exponent = bits >> 52;
+    // Subnormals, and any smaller-than-one product with a denominator
+    // wider than u128, need exactly one hit even at usize::MAX.
+    let shift = 1075 - exponent;
+    if shift >= 128 { return 1; }
+    let significand = (1_u64 << 52) | (bits & ((1_u64 << 52) - 1));
+    let numerator = u128::from(significand) * limit as u128;
+    1 + ((numerator - 1) >> shift) as usize
+}
+
 /// Exact neighbour ranks on a bounded sample at one generation's activation cut.
 /// Each trial records the probe-order position of each exact cosine neighbour's leaf.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +156,7 @@ impl RouterCalibration {
         }
         self.trials.iter().map(|trial| {
             let mut cells = trial[..limit.min(trial.len())].to_vec();
-            let required = (cells.len() as f64 * recall).ceil() as usize;
+            let required = recall_hits(cells.len(), recall);
             let (_, result, _) = cells.select_nth_unstable(required - 1);
             usize::from(*result)
         }).max().unwrap_or(leaves)
@@ -246,6 +263,19 @@ fn cosine_from_products(dot: f64, stored_norm: f64, probe_length: f64) -> Option
     (divisor.is_finite() && divisor > 0.0).then(|| 1.0 - (dot / divisor).clamp(-1.0, 1.0))
 }
 
+/// Bound the opposite half-space. Rounding a unit projection to ±1
+/// can erase a nonzero transverse component. Enlarge both squared
+/// components before the square root, where that error is amplified.
+fn split_distance(projection: f64, boundary: f64, squared_norm: f64) -> f64 {
+    if !squared_norm.is_normal() { return 0.0; }
+    let norm = squared_norm.sqrt();
+    let query = (projection / norm).clamp(-1.0, 1.0);
+    let edge = (boundary / norm).clamp(-1.0, 1.0);
+    let transverse = |unit: f64| 1.0 - unit * unit + BOUND_SLACK;
+    let similarity = query * edge + (transverse(query) * transverse(edge)).sqrt();
+    (1.0 - similarity - BOUND_SLACK).clamp(0.0, 2.0)
+}
+
 impl Node {
     fn leaves(&self) -> usize {
         match self {
@@ -276,12 +306,8 @@ impl Node {
         match self {
             Self::Leaf { .. } => cells.push(RouterCell { path: path.clone(), lower_bound: bound }),
             Self::Branch { direction, boundary, left, right } => {
-                let norm = dot(direction, direction).sqrt();
                 let projection = dot(probe, direction);
-                let query_unit = (projection / norm).clamp(-1.0, 1.0);
-                let edge_unit = (boundary / norm).clamp(-1.0, 1.0);
-                let similarity = query_unit * edge_unit + ((1.0 - query_unit.powi(2)) * (1.0 - edge_unit.powi(2))).sqrt();
-                let distance = (1.0 - similarity - BOUND_SLACK).clamp(0.0, 2.0);
+                let distance = split_distance(projection, *boundary, dot(direction, direction));
                 path.push(0);
                 left.probe(probe, path, if projection > *boundary { bound.max(distance) } else { bound }, cells);
                 *path.last_mut().expect("the branch put its component on the path") = 1;
@@ -435,6 +461,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recall_uses_the_encoded_fraction_even_at_integer_rounding_boundaries() {
+        assert_eq!(recall_hits(0, 0.1), 0);
+        assert_eq!(recall_hits(10, 0.1_f64.next_down()), 1);
+        assert_eq!(recall_hits(10, 0.1), 2);
+        assert_eq!(recall_hits(10, 0.5), 5);
+        assert_eq!(recall_hits(128, f64::from_bits(1)), 1);
+        assert_eq!(recall_hits(128, 1.0_f64.next_down()), 128);
+        assert_eq!(recall_hits(128, 1.0), 128);
+    }
+
+    #[test]
     fn prepared_cosine_matches_full_scan_bits_and_undefined_inputs() {
         let cases: &[&[f32]] = &[
             &[], &[1.0], &[0.0, -0.0], &[f32::NAN, 1.0], &[1.0, f32::INFINITY],
@@ -499,6 +536,23 @@ mod tests {
         assert_eq!(restored, calibration);
         assert_eq!(restored.activated_at(), Version(23));
         assert!(RouterCalibration::decode(&bytes[..bytes.len() - 1], model.leaves()).is_err());
+    }
+
+    #[test]
+    fn rounded_split_endpoint_still_covers_a_transverse_component() {
+        let mut points = vec![&[-1.0_f32, 0.0][..]; 129];
+        points.extend(vec![&[1.0_f32, 0.0][..]; 128]);
+        let model = RouterModel::train(2, &points).unwrap().unwrap();
+        let probe = [0.0, 1.0];
+        let row = [-1.0, 1.4e-8];
+        let path = model.for_generation(1).route(&row);
+        assert_eq!(path, model.for_generation(1).route(&[-1.0, 0.0]));
+        let cells = model.probe(&probe).unwrap();
+        let cell = cells.iter().find(|cell| cell.path == path).unwrap();
+        let distance = CosineProbe::new(&probe).distance(row.into_iter()).unwrap();
+        assert!(distance < 1.0 - BOUND_SLACK);
+        assert!(cell.lower_bound <= distance);
+        assert_eq!(split_distance(0.0, 0.0, f64::from_bits(1)), 0.0);
     }
 
     #[test]

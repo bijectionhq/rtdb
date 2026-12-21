@@ -23,6 +23,14 @@ A tied bound therefore keeps the cell open.
 The bounded heap keeps at most 128 distances per probe, but all cells and all candidate IIDs can be needed.
 `RTDB.Query.sql_vector_prefix` derives prefix equality for any secondary order given the conservative bound and strict witness count.
 The bound allows for rounding into the float32 router domain.
+`Node::route` sends equality left.
+At a split with direction (2, 0) and boundary −2, both (−1, 0) and (−1, 1.4e−8) can normalize to a first component of −1 in binary64.
+The latter is closer to (0, 1) than the axis distance less 1e−8.
+`split_distance` enlarges squared transverse components before taking the square root and leaves the inherited bound alone for a nonnormal squared norm.
+The numeric error allowance remains trusted.
+Changing cell order leaves measured trial ranks tied to the old order.
+Those ranks set a minimum probe count only.
+SQL independently requires `FirstPageRecall::certifies` against the current adjusted frontier and typed reads require the current charged window or exact exclusion, unless traversal exhausts.
 Other reads use the flat signed section, including recall one, historical ranges, filters, probes outside the declared vector width, and populations with null or residual versions.
 Signed section repair uses the pinned retained history.
 An admission or repair failure is reported by the signed read.
@@ -44,8 +52,18 @@ With fewer than the required hits, probing continues even if a filtered or rebui
 The decision uses constant additional space and inspects at most the page limit per eligible cell.
 `RTDB.Query.retained_vector_prefix` derives the requested prefix from the charged window, ordered pending cells, their local bounds and coverage of unseen occurrences.
 The model orders qualifying occurrences before applying charges.
-Actual heap retention, the rounded recall count and physical cell completeness remain correspondence obligations.
+`ProbeLeaves.covers` derives leaf membership and inherited bounds by splitting qualifying occurrences at each comparison.
+`routed_vector_prefix` uses that traversal, a permutation into visited and pending cells, and successful joins for visited occurrences.
+`recall_hits` computes the ceiling from the significand and binary scale for calibration and serving.
+At limit ten binary64 0.1 requires two hits while its predecessor requires one.
+`recall_hits_iff` relates the integer quotient to the requested fraction.
+A missing point group refuses through `require_point_groups`, while a complete empty history or a different version or valid slice contributes no hit.
+Actual heap retention, bit decoding, projection completeness, section repair and physical join correspondence remain obligations.
 A late footprint or cursor charge can shorten the delivered page or refuse it.
 Exact rescoring of its returned rows cannot promote that suffix to complete coverage.
-Only exhaustion or strict exclusion beyond the closed ceiling supports exact service on that route.
+Only exhaustion or strict exclusion beyond the closed ceiling supports exact service on that route (`routed_vector_exact`).
+For multiple places, zero-bound splits separate the places before their own tests.
+Staged and flat contributions are already visited.
+The runtime selects the learned route only without an incoming cursor.
+A continuation goes through flat planning and still has to pass generation and position validation.
 An uncertified continuation refuses.

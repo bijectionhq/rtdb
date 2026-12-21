@@ -484,3 +484,23 @@ fn signed_cover_nominates_empty_equality_and_closed_aliases() -> anyhow::Result<
     }
     Ok(())
 }
+
+#[test]
+fn one_merge_keeps_shape_ancestors_and_closed_descendants_in_their_class() {
+    use crate::spatial_key::{append_cover_ranges, descendants, key, merge};
+    let leaf = leaf_of([179.99, 45.0]);
+    let cell = leaf.parent(12);
+    let sibling_class = descendants(8, cell);
+    let mut ranges = vec![sibling_class];
+    append_cover_ranges(&mut ranges, 9, &[leaf, cell, cell], &mut work()).unwrap();
+    let merged = merge(ranges);
+    assert_eq!(merged[0], sibling_class);
+    assert!(merged.windows(2).all(|pair| pair[0].end + 1 < pair[1].start));
+    let contains = |k| merged.iter().any(|r| (r.start..=r.end).contains(&k));
+    for level in 0..=leaf.level() {
+        assert!(contains(key(9, leaf.parent(level))));
+    }
+    let span = descendants(9, cell);
+    assert!(contains(span.start) && contains(span.end));
+    assert!(!contains(key(8, cell.parent(0))));
+}

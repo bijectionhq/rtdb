@@ -4,13 +4,13 @@ use crate::{GeometryRefusal, GeometryWork, cells::{self, CellId}};
 /// Quadtree levels of a leaf cell.
 pub const CELL_LEVELS: u32 = cells::MAX_LEVEL;
 /// The key ranges that find every multi-cell cover meeting `cover`: each
-/// cell's descendants, and each of its ancestors as one exact key. Merged.
-pub(crate) fn cover_ranges(
+/// cell's descendants, and each of its ancestors as one exact key. Merge once across all classes.
+pub(crate) fn append_cover_ranges(
+    ranges: &mut Vec<KeyRange>,
     class: u8,
     cover: &[CellId],
     work: &mut GeometryWork,
-) -> Result<Vec<KeyRange>, GeometryRefusal> {
-    let mut ranges = Vec::with_capacity(cover.len().saturating_mul(CELL_LEVELS as usize + 1));
+) -> Result<(), GeometryRefusal> {
     for cell in cover {
         ranges.push(descendants(class, *cell));
         for level in 0..cell.level() {
@@ -22,7 +22,7 @@ pub(crate) fn cover_ranges(
             });
         }
     }
-    Ok(merge(ranges))
+    Ok(())
 }
 
 /// Sorted, overlapping and adjacent ranges joined.

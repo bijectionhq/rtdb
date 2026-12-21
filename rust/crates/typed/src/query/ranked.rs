@@ -674,7 +674,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         Some(distance.0)
     }
 
-    pub(super) fn required_hits(&self, recall: f64) -> usize { (recall * self.limit as f64).ceil() as usize }
+    pub(super) fn required_hits(&self, recall: f64) -> usize { rtdb_index::router::recall_hits(self.limit, recall) }
 
     /// Finalizes a page under `max_page_bytes`, attaching finalized footprint and side metadata
     /// so every returned byte (rows, cursor, footprint, metadata, and `extra_side_bytes`) is

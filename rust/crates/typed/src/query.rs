@@ -1522,6 +1522,19 @@ mod tests {
     }
 
     #[test]
+    fn rounded_recall_product_cannot_certify_one_hit_too_few() {
+        for (recall, certified) in [(0.1_f64.next_down(), true), (0.1, false)] {
+            let read = with_ceiling(vector_query(Some(Nearness::Approximate { recall: F64(recall) })), 2.0, 10);
+            let definition = vector_def();
+            let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+            let mut ranking = ranking.calibrated();
+            ranking.add(&vector_row(b"a", b"p", [1.0, 0.0]).0, &(), None, &mut Workspace::unlimited()).unwrap();
+            assert_eq!(ranking.certifies_page(0.5), certified);
+            assert_eq!(ranking.finish_calibrated(Some(0.5)).is_ok(), certified);
+        }
+    }
+
+    #[test]
     fn discarded_vector_hits_cannot_stop_a_sparse_probe() {
         let mut read = vector_query(Some(Nearness::Approximate { recall: F64(0.5) }));
         read.predicate.filter = Some(Filter::Compare {

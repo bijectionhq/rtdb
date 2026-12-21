@@ -20,7 +20,7 @@ use geometry::{
 };
 
 use crate::spatial_key::{
-    cover_ranges,
+    append_cover_ranges,
     descendants,
     key,
     merge,
@@ -165,7 +165,7 @@ pub fn candidate_ranges(
                 ranges.push(descendants(UNKNOWN_CLASS, *cell));
             }
         }
-        ranges.extend(cover_ranges(SHAPE_CLASS, &exact, work)?);
+        append_cover_ranges(&mut ranges, SHAPE_CLASS, &exact, work)?;
         Ok(merge(ranges))
     })
 }

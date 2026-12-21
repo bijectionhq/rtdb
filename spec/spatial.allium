@@ -44,6 +44,7 @@ rule SpatialCandidatesNarrowExactResolution {
     -- Other topology predicates seek only residuals after successful preparation.
     -- A boundary point can satisfy covered_by while failing within even when both covers nominate it.
     -- For nonempty regions include both endpoints and every intersecting shape ancestor singleton.
+    -- Merge the combined descendant spans and ancestor singletons once in class-key order, preserving closed membership across overlap and adjacency.
     -- Equal reaches reuse a cell cover across accuracy classes while keeping distinct class prefixes.
     -- Unknown accuracy is a separate class for topology and distance.
     -- A cover preparation refusal falls back to the whole owned prefix and the exact predicate.
