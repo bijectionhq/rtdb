@@ -1247,7 +1247,7 @@ private theorem latest_fold {orders : Retained.Orders A} {r : Retained.State A}
           · exact Nat.lt_trans lt (advance _ prev)
       · intro q eq
         cases eq
-        exact ⟨tx.request.slot, by rw [stamp, if_pos rfl]⟩
+        exact ⟨tx.request.slot, by rw [stamp, ite_eq_left rfl]⟩
 
 /-- Mathematical selection on the complete directory, not a physical scan or
 a claim that a collected directory still contains every marker. -/
@@ -1257,7 +1257,7 @@ noncomputable def Directory.resumeState (d : Directory A) : Retained.State A :=
 theorem directory_head {orders : Retained.Orders A} {es : List (Retained.Event A)}
     (legal : Retained.Serialized orders (Retained.project []) es) :
     (directory (Retained.project es)).resumeState.lastTx = (Retained.project es).lastTx := by
-  have h := latest_fold legal ⟨by intro k p hit; cases hit, by intro q hit; cases hit⟩
+  have h := latest_fold legal ⟨(by intro k p hit; cases hit), (by intro q hit; cases hit)⟩
   have existsHead : ∃ head, (directory (Retained.project es)).Latest head := ⟨_, h⟩
   exact Directory.Latest.unique (Classical.epsilon_spec existsHead) h
 
@@ -1302,8 +1302,8 @@ theorem directory_valid (p : Multi.Record.Producer V A) {es : List (Retained.Eve
     have one : Multi.Record.Valid p (Retained.project es) [item] := ⟨ok, trivial⟩
     have extended : Retained.Serialized p.orders (Retained.project []) (es ++ item.events) := by
       apply (Retained.serialized_append _ _ _ _).mpr
-      exact ⟨legal, by simpa only [List.map_cons, List.map_nil, List.flatten_cons,
-        List.flatten_nil, List.append_nil] using one.serialized⟩
+      exact ⟨legal, by simpa only [Retained.project, List.foldl_nil, List.map_cons, List.map_nil,
+        List.flatten_cons, List.flatten_nil, List.append_nil] using one.serialized⟩
     rw [directory_suffix _ (coherent es), ← Retained.checkpoint]
     exact ih extended
 
@@ -2207,7 +2207,7 @@ theorem Placement.readable_retry (placed : Placement line src store i n xs s) (b
       cases bounded : Retained.reached s.receipts.floor tx.request.slot.horizon <;>
       cases timed : Retained.lapsed s.receipts.floor tx.request.slot tx.time duration <;>
       cases hidden : back.any (masks tx) <;>
-      simp [Retained.observe, Retained.Query.slot, current, served, bounded, found, timed,
+      simp [Retained.observe, Retained.Query.slot, current, bounded, found, timed,
         hidden, Retained.compareBody]
   · simp [Retained.observe, current]
 
@@ -2360,8 +2360,8 @@ private theorem Directory.step_lookup (x y : Directory A) (k : Retained.Slot)
       split <;> simp [annotate, row]
     · by_cases hx : Retained.admissible (annotate x (Retained.project [])) tx.request.slot <;>
         by_cases hy : Retained.admissible (annotate y (Retained.project [])) tx.request.slot <;>
-          simp only [Directory.step, directory, Retained.step, hx, hy, if_true, if_false,
-            if_neg same] <;> simp [annotate, row, same]
+          simp only [Directory.step, directory, Retained.step, hx, hy, ite_true, ite_false,
+            ite_eq_right same] <;> simp [annotate, row]
   | floor _ | erase _ | restore _ _ =>
     simp only [Directory.step, directory, Retained.step, Retained.redact, annotate, row]
 
@@ -2408,7 +2408,7 @@ theorem Directory.focus_permits (d : Directory A) (tx : Retained.Tx A)
       (es.foldl (Directory.advanceSlot tx.request.slot) (d.focus tx.request.slot))).permits (.tx tx) ↔
       (es.foldl Directory.step d).permits (.tx tx) := by
   rw [permits_iff_miss _ tx 0, permits_iff_miss _ tx 0]
-  exact iff_of_eq (congrArg (fun answer => answer = .miss)
+  exact iff_of_eq (congrArg (fun answer : Retained.Observation A => answer = .miss)
     (d.focus_observe (.retry tx.request) es 0 true true))
 
 /-- At a fixed readable cut a position-only marker answers status.
@@ -3012,8 +3012,8 @@ theorem Placement.transaction_suffix (placed : Placement line src store i n xs s
   have next : Retained.Serialized src.producer.orders (Retained.project [])
       (events xs ++ events [items]) := by
     apply (Retained.serialized_append _ _ _ _).mpr
-    exact ⟨prior, by simpa only [events, List.flatten_cons, List.flatten_nil,
-      List.append_nil] using valid.serialized⟩
+    exact ⟨prior, by simpa only [Retained.project, List.foldl_nil, events, List.flatten_cons,
+      List.flatten_nil, List.append_nil] using valid.serialized⟩
   rw [directory_suffix _ (coherent _), ← Retained.checkpoint]
   exact directory_judge next t
 
@@ -3286,7 +3286,7 @@ The application cannot substitute an encoder for the opening port. -/
 theorem Placement.recorded_packet
     (placed : Placement (HistoryA.line row) source storage i n xs s) (binding : Binding storage)
     (inside : 1 < n) (port : HistoryA.PacketPort row p c) :
-    ∃ (frame : Core.Framed V) item, frame.pos = 2 ∧
+    ∃ (frame : Core.Framed V), ∃ item, frame.pos = 2 ∧
       source.openFrame 2 (row 2) = some (source.basis.coordinates, frame) ∧
       source.codec.read source.basis frame = some item ∧ xs.flatten[1]? = some item ∧
       Retained.Serialized source.producer.orders (Retained.project []) (events xs) ∧
@@ -4178,8 +4178,12 @@ material and predecessor. The identical next turn distinguishes them. -/
 theorem material_loses_turn :
     let other : Chunk Nat Nat :=
       [.control 41 .noop, .tx (issued 2 42 100 90) [effect 10], .tx (issued 7 43 120 90) []]
-    let rival := { Multi.Record.ExampleA.producer with input := fun v =>
-      if v = 43 then some (intake 7 43 42 42 100 90 120 []) else Multi.Record.ExampleA.producer.input v }
+    let rival := {
+      Multi.Record.ExampleA.producer with
+      input := fun v =>
+        if v = 43 then some (intake 7 43 42 42 100 90 120 [])
+        else Multi.Record.ExampleA.producer.input v
+    }
     let a := Retained.project (events [front Command])
     let b := Retained.project (events [other])
     let t := (intake 3 44 43 43 120 150 160 []).turn

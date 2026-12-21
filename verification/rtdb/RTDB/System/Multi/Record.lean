@@ -187,7 +187,7 @@ def Input.keyedWrites (basis : StreamBasis) (through : Nat) (prior : Retained.Pr
     (q : Retained.Request) (reads : Option Retained.Prefetch) (required : List Nat)
     (pending : List Retained.Slot) (sample observed : Core.Time) (historyWindow retention : Nat)
     (window : Writer.AdapterWindow.Window) (writes : List (Core.Op V))
-    (seal : Nat → Core.Time → Retained.Request → List (Core.Op V) → Option A)
+    (sealFn : Nat → Core.Time → Retained.Request → List (Core.Op V) → Option A)
     (refusal : Writer.AdapterWindow.Side → Option A) : Option (Input V A) := do
   let frontier := through + basis.offset
   let .ok [g] := Writer.Sequencer.grant frontier ⟨basis.offset⟩
@@ -198,7 +198,7 @@ def Input.keyedWrites (basis : StreamBasis) (through : Nat) (prior : Retained.Pr
       g.version, time, some d, []⟩ ops frontier
   match Writer.AdapterWindow.outside (some window) time with
   | some side => return candidate (.refused (← refusal side)) []
-  | none => return candidate (.applied (← seal g.version time q writes)) writes
+  | none => return candidate (.applied (← sealFn g.version time q writes)) writes
 
 /-- Project the journal contribution, without treating an answer or join as a write. -/
 def Input.append? (i : Input V A) (prior : Retained.State A) : Option (Retained.Tx A) :=
@@ -346,7 +346,7 @@ theorem Valid.arm_cut {xs ys : List (Item V A C)}
   have after : (ys.filterMap (operationsAt tx.request.slot)).length = 0 := by omega
   have left : xs.filterMap (operationsAt tx.request.slot) = [] := by simpa using before
   have right : ys.filterMap (operationsAt tx.request.slot) = [] := by simpa using after
-  exact ⟨left, by rw [List.filterMap_append, head, left, right]⟩
+  exact ⟨left, by rw [List.filterMap_append, head, left, right]; rfl⟩
 
 /-- The receipt, every declared dependency and the entire ordered arm
     belong to one read round and one original. In particular any charge
