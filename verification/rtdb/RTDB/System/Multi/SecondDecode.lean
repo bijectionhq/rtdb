@@ -52,8 +52,9 @@ The keeper's row is the stored entry, whose payload in production is the canonic
 sealed under the frame's header digest; the sections share their frame's position, bytes and lifetime.
 The boot therefore decodes what Logkeeper's survivor reader selects from each segment's physical rows
 (`fromSelection`, `fromMembers`), and section custody is derived from the seal chain (`custody`), not
-assumed; the pair `frames_lose` exhibits is refused by the chain (`swappedSection`), and a missing or
-trimmed section is a missing or trimmed page (`missingSection`, `trimmedSections`, `lifetime`).
+assumed; the pair `frames_lose` exhibits is refused by the chain (`swappedSection`), and for the keeper
+read a missing or trimmed section is a missing or trimmed page (`missingSection`, `trimmedSections`,
+`lifetime`); RootPublish's root-object copy is outside this read (see Physical records).
 
 `actual` decodes the actual 14–20 shape.
 The separators change one physical fact each and name the refusal: a broken link at 14, a foreign tenure
@@ -395,12 +396,19 @@ In production the continuing payload of a control is its canonically encoded sec
 (`rtdb_tx::log_entry::encode_continuing`, refused when noncanonical by `continuing_entry`), sealed
 under the frame header digest (`SegmentLog::frame`) that the writer's packet seal commits to, and
 reopened from the same bytes (`decode_record_frame`, `decode_continuing_body`).
-There is no other durable location of a FlushCut, RootPublish, RootCovered or CatalogPublish
-section above an image: it lives at its frame's position, in its frame's bytes, for its frame's
-lifetime.
+A FlushCut (Own or boundary), RootCovered or CatalogPublish section has no other durable copy: it lives
+at its frame's position, in its frame's bytes, for its frame's lifetime (CatalogPublish's effects reach
+the catalog closure a later root names, its section bytes do not).
+RootPublish has two more: the root object it publishes carries the same encoded section
+(`durable_roots::RootRef::encode`, `ImportedRoot::encode`), and a parked head carries those root bytes
+(`RootRef::park`, `Next::Park`); `RootNamed::Publication` resolves a publication from the root object
+without the frame.
+This decoder reads the frame's copy and checks its root identity against the anchor, which the opened
+image (that root object) supplies; the publication's frontier is checked against nothing else.
 So the reader below is Logkeeper's survivor reader (`RecoveredInterval.select`) over physical rows,
-and section custody is keeper custody of those rows, derived from the seal chain (`fromSelection`,
-`custody`), not a separate premise.
+and the custody of the sections this boot reads is keeper custody of those rows, derived from the seal
+chain (`fromSelection`, `custody`), not a separate premise.
+A root-object read of the publication without frame 17 is a different, unmodelled path, not this boot.
 The remaining premises are the keeper's own: `ChainInjective` (collision resistance) and an
 authentic newest seal per segment (X-1).
 -/
@@ -547,8 +555,9 @@ theorem tampered [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : Chai
     select H 13 anchor 18 seals pages = none :=
   _root_.Logkeeper.RecoveredInterval.corrupt inj top ends authentic lo hi read other
 
-/-- A section that did not survive is a page that did not survive: the whole read is refused,
-whatever the frames of the neighbouring pages say. -/
+/-- In the keeper read, a section that did not survive is a page that did not survive: the whole read is
+refused, whatever the frames of the neighbouring pages say. The publication's root-object copy is a
+separate path this read does not consult. -/
 theorem missingSection [DecidableEq D] {H : D → Stored V → D} {anchor : D}
     {seals : List (BatchSeal D)} {pages : Nat → Option (Stored V)} {p : Nat}
     (lo : 13 < p) (hi : p ≤ 18) (absent : pages p = none) :
