@@ -89,14 +89,14 @@ rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }
 rtdb-trust = { path = "rust/crates/trust" }
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "5ff4d898718a407c40e6808649da91eedc04c181" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "51aebc115f71ad3991083b4b5657e9b64de2a316" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }
