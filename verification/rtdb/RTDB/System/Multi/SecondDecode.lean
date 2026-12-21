@@ -1,5 +1,6 @@
 import RTDB.System.Multi.ControlOpening
 import RTDB.System.Multi.NativeSegment
+import Logkeeper.RecoveredInterval
 
 set_option autoImplicit false
 
@@ -23,9 +24,9 @@ link and belong to the database and tenure it claims; the claim must name an epo
 In this model stored digests are positional (`HistoryA.digest n`), so the link check proves contiguity
 of positions, not content identity: a table replaced consistently in frame and page still decodes
 (`forgedTable`).
-Content identity of the frames comes from the keeper's seal chain over the selected records (the
-Logkeeper interval selection that produces the frames); the decoder adds the checks that the anchor and
-schedule can make.
+Content identity comes from the keeper's seal chain over the selected physical records
+(`RecoveredInterval.select` over stored entries; `tampered` refuses the forged table); the decoder adds
+the checks that the anchor and schedule can make.
 The result (`Decoded`) carries every control effect: the Own version, the tables in flush order, the
 published root and frontier, the publication and cover positions, the boundary, the new epoch and the
 head with its digest.
@@ -44,20 +45,23 @@ Production counterparts (rust/crates/log, tx): `predecessor` at the roll is the 
 and retried, then busy. `ordering`, `identity`, `malformed`, `missing` and `trailing` are entry decode
 refusals of replay; within this model they have no separate production class (model-only labels).
 
-Keeper frames alone cannot carry these effects (`frames_lose`, `no_frame_reader`): a publication, its cover
+Core frames alone cannot carry these effects (`frames_lose`, `no_frame_reader`): a publication, its cover
 and the Own cut at one position and predecessor are the same Core frame, because Core has no arm for them.
-The section page stored with the frame is therefore part of the physical record, and its custody is a
-premise of any instance (`SectionCustody`; the Rust entry stores `FlushCut::Own`, `RootPublish` and the
-cover in the entry).
-`assemble` pairs one segment's selected frames with those pages under the segment's tenure, so the
-boot decodes the physical selection (`fromPages`), never logical rows.
+That is a loss of the Core projection, not of the physical record.
+The keeper's row is the stored entry, whose payload in production is the canonically encoded section list
+sealed under the frame's header digest; the sections share their frame's position, bytes and lifetime.
+The boot therefore decodes what Logkeeper's survivor reader selects from each segment's physical rows
+(`fromSelection`, `fromMembers`), and section custody is derived from the seal chain (`custody`), not
+assumed; the pair `frames_lose` exhibits is refused by the chain (`swappedSection`), and a missing or
+trimmed section is a missing or trimmed page (`missingSection`, `trimmedSections`, `lifetime`).
 
 `actual` decodes the actual 14–20 shape.
 The separators change one physical fact each and name the refusal: a broken link at 14, a foreign tenure
 at 15, a torn table at 16, cover before publication at 17, a foreign root at 17, a log ending at 17,
 a page missing across the roll at 19, a duplicate at 18, an older image's anchor, a stale claim at 20,
 a register that moved on and a lagging served head.
-`forgedTable` is the converse separator: what the decoder does not authenticate.
+`forgedTable` is the converse separator: what the decoder does not authenticate, which the seal chain
+refuses (`tampered`).
 -/
 
 namespace RTDB.System.Multi.SecondDecode
@@ -356,69 +360,174 @@ def pages (p : Nat) : List Section :=
 
 end Suffix
 
-/-! ## Physical pages -/
+/-! ## Physical records
 
-/-- Pair one segment's surviving frames with the section pages stored at their positions.
-Every record on the segment belongs to its tenure. An empty slot contributes nothing, so a hole
-reaches `decode` as a position gap and is refused there. -/
-def assemble (db epoch : Nat) (sections : Nat → List Section) (frames : List (Slot V)) :
-    List (Stored V) :=
-  frames.filterMap (Option.map fun f => ⟨db, epoch, f, sections f.pos⟩)
+The keeper's row is the stored entry itself, never a Core frame with a page beside it.
+In production the continuing payload of a control is its canonically encoded section list
+(`rtdb_tx::log_entry::encode_continuing`, refused when noncanonical by `continuing_entry`), sealed
+under the frame header digest (`SegmentLog::frame`) that the writer's packet seal commits to, and
+reopened from the same bytes (`decode_record_frame`, `decode_continuing_body`).
+There is no other durable location of a FlushCut, RootPublish, RootCovered or CatalogPublish
+section above an image: it lives at its frame's position, in its frame's bytes, for its frame's
+lifetime.
+So the reader below is Logkeeper's survivor reader (`RecoveredInterval.select`) over physical rows,
+and section custody is keeper custody of those rows, derived from the seal chain (`fromSelection`,
+`custody`), not a separate premise.
+The remaining premises are the keeper's own: `ChainInjective` (collision resistance) and an
+authentic newest seal per segment (X-1).
+-/
 
-/-- Custody of the section pages: what is stored at 14–20 is what the writers stored.
-Keeper custody covers the frames only; this is the separate premise `frames_lose` forces.
-Of the section contents, the decoder authenticates the table carriers against their frames and the
-Own version, root identity and cover position against the anchor and the schedule; the publication's
-frontier and the Own cut's seal are carried by the pages alone. -/
-def SectionCustody (a : Anchor) (s : Suffix V) (sections : Nat → List Section) : Prop :=
-  ∀ p, 13 < p → p ≤ 20 → sections p = s.pages a p
+section Physical
 
-/-- The actual suffix decodes to its effects: Own through the image's last transaction at 14, both tables,
-the image's root published at 17 and covered at 18, the boundary at 19, the new epoch and head 20. -/
-theorem actual (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) :
-    decode e a (s.stored e a) = .ok (s.decoded a) := by
-  have fresh : ¬ s.next ≤ a.epoch := Nat.not_le.mpr fits.above
-  simp [decode, own, tables, cover, opening, link, step, tenure, single, claimed, Boundary,
-    Anchor.start, Suffix.stored, Suffix.decoded, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17,
-    Suffix.e18, Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17,
-    Suffix.f18, Suffix.f19, control, boundary, claim, claimFrame, frame, NativeControl.entry,
-    NativeSegment.frame, project, Section.carrier, fits.cut, fits.link, fits.through, fresh]
+open _root_.Logkeeper.Ideal (ChainInjective chainTo Sys)
+open _root_.Logkeeper.RecoveredInterval (select memberPages)
 
-/-- The rebooting writer claims one epoch above the decoded claim at the decoded head. -/
-theorem reacquired (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) :
-    (decode e a (s.stored e a)).bind (fun d => reacquire d (s.next, 20)) =
-      .ok ⟨s.next + 1, 20, HistoryA.digest 20⟩ := by
-  rw [actual e a s fits]
-  simp [reacquire, Suffix.decoded, Except.bind]
+variable {D : Type}
 
-/-- Segment three's selected frames 14–18 and segment four's 19–20, paired with their section pages,
-are exactly the stored suffix. -/
-theorem assembled (e : Encoding V) (a : Anchor) (s : Suffix V) (sections : Nat → List Section)
-    (custody : SectionCustody a s sections) :
-    assemble a.db a.epoch sections
-        [some (s.f14 e), some (s.f15 e), some (s.f16 e), some (s.f17 e a), some (s.f18 e a)] ++
-      assemble a.db s.next sections [some (s.f19 e a), some (s.f20 e a)] = s.stored e a := by
-  have k14 := custody 14 (by decide) (by decide)
-  have k15 := custody 15 (by decide) (by decide)
-  have k16 := custody 16 (by decide) (by decide)
-  have k17 := custody 17 (by decide) (by decide)
-  have k18 := custody 18 (by decide) (by decide)
-  have k19 := custody 19 (by decide) (by decide)
-  have k20 := custody 20 (by decide) (by decide)
-  simp [assemble, Suffix.stored, Suffix.e14, Suffix.e15, Suffix.e16, Suffix.e17, Suffix.e18,
-    Suffix.e19, Suffix.e20, Suffix.f14, Suffix.f15, Suffix.f16, Suffix.f17, Suffix.f18,
-    Suffix.f19, Suffix.f20, control, boundary, claim, claimFrame, frame, NativeSegment.frame,
-    project, k14, k15, k16, k17, k18, k19, k20, Suffix.pages]
+/-- What the segment logs hold at 14–20: the entries the third and next writers appended.
+Producer: the keeper's append of the writer's stored entry (`RecordLog::encode`). -/
+structure Suffix.Written (e : Encoding V) (a : Anchor) (s : Suffix V) (log₃ log₄ : Nat → Stored V) :
+    Prop where
+  r14 : log₃ 14 = s.e14 e a
+  r15 : log₃ 15 = s.e15 e a
+  r16 : log₃ 16 = s.e16 e a
+  r17 : log₃ 17 = s.e17 e a
+  r18 : log₃ 18 = s.e18 e a
+  r19 : log₄ 19 = s.e19 e a
+  r20 : log₄ 20 = s.e20 e a
 
-/-- The boot's decode from physical pages: selected frames of both segments and the section pages
-kept with them. -/
-theorem fromPages (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a)
-    (sections : Nat → List Section) (custody : SectionCustody a s sections) :
-    decode e a (assemble a.db a.epoch sections
-        [some (s.f14 e), some (s.f15 e), some (s.f16 e), some (s.f17 e a), some (s.f18 e a)] ++
-      assemble a.db s.next sections [some (s.f19 e a), some (s.f20 e a)]) = .ok (s.decoded a) := by
-  rw [assembled e a s sections custody]
+/-- The five records segment three keeps above the image. -/
+theorem Suffix.Written.third {e : Encoding V} {a : Anchor} {s : Suffix V} {log₃ log₄ : Nat → Stored V}
+    (w : s.Written e a log₃ log₄) :
+    (List.range (18 - 13)).map (fun i => log₃ (13 + i + 1)) =
+      [s.e14 e a, s.e15 e a, s.e16 e a, s.e17 e a, s.e18 e a] := by
+  show [log₃ 14, log₃ 15, log₃ 16, log₃ 17, log₃ 18] = _
+  rw [w.r14, w.r15, w.r16, w.r17, w.r18]
+
+/-- The boundary and claim segment four keeps. -/
+theorem Suffix.Written.fourth {e : Encoding V} {a : Anchor} {s : Suffix V} {log₃ log₄ : Nat → Stored V}
+    (w : s.Written e a log₃ log₄) :
+    (List.range (20 - 18)).map (fun i => log₄ (18 + i + 1)) = [s.e19 e a, s.e20 e a] := by
+  show [log₄ 19, log₄ 20] = _
+  rw [w.r19, w.r20]
+
+/-- The boot decodes what the keeper selects from each segment's survivors: segment three over
+(13, 18] and segment four over (18, 20], each under its own authentic newest seal.
+No section function, page map or logical row is an argument; the rows are the selection's output. -/
+theorem fromSelection [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
+    (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a) {log₃ log₄ : Nat → Stored V}
+    (written : s.Written e a log₃ log₄)
+    {anchor₃ anchor₄ : D} {seals₃ seals₄ : List (BatchSeal D)} {pages₃ pages₄ : Nat → Option (Stored V)}
+    {rows₃ rows₄ : List (Stored V)} {b₃ b₄ : BatchSeal D}
+    (chosen₃ : select H 13 anchor₃ 18 seals₃ pages₃ = some rows₃)
+    (top₃ : b₃ ∈ seals₃) (ends₃ : b₃.last = 18) (authentic₃ : b₃.chain = chainTo H d0 log₃ 18)
+    (chosen₄ : select H 18 anchor₄ 20 seals₄ pages₄ = some rows₄)
+    (top₄ : b₄ ∈ seals₄) (ends₄ : b₄.last = 20) (authentic₄ : b₄.chain = chainTo H d0 log₄ 20) :
+    decode e a (rows₃ ++ rows₄) = .ok (s.decoded a) := by
+  obtain ⟨_, _, same₃⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ top₃ ends₃ authentic₃
+  obtain ⟨_, _, same₄⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ top₄ ends₄ authentic₄
+  rw [same₃, same₄, written.third, written.fourth]
   exact actual e a s fits
+
+/-- Section custody, derived: every page a selection accepted holds exactly the sections the writer
+stored at its position, the Own at 14, the tables at 15 and 16, the publication at 17, the cover at
+18, and none at the boundary and claim. -/
+theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
+    (e : Encoding V) (a : Anchor) (s : Suffix V) {log₃ log₄ : Nat → Stored V}
+    (written : s.Written e a log₃ log₄)
+    {anchor₃ anchor₄ : D} {seals₃ seals₄ : List (BatchSeal D)} {pages₃ pages₄ : Nat → Option (Stored V)}
+    {rows₃ rows₄ : List (Stored V)} {b₃ b₄ : BatchSeal D}
+    (chosen₃ : select H 13 anchor₃ 18 seals₃ pages₃ = some rows₃)
+    (top₃ : b₃ ∈ seals₃) (ends₃ : b₃.last = 18) (authentic₃ : b₃.chain = chainTo H d0 log₃ 18)
+    (chosen₄ : select H 18 anchor₄ 20 seals₄ pages₄ = some rows₄)
+    (top₄ : b₄ ∈ seals₄) (ends₄ : b₄.last = 20) (authentic₄ : b₄.chain = chainTo H d0 log₄ 20) :
+    ∀ p, 13 < p → p ≤ 20 →
+      ((if p ≤ 18 then pages₃ p else pages₄ p).map Entry.sections) = some (s.pages a p) := by
+  obtain ⟨_, held₃, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₃ top₃ ends₃ authentic₃
+  obtain ⟨_, held₄, _⟩ := _root_.Logkeeper.RecoveredInterval.sound inj chosen₄ top₄ ends₄ authentic₄
+  intro p lo hi
+  have cases : p = 14 ∨ p = 15 ∨ p = 16 ∨ p = 17 ∨ p = 18 ∨ p = 19 ∨ p = 20 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · simp [held₃ 14 (by decide) (by decide), written.r14, Suffix.e14, control, project, Suffix.pages]
+  · simp [held₃ 15 (by decide) (by decide), written.r15, Suffix.e15, control, project, Suffix.pages]
+  · simp [held₃ 16 (by decide) (by decide), written.r16, Suffix.e16, control, project, Suffix.pages]
+  · simp [held₃ 17 (by decide) (by decide), written.r17, Suffix.e17, control, project, Suffix.pages]
+  · simp [held₃ 18 (by decide) (by decide), written.r18, Suffix.e18, control, project, Suffix.pages]
+  · simp [held₄ 19 (by decide) (by decide), written.r19, Suffix.e19, boundary, Suffix.pages]
+  · simp [held₄ 20 (by decide) (by decide), written.r20, Suffix.e20, claim, Suffix.pages]
+
+/-- The positive construction on actual keeper state: one member of each segment that still holds
+the interval, with the writers' packets over it, yields selections that decode to the effects. -/
+theorem fromMembers {K W X : Type} [DecidableEq D] {H : D → Stored V → D} {d0 : D}
+    (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a)
+    (st : Sys K W (Stored V) X) (k₃ k₄ : K) (S₃ S₄ : Nat) {packets₃ packets₄ : List (BatchSeal D)}
+    (written : s.Written e a (st.log S₃) (st.log S₄))
+    (run₃ : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (st.log S₃) 13 18 packets₃)
+    (present₃ : st.Present k₃ S₃) (base₃ : st.trimBase k₃ S₃ ≤ 13 + 1) (acc₃ : 18 ≤ st.acc k₃ S₃)
+    (run₄ : _root_.Logkeeper.Ideal.Export.PacketRun H d0 (st.log S₄) 18 20 packets₄)
+    (present₄ : st.Present k₄ S₄) (base₄ : st.trimBase k₄ S₄ ≤ 18 + 1) (acc₄ : 20 ≤ st.acc k₄ S₄) :
+    select H 13 (chainTo H d0 (st.log S₃) 13) 18 packets₃ (memberPages st k₃ S₃) =
+        some [s.e14 e a, s.e15 e a, s.e16 e a, s.e17 e a, s.e18 e a] ∧
+      select H 18 (chainTo H d0 (st.log S₄) 18) 20 packets₄ (memberPages st k₄ S₄) =
+        some [s.e19 e a, s.e20 e a] ∧
+      decode e a ([s.e14 e a, s.e15 e a, s.e16 e a, s.e17 e a, s.e18 e a] ++ [s.e19 e a, s.e20 e a]) =
+        .ok (s.decoded a) := by
+  refine ⟨?_, ?_, actual e a s fits⟩
+  · rw [_root_.Logkeeper.RecoveredInterval.member run₃ present₃ base₃ acc₃, written.third]
+  · rw [_root_.Logkeeper.RecoveredInterval.member run₄ present₄ base₄ acc₄, written.fourth]
+
+/-- One page carries the frame and its sections together: a member never holds a frame whose
+sections it lost, and trimming removes both at once. -/
+theorem lifetime {K W X : Type} (st : Sys K W (Stored V) X) (k : K) (S p : Nat) :
+    ((memberPages st k S p).map Entry.record).isSome = ((memberPages st k S p).map Entry.sections).isSome := by
+  cases memberPages st k S p <;> rfl
+
+theorem trimmedSections {K W X : Type} {st : Sys K W (Stored V) X} {k : K} {S p : Nat}
+    (below : p < st.trimBase k S) : (memberPages st k S p).map Entry.sections = none := by
+  rw [_root_.Logkeeper.RecoveredInterval.memberPages_trimmed below]
+  rfl
+
+/-! ### Separators over physical records -/
+
+/-- The obstruction's pair, physically: the cover's sections stored under the publication's frame at 17.
+Both entries have the same Core frame (`frames_lose`), yet the authentic seal over the writer's records
+refuses the selection through 18. -/
+theorem swappedSection [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
+    (e : Encoding V) (a : Anchor) (s : Suffix V) {log₃ log₄ : Nat → Stored V}
+    (written : s.Written e a log₃ log₄) {anchor : D} {seals : List (BatchSeal D)}
+    {pages : Nat → Option (Stored V)} {b : BatchSeal D}
+    (top : b ∈ seals) (ends : b.last = 18) (authentic : b.chain = chainTo H d0 log₃ 18)
+    (read : pages 17 = some ⟨a.db, a.epoch, (s.e17 e a).record, [.root (.cover ⟨13, a.root⟩ 17)]⟩) :
+    (⟨a.db, a.epoch, (s.e17 e a).record, [.root (.cover ⟨13, a.root⟩ 17)]⟩ : Stored V).record =
+        (s.e17 e a).record ∧
+      select H 13 anchor 18 seals pages = none := by
+  refine ⟨rfl, _root_.Logkeeper.RecoveredInterval.corrupt inj top ends authentic (by decide) (by decide)
+    read ?_⟩
+  rw [written.r17]
+  intro same
+  have := congrArg Entry.sections same
+  simp [Suffix.e17, control, project] at this
+
+/-- Any accepted page other than the writer's record, such as a table forged consistently in frame
+and section (`forgedTable`) or a torn section, refuses the read: the seal chain supplies the content
+identity the decoder does not check. -/
+theorem tampered [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : ChainInjective H)
+    {log₃ : Nat → Stored V} {anchor : D} {seals : List (BatchSeal D)}
+    {pages : Nat → Option (Stored V)} {b : BatchSeal D} {p : Nat} {r : Stored V}
+    (top : b ∈ seals) (ends : b.last = 18) (authentic : b.chain = chainTo H d0 log₃ 18)
+    (lo : 13 < p) (hi : p ≤ 18) (read : pages p = some r) (other : r ≠ log₃ p) :
+    select H 13 anchor 18 seals pages = none :=
+  _root_.Logkeeper.RecoveredInterval.corrupt inj top ends authentic lo hi read other
+
+/-- A section that did not survive is a page that did not survive: the whole read is refused,
+whatever the frames of the neighbouring pages say. -/
+theorem missingSection [DecidableEq D] {H : D → Stored V → D} {anchor : D}
+    {seals : List (BatchSeal D)} {pages : Nat → Option (Stored V)} {p : Nat}
+    (lo : 13 < p) (hi : p ≤ 18) (absent : pages p = none) :
+    select H 13 anchor 18 seals pages = none :=
+  _root_.Logkeeper.RecoveredInterval.missing lo hi absent
+
+end Physical
 
 /-! ## Obstruction: frames alone -/
 
@@ -472,7 +581,7 @@ theorem torn (fits : s.Fits a) (q : Repr.Catalog.Publication)
 
 /-- What `decode` does not authenticate: the table at 15 replaced consistently in frame and page.
 The forged suffix decodes, and the next frame's header is unchanged because stored digests are positional.
-Content identity must come from the keeper's seal chain over the selected frames. -/
+Content identity comes from the keeper's seal chain over the selected physical records (`tampered`). -/
 theorem forgedTable (fits : s.Fits a) (t : Nat) (q : Repr.Catalog.Publication) :
     decode e a (({ s with t₁ := t, p₁ := q }).stored e a) = .ok (({ s with t₁ := t, p₁ := q }).decoded a) ∧
       (({ s with t₁ := t, p₁ := q }).f16 e).header = (s.f16 e).header :=
