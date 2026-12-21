@@ -536,6 +536,10 @@ invariant EncoderIdentity {
 -- In the ordinary two-file projection the checkpoint at eleven requires both the predecessor and the adjacent tail.
 -- The compact reader preserves occurrence order within a tied version and cannot treat a missing predecessor as an empty projection.
 -- Disjoint slots and an unchanged floor delimit this unmasked case.
+-- The four retained declarations bind the own cut, ordinary table admission, publication and coverage of that publication.
+-- The installed catalog already accounts for slot thirteen, so a second strict admission fails.
+-- Later occurrences still run the material, receipt and outstanding-work folds in order.
+-- The singleton batch clock alone gives no application or retry contents.
 -- SuccessorRun.line continues the same tenure and acceptance history through both publication groups.
 -- SuccessorRun.terminal selects the opener from the active segment and SuccessorRun.routed distinguishes an absent call route.
 -- SuccessorRun.prior_not_reissued uses the retained writer fact at step 29 to exclude an effective successor write at six.
