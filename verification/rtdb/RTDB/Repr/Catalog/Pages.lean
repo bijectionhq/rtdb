@@ -261,4 +261,102 @@ theorem an_unreadable_sketch_page_keeps_its_announced_sealed_reference
 #print axioms substituting_sketch_plaintext_refuses_at_the_same_name
 #print axioms an_unreadable_sketch_page_keeps_its_announced_sealed_reference
 
+private theorem children_unique (f : Ref → Obj → Option Val) (refs : List Ref)
+    {xs ys : List Obj} {a b : List Val}
+    (left : openChildren f refs xs = some a) (right : openChildren f refs ys = some b)
+    (unique : ∀ x ∈ xs, ∀ y ∈ ys, ∀ r u v, f r x = some u → f r y = some v → u = v) :
+    a = b := by
+  induction refs generalizing xs ys a b with
+  | nil =>
+    cases xs <;> cases ys <;> simp [openChildren] at left right
+    exact left.symm.trans right
+  | cons r rs ih =>
+    cases xs with
+    | nil => simp [openChildren] at left
+    | cons x xs =>
+      cases ys with
+      | nil => simp [openChildren] at right
+      | cons y ys =>
+        change ((f r x).bind fun u => (openChildren f rs xs).bind fun us =>
+          some (u :: us)) = some a at left
+        change ((f r y).bind fun v => (openChildren f rs ys).bind fun vs =>
+          some (v :: vs)) = some b at right
+        simp only [Option.bind_eq_some_iff, Option.some.injEq] at left right
+        obtain ⟨u, hu, us, hus, rfl⟩ := left
+        obtain ⟨v, hv, vs, hvs, rfl⟩ := right
+        rw [unique x (by simp) y (by simp) r u v hu hv,
+          ih hus hvs (fun p hp q hq => unique p (by simp [hp]) q (by simp [hq]))]
+
+section
+variable [DecidableEq Name] [DecidableEq Digest]
+
+private theorem read_unique (hash : Bytes → Digest) (codec : Codec Value)
+    (ref : Entry Key Name Digest) {x y : Stored Name} {u v : Value}
+    (left : read hash codec ref x = some u) (right : read hash codec ref y = some v)
+    (binds : hash x.2 = hash y.2 → x.2 = y.2) : u = v := by
+  unfold read at left right
+  split at left <;> try contradiction
+  next hx =>
+    split at right <;> try contradiction
+    next hy =>
+      rw [binds (hx.2.trans hy.2.symm)] at left
+      exact Option.some.inj (left.symm.trans right)
+
+/-- Arbitrary successful media, including noncanonical decoder inputs.
+Only bytes on the two traversals need digest binding. -/
+theorem restore_bound (hash : Bytes → Digest)
+    (codecs : Codecs Meta Tab Scalars Part Name Leaf Digest)
+    (published : Catalog Meta Tab Scalars Part Name Leaf)
+    (fetched : CheckpointPages Name) {opened : Catalog Meta Tab Scalars Part Name Leaf}
+    (binding : DigestInjective hash (checkpointPages hash codecs published) fetched)
+    (success : restore hash codecs (rootDigest hash codecs published) fetched = some opened) :
+    opened = published := by
+  have original := pages_roundtrip hash codecs published
+  generalize rootDigest hash codecs published = root at original success
+  generalize checkpointPages hash codecs published = written at binding original
+  unfold restore at original success
+  split at original
+  · contradiction
+  next hw =>
+    split at success
+    · contradiction
+    next hf =>
+      have same := binding written.top (by simp) fetched.top (by simp)
+        ((not_ne_iff.mp hw).trans (not_ne_iff.mp hf).symm)
+      rw [same] at original
+      obtain ⟨top, h, ha⟩ := Option.bind_eq_some_iff.mp original
+      obtain ⟨other, k, hb⟩ := Option.bind_eq_some_iff.mp success
+      have eq := Option.some.inj (k.symm.trans h)
+      subst other
+      cases top with
+      | mk meta refs =>
+        obtain ⟨a, la, rfl⟩ := Option.map_eq_some_iff.mp ha
+        obtain ⟨b, lb, rfl⟩ := Option.map_eq_some_iff.mp hb
+        suffices a = b by rw [this]
+        apply children_unique _ _ la lb
+        intro x hx y hy ref u v hu hv
+        obtain ⟨p, hp, up⟩ := Option.bind_eq_some_iff.mp hu
+        obtain ⟨q, hq, vq⟩ := Option.bind_eq_some_iff.mp hv
+        have tables := read_unique hash codecs.table ref hp hq
+          (binding _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨x, hx, by simp⟩))
+            _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨y, hy, by simp⟩)))
+        subst q
+        obtain ⟨us, lus, rfl⟩ := Option.map_eq_some_iff.mp up
+        obtain ⟨vs, lvs, rfl⟩ := Option.map_eq_some_iff.mp vq
+        suffices us = vs by rw [this]
+        apply children_unique _ _ lus lvs
+        intro i hi j hj leaf m n hm hn
+        obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp hm
+        obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hn
+        have leaves := read_unique hash codecs.leaf leaf hs ht
+          (binding _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr
+            ⟨x, hx, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i, hi, rfl⟩)⟩))
+            _ (List.mem_cons_of_mem _ (List.mem_flatMap.mpr
+            ⟨y, hy, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨j, hj, rfl⟩)⟩)))
+        rw [leaves]
+
+end
+
+#print axioms restore_bound
+
 end RTDB.Repr.Catalog.Pages
