@@ -7,6 +7,7 @@ import RTDB.System.Multi.Incorporation
 import RTDB.System.Multi.ClaimOrigin
 import RTDB.System.Multi.CutReplacement
 import RTDB.System.Multi.ExplicitCompaction
+import RTDB.System.Multi.FenceRenewal
 import RTDB.System.Multi.FlushSettlement
 import RTDB.System.Multi.Freshness
 import RTDB.System.Multi.FrozenPredecessor

@@ -500,6 +500,14 @@ invariant EncoderIdentity {
 -- At either packet cut 18 or 20, losing slot two preserves the direct suffix exactly when slot three has also accepted 22.
 -- The old seal still ends at 22 and the successor voters retain only 23 and 24 on their new segment.
 -- Historical coverage does not supply a current checkpoint object, a fresh fence or delivery of any delayed accept.
+-- Multi.FenceRenewal.renew starts at a synchronized, acknowledged segment-three tip on the durable handoff.
+-- Once both selected fences persist, every majority intersects a frozen append position, even before either reply.
+-- Restarting keeper one with no beacon hint spends no additional epoch.
+-- A distinct available round, fresh segment and key allow a modeled takeover by writer four at epoch four.
+-- Renewed.seats uses a matched register and exact readback, where the old seat fails even if the earlier observation still matched it.
+-- FenceRenewal.at24 instead can lose segment-three slots two and three before replies, leaving 23 and 24 readable on one.
+-- No continuation then satisfies the replication guard, because no earlier response named that segment.
+-- These are keeper schedules under Logkeeper SPEC sections 2.2 and 4, with register authentication, key custody and service external.
 -- Multi.ThirdTenure.roundInput specializes Ideal.RepeatedFence to the fresh invocation after ideal retirement.
 -- For an acknowledged hot tip with both selected holders present at that tip, two fences and two responses supply both seal guards.
 -- Multi.ThirdTenure.predecessor preserves the original facts and logical history through that tip across every later keeper path.
