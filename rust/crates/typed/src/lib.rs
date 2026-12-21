@@ -7,6 +7,7 @@ pub mod bound;
 pub mod duty;
 pub mod errors;
 pub mod index_projection;
+mod expiry;
 pub mod filter;
 pub mod model;
 pub mod maintained;

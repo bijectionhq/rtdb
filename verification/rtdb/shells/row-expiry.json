@@ -21,10 +21,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/model.rs"
+        "rust/crates/typed/src/expiry.rs"
       ],
       "require": {
-        "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expires\\.is_none_or\\(\\|expires\\|\\s*expires\\s*>\\s*at\\)\\s*\\}",
+        "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*match\\s+expires\\s*\\{\\s*Some\\(end\\)\\s*=>\\s*end\\s*>\\s*at,\\s*None\\s*=>\\s*true,\\s*\\}\\s*\\}",
         "a row's liveness is the one expiry rule": "pub\\s+fn\\s+live_at\\(&self,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expiry_live_at\\(self\\.expires,\\s*at\\)\\s*\\}"
       }
     },

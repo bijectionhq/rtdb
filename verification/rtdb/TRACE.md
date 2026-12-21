@@ -1511,7 +1511,13 @@ Neither a missing session page nor read-only change delivery supplies a complete
 
 ## Held Count contributor pages
 
-The `contributor_page` harness mounts `rtdb-typed`'s `primary_order.rs` and `count_contributors/cursor.rs`.
+The `contributor_page` harness mounts `rtdb-typed`'s `expiry.rs`, `primary_order.rs` and `count_contributors/cursor.rs`.
+`expiry_agrees` checks the production row call and typed filter constructor against an independent interpretation of the expiry column, null test, timestamp comparison and disjunction.
+The filter has the exact ordered terms `IsNull(Expires)` and `Expires > now`.
+`expiry_transition` proves that a live row becomes invisible exactly when its expiry is strictly after the opening and at or before the second instant.
+`clock_witness` exhibits a representable expiry that distinguishes any two different signed instants.
+The actual value encoding, generic filter interpreter, cut selection and delivery of its result to `collect` remain caller obligations.
+
 `primary_cmp` compares the first unequal byte or key length, reversing only the keys when requested.
 Equal keys compare by ascending signed valid start in both directions, and a key-only bound compares equal to every start at that key.
 The cursor's `precedes` uses that same function in forward order.

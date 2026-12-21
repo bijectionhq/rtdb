@@ -1349,3 +1349,8 @@ Written, not run (no cargo, no terraform under the owner rule):
 - refactor(writer): issue a single checked interval of witnessed grants.
   Run `cargo test --locked -p rtdb-writer --lib sequencer::tests`, `cargo test --locked -p rtdb-writer --lib witnessed_write_grant_advances_only_after_position_validation` and `cd verification/rtdb && python3 -B -m unittest shell_tests.writer shell_tests.transaction`.
   Verus checked the production grant loop with 27 controls. Lean checked the witnessed specialization and physical successor rule. Native allocation, selection of samples, the actual staged append and shell mutations await separate checks.
+- refactor(typed): verify row expiry and the typed liveness predicate together.
+  The native boundary cases await `cargo test --locked -p rtdb-typed --lib a_row_is_live_strictly_before_its_expiry_and_always_without_one`.
+  The updated shell mutations await `cd verification/rtdb && python3 -B -m unittest shell_tests.transaction.TransactionShellTests.test_an_expired_row_is_absent_to_every_read_and_decision_and_no_write_lands_one`.
+  Verus checked the production row clock comparison and constructor, including agreement under a typed projection of the expression semantics.
+  The generic `Filter::matches_columns` evaluator and caller selection of physical operands remain separate obligations.

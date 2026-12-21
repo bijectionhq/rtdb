@@ -379,14 +379,6 @@ impl Filter {
         }
     }
 
-    /// The row is unexpired at `now`.
-    pub fn live_at(now: i64) -> Self {
-        Self::Or(vec![
-            Self::IsNull(Column::Expires),
-            Self::Compare { column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(now) },
-        ])
-    }
-
     pub fn matches(&self, row: &Row) -> bool {
         self.matches_columns(&|column| column.read(row))
     }

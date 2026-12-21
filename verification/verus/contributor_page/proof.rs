@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/typed/src/expiry.rs"]
+mod expiry;
 #[path = "../../../rust/crates/typed/src/primary_order.rs"]
 mod primary_order;
 #[path = "../../../rust/crates/typed/src/count_contributors/cursor.rs"]
@@ -9,7 +11,91 @@ use cursor::{Projection, advances, ordered};
 use primary_order::{Coordinate, before, first_difference, precedes_in, shared, smaller};
 use vstd::prelude::*;
 
+// The typed constructors and row liveness come from production. The
+// evaluator below projects the timestamp, comparison and null clauses
+// of Filter::matches_columns. Other expressions do not form live terms.
+pub mod model {
+    pub struct Row { pub expires: Option<i64> }
+    pub enum Value { Timestamp(i64), Null }
+}
+
+pub mod filter {
+    use crate::model::Value;
+    use vstd::prelude::*;
+
+    pub enum Column { Expires, ValidTo }
+    pub enum Compare { Gt, Ge }
+    pub enum Filter {
+        IsNull(Column),
+        Compare { column: Column, op: Compare, value: Value },
+        Or(Vec<Filter>),
+        Other,
+    }
+
+    verus! {
+    impl Filter {
+        pub open spec fn live_term(&self) -> Option<i64> {
+            match self {
+                Filter::Or(terms) if terms@.len() == 2 => match (terms@[0], terms@[1]) {
+                    (Filter::IsNull(Column::Expires), Filter::Compare {
+                        column: Column::Expires, op: Compare::Gt, value: Value::Timestamp(t),
+                    }) => Some(t),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+
+        pub open spec fn atom(&self, expires: Option<i64>) -> bool {
+            match self {
+                Filter::IsNull(Column::Expires) => expires.is_none(),
+                Filter::Compare { column: Column::Expires, op, value: Value::Timestamp(t) } =>
+                    expires matches Some(end) && match op {
+                        Compare::Gt => end > *t,
+                        Compare::Ge => end >= *t,
+                    },
+                _ => false,
+            }
+        }
+
+        pub open spec fn matches_expiry(&self, expires: Option<i64>) -> bool {
+            match self {
+                Filter::Or(terms) if terms@.len() == 2 =>
+                    terms@[0].atom(expires) || terms@[1].atom(expires),
+                _ => false,
+            }
+        }
+    }
+    }
+}
+
 verus! {
+
+fn expiry_agrees(row: &model::Row, now: i64) -> (out: (filter::Filter, bool))
+    ensures
+        out.0.live_term() == Some(now),
+        out.1 == out.0.matches_expiry(row.expires),
+        out.1 == (row.expires.is_none() || (row.expires matches Some(end) && end > now)),
+{
+    let filter = filter::Filter::live_at(now);
+    let visible = row.live_at(now);
+    (filter, visible)
+}
+
+// A read need only guard rows whose expiry falls in this half-open
+// interval. The comparison also covers reversed clocks and equal ends.
+fn expiry_transition(row: &model::Row, now: i64, commit: i64) -> (out: bool)
+    ensures out == (row.expires matches Some(end) && now < end && end <= commit),
+{
+    row.live_at(now) && !row.live_at(commit)
+}
+
+// Every unequal pair of query instants has a representable expiry witness.
+fn clock_witness(a: i64, b: i64) -> (out: Option<i64>)
+    ensures (a != b) == (expiry::live(out, a) != expiry::live(out, b)),
+{
+    Some(if a < b { b } else { a })
+}
 
 // Only adjacent primary comparisons are given. At a single key a future
 // first slice rules out every later start, even in reverse key order.

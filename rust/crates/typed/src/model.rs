@@ -949,8 +949,7 @@ impl Default for ValidTime {
     fn default() -> Self { Self::ALWAYS }
 }
 
-/// Whether a row expiring at `expires` (`None`: never) is live at `at` ([`Row::live_at`]).
-pub fn expiry_live_at(expires: Option<i64>, at: i64) -> bool { expires.is_none_or(|expires| expires > at) }
+pub use crate::expiry::expiry_live_at;
 
 /// One row version: its system cells and its declared columns. An absent declared column reads as `Null`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -990,12 +989,6 @@ impl Row {
             _ => None,
         }
     }
-
-    /// Whether the row is live at `at`: it has no expiry, or its expiry lies after `at`.
-    /// This is the one liveness rule: every read answers, and the writer judges every guard, add, condition and write,
-    /// only rows live at its own time (a read's cut, a decision's commit time); an expired row is absent to both,
-    /// whether or not a sweep has removed it yet.
-    pub fn live_at(&self, at: i64) -> bool { expiry_live_at(self.expires, at) }
 
     /// The bytes this row holds in memory, as a clone of it allocates them.
     pub fn held_bytes(&self) -> usize {
@@ -1256,8 +1249,14 @@ mod tests {
         assert!(!row(Some(10)).live_at(10), "a row is absent from its expiry on");
         assert!(!row(Some(10)).live_at(11));
         assert!(row(None).live_at(i64::MAX));
-        assert_eq!(row(Some(10)).live_at(9), crate::filter::Filter::live_at(9).matches(&row(Some(10))));
-        assert_eq!(row(Some(10)).live_at(10), crate::filter::Filter::live_at(10).matches(&row(Some(10))));
+        for now in [i64::MIN, -1, 0, 9, 10, i64::MAX] {
+            let filter = crate::filter::Filter::live_at(now);
+            for end in [None, Some(i64::MIN), Some(-1), Some(0), Some(10), Some(i64::MAX)] {
+                let candidate = row(end);
+                assert_eq!(candidate.live_at(now), end.is_none_or(|t| t > now));
+                assert_eq!(candidate.live_at(now), filter.matches(&candidate));
+            }
+        }
     }
 
     // SHARD-v2 R59 (fixtures are guesses, unrun): a declared total carries an optional escrowed bound.

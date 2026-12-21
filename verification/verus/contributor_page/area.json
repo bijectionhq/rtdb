@@ -1,13 +1,16 @@
 {
-  "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, Count contributor selection, measured prefix and charge, half-open fragment membership and exact cursor advancement through the delivered page.",
+  "summary": "Primary byte and signed valid-start order for row/cursor comparison, single-key future slices, typed row liveness and its expiry predicate, Count contributor selection, measured prefix and charge, half-open fragment membership and exact cursor advancement through the delivered page.",
   "caller_sources": [
     "rust/crates/typed/src/count_contributors.rs",
-    "rust/crates/typed/src/read/primary.rs"
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/model.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::clock_witness": "verification/verus/contributor_page/proof.rs",
     "proof::cursor::admits_page": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::collect": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::fill": "rust/crates/typed/src/count_contributors/cursor.rs",
@@ -17,7 +20,12 @@
     "proof::cursor::precedes": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::spend": "rust/crates/typed/src/count_contributors/cursor.rs",
     "proof::cursor::through": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "proof::expiry::expiry_live_at": "rust/crates/typed/src/expiry.rs",
+    "proof::expiry_agrees": "verification/verus/contributor_page/proof.rs",
+    "proof::expiry_transition": "verification/verus/contributor_page/proof.rs",
+    "proof::filter::Filter::live_at": "rust/crates/typed/src/expiry.rs",
     "proof::future_slice": "verification/verus/contributor_page/proof.rs",
+    "proof::model::Row::live_at": "rust/crates/typed/src/expiry.rs",
     "proof::primary_order::compare": "rust/crates/typed/src/primary_order.rs",
     "proof::primary_order::first_difference": "rust/crates/typed/src/primary_order.rs",
     "proof::primary_order::primary_cmp": "rust/crates/typed/src/primary_order.rs",
@@ -25,6 +33,108 @@
     "proof::transitive": "verification/verus/contributor_page/proof.rs"
   },
   "controls": {
+    "expiry_closed": {
+      "defect": "Keep a row visible at its exact expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "Some(end) => end > at,",
+          "replace": "Some(end) => end >= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "expiry_live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_required": {
+      "defect": "Hide a row with no expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "Some(end) => end > at,\n        None => true,",
+          "replace": "Some(end) => end > at,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "expiry_live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_skips_expiry": {
+      "defect": "Discard the actual row expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "expiry_live_at(self.expires, at)",
+          "replace": "expiry_live_at(None, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filter_closed": {
+      "defect": "Construct an inclusive expiry comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "op: Compare::Gt,",
+          "replace": "op: Compare::Ge,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filter_wrong_time": {
+      "defect": "Construct a predicate over a constant clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "value: Value::Timestamp(now)",
+          "replace": "value: Value::Timestamp(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filter_wrong_null": {
+      "defect": "Treat the valid endpoint as the expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "find": "Self::IsNull(Column::Expires),",
+          "replace": "Self::IsNull(Column::ValidTo),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/expiry.rs",
+          "function": "live_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "equal_valid_start": {
       "defect": "Treat the same row and valid start as a second position.",
       "mutate": [
