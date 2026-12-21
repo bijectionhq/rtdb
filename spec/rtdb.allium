@@ -101,6 +101,9 @@ entity LogSegment {
         -- Only effective appends are acknowledged, at most one epoch has an effective append at a position, and no append of a fenced epoch above the recovered end is ever effective.
         -- It ranges over effective appends only. Epoch 1 stores p at one keeper and is fenced, then epoch 2 commits p: both sent an append at p, and that run is lawful.
         -- The fence bounds positions, not time. Keeper a admits 9, then a and b are fenced with end 9, then c admits 9: 9 becomes effective after the fence, and the successor keeps it.
+        -- System.Multi.PriorWriter derives end six from the retained writer fact at step 29 and the absence of a later write at collection.
+        -- Only fenced replies for segment 1 in invocation 1 count here, and replication through the selected end is a separate guard.
+        -- The five provider steps give no elapsed-time evidence for FenceRequiresQuiet.
         (for a in appends: a.acknowledged implies a.effective_step != null)
         and (for a in appends: for b in appends:
             (a.position == b.position and a.effective_step != null and b.effective_step != null) implies a.epoch == b.epoch)

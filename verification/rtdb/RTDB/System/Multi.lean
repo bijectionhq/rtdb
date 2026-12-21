@@ -4,6 +4,7 @@ import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.CutReplacement
 import RTDB.System.Multi.Freshness
 import RTDB.System.Multi.HistoryA
+import RTDB.System.Multi.PriorWriter
 import RTDB.System.Multi.Logkeeper
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.ReceiptReplay
