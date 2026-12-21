@@ -17,7 +17,7 @@ pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
 
 #[path = "../../../../rust/crates/value/src/varint.rs"]
 pub mod varint;
-#[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/submessage.rs"]
+#[path = "../../../../rust/crates/value/src/submessage.rs"]
 mod submessage;
 #[path = "../../../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs"]
 mod cut_wire;
@@ -171,7 +171,7 @@ fn installed_head(
 {
     let wire = head_wire::encode(punctures, pending, root);
     let restored = head_wire::decode(wire.as_slice()).unwrap();
-    assert(head_wire::borrowed(restored.punctured@) == head_wire::owned(punctures@));
+    assert(submessage::borrowed(restored.punctured@) == submessage::owned(punctures@));
     assert(head_wire::root(restored.last_root) == head_wire::root(root));
     proof {
         if let (Some(a), Some(b)) = (restored.pending, pending) { a.same_wire(&b); }
@@ -185,11 +185,11 @@ proof fn bad_pending(rows: Seq<Seq<u8>>, body: Seq<u8>)
     requires
         forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i].len() <= u64::MAX,
         body.len() <= u64::MAX, !cut_wire::complete(body),
-    ensures head_wire::parse(head_wire::rows(rows) + submessage::bytes(18, body)) == None,
+    ensures head_wire::parse(submessage::rows(10, rows) + submessage::bytes(18, body)) == None,
 {
     let field = submessage::bytes(18, body);
     assert(field[0] == 18);
-    head_wire::with_rows(rows, field);
+    submessage::with_rows(10, rows, field);
     head_wire::with_optional(18, Some(body), Seq::empty());
     assert(field + Seq::<u8>::empty() =~= field);
 }
@@ -209,14 +209,14 @@ proof fn torn_pending(rows: Seq<Seq<u8>>, pending: FlushCut, end: int)
     requires
         forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i].len() <= u64::MAX,
         0 < end < submessage::bytes(18, pending.wire()).len(),
-    ensures head_wire::parse(head_wire::rows(rows) +
+    ensures head_wire::parse(submessage::rows(10, rows) +
         submessage::bytes(18, pending.wire()).take(end)) == None,
 {
     let field = submessage::bytes(18, pending.wire()).take(end);
     pending.exact();
     submessage::interrupted(18, pending.wire(), end);
     assert(field[0] == 18);
-    head_wire::with_rows(rows, field);
+    submessage::with_rows(10, rows, field);
 }
 
 // A cut ending exactly before the optional slot is indistinguishable

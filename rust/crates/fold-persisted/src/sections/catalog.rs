@@ -50,7 +50,6 @@ impl Schema for RootCovered {
 mod cut;
 mod cut_wire;
 pub(crate) mod head_wire;
-mod submessage;
 pub use cut::{BATCH_SEAL_BYTES, FlushCut};
 
 /// Files a flush or a compaction added to one table's catalog, with each output's catalog descriptor.

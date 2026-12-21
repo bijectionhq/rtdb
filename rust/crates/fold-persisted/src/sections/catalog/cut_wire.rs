@@ -9,7 +9,7 @@ use rtdb_value::{coord::{Lsn, Version}, varint};
 use vstd::prelude::*;
 
 use crate::sections::{BATCH_SEAL_BYTES, FlushCut};
-use super::submessage;
+use rtdb_value::submessage;
 
 const THROUGH: u8 = 8;
 const SEAL: u8 = 18;

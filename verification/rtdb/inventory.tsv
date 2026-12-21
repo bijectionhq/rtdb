@@ -1793,7 +1793,7 @@ rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Apply the physical
 rust/crates/tx/src/replay.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the selected segment, completed clock and exact bytes from the cut	design	active
 rust/crates/writer/src/pipeline/flush.rs	own_cut	verus	keep	r-w2-fold	Caller passes the keeper reply directly to own cut emission	design	active
 rust/crates/value/src/varint.rs	own_cut	verus	keep	r-w2-fold	Canonical unsigned transaction, field lengths and physical ends with exact trailing bytes	design	active
-rust/crates/fold-persisted/src/sections/catalog/submessage.rs	own_cut	verus	keep	r-w2-fold	Recover exactly one length-delimited field and reject every incomplete prefix	design	active
+rust/crates/value/src/submessage.rs	own_cut	verus	keep	r-w2-fold	Recover exact length-delimited fields and ordered repetitions, refusing incomplete occurrences	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs	own_cut	verus	keep	r-w2-fold	Canonical optional version and single exact tip with no trailing bytes	design	active
 rust/crates/fold-persisted/src/sections/catalog/head_wire.rs	own_cut	verus	keep	r-w2-fold	Recover the pending cut between ordered punctures and the optional last root with exact total consumption	design	active
 rust/crates/fold-persisted/src/history/snapshots.rs	own_cut	verus	keep	r-w2-fold	Caller delegates catalog framing and pending cut to the checked reader and writer	design	active

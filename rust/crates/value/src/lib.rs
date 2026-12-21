@@ -59,6 +59,7 @@ pub mod scalar_list;
 pub mod settle;
 pub mod spatial_geometry;
 pub mod sql_time;
+pub mod submessage;
 pub mod temporal_text;
 pub mod time;
 pub mod timestamp;

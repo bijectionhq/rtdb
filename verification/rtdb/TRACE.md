@@ -1160,7 +1160,8 @@ The [cut codec](../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.r
 An empty boundary takes 2–11 bytes, a boundary freezing a transaction takes 4–22 and an own cut takes 189–198.
 Changing any field tag, even to another valid tag, invalidates a cut.
 So does every strict prefix, nonempty suffix or seal width other than 184.
-The [field reader](../../rust/crates/fold-persisted/src/sections/catalog/submessage.rs) consumes the key, the canonical unsigned length and exactly the declared body.
+The [field reader](../../rust/crates/value/src/submessage.rs) consumes the key, the canonical unsigned length and exactly the declared body.
+The repeated-field reader takes exactly the consecutive occurrences with that key, with at least two bytes per occurrence including an empty one.
 The [catalog head](../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs) preserves any ordered puncture sequence, the optional pending cut and the optional last root.
 It checks the cut on the original nested bytes and consumes the entire input.
 `installed_head` checks that composition, `boundary_wire` carries it through placement and the local clock decision and `roundtrip` carries it through keeper seal restoration.
