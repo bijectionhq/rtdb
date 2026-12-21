@@ -1,6 +1,8 @@
 use crate::frontier::{
-    Link, SegmentCopy, after_chain, blocks, clear_through, copies, ends_at, expected_at, fetched, first_in, follows, from_journal, last_end,
-    malformed, max_deadline, exact, matched, observed_barrier, parent_at, predecessor_settled, stopped, sound_index, supported, terminal_result, tight, tiled_deadline, walked,
+    Link, SegmentCopy, after_chain, blocks, clear_through, copies, ends_at, exact, expected_at,
+    fetched, first_in, follows, from_journal, last_end, malformed, matched, max_deadline,
+    observed_barrier, parent_at, predecessor_settled, sound_index, stopped, supported,
+    terminal_result, tight, tiled_deadline, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
 use vstd::prelude::*;
@@ -155,9 +157,12 @@ spec fn selected_rows(rows: Seq<SegmentCopy>, order: Seq<usize>) -> Seq<SegmentC
 /// Geometry is a consequence of the checked link walk, including when a
 /// missing successor truncates the order or the index is untrustworthy.
 proof fn linked_rows_tile(
-    links: Seq<Link>, unsettled: Seq<bool>, order: Seq<usize>, start: u64,
+    links: Seq<Link>, unsettled: Seq<bool>, order: Seq<usize>, expected: Option<u64>, start: u64,
 )
-    requires links.len() == unsettled.len(), follows(links, Some(start), order),
+    requires
+        links.len() == unsettled.len(), follows(links, expected, order),
+        expected matches Some(b) ==> b == start,
+        expected is None && order.len() > 0 ==> links[order[0] as int].base == start,
     ensures
         tiles(copies(links, unsettled), selected_rows(copies(links, unsettled), order), start),
         boundary(selected_rows(copies(links, unsettled), order), start, order.len() as int) == after_chain(start, last_end(links, order)),
@@ -229,7 +234,7 @@ fn collection_receipt_matches_journal<I: FnOnce() -> Option<S>, S: Fn(Option<u12
             maximal_frontier(rows, base, after_chain(base, last), frontier, archive_bound);
             assert((receipt is Some) == (previous < candidate
                 && supported(rows, rows.len() as int, base, after_chain(base, last), archive_bound)));
-            linked_rows_tile(links@, unsettled@, order, base);
+            linked_rows_tile(links@, unsettled@, order, Some(base), base);
             let chain = selected_rows(rows, order);
             let n = chain.len() as int;
             if (receipt is Some) && base <= position < archive_bound {
@@ -469,6 +474,7 @@ fn checked_terminal_deadline<S: Fn(Option<u128>) -> Option<usize>>(
 /// A sealed prefix and an empty lost segment end at ten in both queries.
 /// A presence check accepts either identity, but the verified decision
 /// distinguishes the last one and includes its later lease.
+#[verifier::spinoff_prover]
 fn empty_terminal_requires_its_own_identity() {
     let sealed = Link { id: 1, predecessor: None, begins_log: true, base: 1, end: 10 };
     let lost = Link { id: 2, predecessor: Some(1), begins_log: false, base: 11, end: 10 };
@@ -482,12 +488,37 @@ fn empty_terminal_requires_its_own_identity() {
     let ghost order = seq![1usize, 0usize];
     assert(!ends_at(links@, order, 1, 10));
     assert(ends_at(links@, order, 2, 10));
-    assert(follows(links@, None, order));
-    assert(resolves(links@, order, successor));
+    assert(follows(links@, None, order)) by {
+        assert forall|i: int| 0 <= i < order.len() implies {
+            let j = #[trigger] order[i];
+            &&& sound_index(links@, parent_at(links@, order, i), j)
+            &&& expected_at(links@, None, order, i) matches Some(b) ==> b == links@[j as int].base
+        } by {
+            assert(i == 0 || i == 1);
+        }
+    }
+    assert(resolves(links@, order, successor)) by {
+        assert forall|i: int, reply: Option<usize>| 0 <= i < order.len()
+            && #[trigger] call_ensures(successor, (parent_at(links@, order, i),), reply)
+            implies reply == Some(order[i]) by {
+            assert(i == 0 || i == 1);
+        }
+    }
     let wrong = checked_terminal_deadline(&links, &deadlines, successor, 1, 10);
     let exact = checked_terminal_deadline(&links, &deadlines, successor, 2, 10);
     assert(wrong is None);
-    assert(exact == Some(9i64));
+    proof {
+        assert(max_deadline(deadlines@, 2, exact));
+        if exact is None {
+            let missing = choose|i: int| 0 <= i < 2 && #[trigger] deadlines@[i] is None;
+            assert(missing == 0 || missing == 1);
+        } else {
+            assert(deadlines@[0] == Some(9i64));
+            let maximum = choose|i: int| 0 <= i < 2 && #[trigger] deadlines@[i] == exact;
+            assert(maximum == 0 || maximum == 1);
+        }
+        assert(exact == Some(9i64));
+    }
     let held = [None, Some(5i64)];
     let pending = checked_terminal_deadline(&links, &held, successor, 2, 10);
     assert(pending is None);
@@ -495,6 +526,7 @@ fn empty_terminal_requires_its_own_identity() {
 
 /// No segment preceding the barrier can end at or after its base.
 /// Consecutive empty segments are allowed to start at that same base.
+#[verifier::spinoff_prover]
 proof fn earlier_links_end_before(
     links: Seq<Link>, order: Seq<usize>, earlier: int, barrier: int,
 )
@@ -502,14 +534,15 @@ proof fn earlier_links_end_before(
     ensures
         links[order[earlier] as int].end < links[order[barrier] as int].base,
         links[order[earlier] as int].base <= links[order[barrier] as int].base,
-    decreases barrier - earlier,
 {
-    let previous = links[order[barrier - 1] as int];
-    let last = links[order[barrier] as int];
-    assert(last.base == previous.end + 1);
-    if earlier < barrier - 1 {
-        earlier_links_end_before(links, order, earlier, barrier - 1);
-    }
+    let start = links[order[0] as int].base;
+    let clear = Seq::new(links.len(), |_i: int| false);
+    let rows = copies(links, clear);
+    let chain = selected_rows(rows, order);
+    linked_rows_tile(links, clear, order, None, start);
+    boundary_order(rows, chain, start, earlier + 1, barrier);
+    assert(chain[earlier].end < chain[barrier].base);
+    assert(chain[earlier].base <= chain[earlier].end + 1);
 }
 
 /// A separate take-while-settled filter cannot change the decision.
@@ -629,6 +662,7 @@ fn checked_predecessor<I: FnOnce() -> Option<S>, S: Fn(Option<u128>) -> Option<u
 
 /// The first two segments are empty. A pending predecessor sharing the
 /// empty barrier's span blocks it. A later nonempty successor does not.
+#[verifier::spinoff_prover]
 fn empty_barrier_distinguishes_prior_and_later_keys() {
     let links = [
         Link { id: 1, predecessor: None, begins_log: true, base: 1, end: 0 },
@@ -646,13 +680,35 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
         Some(next)
     };
     let ghost order = seq![0usize, 1usize, 2usize];
-    assert(follows(links@, None, order));
-    assert(unique_ids(links@));
+    assert(follows(links@, None, order)) by {
+        assert forall|i: int| 0 <= i < order.len() implies {
+            let j = #[trigger] order[i];
+            &&& sound_index(links@, parent_at(links@, order, i), j)
+            &&& expected_at(links@, None, order, i) matches Some(b) ==> b == links@[j as int].base
+        } by {
+            assert(i == 0 || i == 1 || i == 2);
+        }
+    }
+    assert(unique_ids(links@)) by {
+        assert forall|i: int, j: int| 0 <= i < 3 && 0 <= j < 3
+            && #[trigger] links@[i].id == #[trigger] links@[j].id implies i == j by {
+            assert(i == 0 || i == 1 || i == 2);
+            assert(j == 0 || j == 1 || j == 2);
+        }
+    }
+    assert(resolves(links@, order, next)) by {
+        assert forall|i: int, reply: Option<usize>| 0 <= i < order.len()
+            && #[trigger] call_ensures(next, (parent_at(links@, order, i),), reply)
+            implies reply == Some(order[i]) by {
+            assert(i == 0 || i == 1 || i == 2);
+        }
+    }
     assert(index_resolves(links@, order, index));
     let before = [false, true, true];
     let after = [true, true, false];
     assert(!clear_through(links@, before@, 3, 2, 1, 0));
     assert(clear_through(links@, after@, 3, 2, 1, 0));
+    assert(observed_barrier(links@, 3, 2, 1, 0)) by { assert(exact(links@[1], 2, 1, 0)); }
     let held = checked_predecessor(&links, &before, index, 2, 1, 0);
     let allowed = checked_predecessor(&links, &after, index, 2, 1, 0);
     assert(!held && allowed);
