@@ -744,6 +744,10 @@ silent_fold and folded_equality connect DbHead.effective_retry_floor to receipt 
 `Retained.expired_without_row` extends that answer to every later floor, whether or not the receipt row survives.
 The [retry_identity](../verus/retry_identity/area.json) Verus area mounts [the ledger codec](../../rust/crates/value/src/retry_identity/ledger.rs) and the production timestamp.
 The [big-endian words](../../rust/crates/value/src/big_endian.rs) used by horizons and publication ranges round-trip all 64 bits and preserve any following bytes.
+The [address codec](../../rust/crates/tx/src/publication/address.rs) accepts exactly a canonical derived key, zero separator, home or ordered range and a name within bounds.
+`unique_address` proves that one byte string names one receipt, cell and name. `directory_round_trip` follows a successful derivation into the encoder and back through the parser.
+`restore_scan` covers the maximal receipt prefix. `shorter_scan_loses_a_publication` proves that no exclusive upper bound of forty bytes or fewer suffices.
+Those are statements about byte order. The tree's scan and the authenticity of the selected root remain assumptions.
 For every byte sequence the borrowed inspection and the owned decoder agree on validity, class and horizon.
 Both compositions of the constructors and decoder preserve all bytes, and changing a bounded horizon, class or payload changes the canonical word.
 `RetryIdentity::check_window` implements `Retained.checkWindow` using an exact positive difference across the signed timestamp range.

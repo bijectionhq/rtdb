@@ -153,6 +153,15 @@ pub open spec fn canonical(bytes: Seq<u8>) -> bool {
     is_perpetual(bytes) || is_bounded(bytes)
 }
 
+pub open spec fn derived(bytes: Seq<u8>) -> bool {
+    (bytes.len() == 33 && is_perpetual(bytes)) || (bytes.len() == 40 && is_bounded(bytes))
+}
+
+pub open spec fn derived_prefix(bytes: Seq<u8>) -> bool {
+    (bytes.len() >= 33 && is_perpetual(bytes.take(33))) ||
+    (bytes.len() >= 40 && is_bounded(bytes.take(40)))
+}
+
 pub open spec fn deadline(bytes: Seq<u8>) -> Option<Timestamp> {
     if is_bounded(bytes) { Some(Timestamp(opens(bytes))) } else { None }
 }
@@ -594,6 +603,23 @@ impl RetryIdentity {
             Self::Bounded(b) => Ok(Self::Bounded(bounded(b.horizon(), digest)?)),
         }
     }
+}
+
+/// Separate a digest-derived receipt key from the rest of an address.
+/// Only derived keys have a fixed payload width. Validate that payload
+/// before the caller groups entries or charges a release under the key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> derived_prefix(bytes@),
+        out matches Some((word, rest)) ==> derived(word@) && bytes@ == word@ + rest@,
+))]
+pub fn split_derived(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    if bytes.is_empty() { return None; }
+    let width = if bytes[0] == PERPETUAL_TAG { 1 + 32 } else { HORIZON_BYTES + 32 };
+    if bytes.len() < width { return None; }
+    let word = &bytes[..width];
+    if inspect(word).is_err() { return None; }
+    Some((word, &bytes[width..]))
 }
 
 #[cfg(verus_keep_ghost)]

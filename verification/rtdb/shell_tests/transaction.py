@@ -2398,7 +2398,15 @@ class TransactionShellTests(ShellCase):
         shell = "staged-publication"
         for law, original, replacement in (
             ("stage and publish address the exact publication and keyed cell part",
-             "key.extend_from_slice(&address.cell.encode());", ""),
+             "address.encode_entry(id.receipt_key())", "address.encode_entry(id.key.clone())"),
+            ("stage and publish address the exact publication and keyed cell part",
+             "publication::parse_entry(key, rtdb_typed::model::MAX_KEY_BYTES)", "publication::parse_entry(key, usize::MAX)"),
+            ("restore scans the complete directory and settles the opened receipt keys",
+             "Vec::new()..publication::directory_end()", "Vec::new()..vec![u8::MAX; 40]"),
+            ("restore scans the complete directory and settles the opened receipt keys",
+             "manifests.entry(receipt_key.to_vec())", "manifests.entry(row.key.clone())"),
+            ("retirement reopens a derived key and compares the entire release address",
+             "primary != release_key(key, release)", "false"),
             ("the staged byte charge replaces the replaced part's charge",
              ".and_then(|bytes| remaining.checked_add(bytes))", ".and_then(|bytes| root.charged_bytes().checked_add(bytes))"),
             ("publish binds the exact manifest before assembling the joint decision",

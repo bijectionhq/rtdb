@@ -13,6 +13,9 @@ mod ledger;
 
 use ledger as retry_identity;
 
+#[path = "../../../rust/crates/tx/src/publication/address.rs"]
+mod address;
+
 #[path = "../../../rust/crates/writer/src/flush_cut/receipt.rs"]
 mod flush;
 
@@ -147,6 +150,127 @@ fn derived_key_retains_the_original_deadline(bytes: &[u8], digest: &[u8; 32]) {
             }
         }
     }
+}
+
+/// No receipt can steal address bytes from its neighbor. A home cell
+/// and a range differ before either name begins, even if the name
+/// itself starts with a cell tag or contains a zero separator.
+proof fn unique_address(
+    left: Seq<u8>, a: address::PartCell, x: Seq<u8>,
+    right: Seq<u8>, b: address::PartCell, y: Seq<u8>,
+)
+    requires
+        ledger::derived(left), ledger::derived(right),
+        left + seq![0u8] + a.wire() + x == right + seq![0u8] + b.wire() + y,
+    ensures left == right, a.endpoints() == b.endpoints(), x == y,
+{
+    let data = left + seq![0u8] + a.wire() + x;
+    assert(left[0] == data[0] && right[0] == data[0]);
+    assert(left.len() == right.len());
+    assert(left =~= data.take(left.len() as int));
+    assert(right =~= data.take(left.len() as int));
+    let body = a.wire() + x;
+    assert(body =~= data.skip(left.len() as int + 1));
+    assert(body =~= b.wire() + y);
+    assert(a.wire()[0] == body[0] && b.wire()[0] == body[0]);
+    if let (Some((lo, hi)), Some((start, last))) = (a.endpoints(), b.endpoints()) {
+        assert(big_endian::bytes(lo) =~= body.subrange(1, 9));
+        assert(big_endian::bytes(start) =~= body.subrange(1, 9));
+        assert(big_endian::bytes(hi) =~= body.subrange(9, 17));
+        assert(big_endian::bytes(last) =~= body.subrange(9, 17));
+        big_endian::value_bytes(lo);
+        big_endian::value_bytes(hi);
+        big_endian::value_bytes(start);
+        big_endian::value_bytes(last);
+    }
+    assert(a.endpoints() == b.endpoints());
+    assert(x =~= body.skip(a.wire().len() as int));
+    assert(y =~= body.skip(a.wire().len() as int));
+}
+
+fn directory_round_trip(
+    bytes: &[u8], digest: &[u8; 32], key: &address::PartKey, limit: usize,
+)
+    requires key.cell.valid(), 1 <= key.name@.len() <= limit,
+{
+    let Ok(original) = decode(bytes) else { return; };
+    let Ok(receipt) = original.derive_key(digest) else { return; };
+    let ghost word = receipt.wire();
+    assert(ledger::derived(word));
+    let encoded = key.encode_entry(receipt);
+    let ghost body = key.cell.wire() + key.name@;
+    assert(encoded@.take(word.len() as int) =~= word);
+    assert(encoded@.skip(word.len() as int + 1) =~= body);
+    proof {
+        if let Some((lo, hi)) = key.cell.endpoints() {
+            big_endian::value_bytes(lo);
+            big_endian::value_bytes(hi);
+            assert(body.skip(1).take(8) =~= big_endian::bytes(lo));
+            assert(body.skip(9).take(8) =~= big_endian::bytes(hi));
+            assert(big_endian::value(body.skip(1)) == lo);
+            assert(big_endian::value(body.skip(9)) == hi);
+        }
+    }
+    assert(address::part(body, limit as int));
+    let opened = address::parse_entry(&encoded, limit);
+    assert(opened is Some);
+    if let Some((slot, part)) = opened {
+        proof { unique_address(word, key.cell, key.name@, slot@, part.cell, part.name@); }
+        assert(slot@ == word && ledger::deadline(slot@) == ledger::deadline(bytes@));
+        assert(part.cell.endpoints() == key.cell.endpoints() && part.name@ == key.name@);
+    }
+}
+
+spec fn lex_before(a: Seq<u8>, b: Seq<u8>) -> bool {
+    (a.len() < b.len() && b.take(a.len() as int) == a)
+    || exists|i: int| 0 <= i < a.len() && i < b.len() && a.take(i) == b.take(i)
+        && #[trigger] a[i] < b[i]
+}
+
+proof fn first_difference(data: Seq<u8>, end: Seq<u8>, at: int)
+    requires
+        0 <= at < data.len(), at < end.len(), data[at] < end[at],
+        forall|i: int| 0 <= i < at ==> #[trigger] data[i] <= end[i],
+    ensures lex_before(data, end),
+    decreases at,
+{
+    if data.take(at) == end.take(at) {
+        assert(data[at] < end[at]);
+    } else {
+        assert(exists|i: int| 0 <= i < at && #[trigger] data[i] != end[i]) by {
+            if forall|i: int| 0 <= i < at ==> #[trigger] data[i] == end[i] {
+                assert(data.take(at) =~= end.take(at));
+            }
+        }
+        let i = choose|i: int| 0 <= i < at && #[trigger] data[i] != end[i];
+        first_difference(data, end, i);
+    }
+}
+
+/// A restore scans an exclusive upper bound. Include every valid entry,
+/// even if every byte before the separator is 0xff.
+proof fn restore_scan(data: Seq<u8>, limit: int)
+    requires address::entry(data, limit),
+    ensures lex_before(data, address::scan_end()),
+{
+    let end = address::scan_end();
+    let sep: int = if data[0] == 0 { 33 } else { 40 };
+    first_difference(data, end, sep);
+}
+
+/// The maximal bounded prefix occurs in the address language. No byte
+/// string of length forty or less can bound a full restore scan.
+proof fn shorter_scan_loses_a_publication(end: Seq<u8>)
+    requires end.len() <= 40,
+    ensures exists|data: Seq<u8>| address::entry(data, 1) && !lex_before(data, end),
+{
+    let receipt = Seq::new(40, |_: int| 255u8);
+    let address = receipt + seq![0u8, 254u8, 1u8];
+    assert(address.take(40) =~= receipt);
+    assert(receipt.skip(8)[0] == 255);
+    assert(ledger::is_bounded(receipt));
+    assert(address::entry(address, 1));
+    assert(!lex_before(address, end));
 }
 
 /// Reclamation at a reached deadline implies refusal at every successor

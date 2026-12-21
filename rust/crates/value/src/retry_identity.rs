@@ -20,7 +20,7 @@ mod ledger;
 pub use ledger::{
     BOUNDED_BIT, BoundedIdentity, HORIZON_BYTES, MAX_LEDGER_BYTES, MAX_NONCE_BYTES, MAX_PERPETUAL_PAYLOAD_BYTES,
     MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,
-    PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, earlier_horizon, expired, retain_unexpired,
+    PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, earlier_horizon, expired, retain_unexpired, split_derived,
 };
 
 fn invalid(error: ledger::Invalid) -> Anomaly {

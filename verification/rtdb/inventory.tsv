@@ -791,7 +791,10 @@ rust/crates/maintenance/src/jobs/receipt.rs	retry_identity	verus	keep	r-w1-core	
 rust/crates/fold-persisted/src/history.rs	retry_identity	verus	keep	r-w1-core	Exact retry expiry through stronger witnessed bounds and repeated checkpoint reopen [P6-08]	design	active
 rust/crates/fold-persisted/src/history/snapshots.rs	retry_identity	verus	keep	r-w1-core	Exact retry expiry through stronger witnessed bounds and repeated checkpoint reopen [P6-08]	design	active
 rust/crates/fold-persisted/src/history/witness.rs	retry_identity	verus	keep	r-w1-core	HeadWitness max and persisted word across frame folds, checkpoint and reopen [P6-08]	design	active
+rust/crates/tx/src/publication.rs	retry_identity	verus	keep	r-w1-core	Directory key parsing, lossless partition and complete exclusive scan [P7-05]	design	active
+rust/crates/writer/src/publication/directory.rs	retry_identity	verus	keep	r-w1-core	Directory key parsing, lossless partition and complete exclusive scan [P7-05]	design	active
 rust/crates/value/src/big_endian.rs	retry_identity	verus	keep	r-w1-core	Shared fixed-width words for retry horizons and cell endpoints [P7-05]	design	active
+rust/crates/tx/src/publication/address.rs	retry_identity	verus	keep	r-w1-core	Exact receipt, cell, name and complete directory scan for staged publication [P7-05]	design	active
 rust/crates/value/src/retry_identity.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/retry_identity/ledger.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 rust/crates/value/src/timestamp.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active

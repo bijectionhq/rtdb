@@ -27,21 +27,10 @@ impl PublicationId {
     }
 }
 
-/// A durable contribution has the same address when the owner of its cells moves.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct PartKey {
-    pub cell: PartCell,
-    pub name: Vec<u8>,
-}
-
-/// A nonempty span of the placement space, or the unsplit home cell.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct PartCell(Option<(u64, u64)>);
+mod address;
+pub use address::{PartCell, PartKey, directory_end, parse_entry};
 
 impl PartCell {
-    const HOME_TAG: u8 = 0xfe;
-    const RANGE_TAG: u8 = 0xff;
-
     pub const HOME: Self = Self(None);
 
     pub fn at(cell: Cell) -> Self {
@@ -64,37 +53,6 @@ impl PartCell {
         match self.cells() {
             None => cell == Cell::Home,
             Some(range) => range.contains(cell),
-        }
-    }
-
-    pub fn encoded_len(self) -> usize {
-        if self.0.is_none() { 1 } else { 17 }
-    }
-
-    pub fn encode(self) -> Vec<u8> {
-        match self.0 {
-            None => vec![Self::HOME_TAG],
-            Some((start, last)) => {
-                let mut bytes = Vec::with_capacity(self.encoded_len());
-                bytes.push(Self::RANGE_TAG);
-                bytes.extend_from_slice(&start.to_be_bytes());
-                bytes.extend_from_slice(&last.to_be_bytes());
-                bytes
-            }
-        }
-    }
-
-    pub fn decode_prefix(bytes: &[u8]) -> Result<(Self, &[u8]), PartError> {
-        match bytes.split_first() {
-            Some((&Self::HOME_TAG, rest)) => Ok((Self::HOME, rest)),
-            Some((&Self::RANGE_TAG, rest)) => {
-                let (start, rest) = rest.split_first_chunk::<8>().ok_or(PartError::InvalidEncoding)?;
-                let (last, rest) = rest.split_first_chunk::<8>().ok_or(PartError::InvalidEncoding)?;
-                let (start, last) = (u64::from_be_bytes(*start), u64::from_be_bytes(*last));
-                if last < start { return Err(PartError::InvalidEncoding); }
-                Ok((Self(Some((start, last))), rest))
-            }
-            _ => Err(PartError::InvalidEncoding),
         }
     }
 }

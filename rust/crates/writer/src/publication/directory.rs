@@ -11,9 +11,9 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
-use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
+use rtdb_tx::{publication::{self, Part, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
@@ -250,8 +250,9 @@ impl<'a> Directory<'a> {
         let rows = rtdb_cow_tree::scan(self.pages, ledger, primary.to_vec()..end, self.memory).await?;
         let [row] = rows.as_slice() else { return Err(invalid_address()); };
         let release = StagingRelease::decode(&row.value)?;
-        let key = released_key(primary, release).ok_or_else(invalid_address)?;
-        if !index.value.is_empty() || row.key != release_key(key.as_bytes(), release)
+        let (_, address) = primary.split_first().ok_or_else(invalid_address)?;
+        let (key, _) = split_derived(address).ok_or_else(invalid_address)?;
+        if !index.value.is_empty() || row.key != primary || primary != release_key(key, release)
             || index.key != release_retirement_key(release.position, primary)
         {
             return Err(invalid_address());
@@ -390,7 +391,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 41], self.memory).await?;
+        let rows = rtdb_cow_tree::scan(self.pages, directory, Vec::new()..publication::directory_end(), self.memory).await?;
         let mut manifests = BTreeMap::<Vec<u8>, BTreeMap<PartKey, StagingPartRef>>::new();
         let mut affected = BTreeMap::new();
         for row in rows {
@@ -529,12 +530,6 @@ fn release_key(key: &[u8], release: StagingRelease) -> Vec<u8> {
     key
 }
 
-/// The receipt key inside a release address: what remains once the slot tag, manifest and position are taken off.
-fn released_key(address: &[u8], release: StagingRelease) -> Option<RetryIdentity> {
-    let key_bytes = address.len().checked_sub(release_key(&[], release).len())?;
-    RetryIdentity::decode_ledger_bytes(address.get(1..1 + key_bytes)?).ok()
-}
-
 const RELEASE_RETIREMENT: u8 = 2;
 
 fn release_retirement_key(position: u64, primary: &[u8]) -> Vec<u8> {
@@ -553,35 +548,13 @@ fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
     start..end
 }
 
-fn entry_range(id: &PublicationId) -> Range<Vec<u8>> {
-    keyed_range(id.receipt_key().as_bytes())
-}
-
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
-    let mut key = entry_range(id).start;
-    key.extend_from_slice(&address.cell.encode());
-    key.extend_from_slice(&address.name);
-    key
+    address.encode_entry(id.receipt_key())
 }
 
-/// The publication receipt key and part address a directory key names: receipt key (33 bytes for perpetual, 40 bytes
-/// for bounded), separator, cell and name.
 fn parse_entry(key: &[u8]) -> Result<(&[u8], PartKey)> {
-    use rtdb_value::retry_identity::{BOUNDED_BIT, PERPETUAL_TAG};
-    let receipt_len = match key.first().copied() {
-        Some(PERPETUAL_TAG) => 33,
-        Some(first) if first & BOUNDED_BIT != 0 => 40,
-        _ => return Err(invalid("A staged part key has an invalid publication receipt identity")),
-    };
-    if key.len() <= receipt_len + 1 || key[receipt_len] != 0 {
-        return Err(invalid("A staged part key is malformed"));
-    }
-    let receipt_key = &key[..receipt_len];
-    let (cell, name) = PartCell::decode_prefix(&key[receipt_len + 1..]).map_err(|_| invalid("A staged part key lacks its cell range"))?;
-    if name.is_empty() || name.len() > rtdb_typed::model::MAX_KEY_BYTES {
-        return Err(invalid("A staged part name is outside its bounds"));
-    }
-    Ok((receipt_key, PartKey { cell, name: name.to_vec() }))
+    publication::parse_entry(key, rtdb_typed::model::MAX_KEY_BYTES)
+        .ok_or_else(|| invalid("A staged part key is malformed"))
 }
 
 fn exhausted() -> Anomaly {
@@ -608,12 +581,30 @@ mod tests {
     use rtdb_blob::key::ObjectKey;
     use rtdb_cow_tree::PackedPageStore;
     use rtdb_value::{coord::{DatabaseId, LogId}};
-    use rtdb_value::cell::{Cell};
+    use rtdb_tx::publication::PartCell;
+    use rtdb_value::{cell::Cell, retry_identity::RetryIdentity};
 
     fn with_staging(root: &StagingRoot) -> DbHead {
         let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
         let section = rtdb_value::schema::Framed::encode(&edit).unwrap().into_untyped();
         DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
+    }
+
+    #[test]
+    fn directory_addresses_require_a_nonzero_derived_digest_and_an_exact_separator() {
+        let address = PartKey { cell: PartCell::at(Cell::At(7)), name: vec![0, 0xff] };
+        for key in [RetryIdentity::perpetual_digest([0xff; 32]).unwrap(),
+                    RetryIdentity::bounded(Timestamp::MAX, [0xff; 32]).unwrap()] {
+            let len = key.as_bytes().len();
+            let mut raw = address.encode_entry(key.clone());
+            assert!(raw < publication::directory_end());
+            assert_eq!(parse_entry(&raw).unwrap(), (key.as_bytes(), address.clone()));
+            raw[len] = 1;
+            assert!(parse_entry(&raw).is_err());
+            raw[len] = 0;
+            raw[len - 32..len].fill(0);
+            assert!(parse_entry(&raw).is_err());
+        }
     }
 
     #[tokio::test]

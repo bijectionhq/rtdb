@@ -135,6 +135,10 @@
 -- Captured client receipt status charges its rows to the database's shared read memory and refuses ResourceExhausted past its per-lookup ceiling or once that memory is full.
 -- Native receipt admission uses the authenticated principal namespace for all-label authority.
 -- The writer, receipt directory, publication directory, and Control receipt-birth register accept only typed `RetryIdentity` values and refuse untagged `0x01..=0x7F` ledger bytes rather than interpreting them as perpetual.
+-- A publication address starts with a derived key, a zero separator, one cell and a nonempty bounded name.
+-- Exactly 32 digest bytes follow the tag or horizon. An all-zero digest is invalid even when the name contains nonzero bytes.
+-- Restore scans through every valid address, including a maximal bounded prefix of forty 0xff bytes followed by a zero separator.
+-- Release retirement requires the same derived key width and rechecks the full address against the disposition and position.
 -- Labelled receipt admission binds the authenticated database identity, birth key and raw label coverage before applying the effective reader projection.
 -- A labelled admission without the authenticated birth key is unavailable and can be retried.
 -- PublicOnly removes read labels from Read admission and preserves the configured label coverage for Write admission.

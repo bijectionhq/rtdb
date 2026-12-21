@@ -20,7 +20,9 @@
     "rust/crates/maintenance/src/job.rs",
     "rust/crates/writer/src/pipeline/erasure.rs",
     "rust/crates/fold-persisted/src/history.rs",
-    "rust/crates/fold-persisted/src/history/snapshots.rs"
+    "rust/crates/fold-persisted/src/history/snapshots.rs",
+    "rust/crates/tx/src/publication.rs",
+    "rust/crates/writer/src/publication/directory.rs"
   ],
   "required_functions": {
     "proof::ledger::header": "rust/crates/value/src/retry_identity/ledger.rs",
@@ -82,10 +84,22 @@
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/history/witness.rs",
     "proof::witness::reopened": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::ledger::split_derived": "rust/crates/value/src/retry_identity/ledger.rs",
+    "proof::unique_address": "verification/verus/retry_identity/proof.rs",
+    "proof::directory_round_trip": "verification/verus/retry_identity/proof.rs",
+    "proof::first_difference": "verification/verus/retry_identity/proof.rs",
+    "proof::restore_scan": "verification/verus/retry_identity/proof.rs",
+    "proof::shorter_scan_loses_a_publication": "verification/verus/retry_identity/proof.rs",
     "proof::big_endian::value_bytes": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs"
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::address::directory_end": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::encoded_len": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartCell::encode": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::PartKey::encode_entry": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::parse_part": "rust/crates/tx/src/publication/address.rs",
+    "proof::address::parse_entry": "rust/crates/tx/src/publication/address.rs"
   },
   "controls": {
     "untagged_opens_as_perpetual": {
@@ -643,6 +657,40 @@
         }
       ]
     },
+    "wrong_derived_width": {
+      "defect": "A bounded receipt loses its last byte to the part address.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "HORIZON_BYTES + 32 };",
+          "replace": "HORIZON_BYTES + 31 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "split_derived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_derived_digest": {
+      "defect": "A directory key accepts a zero digest or an untagged prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "find": "if inspect(word).is_err() { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/retry_identity/ledger.rs",
+          "function": "split_derived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reverse_low_word": {
       "defect": "A cell range or deadline loses a low byte during encoding.",
       "mutate": [
@@ -673,6 +721,96 @@
         {
           "file": "rust/crates/value/src/big_endian.rs",
           "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_restore_scan": {
+      "defect": "The maximal bounded receipt disappears from restore accounting.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "vec![u8::MAX; 41]",
+          "replace": "vec![u8::MAX; 40]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "directory_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "omit_cell": {
+      "defect": "A staged entry aliases another cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "bytes.extend_from_slice(&self.cell.encode());",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "encode_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "move_separator": {
+      "defect": "A receipt and part without a separator can be accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "rest[0] != 0",
+          "replace": "rest[0] != 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "parse_entry",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "parse_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_single_cell": {
+      "defect": "A one-cell span disappears.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if last < start",
+          "replace": "if last <= start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "parse_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_max_name": {
+      "defect": "A maximal name disappears from lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "name.len() > limit",
+          "replace": "name.len() >= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "parse_part",
           "category": "postcondition not satisfied"
         }
       ]
