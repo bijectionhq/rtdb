@@ -15,17 +15,45 @@ open PublicationReentry (candidate)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+
+/-- Perform the same physical retirement on the repaired and uninterrupted journals.
+The installation times and generation records used to assign epochs agree. -/
+private theorem retiredFrame :
+    let actual := partialState row boundary b suffix
+    let ideal := PublicationReentry.survivor row boundary b suffix
+    history actual = history ideal ∧ actual.installed = ideal.installed ∧ actual.gen = ideal.gen := by
+  have preserve (s t : ThirdTenure.Keeper R) (journal : history s = history t)
+      (times : s.installed = t.installed) (gens : s.gen = t.gen) :
+      let a := removeSegment (trimMember s 1 2 18) 1
+      let b := removeSegment (trimMember t 1 2 18) 1
+      history a = history b ∧ a.installed = b.installed ∧ a.gen = b.gen :=
+    ⟨journal, times, gens⟩
+  have frame := PhysicalRetirement.repair_frame row boundary b suffix
+  exact preserve _ _ frame.1 frame.2.1 frame.2.2
+
+theorem partialHistory :
+    history (partialState row boundary b suffix) =
+      history (controlState row boundary b suffix 22) := by
+  have preserve (s : ThirdTenure.Keeper R) :
+      history (removeSegment (trimMember s 1 2 18) 1) = history s := rfl
+  exact (retiredFrame row boundary b suffix).1.trans (preserve _)
 
 /-- Catch-up changes the slots and clock, but no installation or genesis.
 Keep the actual opening assignment from the publication timeline. -/
 theorem owners :
     ∃ wf : WriterFaithfulTenure (partialState row boundary b suffix),
-      wf.epochOf 2 = 2 ∧ wf.writerKey = id :=
-  ⟨ThirdTenure.retain (t := partialState row boundary b suffix)
-    ((SuccessorRun.line row boundary b suffix).prefixAt 6).tenure rfl rfl, rfl, rfl⟩
+      wf.epochOf 2 = 2 ∧ wf.writerKey = id := by
+  obtain ⟨wf, epoch, key⟩ := PublicationReentry.owners row boundary b suffix
+  have frame := retiredFrame row boundary b suffix
+  have keep {s t : ThirdTenure.Keeper R} (wf : WriterFaithfulTenure s)
+      (epoch : wf.epochOf 2 = 2) (key : wf.writerKey = id) (times : t.installed = s.installed)
+      (gens : t.gen = s.gen) :
+      ∃ wf : WriterFaithfulTenure t, wf.epochOf 2 = 2 ∧ wf.writerKey = id :=
+    ⟨ThirdTenure.retain wf times gens, epoch, key⟩
+  exact keep wf epoch key frame.2.1 frame.2.2
 
 theorem distinct :
     let actual := partialState row boundary b suffix
@@ -33,7 +61,10 @@ theorem distinct :
     history actual = history ideal ∧ actual ≠ ideal ∧
       actual.acc 3 2 = 18 ∧ actual.cseen 3 2 = 22 := by
   intro actual ideal
-  refine ⟨rfl, ?_, rfl, rfl⟩
+  have observe (s : ThirdTenure.Keeper R) (seen : s.cseen 3 2 = 22) :
+      (removeSegment (trimMember s 1 2 18) 1).cseen 3 2 = 22 := seen
+  refine ⟨(retiredFrame row boundary b suffix).1, ?_, rfl,
+    observe _ (PhysicalRetirement.repair_observed row boundary b suffix)⟩
   intro eq
   exact Bool.noConfusion (show true = false from congrArg (fun s => s.created 3 2) eq)
 
@@ -191,8 +222,10 @@ theorem reopen (scope : Nat → Core.Incarnation)
     _root_.Logkeeper.RecurringPublication.reopen 49 3 3 HistoryA.inj
       (ThirdTenure.roundInput h) h.fresh h.absent h.unused
       (by rw [h.version]; decide) wf current (partition row boundary b suffix)
-  exact ⟨path.trans openedPath, opened, ready, ⟨wf, next, line, epoch, key, installed⟩,
-    start, kept⟩
+  refine ⟨path.trans openedPath, opened, ready, ⟨wf, next, line, epoch, key, installed⟩,
+    start, ?_⟩
+  rw [← partialHistory row boundary b suffix]
+  exact kept
 
 open _root_.Logkeeper.RecurringPublication (Reentry Advanced nextRequest reportedPair survivor)
 open _root_.Logkeeper.ControlPackets (report «seal»)
@@ -219,7 +252,7 @@ theorem reentry18 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22
   have agree := later 18 (Nat.le_refl _) (by
     intro loss lost
     change none = some loss at lost
-    contradiction)
+    cases lost)
   have floors := (_root_.Logkeeper.RecurringPublication.copies_iff HistoryA.inj
     (ThirdTenure.roundInput input) (by decide : 18 < 22)).mp copies
   exact ⟨input, (chainTo_congr HistoryA.hash [] agree).trans verified.1, wf, key,
@@ -312,7 +345,7 @@ open Compose.SuccessorClaim.RegisterHistory (secondTurn thirdTurn lineage)
 open MultiRoot.Advance (suffix state written rows transfer_iff)
 
 set_option maxRecDepth 16384 in
-set_option maxHeartbeats 8000000 in
+set_option maxHeartbeats 500000 in
 /-- The selected Head publication at 19/20, with external control slots
 at 16/17 and 21/22. Scope binds the numeric root to the serving incarnation.
 The follower and the exact recovered journal are still recovery premises.
@@ -375,6 +408,8 @@ theorem selected {A : Type} [DecidableEq (Database.Slot A)]
   refine Eq.trans ?_ journal.symm
   apply List.map_congr_left
   intro i mem
-  exact (ThirdTenure.anchor input (by decide : 18 < 22)).2.2.2 (i+1) (List.mem_range.mp mem)
+  have inherited := (ThirdTenure.anchor input (by decide : 18 < 22)).2.2.2
+    (i+1) (List.mem_range.mp mem)
+  exact inherited.trans (congrFun (partialHistory r.row r.first r.data tail) (i+1))
 
 end RTDB.System.Multi.RepairedReentry
