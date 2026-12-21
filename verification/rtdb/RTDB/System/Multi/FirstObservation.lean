@@ -1,7 +1,7 @@
 import Logkeeper.PublishedCustody
 import Logkeeper.RegisterObservation
 import RTDB.System.Multi.FirstPublication
-import RTDB.System.Multi.ProducedSuffix
+import RTDB.System.Multi.ProducedPackets
 import RTDB.System.Multi.UploadedSuccessor
 import RTDB.System.Multi.SecondFlush
 
@@ -40,20 +40,40 @@ theorem completed :
     Result run.input run.gates.a run.gates.early.debt run.gates.early.jobs :=
   complete run.input run.gates.a run.earlyFences rfl rfl _ _ run.gates.early.done
 
-/-- Use only the first three decoder equations produced by the writer.
-The read stops at eleven and cannot draw on the later root or its seal. -/
+/-- The owner names a body at its slot. Recover that body from the reported
+packet with the keeper's actual predecessor, before any subsequent append. -/
+theorem reported (i : Nat) (hi : i < 7) (prev : R) (body : ProducedSuffix.Control R)
+    (entry : run.owner (8 + i + 1) = some (prev, body)) :
+    let n := 8 + i + 1
+    let s := SuccessorRun.controlState run.row run.first run.data run.suffix n
+    Committed s 2 n ∧ Acked s 2 n ∧ run.codec.read run.owner (history s n) = some body := by
+  obtain ⟨_, _, committed, ack, _, actual, owner, decoded⟩ :=
+    ProducedPackets.durable run i hi
+  have same : actual = body := congrArg Prod.snd (Option.some.inj (owner.symm.trans entry))
+  exact ⟨committed, ack, same ▸ decoded⟩
+
+/-- Only the three reported packets up to eleven participate.
+No interpretation of the Own seal or any later control is required. -/
 theorem readback :
     Committed (state run.input) 2 11 ∧ Acked (state run.input) 2 11 ∧
     read run.input = some (run.input.prior.value.roots 6) ∧
     ((read run.input).bind fun slot => slot.winner) = some (run.input.tag run.input.old) := by
-  have h := run.decoded
-  have packet := PublishedSuccessor.reserved_control run.input 10 (by decide) (by decide)
-  dsimp only at packet
-  rw [Reservation.next] at packet
+  have table := reported run 0 (by decide) run.data (.table run.gates.a.entry) rfl
+  have pub := reported run 1 (by decide) run.nine (.sectionAt run.initial.publish) rfl
+  have cov := reported run 2 (by decide) run.ten (.sectionAt run.initial.cover) rfl
   have file : run.input.table (history (state run.input) 9) = some 1 := by
-    change (run.input.readTable (run.input.suffix 9)).map Prod.fst = some 1
-    rw [h.tableA]
-    rfl
+    have row : run.codec.read run.owner (history (state run.input) 9) =
+        some (.table run.gates.a.entry) := table.2.2
+    change (run.readTable (history (state run.input) 9)).map Prod.fst = some 1
+    rw [ProducedSuffix.Run.readTable, row] <;> rfl
+  have ten : run.sectionAt (history (state run.input) 10) = some run.initial.publish := by
+    have row : run.codec.read run.owner (history (state run.input) 10) =
+        some (.sectionAt run.initial.publish) := pub.2.2
+    rw [ProducedSuffix.Run.sectionAt, row] <;> rfl
+  have eleven : run.sectionAt (history (state run.input) 11) = some run.initial.cover := by
+    have row : run.codec.read run.owner (history (state run.input) 11) =
+        some (.sectionAt run.initial.cover) := cov.2.2
+    rw [ProducedSuffix.Run.sectionAt, row] <;> rfl
   have files : (List.range' 9 1).mapM (fun n => run.input.table (history (state run.input) n)) = some [1] := by
     change [9].mapM (fun n => run.input.table (history (state run.input) n)) = some [1]
     simp [List.mapM_cons, file]
@@ -61,8 +81,8 @@ theorem readback :
     unfold read
     rw [Reservation.next, Reservation.next, Reservation.next]
     exact (root run.input).plan.readback_exact 46 (run.input.tag run.input.old) (FirstPublication.initial R)
-      run.input.earlier (history (state run.input)) run.input.table run.input.sectionAt files h.publishA h.coverA
-  refine ⟨packet.2.2.1, packet.2.2.2.1, same, ?_⟩
+      run.input.earlier (history (state run.input)) run.input.table run.input.sectionAt files ten eleven
+  refine ⟨cov.1, cov.2.1, same, ?_⟩
   rw [same]
   exact (completed run).winner
 
