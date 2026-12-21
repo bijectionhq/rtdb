@@ -192,9 +192,8 @@ pub(super) struct SimulatedKeepers {
     /// Each keeper with the store it runs now: a keeper started over `Fresh` media is a new store
     /// (STORE-INCARNATION) and replaces its entry, as on the disk backend.
     members: RwLock<Vec<Member>>,
-    signers: BTreeMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<KeeperPublicKeys>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
     origin: OnceLock<Tick>,
@@ -249,7 +248,7 @@ impl SimulatedKeepers {
             })
             .collect::<Result<_>>()?;
         let writer_authority = signer_for(KeeperId(0))?;
-        let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys {
+        let verifier = Arc::new(KeeperPublicKeys {
             keepers: members
                 .iter()
                 .map(|member| {
@@ -271,7 +270,7 @@ impl SimulatedKeepers {
                 member.zone.clone(),
                 Some(cell.clone()),
                 signers[&member.keeper].clone(),
-                Arc::clone(&verifier),
+                verifier.clone(),
             );
             let mut cfg = SimKeeperConfig::new(identity, quiet_ms);
             cfg.capacity = 1 << 20;
@@ -295,7 +294,6 @@ impl SimulatedKeepers {
         let shared = Arc::new(Self {
             cell,
             members: RwLock::new(members),
-            signers,
             writer_authority,
             verifier,
             monotonic,
@@ -307,8 +305,8 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(SimDiskFaults::calm()),
             slots,
         });
-        for member in shared.members() {
-            shared.start(member.keeper, KeeperMedia::Retained, Skew::NONE)?;
+        for &keeper in shared.slots.keys() {
+            shared.start(keeper, KeeperMedia::Retained, Skew::NONE)?;
         }
         Ok(shared)
     }
@@ -417,7 +415,13 @@ impl SimulatedKeepers {
     }
 
     pub(super) fn verifier(&self) -> Arc<dyn IdentityVerifier> {
-        Arc::clone(&self.verifier)
+        self.verifier.clone()
+    }
+
+    /// The certified zone is fixed across media replacement. Route without
+    /// copying the live member list and leave incarnation checks to the store.
+    fn routes(&self, member: &Member) -> bool {
+        self.verifier.keepers.get(&member.keeper).is_some_and(|(_, zone)| zone == &member.zone)
     }
 
     pub(super) fn stop(&self, keeper: KeeperId) -> bool {
@@ -547,7 +551,8 @@ impl SimulatedKeepers {
             }
             PortError::Unreachable
         };
-        // A preceding maintenance sync cannot take an append fault.
+        // Maintenance may persist earlier deferred notes or rotate the WAL.
+        // Keep its fault points separate from the incoming append's ticket.
         if running.store.tick_maintenance(now_ms, wall_us, reading).is_err() {
             return Err(crash_on_disk_fault(&mut guard));
         }
@@ -632,8 +637,7 @@ impl KeeperPort for SimulatedKeeperPort {
         member: &Member,
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        // The keeper and its certified zone route the call; the keeper's store judges the incarnation a request names.
-        if !self.shared.members().iter().any(|known| known.keeper == member.keeper && known.zone == member.zone) {
+        if !self.shared.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.call(member.keeper, request)
@@ -711,10 +715,36 @@ fn clock_restart_replaces_only_the_faulted_unreadable_store() {
     cell.set_interval(0, 2);
     let after = keepers.members();
     assert_ne!(after[1].store, before[1].store);
+    assert!(sim.routes(&before[1]));
+    assert!(sim.routes(&after[1]));
+    assert!(!sim.routes(&Member { zone: after[0].zone.clone(), ..after[1].clone() }));
     assert_eq!(after[0], before[0]);
     assert_eq!(after[2], before[2]);
     assert!(!keepers.has_injected_disk_faults(keeper));
     assert!(sim.admit_process(keeper).is_ok());
+}
+
+#[test]
+fn idle_witness_requests_do_not_sync_either_wal_mode() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let cell = CellId::new("cell").unwrap();
+    let sim = SimulatedKeepers::open_with_effects(cell.clone(), 2, 2, 1000, ClockBounds::DEFAULT, &det.effects()).unwrap();
+    let caller = Caller {
+        key: [1; 32], node: NodeId(1), cell: cell.clone(), role: Role::Pool(logkeeper_testkit::test_pool("pool")),
+    };
+    let before = sim.disk_stats();
+    for member in sim.members() {
+        let process = sim.admit_process(member.keeper).unwrap();
+        for nonce in [1, 2] {
+            let request = SegRequest::Witness { cell: cell.clone(), nonce: [nonce; 32] };
+            assert!(matches!(sim.step(&process, &caller, member.keeper, request, None), Ok(Held::Answer(_))));
+        }
+    }
+    let after = sim.disk_stats();
+    assert_eq!(after.syncs, before.syncs);
+    assert_eq!(after.dir_syncs, before.dir_syncs);
 }
 
 #[test]
