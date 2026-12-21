@@ -34,6 +34,22 @@ The model assumes leaf codecs, including fixed widths, validated refusal codes a
 Database origin, replay selection, effects, erasure dependencies, disclosure, availability and byte integrity remain separate.
 The registered recovery rule belongs to Bijection `llm-wiki/wiki/kernel/writes.md` and `llm-wiki/wiki/rulings.md` RG-215.
 
+`System.Multi.OrderedOutcome.guarded` starts with a selected occurrence in `Record.Valid`.
+The folded prefix supplies the last transaction for the read round, while the global predecessor counts intervening controls.
+The judgment supplies the original result, ordered attachment names, admission sample and request used to produce the section.
+For ordinary Submit, `Retained.submitFingerprint` takes the normalized Submit and lineage, then binds fence premises, custody stamp and client admission digest in that order.
+The scoped key is checked separately.
+The stamp used for comparison and the receipt units used for erasure are distinct.
+`no_second_section` excludes another same-slot record after any retained event suffix.
+
+The native boundary starts with canonical round-trip validation in `family/request.rs` and typed encoding in `adapter/fingerprint.rs`.
+`transact/adapter_resolve/judgment.rs` constructs the frame and receipt before staging finishes.
+`transact/entry.rs` puts owner metadata, event admission and reaction retirements outside the payload from `transact/outcome.rs::encode_for_entry`.
+The payload retains effects and receipt units, and its frame restores adapter evidence on decode.
+`EntryBatch::read_with_trust_admission` rejoins owner sections before positioned replay and `adapter_resolve/replay.rs::check_record` checks the actual predecessor, identity and applicable lowered effects.
+The proof assumes faithful opening of those projections from one authenticated entry, including unit ordering, native normalization, the scoped key map and codec correspondence.
+`first_member` shows why the receipt projection alone cannot establish the guarded arm even after checking the key and version.
+
 For ordinary guarded writes, `plain_recovered` uses the receipt outcome directly, preserving the ordered failed guards on Otherwise and the normalized refusal pair.
 This path takes the basis from the receipt without imposing the direct adapter event check.
 `sample_erased` separates two admissible sample values for one projected decision, as in `distinct_native_admission_samples_can_encode_the_same_receipt_row`.

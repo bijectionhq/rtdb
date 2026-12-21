@@ -751,6 +751,8 @@ invariant WholeReplayPreservesPutAndDeleteOrderAndMultiplicity {
 invariant EveryTypedRecordBindsItsCanonicalFingerprint {
     -- Every typed record is checked, whatever operations its submission carries.
     -- The aligned Submit replay gate compares the ordered fingerprint after opening the record and requires an absent receipt namespace.
+    -- System.Multi.OrderedOutcome.guarded relates that comparison to the original ordering turn at the folded predecessor.
+    -- A matching receipt alone cannot establish which ordered effects came from the same authenticated entry.
     for record in TypedRecord:
         record.adopted implies
             record.recorded_fingerprint == record.canonical_fingerprint
