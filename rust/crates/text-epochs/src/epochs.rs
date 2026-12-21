@@ -484,7 +484,7 @@ impl PlaceEpochs {
         let all = labels.is_none();
         let selected = match labels {
             Some(labels) => labels.into_iter().take(limit + 1).collect::<Vec<_>>(),
-            None => self.images.partitions.iter().filter(|(_, epochs)| epochs.version_at(at).is_some())
+            None => self.images.partitions.iter().filter(|(_, epochs)| epochs.published_by(at))
                 .take(limit + 1).map(|(label, _)| *label).collect(),
         };
         if selected.len() > limit { return Err(PartitionLimit); }
@@ -526,19 +526,22 @@ impl PlaceEpochs {
 
     pub fn first_change(&self, selected: &EpochSelection, since: Version, stale: Version) -> Option<Version> {
         if since < self.images.since { return Some(stale); }
+        // A vacant label is explicit in a restricted read and implicit in an all-label read.
+        let first_publication = |epochs: &CorpusEpochs| {
+            if epochs.published_by(since) { Some(stale) } else { epochs.first_after(since) }
+        };
         let named = selected.versions.iter().filter_map(|(label, at)| {
             let epochs = self.images.partitions.get(label);
             match (epochs, at) {
                 (Some(epochs), Some(axes)) => epochs.first_axis_change(axes, since, stale),
-                (Some(epochs), None) => epochs.version_at(since).map(|_| stale).or_else(|| epochs.first_after(since)),
+                (Some(epochs), None) => first_publication(epochs),
                 (None, Some(_)) => Some(stale),
                 (None, None) => None,
             }
         });
         let unnamed = self.images.partitions.iter().filter_map(|(label, epochs)| {
             if !selected.all || selected.versions.contains_key(label) { return None; }
-            if epochs.version_at(since).is_some() { return Some(stale); }
-            epochs.first_after(since)
+            first_publication(epochs)
         });
         named.chain(unnamed).min()
     }
@@ -976,7 +979,9 @@ impl CorpusEpochs {
         Some((version, TextStatistics { documents, length, frequencies }))
     }
 
-    fn version_at(&self, at: Version) -> Option<Version> { Some(self.documents.at(at)?.0) }
+    fn published_by(&self, at: Version) -> bool {
+        self.documents.values.first().is_some_and(|first| first <= at)
+    }
 
     pub fn through(&self) -> Version { self.through }
 
@@ -1329,6 +1334,26 @@ mod tests {
     }
 
     #[test]
+    fn vacant_labels_invalidate_at_first_publication_only_in_scope() {
+        let label = Some([1; 32]);
+        let empty = PlaceEpochs::from_corpora(Version(10), Some("label"), BTreeMap::new()).unwrap();
+        let pin = |labels: Option<Vec<TextLabel>>| empty.select(Version(10), 0, labels, &[], 1).unwrap().unwrap().epochs;
+        let all = pin(None);
+        let named = pin(Some(vec![label]));
+        let hidden = pin(Some(vec![Some([2; 32])]));
+        let change = delta(CorpusDelta { documents: 1, length: 1, ..CorpusDelta::default() });
+        let published = empty.apply(Version(12), 0, BTreeMap::from([(label, change)]), Version(0)).unwrap();
+        assert_eq!(published.select(Version(10), 0, None::<Vec<TextLabel>>, &[], 0).unwrap().unwrap().epochs, all);
+        assert!(published.select(Version(12), 0, None::<Vec<TextLabel>>, &[], 0).is_err());
+        for selected in [&all, &named] {
+            assert_eq!(empty.first_change(selected, Version(10), Version(15)), None);
+            assert_eq!(published.first_change(selected, Version(10), Version(15)), Some(Version(12)));
+            assert_eq!(published.first_change(selected, Version(12), Version(15)), Some(Version(15)));
+        }
+        assert_eq!(published.first_change(&hidden, Version(10), Version(15)), None);
+    }
+
+    #[test]
     fn frequent_axis_changes_only_invalidate_queries_that_named_it() {
         let term = [9; 32];
         let other = [8; 32];
@@ -1439,8 +1464,8 @@ mod tests {
             documents: 660, length: 6600, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
         }).unwrap();
         let resumed = rewound.with_restored_successor(rebuilt);
-        assert_eq!(resumed.version_at(Version(13)), Some(Version(10)));
-        assert_eq!(resumed.version_at(Version(14)), Some(Version(14)));
+        assert_eq!(resumed.statistics(Version(13), &[term]).unwrap().0, Version(10));
+        assert_eq!(resumed.statistics(Version(14), &[term]).unwrap().0, Version(14));
     }
 
     #[test]
@@ -1459,8 +1484,9 @@ mod tests {
         assert!(resumed.validate(Version(10)).is_err());
 
         let outside = resumed.apply(Version(12), delta(), Version(9)).unwrap();
-        assert_eq!(outside.version_at(Version(12)), Some(Version(12)));
         assert_eq!(outside.statistics(Version(11), &[term]), first.statistics(Version(10), &[term]));
-        assert_eq!(outside.statistics(Version(12), &[term]).unwrap().1.documents, 660);
+        let (version, statistics) = outside.statistics(Version(12), &[term]).unwrap();
+        assert_eq!(version, Version(12));
+        assert_eq!(statistics.documents, 660);
     }
 }
