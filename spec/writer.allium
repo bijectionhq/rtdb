@@ -240,7 +240,8 @@
 -- RootPublish takes a separate position and retains the covered physical end, mapped frontier and row time of the cut.
 -- RootCovered consumes a further control position naming that publication position, physical cut and catalog digest.
 -- Each control's sections are the canonical payload of its own sealed frame.
--- FlushCut, RootCovered and CatalogPublish sections have no other durable copy, so in a log read a missing, trimmed, stale, swapped or torn one is a missing or refused frame.
+-- FlushCut, RootCovered and CatalogPublish sections are never stored apart from their frame, so in a log read a missing, trimmed, stale, swapped or torn one is a missing or refused frame.
+-- A certified recovery image's suffix copies the retained sealed frames above its root byte for byte, sections included.
 -- A RootPublish section is also encoded in the root object it publishes and in any head parked on that root, and a lookup by publication resolves it there without the frame.
 -- Applying coverage leaves the transaction image and its frontier unchanged.
 -- A frozen checkpoint selects the last publication through the cut and the greatest covered basis plus required bases visible there.

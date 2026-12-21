@@ -396,9 +396,12 @@ In production the continuing payload of a control is its canonically encoded sec
 (`rtdb_tx::log_entry::encode_continuing`, refused when noncanonical by `continuing_entry`), sealed
 under the frame header digest (`SegmentLog::frame`) that the writer's packet seal commits to, and
 reopened from the same bytes (`decode_record_frame`, `decode_continuing_body`).
-A FlushCut (Own or boundary), RootCovered or CatalogPublish section has no other durable copy: it lives
-at its frame's position, in its frame's bytes, for its frame's lifetime (CatalogPublish's effects reach
-the catalog closure a later root names, its section bytes do not).
+A FlushCut (Own or boundary), RootCovered or CatalogPublish section is never stored apart from its
+sealed frame: it lives at its frame's position, in its frame's bytes, for its frame's lifetime
+(CatalogPublish's effects reach the catalog closure a later root names, its section bytes do not).
+The whole sealed frame can have one more durable home: a certified recovery image's suffix copies the
+retained frame bytes above its root verbatim (`image_export`, `ImageRecord.batch`), so a boot from such
+an image reads the same physical rows from the image instead of the keeper.
 RootPublish has two more: the root object it publishes carries the same encoded section
 (`durable_roots::RootRef::encode`, `ImportedRoot::encode`), and a parked head carries those root bytes
 (`RootRef::park`, `Next::Park`); `RootNamed::Publication` resolves a publication from the root object
@@ -493,7 +496,10 @@ theorem custody [DecidableEq D] {H : D → Stored V → D} {d0 : D} (inj : Chain
   · simp [held₄ 20 (by decide) (by decide), written.r20, Suffix.e20, claim, Suffix.pages]
 
 /-- The positive construction on actual keeper state: one member of each segment that still holds
-the interval, with the writers' packets over it, yields selections that decode to the effects. -/
+the interval, with the writers' packets over it, yields selections that decode to the effects.
+It needs a member of segment three trimmed no further than 13 and accepted through 18, so it serves the
+partial-trim branch only; after segment three is retired no member qualifies, and that boot reads a
+replacement image instead. -/
 theorem fromMembers {K W X : Type} [DecidableEq D] {H : D → Stored V → D} {d0 : D}
     (e : Encoding V) (a : Anchor) (s : Suffix V) (fits : s.Fits a)
     (st : Sys K W (Stored V) X) (k₃ k₄ : K) (S₃ S₄ : Nat) {packets₃ packets₄ : List (BatchSeal D)}
