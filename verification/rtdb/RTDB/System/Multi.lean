@@ -32,6 +32,7 @@ import RTDB.System.Multi.SuccessorInstallation
 import RTDB.System.Multi.Record
 import RTDB.System.Multi.RegisteredTrim
 import RTDB.System.Multi.RegisteredPublication
+import RTDB.System.Multi.FreshFlush
 import RTDB.System.Multi.ReceiptReplay
 import RTDB.System.Multi.RecoveredA
 import RTDB.System.Multi.RecoveredImage
