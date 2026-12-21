@@ -185,3 +185,58 @@ async fn every_shared_guard_scenario_is_judged_as_the_reference_store_judges_it(
         assert_eq!(holds, case["holds"].as_bool().expect("a verdict"), "{name}");
     }
 }
+
+#[tokio::test]
+async fn logical_key_guards_reach_the_writing_branch_at_the_ordered_predecessor() {
+    use serde_json::json;
+
+    let clock = Arc::new(AtomicI64::new(0));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let db = Uuid::from_u128(0x1600);
+    cell.create(db).await;
+    let writer = cell.writer(db, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let write = async |time: i64, guards: Vec<Guard>, op: adapter::Mutation| {
+        clock.store(time, Ordering::SeqCst);
+        cell.set_keeper_interval(time, time + 1);
+        let request = adapter::Submit {
+            fence_lineage: None, database_id,
+            retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual(time.to_be_bytes().to_vec()).unwrap(),
+            guards, ops: vec![op], alternative: None, within: None,
+        };
+        let receipt = writer.adapter_submit(epoch, [4; 32], request, adapter::SubmitSeal::ReceiptOnly,
+            None, DecisionVisibility::unrestricted()).await.unwrap().0;
+        (receipt.basis.position(), receipt.adapter.unwrap())
+    };
+    let unchanged = |since, filter: Json| Guard::Unchanged {
+        since, predicate: predicate(&json!({"places":["t1","t2"], "valid":{"at":100}, "filter":filter})),
+    };
+    let key = || json!({"and":[{"eq":["s","journey-1"]},{"eq":["n",0]}]});
+    let proposed = || step(&json!({"put":{"id":"new","place":"t1","s":"journey-1","n":0}}));
+    let refused = |evidence| assert!(matches!(evidence,
+        Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }) |
+        Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. })), "{evidence:?}");
+
+    assert!(write(1, vec![], adapter::Mutation::Define(definition(None))).await.1.applied_primary());
+    let (basis, initial) = write(10, vec![],
+        step(&json!({"put":{"id":"old","place":"t2","s":"short","n":0,"expires":50}}))).await;
+    assert!(initial.applied_primary());
+    assert!(write(20, vec![], step(&json!({"put":{"id":"rival","place":"t2","s":"journey-1","n":0}}))).await.1.applied_primary());
+    let (removed, deletion) = write(30, vec![], step(&json!({"delete":{"id":"rival","place":"t2"}}))).await;
+    assert!(deletion.applied_primary());
+    refused(write(40, vec![unchanged(basis, key())], proposed()).await.1);
+    refused(write(60, vec![unchanged(removed, json!({"eq":["s","short"]}))], proposed()).await.1);
+
+    let (other, applied) = write(70, vec![],
+        step(&json!({"put":{"id":"other","place":"t1","s":"unrelated","n":0}}))).await;
+    assert!(applied.applied_primary());
+    refused(write(75, vec![unchanged(basis, key())], proposed()).await.1);
+    let physical = unchanged(basis, json!({"eq":["_id","new"]}));
+    assert!(write(80, vec![physical, unchanged(removed, key())], proposed()).await.1.applied_primary());
+    assert!(write(90, vec![], adapter::Mutation::Define(definition(Some("extra")))).await.1.applied_primary());
+    refused(write(100, vec![unchanged(other, json!({"eq":["s","missing"]}))], proposed()).await.1);
+}
