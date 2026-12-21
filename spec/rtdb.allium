@@ -490,6 +490,9 @@ invariant EncoderIdentity {
 -- Writer pipeline/flush.rs cut_boundary records the predecessor end and optional transaction frontier.
 -- This does not authenticate a Compose issuer, proposal or claim encoding.
 -- SuccessorRun.actor_origin uses the actual opening emission and fresh proposal for that attribution.
+-- In the single-table projection, the predecessor coverage at eleven precedes the own cut at twelve.
+-- SuccessorRun.installed11 uses the writer fact at eleven before the publication and coverage at fourteen and fifteen.
+-- The record function proves prefix agreement only and supplies no decoder input.
 -- fenced(attempt) requires a quorum of the routed installation fenced with each voter below the first position in append admissions.
 -- A member outside that quorum may already have the packet.
 -- headLin(invoked, head) uses a position bound in the writer port.

@@ -217,5 +217,85 @@ theorem actor_origin {V : Type} {backend : Backend V} (run : Run (machine backen
   cases source
   exact ⟨before, rfl, rfl, (opened row).atVersion⟩
 
+/- The single-table schedule of RootPublication.single. The pending predecessor
+   cut completes first. The next cut covers its last control, not just B.
+   The caller supplies the actual control records, indexed by physical slot. -/
+variable (suffix : Nat → R)
+
+private def ninth :=
+  singleton (throughB row boundary b) 9 (suffix 9) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 9 by decide) (show 9 ≤ 64 by decide) (Nat.le_succ 8)
+
+private def tenth :=
+  singleton (ninth row boundary b suffix).last 10 (suffix 10) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 10 by decide) (show 10 ≤ 64 by decide) (Nat.le_succ 9)
+
+private def eleventh :=
+  singleton (tenth row boundary b suffix).last 11 (suffix 11) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 11 by decide) (show 11 ≤ 64 by decide) (Nat.le_succ 10)
+
+def through11 := (eleventh row boundary b suffix).last
+
+private def twelfth :=
+  singleton (through11 row boundary b suffix) 12 (suffix 12) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 12 by decide) (show 12 ≤ 64 by decide) (Nat.le_succ 11)
+
+private def thirteenth :=
+  singleton (twelfth row boundary b suffix).last 13 (suffix 13) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 13 by decide) (show 13 ≤ 64 by decide) (Nat.le_succ 12)
+
+private def fourteenth :=
+  singleton (thirteenth row boundary b suffix).last 14 (suffix 14) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 14 by decide) (show 14 ≤ 64 by decide) (Nat.le_succ 13)
+
+private def fifteenth :=
+  singleton (fourteenth row boundary b suffix).last 15 (suffix 15) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
+    rfl rfl rfl (show 7 ≤ 15 by decide) (show 15 ≤ 64 by decide) (Nat.le_succ 14)
+
+def through15 := (fifteenth row boundary b suffix).last
+
+theorem steps11 :
+    Steps HistoryA.hash [] (throughB row boundary b) (through11 row boundary b suffix) :=
+  ((ninth row boundary b suffix).steps.trans (tenth row boundary b suffix).steps).trans
+    (eleventh row boundary b suffix).steps
+
+theorem steps15 :
+    Steps HistoryA.hash [] (through11 row boundary b suffix) (through15 row boundary b suffix) :=
+  ((twelfth row boundary b suffix).steps.trans (thirteenth row boundary b suffix).steps).trans
+    ((fourteenth row boundary b suffix).steps.trans (fifteenth row boundary b suffix).steps)
+
+theorem reachable11 : Reachable HistoryA.hash [] (through11 row boundary b suffix) :=
+  (steps11 row boundary b suffix).reachable (reachable row boundary b)
+
+theorem reachable15 : Reachable HistoryA.hash [] (through15 row boundary b suffix) :=
+  (steps15 row boundary b suffix).reachable (reachable11 row boundary b suffix)
+
+def attested11 : BatchSeal (List R) :=
+  let prior := suffix 10 :: suffix 9 :: (batchB row boundary b).chain
+  ⟨11, 10, prior, suffix 11 :: prior, [suffix 11], (through11 row boundary b suffix).wcommit 2⟩
+
+theorem installed11 :
+    (Evidence.committed 2 (attested11 row boundary b suffix)).Installed HistoryA.hash []
+      (through11 row boundary b suffix) 11 (attested11 row boundary b suffix).chain :=
+  _root_.Logkeeper.Composition.Published.writer_installed
+    (batch := attested11 row boundary b suffix) (g := liveGen) (S := 2)
+    HistoryA.inj (reachable11 row boundary b suffix) rfl rfl (show 7 ≤ 11 by decide)
+    rfl (Nat.le_refl 11) ⟨⟨2,11,HistoryA.votes,59,.writer⟩, List.mem_cons_self, rfl, rfl, Nat.le_refl 11⟩
+
+theorem verified11 :
+    (Checkpoint.mk 11 (attested11 row boundary b suffix).chain
+      (history (through11 row boundary b suffix))
+      (.committed 2 (attested11 row boundary b suffix))).Verified HistoryA.hash []
+        (through11 row boundary b suffix) :=
+  _root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj
+    (reachable11 row boundary b suffix) (installed11 row boundary b suffix)
+
+theorem publication_records :
+    (List.range 15).map (fun i => history (through15 row boundary b suffix) (i+1)) =
+      (HistoryA.birthPage row).records ++
+        [boundary,b,suffix 9,suffix 10,suffix 11,suffix 12,suffix 13,suffix 14,suffix 15] ∧
+    Acked (through15 row boundary b suffix) 2 15 :=
+  ⟨rfl, 75, ⟨2,15,HistoryA.votes,75,.writer⟩, List.mem_cons_self, rfl, rfl, rfl, rfl⟩
+
 end
 end RTDB.System.Multi.SuccessorRun
