@@ -907,7 +907,7 @@ def transactionDecoder (basis : StreamBasis) (openFrame : Nat → B → Option (
   | _ => none
 
 /-- Preserve order and multiplicity through a partial decoder. -/
-private theorem mapped_order {α β : Type} (f : α → Option β)
+theorem mapped_order {α β : Type} (f : α → Option β)
     {xs : List α} {ys : List β} (read : xs.mapM f = some ys) :
     xs.map f = ys.map some := by
   induction xs generalizing ys with
@@ -958,6 +958,9 @@ theorem decodedPacket {a : Sys Nat W B X} (origin : Log.Logkeeper.Prefix H d0 ke
     let following := (frames.drop (index.val + 1)).map fun frame => frame.stored.digest
     _root_.Logkeeper.Ideal.Export.PacketRun.Holds (batch :: packets) p batch ∧
     p + following.length = fact.pos ∧
+    (∃ f, frames[index.val]? = some f ∧ f.pos = p ∧
+      openFrame p (a.log expected.segment p) = some (basis.coordinates, f) ∧
+      p = batch.previousLast + index.val + 1) ∧
     ∀ k (bound : k < following.length), ∃ frame,
       openFrame (p + 1 + k) (a.log expected.segment (p + 1 + k)) =
         some (basis.coordinates, frame) ∧ frame.pos = p + 1 + k ∧
@@ -976,28 +979,42 @@ theorem decodedPacket {a : Sys Nat W B X} (origin : Log.Logkeeper.Prefix H d0 ke
   have last := ev.sealLast
   have width := ev.lastEq
   have count : frames.length = inputs.length := by omega
-  refine ⟨held, ?_, ?_⟩
+  have member : ∀ j (inside : j < frames.length),
+      let q := batch.previousLast + j + 1
+      frames[j].pos = q ∧ openFrame q (a.log expected.segment q) =
+        some (basis.coordinates, frames[j]) := by
+    intro j inside q
+    have inSlots : j < slots.length := by simpa [slots, size] using inside
+    have pair : slots[j] = (a.log expected.segment q, q) := by
+      dsimp only [slots]
+      rw [List.getElem_zipIdx, List.getElem_map, List.getElem_range]
+      dsimp [q]
+      exact Prod.ext rfl (by omega)
+    have atSlot : openSlot basis openFrame slots[j] = some frames[j] := by
+      have equality := congrArg (fun rows : List (Option (Core.Framed V)) => rows[j]?) ordered
+      simpa only [List.getElem?_map, List.getElem?_eq_getElem inSlots,
+        List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] using equality
+    rw [pair] at atSlot
+    obtain ⟨pos, opened, _⟩ := openSlot_exact atSlot
+    exact ⟨pos, opened⟩
+  have location : p = batch.previousLast + index.val + 1 := by unfold p; omega
+  refine ⟨held, ?_, ?_, ?_⟩
   · simpa only [following, List.length_map, List.length_drop, count] using endpoint
+  · have inside : index.val < frames.length := by rw [count]; exact index.isLt
+    refine ⟨frames[index.val], List.getElem?_eq_getElem inside, ?_, ?_, location⟩
+    · exact (member _ inside).1.trans location.symm
+    · rw [location]
+      exact (member _ inside).2
   intro k bound
   have inside : index.val + 1 + k < frames.length := by
     simp only [following, List.length_map, List.length_drop] at bound
     omega
-  have inSlots : index.val + 1 + k < slots.length := by simpa [slots, size] using inside
-  have pair : slots[index.val + 1 + k] =
-      (a.log expected.segment (p + 1 + k), p + 1 + k) := by
-    dsimp only [slots]
-    rw [List.getElem_zipIdx, List.getElem_map, List.getElem_range]
-    dsimp [p]
-    exact Prod.ext (congrArg (a.log expected.segment) (by omega)) (by omega)
-  have atSlot : openSlot basis openFrame slots[index.val + 1 + k] =
-      some frames[index.val + 1 + k] := by
-    have equality := congrArg (fun rows : List (Option (Core.Framed V)) =>
-      rows[index.val + 1 + k]?) ordered
-    simpa only [List.getElem?_map, List.getElem?_eq_getElem inSlots,
-      List.getElem?_eq_getElem inside, Option.map_some, Option.some.injEq] using equality
-  rw [pair] at atSlot
-  obtain ⟨pos, opened, _⟩ := openSlot_exact atSlot
-  exact ⟨frames[index.val + 1 + k], opened, pos,
+  have atSlot : frames[index.val + 1 + k].pos = batch.previousLast + (index.val + 1 + k) + 1 ∧
+      openFrame (batch.previousLast + (index.val + 1 + k) + 1)
+        (a.log expected.segment (batch.previousLast + (index.val + 1 + k) + 1)) =
+          some (basis.coordinates, frames[index.val + 1 + k]) := member _ inside
+  rw [show batch.previousLast + (index.val + 1 + k) + 1 = p + 1 + k by omega] at atSlot
+  exact ⟨frames[index.val + 1 + k], atSlot.2, atSlot.1,
     by simp only [following, List.getElem_map, List.getElem_drop]⟩
 
 /-- The selected packet contributes the very transaction consumed by

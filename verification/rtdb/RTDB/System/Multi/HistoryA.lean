@@ -875,7 +875,7 @@ theorem sentSlots {V W M C D X : Type}
     p + sent.length = fact.pos ∧ ∀ k (bound : k < sent.length),
       physical[p - (batch.previousLast + 1) + 1 + k]? = some (some sent[k]) := by
   intro p sent physical
-  obtain ⟨held, endpoint, atSlot⟩ := decodedPacket origin ev prior index basis openFrame read
+  obtain ⟨held, endpoint, _, atSlot⟩ := decodedPacket origin ev prior index basis openFrame read
   refine ⟨endpoint, ?_⟩
   intro k bound
   obtain ⟨frame, opened, _, digestEq⟩ := atSlot k bound

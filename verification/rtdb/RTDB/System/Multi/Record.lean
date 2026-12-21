@@ -331,6 +331,40 @@ theorem original {xs ys : List (Item V A C)}
     exact ⟨i, rfl, pred, guardPos, made, sample, fresh, selected,
       (valid.writes (List.mem_append.mpr (.inr (List.mem_cons_self ..)))).trans selected.symm⟩
 
+/-- Use the occurrence returned by decodedPacket before dropping controls.
+The packet can start after any physical prefix. Its first turn may read
+a predecessor older than the guard, even when its local index is zero. -/
+theorem Valid.packet_coordinates {frames : List (Core.Framed V)} {after j : Nat}
+    (valid : Valid p s rs) (parsed : frames.mapM (codec.read basis) = some rs)
+    (member : frames[j]? = some f) (position : f.pos = after + j + 1)
+    (read : codec.read basis f = some (.tx tx ops)) :
+    let prior := ((rs.take j).map Item.events).flatten.foldl Retained.step s
+    rs[j]? = some (.tx tx ops) ∧ basis.position tx.pos = some f.pos ∧
+    tx.pos = f.pos + basis.offset ∧ f.pos - (after + 1) = j ∧
+    ∃ i, p.input tx.pos = some i ∧ i.globalThrough = after + j + basis.offset ∧
+      (i.turn.predecessor.pos, i.turn.predecessor.time) = prior.lastTx.getD p.birth ∧
+      Retained.judge prior i.turn = .append tx ∧ i.selected = ops := by
+  intro prior
+  have indexed := congrArg (fun rows : List (Option (Item V A C)) => rows[j]?)
+    (mapped_order (codec.read basis) parsed)
+  simp only [List.getElem?_map, member, Option.map_some, read] at indexed
+  have located : rs[j]? = some (.tx tx ops) := by
+    cases h : rs[j]? <;> simp [h] at indexed ⊢
+    exact indexed.symm
+  obtain ⟨bound, entry⟩ := List.getElem?_eq_some_iff.mp located
+  have parts := List.take_append_drop j rs
+  rw [List.drop_eq_getElem_cons bound, entry] at parts
+  rw [← parts] at valid
+  obtain ⟨i, issued, pred, guardPos, made, _, _, chosen, _⟩ := original valid
+  have mapped := (transaction read).1
+  have version : tx.pos = f.pos + basis.offset := by
+    unfold StreamBasis.version at mapped
+    split at mapped
+    · exact (Option.some.inj mapped).symm
+    · contradiction
+  exact ⟨located, (basis.position_iff _ _).mpr mapped, version, by omega,
+    i, issued, by omega, pred, made, chosen⟩
+
 /-- Interrupting immediately before the original leaves no occurrence
     under its slot. Even an empty arm changes this list from [] to [[]]. -/
 theorem Valid.arm_cut {xs ys : List (Item V A C)}

@@ -1540,6 +1540,9 @@ guarantee BoundedResources {
 -- Each aligned home page begins immediately after the retained cut and advances only by the number of opened records.
 -- The stream basis is the checked signed difference between the selected frontier and its physical through.
 -- Physical positions index the packet, commitment, chain and stored frames, including a boundary with no receipt.
+-- decodedPacket opens the selected frame and its following digests in one ordered packet.
+-- Record.Valid.packet_coordinates counts all prior members from the packet base, even controls that leave the transaction predecessor unchanged.
+-- A shared packet endpoint alone cannot identify the member or its database version.
 -- A reopened root and each authenticated frame preserve this mapping even across separate observations.
 -- The owner projection, original transaction, restore comparison and exact retry all use the checked mapped version.
 -- A replacement stream can start at physical zero with an imported frontier of forty.
