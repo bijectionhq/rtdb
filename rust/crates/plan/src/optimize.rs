@@ -614,7 +614,9 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
     match input.node() {
         RelationNode::Project { input: child, expressions }
         | RelationNode::Rename { input: child, expressions, .. }
-        | RelationNode::Extend { input: child, expressions } => {
+        | RelationNode::Extend { input: child, expressions }
+            if expressions.iter().all(NamedExpr::is_positional) => {
+            // A sibling output can fail even when the predicate reads only copies.
             let retains_child_fields = matches!(input.node(), RelationNode::Extend { .. });
             let mut replacements = BTreeMap::new();
             for id in &columns {
@@ -626,14 +628,8 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
                     _ => return filter(input, predicate),
                 }
             }
-            let child = select(Arc::clone(child), replace(predicate, &replacements))?;
-            let node = match input.node() {
-                RelationNode::Project { .. } => RelationNode::Project { input: child, expressions: expressions.clone() },
-                RelationNode::Extend { .. } => RelationNode::Extend { input: child, expressions: expressions.clone() },
-                RelationNode::Rename { prefix, .. } => RelationNode::Rename { input: child, prefix: prefix.clone(), expressions: expressions.clone() },
-                _ => unreachable!(),
-            };
-            Ok(Arc::new(Relation::new(input.schema().clone(), node)?))
+            let selected = select(Arc::clone(child), replace(predicate, &replacements))?;
+            with_children(&input, |_| Ok(Arc::clone(&selected)))
         }
         RelationNode::Filter { predicate: existing, .. }
             if existing.volatility().is_volatile() || matches!(existing, Expr::Literal(Value::Bool(false))) =>
@@ -1173,7 +1169,8 @@ fn fuse_bounds(relation: &Arc<Relation>, offset: &Option<Expr>, fetch: &Option<E
             Ok(Arc::new(Relation::new(relation.schema().clone(), node)?))
         }
         RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. }
-            if expressions.iter().all(|named| named.expr.direct_column_id().is_some()) =>
+        | RelationNode::Extend { expressions, .. }
+            if expressions.iter().all(NamedExpr::is_positional) =>
             with_children(relation, |child| stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || fuse_bounds(child, offset, fetch))),
         _ => Ok(Arc::clone(relation)),
     }
@@ -1282,6 +1279,40 @@ mod tests {
                 assert_eq!(order_by.len(), 1);
                 assert_eq!(offset.as_ref(), (!computed).then_some(&one));
                 assert_eq!(fetch.as_ref(), (!computed).then_some(&one));
+            }
+        }
+    }
+
+    #[test]
+    fn selection_and_slice_require_every_extension_to_be_positional() {
+        let key = field(1);
+        let one = Expr::Literal(Value::I64(1));
+        for computed in [false, true] {
+            let scan = base_scan(vec![key.clone()]);
+            let expr = if computed { Expr::binary(BinaryOp::Divide, one.clone(), key.expression()) } else { key.expression() };
+            let outputs = vec![NamedExpr { field: field(2), expr }, NamedExpr { field: field(3), expr: key.expression() }];
+            let extended = Arc::new(scan.clone().extend(outputs.clone()).unwrap());
+            let selected = prepare(Arc::new(extended.filter(equals(&field(3), 1)).unwrap())).unwrap();
+            if computed {
+                assert!(matches!(selected.node(), RelationNode::Filter { .. }));
+            } else {
+                let RelationNode::Extend { input, .. } = selected.node() else { panic!() };
+                assert!(matches!(input.node(), RelationNode::Scan(scan) if scan.predicates == [equals(&key, 1)]));
+            }
+
+            let order_by = vec![crate::SortExpr { expr: key.expression(), descending: false, nulls_first: false }];
+            let sorted = Arc::new(Relation::new(scan.schema().clone(), RelationNode::Sort { input: scan, order_by }).unwrap());
+            let extended = Arc::new(sorted.extend(outputs).unwrap());
+            let limited = Relation::new(extended.schema().clone(), RelationNode::Limit {
+                input: extended, offset: Some(one.clone()), fetch: Some(one.clone()),
+            }).unwrap();
+            let sliced = prepare(Arc::new(limited)).unwrap();
+            if computed {
+                assert!(matches!(sliced.node(), RelationNode::SortLimit { order_by, .. } if order_by.is_empty()));
+            } else {
+                let RelationNode::Extend { input, .. } = sliced.node() else { panic!() };
+                assert!(matches!(input.node(), RelationNode::SortLimit { order_by, offset: Some(_), fetch: Some(_), .. }
+                    if order_by.len() == 1));
             }
         }
     }

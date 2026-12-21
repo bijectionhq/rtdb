@@ -97,3 +97,12 @@
 -- Filters, merge inputs and earlier fetches keep their own boundaries.
 -- A bounded answer preserves ordered occurrences and every cursor suffix under the same visibility, residual and tie order.
 -- A required read failure survives slicing, including when a successful read would yield no disclosed rows.
+-- Selection may cross a projection, rename or extension of direct copies by substituting the source slots and keeping inherited extension columns.
+-- Every retained output must be a copy, including siblings the predicate never mentions.
+-- Native join pruning and forwarding a remaining-order bound stop at computed outputs too.
+-- A copy-only extension permits the same ordered slice fusion as a positional projection.
+-- Grouping resolved occurrences by active slot preserves counts, not arrival order.
+-- Before a bounded merge, restore the complete order including any hidden tie discriminator and apply each input's authority and residual.
+-- No limit on raw nominations substitutes for the visible prefix, and projection alone never certifies IID provenance.
+-- Opening retains input, offset and fetch error precedence and the sort prefix saturates at the signed row-count ceiling.
+-- Each physical plan remains subject to memory admission, cancellation and deadline, independently of the visible row count.

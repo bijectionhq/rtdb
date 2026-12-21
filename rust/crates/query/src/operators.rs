@@ -50,11 +50,6 @@ fn probe_input(
         move |pushdowns| open_batch_cursor(runtime, execution, pushdowns))))
 }
 
-/// Whether a 1-to-1 row projection preserves an eligible order bound from its child cursor (Pass K §2, K-15).
-fn projection_preserves_order_bound(expressions: &[NamedExpr]) -> bool {
-    !expressions.is_empty() && expressions.iter().all(|named| !named.expr.volatility().is_volatile())
-}
-
 pub(crate) fn build_batch_input(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
 ) -> futures::future::BoxFuture<'static, Result<Option<BatchInput>>> {
@@ -190,26 +185,29 @@ async fn build_batches_at(
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Project { positions, expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
-            let pushdowns = pushdowns.map(|filters|filters.project(expressions,&execution.context.memory)).transpose()?;
+            let pushdowns = match positions {
+                Some(_) => pushdowns.map(|filters| filters.project(expressions, &execution.context.memory)).transpose()?,
+                None => None,
+            };
             let Some(batches) = open_batch_cursor(child,execution.child(0),pushdowns).await? else { return Ok(None) };
-            let preserve_bound = projection_preserves_order_bound(expressions);
             let batches: rtdb_columnar::BoxBatchCursor = match positions {
                 Some(positions) => Box::new(rtdb_query_operators::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))
-                    .preserving_remaining(preserve_bound)),
+                    .preserving_remaining(!positions.is_empty())),
                 None => Box::new(rtdb_query_operators::expressions::BatchExpressions::admitted(batches,projections,execution.expressions())
-                    .observing(execution.operator_observation())
-                    .preserving_remaining(preserve_bound)),
+                    .observing(execution.operator_observation())),
             };
             Ok(Some(batches))
         }
-        Op::Extend { .. } => {
+        Op::Extend { expressions } => {
+            let positional = expressions.iter().all(NamedExpr::is_positional);
+            let pushdowns = pushdowns.filter(|_| positional);
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Extend { expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
             let Some(batches) = open_batch_cursor(child, execution.child(0), pushdowns).await? else { return Ok(None); };
             let expressions = rtdb_query_operators::expressions::BatchExpressions::admitted(batches, projections, execution.expressions())
                 .observing(execution.operator_observation())
-                .preserving_remaining(true);
+                .preserving_remaining(positional);
             Ok(Some(Box::new(expressions)))
         }
         Op::Limit { offset, fetch, .. } => {

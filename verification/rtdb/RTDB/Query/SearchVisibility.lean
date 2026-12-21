@@ -1,6 +1,7 @@
 import RTDB.Core.Temporal.FoldRows
 import RTDB.Query.OuterJoin
 import RTDB.Repr.Temporal.Rectangles
+import RTDB.Repr.Layout.OrderedRead
 
 namespace RTDB.Query.SearchVisibility
 
@@ -456,6 +457,75 @@ theorem posting_page [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.Orie
     exact congrArg Except.ok (positional_slice
       (List.merge (winners.mergeSort le) (peer.mergeSort le) le) pick offset fetch consumed).1
 
+/-- The caller supplies only the slot map and a total predicate on its output.
+    The input predicate is derived by substitution, including repeated slots. -/
+theorem positional_selection_slice {α β : Type} (rows : List α) (pick : α → β)
+    (test : β → Truth) (offset fetch consumed : Nat) :
+    let pushed := rows.filter fun row => accepts (test (pick row))
+    let early := (((rows.map pick).filter fun out => accepts (test out)).drop offset).take fetch
+    let late := ((pushed.drop offset).take fetch).map pick
+    (late.take consumed, late.drop consumed) = (early.take consumed, early.drop consumed) ∧
+      late.length = min fetch (pushed.length - offset) := by
+  dsimp only
+  rw [List.filter_map]
+  exact positional_slice _ pick offset fetch consumed
+
+/-- Group only resolved occurrences. The peer is already read, and each occurrence
+    names one active slot. Restore the complete order before merging or disclosing. -/
+theorem grouped_posting_page [DecidableEq Key] [Ord Key] [Std.LawfulEqOrd Key] [Std.OrientedOrd Key]
+    {Atom Output : Type} {events : List (Event Key Value)}
+    (basis : Basis) (window : Window) (scope : Key → Bool) (visible : Row Key Value → Bool)
+    (predicate : Row Key Value → Truth) (encode : Value → Option Atom)
+    (entries : List (Key × Atom)) (bound : Option (Atom → Bool))
+    (count : Nat) (load : Nat → Option (Except ReadFailure Unit))
+    (pick : Row Key Value → Output) (order : RTDB.Repr.Layout.OrderedRead.Order (Row Key Value))
+    {n : Nat} (slot : Row Key Value → Fin n) (peer : List (Row Key Value))
+    (offset fetch consumed : Nat)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (stored : ∀ source ∈ admittedRows events basis, project window source ≠ none →
+      ∀ atom, encode source.value = some atom → (source.iid, atom) ∈ entries)
+    (scalar : ∀ r, accepts (predicate r) = true →
+      ∃ atom, encode r.value = some atom ∧ (bound.getD (fun _ => true)) atom = true) :
+    let keep := selected scope visible predicate
+    let grouped := byPage (fun r => (slot r).val) (List.range n) (peer.filter keep)
+    let combine := fun rows other => List.merge (List.mergeSort rows order.le)
+      (List.mergeSort other order.le) order.le
+    let expected := (((combine ((capturedAnswer events basis window).filter keep) (peer.filter keep)).map pick).drop offset).take fetch
+    ((completeRead (slotsReady load (List.range count))
+      (fold (events.filter fun e => scope e.iid && postingOffer entries bound e.iid) basis window)).map
+        (fun rows => rows.filter keep)).map (fun rows =>
+          let page := (((combine rows grouped).drop offset).take fetch).map pick
+          (page.take consumed, page.drop consumed)) =
+      match slotsReady load (List.range count) with
+      | .error failure => .error (.inl failure)
+      | .ok () => .ok (expected.take consumed, expected.drop consumed) := by
+  let keep := selected scope visible predicate
+  let grouped := byPage (fun r => (slot r).val) (List.range n) (peer.filter keep)
+  have groups := grouped_filter (fun r => (slot r).val) (List.range n) peer
+    List.nodup_range (fun r _ => List.mem_range.mpr (slot r).isLt) keep
+  have perm : grouped.Perm (peer.filter keep) := by
+    unfold grouped
+    rw [← groups.1]
+    exact groups.2
+  have same : grouped.mergeSort order.le = (peer.filter keep).mergeSort order.le := by
+    apply List.Perm.eq_of_pairwise (le := fun a b => order.le a b = true)
+    · exact fun a b _ _ => order.antisymm a b
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact List.pairwise_mergeSort order.trans order.total _
+    · exact (List.mergeSort_perm _ _).trans (perm.trans (List.mergeSort_perm _ _).symm)
+  refine Eq.trans (posting_page basis window scope visible predicate encode entries bound
+    count load pick order.le grouped offset fetch consumed ordered stored scalar) ?_
+  simp only [same]
+
+theorem projection_barriers :
+    let divide := fun k : Nat => if k == 0 then Except.error () else Except.ok k
+    ([0, 1].mapM divide : Except Unit (List Nat)) = .error () ∧
+    (([0, 1].filter (· == 1)).mapM divide : Except Unit (List Nat)) = .ok [1] ∧
+    (byPage id [0, 1] [1, 0]).take 1 ≠ ([1, 0] : List Nat).take 1 ∧
+    slotsReady (fun i => if i == 0 then some (.error .budget) else none) [0, 1] = .error .budget ∧
+    slotsReady (fun i => if i == 0 then some (.error .budget) else none) [1, 0] = .error .unreadablePage := by
+  exact ⟨rfl, rfl, by decide, rfl, rfl⟩
+
 theorem slice_barriers :
     (([0, 1] : List Nat).filter (· == 1)).take 1 ≠
       (([0, 1] : List Nat).take 1).filter (· == 1) ∧
@@ -574,6 +644,9 @@ theorem omitted_hit_and_repeated_slots :
 #print axioms posting_fold
 #print axioms positional_slice
 #print axioms posting_page
+#print axioms positional_selection_slice
+#print axioms grouped_posting_page
+#print axioms projection_barriers
 #print axioms slice_barriers
 #print axioms posting_union_needs_residual
 #print axioms slotsReady_iff

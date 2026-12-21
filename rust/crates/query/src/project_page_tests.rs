@@ -129,3 +129,43 @@ async fn offset_cannot_hide_a_scalar_refusal_on_the_first_sorted_row() {
     let mut cursor = query.execute_columns(context, vec![]).await.unwrap();
     assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
 }
+
+#[tokio::test]
+async fn selecting_a_copy_cannot_hide_a_sibling_division_by_zero() {
+    use rtdb_plan::BinaryOp;
+    use rtdb_value::logical::ScalarType;
+
+    let mut binder = rtdb_plan::Binder::default();
+    let ty = LogicalType::Scalar(ScalarType::I64);
+    let key = binder.field("k", None, ty.clone()).unwrap();
+    let copy = binder.field("c", None, ty.clone()).unwrap();
+    let result = binder.field("q", None, ty).unwrap();
+    let one = Expr::Literal(Value::I64(1));
+    let input = Arc::new(Relation::new(Schema::new(vec![key.clone()]).unwrap(), RelationNode::Values {
+        rows: vec![vec![Expr::Literal(Value::I64(0))], vec![one.clone()], vec![one.clone()]],
+    }).unwrap());
+    for computed in [false, true] {
+        let context = execution().context;
+        let expr = if computed { Expr::binary(BinaryOp::Divide, one.clone(), key.expression()) } else { key.expression() };
+        let projected = Arc::new(input.clone().project(vec![
+            NamedExpr { field: copy.clone(), expr: key.expression() },
+            NamedExpr { field: result.clone(), expr },
+        ]).unwrap());
+        let selected = projected.filter(Expr::binary(BinaryOp::Eq, copy.expression(), one.clone())).unwrap();
+        let query = crate::PreparedQuery::new_in(Arc::new(selected), &context.memory).unwrap();
+        let mut cursor = query.execute_columns(context, vec![]).await.unwrap();
+        if computed {
+            assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "rtdb.lang/division-by-zero");
+        } else {
+            let mut rows = 0;
+            while let Some(batch) = cursor.next_batch().await.unwrap() {
+                for row in 0..batch.len {
+                    assert_eq!(batch.columns[0].value(row).unwrap(), Value::I64(1));
+                    assert_eq!(batch.columns[1].value(row).unwrap(), Value::I64(1));
+                    rows += 1;
+                }
+            }
+            assert_eq!(rows, 2);
+        }
+    }
+}
