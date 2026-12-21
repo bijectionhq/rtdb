@@ -482,6 +482,12 @@ invariant EncoderIdentity {
 -- A routed call selects its pre-reply AppendExpectationModel, including segment and both inclusive packet endpoints.
 -- appended(attempt, index) requires the matching first position and Committed inside that packet on its installed tenure.
 -- An absent route establishes neither appended nor fenced.
+-- SuccessorRun.takeover_steps and opened specialize this map to HistoryA's retained packets through six (unchecked).
+-- The winning seal covers six and consumes no slot.
+-- In the chosen schedule a control occupies seven before the next data at eight.
+-- Writer pipeline/flush.rs cut_boundary records the predecessor end and optional transaction frontier.
+-- This does not authenticate a Compose issuer, proposal or claim encoding.
+-- SuccessorRun.actor_origin uses the actual opening emission and fresh proposal for that attribution.
 -- fenced(attempt) requires a quorum of the routed installation fenced with each voter below the first position in append admissions.
 -- A member outside that quorum may already have the packet.
 -- headLin(invoked, head) uses a position bound in the writer port.

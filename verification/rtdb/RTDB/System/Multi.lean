@@ -22,6 +22,7 @@ import RTDB.System.Multi.Restart
 import RTDB.System.Multi.RootPublication
 import RTDB.System.Multi.SurvivingCheckpoint
 import RTDB.System.Multi.SnapshotComparison
+import RTDB.System.Multi.SuccessorRun
 import RTDB.Writer.Schedule
 import RTDB.System.Multi.Ready
 import RTDB.System.Multi.WriterOpening
