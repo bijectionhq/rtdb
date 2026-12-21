@@ -196,6 +196,45 @@ theorem install_of_valid {prior : Retained.State A} {m next : Material}
     (fun material => (material, (events [items]).foldl Directory.step (directory prior))) = _
   rw [applied, directory_suffix prior coh] <;> rfl
 
+private theorem spans_of_ordinals (start : Nat) (rows : Chunk V A)
+    (mapped : ∀ (p : Nat) (item : Multi.Record.Item V A Command),
+      rows[p]? = some item → item.version = start + p + 1) :
+    spans start (start + rows.length) rows = true := by
+  induction rows generalizing start with
+  | nil => simp [spans]
+  | cons item rest ih =>
+    have first := mapped 0 item rfl
+    have tail := ih (start + 1) (by
+      intro p row hit
+      have version := mapped (p + 1) row hit
+      omega)
+    rw [List.length_cons, show start + (rest.length + 1) = start + 1 + rest.length by omega]
+    simp [spans, first, tail]
+
+/-- Historical installation requires no separate span certificate.
+The same pages determine every intermediate version and the final bound. -/
+theorem install_run {W D X : Type} {H : D → B → D} {d0 : D} {key : W → Nat}
+    {states : Nat → _root_.Logkeeper.Ideal.Sys Nat W B X}
+    {line : Log.Logkeeper.Timeline H d0 key states} {i n : Nat}
+    {chunks : List (Chunk V A)} {next : Material}
+    (run : Run line src i n chunks) (applied : materialize src chunks = some next) :
+    install src (src.birth, directory (Retained.project [])) src.basis.offset
+      (n + src.basis.offset) chunks.flatten =
+      some (next, directory (Retained.project (events chunks))) := by
+  have interval := spans_of_ordinals src.basis.offset chunks.flatten (by
+    intro p item hit
+    have mapped := run.version_at hit
+    unfold StreamBasis.version at mapped
+    split at mapped
+    · have := Option.some.inj mapped
+      omega
+    · contradiction)
+  rw [run.slot_count, Nat.add_comm src.basis.offset n] at interval
+  rw [material_flat] at applied
+  have installed := install_of_valid (src := src) (coherent []) run.valid interval applied
+  simpa only [events, List.flatten_cons, List.flatten_nil, List.append_nil, Retained.project,
+    List.foldl_nil] using installed
+
 /-- Feed the same surviving page to the existing operational reader.
 Logical versions may differ from physical positions by the stream basis. -/
 theorem resume_installed {physical target : Nat} {bytes : List B}
@@ -216,6 +255,7 @@ theorem resume_installed {physical target : Nat} {bytes : List B}
 #print axioms duplicate
 #print axioms hole
 #print axioms install_of_valid
+#print axioms install_run
 #print axioms resume_installed
 
 /-- Neither a hidden birth state nor a producer lookup can affect this run. -/
@@ -279,11 +319,16 @@ private def resultA : Material × Directory Nat :=
 private theorem installedA :
     install (sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer)
       baseA 40 46 itemsA = some resultA := by
-  have valid := (Multi.Record.valid_append Multi.Record.ExampleA.producer
-    (Retained.project []) (front Command) (back Command)).mpr ⟨first Command, second Command⟩
-  exact install_of_valid (src := sourceA (Multi.Record.ExampleA.codec Command)
-    Multi.Record.ExampleA.producer) (m := emptyMaterial) (next := emptyMaterial)
-    (after := 40) (through := 46) (coherent []) valid rfl rfl
+  let source := sourceA (Multi.Record.ExampleA.codec Command) Multi.Record.ExampleA.producer
+  have left : Page (HistoryA.line row) source [] 0 0 0 3 (front Command) :=
+    .checked (j := 0) (HistoryA.«prefix» row) (Nat.le_refl _) early (read_front Command)
+      (first Command)
+  have right : Page (HistoryA.line row) source [front Command] 0 3 15 6 (back Command) :=
+    .checked (j := 15) (HistoryA.suffix row) (Nat.zero_le _) late (read_back Command)
+      (second Command)
+  have run : Run (HistoryA.line row) source 15 6 [front Command, back Command] :=
+    .next (xs := [front Command]) (.next (xs := []) .birth left) right
+  exact install_run (next := emptyMaterial) run rfl
 
 /-- The selected untrimmed page supplies all six frames, including the claim.
 The direct owner opening is a typed correspondence, independent of the page codec.
@@ -324,6 +369,31 @@ theorem birth_install (fp : Core.Digest) :
       ran fp (by change (90 : Core.Time) ≤ 100; decide)
   · exact no_second_append (left := pre) (right := post) (tx := tx) (ops := [effect 10]) ran
 
+/-- Two decoded histories on the imported basis. The second answer is an
+application decline. It consumes a turn and no application operation.
+This contrast makes no claim that a control issuer emitted either list. -/
+theorem decline_at_tip :
+    let controls := fun start count => (List.range' start count).map
+      (fun v => Multi.Record.Item.control (V := Nat) (A := Bool) (C := Command) v .noop)
+    let paid : Retained.Tx Bool := ⟨req 8, 48, 222, .applied true, [], 221⟩
+    let declined : Retained.Tx Bool := ⟨req 22, 62, 224, .applied false, [], 223⟩
+    let shared := controls 41 7 ++ [.tx paid [effect 10]] ++ controls 49 13
+    let quiet := shared ++ [.control 62 .noop]
+    let keyed := shared ++ [.tx declined []]
+    let pred : Retained.Predecessor := ⟨1, 48, 222⟩
+    let turn : Retained.Turn Bool := ⟨req 22, pred, some ⟨pred, (req 22).slot, [1]⟩,
+      [1], [], 223, 3600, 1000, 62, 224, some (.applied false), []⟩
+    HistoryA.basis.version quiet.length = some 62 ∧
+    HistoryA.basis.version keyed.length = some 62 ∧
+    spans 40 62 quiet = true ∧ spans 40 62 keyed = true ∧
+    (arms quiet).flatMap Prod.snd = (arms keyed).flatMap Prod.snd ∧
+    Retained.judge (Retained.project (events [shared])) turn = .append declined ∧
+    (Retained.project (events [quiet])).lastTx = some (48, 222) ∧
+    (Retained.project (events [keyed])).lastTx = some (62, 224) ∧
+    spans 40 62 (shared.dropLast ++ [.tx declined []]) = false := by
+  intro controls paid declined shared quiet keyed pred turn
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- Replacing the empty keyed application at 43 by a control preserves the
 flattened operations and the version interval, but changes the installed slot. -/
 theorem empty_turn :
@@ -347,5 +417,6 @@ end
 #print axioms installed_outcome
 #print axioms birth_install
 #print axioms empty_turn
+#print axioms decline_at_tip
 
 end RTDB.System.Multi.RecoveredImage.NonemptySuffix

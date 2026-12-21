@@ -14,6 +14,10 @@
 
 -- Regrouping the same ordered decoded records preserves material failure and the receipt fold.
 -- Each transaction retains its operation list, including an empty list, while a control contributes no transaction.
+-- The opened pages fix every historical ordinal without a later serving observation.
+-- On the imported basis, a transaction at eight followed only by controls through twenty-two leaves the decision at version 48 while the journal reaches version 62.
+-- Replacing the final control by a fresh keyed decline with no writes changes the decision stamp even if the application operations agree.
+-- A surviving stamp does not imply a readable body, complete scan or authority to serve.
 -- A fold boundary alone does not authorize publication inside an atomic packet.
 -- For a contiguous logical suffix, every control consumes a version and every transaction requires a vacant live slot at its own predecessor.
 -- A missing version or repeated slot defeats this guarded reconstruction even when a total receipt fold could still return rows.

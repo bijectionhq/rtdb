@@ -2322,19 +2322,9 @@ theorem Run.retained_member (run : Run line src i n xs) (inj : ChainInjective H)
   have pos : frame.pos = p := (openSlot_exact atSlot).1
   have mapped : src.basis.position item.version = some p := by
     apply (src.basis.position_iff _ _).mpr
-    rw [← pos]
-    cases item with
-    | tx tx ops => exact (Multi.Record.transaction decoded).1
-    | control version control =>
-      cases h : src.basis.version frame.pos with
-      | none => simp [Multi.Record.Codec.read, h] at decoded
-      | some v =>
-        have ok : src.codec.interpret v frame = some (.control version control) := by
-          simpa [Multi.Record.Codec.read, h] using decoded
-        unfold Multi.Record.Codec.interpret at ok
-        split at ok
-        all_goals try split at ok
-        all_goals cases ok <;> rfl
+    have exactVersion := run.version_at indexed
+    rw [Nat.sub_add_cancel positive] at exactVersion
+    exact exactVersion
   refine ⟨frame, item, atSlot, pos, decoded, indexed, mapped, ?_⟩
   intro tx ops eq
   subst item
@@ -2500,24 +2490,6 @@ theorem Suffix.effective_inquiry (tail : Suffix line src i n xs j k ys)
           (decide (p ≤ k)) tx member slot
   · exact .inl ⟨loss, lost, frontier, above, Nat.lt_of_le_of_lt
       (Nat.le_trans limit (Nat.le_of_eq frontier)) above⟩
-
-/-- Every recovered member maps back to the physical interval in order.
-The right hand side counts neither transactions nor callbacks. -/
-theorem Run.physical_order (run : Run line src i n xs) (inj : ChainInjective H)
-    {stop current : Nat} (seen : i ≤ stop) (hot : (states stop).head = .hot current) :
-    xs.flatten.map (fun item => src.basis.position item.version) =
-      (List.range' 1 n).map some := by
-  have size := run.slot_count
-  apply List.ext_getElem
-  · rw [List.length_map, List.length_map, List.length_range', size]
-  intro k left right
-  have bound : k < n := by simpa using right
-  have inside : k < xs.flatten.length := by omega
-  obtain ⟨_, item, _, _, _, indexed, mapped, _⟩ :=
-    run.physical_member inj seen hot (p := k + 1) (by omega) (by omega)
-  rw [Nat.add_sub_cancel, List.getElem?_eq_getElem inside] at indexed
-  rw [List.getElem_map, List.getElem_map, List.getElem_range', Option.some.inj indexed, mapped]
-  simp [Nat.add_comm]
 
 /-- Historical evidence only. Every covered offset opens to an actual item,
 including controls. The application arm retains all operations in order.

@@ -3030,6 +3030,141 @@ private theorem decoded_at {α β : Type} {f : α → Option β} {bytes : List �
           simp at atPos ⊢
           exact ih r atPos
 
+private theorem decoded_version {frame : Core.Framed V} {item : Multi.Record.Item V A Command}
+    (decoded : src.codec.read src.basis frame = some item) :
+    src.basis.version frame.pos = some item.version := by
+  cases item with
+  | tx tx ops => exact (Multi.Record.transaction decoded).1
+  | control version control =>
+    cases h : src.basis.version frame.pos with
+    | none => simp [Multi.Record.Codec.read, h] at decoded
+    | some v =>
+      have ok : src.codec.interpret v frame = some (.control version control) := by
+        simpa [Multi.Record.Codec.read, h] using decoded
+      unfold Multi.Record.Codec.interpret at ok
+      split at ok
+      all_goals try split at ok
+      all_goals cases ok <;> rfl
+
+/-- Opening fixes the ordinal even if a subsequent loss prevents a second read. -/
+theorem Run.version_at (run : Run line src i n xs) {p : Nat}
+    {item : Multi.Record.Item V A Command} (hit : xs.flatten[p]? = some item) :
+    src.basis.version (p + 1) = some item.version := by
+  induction run generalizing p with
+  | birth => simp at hit
+  | @next _ _ _ _ priorChunks _ prior page ih =>
+    simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil] at hit
+    by_cases early : p < priorChunks.flatten.length
+    · rw [List.getElem?_append_left early] at hit
+      exact ih hit
+    rw [List.getElem?_append_right (Nat.le_of_not_gt early)] at hit
+    cases page with
+    | @checked j response le frames items read decoded legal =>
+      let k := p - priorChunks.flatten.length
+      have within : k < items.length := (List.getElem?_eq_some_iff.mp hit).1
+      unfold pageFrames at read
+      rw [opened_length _ decoded, opened_length _ read] at within
+      have slot := List.getElem?_eq_getElem within
+      obtain ⟨frame, opened, located⟩ := decoded_at read slot
+      obtain ⟨actual, parsed, index⟩ := decoded_at decoded located
+      have same : actual = item := Option.some.inj (index.symm.trans hit)
+      have pos := (openSlot_exact opened).1
+      rw [List.getElem_zipIdx] at pos
+      have count : priorChunks.flatten.length = response.after := prior.slot_count
+      have ordinal : frame.pos = p + 1 := by
+        refine pos.trans ?_
+        dsimp only [k]
+        omega
+      rw [← ordinal, ← same]
+      exact decoded_version (src := src) parsed
+
+/-- Historical order needs no later serving observation or surviving copy. -/
+theorem Run.physical_order (run : Run line src i n xs) :
+    xs.flatten.map (fun item => src.basis.position item.version) =
+      (List.range' 1 n).map some := by
+  have size := run.slot_count
+  apply List.ext_getElem
+  · rw [List.length_map, List.length_map, List.length_range', size]
+  intro k left right
+  have inside : k < xs.flatten.length := by simpa using left
+  have mapped := (src.basis.position_iff _ _).mpr
+    (run.version_at (List.getElem?_eq_getElem inside))
+  rw [List.getElem_map, List.getElem_map, List.getElem_range', mapped]
+  simp [Nat.add_comm]
+
+theorem Run.frontiers (run : Run line src i n xs) :
+    ∃ v, src.basis.version n = some v ∧ (∀ item ∈ xs.flatten, item.version ≤ v) ∧
+      (directory (Retained.project (events xs))).resumeState.lastTx =
+        (Retained.project (events xs)).lastTx := by
+  have size := run.slot_count
+  have bound : n + src.basis.offset ≤ 18446744073709551615 := by
+    by_cases empty : n = 0
+    · have := src.basis.bounded
+      omega
+    have last : n - 1 < xs.flatten.length := by omega
+    have mapped := run.version_at (List.getElem?_eq_getElem last)
+    unfold StreamBasis.version at mapped
+    split at mapped <;> first | contradiction | omega
+  refine ⟨n + src.basis.offset, by rw [StreamBasis.version, if_pos bound], ?_,
+    directory_head (es := events xs) (orders := src.producer.orders) run.valid.serialized⟩
+  intro item member
+  obtain ⟨p, inside, rfl⟩ := List.mem_iff_getElem.mp member
+  have mapped := run.version_at (List.getElem?_eq_getElem inside)
+  unfold StreamBasis.version at mapped
+  split at mapped
+  · have := Option.some.inj mapped
+    omega
+  · contradiction
+
+/-- Controls may redact the body or move a floor. Only the stamp is invariant. -/
+theorem controls_lastTx (s : Retained.State A) (tail : Chunk V A)
+    (controls : ∀ item ∈ tail, ∃ v c, item = .control v c) :
+    ((tail.map Multi.Record.Item.events).flatten.foldl Retained.step s).lastTx = s.lastTx := by
+  induction tail generalizing s with
+  | nil => rfl
+  | cons item rest ih =>
+    obtain ⟨v, c, rfl⟩ := controls item (List.mem_cons_self ..)
+    rw [List.map_cons, List.flatten_cons, List.foldl_append,
+      ih _ (fun x hx => controls x (List.mem_cons_of_mem _ hx))]
+    cases c <;> rfl
+
+/-- Serialized freshness makes the final keyed item decisive even with zero writes. -/
+theorem Run.latest_decision (run : Run line src i n xs) {pre tail : Chunk V A}
+    {t : Retained.Tx A} {ops : List (Core.Op V)}
+    (split : xs.flatten = pre ++ .tx t ops :: tail)
+    (controls : ∀ item ∈ tail, ∃ v c, item = .control v c) :
+    src.basis.position t.pos = some (pre.length + 1) ∧
+    (directory (Retained.project (events xs))).resumeState.lastTx = some (t.pos, t.time) ∧
+    (Retained.project (events xs)).lastTx = some (t.pos, t.time) := by
+  have hit : xs.flatten[pre.length]? = some (.tx t ops) := by
+    rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self] <;> rfl
+  obtain ⟨_, _, _, head⟩ := run.frontiers
+  rw [head, and_self]
+  refine ⟨(src.basis.position_iff _ _).mpr (run.version_at hit), ?_⟩
+  have legal := run.valid
+  rw [split] at legal
+  obtain ⟨_, _, _, _, _, _, fresh, _⟩ := Multi.Record.original legal
+  unfold events
+  rw [split, List.map_append, List.flatten_append, Retained.checkpoint,
+    List.map_cons, List.flatten_cons, List.foldl_append, controls_lastTx _ tail controls]
+  change (Retained.step (Retained.project (pre.map Multi.Record.Item.events).flatten) (.tx t)).lastTx = _
+  have vacant : Retained.admissible (Retained.project (pre.map Multi.Record.Item.events).flatten)
+      t.request.slot := fresh.1
+  rw [Retained.step, if_pos vacant] <;> rfl
+
+theorem historyA_frontiers (run : Run line src i 22 xs) (basis : src.basis = HistoryA.basis)
+    {pre tail : Chunk V A} {t : Retained.Tx A} {ops : List (Core.Op V)}
+    (split : xs.flatten = pre ++ .tx t ops :: tail) (eight : pre.length = 7)
+    (controls : ∀ item ∈ tail, ∃ v c, item = .control v c) :
+    HistoryA.basis.version 22 = some 62 ∧ HistoryA.basis.position t.pos = some 8 ∧
+    t.pos = 48 ∧ (directory (Retained.project (events xs))).resumeState.lastTx = some (48, t.time) ∧
+    (Retained.project (events xs)).lastTx = some (48, t.time) := by
+  obtain ⟨pos, head, last⟩ := run.latest_decision split controls
+  rw [basis, eight] at pos
+  have version : some 48 = some t.pos := (HistoryA.basis.position_iff 8 t.pos).mp pos
+  have eq := (Option.some.inj version).symm
+  exact ⟨rfl, pos, eq, by rw [head, eq], by rw [last, eq]⟩
+
 /-- A physical index in an installed image selects an item of the *same*
 serial run that supplies its material and receipts, across page boundaries.
 The Hot cut is historical evidence, not permission to serve a read. -/
@@ -5099,6 +5234,12 @@ end Witnesses
 
 #print axioms Election.cut
 #print axioms Suffix.run
+#print axioms Run.version_at
+#print axioms Run.physical_order
+#print axioms Run.frontiers
+#print axioms controls_lastTx
+#print axioms Run.latest_decision
+#print axioms historyA_frontiers
 #print axioms Run.from_birth
 #print axioms Suffix.place
 #print axioms Suffix.installed
