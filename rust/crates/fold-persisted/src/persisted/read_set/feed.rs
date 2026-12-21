@@ -150,6 +150,35 @@ impl<'a> FeedReader<'a> {
         Ok(set)
     }
 
+    /// Histories opened by identity take their key from their own retained puts.
+    fn addressed(&mut self, histories: Vec<Vec<StoredEvent>>, intervals: &[(&[u8], &[u8])]) -> Result<RangeEntries> {
+        self.charge.hold(histories.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
+        let mut rows = Vec::with_capacity(histories.len());
+        for events in histories {
+            let Some(key) = feed_put_key(&events)? else {
+                // With no readable put the ledger alone can name the erase.
+                let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
+                for event in &events { discarded = discarded.saturating_add(feed_event_bytes(event)?); }
+                drop(events);
+                self.reader.storage.record_discarded_history(discarded);
+                self.charge.bytes -= discarded;
+                self.charge.admission.release(discarded as u64);
+                continue;
+            };
+            if !contains(intervals, key) { return Err(inconsistent_key()); }
+            self.charge.hold(key.len())?;
+            let key = key.to_vec();
+            rows.push((key, events));
+        }
+        Ok(rows)
+    }
+
+    fn finish(mut self, mut rows: RangeEntries) -> Result<FeedRanges> {
+        rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(inconsistent_key()); }
+        Ok(FeedRanges { rows, bytes: std::mem::take(&mut self.charge.bytes) })
+    }
+
     /// Keep the original bounds for ledger erases and repairs. Only typed byte addresses
     /// with a known placement can bypass identity nomination.
     pub async fn ranges(
@@ -175,12 +204,7 @@ impl<'a> FeedReader<'a> {
             intervals.push((lo.as_slice(), hi));
         }
         merge_routes(&mut routes);
-        intervals.sort_unstable();
-        intervals.dedup_by(|next, previous| {
-            if !previous.1.is_empty() && next.0 > previous.1 { return false; }
-            if !previous.1.is_empty() && (next.1.is_empty() || next.1 > previous.1) { previous.1 = next.1; }
-            true
-        });
+        merge_intervals(&mut intervals);
         if routes.is_empty() { return Ok(FeedRanges { rows: Vec::new(), bytes: 0 }); }
         let points = routes.iter().all(|(lo, hi)| lo == hi);
         let mut keys = BTreeMap::<Iid, Nomination>::new();
@@ -216,33 +240,18 @@ impl<'a> FeedReader<'a> {
             iids.extend(keys.keys().copied());
         }
         let histories = self.histories(&sources, &iids).await?;
+        if points {
+            let rows = self.addressed(histories, &intervals)?;
+            return self.finish(rows);
+        }
         self.charge.hold(iids.len().saturating_mul(size_of::<(Vec<u8>, Vec<StoredEvent>)>()))?;
         let mut rows = Vec::with_capacity(iids.len());
         for (iid, events) in iids.into_iter().zip(histories) {
-            let key = if points {
-                let Some(key) = feed_put_key(&events)? else {
-                    // With no readable put the ledger alone can name the erase.
-                    let mut discarded = events.capacity().saturating_mul(size_of::<StoredEvent>());
-                    for event in &events { discarded = discarded.saturating_add(feed_event_bytes(event)?); }
-                    drop(events);
-                    self.reader.storage.record_discarded_history(discarded);
-                    self.charge.bytes -= discarded;
-                    self.charge.admission.release(discarded as u64);
-                    continue;
-                };
-                if !contains(&intervals, key) { return Err(inconsistent_key()); }
-                self.charge.hold(key.len())?;
-                key.to_vec()
-            } else {
-                let nomination = keys.remove(&iid).ok_or_else(inconsistent_key)?;
-                nomination.confirm(iid, &events)?;
-                nomination.key
-            };
-            rows.push((key, events));
+            let nomination = keys.remove(&iid).ok_or_else(inconsistent_key)?;
+            nomination.confirm(iid, &events)?;
+            rows.push((nomination.key, events));
         }
-        rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-        if rows.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(inconsistent_key()); }
-        Ok(FeedRanges { rows, bytes: std::mem::take(&mut self.charge.bytes) })
+        self.finish(rows)
     }
 }
 
@@ -256,6 +265,15 @@ fn selection(iids: &[Iid]) -> EventSelection<'_> {
 pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool {
     let end = intervals.partition_point(|&(lo, _)| lo <= key);
     intervals[..end].last().is_some_and(|&(_, hi)| hi.is_empty() || key < hi)
+}
+
+fn merge_intervals(intervals: &mut Vec<(&[u8], &[u8])>) {
+    intervals.sort_unstable();
+    intervals.dedup_by(|next, previous| {
+        if !previous.1.is_empty() && next.0 > previous.1 { return false; }
+        if !previous.1.is_empty() && (next.1.is_empty() || next.1 > previous.1) { previous.1 = next.1; }
+        true
+    });
 }
 
 fn merge_routes(routes: &mut Vec<(Iid, Iid)>) {
