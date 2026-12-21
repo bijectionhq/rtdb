@@ -267,16 +267,35 @@ impl SeatedLog {
     pub fn require_settlement(&self, packets: &[PacketSettlement]) -> SegmentLogResult<()> {
         self.require_current()?;
         let current = self.stand();
-        if PacketSettlement::remaining(packets).is_none()
-            || packets.iter().any(|packet| {
-                packet.authority == ObservedAuthority::HistoricalOnly
-                    || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
-                    || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
-                    || packet.stand.segment.db() != &self.log.db
-                    || !packet.stand.is_current_authority()
-                    || !(current.same_opening(&packet.stand)
-                        || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end() <= end))
-            }) {
+        PacketSettlement::remaining(packets).ok_or(SegmentLogError::Unavailable)?;
+        self.require_sending_authority(packets, current)
+    }
+
+    /// Check the immutable partition once, then sample revocable authority.
+    /// Publication must sample it again after any intervening work.
+    pub fn settle_prepared(
+        &self, packets: &[PacketSettlement], records: &[(Lsn, KeeperRecord)], ceiling: Option<i64>,
+    ) -> SegmentLogResult<Lsn> {
+        if !PacketSettlement::covers(packets, records, ceiling) {
+            return Err(SegmentLogError::Corrupted);
+        }
+        self.require_current()?;
+        self.require_sending_authority(packets, self.stand())?;
+        Ok(packets.last().expect("coverage requires a nonempty partition").end())
+    }
+
+    fn require_sending_authority(
+        &self, packets: &[PacketSettlement], current: Arc<crate::seat::Stand>,
+    ) -> SegmentLogResult<()> {
+        if packets.iter().any(|packet| {
+            packet.authority == ObservedAuthority::HistoricalOnly
+                || !packet.writer.ptr_eq(&Arc::downgrade(&self.writer))
+                || !packet.witnessed.ptr_eq(&Arc::downgrade(&self.witnessed))
+                || packet.stand.segment.db() != &self.log.db
+                || !packet.stand.is_current_authority()
+                || !(current.same_opening(&packet.stand)
+                    || current.rolled_end(packet.stand.segment.id).is_some_and(|end| packet.end() <= end))
+        }) {
             return Err(SegmentLogError::Unavailable);
         }
         self.require_current()?;
@@ -3233,11 +3252,12 @@ mod tests {
         assert_eq!(other_witness.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));
         let retained = observed.packets[0].receipt;
         let prepared = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r1"), [1; 32]))];
-        assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
+        assert_eq!(seat.settle_prepared(&observed.packets, &prepared, None), Ok(s1.genesis.base));
         let changed = [(s1.genesis.base, KeeperRecord::plain(Bytes::from_static(b"r2"), [1; 32]))];
-        assert!(!PacketSettlement::covers(&observed.packets, &changed, None));
+        assert_eq!(seat.settle_prepared(&observed.packets, &changed, None), Err(SegmentLogError::Corrupted));
         observed.packets[0].stand.mark_unknown();
         assert!(PacketSettlement::covers(&observed.packets, &prepared, None));
+        assert_eq!(seat.settle_prepared(&observed.packets, &prepared, None), Err(SegmentLogError::Unavailable));
         assert_eq!(observed.packets[0].receipt, retained);
         assert_eq!(observed.packets[0].authority, ObservedAuthority::RolledPredecessor);
         assert_eq!(seat.require_settlement(&observed.packets), Err(SegmentLogError::Unavailable));

@@ -1332,5 +1332,7 @@ entity StructuralEpochAdvance {
     }
 }
 -- A logged group retains every physical packet's settlement evidence through apply and evidence publication.
+-- Admission sums the retained charges of the prepared records.
+-- Successful settlement projects charges in that same physical order from the covered records, including after a definite retry.
 -- Deadline groups recheck earlier packets before sending a suffix and the current packet across reservation settlement.
 -- Sampling the current stand after a reply cannot replace a sending opening.

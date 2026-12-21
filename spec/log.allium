@@ -9,6 +9,9 @@
 -- The original segment and wire batch start determine the commitment offset even after an overlapping retry.
 -- A ticket alone records a decision before flush. Neither that decision nor one local sync supplies a quorum or caller delivery.
 -- The released writer fact ends exactly at the verified packet end.
+-- Prepared settlement checks the complete ordered partition before sampling sending authority.
+-- A later covering vote preserves the original member's sync time bound and cannot extend the packet.
+-- A suffix as long as the final packet places the caller outside that packet.
 -- Acceptance votes and a later takeover may cover positions beyond that end.
 -- A matching end with a different packet is corruption. A missing settlement read stays pending.
 -- A later verified page covering a surviving effective position carries its original bytes at that physical slot.

@@ -1153,6 +1153,50 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
 
 end Physical
 
+/-- The suffix counts records after the caller, including controls. A split
+before the last packet cannot be opened by that packet's writer fact.
+The original voter tickets and the replacement opening use one position. -/
+theorem Timeline.replacedMember (line : Timeline H d0 key states)
+    (inj : ChainInjective H) (free : ∀ a b, plainHash a = plainHash b → a = b)
+    {i j k T p remaining : Nat} {links : List (BatchSeal D)} {votes : List (SignedAcceptance D)}
+    {clock : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync clock expected inputs batch links votes fact)
+    (endpoint : fact.pos = p + remaining)
+    (before : i ≤ j) (hot : (states j).head = .hot T) (changed : expected.segment ≠ T)
+    (later : j ≤ k) :
+    remaining < inputs.length ↔
+      ∃ index : Fin inputs.length, expected.atPos + index.val = p ∧
+        (∀ other : Fin inputs.length, expected.atPos + other.val = p → other = index) ∧
+        fact.pos = batch.last ∧
+        (∃ cut, (states j).sealed expected.segment = some cut ∧
+          (states k).sealed expected.segment = some cut ∧ batch.last ≤ cut.E ∧ cut.E ≤ (states j).frontier) ∧
+        history (states k) p = sealPayload p (inputs[index.val]'index.isLt).message ∧
+        (∀ a ∈ votes, a.keeper ∈ ev.gen.members ∧ ∃ time,
+          (line.prefixAt i).sync ⟨expected.segment, p, chainTo H d0 ((states i).log expected.segment) p⟩
+            a.keeper = some time ∧ time < fact.time) ∧
+        ∃ path, _root_.Logkeeper.Plain.Path.Verifies plainHash authentic
+          ⟨ev.gen.writer, expected.segment, ev.gen.base⟩ batch p (inputs[index.val]'index.isLt).commitment path := by
+  have endAt := ev.factEnd.trans endpoint
+  have width := ev.lastEq
+  constructor
+  · intro fits
+    let index : Fin inputs.length := ⟨p - expected.atPos, by omega⟩
+    have position : expected.atPos + index.val = p := by
+      dsimp [index]
+      omega
+    obtain ⟨cut, sealed, retained, _, last, covered, frontier, bytes, voters, path⟩ :=
+      ev.replaced_input inj free (line.interval before) hot changed (line.interval later) index
+    rw [position] at bytes voters path
+    refine ⟨index, position, fun other same => Fin.ext (by omega), last,
+      ⟨cut, sealed, retained, covered, frontier⟩, bytes, ?_, path⟩
+    intro a ha
+    obtain ⟨member, _, synced⟩ := voters a ha
+    exact ⟨member, synced⟩
+  · rintro ⟨index, position, _⟩
+    have := index.isLt
+    omega
+
 /-- Independent replay has no sender vector. A page is an actual read,
     separate from existence of a checkpoint. Pass the certified commitment
     to the partial opener even when opening will fail. -/

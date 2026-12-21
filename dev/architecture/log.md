@@ -17,6 +17,8 @@ A keeper can replay a complete change after a lost reply.
 `Seat::send_on` refines the pre-send commitments and verifies the returned packet before ordered delivery.
 `Landed` advances from the requested start using the delivered ends, retaining the longest compatible covering suffix until a direct roll.
 A missing reply stops the prefix even if a later signed vote names its end.
+`SeatedLog::settle_prepared` checks the original packet partition once at acknowledgement and samples sending authority.
+The writer derives apply charges from those same records and checks settlement again at publication.
 The seat still needs authenticated packet settlement against the sending segment.
 `InstalledCut::settle` judges the packet against the first successor, including a split or a different packet below the same tip.
 `settlement_agrees` accepts its exclusion only for an uncertain claim.

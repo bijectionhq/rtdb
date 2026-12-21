@@ -419,7 +419,6 @@ impl Authority {
             }
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
-        let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
         let append = if application_batch {
             LogAppend::Transaction
         } else {
@@ -441,7 +440,7 @@ impl Authority {
                 LogAppend::Control
             }
         };
-        let bytes = charges.iter().sum::<u64>();
+        let bytes = record_charges(&records).sum::<u64>();
         self.budget.admit(bytes.saturating_add(reserve), append).map_err(AttemptError::Local)?;
         self.budget.charged(bytes);
         if let Some(fence) = fence.map_err(AttemptError::BeforeAppend)? {
@@ -471,7 +470,7 @@ impl Authority {
         self.next = next(expected).map_err(AttemptError::Local)?;
         let witness_ceiling = writes.iter().filter_map(|write| write.witness_ceiling).min();
         let decided_wall_us = writes.iter().filter_map(|write| write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
+        Ok(Prepared { witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, writes, tail, frame_digests, restore_opening })
     }
 
     #[cold]
@@ -650,21 +649,21 @@ pub(in crate::pipeline) struct Prepared {
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
     pub(super) writes: Vec<Append>,
-    pub(super) charges: Vec<u64>,
     pub(super) tail: [u8; 32],
     pub(super) frame_digests: Vec<[u8; 32]>,
     pub(super) restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
 }
 
+fn record_charges(records: &[(Lsn, logkeeper_contract::Record)]) -> impl Iterator<Item = u64> + '_ {
+    records.iter().map(|(_, record)| retained_charge(record.bytes.len()))
+}
+
 impl Prepared {
     fn acknowledge(self, packets: Vec<rtdb_log::segment_log::PacketSettlement>, seat: &rtdb_log::segment_log::SeatedLog) -> std::result::Result<Appended, AppendFailed> {
-        if !rtdb_log::segment_log::PacketSettlement::covers(&packets, &self.records, self.witness_ceiling) {
-            return Err(AppendFailed::Unknown(AttemptError::MayHold(SegmentLogError::Corrupted)));
-        }
-        let Self { cut, writes, charges, tail, frame_digests, restore_opening, .. } = self;
-        seat.require_settlement(&packets)
+        let head = seat.settle_prepared(&packets, &self.records, self.witness_ceiling)
             .map_err(|error| AppendFailed::Unknown(AttemptError::MayHold(error)))?;
-        let head = packets.last().expect("settled nonempty append").end();
+        let charges = record_charges(&self.records).collect();
+        let Self { cut, writes, tail, frame_digests, restore_opening, .. } = self;
         let accepted = acknowledged::bind(cut, head.0, writes, charges, tail).ok_or_else(|| {
             AppendFailed::Unknown(AttemptError::Local(order_error("The log acknowledged a different group head")))
         })?;
@@ -1199,7 +1198,13 @@ mod tests {
         let Err(AppendFailed::Definite { batch, .. }) = failed.await else { panic!("definite refusal") };
         assert!(Arc::ptr_eq(&records, &batch.records));
         let Sending::Sent(retry) = authority.send(*batch, AppendKind::Other).await else { panic!("claim retry") };
-        assert!(retry.await.is_ok());
+        let Ok(appended) = retry.await else { panic!("settle retry") };
+        let (_, writes, charges, _) = appended.accepted.batch.into_parts();
+        assert_eq!(charges.len(), records.len());
+        for (i, (at, record)) in records.iter().enumerate() {
+            assert_eq!(writes[i].at, *at);
+            assert_eq!(charges[i], retained_charge(record.bytes.len()));
+        }
         assert_eq!(cell.committed(DATABASE).await, records.last().unwrap().0);
         for (at, record) in records.iter() {
             assert_eq!(&cell.logs.record(DATABASE, *at).await.unwrap().unwrap(), record);
