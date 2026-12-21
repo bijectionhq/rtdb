@@ -4055,7 +4055,7 @@ theorem Surviving.first_turn {source : Source (Packet V) V A}
   intro prior
   have head : w.rows.resumeState.lastTx = prior.lastTx := by
     rw [w.installed.2]
-    exact directory_head w.placements.2.2.ordered
+    exact directory_head w.placements.2.2.serialized
   refine ⟨head, ?_⟩
   rw [head]
   have next := ((w.transaction [] (build prior.lastTx)).mp trivial).2
