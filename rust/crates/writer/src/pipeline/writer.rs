@@ -99,7 +99,7 @@ pub struct AnchoredReceipt<'a> {
 
 enum Submission {
     #[cfg(feature = "test-support")]
-    AwaitPair(Reply<()>),
+    AwaitPair(Reply<oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>>),
     RevocationPoll(AppendAuthority, Observation),
     Write(Work),
     Control(Box<ports::WriterControl>),
@@ -1225,7 +1225,7 @@ impl WriterHandle {
     /// Pause dispatch before the next FIFO drain. The callers still enter through
     /// order, and only the ordinary burst rules decide what shares a seal.
     #[cfg(feature = "test-support")]
-    pub async fn simulated_pair(&self) -> Result<()> {
+    pub async fn simulated_pair(&self) -> Result<oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>> {
         self.request(Submission::AwaitPair).await
     }
 
@@ -2064,11 +2064,22 @@ impl Writer {
                 Submission::Inspect(inspect) => inspect(&database),
                 #[cfg(feature = "test-support")]
                 Submission::AwaitPair(entered) => {
-                    if entered.send(Ok(())).is_ok() {
+                    let (first, arrival) = oneshot::channel();
+                    if entered.send(Ok(arrival)).is_ok() {
                         let end = monotonic.now().saturating_add(std::time::Duration::from_secs(2));
-                        while input.len() < 2 && !input.is_closed() && monotonic.now() < end {
-                            let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
-                            monotonic.sleep_until(next.min(end)).await;
+                        // Keep the first item in the ordinary dispatch slot. A
+                        // different FIFO head or timeout closes the observation.
+                        tokio::select! {
+                            item = input.recv() => barrier = item,
+                            () = monotonic.sleep_until(end) => {}
+                        }
+                        if let Some(Submission::Write(work)) = &barrier
+                            && work.batchable() && first.send(work.request.key.clone()).is_ok()
+                        {
+                            while input.is_empty() && !input.is_closed() && monotonic.now() < end {
+                                let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
+                                monotonic.sleep_until(next.min(end)).await;
+                            }
                         }
                     }
                 }

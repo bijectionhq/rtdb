@@ -52,11 +52,13 @@ impl Seats {
         Ok(seat)
     }
 
-    pub async fn simulated_pair(&self, scope: &ServingScope) -> Result<()> {
+    pub async fn simulated_pair(&self, scope: &ServingScope)
+        -> Result<tokio::sync::oneshot::Receiver<rtdb_value::retry_identity::RetryIdentity>>
+    {
         let seat = self.physical_seat(scope).await?;
-        seat.writer().simulated_pair().await?;
+        let arrival = seat.writer().simulated_pair().await?;
         self.observed_seat(scope, &seat).await?;
-        Ok(())
+        Ok(arrival)
     }
 
     /// The cold image actually opened by this writer, before any subsequent persistence.
