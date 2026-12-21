@@ -5,11 +5,11 @@ import RTDB.Core.History.Time
 sequencer's aligned grant at N = 1 is today's reservation.
 
 Source, bound step by step in `shells/funded-clock-range.json`:
-- `writer/src/pipeline/sequencer.rs` (restored with SHARD-v1 at c5e8f8b299 and 67f2e3c84e): `Sequencer::{grant, grant_on,
-  took, resume}`, `Grant::{frame, last}`, `Slots`, `GrantRequest`, `GlobalGate`, the model's `grant`, `took` and
-  `resume`.
-- `writer/src/pipeline.rs`: `Speculation::{reserve, grant, grant_witnessed, took}`; `resolve_at_next`
-  (`writer/src/pipeline/writer.rs`) decides at the grant's `frame` and then takes the grant.
+- `writer/src/pipeline/sequencer.rs`: `Sequencer::{grant, took, resume}`, `Grant::{frame, last}`, `Slots` and `GrantRequest`.
+  Production uses the aligned line and owner gate of this model.
+- `writer/src/pipeline.rs`: `Speculation::{grant_at_floor, grant_batch_at_floor, after_grant, take_grant}`.
+  `decide_group` in `pipeline/writer/decisions.rs` attempts `try_parallel_adapter_wave` with single-slot requests.
+  Advancing inside the returned batch does not take a grant.
 - `writer/src/pipeline/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume and of
   `begin_write_recovery`, and `install_writer`'s `Sequencer::home` at the head's version. `decide_terminal`'s `Refuse`
   was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
@@ -20,9 +20,10 @@ Source, bound step by step in `shells/funded-clock-range.json`:
   the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and
   funded resolvers were retired with 3006f24173).
 - `tx/src/system_time.rs` `assign`, modelled by `RTDB.Core.History.Time.assign`.
-- `log/src/frame_header.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
+- `history/src/frame_header.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
 
-Versions, log positions and the offset are `u64`s; each `checked_add` that leaves `u64` is `checkedAdd = none`.
+Versions and log positions are `u64`s, with `checkedAdd = none` on overflow.
+The coordinate model covers nonnegative offsets of the signed Rust stream.
 -/
 
 namespace RTDB.Writer.Sequencer
@@ -78,7 +79,7 @@ inductive Slots where
   | framed
   deriving DecidableEq, Repr
 
-/-- `Slots::count`. -/
+/-- Required width in the layout specification, independent of the grant algorithm. -/
 def Slots.count : Slots → Nat
   | .one => 1
   | .framed => 2
@@ -194,8 +195,8 @@ def grantOne (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : In
     if gate.passes (terminal.getD version) then .error .passesGlobal else
     .ok ⟨version, terminal, assign none previous (observedAt request.time floor)⟩
 
-/-- `grant_on`'s loop: after a request that is not the batch's last, its version and log position advance by its
-slots. -/
+/-- The batch cursor follows the same endpoint as `Speculation::after_grant`.
+Only a nonfinal grant needs a successor, checked before advancing the log position. -/
 def grantLoop (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : Int) :
     Nat → Nat → Option Int → List Request → Except Fault (List Grant)
   | _, _, _, [] => .ok []
@@ -204,12 +205,15 @@ def grantLoop (line : Line) (coordinates : Coordinates) (gate : Gate) (floor : I
     | .error fault => .error fault
     | .ok granted =>
       if rest.isEmpty then .ok [granted] else
-      match checkedAdd version request.slots.count, checkedAdd lsn request.slots.count with
-      | some version', some lsn' =>
-        (match grantLoop line coordinates gate floor version' lsn' (advance previous granted.time) rest with
-        | .ok grants => .ok (granted :: grants)
-        | .error fault => .error fault)
-      | _, _ => .error .exhausted
+      match checkedAdd granted.last 1 with
+      | none => .error .exhausted
+      | some version' =>
+        match checkedAdd lsn (version' - granted.version) with
+        | none => .error .exhausted
+        | some lsn' =>
+          match grantLoop line coordinates gate floor version' lsn' (advance previous granted.time) rest with
+          | .ok grants => .ok (granted :: grants)
+          | .error fault => .error fault
 
 /-- `batch.iter().map(|request| request.floor).max()`. -/
 def maxFloor : List Request → Option Int
@@ -328,8 +332,8 @@ theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate
     ∃ head tail, grantOne line coordinates gate floor version lsn previous request = .ok head ∧
       grants = head :: tail ∧
       ((rest = [] ∧ tail = []) ∨
-        ∃ version' lsn', checkedAdd version request.slots.count = some version' ∧
-          checkedAdd lsn request.slots.count = some lsn' ∧
+        ∃ version' lsn', checkedAdd head.last 1 = some version' ∧
+          checkedAdd lsn (version' - head.version) = some lsn' ∧
           grantLoop line coordinates gate floor version' lsn' (advance previous head.time) rest = .ok tail) := by
   simp only [grantLoop] at granted
   cases one : grantOne line coordinates gate floor version lsn previous request with
@@ -342,10 +346,10 @@ theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate
       subst granted
       exact ⟨head, [], by simp, rfl, Or.inl ⟨rfl, rfl⟩⟩
     | cons following more =>
-      cases versionStep : checkedAdd version request.slots.count with
+      cases versionStep : checkedAdd head.last 1 with
       | none => simp [versionStep] at granted
       | some version' =>
-        cases lsnStep : checkedAdd lsn request.slots.count with
+        cases lsnStep : checkedAdd lsn (version' - head.version) with
         | none => simp [versionStep, lsnStep] at granted
         | some lsn' =>
           cases inner : grantLoop line coordinates gate floor version' lsn' (advance previous head.time)
@@ -355,11 +359,34 @@ theorem grantLoop_cons_ok {line : Line} {coordinates : Coordinates} {gate : Gate
             simp [versionStep, lsnStep, inner] at granted
             subst granted
             exact ⟨head, tail, by simp, rfl,
-              Or.inr ⟨version', lsn', by simp, by simp, by simp [inner]⟩⟩
+              Or.inr ⟨version', lsn', versionStep, lsnStep, inner⟩⟩
+
+/-- The issued endpoint gives exactly the required successor, including exhaustion.
+This uses only the grant shape and does not depend on the stream offset. -/
+theorem checked_grant_successor {head : Grant} {slots : Slots}
+    (terminal : head.terminal = slots.terminalAt head.version) :
+    checkedAdd head.last 1 = checkedAdd head.version slots.count := by
+  unfold Grant.last
+  rw [terminal]
+  cases slots <;> rfl
+
+/-- After the successor check the Rust subtraction is safe and gives the required log distance. -/
+theorem grant_successor {coordinates : Coordinates} {gate : Gate} {floor : Int} {version lsn successor : Nat}
+    {previous : Option Int} {request : Request} {head : Grant}
+    (one : grantOne .aligned coordinates gate floor version lsn previous request = .ok head)
+    (step : checkedAdd head.last 1 = some successor) :
+    version + request.slots.count = successor ∧ head.version < successor ∧
+      successor - head.version = request.slots.count := by
+  obtain ⟨_, first, terminal, _⟩ := grantOne_ok one
+  rw [← first] at terminal
+  rw [checked_grant_successor terminal] at step
+  have endpoint := checkedAdd_eq step
+  have positive : 0 < request.slots.count := by cases request.slots <;> decide
+  omega
 
 /-- The grants of a batch from `version` at `lsn` on: each at its own version, that version its log position plus
 the offset (`check_aligned`), its terminal exactly when it is framed, and the next request's version and log position
-advanced by its `Slots::count`. -/
+advanced by the required slot count. -/
 def Laid (coordinates : Coordinates) : Nat → Nat → List Request → List Grant → Prop
   | _, _, [], grants => grants = []
   | version, lsn, request :: rest, grants =>
@@ -385,7 +412,9 @@ theorem loop_laid {coordinates : Coordinates} {gate : Gate} {floor : Int} (batch
     refine ⟨head, tail, rfl, sameVersion, (version_eq atLsn).symm, sameTerminal, ?_⟩
     rcases more with ⟨rfl, rfl⟩ | ⟨version', lsn', versionStep, lsnStep, inner⟩
     · simp [Laid]
-    · rw [checkedAdd_eq versionStep, checkedAdd_eq lsnStep]
+    · obtain ⟨nextVersion, _, width⟩ := grant_successor one versionStep
+      rw [width] at lsnStep
+      rw [nextVersion, checkedAdd_eq lsnStep]
       exact ih _ _ _ _ inner
 
 /-- `t` lies above the time a grant follows. -/
@@ -503,7 +532,7 @@ theorem maxFloor_bounds (batch : List Request) :
         exact Int.le_trans (ih restMax restFloor request inRest) (Int.le_max_right _ _)
 
 /-- A batch's aligned grant under `last + 1 ≤ next_lsn + d`: its versions start at `stream.version(next_lsn)`, are
-contiguous by `Slots::count` and each is its log position plus `d`; its assigned times strictly increase; and every
+contiguous by the required slot count and each is its log position plus `d`; its assigned times strictly increase; and every
 assigned time of an observed batch is at least the batch's maximum floor. -/
 theorem a_batch_takes_contiguous_versions_and_increasing_times_from_its_maximum_floor {last : Nat}
     {coordinates : Coordinates} {after : Predecessor} {gate : Gate} {batch : List Request} {grants : List Grant}

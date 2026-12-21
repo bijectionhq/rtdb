@@ -25,13 +25,6 @@ impl Slots {
     pub fn of(terminal: bool) -> Self {
         if terminal { Self::Framed } else { Self::One }
     }
-
-    fn count(self) -> u64 {
-        match self {
-            Self::One => 1,
-            Self::Framed => 2,
-        }
-    }
 }
 
 /// One arrived transaction's ask.
@@ -128,10 +121,12 @@ impl Sequencer {
             }
             // R55: the instant is the line's, and the window is judged against it here, once.
             let fit = assigned.map_or(WindowFit::Inside, |time| request.window.fit(time));
-            grants.push(Grant { version, terminal, time, fit });
+            let grant = Grant { version, terminal, time, fit };
+            grants.push(grant);
             if index + 1 < batch.len() {
-                let taken = request.slots.count();
-                version = Version(version.0.checked_add(taken).ok_or_else(exhausted)?);
+                let next = grant.last().0.checked_add(1).ok_or_else(exhausted)?;
+                let taken = next - grant.version.0;
+                version = Version(next);
                 lsn = Lsn(lsn.0.checked_add(taken).ok_or_else(exhausted)?);
             }
         }
@@ -297,6 +292,24 @@ mod tests {
             (Version(20), None, Ok(Timestamp(1_002))),
         ]);
         assert!(sequencer.grant(stream, after, &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_a_following_request_needs_the_successor_of_the_terminal() {
+        let sequencer = Sequencer::home(Version(0));
+        let after = Predecessor { next_lsn: Lsn(u64::MAX - 1), time: None };
+        let framed = GrantRequest::observed(Timestamp(1), true);
+        let plain = GrantRequest::observed(Timestamp(1), false);
+        for offset in [0, -1] {
+            let stream = FrameCoordinates::aligned(offset);
+            let last = sequencer.grant(stream, after, &[framed]).unwrap()[0].last();
+            assert_eq!(last, stream.version(Lsn(u64::MAX)).unwrap());
+            let error = sequencer.grant(stream, after, &[framed, plain]).unwrap_err();
+            assert_eq!(error.code, rtdb_fold_persisted::errors::TRANSACTION_ORDER);
+            let pair = sequencer.grant(stream, after, &[plain, plain]).unwrap();
+            assert_eq!(pair[1].version, last);
+            assert_eq!(sequencer.last(), Version(0));
+        }
     }
 
     #[test]
