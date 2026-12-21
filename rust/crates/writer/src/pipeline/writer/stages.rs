@@ -101,7 +101,6 @@ impl ResolvedGroup {
 pub(super) struct LoggedGroup {
     writer_epoch: AppendAuthority,
     accepted: super::append::Accepted,
-    frame_digests: Vec<[u8; 32]>,
     waiters: Vec<Work>,
     through: Lsn,
     claimed: Option<(WriterEpoch, Lsn)>,
@@ -114,7 +113,6 @@ impl LoggedGroup {
     pub(super) fn confirm(
         writer_epoch: AppendAuthority,
         accepted: super::append::Accepted,
-        frame_digests: Vec<[u8; 32]>,
         waiters: Vec<Work>,
         through: Lsn,
         claimed: Option<(WriterEpoch, Lsn)>,
@@ -126,9 +124,6 @@ impl LoggedGroup {
         if writes.len() != waiters.len() {
             return Err((waiters, order_error("The logged group's waiters and writes must have equal length")));
         }
-        if frame_digests.len() != writes.len() {
-            return Err((waiters, order_error("The logged group does not index every frame")));
-        }
         if last.at != through {
             return Err((waiters, order_error("The logged group does not end at its confirmed LSN")));
         }
@@ -138,7 +133,7 @@ impl LoggedGroup {
         if !writes.windows(2).all(|pair| pair[0].at.0.checked_add(1) == Some(pair[1].at.0)) {
             return Err((waiters, order_error("The logged group's log positions must be contiguous")));
         }
-        Ok(Self { writer_epoch, accepted, frame_digests, waiters, through, claimed })
+        Ok(Self { writer_epoch, accepted, waiters, through, claimed })
     }
 
     pub(super) fn writer_epoch(&self) -> AppendAuthority {
@@ -158,12 +153,11 @@ impl LoggedGroup {
     ) -> (
         AppendAuthority,
         super::append::Accepted,
-        Vec<[u8; 32]>,
         Vec<Work>,
         Lsn,
         Option<(WriterEpoch, Lsn)>,
     ) {
-        (self.writer_epoch, self.accepted, self.frame_digests, self.waiters, self.through, self.claimed)
+        (self.writer_epoch, self.accepted, self.waiters, self.through, self.claimed)
     }
 }
 
@@ -239,16 +233,6 @@ mod tests {
         }
     }
 
-    fn bind_writes(seat: &rtdb_log::segment_log::SeatedLog, writes: Vec<Append>, epoch: u64, through: u64) -> super::super::append::Accepted {
-        let charges = vec![64; writes.len()];
-        let cut = acknowledged::Cut { log_number: 1, epoch, through };
-        super::super::append::Accepted {
-            batch: acknowledged::bind(cut, through, writes, charges, [7u8; 32]).expect("valid acknowledged cut"),
-            writer: Arc::clone(&seat.writer),
-            packets: Vec::new(),
-        }
-    }
-
     #[test]
     fn resolved_group_drains_contiguous_prefix_within_capacity_and_epoch() {
         let mut staged = VecDeque::from([
@@ -298,39 +282,34 @@ mod tests {
     #[tokio::test]
     async fn logged_group_checks_invariants_and_returns_waiters_on_mismatch() {
         use crate::test_support::{Cell, DATABASE};
+        use super::super::append::Accepted;
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let writer = cell.writer(DATABASE, 1).await;
         let seat = writer.db_log.seat().unwrap();
         let epoch = AppendAuthority { epoch: WriterEpoch(5) };
 
-        let accepted = bind_writes(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let (returned, _) = LoggedGroup::confirm(
-            epoch, accepted, vec![[1u8; 32]; 2], vec![test_work(1)], Lsn(11), Some((WriterEpoch(5), Lsn(11))),
+            epoch, accepted, vec![test_work(1)], Lsn(11), Some((WriterEpoch(5), Lsn(11))),
         ).err().expect("waiter count mismatch must fail");
         assert_eq!(returned.len(), 1);
 
-        let accepted = bind_writes(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let (returned, _) = LoggedGroup::confirm(
-            epoch, accepted, vec![[1u8; 32]], vec![test_work(1), test_work(2)], Lsn(11), None,
-        ).err().expect("digest count mismatch must fail");
-        assert_eq!(returned.len(), 2);
-
-        let accepted = bind_writes(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
-        let (returned, _) = LoggedGroup::confirm(
-            epoch, accepted, vec![[1u8; 32]; 2], vec![test_work(1), test_work(2)], Lsn(12), None,
+            epoch, accepted, vec![test_work(1), test_work(2)], Lsn(12), None,
         ).err().expect("through mismatch must fail");
         assert_eq!(returned.len(), 2);
 
-        let accepted = bind_writes(seat, vec![test_append(10, 6)], 6, 10);
+        let accepted = Accepted::for_stage(seat, vec![test_append(10, 6)], 6, 10);
         let (returned, _) = LoggedGroup::confirm(
-            epoch, accepted, vec![[1u8; 32]], vec![test_work(1)], Lsn(10), None,
+            epoch, accepted, vec![test_work(1)], Lsn(10), None,
         ).err().expect("epoch mismatch must fail");
         assert_eq!(returned.len(), 1);
 
-        let accepted = bind_writes(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
+        let accepted = Accepted::for_stage(seat, vec![test_append(10, 5), test_append(11, 5)], 5, 11);
         let logged = LoggedGroup::confirm(
-            epoch, accepted, vec![[1u8; 32]; 2], vec![test_work(1), test_work(2)], Lsn(11), Some((WriterEpoch(5), Lsn(15))),
+            epoch, accepted, vec![test_work(1), test_work(2)], Lsn(11), Some((WriterEpoch(5), Lsn(15))),
         ).ok().expect("valid logged group");
         assert_eq!(logged.writer_epoch().epoch, WriterEpoch(5));
         assert_eq!(logged.through(), Lsn(11));

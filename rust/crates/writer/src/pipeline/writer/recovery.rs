@@ -1045,7 +1045,7 @@ mod tests {
             let mut authority = db_a.write_view().append_authority(epoch_a.epoch).unwrap();
             let prepared = authority.prepare(writes, 0).await.unwrap_or_else(|_| panic!("prepare append"));
             let packet: Vec<_> = prepared.records.iter().map(|(_, record)| record.clone()).collect();
-            let five_digest = prepared.frame_digests[1];
+            let five_digest = prepared.frame_digest(1);
             let five_at = Lsn(start.0 + 1);
             let expectation = logkeeper_contract::AppendExpectation::for_records(
                 origin.id, start, &packet, prepared.witness_ceiling,

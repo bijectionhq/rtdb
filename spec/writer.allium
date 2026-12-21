@@ -64,6 +64,8 @@
 -- Queue wait includes channel backpressure and ends at the first ordering attempt.
 -- A grouped append measures its own send through observation of its ordered outcome.
 -- Join contiguous sealing chunks in submission order and project writes, records and frame digests from the same ordered frames.
+-- The acknowledged group carries its own ordered frame digests through publication.
+-- Neither a second vector of the same length nor a digest from another settlement may be substituted.
 -- The span and final read-back hash do not authenticate interior bytes.
 -- Settle the observed packets against the prepared records on the sending seat before binding the acknowledged head.
 -- Grouped frame encoding offloads sealing only to the blocking threads of the multi-threaded runtime that hosts the writer actor, which drives the key assignment they await.

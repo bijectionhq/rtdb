@@ -1062,7 +1062,7 @@ class WriterShellTests(ShellCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "for batch in again.into_iter().rev() {", "for batch in again {"),
             ("several batches are in flight: each is sent as soon as it is prepared, and the oldest lands and is published first",
-             "let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, frame_digests)", "let (mut receipts, full_evidence) = match database.writes().publish_staged_burst(writer_epoch, accepted, vec![])"),
+             "LoggedGroup::confirm(writer_epoch, accepted, waiters, through, claimed)", "LoggedGroup::confirm(writer_epoch, other, waiters, through, claimed)"),
             ("a send the seat refuses Busy claims nothing and is sent again first, in position order",
              "}\n        unclaimed.push_front((waiters, batch));",
              "}\n        unclaimed.push_back((waiters, batch));"),

@@ -732,7 +732,7 @@ async fn drive(
             through = through.0, group_size = waiters.len(), batches_in_flight = flight.len(), pipeline_depth, landed_ok = landed.is_ok(),
             send_to_land_us = landed_at.duration_since(sent_at).as_secs_f64() * 1_000_000.0,
             log_wait_us = landed_at.duration_since(waiting).as_secs_f64() * 1_000_000.0);
-        let Appended { accepted, frame_digests, .. } = match landed {
+        let Appended { accepted, .. } = match landed {
             Ok(appended) => appended,
             Err(failed) => {
                 if handle_append_failure(
@@ -744,7 +744,7 @@ async fn drive(
                 return;
             }
         };
-        let publication = match LoggedGroup::confirm(writer_epoch, accepted, frame_digests, waiters, through, claimed) {
+        let publication = match LoggedGroup::confirm(writer_epoch, accepted, waiters, through, claimed) {
             Ok(logged) => {
                 FrontierEvent::QuorumConfirmed(logged.writer_epoch().epoch, logged.through()).report(database, logged.claimed());
                 let publishing = clock.now();
@@ -976,7 +976,7 @@ async fn retry_wall_ahead(
     clock: &dyn logkeeper_contract::effects::Monotonic,
 ) -> bool {
     status.snapshot.send_replace(None);
-    let first = again[0].1.writes[0].version;
+    let first = again[0].1.first_version();
     let decided_wall_us = again.iter().filter_map(|(_, batch)| batch.decided_wall_us).min();
 
     // Drop every seal and admission before reserving room again, in original order.
@@ -3635,14 +3635,14 @@ mod tests {
         stage_batch(&mut database, &mut staged, &mut joined, vec![commit_work], &mut SideRefresh::default()).await;
         let Staged { write, .. } = staged.pop_front().unwrap();
         let auth = database.authority().unwrap();
-        let (accepted, digests) = {
+        let accepted = {
             let mut authority = database.write_view().append_authority(auth.epoch).unwrap();
             let Ok(appended) = authority.append(vec![write], 0).await else {
                 panic!("commit append failed");
             };
-            (appended.accepted, appended.frame_digests)
+            appended.accepted
         };
-        database.writes().publish_staged(auth, accepted, digests).await.unwrap();
+        database.writes().publish_staged(auth, accepted).await.unwrap();
 
         let durable_cut = database.durable_transactions().cut();
         assert!(durable_cut.basis.position() > fresh_work.prefetched.as_ref().unwrap().durable.cut().basis.position());
