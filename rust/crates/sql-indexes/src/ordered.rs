@@ -350,6 +350,44 @@ mod tests {
         let IndexAnswer::Candidates(keys) = answer else { panic!("expected nominations") };
         assert_eq!(keys.iter().collect::<Vec<_>>(), [1, 2, 3, 4].map(|i| Iid([i; 16])));
         assert!(Candidates::from_entries(entries(&all), &memory, || Err(invalid_claim())).is_err());
+
+        use futures::{TryStreamExt, executor::block_on};
+        let later = |iid, score| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(2), ordinal: u64::from(iid) }),
+            system_from: Timestamp(20),
+            ..put(iid, score)
+        };
+        let changes = [later(1, 23), later(5, 21)];
+        let mut next = rtdb_fold_persisted::index::sql::write_entries(
+            &targets, &changes, &[vec![events[0].clone()]], &rtdb_value::id::PlacementClass::Home,
+        ).unwrap();
+        let [base] = sections;
+        let history = [base, Section::new(next.remove(&targets[0].key).unwrap())];
+        let ordered = |cut, clock| {
+            let read = IndexRead::new(&history, cut, &mask);
+            let bounds = TemporalBounds {
+                valid_time: Interval::at(Timestamp(0)).unwrap(),
+                system_time: Interval::at(Timestamp(clock)).unwrap(),
+            };
+            let hits = |range| read.entries_bitemporal(range, ScanDirection::Forward, bounds, clock);
+            let answer = ordered_answer(
+                hits(&equal).chain(hits(&all)), Direction::new(false, false), &memory, || Ok(()),
+            ).unwrap();
+            let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
+            block_on(stream.try_collect::<Vec<_>>()).unwrap()
+        };
+        let first = ordered(1, 10);
+        assert_eq!(first[0].iid, Iid([1; 16]));
+        let cursor = &first[0].bound;
+        let resume = |cut, clock| ordered(cut, clock).into_iter()
+            .filter(|row| cursor.compare_row(row.bound.key(), row.iid).is_gt())
+            .map(|row| row.iid).collect::<Vec<_>>();
+        assert_eq!(resume(1, 10), [3, 2, 4].map(|i| Iid([i; 16])));
+        assert_eq!(resume(2, 20), [3, 5, 2, 1, 4].map(|i| Iid([i; 16])));
+        let absent = section_range(b"", Some(&(ClaimOp::Eq, Atom::Integer(20))));
+        assert!(IndexRead::new(&history, 2, &mask)
+            .entries_bitemporal(&absent, ScanDirection::Forward, TemporalBounds::default(), 20)
+            .next().is_none());
     }
 
     #[test]
