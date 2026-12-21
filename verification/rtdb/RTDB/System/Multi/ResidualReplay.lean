@@ -234,7 +234,7 @@ theorem duplicate (tail : List (Chunk V A))
       none := by
   have refused : Repr.Catalog.decide base.1.catalog.hot version output ≠ .applied := by
     unfold Repr.Catalog.decide
-    cases h : base.1.catalog.hot.retired <;> simp [h, recorded]
+    cases base.1.catalog.hot.retired <;> simp [recorded]
   have first : replay src base [[.control version (.material (.catalog (.publication output)))]] =
       none := by
     cases verdict : Repr.Catalog.decide base.1.catalog.hot version output <;>
@@ -352,7 +352,7 @@ theorem checked (flush : Incorporated journal line source store i through xs m r
     rw [Incorporation.opened flush binding read]
     unfold full
     rw [← NonemptySuffix.replay_flat, ← NonemptySuffix.replay_flat source _ (xs ++ ys)]
-    simp [List.flatten_append, flat, List.append_assoc]
+    simp [List.flatten_append, flat]
 
 end Publication
 

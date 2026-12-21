@@ -27,7 +27,7 @@ theorem coverage_iff (cut : Nat) (required : List Material) :
   constructor
   · intro safe m member
     have test := safe m member cut m.catalog.hot.flushed
-    rw [if_pos (Nat.le_refl cut)] at test
+    rw [ite_eq_left (Nat.le_refl cut)] at test
     omega
   · intro covered m member live since
     exact Core.ChangePosting.absorption_preserves_candidate live m.catalog.hot.flushed cut

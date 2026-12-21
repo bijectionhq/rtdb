@@ -29,8 +29,9 @@ theorem scan_exact (n : Nat) (xs : List (Point D)) (held : Option (Point D)) :
   | cons x xs ih =>
     by_cases newer : n < x.1
     · simp [scan, newer]
+    rw [List.any_cons, show decide (n < x.1) = false from decide_eq_false newer, Bool.false_or]
     by_cases same : x.1 = n <;> cases held <;>
-      simp [scan, newer, same, ih, List.find?_cons, Option.orElse]
+      simp [scan, newer, same, ih, Option.orElse]
 
 /-- On the unique positions enforced by RootRegister::validate, the
 incumbent also answers the old full-identity membership query. -/
@@ -42,7 +43,7 @@ theorem exact_identity (xs : List (Point D)) (p : Point D)
   | none => have miss := List.find?_eq_none.mp h p mem; simp at miss
   | some x =>
     exact congrArg some (unique x (List.mem_of_find?_eq_some h) p mem
-      (eq_of_beq (List.find?_some h)))
+      (eq_of_beq (List.find?_some (p := fun z : Point D => z.1 == p.1) h)))
 
 noncomputable section
 
@@ -100,7 +101,7 @@ theorem reconcile (required : List Nat) (fresh : s.value.epoch ≤ epoch) (n : N
   simp [write, cas, tenure, op, Inventory.edit, Inventory.hot, Inventory.select,
     Inventory.stage, Inventory.propose, Inventory.add, Register.add, Register.protects, prior]
 
-theorem selected (fresh : s.value.epoch ≤ epoch) (ahead : s.value.latest ≤ n)
+theorem selected (fresh : s.value.epoch ≤ epoch)
     (free : (s.value.roots n).winner = none) :
     let slot := ((promoted s epoch n catalog).value.roots n)
     slot.protects catalog ∧ slot.winner = some catalog := by

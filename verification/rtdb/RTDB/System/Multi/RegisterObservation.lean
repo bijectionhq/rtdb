@@ -48,7 +48,7 @@ theorem sends (h : Decoded x) :
     cas (stagedBook x) 3 2 (promote x.written.catalog) = (.applied, book x) := by
   unfold book stagedBook
   rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
+  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem transition (h : Decoded x) :
@@ -58,7 +58,7 @@ theorem transition (h : Decoded x) :
     ((book x).value.roots 11).winner = some x.written.catalog := by
   unfold book
   rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
+  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The guarded decoder returns this entire slot, including pending and
@@ -89,7 +89,7 @@ theorem competitor (h : Decoded x) (other : List R) (different : other ≠ x.wri
     (retry.value.roots 11).winner ≠ some x.written.catalog := by
   unfold stagedBook
   rw [first x h]
-  simp only [Plan.registered, boundaryClosed, if_true]
+  simp only [Plan.registered, boundaryClosed, ite_true]
   exact ⟨rfl, rfl, rfl, fun eq => different (Option.some.inj eq)⟩
 
 /-- A later Hot edit with a different required set. A delayed applied
@@ -103,7 +103,7 @@ theorem superseded (h : Decoded x) (later : List R) :
   refine ⟨(sends x h).2.2.2, ?_⟩
   unfold book
   rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, if_true]
+  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- On this run the two register edits are bracketed by the same Hot
@@ -121,7 +121,7 @@ theorem head (h : Decoded x) :
   refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   unfold scope book
   rw [Plan.finish, ite_eq_left h.late, first x h]
-  simp only [Plan.registered, boundaryClosed, singleClosed, if_true] <;> rfl
+  simp only [Plan.registered, boundaryClosed, singleClosed, ite_true] <;> rfl
 
 /-- Project the actual register for this database into the maintained
 store. Neither the old register nor another database supplies the slot.
@@ -180,7 +180,7 @@ theorem two_reads (h : Decoded x)
   have prior : initial = ⟨x.db, a.pool, 2, 2, 2, 2, 6⟩ := by
     unfold initial
     rw [first x h]
-    simp only [Plan.registered, boundaryClosed, if_true] <;> rfl
+    simp only [Plan.registered, boundaryClosed, ite_true] <;> rfl
   constructor
   · apply _root_.Logkeeper.RegisterObservation.exact_read.mpr
     rw [prior, (transition x h).1]

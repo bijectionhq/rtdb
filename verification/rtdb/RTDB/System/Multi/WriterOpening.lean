@@ -22,7 +22,7 @@ theorem installImage (before : Ledger) (epoch : Nat) (inv : before.image.inv)
   · have ok : ¬ ∃ old, before.image.epoch = some old ∧ epoch < old := by
       rintro ⟨old, same, lt⟩
       exact Nat.not_lt_of_ge (fresh old same) lt
-    simp [Reclaim.draft, ok]
+    simp [Reclaim.draft, ok, advance]
   · exact inv
   · exact fun h => h
 

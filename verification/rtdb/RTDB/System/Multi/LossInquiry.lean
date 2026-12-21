@@ -41,7 +41,7 @@ theorem readablePage {s : Keeper R} {cp : Checkpoint (List R) R}
     intro i left right
     have inside : i < target - floor := by simpa [slots] using left
     unfold slots
-    simp only [List.getElem_map, List.getElem_range', Nat.mul_one, Nat.one_mul]
+    simp only [List.getElem_map, List.getElem_range', Nat.one_mul]
     exact matchesLog (floor+1+i) (by omega) (by omega)
       (read _ (by omega) (by omega))
   refine ⟨⟨cp, verified, floor, slots.map (history s), ?_, ?_⟩, rfl, rfl, same.symm, rfl⟩
@@ -51,7 +51,7 @@ theorem readablePage {s : Keeper R} {cp : Checkpoint (List R) R}
     have inside : i < target - floor := by simpa [slots] using hi
     refine ⟨chainTo HistoryA.hash [] (history s) (floor+i), history s, ?_⟩
     unfold slots
-    simp only [List.getElem_map, List.getElem_range', Nat.mul_one, Nat.one_mul,
+    simp only [List.getElem_map, List.getElem_range', Nat.one_mul,
       show floor + 1 + i = floor + i + 1 by omega]
     have walk := chainTo_eq_extend HistoryA.hash [] (history s) (floor+i+1)
       (cp.through - (floor+i+1))

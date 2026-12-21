@@ -101,7 +101,7 @@ theorem quiet (f : Fences c) (debt : Nat) (jobs : List Job) (done : covered jobs
       [(pub.window.position, q.publish), (cov.window.position, .cover q.id pub.window.position)] ∧
     q.edit tag prior c [] debt jobs = q.register tag prior c := by
   rw [pub.next, cov.next]
-  simp only [Request.sections, f.accepts, if_true, Request.edit, Request.walk, Plan.afterPass,
+  simp only [Request.sections, f.accepts, ite_true, Request.edit, Request.walk, Plan.afterPass,
     done, Request.register]
   exact ⟨rfl, rfl⟩
 
