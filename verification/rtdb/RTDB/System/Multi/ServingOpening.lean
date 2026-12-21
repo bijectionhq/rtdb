@@ -70,6 +70,15 @@ theorem Continuation.through {x : Samples} {db : DatabaseId}
     | zero => rw [Nat.add_zero, c.first]; exact FrozenPredecessor.writer_tip
     | succ k => exact c.applied _ (Nat.zero_lt_succ k) inside
 
+/-- Before and after applying B the phase is identical. The second sample
+cannot justify B's original slot even though it can reserve the first file. -/
+theorem advancedWriter :
+    FrozenPredecessor.opened.seatPhase 2 = FrozenPredecessor.writer.seatPhase 2 ∧
+    FrozenPredecessor.opened.rs.lsn + 1 = 8 ∧
+    FrozenPredecessor.writer.rs.lsn + 1 ≠ 8 ∧
+    FrozenPredecessor.writer.rs.lsn + 1 = 9 := by
+  exact ⟨rfl, rfl, by rw [FrozenPredecessor.writer_tip]; decide, rfl⟩
+
 /-- Configured-report branch. The selected material has no inherited local
 work, but the family list is arbitrary. A marked payment at this opening
 also clears that debt through B on the same ledger sample. -/
@@ -99,6 +108,7 @@ theorem opening (row : Nat → Packet V) (boundary : Core.Framed V)
     (reported : send ⟨2, .sealed 7⟩ (Due.Report.derive input .serving) = .ok ())
     (stored : Due.Report.DueSet) (x : Samples) (retired : Nat) (fresh : retired < 2)
     (issued : x.grants 8 (scope src.db) ⟨0, 2⟩ 2 = grant (.live (.serving retired) none) .serving)
+    (atBoundary : (x.occupant 8 (scope src.db) ⟨0, 2⟩ 2).rs.lsn = 7)
     (occupant : (x.occupant 8 (scope src.db) ⟨0, 2⟩ 2).seatPhase 2 =
       postOpen 2 7 hold (some send) sample) :
     Won (SuccessorRun.takeover row) turn delivery
@@ -114,6 +124,7 @@ theorem opening (row : Nat → Packet V) (boundary : Core.Framed V)
       (Due.Report.derive input .serving) = (⟨2, .sealed 8⟩, stored) ∧
     permits src.basis 2 7 reserved 47 8 hold (some send) sample
       (x.grants 8 (scope src.db) ⟨0, 2⟩ 2) ∧
+    (x.occupant 8 (scope src.db) ⟨0, 2⟩ 2).rs.lsn + 1 = 8 ∧
     (x.occupant 8 (scope src.db) ⟨0, 2⟩ 2).seatPhase 2 = .serving 2 ∧
     Eligible (x.grants 8) (scope src.db) ⟨0, 2⟩ 2 := by
   have phase : postOpen 2 7 hold (some send) sample = .serving 2 := by
@@ -131,7 +142,7 @@ theorem opening (row : Nat → Packet V) (boundary : Core.Framed V)
       (by rw [member]; exact paid) hold held send sample input sampled reported retired fresh
   have eligible := (eligible_iff _ _ issued).mpr ⟨rfl, fresh⟩
   refine ⟨won, loaded, steps, clear, ?_, newer, permits_iff.mpr ⟨resume, phase, eligible⟩,
-    occupant.trans phase, eligible⟩
+    congrArg Nat.succ atBoundary, occupant.trans phase, eligible⟩
   rw [member]
   exact afterB
 
@@ -154,11 +165,13 @@ theorem submit {W R X : Type} [DecidableEq W] {keeper : Sys Nat W R X}
     (room : tip < 2 ^ 64 - 1) (position : f.pos = tip + 1)
     (label : run.action sendTime = .replica db id.node (.submit tip f.stored.digest))
     (x : Samples)
+    (applied : (x.occupant f.pos db id epoch).rs.lsn = tip)
     (same : (x.occupant f.pos db id epoch).seatPhase epoch =
       postOpen epoch tip hold reporter sample)
     (permission : permits basis epoch tip reserved version f.pos hold reporter sample
       (x.grants f.pos db id epoch)) :
     claimTime < sendTime ∧
+    f.pos = (x.occupant f.pos db id epoch).rs.lsn + 1 ∧
     (∃ ledger, (run.state sendTime).store.ledgers db = some ledger ∧
       Reclaim.Installed ledger.image epoch) ∧
     Compose.emitted (run.state sendTime) (run.action sendTime) =
@@ -177,7 +190,7 @@ theorem submit {W R X : Type} [DecidableEq W] {keeper : Sys Nat W R X}
     exact List.mem_cons_self
   obtain ⟨before, _, _, _, ordinary⟩ :=
     currentIssuer run won sent (x.grants f.pos) _ (same.trans phase) eligible
-  exact ⟨before, ready.active, emission, ordinary⟩
+  exact ⟨before, position.trans (congrArg Nat.succ applied.symm), ready.active, emission, ordinary⟩
 
 end
 

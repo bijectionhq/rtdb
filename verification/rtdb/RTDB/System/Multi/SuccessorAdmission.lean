@@ -37,10 +37,12 @@ theorem successor {keeper : Sys Nat Nat R Nat} {turn : Compose.SuccessorClaim.Tu
     (x : Samples) (retired : Nat) (fresh : retired < 3)
     (issued : x.grants 17 (scope member) ⟨0, 3⟩ (turn.candidate 3).replacement.version =
       grant (.live (.serving retired) none) .serving)
+    (applied : (x.occupant 17 db ⟨0, 3⟩ 3).rs.lsn = 16)
     (same : (x.occupant 17 db ⟨0, 3⟩ 3).seatPhase 3 = postOpen 3 16 hold (some send) sample) :
     outstanding member 56 ledger (material.owed ++ family) = [] ∧
     permits HistoryA.basis 3 16 reserved 56 f.pos hold (some send) sample
       (x.grants f.pos db ⟨0, 3⟩ 3) ∧
+    f.pos = (x.occupant f.pos db ⟨0, 3⟩ 3).rs.lsn + 1 ∧
     (∃ l, s.store.ledgers db = some l ∧ Reclaim.Installed l.image 3) ∧
     (∃ g, x.grants f.pos db ⟨0, 3⟩ 3 = some g ∧
       WriterOpening.ordinary ((x.occupant f.pos db ⟨0, 3⟩ 3).seatPhase 3)
@@ -56,7 +58,7 @@ theorem successor {keeper : Sys Nat Nat R Nat} {turn : Compose.SuccessorClaim.Tu
     (StreamBasis.contiguous_grant HistoryA.basis 16 reserved).mpr ⟨room, by decide⟩
   rw [position]
   refine ⟨WriterOpening.closed _ _ _ _ ?_, permits_iff.mpr ⟨resume, phase, eligible⟩,
-    installed, ordinary, ?_⟩
+    congrArg Nat.succ applied.symm, installed, ordinary, ?_⟩
   · intro d owed
     obtain ⟨e, found, localMember, ⟨mark, seen, through⟩, resolves⟩ := entries d owed
     exact ⟨e, found, localMember, through.trans (bound mark seen), ⟨mark, seen, through⟩, resolves⟩
