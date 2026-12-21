@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper", "proof"],
   "properties": {
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "rtdb": {
       "description": "The one source revision every other entry was built from.",
       "type": "object",
@@ -105,13 +105,56 @@
           }
         },
         "evidence": {
-          "description": "Logkeeper's evidence store and the store commit every record was read at. `commit` is absent exactly when no store was read, and then every assumption is `unknown`.",
+          "description": "Logkeeper's evidence store and its signed history as read. `commit` is absent exactly when no store was read, and then every assumption is `unknown`. `trust_revision` is the Logkeeper commit whose evidence signers were trusted. `statement` is the verified head of a sound history (`first-contact`, `extends`). `checkpoint` is what a later reader must find in the history: that head when it is sound, else the previous release's checkpoint unchanged (absent when there is none).",
           "type": "object",
           "additionalProperties": false,
-          "required": ["ref"],
+          "required": ["ref", "trust_revision", "history"],
           "properties": {
             "ref": {"const": "refs/logkeeper/evidence"},
-            "commit": {"$ref": "#/$defs/revision"}
+            "commit": {"$ref": "#/$defs/revision"},
+            "trust_revision": {"$ref": "#/$defs/revision"},
+            "statement": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["genesis", "head", "signer", "time"],
+              "properties": {
+                "genesis": {"$ref": "#/$defs/sha256"},
+                "head": {"$ref": "#/$defs/sha256"},
+                "signer": {"type": "string", "pattern": "\\S"},
+                "time": {"$ref": "#/$defs/time"}
+              }
+            },
+            "history": {
+              "description": "`unread`: no store was read. `first-contact`: no checkpoint is retained, so what was dropped before this read cannot be detected. `extends`: the history holds every retained checkpoint. The rest judge nothing, and every assumption takes their state: `unreadable` (the head or a statement breaks the format), `truncated` (the stored statements are not the ancestors the head signed), `untrusted` (no evidence signer at `trust_revision` signed the head), `rewound` (a retained checkpoint is not in the history).",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["state", "detail", "retained"],
+              "properties": {
+                "state": {"enum": ["unread", "first-contact", "extends", "unreadable", "truncated", "untrusted", "rewound"]},
+                "detail": {"type": "string", "pattern": "\\S"},
+                "retained": {
+                  "description": "Every checkpoint the history was held to: `rtdb` is rust/release/logkeeper-evidence.json, `previous-release` the previous manifest's `checkpoint`, and `logkeeper` the one Logkeeper retains at `trust_revision`.",
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["source", "genesis", "head"],
+                    "properties": {
+                      "source": {"enum": ["rtdb", "previous-release", "logkeeper"]},
+                      "genesis": {"$ref": "#/$defs/sha256"},
+                      "head": {"$ref": "#/$defs/sha256"}
+                    }
+                  }
+                }
+              }
+            },
+            "checkpoint": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["genesis", "head"],
+              "properties": {"genesis": {"$ref": "#/$defs/sha256"}, "head": {"$ref": "#/$defs/sha256"}}
+            }
           }
         },
         "assumptions": {
@@ -127,7 +170,7 @@
     "assumption": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "file", "functions", "state", "detail"],
+      "required": ["contract", "relied_by", "model", "owner", "unit", "revision", "file", "functions", "reliance", "state", "detail", "records", "refused", "premises"],
       "properties": {
         "contract": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
         "relied_by": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^verus/[a-z0-9_]+$"}},
@@ -137,37 +180,120 @@
         "revision": {"$ref": "#/$defs/revision"},
         "file": {"type": "string", "pattern": "^[a-z0-9_/]+\\.rs$"},
         "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}},
+        "reliance": {
+          "description": "The RTDB sources (`rust/crates/*/src`, without `tests` modules) whose code names each function. `complete` is always false: a name scan does not follow aliases, wrappers or methods, and lists a same-named item, so RTDB has not observed its full reliance.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["basis", "complete", "files"],
+          "properties": {
+            "basis": {"const": "name-scan"},
+            "complete": {"const": false},
+            "files": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["file", "functions"],
+                "properties": {
+                  "file": {"type": "string", "pattern": "^rust/crates/[^ ]+\\.rs$"},
+                  "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z_][a-z0-9_]*$"}}
+                }
+              }
+            }
+          }
+        },
         "state": {
-          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `untrusted`, `unreadable`, `conflict`) say no counted record of the unit applies and carry no `records`, `premises` or `toolchain`. Claim states (`failed`, `missing`, `premised`, `current`) judge the counted records and carry them. `premised` records passed and cover every named function but state premises left to RTDB that no RTDB claim meets. Only `current` discharges.",
-          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "untrusted", "unreadable", "conflict", "failed", "missing", "premised", "current"]
+          "description": "Record states (`unknown`, `absent`, `stale`, `toolchain`, `partial`, `withdrawn`, `untrusted`, `unreadable`, `truncated`, `rewound`) say no record of the unit counts; `absent` is signed by the history's head. `conflict` says counted records disagree and keeps them. Claim states (`failed`, `missing`, `premised`, `current`) judge the counted records. `premised` records passed and cover every named function but leave RTDB a premise on one of them, which no RTDB claim meets. Only `current` discharges.",
+          "enum": ["unknown", "absent", "stale", "toolchain", "partial", "withdrawn", "untrusted", "unreadable", "truncated", "rewound", "conflict", "failed", "missing", "premised", "current"]
         },
         "detail": {"type": "string", "pattern": "\\S"},
         "records": {
-          "description": "Every counted record, sorted by `result`: each one canonical, sealed, signed by a principal of `verification/verus/evidence-signers` at `revision`, complete, on `revision`'s toolchain pin, and over `revision`'s bytes at every path of its closure.",
+          "description": "Every counted record, sorted by `result`, whatever the state: each one admitted by the signed history, complete, on `revision`'s toolchain pin and over `revision`'s bytes at every path of its closure. A passed one also attests the pinned tools, was admitted by a signer trusted at `trust_revision` and never withdrawn. A failed one counts whoever admitted it, until a signer trusted there withdraws it.",
           "type": "array",
           "uniqueItems": true,
           "items": {"$ref": "#/$defs/record"}
         },
-        "premises": {"type": "array", "items": {"type": "string", "pattern": "\\S"}},
-        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`: the declared pin every counted record ran on. The executed tools are each record's signer-attested `observed`.", "$ref": "#/$defs/sha256"}
+        "refused": {
+          "description": "Every admitted record of `revision`'s closures that does not count, sorted by `result`, with why. It is listed beside a claim state too.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["paths", "closure", "result", "outcome", "reason"],
+            "properties": {
+              "paths": {"$ref": "#/$defs/sha256"},
+              "closure": {"$ref": "#/$defs/sha256"},
+              "result": {"$ref": "#/$defs/sha256"},
+              "outcome": {"enum": ["passed", "failed"]},
+              "reason": {"enum": ["toolchain", "partial", "withdrawn", "untrusted"]}
+            }
+          }
+        },
+        "premises": {
+          "description": "The caller obligations the counted records leave open, sorted by `sha256`, the SHA-256 of the exact statement text, each with the upstream `functions` it binds (none: the whole unit) and the counted `results` stating it. RTDB states no claim that meets one.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sha256", "functions", "statement", "results"],
+            "properties": {
+              "sha256": {"$ref": "#/$defs/sha256"},
+              "functions": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "\\S"}},
+              "statement": {"type": "string", "pattern": "\\S"},
+              "results": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/sha256"}}
+            }
+          }
+        },
+        "toolchain": {"description": "SHA-256 of verification/verus/toolchain.json at `revision`: the declared pin every counted record ran on, present exactly when one counts. The executed tools are each record's signer-attested `observed`.", "$ref": "#/$defs/sha256"}
       }
     },
     "record": {
       "description": "One store record: `<unit>/<paths>/<closure>/<result>/evidence.json` at `proof.evidence.commit`.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "result", "paths", "closure", "signer", "observed"],
+      "required": ["source", "result", "paths", "closure", "outcome", "admitted", "observed", "unchecked", "callers_changed"],
       "properties": {
         "source": {"$ref": "#/$defs/revision"},
         "result": {"$ref": "#/$defs/sha256"},
         "paths": {"$ref": "#/$defs/sha256"},
         "closure": {"$ref": "#/$defs/sha256"},
-        "signer": {"description": "The principal of verification/verus/evidence-signers at `revision` whose SSH signature over the record's exact bytes verified: its producer.", "type": "string", "pattern": "\\S"},
-        "observed": {"description": "The executed tool identities the record states under its signer's attestation (Verus, Rust and Z3 versions, launcher and solver SHA-256); a tool it could not read is omitted.", "type": "object", "additionalProperties": {"type": "string"}}
+        "outcome": {"enum": ["passed", "failed"]},
+        "admitted": {
+          "description": "Every signed statement that admitted the record. `trusted` says its signature verified, at its own `time`, against the evidence signers at `trust_revision`; when false, `signer` is only what the statement claims.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["statement", "signer", "time", "trusted"],
+            "properties": {
+              "statement": {"$ref": "#/$defs/sha256"},
+              "signer": {"type": "string", "pattern": "\\S"},
+              "time": {"$ref": "#/$defs/time"},
+              "trusted": {"type": "boolean"}
+            }
+          }
+        },
+        "observed": {"description": "The executed tool identities the record states under its signers' attestation (Verus, Rust and Z3 versions, launcher and solver SHA-256); a tool it could not read is omitted.", "type": "object", "additionalProperties": {"type": "string"}},
+        "unchecked": {
+          "description": "Each place the record says its proof asks Verus to trust rather than check.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "line", "text"],
+            "properties": {"file": {"type": "string"}, "line": {"type": "integer", "minimum": 1}, "text": {"type": "string"}}
+          }
+        },
+        "callers_changed": {"description": "The Logkeeper caller files the record attributes whose bytes differ at `revision`: attribution, never a state.", "type": "array", "uniqueItems": true, "items": {"type": "string"}}
       }
     },
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "time": {"description": "The signer's claimed UTC time. It decides key validity windows only, never order.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
     "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "module": {
       "type": "object",

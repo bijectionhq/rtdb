@@ -17,14 +17,6 @@ BUDGET_LAW = "law/src/budget.rs"
 AREA = "verification/verus/witnessed_time/area.json"
 BUDGET_AREA = "verification/verus/budget/area.json"
 PIN = upstream.PIN
-DISCHARGE = {
-    "unit": WITNESS, "file": LAW, "functions": ["witness_passed"],
-    "model": "rust/crates/reclaim/src/kernel_step.rs", "relied_by": ["verus/reclaim_kernel_step"],
-}
-BUDGET_DISCHARGE = {
-    "unit": BUDGET, "file": BUDGET_LAW, "functions": ["count_admits_one"],
-    "model": "rust/crates/value/src/budget.rs", "relied_by": ["verus/pin_charge"],
-}
 TREE = {
     LAW: b"pub fn witness_passed(floor: Option<u64>, deadline: u64) -> bool { matches!(floor, Some(lo) if deadline <= lo) }\n",
     AREA: b'{"controls": {"passed-one-early": {}, "silence-passes": {}}}\n',
@@ -35,6 +27,11 @@ TREE = {
 CLOSURES = {WITNESS: [AREA, LAW], BUDGET: [BUDGET_AREA, BUDGET_LAW]}
 COVERS = {WITNESS: [{"file": LAW, "functions": ["arm_deadline", "witness_passed"]}],
           BUDGET: [{"file": BUDGET_LAW, "functions": ["count_admits_one"]}]}
+TRANSCRIPT = b"transcript\n"
+OBSERVED = {"verus": "0.2026.11.22.1ce6a59", "rust": "1.100.0-aarch64-apple-darwin", "z3": "4.16.0"}
+PREMISE = "the caller supplies a keeper-witnessed floor"
+GENESIS_TIME = "2026-12-01T00:00:00Z"
+LATER = "2026-12-02T00:00:00Z"
 CASES = {WITNESS: ["baseline", "passed-one-early", "silence-passes"], BUDGET: ["baseline", "undercount"]}
 
 
@@ -47,35 +44,37 @@ def canonical(value):
 
 
 class Logkeeper:
-    """A throwaway Logkeeper: source commits on a branch, an append-only evidence store at `refs/logkeeper/evidence`
-    built as unrelated history, and an SSH key that signs records."""
+    """A throwaway Logkeeper: source commits on a branch, an evidence store at `refs/logkeeper/evidence` whose signed
+    statements follow Logkeeper's format, and two SSH keys."""
 
     def __init__(self, directory):
         self.root = Path(directory) / "source"
-        self.store_files = Path(directory) / "store"
         self.root.mkdir()
-        self.store_files.mkdir()
         self.git("init", "-q")
-        self.key = Path(directory) / "signer"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "verifier", "-f", str(self.key)], check=True)
-        self.other = Path(directory) / "other"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "other", "-f", str(self.other)], check=True)
+        self.keys = {}
+        for name in ("verifier", "other"):
+            self.keys[name] = Path(directory) / name
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(self.keys[name])], check=True)
+        self.files, self.statements, self.head = {}, {}, None
 
     def environment(self, **extra):
         return {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                 "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **extra}
 
-    def git(self, *args, **extra):
-        return subprocess.run(["git", *args], cwd=self.root, env=self.environment(**extra), check=True,
-                              capture_output=True, text=True).stdout.strip()
+    def git(self, *args, stdin=None, **extra):
+        return subprocess.run(["git", *args], cwd=self.root, env=self.environment(**extra), check=True, input=stdin,
+                              capture_output=True).stdout.decode().strip()
 
     @property
     def git_dir(self):
         return self.root / ".git"
 
-    def signers(self, key=None):
-        public = (key or self.key).with_suffix(".pub").read_text().split()
-        return f'verifier namespaces="{upstream.NAMESPACE}" {public[0]} {public[1]}\n'.encode()
+    def signers(self, *names, window=""):
+        lines = []
+        for name in names or ("verifier",):
+            public = self.keys[name].with_suffix(".pub").read_text().split()
+            lines.append(f'{name} namespaces="{upstream.NAMESPACE}"{window} {public[0]} {public[1]}\n')
+        return "".join(lines).encode()
 
     def commit(self, files):
         for path, data in files.items():
@@ -86,223 +85,378 @@ class Logkeeper:
         self.git("commit", "-q", "--allow-empty", "-m", "c")
         return self.git("rev-parse", "HEAD")
 
-    def sign(self, data, key=None):
+    def sign(self, data, key):
         with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "evidence.json"
+            target = Path(directory) / "statement.json"
             target.write_bytes(data)
-            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(key or self.key), "-n", upstream.NAMESPACE,
-                            str(target)], check=True, capture_output=True)
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", str(self.keys[key]), "-n", upstream.NAMESPACE, str(target)],
+                           check=True, capture_output=True)
             return target.with_suffix(".json.sig").read_bytes()
 
-    def publish(self, unit, data, paths=None, signature=True, key=None, location=None):
-        """Store one record's bytes beside its signature and its closure's `paths.json`; returns the store commit."""
-        paths = CLOSURES[unit] if paths is None else paths
-        listed = canonical(paths)
-        record = json.loads(data)
-        directory = self.store_files / (location or f"{unit}/{sha(listed)}/{record['closure']}/{record['result']}")
-        directory.mkdir(parents=True, exist_ok=True)
-        (self.store_files / unit / sha(listed) / "paths.json").write_bytes(listed)
-        (directory / "evidence.json").write_bytes(data)
-        if signature:
-            (directory / "evidence.json.sig").write_bytes(self.sign(data, key))
+    def store(self):
+        """Commit the store's files as the whole tree of a new store commit, as any owner who may move the ref could."""
         index = {"GIT_INDEX_FILE": str(self.root.parent / "store.index")}
-        store = ["--git-dir", str(self.git_dir), "--work-tree", str(self.store_files)]
-        subprocess.run(["git", *store, "add", "-A"], cwd=self.store_files, env=self.environment(**index),
-                       check=True, capture_output=True)
-        tree = self.git("write-tree", **index)
-        parent = subprocess.run(["git", "rev-parse", "--verify", "--quiet", upstream.STORE], cwd=self.root,
-                                env=self.environment(), capture_output=True, text=True).stdout.strip()
-        commit = self.git("commit-tree", tree, *(["-p", parent] if parent else []), "-m", "publish")
+        self.git("read-tree", "--empty", **index)
+        rows = "".join(f"100644 {self.git('hash-object', '-w', '--stdin', stdin=data)}\t{path}\n" for path, data in self.files.items())
+        self.git("update-index", "--add", "--index-info", stdin=rows.encode(), **index)
+        commit = self.git("commit-tree", self.git("write-tree", **index), "-m", "publish")
         self.git("update-ref", upstream.STORE, commit)
         return commit
 
+    def ancestors(self, heads):
+        found = set()
+        for name in heads:
+            found |= {name} | self.ancestors(self.statements[name]["predecessors"])
+        return found
 
-def record(of, at, tree=TREE, sealed=True, **fields):
+    def publish(self, *records, withdraw=(), signer="verifier", time=GENESIS_TIME, predecessors=None, key=None, **fields):
+        """Store records under one signed statement that extends the head (or joins `predecessors`); returns its name."""
+        predecessors = sorted(([self.head] if self.head else []) if predecessors is None else predecessors)
+        ancestors, places = self.ancestors(predecessors), []
+        for data in records:
+            record = json.loads(data)
+            listed = canonical(sorted(record["inputs"]))
+            place = f"{record['unit']}/{sha(listed)}/{record['closure']}/{record['result']}"
+            places.append(place)
+            self.files[f"{record['unit']}/{sha(listed)}/paths.json"] = listed
+            self.files[f"{place}/evidence.json"] = data
+            for case in record["cases"]:
+                for stream in ("stdout", "stderr"):
+                    self.files[f"{place}/{case['name']}.{stream}"] = TRANSCRIPT
+        tables = {}
+        for name in ancestors:
+            for kind in ("admitted", "withdrawn"):
+                for place in self.statements[name][kind]:
+                    area, rest = "/".join(place.split("/")[:2]), "/".join(place.split("/")[2:])
+                    row = tables.setdefault(area, {}).setdefault(rest, {"admitted": [], "withdrawn": []})
+                    row[kind] = sorted([*row[kind], name])
+        statement = {
+            "schema": 1, "genesis": (self.statements[predecessors[0]]["genesis"] or predecessors[0]) if predecessors else None,
+            "predecessors": predecessors, "ancestors": sha(canonical(sorted(ancestors))),
+            "units": {area: sha(canonical(table)) for area, table in tables.items()},
+            "admitted": sorted(places), "withdrawn": {place: "wrong machine" for place in withdraw},
+            "signer": signer, "time": time, **fields,
+        }
+        data = canonical(statement)
+        name = sha(data)
+        self.statements[name], self.head = statement, name
+        self.files |= {f"history/{name}/statement.json": data, f"history/{name}/statement.json.sig": self.sign(data, key or signer),
+                       "head": f"{name}\n".encode()}
+        for kind in ("admitted", "withdrawn"):
+            self.files |= {f"{place}/{kind}/{name}": b"" for place in statement[kind]}
+        self.store()
+        return name
+
+
+def record(of, at, tree=TREE, **fields):
     inputs = {path: sha(tree[path]) for path in CLOSURES[of]}
     value = {
-        "schema": 2, "unit": of, "covers": COVERS[of], "source": at, "inputs": inputs,
+        "schema": 3, "unit": of, "covers": COVERS[of], "source": at, "inputs": inputs,
         "closure": sha(canonical(inputs)), "callers": {}, "toolchain": {PIN: sha(tree[PIN])},
-        "observed": {"verus": "0.2026.11.22.1ce6a59", "solver": None},
-        "outcome": "passed", "cases": [{"name": name, "errors": 0} for name in CASES[of]],
-        "premises": [], "unchecked": [], "assumes": [],
+        "observed": {**OBSERVED, "solver": None}, "outcome": "passed", "cases": cases(*CASES[of]),
+        "premises": [{"functions": ["arm_deadline"], "statement": PREMISE}], "unchecked": [], "assumes": [],
     }
     value.update(fields)
-    if sealed:
-        value["result"] = sha(canonical({key: item for key, item in value.items() if key != "result"}))
+    value["result"] = sha(canonical({key: item for key, item in value.items() if key != "result"}))
     return canonical(value)
 
 
+def cases(*names):
+    return [{"name": name, "stdout": sha(TRANSCRIPT), "stderr": sha(TRANSCRIPT)} for name in names]
+
+
 def failed(unit, at, **fields):
-    fields.setdefault("cases", [{"name": "baseline"}, {"name": "passed-one-early"}])
+    fields.setdefault("cases", cases("baseline", "passed-one-early"))
     return record(unit, at, outcome="failed", failure={"case": "passed-one-early", "detail": "verified"}, **fields)
+
+
+def result(data):
+    return json.loads(data)["result"]
+
+
+def place(data):
+    value = json.loads(data)
+    return f"{value['unit']}/{sha(canonical(sorted(value['inputs'])))}/{value['closure']}/{value['result']}"
 
 
 class UpstreamEvidenceTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        self.repository = Path(directory.name) / "rtdb"
+        for path in (upstream.LEAVES, *(f"{upstream.AREAS}/{area}/area.json" for area in ("reclaim_kernel_step", "pin_charge"))):
+            (self.repository / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repository / path).write_bytes((REPOSITORY / path).read_bytes())
+        self.retain()
+        self.fresh()
+
+    def fresh(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
         self.keeper = Logkeeper(directory.name)
         self.base = self.keeper.commit({**TREE, upstream.SIGNERS: self.keeper.signers()})
 
-    def judged(self, revision, discharge=DISCHARGE):
-        return upstream.judge(upstream.Logkeeper(self.keeper.git_dir, revision), discharge, revision)
+    def retain(self, trust=None, genesis=None, head=None):
+        path = self.repository / upstream.RETAINED
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"trust_revision": trust, "checkpoint": {"genesis": genesis, "head": head}}))
+
+    def accounted(self, revision=None, previous=None):
+        judged = upstream.account(self.repository, revision or self.base, self.keeper.git_dir, previous)
+        return judged["evidence"], {entry["unit"]: entry for entry in judged["assumptions"]}
+
+    def judged(self, revision=None):
+        return self.accounted(revision)[1][WITNESS]
 
     def test_without_a_git_database_its_commit_or_its_store_every_assumption_is_unknown(self):
+        previous = {"genesis": "1" * 64, "head": "2" * 64}
         for git_dir, revision, reason in [(None, self.base, "No Logkeeper Git database"),
                                           (self.keeper.git_dir, self.base, "lacks refs/logkeeper/evidence"),
                                           (self.keeper.git_dir, "1" * 40, "lacks commit")]:
             with self.subTest(reason=reason):
-                judged = upstream.account(REPOSITORY, revision, git_dir)
-                self.assertEqual(judged["evidence"], {"ref": upstream.STORE})
+                judged = upstream.account(self.repository, revision, git_dir, previous)
+                self.assertEqual(judged["evidence"]["history"]["state"], "unread")
+                self.assertNotIn("commit", judged["evidence"])
+                self.assertEqual(judged["evidence"]["checkpoint"], previous)
                 self.assertEqual({entry["state"] for entry in judged["assumptions"]}, {"unknown"})
                 self.assertTrue(all(reason in entry["detail"] for entry in judged["assumptions"]))
 
-    def test_a_store_without_a_record_of_the_unit_is_absent(self):
-        self.keeper.publish(BUDGET, record(BUDGET, self.base))
-        judged = self.judged(self.base)
+    def test_a_history_that_admits_no_record_of_the_unit_is_absent(self):
+        self.keeper.publish(record(BUDGET, self.base))
+        judged = self.judged()
         self.assertEqual(judged["state"], "absent")
-        self.assertFalse({"records", "premises", "toolchain"} & set(judged))
+        self.assertEqual((judged["records"], judged["refused"], judged["premises"]), ([], [], []))
+        self.assertNotIn("toolchain", judged)
 
-    def test_a_signed_complete_record_over_equal_closure_bytes_is_current_at_a_later_commit(self):
-        data = record(WITNESS, self.base)
-        store = self.keeper.publish(WITNESS, data)
-        later = self.keeper.commit({"README.md": b"unrelated\n"})
-        judged = self.judged(later)
-        self.assertEqual(judged["state"], "current")
-        closure = json.loads(data)["closure"]
-        self.assertEqual(judged["records"], [{"source": self.base, "result": json.loads(data)["result"],
-                                              "paths": sha(canonical(CLOSURES[WITNESS])), "closure": closure,
-                                              "signer": "verifier", "observed": {"verus": "0.2026.11.22.1ce6a59"}}])
-        self.assertEqual(judged["toolchain"], sha(TREE[PIN]))
-        self.assertEqual(judged["premises"], [])
-        self.assertIn(f"passed at {self.base} by verifier", judged["detail"])
-        self.assertEqual(upstream.account(REPOSITORY, later, self.keeper.git_dir)["evidence"],
-                         {"ref": upstream.STORE, "commit": store})
+    def test_an_admitted_complete_record_over_equal_closure_bytes_is_current_at_a_later_commit(self):
+        data = record(WITNESS, self.base, unchecked=[{"file": LAW, "line": 3, "text": "assume(false)"}],
+                      callers={"src/gone.rs": "1" * 64, LAW: sha(TREE[LAW])})
+        head = self.keeper.publish(data)
+        evidence, judged = self.accounted(self.keeper.commit({"README.md": b"unrelated\n"}))
+        self.assertEqual(evidence["history"]["state"], "first-contact")
+        self.assertEqual(evidence["checkpoint"], {"genesis": head, "head": head})
+        self.assertEqual(evidence["statement"], {"genesis": head, "head": head, "signer": "verifier", "time": GENESIS_TIME})
+        witness = judged[WITNESS]
+        self.assertEqual(witness["state"], "current")
+        self.assertEqual(witness["records"], [{
+            "source": self.base, "result": result(data), "paths": sha(canonical(CLOSURES[WITNESS])),
+            "closure": json.loads(data)["closure"], "outcome": "passed", "observed": OBSERVED,
+            "admitted": [{"statement": head, "signer": "verifier", "time": GENESIS_TIME, "trusted": True}],
+            "unchecked": [{"file": LAW, "line": 3, "text": "assume(false)"}], "callers_changed": ["src/gone.rs"]}])
+        self.assertEqual(witness["toolchain"], sha(TREE[PIN]))
+        self.assertEqual(witness["premises"], [{"sha256": sha(PREMISE.encode()), "functions": ["arm_deadline"],
+                                                "statement": PREMISE, "results": [result(data)]}])
 
     def test_a_record_whose_closure_bytes_differ_at_the_linked_commit_is_stale(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base))
-        edited = self.keeper.commit({LAW: TREE[LAW].replace(b"deadline <= lo", b"deadline < lo")})
-        self.assertEqual(self.judged(edited)["state"], "stale")
+        self.keeper.publish(record(WITNESS, self.base))
+        self.assertEqual(self.judged(self.keeper.commit({LAW: b"pub fn witness_passed() {}\n"}))["state"], "stale")
         self.keeper.git("rm", "-q", LAW)
         self.keeper.git("commit", "-q", "-m", "drop law")
         self.assertEqual(self.judged(self.keeper.git("rev-parse", "HEAD"))["state"], "stale")
 
-    def test_a_record_on_another_toolchain_pin_is_toolchain(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base))
-        repinned = self.keeper.commit({PIN: b'{"verus": "other"}\n'})
-        judged = self.judged(repinned)
-        self.assertEqual(judged["state"], "toolchain")
-        self.assertNotIn("records", judged)
-
-    def test_an_unsigned_or_foreign_signed_record_or_an_empty_trust_root_is_untrusted(self):
-        for publish, revision_files, reason in [
-            (dict(signature=False), {}, "signed by a principal"),
-            (dict(key="other"), {}, "signed by a principal"),
-            (dict(), {upstream.SIGNERS: None}, "names no signer"),
-        ]:
-            with self.subTest(reason=reason, publish=publish), tempfile.TemporaryDirectory() as directory:
-                self.keeper = Logkeeper(directory)
-                base = self.keeper.commit({**TREE, upstream.SIGNERS: self.keeper.signers()})
-                key = self.keeper.other if publish.get("key") == "other" else None
-                self.keeper.publish(WITNESS, record(WITNESS, base), signature=publish.get("signature", True), key=key)
-                revision = base
-                if revision_files:
-                    self.keeper.git("rm", "-q", upstream.SIGNERS)
-                    self.keeper.git("commit", "-q", "-m", "no signer")
-                    revision = self.keeper.git("rev-parse", "HEAD")
-                judged = self.judged(revision)
-                self.assertEqual(judged["state"], "untrusted")
-                self.assertIn(reason, judged["detail"])
+    def test_another_pin_or_a_pass_that_attests_other_tools_is_toolchain(self):
+        self.keeper.publish(record(WITNESS, self.base))
+        judged = self.judged(self.keeper.commit({PIN: b'{"verus": "other"}\n'}))
+        self.assertEqual((judged["state"], judged["records"]), ("toolchain", []))
+        self.assertEqual([entry["reason"] for entry in judged["refused"]], ["toolchain"])
+        for observed in [{**OBSERVED, "z3": "4.15.0"}, {**OBSERVED, "rust": "1.100.01"}, {**OBSERVED, "verus": None}, {}]:
+            with self.subTest(observed=observed):
+                self.fresh()
+                self.keeper.publish(record(WITNESS, self.base, observed=observed))
+                self.assertEqual(self.judged()["state"], "toolchain")
 
     def test_a_record_missing_a_declared_case_is_partial(self):
-        for data in [record(WITNESS, self.base, cases=[{"name": "baseline"}, {"name": "passed-one-early"}]),
-                     failed(WITNESS, self.base, cases=[{"name": "baseline"}, {"name": "silence-passes"}])]:
-            with self.subTest(data=data[-60:]):
-                self.keeper.publish(WITNESS, data)
-                self.assertEqual(self.judged(self.base)["state"], "partial")
+        for shorten in [lambda at: record(WITNESS, at, cases=cases("baseline", "passed-one-early")),
+                        lambda at: failed(WITNESS, at, cases=cases("baseline", "silence-passes"))]:
+            self.fresh()
+            self.keeper.publish(shorten(self.base))
+            self.assertEqual(self.judged()["state"], "partial")
 
-    def test_bytes_that_break_the_format_or_seal_are_unreadable_never_a_failed_claim(self):
-        honest = json.loads(record(WITNESS, self.base))
-        for data, result in [
-            (json.dumps(honest, indent=1).encode(), None),
-            (record(WITNESS, self.base, sealed=False, result="e" * 64, outcome="failed"), None),
-            (record(WITNESS, self.base, schema=1), None),
-            (record(WITNESS, self.base, unit=BUDGET), None),
-            (record(WITNESS, self.base, outcome="unsupported"), None),
-            (record(WITNESS, self.base, closure="0" * 64), None),
-            (record(WITNESS, self.base, inputs={LAW: sha(TREE[LAW])}), None),
-            (record(WITNESS, self.base, assumes=[BUDGET]), None),
-            (record(WITNESS, self.base, observed={"verus": 1}), None),
-            (record(WITNESS, self.base), "1" * 64),
-        ]:
-            with self.subTest(data=data[-60:]), tempfile.TemporaryDirectory() as directory:
-                self.keeper = Logkeeper(directory)
-                base = self.keeper.commit({**TREE, upstream.SIGNERS: self.keeper.signers()})
-                location = f"{WITNESS}/{sha(canonical(CLOSURES[WITNESS]))}/{honest['closure']}/{result or json.loads(data)['result']}"
-                self.keeper.publish(WITNESS, data, location=location)
-                judged = self.judged(base)
-                self.assertEqual(judged["state"], "unreadable")
-                self.assertIn(judged["state"], upstream.RECORD_STATES)
-                self.assertFalse({"records", "premises", "toolchain"} & set(judged))
-
-    def test_the_nearest_miss_names_the_state_when_no_record_counts(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base), signature=False)
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, cases=[{"name": "baseline"}]))
-        self.assertEqual(self.judged(self.base)["state"], "partial")
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, toolchain={PIN: "9" * 64}))
-        self.assertEqual(self.judged(self.base)["state"], "toolchain")
-
-    def test_failed_records_fail_the_claim_and_disagreeing_records_conflict(self):
-        self.keeper.publish(WITNESS, failed(WITNESS, self.base))
-        judged = self.judged(self.base)
-        self.assertEqual(judged["state"], "failed")
-        self.assertIn(judged["state"], upstream.CLAIM_STATES)
-        self.assertEqual(len(judged["records"]), 1)
-        self.keeper.publish(WITNESS, record(WITNESS, self.base))
-        conflict = self.judged(self.base)
+    def test_failed_records_fail_the_claim_and_a_disagreement_keeps_both_records(self):
+        self.keeper.publish(failed(WITNESS, self.base))
+        self.assertEqual(self.judged()["state"], "failed")
+        self.keeper.publish(record(WITNESS, self.base))
+        conflict = self.judged()
         self.assertEqual(conflict["state"], "conflict")
-        self.assertNotIn("records", conflict)
+        self.assertEqual({entry["outcome"] for entry in conflict["records"]}, {"passed", "failed"})
 
-    def test_passed_covering_records_that_leave_a_premise_to_rtdb_are_premised_never_current(self):
-        premise = "Callers supply the complete charged counts, requested increments and installed limits"
-        self.keeper.publish(BUDGET, record(BUDGET, self.base, premises=[premise]))
-        judged = self.judged(self.base, BUDGET_DISCHARGE)
-        self.assertEqual(judged["state"], "premised")
-        self.assertIn(judged["state"], upstream.CLAIM_STATES)
-        self.assertEqual(judged["premises"], [premise])
-        self.assertEqual(len(judged["records"]), 1)
-        self.assertIn(premise, judged["detail"])
-        self.keeper.publish(BUDGET, record(BUDGET, self.base, observed={"verus": "rerun"}))
-        self.assertEqual(self.judged(self.base, BUDGET_DISCHARGE)["state"], "premised")
+    def test_passed_covering_records_that_leave_a_premise_on_a_relied_function_are_premised_never_current(self):
+        for functions in ([], ["arm_deadline", "witness_passed"]):
+            with self.subTest(functions=functions):
+                self.fresh()
+                premise = {"functions": functions, "statement": PREMISE}
+                self.keeper.publish(record(WITNESS, self.base, premises=[premise]))
+                self.keeper.publish(record(WITNESS, self.base, premises=[]))
+                judged = self.judged()
+                self.assertEqual(judged["state"], "premised")
+                self.assertIn(judged["state"], upstream.CLAIM_STATES)
+                self.assertEqual(len(judged["records"]), 2)
+                self.assertIn(PREMISE, judged["detail"])
 
     def test_reruns_that_all_passed_are_each_listed(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base))
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, observed={"verus": "rerun"}))
-        judged = self.judged(self.base)
+        runs = [record(WITNESS, self.base), record(WITNESS, self.base, observed={**OBSERVED, "launcher": "a" * 64})]
+        self.keeper.publish(*runs)
+        judged = self.judged()
         self.assertEqual(judged["state"], "current")
-        self.assertEqual([entry["result"] for entry in judged["records"]], sorted(entry["result"] for entry in judged["records"]))
-        self.assertEqual(len(judged["records"]), 2)
+        self.assertEqual([entry["result"] for entry in judged["records"]], sorted(map(result, runs)))
+        self.assertEqual(judged["premises"][0]["results"], sorted(map(result, runs)))
 
     def test_records_that_do_not_cover_the_named_function_are_missing(self):
         covers = [{"file": LAW, "functions": ["arm_deadline"]}, {"file": BUDGET_LAW, "functions": ["witness_passed"]}]
-        self.keeper.publish(WITNESS, record(WITNESS, self.base, covers=covers))
-        judged = self.judged(self.base)
+        self.keeper.publish(record(WITNESS, self.base, covers=covers))
+        judged = self.judged()
         self.assertEqual(judged["state"], "missing")
         self.assertIn("witness_passed", judged["detail"])
 
-    def test_a_path_set_that_does_not_list_the_units_area_applies_to_nothing(self):
-        paths = [LAW]
-        inputs = {LAW: sha(TREE[LAW])}
-        data = record(WITNESS, self.base, inputs=inputs, closure=sha(canonical(inputs)))
-        self.keeper.publish(WITNESS, data, paths=paths)
-        self.assertEqual(self.judged(self.base)["state"], "stale")
+    def test_an_admitted_record_outside_the_format_is_unreadable_never_a_failed_claim(self):
+        for fields in [{"schema": 2}, {"outcome": "unsupported"}, {"assumes": [BUDGET]}, {"observed": {"verus": 1}},
+                       {"premises": [PREMISE]}, {"unchecked": ["assume"]}, {"callers": {LAW: "short"}}]:
+            with self.subTest(fields=fields):
+                self.fresh()
+                self.keeper.publish(record(WITNESS, self.base, **fields))
+                judged = self.judged()
+                self.assertEqual((judged["state"], judged["records"]), ("unreadable", []))
 
-    def test_a_record_over_an_area_declaration_that_is_not_json_is_unreadable(self):
-        self.keeper.publish(WITNESS, record(WITNESS, self.base))
-        broken = {**TREE, AREA: b"not json\n"}
-        revision = self.keeper.commit({AREA: broken[AREA]})
-        self.keeper.publish(WITNESS, record(WITNESS, revision, tree=broken))
-        self.assertEqual(self.judged(revision)["state"], "unreadable")
+    def test_a_retained_checkpoint_is_extended_by_every_later_or_joined_history(self):
+        first = self.keeper.publish(record(WITNESS, self.base))
+        ours = self.keeper.publish(record(BUDGET, self.base))
+        theirs = self.keeper.publish(failed(WITNESS, self.base), predecessors=[first])
+        joined = self.keeper.publish(predecessors=[ours, theirs], time=LATER)
+        for head in (first, ours, theirs, joined):
+            with self.subTest(head=head):
+                evidence, judged = self.accounted(previous={"genesis": first, "head": head})
+                self.assertEqual(evidence["history"]["state"], "extends")
+                self.assertEqual(evidence["checkpoint"], {"genesis": first, "head": joined})
+                self.assertEqual((judged[WITNESS]["state"], judged[BUDGET]["state"]), ("conflict", "current"))
+
+    def test_a_rewound_or_replaced_history_judges_nothing_and_keeps_the_checkpoint(self):
+        first = self.keeper.publish(record(WITNESS, self.base))
+        before = dict(self.keeper.files)
+        second = self.keeper.publish(failed(WITNESS, self.base))
+        kept = {"genesis": first, "head": second}
+
+        def rewind():
+            self.keeper.files, self.keeper.head = before, first
+            self.keeper.store()
+
+        def replace():
+            self.keeper.files, self.keeper.head = {}, None
+            self.keeper.publish(record(WITNESS, self.base), time=LATER)
+
+        for change in (rewind, replace):
+            change()
+            for retain in ({"previous": kept}, {}):
+                with self.subTest(change=change.__name__, retain=retain):
+                    self.retain(**({} if retain else kept))
+                    evidence, judged = self.accounted(**retain)
+                    self.assertEqual(evidence["history"]["state"], "rewound")
+                    self.assertEqual(evidence.get("checkpoint"), retain.get("previous"))
+                    self.assertEqual({entry["state"] for entry in judged.values()}, {"rewound"})
+
+    def test_the_checkpoint_logkeeper_retains_at_the_trust_revision_is_met_too(self):
+        first = self.keeper.publish(record(WITNESS, self.base))
+        for head, state in ((first, "extends"), ("9" * 64, "rewound")):
+            revision = self.keeper.commit({upstream.CHECKPOINT: canonical({"genesis": first, "head": head})})
+            evidence, _ = self.accounted(revision)
+            self.assertEqual(evidence["history"]["state"], state)
+            self.assertEqual([entry["source"] for entry in evidence["history"]["retained"]], ["logkeeper"])
+
+    def test_bytes_removed_from_the_signed_history_are_truncated(self):
+        passed, refuted = record(WITNESS, self.base), failed(WITNESS, self.base)
+        first = self.keeper.publish(refuted)
+        self.keeper.publish(passed)
+        whole = dict(self.keeper.files)
+        everything = lambda path: path.startswith(place(refuted))
+        for dropped, opened in [
+            (everything, True),
+            (lambda path: path == f"{place(refuted)}/admitted/{first}", True),
+            (lambda path: path == f"{place(refuted)}/evidence.json", True),
+            (lambda path: path == f"{place(refuted)}/baseline.stdout", True),
+            (lambda path: path.endswith("/paths.json"), True),
+            (lambda path: path.startswith(f"history/{first}/"), False),
+        ]:
+            self.keeper.files = {path: data for path, data in whole.items() if not dropped(path)}
+            self.keeper.store()
+            evidence, judged = self.accounted()
+            self.assertEqual(evidence["history"]["state"], "first-contact" if opened else "truncated")
+            self.assertEqual(judged[WITNESS]["state"], "truncated")
+            self.assertEqual(judged[BUDGET]["state"], "absent" if opened else "truncated")
+
+    def test_a_head_that_no_trusted_signer_signed_judges_nothing(self):
+        self.keeper.publish(record(WITNESS, self.base), key="other")
+        self.assertEqual(self.accounted()[0]["history"]["state"], "untrusted")
+        self.fresh()
+        self.keeper.publish(record(WITNESS, self.base))
+        evidence, judged = self.accounted(self.keeper.commit({upstream.SIGNERS: b"# none\n"}))
+        self.assertEqual((evidence["history"]["state"], judged[WITNESS]["state"]), ("untrusted", "untrusted"))
+        self.assertIn("names no signer", judged[WITNESS]["detail"])
+        self.assertNotIn("checkpoint", evidence)
+
+    def test_a_malformed_head_statement_is_unreadable(self):
+        self.keeper.publish(record(WITNESS, self.base), schema=2)
+        self.assertEqual(self.accounted()[0]["history"]["state"], "unreadable")
+        self.keeper.files["head"] = b"latest\n"
+        self.keeper.store()
+        self.assertEqual(self.accounted()[0]["history"]["state"], "unreadable")
+
+    def test_a_retired_key_keeps_its_records_and_a_removed_key_keeps_only_its_failures(self):
+        first = self.keeper.publish(record(WITNESS, self.base), record(BUDGET, self.base), signer="other")
+        self.keeper.publish(time=LATER)
+        retired = self.keeper.signers("other", window=',valid-before="20261201120000Z"') + self.keeper.signers()
+        self.assertEqual(self.judged(self.keeper.commit({upstream.SIGNERS: retired}))["state"], "current")
+        zoneless = retired.replace(b"20261201120000Z", b"20261201120000")
+        self.assertEqual(self.judged(self.keeper.commit({upstream.SIGNERS: zoneless}))["state"], "untrusted")
+        removed = self.keeper.commit({upstream.SIGNERS: self.keeper.signers()})
+        self.assertEqual(self.judged(removed)["refused"][0]["reason"], "untrusted")
+
+        refuted = failed(WITNESS, self.base)
+        self.keeper.publish(refuted, signer="other", time=LATER)
+        self.keeper.publish(time=LATER)
+        judged = self.judged(removed)
+        self.assertEqual(judged["state"], "failed")
+        self.assertFalse(judged["records"][0]["admitted"][0]["trusted"])
+        self.assertNotEqual(judged["records"][0]["admitted"][0]["statement"], first)
+        self.keeper.publish(withdraw=[place(refuted)], time=LATER)
+        self.assertEqual({entry["reason"] for entry in self.judged(removed)["refused"]}, {"withdrawn", "untrusted"})
+
+    def test_a_withdrawn_pass_does_not_count_beside_a_current_one(self):
+        withdrawn, kept = record(WITNESS, self.base), record(WITNESS, self.base, observed={**OBSERVED, "launcher": "a" * 64})
+        self.keeper.publish(withdrawn)
+        self.keeper.publish(withdraw=[place(withdrawn)])
+        self.assertEqual(self.judged()["state"], "withdrawn")
+        self.keeper.publish(kept)
+        judged = self.judged()
+        self.assertEqual((judged["state"], [entry["result"] for entry in judged["records"]]), ("current", [result(kept)]))
+        self.assertEqual([(entry["result"], entry["reason"]) for entry in judged["refused"]], [(result(withdrawn), "withdrawn")])
+
+    def test_the_pinned_trust_revision_decides_the_signers_of_an_older_linked_commit(self):
+        rotated = self.keeper.commit({upstream.SIGNERS: self.keeper.signers("other")})
+        self.keeper.publish(record(WITNESS, self.base), signer="other")
+        self.assertEqual(self.judged()["state"], "untrusted")
+        self.retain(trust=rotated)
+        evidence, judged = self.accounted()
+        self.assertEqual((evidence["trust_revision"], judged[WITNESS]["state"]), (rotated, "current"))
+        self.retain(trust="1" * 40)
+        self.assertEqual(self.accounted()[0]["history"]["state"], "unread")
+
+    def test_the_checked_in_retained_evidence_is_well_formed_and_a_malformed_one_is_refused(self):
+        upstream.retained_evidence(REPOSITORY)
+        for fields in [{"trust": "main"}, {"genesis": "1" * 64}, {"genesis": "1" * 64, "head": "2" * 40}]:
+            self.retain(**fields)
+            with self.assertRaises(ValueError):
+                upstream.retained_evidence(self.repository)
+
+    def test_reliance_names_the_calling_sources_and_never_claims_completeness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "rust/crates/a/src"
+            (source / "tests").mkdir(parents=True)
+            (source / "lib.rs").write_text("fn f() { witness_passed(None, 1); }\n")
+            (source / "doc.rs").write_text("/// See `witness_passed`.\nfn witness_passed_twice() {}\n")
+            (source / "tests/case.rs").write_text("witness_passed(None, 1);\n")
+            named = upstream.reliance(Path(directory), {"witness_passed", "count_admits_one"})
+            self.assertEqual(upstream.relied(named, ["count_admits_one", "witness_passed"]), {
+                "basis": "name-scan", "complete": False,
+                "files": [{"file": "rust/crates/a/src/lib.rs", "functions": ["witness_passed"]}]})
 
     def test_every_checked_in_foreign_contract_declares_its_discharge_and_selecting_area(self):
         declared = upstream.discharges(REPOSITORY)
