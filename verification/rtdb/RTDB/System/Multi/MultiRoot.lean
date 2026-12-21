@@ -17,7 +17,7 @@ open RecoveredImage (Header)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (r : L0 R)
 
@@ -108,8 +108,9 @@ theorem readback :
       rw [sectionAt, read] <;> rfl
     unfold current
     rw [Reservation.next, Reservation.next, Reservation.next]
-    exact (plan r).readback_exact 51 (written r).catalog (prior r) r.later (rows r)
-      (fun row => (r.readTable row).map Prod.fst) (sectionAt r) files pub cov
+    exact RegisterObservation.registeredSlot (plan r) 51 (written r).catalog (prior r) r.later
+      (rows r) (fun row => (r.readTable row).map Prod.fst) (sectionAt r)
+      11 (book r) rfl rfl files pub cov
 
 /-- The frozen singleton group, the scoped commit and the retained entry agree.
 The catalog in the selected tree needs no additional live-set premise. -/
@@ -135,11 +136,10 @@ def winner := (current r).bind fun slot => slot.winner
 theorem winners :
     ((book r).value.roots 6).winner = some (r.material.tag r.initial.id.digest) ∧
     winner r = some (written r).catalog := by
-  unfold winner
-  rw [(readback r).2.2.2]
-  have h := guarded_pair r.initial.id.digest (base r).catalog (r.material.tag r.initial.id.digest)
-    (written r).catalog r.earlier r.later r.earlyFences.accepts r.lateFences.accepts
-  exact ⟨h.1, h.2.1⟩
+  have h := RegisterObservation.transitionFor r.initial.id.digest (base r).catalog
+    (r.material.tag r.initial.id.digest) (written r).catalog r.earlier r.later
+    r.earlyFences.accepts r.lateFences.accepts (prior r) (book r) rfl rfl
+  exact ⟨h.2.2.2.2.1, RegisterObservation.readWinner (readback r).2.2.2 h.2.2.2.2.2⟩
 
 def earlierObject : Object Nat (List R) (Header (List R)) :=
   let s := SuccessorRun.through15 r.row r.first r.data (suffix r)

@@ -154,7 +154,7 @@ private theorem selectedSlot {D : Type} (p : Plan) (catalog : D) (prior image : 
   rw [made, ← slot, Plan.finish, ite_eq_left accepted]
   exact winner fresh free ready ordered
 
-private theorem observedWinner (a : Nat) (old : List R) (image : NativePublication.Tagged (List R))
+theorem observedWinner (a : Nat) (old : List R) (image : NativePublication.Tagged (List R))
     (won : (image.value.roots 6).winner = some old) :
     observed row first data suffix a 10 (some image) = some (old, payload row first data suffix) := by
   have linked : acceptsCoverage ⟨6, a⟩ 10 11 ⟨6, a⟩ 10 = true := by

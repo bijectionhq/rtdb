@@ -11,7 +11,7 @@ open ProducedSuffix RootPublication
 noncomputable section
 
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (r : ProducedSuffix.Run R)
 
@@ -67,7 +67,8 @@ theorem path :
   · rw [earlier]
     exact first.generation
   · rw [earlier, r.readback.1, own]
-    exact second.own
+    exact SecondFlush.observedWinner r.row r.first r.data r.prefixRows r.input.old
+      (r.input.tag r.input.old) r.input.prior first.winner
   · rw [Run.readTable, r.readThirteen, second.committed] <;> rfl
   · exact pair.2.2
 

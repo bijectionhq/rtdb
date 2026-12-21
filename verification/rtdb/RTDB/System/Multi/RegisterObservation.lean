@@ -66,7 +66,7 @@ theorem sends (h : Decoded x) :
   exact sendsFor x.old x.base.catalog (x.tag x.old) x.written.catalog x.earlier x.later h.early h.late
     x.prior (stagedBook x) (book x) rfl rfl rfl
 
-private theorem transitionFor (a b : Nat) (old current : List R) (u v : Checks)
+theorem transitionFor (a b : Nat) (old current : List R) (u v : Checks)
     (early : u.accepts = true) (late : v.accepts = true)
     (prior done : Tagged (List R))
     (start : prior = (boundary a).finish old ⟨0, NativePublication.empty (List R)⟩ u)
@@ -86,6 +86,30 @@ theorem transition (h : Decoded x) :
     ((book x).value.roots 11).winner = some x.written.catalog := by
   exact transitionFor x.old x.base.catalog (x.tag x.old) x.written.catalog x.earlier x.later h.early h.late
     x.prior (book x) rfl rfl
+
+/-- A table and both reserved control packets select the actual resulting
+register, even when the caller uses a different representation of the plan. -/
+theorem registeredSlot {B D : Type} (p : Plan) (frontier : Nat)
+    (catalog : D) (prior : Tagged D) (checks : Checks)
+    (rows : Nat → B) (table : B → Option Nat)
+    (decode : B → Option NativePublication.Positioned.Section)
+    (n : Nat) (done : Tagged D)
+    (commit : done = p.finish catalog prior checks) (atSlot : p.id.through = n)
+    (files : (List.range' (p.start + 1) p.tables.length).mapM
+      (fun i => table (rows i)) = some p.tables)
+    (publication : decode (rows p.publishAt) = some (.publish p.id frontier))
+    (coverage : decode (rows p.endAt) = some (.cover p.id p.publishAt)) :
+    p.readback frontier catalog prior checks rows table decode
+      (p.start + 1) p.publishAt p.endAt = some (done.value.roots n) := by
+  rw [commit, ← atSlot]
+  exact p.readback_exact frontier catalog prior checks rows table decode files publication coverage
+
+theorem readWinner {D : Type} {slot : Option (RecoveredImage.Register D)}
+    {done : Tagged D} {n : Nat} {catalog : D}
+    (read : slot = some (done.value.roots n)) (won : (done.value.roots n).winner = some catalog) :
+    (slot.bind fun r => r.winner) = some catalog := by
+  rw [read]
+  exact won
 
 /-- Recover the slot from a successful read independently of how the
 catalog bytes and the read positions were computed. -/

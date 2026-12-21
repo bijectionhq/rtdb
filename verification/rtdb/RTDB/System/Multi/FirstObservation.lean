@@ -22,7 +22,7 @@ open PublishedSuccessor (Input)
 noncomputable section
 
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (x : Input R)
 
@@ -80,11 +80,21 @@ theorem readback :
   have same : read run.input = some (run.input.prior.value.roots 6) := by
     unfold read
     rw [Reservation.next, Reservation.next, Reservation.next]
-    exact (root run.input).plan.readback_exact 46 (run.input.tag run.input.old) (FirstPublication.initial R)
-      run.input.earlier (history (state run.input)) run.input.table run.input.sectionAt files ten eleven
-  refine ⟨cov.1, cov.2.1, same, ?_⟩
-  rw [same]
-  exact (completed run).winner
+    exact RegisterObservation.registeredSlot (root run.input).plan 46 (run.input.tag run.input.old)
+      (FirstPublication.initial R) run.input.earlier (history (state run.input))
+      run.input.table run.input.sectionAt 6 run.input.prior rfl rfl files ten eleven
+  exact ⟨cov.1, cov.2.1, same, RegisterObservation.readWinner same (completed run).winner⟩
+
+private theorem observed (image : NativePublication.Tagged (List R)) (edit : image = x.prior)
+    (accepted : x.earlier.accepts = true) :
+    let next := SecondFlush.observed x.row x.first x.data x.suffix x.old 10
+    next none = none ∧ (image.value.roots 6).winner = some (x.tag x.old) ∧
+    next (some image) = some (x.tag x.old, SecondFlush.payload x.row x.first x.data x.suffix) := by
+  intro next
+  rw [edit]
+  have won := x.priorWinner accepted
+  exact ⟨by simp [next, SecondFlush.observed], won,
+    SecondFlush.observedWinner x.row x.first x.data x.suffix x.old (x.tag x.old) x.prior won⟩
 
 /-- Start with the table producer's batches frame.
 Only their replay states agree. The frozen stamp is the predecessor’s.
@@ -110,11 +120,16 @@ theorem continuation :
   have linked := (Schedule.coverage_after_publish
     (rs := SecondFlush.afterTable) (r := SecondFlush.predecessor) rfl run.input.old 11 (root run.input).id 10).2
     ⟨rfl, rfl, by decide⟩
-  refine ⟨rfl, rfl, rfl, rfl, linked, ?_⟩
-  unfold book
-  rw [r.edit]
-  exact SecondFlush.lost_reply run.row run.first run.data run.suffix run.input.old
-    (run.input.tag run.input.old) run.earlier run.earlyFences.accepts SecondFlush.reservation
+  exact ⟨rfl, rfl, rfl, rfl, linked, observed run.input book r.edit run.decoded.early⟩
+
+private theorem withheld (q : RootAppend.Request) (tag : Nat → List R) (checks : Checks)
+    (debt : Nat) (prior image : NativePublication.Tagged (List R))
+    (made : image = q.edit tag prior checks [] debt [.ran, .owed])
+    (fences : RootAppend.Fences checks) (fresh : prior.value.epoch ≤ 2)
+    (free : (prior.value.roots q.through).winner = none) (ordered : q.through ≤ q.start)
+    (position : q.through = 6) : (image.value.roots 6).winner = none := by
+  rw [made, ← position]
+  exact (RootAppend.disposition q tag prior checks fences fresh free ordered [] debt [.ran, .owed]).2
 
 /-- Branch after the identical file, put and publication.
 An unarmed failure withholds the proposal and leaves eleven unused by
@@ -130,7 +145,8 @@ theorem unarmed :
   intro q debt prior book
   have branch := RootAppend.disposition q run.material.tag prior run.earlier run.earlyFences
     (Nat.zero_le _) rfl (by decide : 6 ≤ 8) [] debt [.ran, .owed]
-  exact ⟨branch.1, branch.2, (completed run).winner⟩
+  exact ⟨branch.1, withheld q run.material.tag run.earlier debt prior book rfl run.earlyFences
+    (Nat.zero_le _) rfl (by decide : 6 ≤ 8) rfl, (completed run).winner⟩
 
 /-- Later control packets leave the sealed predecessor chain unchanged.
 Use the very object retained by the second upload. -/
