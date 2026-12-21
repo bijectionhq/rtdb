@@ -70,7 +70,9 @@ theorem positioned_classification {Key Value : Type} (current previous : Positio
   unfold Positioned.event
   rw [positioned_earlier_iff current.signed.1 previous.signed.1 current.width previous.width]
   simp only [link_step, Coord.Lt]
-  split <;> omega
+  by_cases sameTime : current.time = previous.time
+  · by_cases sameTx : current.tx = previous.tx <;> simp [sameTime, sameTx]
+  · simp [sameTime]
 
 
 theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
