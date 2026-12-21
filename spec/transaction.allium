@@ -1518,7 +1518,9 @@ rule JudgeTypedGuards {
     -- So no stored start needs a bound before the commit, and a version dated after the commit refuses neither guard.
     -- A present selection admits every version that holds at or after the read's instant, so the evidence gathered for it covers both instants; a commit ordered before that instant fails the guard.
     -- Stage certifies absence over the entire present selection, including future starts.
-    -- For the same resolved predicate either guard may therefore fill the shared current rows from keys changed since that certificate.
+    -- An absence may therefore fill the shared current rows from changed keys for the same resolved predicate.
+    -- Present Unchanged retains its ordinary selection seek even on a cache hit because nonmatching rows also bind receipt erasure dependencies.
+    -- Within a chosen arm only absence can request the staged suffix when filling an empty slot.
     -- Publish revalidates the prefix before use and seeks ordinary candidates on invalidation, even after suffix prefetch.
     -- Only a separate Unchanged certificate may narrow history, retaining the original since for basis and image checks.
     -- An empty membership result removes the data scan only.

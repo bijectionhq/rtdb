@@ -655,7 +655,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
 }
 
 #[test]
-fn mixed_present_guards_share_only_the_certified_reads_in_either_order() {
+fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
     use crate::publication::{self, Part};
     use rtdb_fold_persisted::history::StagedUnchangedPrefix;
     use rtdb_typed::filter::ValidSelect;
@@ -680,7 +680,7 @@ fn mixed_present_guards_share_only_the_certified_reads_in_either_order() {
             read_keys(&lineage, &|_| rtdb_value::id::PlacementClass::Home,
                 request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
             let (lo, hi) = index::place_rows(b"solo");
-            assert_eq!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }), !absence);
+            assert!(keys.contains(&ReadKey::Seek { table: table().table_ref(), lo, hi }));
             assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
             assert_eq!(keys.contains(&ReadKey::BatchTime { pos: 7 }), absence);
             assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
