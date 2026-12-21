@@ -44,6 +44,8 @@ use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 mod checkpoint;
+mod cut;
+use cut::CutReplay;
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
@@ -1277,8 +1279,8 @@ impl Committed {
     pub fn holds_unrooted_publication(&self) -> bool { self.unrooted_publication }
 
     /// The position through which the opened root already holds every record's effect.
-    fn rooted_through(&self) -> Option<u64> {
-        self.root.as_ref().map(|root| root.root_publish.frontier.0)
+    fn rooted_through(&self) -> Option<Version> {
+        self.root.as_ref().map(|root| root.root_publish.frontier)
     }
 
     pub fn retained_bytes(&self) -> Option<u64> {
@@ -1334,7 +1336,7 @@ impl Committed {
 
     /// Whether a transaction or control record at `version` is already folded into the opened root.
     pub fn rooted(&self, version: Version) -> bool {
-        self.rooted_through().is_some_and(|through| version.0 <= through)
+        cut::covered(version, self.rooted_through())
     }
 
     /// The version of the frame `entry` at `lsn`.
@@ -1891,13 +1893,8 @@ impl Committed {
                 <rtdb_fold_persisted::sections::FlushCut as rtdb_value::schema::Schema>::NAME => {
                     let cut: rtdb_fold_persisted::sections::FlushCut = section.decode()?;
                     let position = frame_version.0;
-                    // The opened flush root's own cut, whose root covers the tip this record follows. A boundary cut that
-                    // froze nothing after a root at its boundary is a claim's own, whatever root it follows: its root is
-                    // still owed, and it folds as a fresh cut with nothing to freeze. One that froze rows follows the
-                    // root object it was cut for, since any other root at the boundary holds every row through it.
-                    let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through.checked_add(1) == Some(position))
-                        && !matches!(cut, rtdb_fold_persisted::sections::FlushCut::Boundary { through_tx: None, .. });
-                    self.opened_before_publish &= own;
+                    let action = cut::classify(&cut, frame_version, self.rooted_through(), self.opened_before_publish);
+                    self.opened_before_publish = matches!(action, CutReplay::Opening);
                     match cut {
                         rtdb_fold_persisted::sections::FlushCut::Own { .. } if matches!(segment, FrameSegment::First { .. }) => {
                             return Err(invalid("A writer cuts its own tip only after its segment's first record"));
@@ -1912,7 +1909,7 @@ impl Committed {
                         }
                         rtdb_fold_persisted::sections::FlushCut::Own { .. } => {}
                     }
-                    if !own && !self.rooted(frame_version) {
+                    if matches!(action, CutReplay::Pending) {
                         let (head, tip, hi) = match cut {
                             rtdb_fold_persisted::sections::FlushCut::Own { through_tx, seal } => {
                                 let hi = self.transactions.head().live().latest_completed_tx()
@@ -1931,7 +1928,7 @@ impl Committed {
                             rtdb_fold_persisted::sections::FlushCut::Boundary { end, through_tx } => {
                                 let live = self.transactions.head().live();
                                 let unflushed = live.boundary()
-                                    .and_then(|cut| cut.replay(through_tx.map(|tx| tx.0)))
+                                    .and_then(|cut| cut.replay(through_tx))
                                     .map_err(|_| invalid("A boundary cut must freeze every row not yet in files"))?;
                                 let mut head = self.transactions.head().seal_live_merged()?;
                                 // The predecessor may have written its immutable checkpoint pages before losing

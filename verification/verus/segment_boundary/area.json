@@ -1,5 +1,5 @@
 {
-  "summary": "The live batch clock checks complete predecessors and preserves a later transaction across absorption. Replay selects the exact unabsorbed key if and only if the optional recorded version matches.",
+  "summary": "The writer records a physical end and an optional logical transaction version. Replay recognizes a covered or opening cut and requires a fresh empty boundary to remain pending. A matching version recovers the local transaction key.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -23,7 +23,12 @@
     "proof::boundary::BatchClock::absorb": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::laws::staged": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::pending_cut": "verification/verus/segment_boundary/laws.rs"
+    "proof::laws::pending_cut": "verification/verus/segment_boundary/laws.rs",
+    "proof::sections::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+    "proof::cut::classify": "rust/crates/tx/src/replay/cut.rs",
+    "proof::boundary::Boundary::section": "rust/crates/fold-persisted/src/live/boundary.rs",
+    "proof::laws::opening": "verification/verus/segment_boundary/laws.rs",
+    "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs"
   },
   "controls": {
     "repeat_position": {
@@ -150,8 +155,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
-          "find": "self.through_tx() != recorded",
-          "replace": "self.through_tx().is_some() != recorded.is_some()"
+          "find": "self.through_tx() != version",
+          "replace": "self.through_tx().is_some() != version.is_some()"
         }
       ],
       "expect": [
@@ -243,6 +248,125 @@
         {
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
           "function": "absorb",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_boundary_end": {
+      "defect": "Write another physical end on a boundary with the right logical version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "FlushCut::Boundary { end, through_tx }",
+          "replace": "FlushCut::Boundary { end: Lsn(0), through_tx }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_physical_version": {
+      "defect": "Confuse the physical end with the frozen transaction version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "find": "Some(version) => Some(Version(version)),",
+          "replace": "Some(_) => Some(Version(end.0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/boundary.rs",
+          "function": "section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_owned_version": {
+      "defect": "Erase the transaction version of the writer’s own cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+          "find": "Self::Own { through_tx, .. } => Some(*through_tx),",
+          "replace": "Self::Own { .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
+          "function": "through_tx",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_empty_boundary": {
+      "defect": "Let an opened root discharge the next empty boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": " && cut.through_tx().is_some() {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_wrong_frontier": {
+      "defect": "Accept an opening cut separated from its predecessor by a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "root.0.checked_add(1) == Some(position.0)",
+          "replace": "root.0 < position.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replay_covered_cut": {
+      "defect": "Treat a cut at the opened frontier as pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "Some(root) if position.0 <= root.0",
+          "replace": "Some(root) if position.0 < root.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "borrow_opening": {
+      "defect": "Use a frontier without opening its publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "find": "if opened && root.0.checked_add",
+          "replace": "if root.0.checked_add"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/cut.rs",
+          "function": "classify",
           "category": "postcondition not satisfied"
         }
       ]

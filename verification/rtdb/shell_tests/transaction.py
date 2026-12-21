@@ -2023,8 +2023,10 @@ class TransactionShellTests(ShellCase):
         rooted = "a version is rooted iff it is at or below the opened root's frontier"
         row_cell = "a home table's row lies at Home, a placed table's at its iid's cell"
         for law, original, replacement in (
-            (rooted, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
-             'self.rooted_through().is_some_and(|through| version.0 < through)'),
+            (rooted, 'self.root.as_ref().map(|root| root.root_publish.frontier)',
+             'self.root.as_ref().map(|root| Version(root.root_publish.through.0))'),
+            (rooted, 'cut::covered(version, self.rooted_through())',
+             'cut::covered(version, None)'),
             (row_cell, 'if class.is_home() {\n        return Ok(RowCell::Home);',
              'if false {\n        return Ok(RowCell::Home);'),
             (row_cell, 'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell())',

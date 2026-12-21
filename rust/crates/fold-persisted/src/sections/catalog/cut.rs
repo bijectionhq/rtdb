@@ -1,6 +1,8 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::coord::{Lsn, Version};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 /// The bytes of a [`FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖ signature`.
 pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 32 + 8 + 64;
@@ -18,6 +20,12 @@ pub enum FlushCut {
 
 impl FlushCut {
     /// The newest transaction the cut freezes, if any.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match *self {
+            Self::Own { through_tx, .. } => Some(through_tx),
+            Self::Boundary { through_tx, .. } => through_tx,
+        },
+    ))]
     pub fn through_tx(&self) -> Option<Version> {
         match self {
             Self::Own { through_tx, .. } => Some(*through_tx),

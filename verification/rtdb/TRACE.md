@@ -1030,6 +1030,12 @@ Both orders select the later key, reject the earlier version and yield an empty 
 `transfer` proves that replay of a matching version recovers the writer's key exactly when the two local times agree.
 The Lean clock uses natural versions.
 The Rust selector also rejects an unabsorbed negative position.
+The writer uses `Boundary::section` to construct the actual `FlushCut::Boundary`.
+It keeps the physical `Lsn` independent of the optional logical `Version`.
+The recovery code uses `cut::covered` for both transaction and control records at or below the opened version frontier.
+`cut::classify` recognizes an opening cut only at the next logical version, when the root was opened before its publication and the cut froze a transaction.
+The `opening` proof compares a completed transaction with an empty boundary at that same offset.
+Only the latter still requires a pending cut when opened from that root.
 The projection still assumes the supplied predecessor packets, publication coverage and a separate recorded section.
 It does not establish authentication, native decoding or the full caller correspondence.
 In the unrooted replay arm even a boundary with no unflushed transaction installs a pending cut.

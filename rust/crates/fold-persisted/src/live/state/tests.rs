@@ -389,20 +389,20 @@ fn boundary_freezes_only_the_unabsorbed_head_and_rejoins_its_clock() {
     let key = |n| TransactionKey { tx_id: TxId(n), system_time: Timestamp(224) };
     let base = LiveIndex::new(Some(key(64)), TrieConfig::default());
     let empty = base.boundary().unwrap();
-    assert_eq!(empty.through_tx(), None);
-    assert_eq!(empty.replay(Some(64)), Err(BoundaryError::WrongVersion));
+    assert_eq!(empty.section(rtdb_value::coord::Lsn(12)).through_tx(), None);
+    assert_eq!(empty.replay(Some(Version(64))), Err(BoundaryError::WrongVersion));
     assert_eq!(base.boundary().unwrap().replay(None), Ok(None));
 
     let applied = |tx| base.apply(&StagedWrite::new(tx, Some(key(64)), BTreeMap::new()).unwrap()).unwrap();
     let live = applied(key(70));
     let cut = live.boundary().unwrap();
-    assert_eq!(cut.through_tx(), Some(70));
-    assert_eq!(cut.replay(Some(70)), Ok(Some(key(70))));
+    assert_eq!(cut.section(rtdb_value::coord::Lsn(12)).through_tx(), Some(Version(70)));
+    assert_eq!(cut.replay(Some(Version(70))), Ok(Some(key(70))));
     assert_eq!(live.boundary().unwrap().replay(None), Err(BoundaryError::WrongVersion));
-    assert_eq!(live.boundary().unwrap().replay(Some(69)), Err(BoundaryError::WrongVersion));
+    assert_eq!(live.boundary().unwrap().replay(Some(Version(69))), Err(BoundaryError::WrongVersion));
 
     let local = TransactionKey { system_time: Timestamp(225), ..key(70) };
-    let written = live.boundary().unwrap().through_tx();
+    let written = live.boundary().unwrap().section(rtdb_value::coord::Lsn(12)).through_tx();
     assert_eq!(applied(local).boundary().unwrap().replay(written), Ok(Some(local)));
     assert_eq!(live.seal().absorb(key(70)).unwrap().boundary().unwrap().replay(None), Ok(None));
 
@@ -425,8 +425,8 @@ fn grouped_boundary_requires_the_exact_predecessor_and_keeps_later_writes() {
     assert!(sealed.apply(&stale).is_err());
     let last = stage(c, b);
     let grouped = base.apply_group(&[&first, &last]).unwrap();
-    let observed = grouped.boundary().unwrap().through_tx();
-    assert_eq!(observed, Some(72));
+    let observed = grouped.boundary().unwrap().section(rtdb_value::coord::Lsn(12)).through_tx();
+    assert_eq!(observed, Some(Version(72)));
     let pending = sealed.apply(&last).unwrap().absorb(b).unwrap();
     assert_eq!(pending.flushed(), Some(b));
     assert_eq!(pending.latest_completed_tx(), Some(c));

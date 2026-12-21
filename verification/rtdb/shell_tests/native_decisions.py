@@ -12,6 +12,15 @@ class NativeDecisions(ShellCase):
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next == next(state.head)?", ("writer.next >= next(state.head)?",))
 
+    def test_cut_replay(self):
+        label = "the cut replay action controls both the opening and pending state"
+        self.check_rejected_replacements(
+            "boundary-basis", label, "self.opened_before_publish = matches!(action, CutReplay::Opening);",
+            ("self.opened_before_publish = true;",))
+        self.check_rejected_replacements(
+            "boundary-basis", label, "if matches!(action, CutReplay::Pending) {",
+            ("if !matches!(action, CutReplay::Covered) {",))
+
     def test_native_callers(self):
         cases = (
             ("the reply is verified against the sending segment",
@@ -36,7 +45,7 @@ class NativeDecisions(ShellCase):
             ("boundary checks both ends before appending",
              "if state.head != end || next(end)? != base {", "if next(end)? != base {"),
             ("boundary checks both ends before appending",
-             "end: rtdb_value::coord::Lsn(end.0), through_tx", "end: rtdb_value::coord::Lsn(base.0), through_tx"),
+             ".section(rtdb_value::coord::Lsn(end.0))", ".section(rtdb_value::coord::Lsn(base.0))"),
             ("unsettled cuts defer policy and refuse park",
              "if !self.database.flush_read().settled_for_flush(writer_epoch)? {", "if false {"),
             ("pending precedes the fresh due decision",

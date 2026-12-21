@@ -13,7 +13,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a version is rooted iff it is at or below the opened root's frontier": "fn\\s+rooted\\(&self,\\s*version:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*self\\.rooted_through\\(\\)\\.is_some_and\\(\\|through\\|\\s*version\\.0\\s*<=\\s*through\\)\\s*\\}"
+        "a version is rooted iff it is at or below the opened root's frontier": "(?s)fn rooted_through\\(&self\\) -> Option<Version> \\{\\s*self\\.root\\.as_ref\\(\\)\\.map\\(\\|root\\| root\\.root_publish\\.frontier\\)\\s*\\}.*?fn\\s+rooted\\(&self,\\s*version:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*cut::covered\\(version,\\s*self\\.rooted_through\\(\\)\\)\\s*\\}"
       }
     },
     {

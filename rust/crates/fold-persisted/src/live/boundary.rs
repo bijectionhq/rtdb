@@ -3,6 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::sections::FlushCut;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::position::TransactionKey;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -114,21 +116,43 @@ impl Boundary {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.frozen() { None => None, Some(key) => Some(key.tx_id.0 as u64) },
     ))]
-    pub fn through_tx(&self) -> Option<u64> {
+    fn through_tx(&self) -> Option<u64> {
         match self.0 {
             None => None,
             Some(key) => Some(key.tx_id.0 as u64),
         }
     }
 
+    /// Write the physical predecessor end and the logical frozen version.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (FlushCut::Boundary {
+            end,
+            through_tx: match self.frozen() {
+                None => None,
+                Some(key) => Some(Version(key.tx_id.0 as u64)),
+            },
+        }),
+    ))]
+    pub fn section(&self, end: Lsn) -> FlushCut {
+        let through_tx = match self.through_tx() {
+            None => None,
+            Some(version) => Some(Version(version)),
+        };
+        FlushCut::Boundary { end, through_tx }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.frozen() {
             None => if recorded == None { Ok(None) } else { Err(BoundaryError::WrongVersion) },
-            Some(key) => if recorded == Some(key.tx_id.0 as u64) { Ok(Some(key)) } else { Err(BoundaryError::WrongVersion) },
+            Some(key) => if recorded == Some(Version(key.tx_id.0 as u64)) { Ok(Some(key)) } else { Err(BoundaryError::WrongVersion) },
         },
     ))]
-    pub fn replay(self, recorded: Option<u64>) -> Result<Option<TransactionKey>, BoundaryError> {
-        if self.through_tx() != recorded {
+    pub fn replay(self, recorded: Option<Version>) -> Result<Option<TransactionKey>, BoundaryError> {
+        let version = match recorded {
+            None => None,
+            Some(through) => Some(through.0),
+        };
+        if self.through_tx() != version {
             return Err(BoundaryError::WrongVersion);
         }
         Ok(self.0)

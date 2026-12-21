@@ -1,6 +1,14 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_fold_persisted;
+
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+pub mod coord;
+#[path = "../../../rust/crates/fold-persisted/src/sections/catalog/cut.rs"]
+pub mod sections;
+#[path = "../../../rust/crates/tx/src/replay/cut.rs"]
+mod cut;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
