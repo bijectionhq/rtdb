@@ -1,5 +1,12 @@
 # Proof trace
 
+A trace row or an affected-area listing supplies no execution evidence.
+For Verus compare the run mode, tool identities, runner inputs and upstream selections in the run records, then require the completed area's manifest and source hashes, matching control diagnostics and successful solver entries for the qualified required functions.
+An empty required set leaves named coverage open.
+The submission judge records its typed and transaction callers separately.
+Changing either caller invalidates attribution even if the copied judge bytes still match.
+Caller hashes do not establish operand flow, execution order or a Lean theorem.
+
 This file maps individual obligations to their production code and the proofs that cover them.
 The per-subsystem map from each `spec/<subsystem>.allium` to its Lean modules, Verus areas and shell rules is [spec/README.md](../../spec/README.md).
 [System guarantees](#system-guarantees) at the end maps each `guarantee` in `spec/rtdb.allium` to its proof sources.

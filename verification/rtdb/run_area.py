@@ -1,13 +1,16 @@
 """List or run Verus areas, optionally selecting them by changed proof inputs."""
 
 import argparse
+import hashlib
+import json
 import os
+import shutil
 from pathlib import Path
 import sys
 import tempfile
 from types import SimpleNamespace
 
-from gate import ERRORS, ROOT, changed_paths, guarded, print_probe, probe, tool_environment, wait_for_disk
+from gate import ERRORS, ROOT, changed_paths, git, guarded, print_probe, probe, tool_environment, wait_for_disk
 
 sys.path.insert(0, str(ROOT / "verification"))
 import run
@@ -16,16 +19,24 @@ VERUS = ROOT / "verification/verus"
 FOREIGN = VERUS / "foreign_contracts"
 
 
+SHARED = {
+    "Cargo.toml", "Cargo.lock", "verification/run.py", "verification/rtdb/run_area.py",
+    "verification/rtdb/gate.py", "verification/rtdb/tools.env",
+    "verification/rtdb/lakefile.lean", "verification/rtdb/lake-manifest.json",
+}
+
+
 def manifests():
     return {path.parent.name: path for path in sorted(VERUS.glob("*/area.json"))}
 
 
 def area_inputs(manifest):
-    return {manifest, *(ROOT / path for path in run.verus_paths(manifest))}
+    callers = json.loads(manifest.read_bytes()).get("caller_sources", [])
+    return {manifest, *(ROOT / path for path in run.verus_paths(manifest)), *(ROOT / path for path in callers)}
 
 
 def affected_areas(paths, available):
-    if paths & {"verification/run.py", "verification/rtdb/run_area.py"}:
+    if paths & SHARED:
         return set(available)
     changed = {ROOT / path for path in paths}
     affected = set()
@@ -68,6 +79,21 @@ def main():
             evidence = args.evidence.resolve() if args.evidence else scratch / "evidence"
             evidence.mkdir(parents=True, exist_ok=False)
 
+            tools = {}
+            for key in ("RTDB_VERUS", "RTDB_Z3", "RTDB_HEAVY"):
+                binary = Path(shutil.which(env[key], path=env.get("PATH")) or env[key]).resolve()
+                env[key] = str(binary)
+                with binary.open("rb") as stream:
+                    tools[key] = {"path": str(binary), "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+            env["VERUS_Z3_PATH"] = env["RTDB_Z3"]
+            (evidence / "run.json").write_text(json.dumps({
+                "revision": git("rev-parse", "HEAD"),
+                "dirty": bool(git("status", "--porcelain")),
+                "mode": "verus-in-slot", "areas": sorted(selected),
+                "tools": tools, "versions": {key: versions[key] for key in ("verus", "z3")},
+                "inputs": {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in sorted(SHARED)},
+            }, indent=2) + "\n")
+
             def in_slot(command):
                 worker = [sys.executable, str(Path(__file__).resolve()), "--verus-in-slot", *command[1:]]
                 return guarded(worker, env, heavy=True)
@@ -88,5 +114,5 @@ if __name__ == "__main__":
         # The machine semaphore invokes this worker with the slot already held.
         if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
             raise SystemExit("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
-        sys.exit(run.run_verus_in_slot([tool_environment()["RTDB_VERUS"], *sys.argv[2:]]))
+        sys.exit(run.run_verus_in_slot([os.environ["RTDB_VERUS"], *sys.argv[2:]]))
     sys.exit(main())

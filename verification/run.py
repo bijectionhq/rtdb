@@ -153,9 +153,15 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
         area = manifest.parent.relative_to(ROOT)
         if areas is not None and area.name not in areas:
             continue
-        config = json.loads(manifest.read_text())
+        manifest_bytes = manifest.read_bytes()
+        config = json.loads(manifest_bytes)
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
+        sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
+        callers = {path: hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+                   for path in config.get("caller_sources", [])}
+        if "baseline" in config["controls"]:
+            raise ValueError(f"{area.name}: a control cannot replace the baseline")
         named = config.get("required_functions", {}) | (required_functions or {}).get(area.name, {})
         if config.get("foreign_contracts"):
             registry = ROOT / "verification/verus/foreign_contracts/leaves.json"
@@ -168,8 +174,10 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
         for name, control in {"baseline": None, **config["controls"]}.items():
             case = f"{area.name}-{name}"
             directory = scratch / case
-            for path in sorted(paths):
-                clone_file(path, directory)
+            for path, data in sources.items():
+                target = directory / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
             if control:
                 for mutation in control["mutate"]:
                     replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
@@ -198,7 +206,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
             observed = verus_errors(output.stderr, directory)
             expected_failed_functions = {(file, function) for file, function, _ in expected}
             if (
-                bool(output.returncode) != bool(control)
+                output.returncode != int(control is not None)
                 or result["encountered-vir-error"]
                 or result["errors"] != len(expected_failed_functions)
                 or observed != expected
@@ -211,6 +219,14 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
                 print(f"{case}: verifier passed, named coverage pending registration")
             else:
                 print(f"{case}: expected diagnostics matched")
+        # Only complete suites have an area record. A copied file is not solver coverage.
+        (args.evidence / f"{area.name}-inputs.json").write_text(json.dumps({
+            "manifest": hashlib.sha256(manifest_bytes).hexdigest(),
+            "sources": {str(path): hashlib.sha256(data).hexdigest() for path, data in sources.items()},
+            "caller_sources": callers,
+            "required_functions": named,
+            "controls": sorted(config["controls"]),
+        }, indent=2) + "\n")
 
 
 def verus_coverage_selftest():
@@ -232,6 +248,7 @@ def verus_coverage_selftest():
                 area.mkdir(parents=True)
                 (area / "area.json").write_text(json.dumps({"flags": [], "controls": {}, **manifest}))
                 (area / "proof.rs").write_text("proof fn required() {}\nproof fn unrelated() {}\n")
+                (root / "caller.rs").write_text("fn invoke() {}")
                 result = SimpleNamespace(returncode=returncode, stdout=json.dumps(report), stderr="")
                 options = SimpleNamespace(verus="verus", evidence=root)
                 if semaphore:
@@ -241,11 +258,20 @@ def verus_coverage_selftest():
                       patch(__name__ + ".run_case", return_value=result) as case,
                       patch(__name__ + ".run_case_with_timeout", return_value=result) as queued_case):
                     verify_verus(options, root / "scratch")
+                    self.scope = json.loads((root / "fixture-inputs.json").read_text())
                     if semaphore:
                         case.assert_not_called()
                         self.assertIsNone(queued_case.call_args.args[-1])
                         return queued_case.call_args.args[0]
                     return case.call_args.args[0]
+
+        def test_caller_is_context_only_and_baseline_cannot_be_shadowed(self):
+            self.verify_area({"caller_sources": ["caller.rs"]}, [])
+            self.assertEqual(self.scope["caller_sources"], {"caller.rs": hashlib.sha256(b"fn invoke() {}").hexdigest()})
+            self.assertNotIn("caller.rs", self.scope["sources"])
+            self.assertEqual(self.scope["required_functions"], {})
+            with self.assertRaisesRegex(ValueError, "replace the baseline"):
+                self.verify_area({"controls": {"baseline": {}}}, [])
 
         def test_required_function_needs_its_own_successful_solver_result(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
@@ -408,6 +434,7 @@ def replay_bounded_worker_stack(args, scratch):
     manifest = json.loads(manifest_path.read_text())
     required_identity = {
         "revision": args.revision,
+        "mode": "full",
         "target": WORKER_STACK_TARGET,
         "case": WORKER_STACK_CASE,
         "system": platform.system(),
@@ -533,11 +560,13 @@ def main():
     args.verus_env = os.environ | {"VERUS_Z3_PATH": args.z3}
     (args.evidence / "run.json").write_text(json.dumps({
         "revision": args.revision,
+        "mode": "full",
         "native_replay": args.native_replay,
         "tools": tools,
     }, indent=2) + "\n")
     source_paths = {
         Path(__file__).resolve(),
+        ROOT / "Cargo.toml", ROOT / "Cargo.lock",
         ROOT / "verification/native_cases.py",
         ROOT / "verification/cases/original-list.txt",
         ROOT / "verification/rtdb/lean-toolchain",
@@ -551,7 +580,9 @@ def main():
     for manifest in (ROOT / "verification/verus").glob("*/area.json"):
         source_paths.add(manifest)
         source_paths.update(ROOT / relative for relative in verus_paths(manifest))
-        if json.loads(manifest.read_text()).get("foreign_contracts"):
+        config = json.loads(manifest.read_bytes())
+        source_paths.update(ROOT / path for path in config.get("caller_sources", []))
+        if config.get("foreign_contracts"):
             source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
     source_paths.update(ROOT / path for path in (
         "rust/crates/text/src/score/weights.rs",
