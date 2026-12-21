@@ -12,8 +12,38 @@
     {
       "name": "lean-generation-floor-baseline",
       "expect": {
-        "axiom_reports": 10
+        "axiom_reports": 12
       }
+    },
+    {
+      "name": "lean-generation-floor-retry-misses-the-fence-instant",
+      "expect": {
+        "failed_theorems": [
+          "retry_requires_payments"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "(monotone : fence ≤ readAt → cut ∈ past)",
+          "replace": "(monotone : fence < readAt → cut ∈ past)"
+        }
+      ]
+    },
+    {
+      "name": "lean-generation-floor-retry-omits-final-service-window",
+      "expect": {
+        "failed_theorems": [
+          "retry_service"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Erase/Ledger.lean",
+          "find": "(later : start + (remaining family start).length * window ≤ t)",
+          "replace": "(later : start + ((remaining family start).length - 1) * window ≤ t)"
+        }
+      ]
     },
     {
       "name": "lean-generation-floor-omit-last-operation",
