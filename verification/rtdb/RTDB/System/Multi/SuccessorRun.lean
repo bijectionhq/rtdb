@@ -1,3 +1,4 @@
+import Logkeeper.ControlPackets
 import Logkeeper.HotPublication
 import Logkeeper.Ideal.SealedRead
 import RTDB.System.Compose.Provenance
@@ -125,21 +126,27 @@ private theorem voters {P : Nat → Prop} (one : P 1) (two : P 2) :
   · exact one
   · exact two
 
-/-- Each singleton is written, admitted twice and then counted.
-    The second singleton starts at the result of the first commit. -/
-private def singleton (s : State R) (p : Nat) (r : R)
-    (gen : s.gen 2 = some liveGen) (installed : s.installed 2 = some 39)
-    (a : s.Present 1 2) (c : s.Present 2 2)
-    (one : s.fenced 1 2 = false) (two : s.fenced 2 2 = false)
-    (next : p = s.wlen 2 + 1) (first : p = s.acc 1 2 + 1) (second : p = s.acc 2 2 + 1)
-    (lo : liveGen.base ≤ p) (hi : p ≤ liveGen.lastAllowed) (mono : s.wcommit 2 ≤ p) : Path s :=
-  let w := push s (.write _ 2 r liveGen 39 gen installed (next ▸ hi))
-  let x := push w.last (.accept _ 1 2 2 p (w.last.log 2 p) liveGen gen (by decide)
-    rfl a one first (Nat.le_of_eq next) rfl)
-  let y := push x.last (.accept _ 2 2 2 p (x.last.log 2 p) liveGen gen (by decide)
-    rfl c two second (Nat.le_of_eq next) rfl)
-  let counted := voters (P := fun k => p ≤ y.last.aacc k 2) (Nat.le_refl p) (Nat.le_refl p)
-  let z := push y.last (.commit _ 2 p HistoryA.votes liveGen 39 gen installed majority counted lo mono)
+open _root_.Logkeeper.ControlPackets (Ready)
+
+private abbrev Live (s : State R) (n : Nat) := Ready s 2 2 39 n liveGen HistoryA.votes
+
+private theorem initial : Live (takeover row) 6 :=
+  ⟨rfl, rfl, rfl, rfl, majority, fun _ _ yes => of_decide_eq_true yes,
+    by decide, by decide, ⟨rfl,rfl⟩, ⟨rfl,rfl⟩, rfl, rfl, rfl, rfl, rfl,
+    Nat.le_refl 7, Nat.zero_le _⟩
+
+/-- Lift the very same four keeper transitions to the rooted sync history. -/
+private def singleton {s : State R} {n : Nat} (h : Live s n) (r : R)
+    (hi : n+1 ≤ liveGen.lastAllowed) : Path s :=
+  let p := n+1
+  let stages := h.packet HistoryA.hash [] r hi
+  let w := push s stages.1
+  let x := push w.last stages.2.1
+  let y := push x.last stages.2.2.1
+  let z := push y.last stages.2.2.2.2.2.1
+  let gen := h.gen
+  let counted := h.admitted r
+  let next := congrArg Nat.succ h.tip.symm
   ⟨w, x, y, z, fun start => by
     let written : Extension start w.last := advance start (.other HistoryA.inj
       start.rooted.syncTrace.reachable w.step rfl (fun _ _ _ => rfl) (fun _ _ h => h)
@@ -160,9 +167,11 @@ private def singleton (s : State R) (p : Nat) (r : R)
         omega)
       rfl (fun _ h => .inl h))
     let left : Extension written.result x.last :=
-      vote written.result 1 p gen (by decide) a one first (Nat.le_of_eq next)
+      vote written.result 1 p gen h.left h.present₁ h.open₁ (congrArg Nat.succ h.first.symm)
+        (Nat.le_of_eq next)
     let right : Extension left.result y.last :=
-      vote left.result 2 p gen (by decide) c two second (Nat.le_of_eq next)
+      vote left.result 2 p gen h.right h.present₂ h.open₂ (congrArg Nat.succ h.second.symm)
+        (Nat.le_of_eq next)
     let done : Extension right.result z.last := advance right.result (.other HistoryA.inj
       right.result.rooted.syncTrace.reachable z.step rfl (fun _ _ _ => rfl) (fun _ _ h => h)
       (fun i g h e => by change s.gen i = some g at e; change s.gen i = none at h; rw [h] at e; cases e)
@@ -174,14 +183,12 @@ private def singleton (s : State R) (p : Nat) (r : R)
     exact written.thenDo (left.thenDo (right.thenDo done))⟩
 
 private def firstPacket : Path (takeover row) :=
-  singleton (takeover row) 7 boundary rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl rfl
-    (Nat.le_refl 7) (show 7 ≤ 64 by decide) (Nat.zero_le _)
+  singleton (initial row) boundary (show 7 ≤ 64 by decide)
 
 def atBoundary := (firstPacket row boundary).last
 
 private def secondPacket : Path (atBoundary row boundary) :=
-  singleton (atBoundary row boundary) 8 b rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl rfl rfl rfl
-    (Nat.le_succ 7) (show 8 ≤ 64 by decide) (Nat.le_succ 7)
+  singleton ((initial row).advance boundary) b (show 8 ≤ 64 by decide)
 
 def written := (secondPacket row boundary b).write.last
 def firstVote := (secondPacket row boundary b).first.last
@@ -290,47 +297,147 @@ theorem actor_origin {V : Type} {backend : Backend V} (run : Run (machine backen
    The caller supplies the actual control records, indexed by physical slot. -/
 variable (suffix : Nat → R)
 
-private def ninth :=
-  singleton (throughB row boundary b) 9 (suffix 9) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 9 by decide) (show 9 ≤ 64 by decide) (Nat.le_succ 8)
+private theorem readyB : Live (throughB row boundary b) 8 :=
+  ((initial row).advance boundary).advance b
 
-private def tenth :=
-  singleton (ninth row boundary b suffix).last 10 (suffix 10) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 10 by decide) (show 10 ≤ 64 by decide) (Nat.le_succ 9)
+/-- Index by the physical tip. Below eight the subtraction saturates.
+Only the bounded interval is used for the publication schedule. -/
+def controlState (n : Nat) : Sys Nat Nat R Nat :=
+  _root_.Logkeeper.ControlPackets.run (throughB row boundary b) 2 8 HistoryA.votes suffix (n-8)
 
-private def eleventh :=
-  singleton (tenth row boundary b suffix).last 11 (suffix 11) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 11 by decide) (show 11 ≤ 64 by decide) (Nat.le_succ 10)
+private theorem readyAt (n : Nat) (lo : 8 ≤ n) : Live (controlState row boundary b suffix n) n := by
+  have h := (readyB row boundary b).repeatReady suffix (n-8)
+  rw [Nat.add_sub_of_le lo] at h
+  exact h
 
-def through11 := (eleventh row boundary b suffix).last
+private theorem nextState (n : Nat) (lo : 8 ≤ n) :
+    controlState row boundary b suffix (n+1) =
+      _root_.Logkeeper.ControlPackets.report (controlState row boundary b suffix n)
+        2 n (suffix (n+1)) HistoryA.votes := by
+  unfold controlState
+  rw [show n+1-8 = (n-8)+1 by omega, _root_.Logkeeper.ControlPackets.run,
+    Nat.add_sub_of_le lo]
 
-private def twelfth :=
-  singleton (through11 row boundary b suffix) 12 (suffix 12) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 12 by decide) (show 12 ≤ 64 by decide) (Nat.le_succ 11)
+theorem control_length (n : Nat) (lo : 8 ≤ n) (_hi : n ≤ 15) :
+    (controlState row boundary b suffix n).wlen 2 = n :=
+  (readyAt row boundary b suffix n lo).tip
 
-private def thirteenth :=
-  singleton (twelfth row boundary b suffix).last 13 (suffix 13) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 13 by decide) (show 13 ≤ 64 by decide) (Nat.le_succ 12)
+theorem control_prefix (n : Nat) (hi : n ≤ 15) :
+    Steps HistoryA.hash [] (throughB row boundary b) (controlState row boundary b suffix n) :=
+  (readyB row boundary b).steps HistoryA.hash [] suffix (n-8) (show 8+(n-8) ≤ 64 by omega)
 
-private def fourteenth :=
-  singleton (thirteenth row boundary b suffix).last 14 (suffix 14) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 14 by decide) (show 14 ≤ 64 by decide) (Nat.le_succ 13)
+/-- Stopping after both acceptances leaves no writer fact at the new slot. -/
+theorem control_edges (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    ∃ w v q, Step HistoryA.hash [] (controlState row boundary b suffix n) w ∧
+      Step HistoryA.hash [] w v ∧ Step HistoryA.hash [] v q ∧
+      Step HistoryA.hash [] q (controlState row boundary b suffix (n+1)) ∧
+      w.log 2 (n+1) = suffix (n+1) ∧ Committed q 2 (n+1) ∧ ¬ Acked q 2 (n+1) := by
+  rw [nextState row boundary b suffix n lo]
+  have h := readyAt row boundary b suffix n lo
+  have reach := (control_prefix row boundary b suffix n (by omega)).reachable (reachable row boundary b)
+  obtain ⟨w,a,c,committed,_,z,_⟩ :=
+    h.packet HistoryA.hash [] (suffix (n+1)) (show n+1 ≤ 64 by omega)
+  exact ⟨_,_,_,w,a,c,z,h.slot _,committed,h.unreported HistoryA.inj reach _⟩
 
-private def fifteenth :=
-  singleton (fourteenth row boundary b suffix).last 15 (suffix 15) rfl rfl ⟨rfl,rfl⟩ ⟨rfl,rfl⟩ rfl rfl
-    rfl rfl rfl (show 7 ≤ 15 by decide) (show 15 ≤ 64 by decide) (Nat.le_succ 14)
+/-- The selected opening has a successful local readback. A later
+withdrawal or a different observation needs a new seat judgment. -/
+private theorem localSeat :
+    ∃ (core : _root_.Logkeeper.WriterLifecycle.Core (Nat × Nat))
+      (seen : _root_.Logkeeper.HeadAnnex.Record Nat),
+      _root_.Logkeeper.HotPublication.lease 2 core seen = some ((2,2),2) ∧
+      (takeover row).ver = 2 := by
+  obtain ⟨prior,sent,core,_,version,put,_,held⟩ := (opened row).seated
+  have same : sent.version = 2 := by
+    exact (_root_.Logkeeper.HeadAnnex.seal_carries_annex_of_matched_tag prior prior 2
+      (prior.record.nonce + 1) true (fun _ => rfl) put).2.trans version
+  rw [same] at held
+  exact ⟨core,sent,held,rfl⟩
 
-def through15 := (fifteenth row boundary b suffix).last
+theorem control_step (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    let s := controlState row boundary b suffix n
+    let t := controlState row boundary b suffix (n+1)
+    Steps HistoryA.hash [] s t ∧ t.head = .hot 2 ∧ t.ver = 2 ∧ t.installed 2 = some 39 ∧
+    Committed t 2 (n+1) ∧ Acked t 2 (n+1) ∧ t.log 2 (n+1) = suffix (n+1) ∧
+    history t (n+1) = suffix (n+1) := by
+  dsimp only
+  rw [nextState row boundary b suffix n lo]
+  have h := readyAt row boundary b suffix n lo
+  let r := suffix (n+1)
+  obtain ⟨core,seen,held,_⟩ := localSeat row
+  obtain ⟨_,_,_,_,_,path,ack⟩ := h.issue HistoryA.hash [] r (show n+1 ≤ 64 by omega)
+    core seen (2,2) 2 held held
+    (_root_.Logkeeper.ControlPackets.seal HistoryA.hash [] (controlState row boundary b suffix n) 2 n r) rfl
+  have done := h.advance r
+  refine ⟨path, done.hot, done.version, done.won,
+    ⟨liveGen, done.gen, HistoryA.votes, majority, h.admitted r⟩,
+    ⟨_,ack⟩, h.slot r, ?_⟩
+  unfold history
+  rw [done.hot]
+  exact h.slot r
+
+def through11 := controlState row boundary b suffix 11
+def through15 := controlState row boundary b suffix 15
 
 theorem steps11 :
     Steps HistoryA.hash [] (throughB row boundary b) (through11 row boundary b suffix) :=
-  ((ninth row boundary b suffix).steps.trans (tenth row boundary b suffix).steps).trans
-    (eleventh row boundary b suffix).steps
+  control_prefix row boundary b suffix 11 (by decide)
 
 theorem steps15 :
     Steps HistoryA.hash [] (through11 row boundary b suffix) (through15 row boundary b suffix) :=
-  ((twelfth row boundary b suffix).steps.trans (thirteenth row boundary b suffix).steps).trans
-    ((fourteenth row boundary b suffix).steps.trans (fifteenth row boundary b suffix).steps)
+  (readyAt row boundary b suffix 11 (by decide)).steps HistoryA.hash [] suffix 4 (by decide)
+
+theorem publication_packets :
+    PacketRun HistoryA.hash [] ((through15 row boundary b suffix).log 2) 6 15
+      (_root_.Logkeeper.ControlPackets.packets HistoryA.hash [] (throughB row boundary b)
+        2 8 HistoryA.votes suffix [batchB row boundary b, batchBoundary row boundary] 7) :=
+  (readyB row boundary b).partition (live_run row boundary b) suffix 7
+
+theorem stale_control (n : Nat) (hi : n ≤ 15) {t : Sys Nat Nat R Nat} {p : Nat}
+    (later : Steps HistoryA.hash [] (controlState row boundary b suffix n) t)
+    (above : 6 < p) : ¬ Committed t 1 p :=
+  stale row boundary b ((control_prefix row boundary b suffix n hi).trans later) above
+
+/-- The first lane has admitted the packet. Any majority still needs
+one of the two unchanged members, whose old log stops at n. -/
+theorem first_only (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    let s := controlState row boundary b suffix n
+    let w := _root_.Logkeeper.ControlPackets.write s 2 (suffix (n+1))
+    let a := _root_.Logkeeper.ControlPackets.accept w 2 1 (n+1)
+    w.aacc = s.aacc ∧ a.aacc 1 2 = n+1 ∧ ¬ Committed a 2 (n+1) := by
+  intro s w a
+  refine ⟨rfl, rfl, ?_⟩
+  rintro ⟨g, gen, A, votes, counted⟩
+  have h := readyAt row boundary b suffix n lo
+  have same : g = liveGen := Option.some.inj (gen.symm.trans h.gen)
+  subst g
+  have others : Quorum liveGen.members (fun k => decide (k ≠ 1)) := by
+    unfold Quorum
+    decide
+  obtain ⟨k, member, yes, different⟩ := quorum_intersect votes others
+  have ne : k ≠ 1 := of_decide_eq_true different
+  have old : a.aacc k 2 = s.aacc k 2 := by
+    simp [a, w, _root_.Logkeeper.ControlPackets.accept, _root_.Logkeeper.ControlPackets.write, ne]
+  have reach := (control_prefix row boundary b suffix n (by omega)).reachable (reachable row boundary b)
+  have bounds := (reachable_inv HistoryA.inj reach).acc_bounds 2 liveGen k h.gen
+  have late := counted k member yes
+  rw [old] at late
+  exact Nat.not_succ_le_self n (Nat.le_trans late
+    (Nat.le_trans bounds.2.1 (bounds.2.2.1.trans (Nat.le_of_eq h.tip))))
+
+/-- A competing dispatch can produce the same voter fact. Its byte
+attribution fails even with the same predecessor and event time. -/
+theorem wrong_control (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14)
+    (other : R) (different : suffix (n+1) ≠ other) :
+    let s := controlState row boundary b suffix n
+    let t := controlState row boundary b suffix (n+1)
+    ∃ u, Steps HistoryA.hash [] s u ∧ u.facts = t.facts ∧
+      Acked u 2 (n+1) ∧ u.log 2 (n+1) ≠ t.log 2 (n+1) := by
+  dsimp only
+  rw [nextState row boundary b suffix n lo]
+  have h := readyAt row boundary b suffix n lo
+  obtain ⟨facts, mismatch⟩ := h.substitution different
+  obtain ⟨w,a,c,_,_,z,_,ack⟩ := h.packet HistoryA.hash [] other (show n+1 ≤ 64 by omega)
+  exact ⟨_, .tail (.tail (.tail (.tail .refl w) a) c) z, facts.symm, ⟨_,ack⟩, mismatch.symm⟩
 
 theorem reachable11 : Reachable HistoryA.hash [] (through11 row boundary b suffix) :=
   (steps11 row boundary b suffix).reachable (reachable row boundary b)
@@ -339,8 +446,9 @@ theorem reachable15 : Reachable HistoryA.hash [] (through15 row boundary b suffi
   (steps15 row boundary b suffix).reachable (reachable11 row boundary b suffix)
 
 def attested11 : BatchSeal (List R) :=
-  let prior := suffix 10 :: suffix 9 :: (batchB row boundary b).chain
-  ⟨11, 10, prior, suffix 11 :: prior, [suffix 11], (through11 row boundary b suffix).wcommit 2⟩
+  let original := _root_.Logkeeper.ControlPackets.seal HistoryA.hash []
+    (controlState row boundary b suffix 10) 2 10 (suffix 11)
+  { original with commit := (through11 row boundary b suffix).wcommit 2 }
 
 theorem installed11 :
     (Evidence.committed 2 (attested11 row boundary b suffix)).Installed HistoryA.hash []
@@ -435,18 +543,21 @@ private def handoff : Extension (PriorWriter.fencedPrefix row) (takeover row) :=
 private def boundaryHistory := (firstPacket row boundary).lift (handoff row).result
 private def dataHistory := (secondPacket row boundary b).lift (boundaryHistory row boundary).result
 
+private def extendPackets {s : State R} {n : Nat} (h : Live s n) (rows : Nat → R)
+    (a : PrefixAt s) : (i : Nat) → n+i ≤ liveGen.lastAllowed →
+    Extension a (_root_.Logkeeper.ControlPackets.run s 2 n HistoryA.votes rows i)
+  | 0, _ => ⟨a, HistoryRunSteps.refl _ _⟩
+  | i+1, room =>
+    let before := extendPackets h rows a i (Nat.le_of_succ_le room)
+    let packet := singleton (h.repeatReady rows i) (rows (n+i+1)) room
+    before.thenDo (packet.lift before.result)
+
 private def cutHistory :=
-  let x := (ninth row boundary b suffix).lift (dataHistory row boundary b).result
-  let y := (tenth row boundary b suffix).lift x.result
-  let z := (eleventh row boundary b suffix).lift y.result
-  x.thenDo (y.thenDo z)
+  extendPackets (readyB row boundary b) suffix (dataHistory row boundary b).result 3 (by decide)
 
 private def publishedHistory :=
-  let x := (twelfth row boundary b suffix).lift (cutHistory row boundary b suffix).result
-  let y := (thirteenth row boundary b suffix).lift x.result
-  let z := (fourteenth row boundary b suffix).lift y.result
-  let w := (fifteenth row boundary b suffix).lift z.result
-  x.thenDo (y.thenDo (z.thenDo w))
+  extendPackets (readyAt row boundary b suffix 11 (by decide)) suffix
+    (cutHistory row boundary b suffix).result 4 (by decide)
 
 /-- Indices count observation blocks, independently of keeper ticks and log positions. -/
 def states : Nat → Sys Nat Nat R Nat
@@ -607,8 +718,9 @@ def page11 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through11 row boundary
     rcases slots with rfl | rfl | rfl | rfl | rfl <;> rfl
 
 def attested15 : BatchSeal (List R) :=
-  let prior := suffix 14 :: suffix 13 :: suffix 12 :: (attested11 row boundary b suffix).chain
-  ⟨15,14,prior,suffix 15 :: prior,[suffix 15],(through15 row boundary b suffix).wcommit 2⟩
+  let original := _root_.Logkeeper.ControlPackets.seal HistoryA.hash []
+    (controlState row boundary b suffix 14) 2 14 (suffix 15)
+  { original with commit := (through15 row boundary b suffix).wcommit 2 }
 
 def page15 : Log.Logkeeper.VerifiedPage HistoryA.hash [] (through15 row boundary b suffix) where
   checkpoint := ⟨15, (attested15 row boundary b suffix).chain, history (through15 row boundary b suffix),

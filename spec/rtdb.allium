@@ -502,6 +502,11 @@ invariant EncoderIdentity {
 -- This does not authenticate a Compose issuer, proposal or claim encoding.
 -- SuccessorRun.actor_origin uses the actual opening emission and fresh proposal for that attribution.
 -- In the single-table projection, the predecessor coverage at eleven precedes the own cut at twelve.
+-- SuccessorRun.control_edges separates write, first admission, quorum and the writer report on each supplied singleton (Logkeeper SPEC §9.3 A3–A4).
+-- PublishedSuccessor.reserved_control binds each settled window to that successor slot on the same installed segment.
+-- The local seat readback describes one schedule and cannot establish continued authority after withdrawal.
+-- A stale segment cannot commit above six, while a different packet on the winning segment can yield the same voter fact.
+-- Upload margins, authenticated delivery and registration remain separate from this ideal schedule.
 -- SuccessorRun.installed11 uses the writer fact at eleven before the publication and coverage at fourteen and fifteen.
 -- The record function proves prefix agreement only and supplies no decoder input.
 -- SuccessorRun.line continues the same tenure and acceptance history through both publication groups.

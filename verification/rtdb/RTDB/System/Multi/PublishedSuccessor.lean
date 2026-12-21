@@ -147,14 +147,27 @@ theorem boundary_basis :
   intro s
   exact .fence 1 ⟨6, HistoryA.votes, 39⟩ rfl
 
+/-- Each held writer window selects the next actual packet. Decoding,
+upload margins and the register observation are separate obligations. -/
+theorem reserved_control (n : Nat) (lo : 8 ≤ n) (hi : n ≤ 14) :
+    let p := (x.reserve n lo hi).window.position
+    let s := SuccessorRun.controlState x.row x.first x.data x.suffix n
+    let t := SuccessorRun.controlState x.row x.first x.data x.suffix p
+    s.wlen 2 = n ∧ Steps HistoryA.hash [] s t ∧ Committed t 2 p ∧
+      Acked t 2 p ∧ history t p = x.suffix p := by
+  dsimp only
+  rw [Reservation.next]
+  obtain ⟨path,_,_,_,committed,ack,_,slot⟩ :=
+    SuccessorRun.control_step x.row x.first x.data x.suffix n lo hi
+  exact ⟨SuccessorRun.control_length x.row x.first x.data x.suffix n lo (by omega),
+    path, committed, ack, slot⟩
+
 theorem committed_controls :
     Committed (through15 x.row x.first x.data x.suffix) 2 15 := by
-  obtain ⟨_, fact, member, _, seg, pos, _⟩ :=
-    (SuccessorRun.publication_records x.row x.first x.data x.suffix).2
-  have committed := (reachable_inv HistoryA.inj
-    (SuccessorRun.reachable15 x.row x.first x.data x.suffix)).fact_committed member
-  rw [seg, pos] at committed
-  exact committed
+  have packet := reserved_control x 14 (by decide) (by decide)
+  dsimp only at packet
+  rw [Reservation.next] at packet
+  exact packet.2.2.1
 
 /-- Lift the concrete run to the existing publication input. The image is
 a proof-side agreement view. This does not reconstruct canonical requests
