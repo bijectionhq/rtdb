@@ -2571,21 +2571,21 @@ theorem last_unit_mixed {initial : Int64} {first second : Turn (Option Int64)}
     rw [show (1 : Int64).toInt = 1 by decide] at limit
     omega
 
-private def raceRequest (actor : UInt8) : Request :=
+def raceRequest (actor : UInt8) : Request :=
   ⟨⟨some 1, none, some (Vector.replicate 32 actor), false, [actor], none⟩,
     [1], none, none, none, [], none, none⟩
 
-private def raceTurn (actor : UInt8) (cut : Predecessor) (pos : Pos) (time : Time)
+def raceTurn (actor : UInt8) (cut : Predecessor) (pos : Pos) (time : Time)
     (answer : Option Int64) : Turn (Option Int64) :=
-  ⟨raceRequest actor, cut, some ⟨cut, (raceRequest actor).slot, [1]⟩, [1], [],
+  ⟨raceRequest actor, cut, some ⟨cut, (raceRequest actor).slot, [1, 2]⟩, [1, 2], [],
     time, 10, 10, pos, time, some (.applied answer), []⟩
 
-private def raceOrders (first second : UInt8) (later : Option Int64) : Orders (Option Int64) :=
+def raceOrders (first second : UInt8) (later : Option Int64) : Orders (Option Int64) :=
   fun p => if p = 3 then some (raceTurn first ⟨1, 2, 2⟩ 3 3 (some 1))
     else if p = 4 then some (raceTurn second ⟨1, 3, 3⟩ 4 4 later)
     else none
 
-private def raceEvents (first second : UInt8) (later : Option Int64) : List (Event (Option Int64)) :=
+def raceEvents (first second : UInt8) (later : Option Int64) : List (Event (Option Int64)) :=
   [.tx ⟨raceRequest first, 3, 3, .applied (some 1), [], 3⟩,
    .tx ⟨raceRequest second, 4, 4, .applied later, [], 4⟩]
 
