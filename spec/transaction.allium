@@ -1158,6 +1158,7 @@ entity TypedSubmitSession {
     }
 }
 
+-- Clients require `typed.submit-epochs` before replacing guards with a structural epoch expectation.
 -- A Submit may carry `expect_epochs` (spec/writer.allium `StructuralEpochs`), which travels in the request body through every relay to the serving writer.
 -- The writer compares the authenticated retry key with its retained receipt first, so an exact retry of an applied submit replays its committed receipt even after unrelated or related epochs advanced.
 -- With no retained receipt, a fresh decision checks the expectation against the epochs of the head it is decided over, after every earlier decision of its group is staged.

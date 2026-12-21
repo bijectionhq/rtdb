@@ -2610,7 +2610,7 @@ mod tests {
     #[test]
     fn required_feature_headers_are_forwarded_and_refuse_with_the_missing_name() {
         let mut metadata = MetadataMap::new();
-        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read".parse().unwrap());
+        metadata.append(REQUIRE_FEATURES, "typed.describe, typed.stage-lease, typed.speculative-read, typed.submit-epochs".parse().unwrap());
         metadata.append(REQUIRE_FEATURES, OWNER_RELAY_FEATURE.parse().unwrap());
         require_features(&metadata, true, false, false).unwrap();
         metadata.append(REQUIRE_FEATURES, "typed.total-frame, typed.future".parse().unwrap());
