@@ -3,6 +3,7 @@ import RTDB.System.Multi.CheckpointCuts
 import RTDB.System.Multi.SnapshotComparison
 import RTDB.System.Multi.RetirementA
 import RTDB.System.Multi.RootPublication
+import RTDB.System.Multi.InterruptedPublication
 import RTDB.System.Multi.SuccessorRun
 
 set_option autoImplicit false
@@ -196,13 +197,17 @@ theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suff
   have path := handoff image 0 11 15 (by decide) (by decide)
   obtain ⟨old, current, _⟩ :=
     RootPublication.both_slots a digest a digest
-  have verified : cp.Verified HistoryA.hash [] s := by
-    refine ⟨(SuccessorRun.verified11 row boundary b suffix).1, rfl, Nat.le_refl 11, rfl,
-      ⟨⟨liveGen, rfl, show 7 ≤ 11 by decide⟩, rfl,
-        .inr ⟨⟨2, 15, HistoryA.votes, 75, .writer⟩, List.mem_cons_self, rfl, rfl,
-          show 11 ≤ 15 by decide⟩⟩, ?_⟩
+  have reach := SuccessorRun.reachable15 row boundary b suffix
+  have kept : (Evidence.committed 2 batch).Retained s 11 := by
     intro loss lost
-    cases lost
+    change none = some loss at lost
+    contradiction
+  have later := _root_.Logkeeper.Composition.Published.installed_later HistoryA.inj
+    (SuccessorRun.reachable11 row boundary b suffix) (SuccessorRun.installed11 row boundary b suffix)
+    (SuccessorRun.steps15 row boundary b suffix) kept
+  have verified : cp.Verified HistoryA.hash [] s :=
+    ⟨(SuccessorRun.verified11 row boundary b suffix).1,
+      (_root_.Logkeeper.Composition.Published.verified_cut HistoryA.inj reach later).2⟩
   have coverage : (finished 0 11).floor ≤ cp.through := path.floor.le
   have one := Step.trim s 1 2 cp (finished 0 11).floor liveGen rfl (by decide)
     ⟨rfl, rfl⟩ verified coverage (show 11 ≤ 15 by decide) (show 7 ≤ 12 by decide)
@@ -213,7 +218,6 @@ theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suff
   have covered : 6 ≤ cp.through := show 6 ≤ 11 by decide
   have erased := both.tail (.dropKey _ 1 cp _ sealedAt verified covered)
   have steps := erased.tail (.drop _ 1 cp _ sealedAt verified covered rfl)
-  have reach := SuccessorRun.reachable15 row boundary b suffix
   refine ⟨path, old, current, verified, _, steps, ?_, rfl, rfl,
     fun _ => key_deleted_not_openable rfl, rfl, rfl, ?_, ?_, ?_, rfl⟩
   · exact steps.reachable reach
@@ -232,6 +236,66 @@ theorem replacement_disposal {R : Type} (row : Nat → R) (boundary b : R) (suff
       cases impossible
   · intro p lo hi
     exact ⟨rfl, ⟨2, rfl⟩, liveGen, rfl, 1, by decide, rfl, rfl, lo, hi⟩
+
+open RetirementA (Issued PublishedPack ManifestCovers LiveDropGate journalledDisposition)
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 8000000 in
+/-- The sealed predecessor's own certificate uses the archive model's
+digest, distinct from the committed chain of the live checkpoint.
+Its log is a ghost witness. Issuance and published packs remain inputs.
+The reader bound and the suspension reading both enter the same gate. -/
+theorem replacement_journal {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R)
+    {image : Core.ObjectName} (path : Handoff image 0 11 15)
+    (a digest lease readThrough : Nat) (issued : Issued R) (manifest : List (PublishedPack R))
+    (packs : ManifestCovers issued (through15 row boundary b suffix) HistoryA.genesis
+      ⟨1, 1, 6⟩ manifest) :
+    let s := through15 row boundary b suffix
+    let seg : TailSegment := ⟨1, 1, 6⟩
+    let cp : Checkpoint (NativeHistory.Digest R) R :=
+      ⟨6, chainTo NativeHistory.link NativeHistory.seed (s.log 1) 6, s.log 1, .sealed 1⟩
+    let reg := (RootPublication.pair a digest a digest).value
+    let gate := fun limit => LiveDropGate issued a s seg HistoryA.genesis 2 cp
+      reg.roots (min limit readThrough) false manifest
+    let held := Reclaim.trimBound (pinned image 0 11 15)
+    let free := Reclaim.trimBound (drained image 0 11 15)
+    ¬ gate held ∧ (gate free ↔ 6 ≤ readThrough) ∧
+    journalledDisposition (gate held) .absent (.retired lease) = (.stillNeeded, .absent) ∧
+    (6 ≤ readThrough →
+      journalledDisposition (gate free) .absent .pending = (.pending, .pending) ∧
+      journalledDisposition (gate free) .absent (.retired lease) = (.dropped, .settled lease) ∧
+      dropTail 6 (min free readThrough)
+        (fun _ => (journalledDisposition (gate free) .absent (.retired lease)).1) [seg] = [1]) := by
+  intro s seg cp reg gate held free
+  have blocked : ¬ gate held := by
+    intro admitted
+    have le : 6 ≤ Reclaim.trimBound (pinned image 0 11 15) :=
+      Nat.le_trans admitted.readerCovered (Nat.min_le_left _ _)
+    rw [path.heldBound] at le
+    exact (by decide : ¬ 6 ≤ 0) le
+  have authorize : 6 ≤ readThrough → gate free := by
+    intro read
+    have floor : seg.«end» ≤ min free readThrough := by
+      change 6 ≤ min (Reclaim.trimBound (drained image 0 11 15)) readThrough
+      rw [path.releasedBound]
+      exact Nat.le_min.mpr ⟨by decide, read⟩
+    have sealedAt : s.sealed 1 = some ⟨6, HistoryA.votes, 39⟩ := rfl
+    have verified : cp.Verified NativeHistory.link NativeHistory.seed s :=
+      ⟨rfl, _, sealedAt, rfl, rfl⟩
+    exact (InterruptedPublication.boundary_retirement a digest a digest issued s seg
+      HistoryA.genesis 2 cp (min free readThrough) lease manifest rfl (by decide : 2 ≠ 1)
+      ⟨liveGen, 39, rfl, rfl, rfl⟩ ⟨_, sealedAt, rfl⟩ rfl rfl rfl verified floor
+      ⟨1, rfl⟩ packs).2.1
+  refine ⟨blocked, ⟨fun h => Nat.le_trans h.readerCovered (Nat.min_le_right _ _), authorize⟩,
+    ?_, ?_⟩
+  · simp [journalledDisposition, blocked]
+  · intro read
+    have admitted := authorize read
+    have covered : seg.«end» ≤ min 6 (min free readThrough) :=
+      Nat.le_min.mpr ⟨Nat.le_refl 6, admitted.readerCovered⟩
+    have name : seg.id = 1 := rfl
+    simp [dropTail, covered, journalledDisposition, admitted, RetirementA.beginLedger,
+      RetirementA.settleLedger, name]
 
 end
 end RTDB.System.Multi.RecoveredImage
