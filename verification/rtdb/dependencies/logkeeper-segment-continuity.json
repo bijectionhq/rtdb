@@ -11,8 +11,8 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let\\s+replication\\s+=\\s+verifier\\.replication\\(\\);\\s*if\\s+!replication\\.accepts_members\\(members\\)\\s*\\{\\s*return\\s+Err\\(Refusal::InvalidFence\\);\\s*\\}\\s*let\\s+base_chain\\s+=\\s+chain_base\\(id\\);\\s*let\\s+roster:\\s+Vec<_>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+law::FenceMember\\s+\\{\\s*keeper:\\s+member\\.keeper\\.0,\\s*store:\\s+member\\.store\\.0,\\s*zone:\\s+member\\.zone\\.as_str\\(\\)\\.as_bytes\\(\\),\\s*\\}\\)\\.collect\\(\\);\\s*let\\s+replies:\\s+Vec<_>\\s+=\\s+self\\.replies\\.iter\\(\\)\\.map\\(\\|reply\\|\\s+\\{\\s*let\\s+fenced\\s+=\\s+reply\\.state\\s+==\\s+PositionState::Fenced;\\s*let\\s+certified_zone\\s+=\\s+if\\s+fenced\\s+\\{\\s*reply\\.certified\\(id,\\s+verifier\\)\\.map\\(\\|zone\\|\\s+String::from\\(zone\\)\\.into_bytes\\(\\)\\)\\s*\\}\\s+else\\s+\\{\\s*None\\s*\\};\\s*law::FenceReply\\s+\\{\\s*keeper:\\s+reply\\.keeper\\.0,\\s*store:\\s+reply\\.store\\.0,\\s*certified_zone,\\s*fenced,\\s*accepted:\\s+reply\\.accepted\\.0,\\s*chain:\\s+reply\\.chain,\\s*\\}\\s*\\}\\)\\.collect\\(\\);\\s*let\\s+end\\s+=\\s+law::fence_end\\(\\&roster,\\s+\\&replies,\\s+predecessor_end\\.0,\\s+\\&base_chain,\\s+replication\\.quorum\\(\\)\\)\\s*\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s*Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)",
-        "a certificate checks its quorum against the requested end and chain": "let\\s+\\(max,\\s+at,\\s+quorum\\)\\s+=\\s+self\\.check_for\\(id,\\s+predecessor_end,\\s+members,\\s+verifier\\)\\?;\\s+let lost = admit == Admit::Lost;\\s+let\\s+ok\\s+=\\s+law::certificate_admits\\(\\s+lost,\\s+quorum,\\s+end\\.0,\\s+max\\.0,\\s+\\*chain\\s+==\\s+at,\\s+predecessor_end\\.0,\\s+lost\\s+\\&\\&\\s+\\*chain\\s+==\\s+chain_base\\(id\\),\\s+\\);\\s+if\\s+ok\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Refusal::InvalidFence\\)\\s+\\}"
+        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let end = self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, Lsn\\(u64::MAX\\), &chain_base\\(id\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\)",
+        "a certificate checks its quorum against the requested end and chain": "let cutoff = if admit == Admit::Fenced \\{ end \\} else \\{ Lsn\\(u64::MAX\\) \\};\\s+self\\.admits_cut\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, cutoff, &chain_base\\(id\\),\\s+end, chain, admit, &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)"
       }
     },
     {
@@ -20,9 +20,9 @@
         "law/src/acceptance.rs"
       ],
       "require": {
-        "the recovered chain agrees at the end and the recovered replies meet the quorum": "if\\s+replies\\[i\\]\\.accepted\\s+==\\s+end\\s+\\&\\&\\s+!digest_eq\\(\\&replies\\[i\\]\\.chain,\\s+\\&chain\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+i\\s+\\+=\\s+1;\\s+\\}\\s+Some\\(FenceEnd\\s+\\{\\s+end,\\s+chain,\\s+quorum:\\s+n\\s+>=\\s+quorum\\s+\\}\\)",
+        "the recovered chain agrees at the end and the recovered replies meet the quorum": "(?s)let found = fence_source\\(n, end, &chain, &read, #\\[cfg\\(verus_keep_ghost\\)\\] replies\\)\\?;\\s+Some\\(found\\)\\s+\\};\\s+Some\\(FenceEnd \\{ end, chain, quorum: n >= quorum, source \\}\\).*?if reply\\.accepted == end \\{\\s+if !digest_eq\\(&reply\\.chain, chain\\) \\{\\s+return None;\\s+\\}\\s+if source\\.is_none\\(\\) \\{\\s+source = Some\\(i\\);\\s+\\}\\s+holders \\+= 1;",
         "a sealed certificate requires a quorum at the requested end and chain": "if\\s+lost\\s+\\{\\s+!quorum\\s+\\&\\&\\s+end\\s+==\\s+predecessor_end\\s+\\&\\&\\s+chain_is_base\\s+\\}\\s+else\\s+\\{\\s+quorum\\s+\\&\\&\\s+end\\s+==\\s+max\\s+\\&\\&\\s+chain_matches\\s+\\}",
-        "fence recovery counts only distinct verified members at or above the predecessor end": "(?s)fn\\s+is_member\\(members:\\s+\\&\\[FenceMember<'_>\\],\\s+reply:\\s+\\&FenceReply\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+Some\\(zone\\)\\s+=\\s+reply\\.certified_zone\\.as_ref\\(\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};.*?if\\s+member\\.keeper\\s+==\\s+reply\\.keeper\\s+\\&\\&\\s+store_answer_counts\\(member\\.store,\\s+reply\\.store\\)\\s+\\&\\&\\s+bytes_eq\\(member\\.zone,\\s+zone\\.as_slice\\(\\)\\)\\s+\\{\\s+return\\s+true;.*?fn\\s+fence_reply_eligible\\([^)]*\\)\\s+->\\s+bool\\s+\\{\\s+reply\\.fenced\\s+\\&\\&\\s+is_member\\(members,\\s+reply\\)\\s+\\&\\&\\s+reply\\.accepted\\s+>=\\s+predecessor_end\\s+\\&\\&\\s+\\(reply\\.accepted\\s+!=\\s+predecessor_end\\s+\\|\\|\\s+digest_eq\\(\\&reply\\.chain,\\s+base_chain\\)\\)\\s+\\}.*?if\\s+!fence_reply_eligible\\(members,\\s+reply,\\s+predecessor_end,\\s+base_chain\\)\\s+\\|\\|\\s+seen_before\\(replies,\\s+i\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+        "fence recovery counts only distinct verified members at or above the predecessor end": "(?s)fn fence_reply_eligible\\([^)]*\\) -> bool \\{\\s+reply\\.accepted >= predecessor_end\\s+&& \\(reply\\.accepted != predecessor_end \\|\\| digest_eq\\(&reply\\.chain, base_chain\\)\\)\\s+\\}.*?while i < at \\{\\s+if read_reply\\(i, read, #\\[cfg\\(verus_keep_ghost\\)\\] replies\\)\\.keeper == keeper \\{\\s+return true;.*?while i < n \\{\\s+let reply = read_reply\\(i, &read, #\\[cfg\\(verus_keep_ghost\\)\\] replies\\);\\s+if !fence_reply_eligible\\(&reply, predecessor_end, base_chain\\)\\s+\\|\\| seen_before\\(reply\\.keeper, i, &read, #\\[cfg\\(verus_keep_ghost\\)\\] replies\\)\\s+\\{\\s+return None;\\s+\\}\\s+if reply\\.accepted > end \\{\\s+end = reply\\.accepted;\\s+chain = reply\\.chain;"
       }
     },
     {
@@ -64,6 +64,38 @@
       ],
       "require": {
         "the TLS port checks the member and maps zone mismatch to unreachable": "(?s)fn call_member\\(.*?logkeeper_net::call_member\\(self\\.transport\\.as_ref\\(\\), \\&member, \\&request\\)\\s*\\.await\\s*\\.map_err\\(port_error\\).*?TransportError::ZoneMismatch \\{ \\.\\. \\} => PortError::Unreachable"
+      }
+    },
+    {
+      "paths": ["contract/src/verify.rs"],
+      "require": {
+        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+let before = segment\\.fence_before\\(segment\\.genesis\\.id\\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+self\\.inspect\\(\\s+segment\\.id, &segment\\.genesis\\.members, verifier\\.replication\\(\\), before,\\s+segment\\.genesis\\.last_allowed, &chain_base\\(segment\\.id\\), &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
+        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, verifier\\)\\?;\\s+let source = end\\.recovery_source\\(\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, source\\)\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/installation.rs"],
+      "require": {
+        "the derived segment id must agree before reading its predecessor": "if self\\.id\\.0 != derived\\.0 \\|\\| self\\.genesis\\.base\\.0 == 0 \\{\\s+return None;\\s+\\}\\s+Some\\(Lsn\\(self\\.genesis\\.base\\.0 - 1\\)\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/fence_check.rs"],
+      "require": {
+        "the fence authenticates every fenced position before selecting its original quorum": "(?s)if before\\.0 == u64::MAX \\|\\| before\\.0 > cutoff\\.0 \\|\\| self\\.replies\\.len\\(\\) > members\\.len\\(\\)\\s+\\|\\| !policy\\.accepts_members\\(members\\)\\s+\\{\\s+return false;\\s+\\}\\s+let base = Lsn\\(before\\.0 \\+ 1\\);.*?while i < self\\.replies\\.len\\(\\) \\{\\s+let stamp = &self\\.replies\\[i\\];\\s+if !matches!\\(stamp\\.state, PositionState::Fenced\\)\\s+\\|\\| !stamp\\.certified_member\\(segment, members, base, cutoff, None, check\\).*?return false;\\s+\\}\\s+i \\+= 1;.*?let stamp = &self\\.replies\\[i\\];\\s+FenceReply \\{ keeper: stamp\\.keeper\\.0, accepted: stamp\\.accepted\\.0, chain: stamp\\.chain \\}.*?let cut = fence_end\\(\\s+self\\.replies\\.len\\(\\), before\\.0, seed, policy\\.quorum\\(\\), read,.*?if !self\\.authenticate\\(segment, members, policy, before, cutoff, check\\) \\{\\s+return None;\\s+\\}\\s+self\\.select\\(before, seed, policy\\)",
+        "certificate admission binds the inspected cut to both requested fields": "(?s)let Some\\(cut\\) = self\\.inspect\\(segment, members, policy, before, cutoff, seed, check\\) else \\{\\s+return false;\\s+\\};.*?let lost = matches!\\(admit, Admit::Lost\\);\\s+logkeeper_law::certificate_admits\\(\\s+lost, cut\\.quorum, end\\.0, cut\\.end, logkeeper_law::digest_eq\\(chain, &cut\\.chain\\),\\s+before\\.0, lost && logkeeper_law::digest_eq\\(chain, seed\\),\\s+\\)"
+      }
+    },
+    {
+      "paths": ["contract/src/member_votes.rs"],
+      "require": {
+        "every fenced signer names the same keeper, store and certified zone within bounds": "(?s)if member\\.keeper\\.0 == self\\.keeper\\.0 && store_answer_counts\\(member\\.store\\.0, self\\.store\\.0\\) \\{\\s+return Some\\(member\\);.*?if base\\.0 == 0 \\|\\| self\\.accepted\\.0 < base\\.0 - 1 \\|\\| self\\.accepted\\.0 > cutoff\\.0 \\{\\s+return false;.*?let Some\\(member\\) = self\\.member_of\\(members\\) else \\{ return false; \\};\\s+let Some\\(zone\\) = self\\.checked_zone\\(id, check\\) else \\{ return false; \\};\\s+member\\.zone\\.same\\(&zone\\)"
+      }
+    },
+    {
+      "paths": ["law/src/acceptance.rs"],
+      "require": {
+        "no recovery source can be selected from a minority": "pub fn recovery_source\\(self\\) -> Option<FenceSource> \\{\\s+if self\\.quorum \\{ self\\.source \\} else \\{ None \\}"
       }
     }
   ]
