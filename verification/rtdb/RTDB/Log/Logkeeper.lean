@@ -751,20 +751,20 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
             InstalledPacket H d0 plainHash sealPayload authentic b
               { expected with sealedChain := some (batch.previous, batch.chain) }
               inputs batch cut v.gen) ∧
+      (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : D → M → D) (seed : D),
+        ChainInjective F → expected.atPos + prepared.length - 1 = batch.last →
+        _root_.Logkeeper.Plain.merkle plainHash
+          ((_root_.Logkeeper.Plain.atPositions expected.atPos
+            (prepared.map _root_.Logkeeper.Plain.Input.commitment)).map
+            (fun row => plainHash (.leaf row.1 row.2))) = batch.plainRoot →
+        prepared.foldl (fun d x => F d x.message) seed =
+          inputs.foldl (fun d x => F d x.message) seed →
+        prepared = inputs) ∧
       ∀ p, expected.atPos ≤ p → p ≤ expected.lastPos →
         ∃ h : p - expected.atPos < inputs.length,
           (∀ x ∈ acks, x.keeper ∈ v.gen.members ∧ ∃ time,
             prior.sync ⟨expected.segment, p, chainTo H d0 (a.log expected.segment) p⟩ x.keeper = some time ∧
             time < a.now) ∧
-          (∀ (prepared : List (_root_.Logkeeper.Plain.Input M C)) (F : D → M → D) (seed : D),
-            ChainInjective F → 0 < prepared.length → expected.atPos + prepared.length - 1 = batch.last →
-            _root_.Logkeeper.Plain.merkle plainHash
-              ((_root_.Logkeeper.Plain.atPositions expected.atPos
-                (prepared.map _root_.Logkeeper.Plain.Input.commitment)).map
-                (fun row => plainHash (.leaf row.1 row.2))) = batch.plainRoot →
-            prepared.foldl (fun d x => F d x.message) seed =
-              inputs.foldl (fun d x => F d x.message) seed →
-            prepared[p - expected.atPos]? = some (inputs[p - expected.atPos]'h)) ∧
           ∀ b : Sys Nat W R X,
           Steps H d0 (recordBatch a expected acks) b →
           (history b p = sealPayload p (inputs[p - expected.atPos]'h).message ∧
@@ -781,27 +781,28 @@ theorem Prefix.recordVerified {a : Sys Nat W R X} (prior : Prefix H d0 key a)
   have run := (HistoryRunSteps.refl prior.tenure prior.sync).tail step
   have epoch := step.tenureExtends.keepsEpoch _ _ installed
   refine ⟨⟨wf, prior.sync, prior.rooted.extend run⟩, run, epoch, ⟨ev⟩,
-    fun x hx => v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1, ?_, ?_⟩
+    fun x hx => v.linksValid.vote (v.acceptancesValid x hx).2.2.2.1, ?_, ?_, ?_⟩
   · intro b later path T hot changed
     obtain ⟨same, cut, frontier, packet⟩ := ev.installed_packet inj path hot changed
     have genesis : ev.gen = v.gen := Option.some.inj (ev.hasGen.symm.trans v.hasGen)
     rw [genesis] at packet
     exact ⟨same.trans epoch, cut, frontier, packet⟩
+  · intro prepared F seed binding endAt root folded
+    have span : expected.atPos + prepared.length = batch.last + 1 := by
+      have := ev.receipt_bound.first
+      omega
+    have claims := ((v.prepared_iff collisionFree expected.segment expected.atPos
+      (prepared.map _root_.Logkeeper.Plain.Input.commitment) expected.maxWallUs).mp
+      ⟨rfl, rfl, by simpa only [List.length_map] using span, rfl, root⟩).2.2.2
+    exact (preparedInputs binding prepared inputs seed seed claims folded).2
   intro p lo hi
   obtain ⟨committed, digest, ⟨h, bytes⟩, _, _, synced, _⟩ :=
     ev.interior_record_and_commitment inj collisionFree lo hi
-  refine ⟨h, ?_, ?_, ?_⟩
+  refine ⟨h, ?_, ?_⟩
   · intro x hx
     obtain ⟨_, time, _, ticket, _, before⟩ := synced x hx p p lo (Nat.le_refl _) hi
     rw [digest] at ticket
     exact ⟨(v.acceptancesValid x hx).1, time, ticket, before⟩
-  · intro prepared F seed binding positive endAt root folded
-    have claims := ((v.prepared_iff collisionFree expected.segment expected.atPos
-      (prepared.map _root_.Logkeeper.Plain.Input.commitment) expected.maxWallUs
-      (by simpa only [List.length_map] using positive)).mp
-      ⟨rfl, rfl, by simpa only [List.length_map] using endAt, rfl, root⟩).2.2.2
-    rw [(preparedInputs binding prepared inputs seed seed claims folded).2]
-    exact List.getElem?_eq_getElem h
   intro b path
   have positive := (ev.toOperationAckBinding p lo hi).pos_pos
   rcases replacement_outcome inj ev.trace.reachable installed committed positive path with
