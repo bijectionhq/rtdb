@@ -433,6 +433,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resume_at_zero": {
+      "defect": "Accept an advertised continuation with zero delivered contributions.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "Some(n) if n != 0 && n < count",
+          "replace": "Some(n) if n < count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "early_close": {
+      "defect": "Accept a terminal page ending before the held count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "} else if end != count {",
+          "replace": "} else if end > count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continue_over_count": {
+      "defect": "Accept a continuation advancing past the held count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "if taken == 0 || end >= count {",
+          "replace": "if taken == 0 || end == count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delivered_overflow": {
+      "defect": "Turn an overflowing delivered count into exact exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "find": "let Some(end) = delivered.checked_add(taken) else { return None };",
+          "replace": "let Some(end) = delivered.checked_add(taken) else { return Some(count) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+          "function": "through",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
