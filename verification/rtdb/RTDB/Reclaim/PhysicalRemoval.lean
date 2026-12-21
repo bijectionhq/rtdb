@@ -495,7 +495,7 @@ theorem ranked :
     retiredKeys rootKeys
         (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
             RootRetention.Campaign.image2]
-          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none)) =
       [providerKey retired.identity] := by
   rw [RootRetention.Campaign.released_first]
   decide
@@ -505,7 +505,7 @@ theorem pinned_grants_nothing :
     retiredKeys rootKeys
         (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
             RootRetention.Campaign.image2]
-          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease (some 30)) false false) =
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease (some 30))) =
       [] := by
   rw [RootRetention.Campaign.pin_keeps_first]
   decide
@@ -525,7 +525,7 @@ theorem ranked_removal :
     retiredKeys rootKeys
         (rank [RootRetention.Campaign.image1, RootRetention.Campaign.boundary,
             RootRetention.Campaign.image2]
-          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none) false false) =
+          (RootRetention.Campaign.floor RootRetention.Campaign.releasedLease none)) =
       [providerKey keyed.record.target] ∧
     SoleAt (providerKey keyed.record.target) keyed.record.target (keyed.copies .provider) ∧
     (∃ state, Reached 11 retired.identity 11 state ∧ state.certified = some keyed.record.target) ∧
