@@ -19,7 +19,7 @@ open SuccessorRun (liveGen)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (r : ProducedSuffix.L0 R) (codec : Codec FrozenClock.Clock)
   (control : Nat → R → R) (mark : Nat) (u : ProducedSuffix.Upload) (issued checked : Nat)
@@ -177,14 +177,14 @@ theorem advance_iff
       caller = 2 ∧ sample = expected ∧ w.ref ∈ keys ∧ (r.material.db, 3) ∈ delivered ∧
       ¬ s.reach (.pos 18) := by
   intro w expected d t read
-  have scoped := scoped_iff r codec control mark u issued checked keys policy noRoot
+  have authorization := scoped_iff r codec control mark u issued checked keys policy noRoot
     room mask admits named sample caller
   have permission := crossing (s := s) (by decide : 0 < 18) (by rw [head]; decide)
   have files := MultiRoot.Advance.opened r codec control mark u issued checked keys policy
     noRoot room mask admits named
   constructor
   · rintro ⟨writer, seen, received, opened, bound⟩
-    obtain ⟨owner, current, key⟩ := scoped.mp ⟨writer, seen, received⟩
+    obtain ⟨owner, current, key⟩ := authorization.mp ⟨writer, seen, received⟩
     refine ⟨owner, current, key, ?_, permission.mp bound⟩
     apply Classical.byContradiction
     intro absent
@@ -194,7 +194,7 @@ theorem advance_iff
     rw [missing] at ready
     cases ready
   · rintro ⟨owner, current, key, copied, clear⟩
-    obtain ⟨writer, seen, received⟩ := scoped.mpr ⟨owner, current, key⟩
+    obtain ⟨writer, seen, received⟩ := authorization.mpr ⟨owner, current, key⟩
     exact ⟨writer, seen, received, (files key 18 (Nat.le_refl _) delivered).1 copied,
       permission.mpr clear⟩
 
@@ -220,10 +220,10 @@ theorem next_floor (k : Nat) (later : 18 < k) :
     Reclaim.ReplicaTrimAdmission.Step reserved done ∧ done.floor = k ∧
     Reclaim.ReplicaTrimAdmission.Reachable (setHold done 3 (some k)) := by
   intro reading published released reserved done
-  have start : Reclaim.ReplicaTrimAdmission.Reachable reading :=
+  have initial : Reclaim.ReplicaTrimAdmission.Reachable reading :=
     ((RewriteDrain.handoff RewriteDrain.session).successor (by decide)
       RewriteDrain.successorSession).2.2.2.1
-  have pub : Reclaim.ReplicaTrimAdmission.Step reading published := .publish _ k later.le
+  have pub : Reclaim.ReplicaTrimAdmission.Step reading published := .publish _ k (Nat.le_of_lt later)
   have leave : Reclaim.ReplicaTrimAdmission.Step published released := .release _ 2
   have allow : mayAuthorize released k := by
     intro reader lowest held
@@ -232,11 +232,11 @@ theorem next_floor (k : Nat) (later : 18 < k) :
       Reclaim.Replacement.unpinned, Reclaim.Replacement.waiting,
       Reclaim.Replacement.predecessor] at held
   have reserve : Reclaim.ReplicaTrimAdmission.Step released reserved :=
-    .authorize _ k later.le (Nat.le_refl _) allow
+    .authorize _ k (Nat.le_of_lt later) (Nat.le_refl _) allow
   have finish : Reclaim.ReplicaTrimAdmission.Step reserved done := .complete _ k (Nat.le_refl _)
-  have path := (((start.next pub).next leave).next reserve).next finish
-  refine ⟨start, pub, fun ok => Nat.not_le_of_lt later (ok 2 18 rfl), leave, reserve,
-    rfl, Nat.not_le_of_lt later, finish, Nat.max_eq_right later.le, ?_⟩
+  have path := (((initial.next pub).next leave).next reserve).next finish
+  refine ⟨initial, pub, fun ok => Nat.not_le_of_lt later (ok 2 18 rfl), leave, reserve,
+    rfl, Nat.not_le_of_lt later, finish, Nat.max_eq_right (Nat.le_of_lt later), ?_⟩
   exact path.next (.acquire _ 3 k rfl (Nat.le_refl _) (Nat.le_refl _))
 
 end Replica
@@ -335,7 +335,7 @@ open ThirdTenure (Keeper)
 
 noncomputable section
 set_option maxRecDepth 16384
-set_option maxHeartbeats 8000000
+set_option maxHeartbeats 500000
 
 variable {R : Type} (row : Nat → R) (boundary b : R) (suffix : Nat → R) (first data : R)
 
@@ -429,22 +429,22 @@ theorem trim20 (permission : Reclaim.Replacement.Handoff ⟨db,18⟩ 11 18 22)
   have opened := ThirdTenure.path input
   obtain ⟨one, active, _⟩ := ThirdTenure.packet (ThirdTenure.initial input) first (by decide)
   obtain ⟨two, _⟩ := ThirdTenure.packet active data (by decide)
-  have prefix : Steps HistoryA.hash [] (controlState row boundary b suffix 20) t :=
+  have initialSteps : Steps HistoryA.hash [] (controlState row boundary b suffix 20) t :=
     (((controls.trans retired).trans opened).trans one).trans two
   obtain ⟨_, delayed, _, send⟩ := query20 row boundary b suffix first data
   have reach := PublicationReentry.reachable20 row boundary b suffix
   have installed := PublicationReentry.installed20 row boundary b suffix
-  have path := prefix.trans delayed
+  have path := initialSteps.trans delayed
   have step : Step HistoryA.hash [] u v :=
     deliver (g := liveGen) (k := 1) (S := 2) (q := 20) fresh HistoryA.inj reach installed path
-      (by intro loss lost; change none = some loss at lost; contradiction)
+      (by intro loss lost; change none = some loss at lost; cases lost)
       rfl (by decide) send (fun _ _ _ _ answer => answer) (by decide : 19 ≤ 21)
   obtain ⟨_, cover, agree⟩ := fresh.checkpoint HistoryA.inj reach installed (path.tail step)
   obtain ⟨left, right, _, _, loss, _, missing⟩ := suffix20 row boundary b suffix first data
   have lostCover := (fresh.checkpoint HistoryA.inj reach installed
     ((path.tail step).trans loss)).2.1
-  refine ⟨prefix, delayed, by rw [bound]; exact send, step, cover,
-    agree 20 (Nat.le_refl 20) (by intro l lost; change none = some l at lost; contradiction),
+  refine ⟨initialSteps, delayed, by rw [bound]; exact send, step, cover,
+    agree 20 (Nat.le_refl 20) (by intro l lost; change none = some l at lost; cases lost),
     left, right, ?_, loss, lostCover, missing⟩
   intro later more
   let start := ThirdTenure.installed (partialState row boundary b suffix) 22
@@ -513,7 +513,7 @@ theorem advance20 (r : ProducedSuffix.L0 R) (codec : Repr.Catalog.Pages.Codec Fr
     refine ⟨gate.2.1 p lo hi, ?_⟩
     split
     · exact left p lo (by assumption)
-    · exact right p (by omega) hi
+    · exact right p (Nat.lt_of_not_ge (by assumption)) hi
 
 end
 end RTDB.System.Multi.RegisteredTrim
