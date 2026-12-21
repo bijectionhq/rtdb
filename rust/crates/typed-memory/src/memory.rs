@@ -197,7 +197,7 @@ pub struct MemoryDatabase {
     restores: Shared<Vec<(u64, u64)>>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: Shared<BTreeSet<uuid::Uuid>>,
-    answers: Mutex<Shared<BTreeMap<AnswerHandle, HeldAnswer>>>,
+    answers: Mutex<HeldAnswers>,
     member: Option<Arc<purge::MemberHistory>>,
     #[cfg(any(test, feature = "test-support"))]
     fault_hook: Option<Arc<dyn Fn(&str) -> Result<()> + Send + Sync>>,
@@ -257,7 +257,9 @@ impl MemoryReceipt {
     }
 }
 
-#[derive(Clone)]
+// A checkpoint can outlive a map update. Share immutable observation bytes and erasure sets across roots.
+type HeldAnswers = Shared<BTreeMap<AnswerHandle, Arc<HeldAnswer>>>;
+
 struct HeldAnswer {
     body: Vec<u8>,
     erasure: AnswerErasure,

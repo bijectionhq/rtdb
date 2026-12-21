@@ -725,6 +725,9 @@ entity TypedRead {
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
     -- A recorded answer returns a fixed-width authenticated handle to its retained cut, dependency ranges, authority and answer digest.
+    -- Embedded reads publish held records only for observations returned to the caller, including fused components.
+    -- A refused or cancelled batch publishes none, and internal family subject scans resume by keyset and ceiling alone.
+    -- Exhausting a page neither consumes earlier observation handles nor prevents the final page from issuing its own.
     -- The caller echoes the separately authenticated replay recipe, whose digest the held record binds.
     -- Membership replay reads the held registry ranges under their original valid window and effective authority.
     -- The held record stores no query operands, grouped values, row images or key material.

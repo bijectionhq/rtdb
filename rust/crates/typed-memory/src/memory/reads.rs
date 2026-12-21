@@ -138,6 +138,8 @@ impl MemoryDatabase {
     ) -> Result<SubjectRows> {
         let mut page = SubjectRows::default();
         let now = self.cut().system_time;
+        // SubjectPage exposes only a keyset and ceiling for resumption, never an answer token.
+        let options = ReadOptions { omit_recorded_answers: true, ..Default::default() };
         let malformed = || Anomaly::from_code(
             rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page",
         );
@@ -146,7 +148,7 @@ impl MemoryDatabase {
                 rtdb_effects::yield_now().await;
             }
             let mut read = self.read_at(
-                std::slice::from_ref(&query), Some(ceiling), scope, budget, ReadOptions::default(), now, None, report,
+                std::slice::from_ref(&query), Some(ceiling), scope, budget, options, now, None, report,
             ).await?;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
                 Answer::Rows { rows, resume } => {
@@ -171,17 +173,14 @@ impl MemoryDatabase {
         }
     }
 
-    fn hold_read_answer(&self, answer: RecordedAnswer) -> Result<AnswerObservation> {
+    fn stage_read_answer(
+        &self, answer: RecordedAnswer, pending: &mut Vec<(AnswerHandle, HeldAnswer)>,
+    ) -> Result<AnswerObservation> {
         let (handle, body, recipe) = answer.record_parts()?;
         let sealer = TokenSealer::new(self.id);
         let sealed = sealer.seal::<AnswerReadToken>(0, &self.key, &handle.to_bytes())?.into_bytes();
         let recipe = sealer.seal::<AnswerRecipeToken>(0, &self.key, &recipe)?.into_bytes();
-        let erasure = answer.erasure().clone();
-        // Family members share the ledger even while this evaluator holds &self across awaits.
-        let family = self.erasures.lock().expect("memory erase ledger");
-        let closed = family.closed_units(DatabaseId(self.id));
-        erasure.check(|unit| closed.contains(unit), |_, _| false)?;
-        self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
+        pending.push((handle, HeldAnswer { body, erasure: answer.erasure().clone() }));
         Ok(AnswerObservation { sealed, recipe })
     }
 
@@ -260,18 +259,37 @@ impl MemoryDatabase {
             };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
+        // A later page or fused component can fail or be cancelled before the caller gets any handles.
+        let mut pending = Vec::new();
         let records = result.record_pages(
             &source, &mut budget, definitions, cut, self.state.incarnation, scope, queries, !options.omit_recorded_answers,
-            |record| self.hold_read_answer(record),
+            |record| self.stage_read_answer(record, &mut pending),
         ).await?;
         let recorded_answers = records.answers;
         let fuse_records = records.components;
-        if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. })) {
+        let check_mask = queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }));
+        if check_mask || !pending.is_empty() {
+            // Another family member may have erased inputs across an await. Validate the entire
+            // batch under the ledger lock before publishing any observations.
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            if family.closed_units(id) != erased {
+            let closed = family.closed_units(id);
+            if check_mask && closed != erased {
                 report.observe_cover(family.mask_cover(id)?)?;
                 return Err(DerivedReadToken::invalid());
+            }
+            for (_, held) in &pending {
+                held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
+            }
+            if !pending.is_empty() {
+                // A page cursor and a replay token have independent lifetimes. Even an exhausted
+                // page can issue a guard, and fetching it never consumes an earlier page's token.
+                let mut answers = self.answers.lock().expect("memory answer holds");
+                for (handle, held) in pending {
+                    if !answers.contains_key(&handle) {
+                        answers.insert(handle, Arc::new(held));
+                    }
+                }
             }
         }
         Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })

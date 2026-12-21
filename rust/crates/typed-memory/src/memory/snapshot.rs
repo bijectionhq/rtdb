@@ -54,7 +54,7 @@ pub struct MaterializedSnapshot {
     restores: Shared<Vec<(u64, u64)>>,
     family: purge::Family,
     masked: Shared<BTreeSet<uuid::Uuid>>,
-    answers: Shared<BTreeMap<AnswerHandle, HeldAnswer>>,
+    answers: HeldAnswers,
 }
 
 impl MemoryDatabase {
@@ -103,7 +103,7 @@ impl MemoryDatabase {
         for _ in 0..count {
             let (position, body, erasure): (u64, Vec<u8>, AnswerErasure) = snapshot_read!(input);
             let handle = AnswerHandle::from_body(position, &body);
-            if !(floor..=head).contains(&position) || answers.insert(handle, HeldAnswer { body, erasure }).is_some() {
+            if !(floor..=head).contains(&position) || answers.insert(handle, Arc::new(HeldAnswer { body, erasure })).is_some() {
                 return Err(invalid());
             }
         }

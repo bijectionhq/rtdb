@@ -367,6 +367,7 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     )).unwrap();
     assert_eq!(first.hits, [SubjectHit { member_database_id, unit: own, place: own_place.to_vec() }]);
     assert_eq!(first.hits[0].label(), own_place);
+    assert!(child.answers.lock().unwrap().is_empty());
 
     issue(&mut child, 4, b"family\0later");
     let rest = complete(child.family_subject_member_page(
@@ -377,6 +378,7 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
     }]);
     assert_eq!(rest.hits[0].label(), inherited_place);
     assert!(rest.next.is_none());
+    assert!(child.answers.lock().unwrap().is_empty());
 
     let scoped = ReaderScope::scoped(LabelScope {
         read: [own_place.to_vec()].into(), write: BTreeSet::new(),
@@ -398,6 +400,8 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
         &exact, subject, None, 3, None, &scoped, 1 << 20,
     )).unwrap();
     assert_eq!(exact_page.hits, [first.hits[0].clone(), rest.hits[0].clone()]);
+    assert!(exact_page.next.is_none());
+    assert!(child.answers.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -4977,6 +4981,61 @@ fn answer_guards_require_a_signed_membership_dependency() {
 }
 
 #[test]
+fn a_refused_second_recipe_leaves_no_unissued_first_handle() {
+    use rtdb_typed::filter::{Column, Compare, Filter};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let count = Query { shape: Shape::Count, ..text() };
+    let mut oversized = count.clone();
+    oversized.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("body".into()), op: Compare::Eq,
+        value: Value::Utf8("x".repeat(AnswerRecipeToken::MAX_BYTES)),
+    });
+    let refusal = complete(db.read(&[count, oversized], None, &ReaderScope::Unrestricted, 1 << 26, Timestamp(2), None))
+        .err().unwrap();
+    assert_eq!(refusal.reason.kind, AnswerReadToken::invalid().kind);
+    assert!(db.answers.lock().unwrap().is_empty());
+}
+
+#[test]
+fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition(), put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);
+    let page = |after, omit_recorded_answers| {
+        let query = Query { shape: Shape::PrimaryRows { project: Projection::All, limit: 1, after }, ..text() };
+        complete(db.read_with_options(
+            &[query], None, &ReaderScope::Unrestricted, 1 << 20,
+            ReadOptions { omit_recorded_answers, ..Default::default() }, Timestamp(2), None,
+        )).unwrap()
+    };
+    let first = page(None, false);
+    let Answer::Rows { resume: Some(next), .. } = &first.result.answers[0].answer else { panic!("first page") };
+    let initial = db.answers.lock().unwrap().clone();
+    assert_eq!(initial.len(), 1);
+    for _ in 0..3 {
+        let last = page(Some(next.clone()), true);
+        assert!(matches!(&last.result.answers[0].answer, Answer::Rows { resume: None, .. }));
+        assert!(last.recorded_answers.is_empty());
+        assert!(Arc::ptr_eq(&initial.0, &db.answers.lock().unwrap().0));
+    }
+    let last = page(Some(next.clone()), false);
+    let both = db.answers.lock().unwrap().clone();
+    assert_eq!(both.len(), 2);
+    let (handle, held) = initial.first_key_value().unwrap();
+    assert!(Arc::ptr_eq(held, &both[handle]));
+    assert_eq!(page(Some(next.clone()), false).recorded_answers, last.recorded_answers);
+    assert!(Arc::ptr_eq(&both.0, &db.answers.lock().unwrap().0));
+    let restored = MemoryDatabase::from_snapshot_bytes(db.key, &db.export_snapshot_bytes().unwrap()).unwrap();
+    for read in [&first, &last] {
+        let observation = read.recorded_answers[0].as_ref().unwrap();
+        for source in [&db, &restored] {
+            source.open_recorded_answer(&observation.sealed, &observation.recipe, &BTreeSet::new()).unwrap();
+        }
+    }
+}
+
+#[test]
 fn omitting_recorded_answers_skips_custody_and_preserves_rows_and_witnesses() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -6761,7 +6820,9 @@ fn unchanged_reclaim_returns_the_exact_floor_without_copying_retained_roots() {
     db.pin_feed(request, b"reader", PinTerms::default(), Timestamp(2)).unwrap();
     apply(&mut db, 3, vec![put(2, "fox", b"unit/two")]);
     let head = db.cut();
-    assert_eq!(hits(&db, Some(pinned.basis.position())).len(), 1);
+    let count = Query { shape: Shape::Count, ..text() };
+    let read = complete(db.read(&[count], Some(pinned.basis.position()), &ReaderScope::Unrestricted, 1 << 20, head.system_time, None)).unwrap();
+    assert_eq!(read.result.answers[0].answer, Answer::Count(1));
     let answers = db.answers.lock().unwrap().clone();
     assert!(!answers.is_empty());
     for (requested, expected) in [(Version(0), birth), (head.basis.version(), pinned)] {
