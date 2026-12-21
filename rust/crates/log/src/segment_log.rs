@@ -830,56 +830,47 @@ impl SegmentLog {
         let seat = self.seated_on()?;
         let stand = seat.stand();
         let floor = stand.floor();
-        let segments: Vec<_> = stand.newest_first().collect();
-        for (newer, segment) in segments.iter().enumerate() {
-            if from < segment.genesis.base {
-                continue;
-            }
-            let page = match seat.log.segments.read(segment, from, limit).await {
-                Ok(page) => page,
-                // A fenced predecessor tail segment whose key `K_S` was tombstoned under a covering checkpoint
-                // advances to its successor's base; callers still require a verified published root covering it.
-                // Never guess `Trimmed` on the active segment (`newer == 0`) or on missing keeper state (`NotFound`).
-                Err(Refusal::Punctured) if newer > 0 && segments[newer - 1].genesis.base > from => {
-                    return Err(SegmentLogError::Trimmed { base: segments[newer - 1].genesis.base });
+        let (segment, sealed_end) = stand.segment_holding(from).ok_or(SegmentLogError::Trimmed { base: floor })?;
+        let page = match (seat.log.segments.read(segment, from, limit).await, sealed_end) {
+            (Ok(page), _) => page,
+            // Only a fenced predecessor has a successor. Its sealed end is the successor's base
+            // minus one, so advancing past it is exact even when the read began earlier in the segment.
+            (Err(Refusal::Punctured), Some(end)) => return Err(SegmentLogError::Trimmed { base: Lsn(end.0 + 1) }),
+            // Trimmed under a covering checkpoint, read by `logkeeper_law::trimmed_read` at the CutView floor
+            // `base - 1`, the segment's committed end. Below it the keepers retain the segment from `base`. At or
+            // above it the active segment has committed nothing at `from` yet: an empty page at that end. A fenced
+            // tail segment bounds `from` below its successor's base, so a trim past `from` there breaks the trim law.
+            (Err(Refusal::Trimmed { base }), end) => match logkeeper_contract::trimmed_read(from.0, base.0) {
+                logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
+                logkeeper_contract::TrimmedRead::PastEnd { committed } if end.is_none() && base.0 > 0 => {
+                    return Ok(Page { floor, head: Lsn(committed), records: Vec::new() });
                 }
-                // Trimmed under a covering checkpoint, read by `logkeeper_law::trimmed_read` at the CutView floor
-                // `base - 1`, the segment's committed end. Below it the keepers retain the segment from `base`. At or
-                // above it the active segment has committed nothing at `from` yet: an empty page at that end. A fenced
-                // tail segment bounds `from` below its successor's base, so a trim past `from` there breaks the trim law.
-                Err(Refusal::Trimmed { base }) => match logkeeper_contract::trimmed_read(from.0, base.0) {
-                    logkeeper_contract::TrimmedRead::BelowFloor { .. } => return Err(SegmentLogError::Trimmed { base }),
-                    logkeeper_contract::TrimmedRead::PastEnd { committed } if newer == 0 && base.0 > 0 => {
-                        return Ok(Page { floor, head: Lsn(committed), records: Vec::new() });
-                    }
-                    logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
-                },
-                Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, from, *sent).await),
-                Err(error) => return Err(log_error(error)),
+                logkeeper_contract::TrimmedRead::PastEnd { .. } => return Err(SegmentLogError::Corrupted),
+            },
+            (Err(Refusal::Equivocated { sent, .. }), _) => return Err(self.commitment_fault(segment, from, *sent).await),
+            (Err(error), _) => return Err(log_error(error)),
+        };
+        let mut records = Vec::with_capacity(page.records.len());
+        let mut batch = None::<logkeeper_contract::PlainBatch>;
+        for (at, record) in page.records {
+            if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
+                batch = Some(match seat.log.segments.plain_batch(segment, at).await {
+                    Ok(batch) => batch,
+                    Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
+                    Err(error) => return Err(log_error(error)),
+                });
+            }
+            let batch = batch.as_ref().expect("batch holding the record was read");
+            let bytes = match self.open_frame_for(at, &record, segment, batch, purpose).await {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
+                Ok(None) => break,
+                Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,
+                Err(error) => return Err(error),
             };
-            let mut records = Vec::with_capacity(page.records.len());
-            let mut batch = None::<logkeeper_contract::PlainBatch>;
-            for (at, record) in page.records {
-                if batch.as_ref().is_none_or(|batch| !batch.seal().holds(at)) {
-                    batch = Some(match seat.log.segments.plain_batch(segment, at).await {
-                        Ok(batch) => batch,
-                        Err(Refusal::Equivocated { sent, .. }) => return Err(self.commitment_fault(segment, at, *sent).await),
-                        Err(error) => return Err(log_error(error)),
-                    });
-                }
-                let batch = batch.as_ref().expect("batch holding the record was read");
-                let bytes = match self.open_frame_for(at, &record, segment, batch, purpose).await {
-                    Ok(Some(bytes)) => bytes,
-                    Ok(None) if records.is_empty() => return Err(SegmentLogError::Trimmed { base: Lsn(at.0.saturating_add(1)) }),
-                    Ok(None) => break,
-                    Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,
-                    Err(error) => return Err(error),
-                };
-                records.push((at, bytes));
-            }
-            return Ok(Page { floor, head: page.committed, records });
+            records.push((at, bytes));
         }
-        Err(SegmentLogError::Trimmed { base: floor })
+        Ok(Page { floor, head: page.committed, records })
     }
 
     pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
@@ -4331,14 +4322,14 @@ mod tests {
             Err(SegmentLogError::NotFound)
         );
 
-        // Punctured active segment s2 (newer == 0) MUST return Unavailable, never Trimmed { base: from + 1 }.
+        // Punctured active segment s2 MUST return Unavailable, never Trimmed { base: from + 1 }.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             log.page(Lsn(2), 16, commitment::OpeningPurpose::Read).await,
             Err(SegmentLogError::Unavailable)
         );
 
-        // Punctured fenced tail segment s1 (newer > 0) advances to its successor's base (Lsn(2)), not from + 1.
+        // Punctured fenced tail segment s1 advances to its successor's base (Lsn(2)), not from + 1.
         faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
         assert_eq!(
             log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
@@ -4375,7 +4366,7 @@ mod tests {
     #[tokio::test]
     async fn read_retained_prefix_crosses_multiple_segments_to_the_actual_log_head() {
         use logkeeper_contract::{CellId, Next, NodeId, NoRoots, Scope, Sealed};
-        use logkeeper_testkit::MemoryLog;
+        use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
         use std::time::Duration;
 
         let db = Uuid::from_u128(902);
@@ -4385,9 +4376,10 @@ mod tests {
         let inner = MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         );
+        let faults = Arc::new(FaultLog::new(inner));
         let db_log = crate::PoolLog::over(
             rtdb_effects::system::monotonic(),
-            Arc::new(inner), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
+            Arc::clone(&faults), world.lock().unwrap().segment_keys(), verifier, crate::CellLimits::TEST_DEFAULT, scope,
         ).database(db);
 
         let cold = db_log.heads.birth(
@@ -4429,6 +4421,12 @@ mod tests {
             epoch: WriterEpoch(h3.version.0),
             witnessed: Arc::new(crate::WitnessedTime::new()),
         });
+
+        faults.inject(LogCall::Read, logkeeper_contract::WriteError::Definite(Refusal::Punctured));
+        assert_eq!(
+            log.page(Lsn(1), 16, commitment::OpeningPurpose::Read).await,
+            Err(SegmentLogError::Trimmed { base: Lsn(3) })
+        );
 
         let expected = vec![Lsn(1), Lsn(2), Lsn(3), Lsn(4), Lsn(5)];
         for target in [Lsn(1), Lsn(2), Lsn(3), Lsn(4), Lsn(5)] {
