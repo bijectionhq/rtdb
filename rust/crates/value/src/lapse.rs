@@ -51,7 +51,7 @@ fn micros_down(duration: Duration) -> u64 {
 /// Tier 1 (RTDB adapter): a raw, unmargined keeper lower-bound timestamp.
 ///
 /// Cannot be passed to [`lapsed_deadline`] without widening ONCE via
-/// [`Self::widen_once`] or [`Self::widen_saturating`] into a [`WitnessedLower`].
+/// [`Self::widen_once`] into a [`WitnessedLower`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RawSignedLower(Timestamp);
 
@@ -74,13 +74,6 @@ impl RawSignedLower {
             Ok(safe) => Some(WitnessedLower::from_safe_lower(safe)),
             Err(_) => None,
         }
-    }
-
-    /// Saturating single one-way widening by `max_ahead_us` when `raw` may be
-    /// near `i64::MIN` (such as synthetic small-timestamp fixtures).
-    pub fn widen_saturating(self, max_ahead_us: u64) -> WitnessedLower {
-        let delta = i64::try_from(max_ahead_us).unwrap_or(i64::MAX);
-        WitnessedLower(Timestamp(self.0.0.saturating_sub(delta)))
     }
 }
 
@@ -256,6 +249,18 @@ mod tests {
         assert!(before(Timestamp(10), Timestamp(9)));
         assert!(!before(Timestamp(10), Timestamp(10)));
         assert!(!before(Timestamp(10), Timestamp(11)));
+    }
+
+    #[test]
+    fn an_unrepresentable_clock_margin_supplies_no_expiry_evidence() {
+        let wide = ClockBounds { max_ahead_us: u64::MAX, ..ClockBounds::DEFAULT };
+        let raw = RawSignedLower::from_raw(Timestamp(i64::MAX));
+        // The mathematical floor is i64::MIN. Clamping the margin
+        // to i64::MAX would manufacture evidence for deadline zero.
+        assert_eq!(raw.widen_once(wide), None);
+        assert!(!lapsed_deadline(IrreversibleDeadline::at(0), raw.widen_once(wide)));
+        let earliest = RawSignedLower::from_raw(Timestamp(i64::MIN));
+        assert_eq!(earliest.widen_once(ClockBounds::DEFAULT), None);
     }
 
     #[test]
