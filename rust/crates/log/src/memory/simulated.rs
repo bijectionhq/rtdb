@@ -418,12 +418,6 @@ impl SimulatedKeepers {
         self.verifier.clone()
     }
 
-    /// The certified zone is fixed across media replacement. Route without
-    /// copying the live member list and leave incarnation checks to the store.
-    fn routes(&self, member: &Member) -> bool {
-        self.verifier.keepers.get(&member.keeper).is_some_and(|(_, zone)| zone == &member.zone)
-    }
-
     pub(super) fn stop(&self, keeper: KeeperId) -> bool {
         let Some(slot) = self.slots.get(&keeper) else {
             return false;
@@ -637,7 +631,7 @@ impl KeeperPort for SimulatedKeeperPort {
         member: &Member,
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
-        if !self.shared.routes(member) {
+        if !self.shared.verifier.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.call(member.keeper, request)
@@ -683,6 +677,27 @@ impl KeeperPort for SimulatedKeeperPort {
     }
 }
 
+#[tokio::test]
+async fn simulated_member_delivery_requires_the_certified_zone() {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    let det = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+    let effects = det.effects();
+    let cell = super::KeeperCell::simulated(
+        std::time::Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
+        effects.monotonic().clone(), effects.entropy().clone(),
+    ).unwrap();
+    let keepers = cell.keeper_set();
+    let KeeperBackend::Simulated(sim) = &keepers.backend else { unreachable!() };
+    let KeeperBoundary::Standard { port, .. } = sim.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"))
+        else { unreachable!() };
+    let members = keepers.members();
+    let wrong = Member { zone: members[1].zone.clone(), ..members[0].clone() };
+    let request = SegRequest::Witness { cell: sim.cell.clone(), nonce: [1; 32] };
+    assert!(matches!(port.call_member(&wrong, request.clone()).await, Err(PortError::Unreachable)));
+    assert!(port.call_member(&members[0], request).await.is_ok());
+}
+
 #[test]
 fn clock_restart_replaces_only_the_faulted_unreadable_store() {
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
@@ -715,9 +730,9 @@ fn clock_restart_replaces_only_the_faulted_unreadable_store() {
     cell.set_interval(0, 2);
     let after = keepers.members();
     assert_ne!(after[1].store, before[1].store);
-    assert!(sim.routes(&before[1]));
-    assert!(sim.routes(&after[1]));
-    assert!(!sim.routes(&Member { zone: after[0].zone.clone(), ..after[1].clone() }));
+    assert!(sim.verifier.routes(&before[1]));
+    assert!(sim.verifier.routes(&after[1]));
+    assert!(!sim.verifier.routes(&Member { zone: after[0].zone.clone(), ..after[1].clone() }));
     assert_eq!(after[0], before[0]);
     assert_eq!(after[2], before[2]);
     assert!(!keepers.has_injected_disk_faults(keeper));

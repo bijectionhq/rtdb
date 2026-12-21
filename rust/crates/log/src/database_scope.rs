@@ -1915,8 +1915,10 @@ impl DatabaseLog {
 
     /// Reopens selected custody evidence before a checked End releases keys or serves its successor.
     pub async fn require_end_envelope(&self, head: &Versioned<Head>) -> ReadResult<()> {
-        if let Some(registers) = &self.scoped_heads {
-            registers.read_control_record(&self.db, &head.annex, crate::head_annex::ControlKind::Terminal).await?;
+        if crate::lost_end::LostEnd::is_lost(&head.value) {
+            self.lost_segment(head).await?;
+        } else if let Some(registers) = &self.scoped_heads {
+            registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
         }
         Ok(())
     }
@@ -1924,16 +1926,11 @@ impl DatabaseLog {
     /// The segment whose loss ended this log, as the control record committed with the End names it. `None` for any
     /// other head, and for a log with no scoped register, whose End has no control record.
     pub async fn lost_segment(&self, head: &Versioned<Head>) -> ReadResult<Option<SegmentRef>> {
-        let Some(registers) = self.scoped_heads.as_ref().filter(|_| crate::lost_end::LostEnd::is_lost(&head.value)) else {
-            return Ok(None);
-        };
+        let Head::End { cause: EndCause::Lost { .. }, end, basis, .. } = &head.value else { return Ok(None); };
+        let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let record = registers.read_control_record(&self.db, &head.annex, ControlKind::Terminal).await?;
         let record: crate::lost_end::LossRecord = serde_json::from_slice(&record).map_err(|_| Refusal::Corrupted)?;
-        let segment = record.segment.open().ok_or(Refusal::Corrupted)?;
-        if !segment.db().same_database(&self.db) || head.value.recorded() < segment.genesis.predecessor_end() {
-            return Err(Refusal::Corrupted);
-        }
-        Ok(Some(segment))
+        record.checked_segment(&self.db, head.version, *end, basis, self.verifier.as_ref()).map(Some)
     }
 
     pub async fn read_annex(&self, observed: &Versioned<Head>) -> ReadResult<crate::head_annex::HeadAnnex> {

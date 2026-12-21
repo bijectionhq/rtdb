@@ -419,7 +419,7 @@ entity SeatWriter {
 
 entity LogTier {
     -- One node's Logkeeper clients over its cell's keepers (rtdb_log::keeper::LogTier).
-    quiet_ms: Integer
+    quiet_ns: Integer
     keepers_quiet_ms: Integer
     call_timeout_ms: Integer
     -- The configured maximum of appends each writer on the tier may keep claimed and undelivered (Logkeeper API-v1 §5.4, LogConfig::pipeline_depth).
@@ -796,6 +796,16 @@ rule DeclaredLossRestsOnItsCertificate {
         admitted == (confirmed and covers_hot_segment and quiet_waited and not quorum_answered and certified and not log.terminal_sealed)
 }
 
+-- Reopen the scoped terminal record before successor seating, root release or key collection.
+-- A stale control from another install of the same database supplies no segment.
+rule ReopenDeclaredLoss {
+    when: LossRecordOpened(version, predecessor, round, segment, certified_segment, members, certified_members, base, durable, end_position, valid_genesis, verified_certificate, admitted)
+    ensures:
+        admitted == (valid_genesis and verified_certificate and predecessor + 1 == version
+            and round == predecessor and segment == certified_segment and members == certified_members
+            and durable == end_position and base <= durable + 1)
+}
+
 rule OwnSegmentWakeWaitsOutSilence {
     -- A wake of a Hot head that names this node, which no writer here holds, seals over a segment some process of this node wrote: a restarted predecessor, or a live duplicate under the same identity.
     -- With no holder proof its fence waits out q (L-quiet): the keepers refuse it NotSilent{remaining_ms}, which the seat answers rtdb.multi/writer-not-silent with Logkeeper's fence_retry_after(remaining_ms) as its retry_after (lifecycle/seats.rs seat_refused).
@@ -999,8 +1009,8 @@ rule OpenLogTier {
     -- A tier opens only on the keepers' own q, more than zero, a keeper call timeout of at most 10 s (MAX_CALL_TIMEOUT), and a writer pipeline depth from 1 to 1024.
     -- Any other configuration is refused at construction with its typed TierRefusal (Quiet, CallTimeout or Logkeeper's Config).
     when: LogTierOpened(tier)
-    requires: tier.quiet_ms == tier.keepers_quiet_ms
-        and tier.quiet_ms > 0
+    requires: tier.quiet_ns == tier.keepers_quiet_ms * 1000000
+        and tier.keepers_quiet_ms > 0
         and tier.call_timeout_ms <= 10000
         and tier.pipeline_depth >= 1
         and tier.pipeline_depth <= 1024

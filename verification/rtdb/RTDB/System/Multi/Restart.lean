@@ -1966,14 +1966,14 @@ theorem ideal_run_drives {Wk R D X : Type} {H : D → R → D} {d0 : D}
     {key : Wk → Nat} {states : Nat → Sys Nat Wk R X}
     (line : Log.Logkeeper.Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
     {owner epoch p : Nat}
-    (effective : ((line.prefixAt i).terminal inj segOf guardAt).effective owner epoch p) :
+    (effective : ((line.prefixAt i).terminal inj route guardAt).effective owner epoch p) :
     ∃ S, (line.prefixAt i).tenure.ownerOf S = owner ∧
       (line.prefixAt i).tenure.epochOf S = epoch ∧
       ((∃ L : LostRec Nat R, (states j).lost S = some L ∧ L.through < p ∧
         (states j).frontier = L.through ∧
-        ∀ z, ¬ ((line.prefixAt j).terminal inj segOf guardAt).ended z) ∨
+        ∀ z, ¬ ((line.prefixAt j).terminal inj route guardAt).ended z) ∨
        ∀ (page : Log.Logkeeper.VerifiedPage H d0 (states j)),
         page.after < p → page.after + page.records.length = p →
         ∀ (start result : W) (offset : Nat) (decode : R → Option Frame) (entries : List Entry),
@@ -1985,7 +1985,7 @@ theorem ideal_run_drives {Wk R D X : Type} {H : D → R → D} {d0 : D}
         (surviving (states j) start.base.rs.lsn p).mapM decode =
           some ((result.frames.drop start.base.frames.length).map (Frame.shift offset))) := by
   obtain ⟨S, own, ep, outcome⟩ :=
-    line.effective_survives_to_replay_page inj le segOf guardAt effective
+    line.effective_survives_to_replay_page inj le route guardAt effective
   refine ⟨S, own, ep, ?_⟩
   rcases outcome with ⟨_, member⟩ | loss
   · right
@@ -2159,8 +2159,8 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
     (kept : (states j).lost expected.segment = none)
     {p : Nat} (lo : expected.atPos ≤ p) (hi : p ≤ expected.lastPos)
     (basis : StreamBasis) (decode : Nat → B → Option (Core.Framed V × Retained.Tx A))
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop)
-    {claim : RTDB.Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option RTDB.Writer.Guard)
+    {claim : RTDB.Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim)
     (applied : Nat) :
     let installed := claim.epoch
     let sender := (line.prefixAt i).tenure.epochOf expected.segment
@@ -2188,7 +2188,7 @@ theorem packet_reply (line : Log.Logkeeper.Timeline H d0 key states)
   refine ⟨group, h, rfl, by dsimp [group]; omega, rfl,
     RTDB.Writer.Outcome.installed_reply group claim.epoch applied, ?_, same, ?_⟩
   · intro later
-    obtain ⟨bound, covered, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
+    obtain ⟨bound, covered, _⟩ := line.packet_settlement inj le ev route guardAt won later
     refine ⟨Nat.le_trans (Nat.le_of_eq bound) covered, ?_⟩
     intro ack
     exact (Nat.ne_of_lt later) ((RTDB.Writer.Outcome.installed_reply group claim.epoch applied).mp ack).1.symm
@@ -2231,8 +2231,8 @@ private theorem opened_at {α β : Type} (f : α → Option β)
 The historical claim set alone cannot identify the current tenure. -/
 theorem hot_claim (line : Log.Logkeeper.Timeline H d0 key states) (inj : ChainInjective H)
     {stop current : Nat} (hot : (states stop).head = .hot current)
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
-    ∃ claim, ((line.prefixAt stop).terminal inj segOf guardAt).claimed claim ∧
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option RTDB.Writer.Guard) :
+    ∃ claim, ((line.prefixAt stop).terminal inj route guardAt).claimed claim ∧
       claim.epoch = (line.prefixAt stop).tenure.epochOf current := by
   have inv := reachable_inv inj (line.prefixAt stop).rooted.syncTrace.reachable
   have head := inv.head_ok
@@ -2512,7 +2512,7 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
       (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
     (offset : Fin inputs.length) (covered : expected.atPos + offset.val ≤ n)
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option RTDB.Writer.Guard) :
     let p := expected.atPos + offset.val
     let sender := (line.prefixAt sent).tenure.epochOf expected.segment
     let installed := (line.prefixAt stop).tenure.epochOf current
@@ -2550,11 +2550,11 @@ theorem Run.packet_member (run : Run line src i n xs) (inj : ChainInjective H)
     simpa [p] using bytes
   obtain ⟨frame, item, atSlot, pos, decoded, indexed, _, applied⟩ :=
     run.physical_member inj seen hot positive covered
-  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot segOf guardAt
+  obtain ⟨claim, won, epoch⟩ := hot_claim line inj hot route guardAt
   obtain ⟨group, _, sender, first, last, gate, _⟩ :=
     packet_reply line inj later collisionFree ev kept lo hi src.basis
-      (transactionDecoder src.basis src.openFrame src.codec.events) segOf guardAt won n
-  obtain ⟨opener, opens, changed⟩ := line.replacement_claim inj later ev segOf guardAt won
+      (transactionDecoder src.basis src.openFrame src.codec.events) route guardAt won n
+  obtain ⟨opener, opens, changed⟩ := line.replacement_claim inj later ev route guardAt won
   rw [epoch] at gate opens changed
   rw [payload] at atSlot
   refine ⟨group, frame, item, sender, first, last, gate, ⟨opener, opens, ?_⟩, atSlot,
@@ -2692,7 +2692,7 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states sent)
       (line.prefixAt sent).tenure (line.prefixAt sent).sync clock expected inputs batch links acks fact)
     (covered : expected.lastPos ≤ n)
-    (segOf : Nat → Nat) (guardAt : RTDB.Writer.Claim → RTDB.Writer.Guard → Prop) :
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option RTDB.Writer.Guard) :
     let domain := packetMembers expected.atPos inputs xs.flatten
     domain.length = inputs.length ∧ 0 < domain.length ∧
     ∀ offset : Fin inputs.length,
@@ -2733,7 +2733,7 @@ theorem Run.packet_members (run : Run line src i n xs) (inj : ChainInjective H)
     have lt := offset.isLt
     omega
   obtain ⟨_, frame, item, _, _, _, _, _, opened, pos, decoded, indexed, applied⟩ :=
-    run.packet_member inj later seen hot collisionFree ev offset bound segOf guardAt
+    run.packet_member inj later seen hot collisionFree ev offset bound route guardAt
   have inDomain : offset.val < domain.length := by rw [size]; exact offset.isLt
   refine ⟨frame, item, ?_, opened, pos, decoded, ?_⟩
   · rw [List.getElem?_eq_getElem inDomain]

@@ -53,6 +53,14 @@ struct KeeperPublicKeys {
     writer_authority: [u8; 32],
 }
 
+impl KeeperPublicKeys {
+    /// Media replacement preserves the certified route. Only a signed
+    /// answer can establish the store incarnation for a vote.
+    fn routes(&self, member: &Member) -> bool {
+        self.keepers.get(&member.keeper).is_some_and(|(_, zone)| zone == &member.zone)
+    }
+}
+
 /// The in-process port signs for its fixed caller under this keeper set's private authority.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct WriterIdentity {
@@ -112,7 +120,7 @@ struct SharedKeepers {
     members: RwLock<Vec<Member>>,
     signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
     writer_authority: Signer,
-    verifier: Arc<dyn IdentityVerifier>,
+    verifier: Arc<KeeperPublicKeys>,
     wall: Arc<dyn WallClock>,
     /// The runtime port whose suspend count bounds each keeper's time signer: the node's own, never the host's
     /// behind a simulation's back.
@@ -144,7 +152,7 @@ impl SharedKeepers {
             member.zone.clone(),
             Some(self.cell.clone()),
             self.signers[&member.keeper].clone(),
-            Arc::clone(&self.verifier),
+            self.verifier.clone(),
         );
         let next = StoreIncarnation(member.store.0.wrapping_add(1 << 64));
         let mut settings = StoreSettings::new(identity, self.quiet_ms, self.monotonic.clone(), self.entropy.clone()).with_mint(StoreMint::Given(next));
@@ -198,7 +206,7 @@ impl KeeperSet {
 
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
         match &self.backend {
-            KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            KeeperBackend::Disk(shared) => shared.verifier.clone(),
             #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.verifier(),
         }
@@ -306,7 +314,7 @@ pub struct KeeperPorts {
 impl KeeperPorts {
     pub fn verifier(&self) -> Arc<dyn IdentityVerifier> {
         match &self.backend {
-            KeeperBackend::Disk(shared) => Arc::clone(&shared.verifier),
+            KeeperBackend::Disk(shared) => shared.verifier.clone(),
             #[cfg(any(test, feature = "sim"))]
             KeeperBackend::Simulated(sim) => sim.verifier(),
         }
@@ -376,7 +384,7 @@ impl KeeperPort for InProcessKeeperPort {
         request: SegRequest,
     ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         // The keeper and its certified zone route the call; the keeper itself judges the store a request names.
-        if !self.shared.members().iter().any(|known| known.keeper == member.keeper && known.zone == member.zone) {
+        if !self.shared.verifier.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
         self.call(member.keeper, request)
@@ -553,7 +561,7 @@ fn open_keepers(
         Ok((keeper, Arc::new(KeeperSigningKey { keeper, signer: signer_for(keeper)? })))
     }).collect::<Result<_>>()?;
     let writer_authority = signer_for(KeeperId(0))?;
-    let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys {
+    let verifier: Arc<KeeperPublicKeys> = Arc::new(KeeperPublicKeys {
         keepers: members.iter()
             .map(|member| (member.keeper, (signers[&member.keeper].signer.public_key(), member.zone.clone())))
             .collect(),

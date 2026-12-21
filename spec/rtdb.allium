@@ -448,14 +448,19 @@ invariant EncoderIdentity {
 -- effective(owner, epoch, index): Committed at index on a segment of the tenure, with base <= index.
 -- acknowledged: effective and Acked (a writer fact of Step.commit). Acknowledged is not durable: durability is PrefixDurable, which a declared loss bounds at its lost end.
 -- effective_step: the first Ideal.Sys now at which Committed holds. An append that is sent and never Committed has no image in FencedLog.
--- appended(attempt, index): Committed on the attempt's segment at an index at or above its first position.
--- fenced(attempt): a quorum of the segment's members is fenced before any member admitted the attempt's first position.
+-- A routed call selects its pre-reply AppendExpectationModel, including segment and both inclusive packet endpoints.
+-- appended(attempt, index) requires the matching first position and Committed inside that packet on its installed tenure.
+-- An absent route establishes neither appended nor fenced.
+-- fenced(attempt) requires a quorum of the routed installation fenced with each voter below the first position in append admissions.
+-- A member outside that quorum may already have the packet.
 -- headLin(invoked, head) uses a position bound in the writer port.
 -- A recorded fresh read answered at head, and all writer acknowledgements through invoked predate its actual invocation time.
 -- The writer fact names its group end. Interior slots are effective without separate replies.
 -- The rooted history tracks strictly increasing opening epochs and preserves rolls.
 -- Correspondence to concrete opening versions, call-to-segment routing and observed guards remains external to Ideal.Sys.
--- claimedGuarded requires both the installed claim and its observed guard. Equality of cuts proves no quiet duration.
+-- claimedGuarded requires the observed guard at the installed epoch opener.
+-- Missing evidence differs from an observed Guard.none.
+-- Equality of cuts proves no quiet duration.
 -- quietHead(claim, z): the head the claim's first segment was installed over is Cold with through = z, or the predecessor's seal record holds E = z.
 -- ended(z): the head is done and its hot or cold terminal request names z. A declared loss is not ended: its acknowledged records above the lost end are lost by design (DeclaredLoss), so TerminalLog.end_terminal would be false for it.
 -- Quorum maps to Logkeeper Replication::quorum with accepts_members fixing the member count (contract/src/identity.rs MEMBERS 3, QUORUM 2): every quorum is more than half of a genesis's members.

@@ -82,15 +82,17 @@ impl RootFetch for PublishedRoots {
 fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
-    let open = |quiet_ms: u64| LogTier::new(
+    let open = |quiet_ms: u64, quiet| LogTier::new(
         super::KeeperBoundary::standard(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members())),
         Arc::new(MemoryRegisters::new()),
-        cell.clone(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        cell.clone(), pool.clone(), quiet_ms, LogConfig::new(quiet), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         crate::keeper::node_ports(&rtdb_effects::system::effects()),
     );
-    assert!(open(1000).is_ok());
-    assert_eq!(open(500).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
-    assert_eq!(open(0).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 0 }), "a q of zero");
+    assert!(open(1000, Q).is_ok());
+    assert_eq!(open(500, Q).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
+    assert_eq!(open(0, Q).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 0 }), "a q of zero");
+    let longer = Q + Duration::from_micros(999);
+    assert_eq!(open(1000, longer).err(), Some(TierRefusal::Quiet { quiet: longer, quiet_ms: 1000 }));
 }
 
 #[test]

@@ -61,10 +61,34 @@ impl LostSegment {
     pub fn open(&self) -> Option<SegmentRef> { SegmentGenesis::decode(&self.0).map(SegmentRef::new) }
 }
 
-/// The one field of a declared loss's control record this crate reads. The cell owns the rest of the record.
+/// The selected predecessor and its genesis. The cell owns the remaining fields.
 #[derive(serde::Deserialize)]
 pub(crate) struct LossRecord {
-    pub(crate) segment: LostSegment,
+    predecessor: u64,
+    segment: LostSegment,
+}
+
+impl LossRecord {
+    pub(crate) fn checked_segment(
+        &self, db: &logkeeper_contract::DbRef, version: logkeeper_contract::HeadVersion,
+        end: logkeeper_contract::Lsn, basis: &RootBasis, verifier: &dyn logkeeper_contract::IdentityVerifier,
+    ) -> logkeeper_contract::ReadResult<SegmentRef> {
+        use logkeeper_contract::{HeadVersion, Refusal};
+
+        let RootBasis::Lost { certificate, durable } = basis else { return Err(Refusal::InvalidBasis); };
+        let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
+        if self.predecessor.checked_add(1) != Some(version.0)
+            || !segment.db().same_database(db)
+            || !segment.genesis.well_formed_with_replication(verifier.replication())
+            || !segment.genesis.verify_writer_binding(verifier)
+            || durable.through() != end
+            || !durable.covers(segment.genesis.base)
+        {
+            return Err(Refusal::InvalidBasis);
+        }
+        certificate.verify(&segment, HeadVersion(self.predecessor), verifier)?;
+        Ok(segment)
+    }
 }
 
 fn durable_position(durable: &DurablePoint) -> u64 {
@@ -103,6 +127,37 @@ mod tests {
         assert_eq!(record.segment, LostSegment(vec![1, 2]));
         assert!(record.segment.open().is_none());
         assert!(serde_json::from_str::<LossRecord>(r#"{"predecessor":4,"order":{}}"#).is_err());
+    }
+
+    #[test]
+    fn loss_reopens_only_the_certified_hot_installation() {
+        use logkeeper_contract::{FenceCertificate, HeadVersion, LossCertificate, LossEvidence, Refusal, Signer};
+        let genesis = crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[1; 32]), Lsn(1));
+        let segment = SegmentRef::new(genesis.clone());
+        let verifier = logkeeper_testkit::TestIdentities::new();
+        let mut basis = RootBasis::Lost {
+            durable: DurablePoint::Empty,
+            certificate: LossCertificate {
+                segment: segment.id, round: 4, members: genesis.members.clone(),
+                evidence: LossEvidence {
+                    keepers: genesis.members.iter().map(|m| m.keeper).collect(),
+                    statement: Bytes::from_static(b"operator attestation"),
+                },
+                fences: FenceCertificate { replies: vec![] },
+            },
+        };
+        let record = LossRecord { predecessor: 4, segment: LostSegment::of(&genesis) };
+        let open = |record: &LossRecord, version, basis: &RootBasis| {
+            record.checked_segment(&genesis.db, HeadVersion(version), Lsn(0), basis, &verifier)
+        };
+        assert_eq!(open(&record, 5, &basis).unwrap().id, segment.id);
+        assert!(matches!(open(&record, 6, &basis), Err(Refusal::InvalidBasis)));
+        let other = crate::seal_pack::tests::test_genesis(&Signer::from_seed(&[2; 32]), Lsn(1));
+        let swapped = LossRecord { predecessor: 4, segment: LostSegment::of(&other) };
+        assert!(matches!(open(&swapped, 5, &basis), Err(Refusal::InvalidBasis)));
+        let RootBasis::Lost { certificate, .. } = &mut basis else { unreachable!() };
+        certificate.members.swap(0, 1);
+        assert!(matches!(open(&record, 5, &basis), Err(Refusal::InvalidBasis)));
     }
 
     #[test]

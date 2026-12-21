@@ -114,6 +114,15 @@ A missing, denied or undecodable named bucket fails the whole refresh; the node 
 Member lookup reads only the walk to the keeper's leaf, never its presence object.
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
 The keeper derives its placement, hint zone and genesis admission from the same certificate.
+The disk and SimDisk in-process ports use the same immutable `KeeperPublicKeys::routes` lookup.
+Those test credentials exercise routing and store replacement without exercising a network handshake.
+The tier compares the full writer duration to the keeper configuration in whole milliseconds.
+Truncating a longer writer duration would extend its lease past the configured window.
+
+For scoped declared loss, `LossRecord::checked_segment` reopens the terminal control against the installed End.
+Root release, successor seating and terminal collection require the selected Hot round, signed genesis, ordered stores and covered predecessor.
+Two Hot installs can share a database and keeper IDs while naming different keys.
+An unavailable control withholds these actions without reversing the recorded loss.
 A writer signs the canonical Logkeeper binding with the node identity its keeper port presents.
 Keepers verify the writer binding before storing a genesis and RTDB checks it before using the writer node in head or history evidence.
 Logkeeper's typed locators supply the head census, annex keys and IAM paths.

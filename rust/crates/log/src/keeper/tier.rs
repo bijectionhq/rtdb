@@ -191,7 +191,7 @@ impl LogTier {
         roots: Arc<dyn RootFetch>,
         ports: NodePorts,
     ) -> Result<Self, TierRefusal> {
-        if config.quiet.as_millis() != u128::from(quiet_ms) || quiet_ms == 0 {
+        if config.quiet != Duration::from_millis(quiet_ms) || quiet_ms == 0 {
             return Err(TierRefusal::Quiet { quiet: config.quiet, quiet_ms });
         }
         if config.call_timeout > MAX_CALL_TIMEOUT {

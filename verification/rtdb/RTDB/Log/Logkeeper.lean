@@ -63,38 +63,80 @@ open _root_.Logkeeper.Ideal.Export (ExportClaim ExportAttempt export_ideal_faith
 
 private def claimImage (c : Writer.Claim) : ExportClaim := ⟨c.owner, c.epoch, c.cover⟩
 
-private def attemptImage (a : Writer.AppendAttempt) : ExportAttempt :=
-  ⟨a.call, a.owner, a.epoch, a.first⟩
+private def attemptImage (segment : Nat) (a : Writer.AppendAttempt) : ExportAttempt :=
+  ⟨segment, a.owner, a.epoch, a.first⟩
 
 /-- The timeline already carries the installation and sync decisions.
 Only call routing and the observed claim guard come from outside Sys.
 A quiet interval cannot be inferred from a successor's base. -/
 def Prefix.terminal {a : Sys Nat W R X} (x : Prefix H d0 key a)
-    (inj : ChainInjective H) (segOf : Nat → Nat)
-    (guardAt : Writer.Claim → Writer.Guard → Prop) : Writer.TerminalLog :=
-  let log := export_ideal_faithful inj x.rooted.syncTrace.reachable x.tenure segOf
+    (inj : ChainInjective H) (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D))
+    (guardAt : Nat → Option Writer.Guard) : Writer.TerminalLog :=
+  let log := export_ideal_faithful inj x.rooted.syncTrace.reachable x.tenure id
   { claimed := fun c => log.claimed (claimImage c)
     opened := fun c => log.opened (claimImage c)
     effective := log.effective
     acknowledged := log.acknowledged
-    fenced := fun a => log.fenced (attemptImage a)
-    appended := fun a => log.appended (attemptImage a)
+    fenced := fun attempt => ∃ e, route attempt.call = some e ∧ e.atPos = attempt.first ∧
+      attempt.first ≤ e.lastPos ∧ (∃ t, a.installed e.segment = some t) ∧
+      x.tenure.ownerOf e.segment = attempt.owner ∧ x.tenure.epochOf e.segment = attempt.epoch ∧
+      log.fenced (attemptImage e.segment attempt)
+    appended := fun a p => ∃ e, route a.call = some e ∧ e.atPos = a.first ∧
+      p ≤ e.lastPos ∧ log.appended (attemptImage e.segment a) p
     headLin := log.headLin
     opening_is_claim := fun c => log.opening_is_claim (claimImage c)
     effective_has_opening := fun h => log.effective_has_opening h
     cover_bounds_earlier := fun c => log.cover_bounds_earlier (claimImage c)
     after_cover := fun c => log.after_cover (claimImage c)
-    appended_effective := fun {a index} h =>
-      log.appended_effective (attempt := attemptImage a) (index := index) h
-    definite_fence := fun {a} h => log.definite_fence (attempt := attemptImage a) h
+    appended_effective := by
+      rintro attempt index ⟨e, _, _, _, applied⟩
+      exact log.appended_effective (attempt := attemptImage e.segment attempt) applied
+    definite_fence := by
+      rintro attempt ⟨e, sent, _, _, _, _, _, stopped⟩ p ⟨other, again, _, _, applied⟩
+      have same := Option.some.inj (sent.symm.trans again)
+      subst other
+      exact log.definite_fence (attempt := attemptImage e.segment attempt) stopped p applied
     epochs_unique := fun h k => log.epochs_unique h k
     head_covers_acks := fun h => log.head_covers_acks h
-    claimedGuarded := fun c guard => log.claimed (claimImage c) ∧ guardAt c guard
+    claimedGuarded := fun c guard => log.claimed (claimImage c) ∧
+      (x.tenure.opener c.epoch).bind guardAt = some guard
     ended := log.ended
     quietHead := fun c => log.quietHead (claimImage c)
     guarded_claim_is_claim := fun _ _ h => h.1
     seal_exact := fun c => log.seal_exact (claimImage c)
     end_terminal := fun h => log.end_terminal h }
+
+/-- Even equal covers cannot transfer a guard between opening installations.
+Missing call evidence gives neither a positive append nor a definite refusal. -/
+theorem Prefix.observation_controls {a : Sys Nat W R X} (x : Prefix H d0 key a)
+    (inj : ChainInjective H) (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D))
+    (guardAt : Nat → Option Writer.Guard) (c : Writer.Claim) (attempt : Writer.AppendAttempt)
+    (missing : route attempt.call = none) :
+    let port := x.terminal inj route guardAt
+    (∀ g h, port.claimedGuarded c g → port.claimedGuarded c h → g = h) ∧
+      ¬ port.fenced attempt ∧ ∀ p, ¬ port.appended attempt p := by
+  refine ⟨fun _ _ g h => Option.some.inj (g.2.symm.trans h.2), ?_, ?_⟩
+  · rintro ⟨_, sent, _⟩
+    cases missing.symm.trans sent
+  · rintro _ ⟨_, sent, _⟩
+    cases missing.symm.trans sent
+
+/-- At the opening CAS the predecessor's actual certificate, repair round
+and successor digest determine the export's cover, even for an empty roll. -/
+theorem Prefix.hot_cover {a b : Sys Nat W R X} (x : Prefix H d0 key b)
+    (inj : ChainInjective H) (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D))
+    (guardAt : Nat → Option Writer.Guard) {c : Writer.Claim} {S T : Nat}
+    (step : Step H d0 a b) (before : a.head = .hot S) (fresh : a.installed T = none)
+    (after : b.head = .hot T) (opens : x.tenure.opener c.epoch = some T)
+    (won : (x.terminal inj route guardAt).claimed c) :
+    ∃ sr, b.sealed S = some sr ∧ Cert a S sr.F c.cover ∧ Replicated a S c.cover ∧
+      chainTo H d0 (b.log T) c.cover = chainTo H d0 (a.log S) c.cover := by
+  obtain ⟨⟨_, installed⟩, _⟩ := x.tenure.opener_installed _ _ opens
+  obtain ⟨sr, g, sealed, gen, cert, rep, base, _, digest⟩ :=
+    _root_.Logkeeper.Ideal.Export.hot_install_evidence step before fresh after installed
+  have cut := (x.terminal inj route guardAt).seal_exact c won sr.E ⟨T, g, opens, gen, base⟩
+  rw [cut]
+  exact ⟨sr, sealed, cert, rep, digest⟩
 
 /-- An actual acknowledgement bounds even the last interior operation
 under a later writer. The quantified effective position can belong to
@@ -104,14 +146,14 @@ theorem Timeline.ack_before_successor (line : Timeline H d0 key states)
     {op : AppendOp D} {clock : Nat → Int} {fact : Fact Nat}
     (ack : OperationAckBinding H d0 (states i) (line.prefixAt i).tenure op
       (line.prefixAt i).sync clock fact)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
     {owner epoch p : Nat} (older : ack.tenure < epoch)
-    (next : ((line.prefixAt j).terminal inj segOf guardAt).effective owner epoch p) :
+    (next : ((line.prefixAt j).terminal inj route guardAt).effective owner epoch p) :
     op.pos ≤ fact.pos ∧ fact.pos < p ∧
-      ¬ ((line.prefixAt j).terminal inj segOf guardAt).effective owner epoch op.pos := by
-  obtain ⟨recorded, _, unique⟩ := ack.export_continuation inj (line.interval le) segOf
+      ¬ ((line.prefixAt j).terminal inj route guardAt).effective owner epoch op.pos := by
+  obtain ⟨recorded, _, unique⟩ := ack.export_continuation inj (line.interval le) id
   exact ⟨ack.factCovers, Writer.Safety.one_effective_tenure
-    ((line.prefixAt j).terminal inj segOf guardAt).toFencedLog
+    ((line.prefixAt j).terminal inj route guardAt).toFencedLog
     (previous := (line.prefixAt i).tenure.writerKey ack.gen.writer) (next := owner)
     (oldEpoch := ack.tenure) (newEpoch := epoch) (p := fact.pos) (q := p) older recorded next,
     fun wrong => (Nat.ne_of_gt older) (unique owner epoch wrong).2⟩
@@ -303,9 +345,9 @@ The page offset is derived, never supplied. A declared loss can instead
 truncate this slot, in which case the later port cannot report End. -/
 theorem Timeline.effective_survives_to_replay_page (line : Timeline H d0 key states)
     (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
     {owner epoch p : Nat}
-    (effective : ((line.prefixAt i).terminal inj segOf guardAt).effective owner epoch p) :
+    (effective : ((line.prefixAt i).terminal inj route guardAt).effective owner epoch p) :
     ∃ S, (line.prefixAt i).tenure.ownerOf S = owner ∧
       (line.prefixAt i).tenure.epochOf S = epoch ∧
       ((history (states j) p = (states i).log S p ∧
@@ -314,7 +356,7 @@ theorem Timeline.effective_survives_to_replay_page (line : Timeline H d0 key sta
           ((states i).log S p, p) ∈ page.records.zipIdx (page.after + 1)) ∨
        ∃ L, (states j).lost S = some L ∧ L.through < p ∧
          (states j).frontier = L.through ∧
-         ∀ z, ¬ ((line.prefixAt j).terminal inj segOf guardAt).ended z) := by
+         ∀ z, ¬ ((line.prefixAt j).terminal inj route guardAt).ended z) := by
   obtain ⟨S, _, _, installed, own, ep, gen, base, committed⟩ := effective
   refine ⟨S, own, ep, ?_⟩
   have reached := (line.prefixAt i).rooted.syncTrace.reachable
@@ -1564,6 +1606,36 @@ theorem Timeline.linked_recovery (line : Timeline H d0 key states)
     exact replacement_outcome inj ack.trace.reachable installed (ack.committed inj)
       ack.pos_pos (line.interval jk).steps
 
+/-- Use the pre-reply expectation of this call. A later vote may cover
+more slots, but none beyond the original packet belongs to this call. -/
+theorem Timeline.routed_packet (line : Timeline H d0 key states)
+    (inj : ChainInjective H) {i j : Nat} (le : i ≤ j)
+    {links : List (BatchSeal D)} {acks : List (SignedAcceptance D)}
+    {stepTime : Nat → Int} {fact : Fact Nat}
+    (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
+      (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
+    (route : Nat → Option (AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
+    {call : Nat} (sent : route call = some expected) (p : Nat) :
+    let wf := (line.prefixAt i).tenure
+    let attempt : Writer.AppendAttempt := ⟨call, wf.writerKey ev.gen.writer,
+      wf.epochOf expected.segment, expected.atPos⟩
+    ((line.prefixAt j).terminal inj route guardAt).appended attempt p ↔
+      expected.atPos ≤ p ∧ p ≤ expected.lastPos := by
+  constructor
+  · rintro ⟨e, found, _, upper, lower, _⟩
+    have same := Option.some.inj (found.symm.trans sent)
+    subst e
+    exact ⟨lower, upper⟩
+  · rintro ⟨lo, hi⟩
+    let ack := ev.toOperationAckBinding p lo hi
+    let run := line.interval le
+    let later := ack.liftContinuation inj run
+    obtain ⟨ti, installed⟩ := ack.installed inj
+    refine ⟨expected, sent, rfl, hi, lo, ti, ev.gen, run.steps.keeps_installed installed,
+      ?_, run.tenureExtends.keepsEpoch _ _ installed, later.hasGen, later.inRange, later.committed inj⟩
+    exact (run.tenureExtends.keepsOwner _ _ installed).trans
+      ((line.prefixAt i).tenure.ownerMatchesGenesis _ _ ev.gen installed ev.hasGen)
+
 /-- The writer fact ends at this packet even when a vote or takeover
 covers more. The packet identity check remains essential at that cover.
 A missing settlement read is pending, even when the end is admissible. -/
@@ -1573,8 +1645,8 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     {stepTime : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
       (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
-    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim)
     (later : (line.prefixAt i).tenure.epochOf expected.segment < claim.epoch) :
     let verdict := fun own => Settle.readVerdict (some (_root_.Logkeeper.Settlement.Append.settle
       (.installed (.read claim.cover expected.atPos expected.lastPos own))))
@@ -1589,9 +1661,9 @@ theorem Timeline.packet_settlement (line : Timeline H d0 key states)
     have last := ev.lastEq
     omega
   let binding := ev.toOperationAckBinding expected.lastPos first (Nat.le_refl _)
-  have recorded := (binding.export_continuation inj (line.interval le) segOf).1
+  have recorded := (binding.export_continuation inj (line.interval le) id).1
   have bound : fact.pos ≤ claim.cover := Writer.Safety.acks_survive_takeover
-    ((line.prefixAt j).terminal inj segOf guardAt).toFencedLog (claim := claim)
+    ((line.prefixAt j).terminal inj route guardAt).toFencedLog (claim := claim)
     (owner := (line.prefixAt i).tenure.writerKey ev.gen.writer)
     (epoch := (line.prefixAt i).tenure.epochOf expected.segment) won later recorded
   have last := Nat.le_trans (Nat.le_of_eq ev.factEnd) bound
@@ -1614,8 +1686,8 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
     {stepTime : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
       (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
-    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim) :
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim) :
     ∃ opener, (line.prefixAt j).tenure.opener claim.epoch = some opener ∧
       ((∃ t, (states i).installed opener = some t) ∨
        ((line.prefixAt i).tenure.epochOf expected.segment < claim.epoch ∧
@@ -1642,7 +1714,7 @@ theorem Timeline.replacement_claim (line : Timeline H d0 key states)
     have later := installed_before_opening inj ev.trace.reachable (line.interval le).steps
       (line.prefixAt j).tenure sent fresh starts
     rw [epoch, (line.interval le).tenureExtends.keepsEpoch _ _ sent] at later
-    obtain ⟨packet, cover, _⟩ := line.packet_settlement inj le ev segOf guardAt won later
+    obtain ⟨packet, cover, _⟩ := line.packet_settlement inj le ev route guardAt won later
     refine .inr ⟨later, Nat.le_trans (Nat.le_of_eq packet) cover, ?_⟩
     cases ok : Settle.retainedRelease true true ((line.prefixAt i).tenure.epochOf expected.segment)
         claim.epoch claim.cover expected.atPos expected.lastPos (.decided .admitted) none with
@@ -1786,8 +1858,8 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
     {stepTime : Nat → Int} {fact : Fact Nat}
     (ev : VerifiedAppendEvidence H d0 plainHash sealPayload authentic (states i)
       (line.prefixAt i).tenure (line.prefixAt i).sync stepTime expected inputs batch links acks fact)
-    (segOf : Nat → Nat) (guardAt : Writer.Claim → Writer.Guard → Prop)
-    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj segOf guardAt).claimed claim)
+    (route : Nat → Option (_root_.Logkeeper.Composition.AppendExpectationModel D)) (guardAt : Nat → Option Writer.Guard)
+    {claim : Writer.Claim} (won : ((line.prefixAt j).terminal inj route guardAt).claimed claim)
     {State : Type} {q : Queue} (f : WalNamespace.Segment State)
     (cut : Nat) (images : List Nat) (files : List (WalNamespace.Segment State))
     {priorTickets initialEnd n : Nat} {sentBody : List UInt8} {prior : List Nat}
@@ -1829,7 +1901,7 @@ theorem Timeline.replayed_before_replacement (line : Timeline H d0 key states)
   let x : Receipt.Claim fact.seg batch := ⟨expected, ev.receipt_bound⟩
   let scan := WalNamespace.openInterval cut images (files ++ [f])
   let opened := scan.bind fun _ => Receipt.reopen (cut + 1 + files.length) f true true (prior.length + n)
-  refine ⟨line.replacement_claim inj le ev segOf guardAt won, ?_⟩
+  refine ⟨line.replacement_claim inj le ev route guardAt won, ?_⟩
   rcases ticket_transfer ordered with pending | published
   · exact Or.inl pending
   have released := published.1
